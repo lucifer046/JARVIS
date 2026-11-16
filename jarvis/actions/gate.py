@@ -1,0 +1,258 @@
+"""The ONE safety gate: every action goes through Gate.submit() — policy, confirmation, run, verify, undo, audit.
+
+    outcome = await gate.submit(Action("jarvis.setting", {"key": "voice.name", "value": "F2"}, "voice"))
+    outcome.status:  done | failed | asked | denied
+
+CONFIRM creates a single-use token (5 min, safety.md §3). Only the USER redeems it: Gate.answer() is
+called by the daemon when you say/click/press yes or no, never by a model, and only from the origin
+that asked or a local one. Everything is written to the audit log (~/.jarvis/logs/audit.jsonl): what
+kind, which decision and why, who asked, how it ended. Argument values are NOT logged (they can be
+messages, paths or commands); only their names.
+"""
+
+import asyncio
+import json
+import secrets
+import time
+from collections import deque
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+
+from jarvis.actions import policy, registry
+from jarvis.actions.registry import Action
+from jarvis.core import config, log, paths
+from jarvis.hands import hyprland
+from jarvis.hands import tools as hand_tools
+
+logger = log.get("actions")
+TOKEN_TTL_S = 300
+UNDO_DEPTH = 10  # hands.md: the last 10 reversible actions …
+UNDO_MAX_AGE_S = 300  # … from the last 5 minutes (older ones are no longer what you mean by "undo")
+LOCAL_ORIGINS = {"voice", "text", "ui", "cli", "overlay"}  # all on this PC: any of them may answer a question
+# WhatsApp is touched ONLY by the WhatsApp assistant (D94, whatsapp.md §9): these general actions click, type or
+# copy in the focused window, so they are refused while it is WhatsApp (a typed Enter there sends a message
+# past the community boundary, the modes and the read-back). Reading the screen and scrolling stay allowed.
+TOUCHES_FOCUS = {"input.type", "input.keys", "mouse.click", "screen.click", "screen.copy_text"}
+BROWSERS = ("google-chrome", "chromium", "brave", "firefox")
+NO_WHATSAPP = ("WhatsApp is only handled by the WhatsApp assistant (ask me to reply or send a message there), "
+               "so I won't click or type in WhatsApp")
+
+
+@dataclass
+class Outcome:
+    """How one submitted action ended (what the UI shows and Jarvis says)."""
+    status: str  # done | failed | asked | denied
+    message: str  # short, speakable
+    token: str = ""  # set when status == "asked"
+    kind: str = ""
+
+
+@dataclass
+class Pending:
+    """A question waiting for yes/no."""
+    token: str
+    actions: list[Action]
+    question: str
+    origin: str
+    expires: float
+    fingerprint: str = field(default="")  # the exact actions asked about; re-checked before running
+    on_yes: Callable[[], Awaitable[str]] | None = None  # for questions that aren't registry actions (safety level)
+
+
+class Gate:
+    """Owns the policy check, pending confirmations, the undo stack and the audit log."""
+
+    def __init__(self, publish: Callable[..., object] | None = None):
+        """publish(event, **data) sends events to the UIs (the daemon passes bus.publish)."""
+        self.publish = publish or (lambda *a, **k: None)
+        self.pending: dict[str, Pending] = {}
+        self.undo_stack: deque = deque(maxlen=UNDO_DEPTH)  # (action, snapshot, when) of things that can be undone
+        self.cannot_undo = ""  # the newest finished change that can't be undone, in words ("" = none since)
+
+    # ---------- submit ----------
+
+    async def submit(self, action: Action) -> Outcome:
+        """Check one action and, if allowed, run it. A CONFIRM returns 'asked' with a token instead."""
+        try:
+            spec = registry.get(action.kind)
+        except KeyError as error:
+            return self._finish(action, "DENY", str(error), Outcome("denied", "I don't know how to do that.",
+                                                                     kind=action.kind))
+        verdict = policy.classify(action, spec, str(config.get("safety.level")))
+        if verdict.decision == "DENY":
+            return self._finish(action, "DENY", verdict.reason,
+                                Outcome("denied", f"I won't do that: {verdict.reason}.", kind=action.kind))
+        if verdict.decision == "CONFIRM":
+            words = spec.describe(action.args)  # only the first letter is raised: "Close "Claude"?" keeps its capitals
+            return self.ask([action], f"{words[:1].upper()}{words[1:]}?", action.origin, verdict.reason)
+        self._audit(action, "ALLOW", verdict.reason, "running")
+        return await self._run(action)
+
+    def ask(self, actions: list[Action], question: str, origin: str, reason: str = "",
+            on_yes: Callable[[], Awaitable[str]] | None = None) -> Outcome:
+        """Hold actions until the user answers. Returns an 'asked' Outcome carrying the token.
+
+        on_yes: instead of running `actions`, call this on "yes" (used for the safety level, which is
+        deliberately NOT a registered action, so no model can ever submit it).
+        """
+        token = secrets.token_urlsafe(6)
+        pending = Pending(token, actions, question, origin, time.time() + TOKEN_TTL_S, _fingerprint(actions), on_yes)
+        self.pending[token] = pending
+        for action in actions:
+            self._audit(action, "CONFIRM", reason, f"asked {token}")
+        self.publish("confirm", token=token, question=question, origin=origin, expires_in=TOKEN_TTL_S)
+        return Outcome("asked", question, token, actions[0].kind)
+
+    # ---------- the user's answer ----------
+
+    def questions(self) -> list[dict]:
+        """Open questions for a UI: [{token, question, origin, expires_in}], newest last."""
+        self._expire()
+        return [{"token": p.token, "question": p.question, "origin": p.origin,
+                 "expires_in": round(p.expires - time.time())} for p in sorted(self.pending.values(),
+                                                                                key=lambda p: p.expires)]
+
+    def latest(self) -> Pending | None:
+        """The newest question still open (what a spoken "yes" answers)."""
+        self._expire()
+        return max(self.pending.values(), key=lambda p: p.expires, default=None)
+
+    async def answer(self, token: str | None, yes: bool, origin: str) -> list[Outcome]:
+        """The user said yes or no. token=None answers the newest question. Returns what happened."""
+        self._expire()
+        pending = self.pending.get(token) if token else self.latest()
+        if pending is None:
+            return [Outcome("failed", "There's nothing waiting for an answer.")]
+        if origin not in LOCAL_ORIGINS and origin != pending.origin:
+            return [Outcome("denied", "That question can only be answered on this computer.")]
+        del self.pending[pending.token]  # single use: gone whatever the answer
+        if not yes:
+            for action in pending.actions:
+                self._audit(action, "DECLINED", "user said no", pending.token)
+            self.publish("confirm_done", token=pending.token, answer="no")
+            return [Outcome("failed", "Okay, I won't.", kind=pending.actions[0].kind)]
+        if _fingerprint(pending.actions) != pending.fingerprint:  # target binding: exactly what was asked
+            return [Outcome("denied", "That request changed after I asked, so I didn't do it.")]
+        self.publish("confirm_done", token=pending.token, answer="yes")
+        if pending.on_yes:
+            self._audit(pending.actions[0], "CONFIRMED", f"user said yes ({origin})", pending.token)
+            return [Outcome("done", await pending.on_yes(), kind=pending.actions[0].kind)]
+        outcomes = []
+        for action in pending.actions:
+            self._audit(action, "CONFIRMED", f"user said yes ({origin})", pending.token)
+            outcomes.append(await self._run(action))
+        return outcomes
+
+    def cancel_questions(self) -> int:
+        """Drop every open question (panic / cancel). Returns how many there were."""
+        count = len(self.pending)
+        for token in list(self.pending):
+            self.publish("confirm_done", token=token, answer="cancelled")
+        self.pending.clear()
+        return count
+
+    # ---------- undo ----------
+
+    async def undo(self) -> Outcome:
+        """Reverse the most recent action that can be undone."""
+        if self.cannot_undo:  # never quietly undo something older than what you just saw happen
+            what, self.cannot_undo = self.cannot_undo, ""
+            return Outcome("failed", f"I can't undo that: {what} can't be taken back.")
+        while self.undo_stack and time.time() - self.undo_stack[-1][2] > UNDO_MAX_AGE_S:
+            self.undo_stack.pop()  # too old to be what you mean (the rest are older still)
+        if not self.undo_stack:
+            return Outcome("failed", "There's nothing from the last few minutes I can undo.")
+        action, saved, _when = self.undo_stack.pop()
+        spec = registry.get(action.kind)
+        try:
+            await asyncio.get_running_loop().run_in_executor(None, spec.undo, action.args, saved)
+        except Exception as error:
+            self._audit(action, "UNDO", str(error), "failed")
+            return Outcome("failed", f"I couldn't undo that: {error}", kind=action.kind)
+        self._audit(action, "UNDO", "user asked", "done")
+        self.publish("action", kind=action.kind, status="undone", message=f"Undid: {spec.describe(action.args)}")
+        return Outcome("done", f"Undone: {spec.describe(action.args)}.", kind=action.kind)
+
+    # ---------- running ----------
+
+    async def _run(self, action: Action) -> Outcome:
+        """Snapshot (for undo) -> run -> verify, all in a worker thread (actions may be slow, D59)."""
+        spec = registry.get(action.kind)
+        loop = asyncio.get_running_loop()
+        # checked here, just before running (also after a yes): the window in front may have changed since
+        if action.kind in TOUCHES_FOCUS and await loop.run_in_executor(None, _whatsapp_in_front, action):
+            return self._finish(action, "DENY", "WhatsApp is in front",
+                                Outcome("denied", f"I won't do that: {NO_WHATSAPP}.", kind=action.kind))
+        # the companion's working pose and bubble ("Opening Firefox"): said before it runs, which may take a while
+        self.publish("doing", kind=action.kind, text=spec.describe(action.args), origin=action.origin)
+        try:
+            saved = await loop.run_in_executor(None, spec.snapshot, action.args) if spec.snapshot else None
+            result = await loop.run_in_executor(None, spec.run, action.args)
+            if spec.verify and not await loop.run_in_executor(None, spec.verify, action.args, result):
+                raise RuntimeError("it didn't take effect")
+        except Exception as error:
+            return self._finish(action, "RAN", str(error),
+                                Outcome("failed", f"That didn't work: {error}", kind=action.kind))
+        if spec.undo and saved is not registry.NO_UNDO:
+            self.undo_stack.append((action, saved, time.time()))
+            self.cannot_undo = ""
+        elif (spec.risk_of(action.args) if spec.risk_of else spec.risk) != "read":  # a change that can't go back
+            self.cannot_undo = spec.describe(action.args)
+        message = str(result) if result else "Done."
+        return self._finish(action, "RAN", "ok", Outcome("done", message, kind=action.kind))
+
+    def _finish(self, action: Action, decision: str, reason: str, outcome: Outcome) -> Outcome:
+        """Audit the end of an action and tell the UIs."""
+        self._audit(action, decision, reason, outcome.status)
+        self.publish("action", kind=action.kind, status=outcome.status, message=outcome.message,
+                     origin=action.origin)
+        return outcome
+
+    def _expire(self) -> None:
+        """Forget questions older than TOKEN_TTL_S."""
+        now = time.time()
+        for token, pending in list(self.pending.items()):
+            if pending.expires < now:
+                del self.pending[token]
+                self.publish("confirm_done", token=token, answer="expired")
+
+    def _audit(self, action: Action, decision: str, reason: str, result: str) -> None:
+        """One line per step in ~/.jarvis/logs/audit.jsonl. Argument names only, never their values."""
+        entry = {"at": round(time.time(), 3), "kind": action.kind, "origin": action.origin, "decision": decision,
+                 "reason": reason, "result": result, "args": sorted(action.args)}
+        file = paths.folder("logs") / "audit.jsonl"
+        with open(file, "a", encoding="utf-8") as out:
+            out.write(json.dumps(entry) + "\n")
+        file.chmod(0o600)
+        logger.info("%s %s (%s) %s: %s", decision, action.kind, action.origin, result, reason)
+
+
+def is_whatsapp(app: str, title: str) -> bool:
+    """Is this window WhatsApp? Its web app (class chrome-web.whatsapp.com__-<profile>), or a browser
+    window whose open tab is WhatsApp (the tab's title is the window title)."""
+    app = app.lower()
+    return app.startswith("chrome-web.whatsapp.com") or (app.startswith(BROWSERS) and "whatsapp" in title.lower())
+
+
+def _whatsapp_in_front(action: Action) -> bool:
+    """Would this action land in WhatsApp? The window it names (screen.click's address), else the focused one.
+    Without Hyprland (tests, another desktop) there is no WhatsApp window to protect."""
+    try:
+        window = hyprland.find(str(action.args["address"])) if action.args.get("address") else hyprland.active()
+    except (hand_tools.Unavailable, RuntimeError):
+        return False
+    return window is not None and is_whatsapp(window.app, window.title)
+
+
+def _fingerprint(actions: list[Action]) -> str:
+    """A string that changes if any action's kind or arguments change (binds a 'yes' to exactly them)."""
+    return json.dumps([[a.kind, a.args] for a in actions], sort_keys=True, default=str)
+
+
+def audit_tail(count: int = 50) -> list[dict]:
+    """The last `count` audit entries, newest last (for the web page and `ctl audit`)."""
+    file = paths.folder("logs") / "audit.jsonl"
+    if not file.exists():
+        return []
+    lines = file.read_text(encoding="utf-8").splitlines()[-count:]
+    return [json.loads(line) for line in lines if line.strip()]

@@ -1,0 +1,22 @@
+# Jarvis as a systemd user service. Installed by:  python setup.py --service
+# (@PYTHON@ and @ROOT@ are filled in with this project's .venv python and folder)
+[Unit]
+Description=Jarvis voice assistant
+After=graphical-session.target pipewire.service
+PartOf=graphical-session.target
+
+[Service]
+# notify: Jarvis says READY when it is up, and pings the watchdog every 10 s from its event loop;
+# no ping for 30 s (a frozen loop) = systemd restarts it (D59)
+Type=notify
+NotifyAccess=main
+WatchdogSec=30
+ExecStart=@PYTHON@ @ROOT@/run.py
+Restart=on-failure
+RestartSec=2
+# D59: keep Jarvis from eating the machine
+MemoryHigh=1500M
+MemoryMax=2500M
+
+[Install]
+WantedBy=graphical-session.target

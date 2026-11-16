@@ -1,0 +1,133 @@
+"""Sending and deleting in your own words (v1.19, D105–D108): Claude's `whatsapp` tool ops send and delete,
+and "undo that" right after a send.
+
+    text, failed = await whatsapp_direct.direct(conv, given, groups, "claude")   # "reply that …", "send … to X"
+    text, failed = await whatsapp_direct.delete_last(conv, given, "claude")      # "delete the last message I sent"
+    if await whatsapp_direct.undo_send(conv, origin): …                          # "undo that" after a send
+
+Claude passes only the user's words (or a style, for a reply Jarvis writes); the daemon finds the group and the
+message, tidies or writes the text (services/whatsapp_compose.py), and the ONE gate reads it back and asks.
+Claude never sees the messages, never handles message ids and never answers the question. A delete only ever
+touches the owner's own messages (typed by them or sent by Jarvis), within their delete time. Split from
+services/whatsapp_reply.py (the reply loop), which this file uses for the loop's state and the shared helpers.
+"""
+
+
+from jarvis.actions import whatsapp as wa_actions
+from jarvis.actions.registry import Action
+from jarvis.brain import orchestrator
+from jarvis.services import whatsapp_compose, whatsapp_reply
+from jarvis.whatsapp import community
+from jarvis.whatsapp.community import spoken_name
+
+# ---------- in your own words (Claude's `whatsapp` tool, op send) ----------
+
+def _target(given: dict, groups: list[dict]) -> tuple[str, dict | None] | str:
+    """(group, the message answered or None) for a send in your own words, or a question for Claude to ask.
+    group = the words said for a group; to = who it answers. Messages come from the last check (`groups`)."""
+    settings = community.load()
+    named = community.find_groups(settings, str(given.get("group") or "")) if given.get("group") else []
+    if given.get("group") and len(named) != 1:
+        found = ", ".join(spoken_name(n) for n in named)
+        return f"Which group: {found}?" if named else f"None of your community's groups is called {given['group']}."
+    to = community.key(str(given.get("to") or ""))
+    seen = [(g["name"], i) for g in groups for i in g["items"] if i["category"] != "ignore"
+            and (not named or g["name"] == named[0]) and (not to or to in community.key(i["sender"]))]
+    if to and not seen:
+        if named:  # nobody of that name in the last check: a plain message to the group
+            return named[0], None
+        return f"I don't have a recent message from {given['to']}; which group should it go to?"
+    if to:
+        if len({name for name, _ in seen}) > 1:
+            return "Which group: " + ", ".join(sorted({spoken_name(name) for name, _ in seen})) + "?"
+        name, item = seen[-1]  # the newest message from them in that group
+        return name, whatsapp_reply.loop_item(name, item, "needs")
+    if named:
+        return named[0], None  # "send a message to X saying …": a new message, not a reply
+    if whatsapp_reply.active() and whatsapp_reply.STATE.get("stage") in ("reply", "confirm"):
+        # "reply that …" while the loop is on an item
+        return whatsapp_reply.current()["group"], whatsapp_reply.current()
+    if len(seen) == 1:
+        # the only message from the last check
+        return seen[0][0], whatsapp_reply.loop_item(seen[0][0], seen[0][1], "needs")
+    return "Which group should it go to, and is it a reply to someone?"
+
+
+async def direct(conv, given: dict, groups: list[dict], origin: str) -> tuple[str, bool]:
+    """Send in the owner's own words (from Claude's tool): find where it goes, tidy it, and let the gate ask.
+    Returns (text for Claude, is_error)."""
+    text = whatsapp_reply.reply_words(str(given.get("text") or ""))
+    style = str(given.get("style") or "")
+    if style not in ("funny", "contextual"):
+        style = whatsapp_compose.style_asked(text)  # "send something funny to X" reached here as words
+    if not text and not style:
+        return "error: what should the message say?", True
+    found = _target(given, groups)
+    if isinstance(found, str):
+        return f"NOT SENT: ask the user: {found}", True
+    group, item = found
+    if whatsapp_reply.active():
+        whatsapp_reply.STATE["stage"] = "idle"  # this send replaces whatever the loop was waiting for
+    if style:  # Jarvis writes it (D108), from that group's recent messages
+        context = next((g.get("context") or [] for g in groups if g["name"] == group), [])
+        try:
+            polished = await whatsapp_compose.compose(item, style, text, context, group)
+        except LookupError as error:
+            return f"NOT SENT: tell the user: {error}.", True
+    else:
+        polished = await whatsapp_compose.polish(item, text)
+    action = (whatsapp_reply.action(item, polished, origin) if item
+              else Action("whatsapp.send", {"group": group, "text": polished}, origin))
+    await whatsapp_reply.withdraw_sends(conv)
+    return orchestrator.tool_result([await conv.gate.submit(action)])
+
+
+# ---------- "undo that" ----------
+
+async def undo_send(conv, origin: str) -> bool:
+    """'Undo that' right after a WhatsApp send means deleting it for everyone (asked first, within the owner's
+    time). True when it was about a send; False lets the gate's usual undo answer."""
+    newest = wa_actions.last_send()
+    if newest is None or conv.gate.cannot_undo != newest["described"]:  # something else changed since
+        return False
+    sent, why = wa_actions.deletable(newest["group"])
+    if sent is None:
+        await conv.speak(why[:1].upper() + why[1:] + ".")
+        return True
+    outcome = await conv.gate.submit(_delete_action(sent, origin))
+    await conv.report(outcome)
+    return True
+
+
+def _delete_action(sent: dict, origin: str) -> Action:
+    """The delete for one of Jarvis's sends: its group and id, and its text for the question."""
+    return Action("whatsapp.delete_own", {"group": sent["group"], "message": sent["message_id"], "text": sent["text"]},
+                  origin)
+
+
+async def delete_last(conv, given: dict, origin: str) -> tuple[str, bool]:
+    """Claude's op delete ("delete the last message I sent (in X)"): the owner's newest message in that group,
+    typed by them or sent by Jarvis (D107), read from WhatsApp, within the owner's time, asked and read back first.
+    Never anyone else's. Claude never handles message ids. Returns (text for Claude, is_error)."""
+    # 1. the group: the one named, else where Jarvis last sent
+    if given.get("group"):
+        named = community.find_groups(community.load(), str(given["group"]))
+        if len(named) != 1:
+            found = ", ".join(spoken_name(n) for n in named)
+            return (f"NOT DONE: ask the user: Which group: {found}?" if named else
+                    f"NOT DONE: tell the user none of their community's groups is called {given['group']}."), True
+        group = named[0]
+    elif wa_actions.last_send():
+        group = wa_actions.last_send()["group"]
+    else:
+        return "NOT DONE: ask the user which group the message is in.", True
+    # 2. the newest message of yours there, as WhatsApp shows it (its words are read back before anything happens)
+    found = await conv.whatsapp.request("last_own", {"group": group}, timeout=40)
+    if not found or not found.get("found"):
+        return f"NOT DONE: tell the user: I can't see a message of yours in {spoken_name(group)}.", True
+    if why := wa_actions.own_message_too_old(str(found.get("time", ""))):
+        return f"NOT DONE: tell the user: {why}.", True
+    args = {"group": group, "message": str(found["id"]), "text": str(found.get("text", "")),
+            "message_time": str(found.get("time", "")), "own": True}
+    await whatsapp_reply.withdraw_sends(conv)  # one WhatsApp question at a time
+    return orchestrator.tool_result([await conv.gate.submit(Action("whatsapp.delete_own", args, origin))])

@@ -1,0 +1,201 @@
+# ui.md — Interface (minimal Quickshell overlay + bar panel, full Web UI in the browser)
+
+> **Revised 2026-11-15 (D69–D75):** the full app is now a **web UI served by the daemon and opened in the browser** — it replaces the QML app window of D48. Quickshell keeps only the always-on, minimal surfaces (overlay mascot/orb + bar panel), modelled on Auren's real UI (§8). The full web spec is §9–§14. Where §1, §5 and §6b below mention a "Quickshell app window", §9 wins.
+
+Decisions: D25 UI = mixture of Auren (Quickshell mascot/bar panel) and Kayra (full desktop app); stack chosen for low resource use and GPU acceleration → **Qt Quick/QML everywhere**, UI as a **separate thin client** of the daemon.
+
+## 1. Surfaces
+| Surface | Tech | Lives | Purpose |
+|---|---|---|---|
+| **Overlay orb/mascot** | Quickshell (QML, layer-shell) | always on | listening/thinking/speaking states, live captions, loudness-driven animation, yes/no buttons for confirmations, **safety-level toggle** (ask/task/free), mode switch (push-to-talk ↔ hands-free), mute |
+| **Bar panel plugin** | Omarchy shell bar plugin (QML) | always on | status icon + quick settings (Auren's `kvm404.auren` pattern): brain mode, voice gender, privacy indicator ("audio leaving machine"), cloud/local state |
+| **Full app = Web UI (D69, supersedes the D48 window)** | **Browser page served by the daemon** (`http://jarvis.localhost:<port>` since v1.18, D101; opened by `jarvis ui` in a Chrome app window; phone/LAN-ready, D71) — no Qt app window, no Electron/Tauri | on demand (daemon always serves; browser tab costs RAM only while open) | Home (status, last turns), Chat (typed), **Settings** (keys, voices, STT/TTS, brain, safety, browser profiles), **Memory** (list/delete/clear), History/logs, Research reports, Diagnostics (`jarvis doctor`), Gesture preview, benchmark/eval results |
+All three read the **same state** and send the **same commands**; none contains business logic. Minimal = Quickshell (always-on, ~tens of MB). Maximal = Web UI (everything else).
+
+## 2. Why not Kayra's PySide6 or Auren's QML-only
+- Kayra's PySide6 dashboard lives **inside the assistant process**: Qt traps already cost you (PySide6 6.12 crash on 3.10/3.11, signals vs shutdown, `bootstrap` on a worker thread losing `signal.signal`, orb painting, GPU backdrop widget). A separate UI process removes that whole class of coupling.
+- Auren's QML overlay is excellent for resource use but has no full app. Jarvis reuses its design and adds the app from the same QML components.
+- Qt Widgets/`QPainter` are CPU-composited; Qt Quick's scene graph is GPU-rendered (RHI) by default → smoother and cheaper per frame. Kayra needed an OpenGL widget to approximate this.
+
+## 3. Resource and GPU plan
+- UI renders on the **integrated GPU** where the laptop has one (Ryzen 9 8945HS has a Radeon iGPU — verify): set render device so the **RTX 4060 stays reserved for compute** (local LLM/Whisper). Env/config switch `JARVIS_UI_GPU=igpu|dgpu|off`.
+- Quickshell overlay: a few tens of MB (verify); animation driven by a 20 Hz loudness/state feed, not polling files.
+- Full app is launched on demand and **exits to 0 MB**; the daemon never depends on it.
+- No continuous repaint when idle (animations stop on idle state); shadows cached; avoid per-frame blur.
+- Responsive from 480×520 up (compact rail <1100 px); never pin a column with fixed width inside a resize handler (Kayra lesson); smooth-scroll component reused on every scroll area.
+
+## 4. Daemon ↔ UI protocol
+- **State**: daemon exposes a Unix socket `jarvis.sock` (JSON-lines), read by Quickshell's socket type; the `state.json` file-watch path is dropped (D48). Events: `state`, `caption`, `level`(loudness), `confirm` (question + token id), `log`, `turn` events; UI sends commands (`talk`, `cancel`, `yes`, `no`, `set safety`, `set voice`, `ask <text>`, `reload`). `jarvis-ctl` is the same client from the shell (Hyprland keybind `Super+A` → `jarvis-ctl talk`).
+- Voice state machine (Kayra `voice_state.py`): UI **renders** state by revision number, never resolves it; drops older revisions.
+- **As built (v1.3):** states `off, starting, idle, listening, thinking, working, speaking, confirm, error, stopping` (`jarvis/core/events.py`). Events on `subscribe`: `snapshot` (first, full state), `state` (`rev`, `state`, `previous`, `reason`), `turn`, `caption`, `cancelled`, `setting`, `log`. Commands: `help ping status talk ask cancel set shutdown`. Protocol details at the top of `jarvis/ipc/socket.py`.
+- A view built before the backend is ready subscribes and re-reads (Kayra "latched pre-boot read" bug).
+- Confirmations: in-window confirm dialog + overlay buttons + key + voice, all the same `answer` command.
+- Theme: reads Omarchy theme colours live; no hard-coded colours outside the theme file; mascot art external later.
+
+## 5. Tech stack
+| Concern | Choice |
+|---|---|
+| Toolkit | Quickshell (QML) for overlay, bar panel and the full app window (D48) |
+| Language | QML only; no C++ build; **no Python in the UI process** |
+| Rendering | Qt Quick RHI (OpenGL/Vulkan), iGPU preferred |
+| IPC | Unix socket JSON-lines only |
+| Packaging | QML files + `.desktop` entry that asks the running Quickshell instance to open the window; installs as part of Jarvis |
+
+## 5b. Additions from the Jarvis/ease-of-use review (D33, D34)
+- **HUD overlay mode** (off by default): translucent arc-reactor-style orb + tiles (time, weather, next event, CPU/GPU/battery, active tasks, captions) from existing services; **timeline panel** per turn (stage timings, which tier ran), **confidence indicator**, **camera-on indicator**, **private-mode indicator**, **text command bar** (hotkey), background **task list** with cancel. All read from `jarvis.sock`; no new data collection.
+- Protocol note: the socket protocol is versioned and carries `origin`; the same stream will later feed a phone client ([remote-control-future](../future/remote-control-future.md)).
+
+## 6. Open items
+- Verify which GPU Qt picks on this machine and the actual RAM of the Quickshell overlay.
+- Mascot/orb art direction (static orb first; character later).
+- ~~Decide whether the full app is C++/QML or QML run by `qml6`~~ — decided: Quickshell window (D48).
+
+## 6b. Approved optimizations (2026-11-12, D48, D67)
+- **One codebase (D48):** Quickshell 0.3.2 is installed and already running the Omarchy shell, so its libraries are in memory. The full app is a normal window defined in the same QML tree and created only when opened; closing it destroys the window objects. Mentions of a C++ app, `qmake6` or `jarvis-app` elsewhere in this doc are superseded. Risk: Quickshell is pre-1.0 and its API can change — pin the version `install.sh` expects and check it in `doctor`.
+- **Socket only (D48):** verify in M0 that Quickshell's socket type reconnects cleanly when the daemon restarts; if it does not, a 1-line reconnect timer in QML covers it.
+- **New indicators (D67):** mic-health warning, dictation-active marker, follow-up-window countdown, speaker-not-recognised hint. Earcon choice and verbosity in Settings. Learned fast-path entries listed and removable in the Memory screen.
+- **During a share (D64):** overlay and private windows are marked no-screen-share where Hyprland supports it.
+
+---
+
+## 7. Comparison — why Qt Quick for both surfaces (added 2026-11-12)
+Tags: **[web]** secondary · **[doc]** your docs · **[judgment]** mine. **Honest gap: I found no usable memory benchmark for Qt Quick, GTK4 or Quickshell** in the searches, so those claims below are design reasoning that M0 must measure (`usertests/12_ui`).
+
+### 7.1 Why the UI choice matters
+It decides idle RAM, GPU use, crash isolation, and whether the overlay can sit on screen all day without cost. Kayra's in-process PySide6 app coupled UI crashes, threading and shutdown to the assistant itself **[doc]**.
+
+### 7.2 Toolkits compared
+| Option | Idle memory evidence | GPU rendering | Pros | Cons | Verdict |
+|---|---|---|---|---|---|
+| **Qt Quick/QML (+ Quickshell overlay)** | none found; one old (2020) app test saw ~70 MB less than Electron **[web]** | scene graph on GPU (RHI) by default [judgment] | native on Hyprland, Quickshell is QML, Omarchy apps already use it [doc], themes live | C++/QML skills; Qt traps [doc] | **chosen** |
+| **Electron** | ~128–300 MB idle depending on source **[web]** | Chromium | web skills, huge ecosystem | heaviest; separate Chromium per app | no |
+| **Tauri** | ~42–142 MB idle depending on source/platform **[web]** | system WebView | smaller than Electron | WebKitGTK quirks on Linux; web stack in a low-RAM design | possible alt for the *settings app* only |
+| **GTK4 (+libadwaita)** | none found | GPU (GSK) | native, GNOME-style | not Qt/Quickshell; theme sync with Omarchy harder [judgment] | no |
+| **PySide6 widgets (Kayra)** | in-process cost [doc] | CPU-composited widgets, GPU only via special widget [doc] | Python everywhere | coupled to daemon, crashes, 3.10/3.11 shiboken bug [doc] | no |
+| **TUI only** | tiny | n/a | tiny | no overlay/HUD | complement (`jarvis chat`) |
+Electron-vs-Tauri figures vary widely by methodology (e.g. 42 vs 168 MB in one test, 109 vs 128 MB in another) **[web]** → treat "Electron is huge" as true but the multiples as unreliable.
+
+### 7.3 Why other assistants' UIs hurt
+In-process UI (crash/shutdown coupling), CPU-composited blur/shadows, always-repainting animations, web-view apps on a low-RAM budget. Jarvis: separate thin client, idle animations stopped, iGPU rendering preference, on-demand full app that exits to 0 MB.
+
+### 7.4 Sources
+[Electron vs Tauri 2026](https://tech-insider.org/tauri-vs-electron-desktop-app-framework-2026/) · [Better Stack: Tauri vs Electron](https://betterstack.com/community/guides/scaling-nodejs/tauri-vs-electron-vs-deno-vs-electrobun/) · [Electron alternatives (KeeWeb)](https://github.com/keeweb/keeweb/wiki/Electron-alternatives) · your `KAYRA_UI_ARCHITECTURE.md`, `UI.md`, Auren `mascot.md`
+
+---
+
+# Part II — Minimal UI (Auren model) and maximal Web UI (added 2026-11-15)
+
+> **As built (v1.7, D88):** minimal look on purpose, your design replaces it later. `ui/quickshell/JarvisLink.qml` (shared connection to `jarvis.sock`, reconnects every 2 s, drops older revisions), `ui/quickshell/shell.qml` (overlay: orb + bubble bottom-right, click-through except the orb, idle fade, Omarchy colours live; own `qs -p ui/quickshell` process the daemon starts when `ui.overlay = true`), `ui/quickshell/BarWidget.qml` + `manifest.json` (Omarchy bar plugin `jarvis.assistant`, runs inside the Omarchy shell; left = talk, middle = cancel, right = web UI). Installed by `python setup.py --desktop` (removed by `--undo-desktop`). Not yet: drag/resize, Yes/No buttons (v1.9), quick-settings panel (your design), no-screen-share rule (v1.21).
+>
+> **Replaced in v1.18 (D102):** the orb became the desktop companion (a Jarvis character, Auren, Veyra or the orb; drag/resize; fade/sleep) and `BarWidget.qml` became the bar panel `Panel.qml`; `ui.overlay` became `companion.enabled`. See [companion.md](companion.md) §11.
+
+## 8. The minimal UI — what Auren actually has today (read from `~/Documents/Auren/docs/mascot.md`, `omarchy-plugin/Panel.qml`)
+Source: **[doc]** Auren's own files. Jarvis keeps this as the "always-on, tiny" tier and does **not** grow it.
+
+### 8.1 Overlay mascot (`mascot/shell.qml`, `mascots/common/MascotBase.qml`)
+- A small character floats over the desktop: **Auren** (cobalt hover-bot, gold LED eyes) or **Veyra** (lavender fox spirit). Layer-shell overlay surface, on every workspace, never takes keyboard focus, not in the window list; **click-through everywhere except the body** (input mask) and the Yes/No buttons.
+- **States → pose → bubble:** starting ("Waking up…") · idle (hovers, blinks, fades after 12 s, sleeps after 4 min) · listening (rings grow with voice; bubble = live transcript; "Press Super+A to send") · thinking (what you said) · working (typing pose; phrase like "Opening WhatsApp"; pointer pose when using the mouse) · speaking (mouth = equaliser; bubble = caption) · waiting for yes/no (head tilt, "?", **Yes**/**No** buttons) · error (X eyes) · off (grey, "click to start"). After a reply it smiles.
+- **Interaction:** drag to move (place remembered), click = talk / click again = send / click while busy = stop, right-click = poke, scroll = resize, hover = wake + hint. Remote control: `qs … ipc call -- mascot toggle|show|hide|poke|reset|state|size`.
+- **Inputs:** daemon state file (state, live transcript, activity, caption, yes/no question) + a ~20 Hz loudness feed. Bubble colours follow the Omarchy theme (`~/.local/state/omarchy/current/theme/colors.toml`).
+- **Preferences** (`mascot.json`): `mascot`, `idleOpacity` 0.45, `fadeAfter` 12 s, `sleepAfter` 240 s, `bubble`, `sleepAnimation`, `matchVoice`.
+- **Measured (Auren, 2026-10-10):** ~104 MB private as its own Quickshell instance (bare Quickshell window ≈78 MB, mascot itself ≈25 MB); CPU ≈1 % awake-idle, ≈0.6 % faded, ≈6 % with the smooth sleep animation. Auren notes that moving it **into the Omarchy shell process** would save the ≈78 MB.
+
+### 8.2 Bar plugin (`omarchy-plugin/Panel.qml`, module `kvm404.auren`)
+- **Bar icon:** the mascot in pixels; bar colour when idle, mascot colour + bobbing while active, dim with shut eyes when off, a dot when an update is waiting. Right-click = fresh conversation.
+- **Click → panel** (like Omarchy's settings panels; keyboard: arrows/hjkl, Enter, Esc, Tab to next panel): pages **Home** (live mascot, status, Yes/No, last exchange, quick switches) · **Mascot** (character, bubble, sleep animation, voice-follows-mascot, fade, size) · **Voice** (voice F2/M3/F1/M1, speed, quality, volume, pause, test, auto-send + delay) · **Brain** (auto/Claude/Codex, effort, how much it asks before risky actions, today's numbers) · **Updates** · **Vocabulary**. On/off, restart, log below.
+- Talks to the daemon through a small ctl CLI; services via `systemctl --user`.
+
+### 8.3 Jarvis minimal tier (what we keep, what changes)
+| Keep from Auren | Change for Jarvis |
+|---|---|
+| Mascot states, bubble, click-through input mask, drag, fixed-size layer surface (no resize while dragging), Yes/No in the bubble, Omarchy-theme colours, idle fade/sleep, bar icon + dot, Home/Voice/Brain-style quick pages | Read **`jarvis.sock`** (not `state.json`) and the loudness event; run **inside the Omarchy shell process** as a plugin (saves ≈78 MB, D48); character art stays a plugin (Auren/Veyra remain selectable; "Jarvis orb" added, §12); the bar panel shrinks to **quick settings only** (brain mode, voice, safety level, privacy indicator, mute) with an **"Open Jarvis UI"** button → `jarvis ui`. Full Settings/Memory/History/Diagnostics pages are removed from the panel and live in the Web UI |
+
+**Minimal-tier acceptance:** overlay + bar panel work with the Web UI never opened, and with the browser closed.
+
+> **Planned (D100):** the full Auren-style companion (a new Jarvis character + Auren/Veyra, drag/resize/fade/sleep, and the bar panel with quick pages) is step **v1.18**: [companion.md](companion.md).
+
+## 9. The maximal UI — the Jarvis Web UI (D69)
+A local web app served by the daemon, opened in the default browser by `jarvis ui` (also a `.desktop` entry, bar-panel button, and a PWA "Install" so it gets its own window without a browser chrome).
+
+### 9.1 Pages (full list; ✅ = core, ➕ = later)
+| Page | What it holds | |
+|---|---|---|
+| **Home / Live** | state orb, live captions, loudness, last turns, current task, **confirm banner** (Yes/No, same `answer` command), mic/privacy/private-mode/camera/dictation indicators, safety-level + mode (push-to-talk ↔ hands-free) + mute | ✅ |
+| **Chat** | typed chat sharing history with voice turns; markdown rendering; attach file/screenshot; "speak this reply" button | ✅ |
+| **Timeline** | per-turn stage timings (VAD → STT → tier T0/T1/T2/T3 → safety → executor → verify → TTS), confidence, which tier ran, tool calls, cost/tokens | ✅ |
+| **Safety & approvals** | pending confirmations, audit log (allow/confirm/deny with reason), per-task allowlists, policy viewer, kill switch | ✅ |
+| **Settings** | keys (stored in keyring, never shown back), STT/TTS engines, **voice audition** (all 10 voices), speed/steps/volume, brain tiers & effort, wake word & name (`assistant.name`), safety level, browser profiles, privacy (`privacy.screen_to_cloud`), earcons/verbosity, UI GPU switch | ✅ |
+| **Settings → WhatsApp** *(built v1.19)* | find your community and its groups (tick and confirm); each group's mode (Off / Read only / Drafts / Auto; no Auto for the announcements group); "Check WhatsApp by itself" (Off / 15 / 30 / 60 min, off by default); the limits for replies sent by themselves, quiet hours, messages read per group, the delete time, always-ask topics and people (checked before saving); "Sent today" (memory only); a connected chip. Changes only from this computer (`whatsapp_mode`, `whatsapp_limits`, `whatsapp_periodic`), never by a brain | ✅ |
+| **Memory** | *(v1.13 first version: learned shortcuts with count + Remove, corrected names; typed memories come in v1.24)* typed memories with expiry, edit/delete/clear, learned fast-path entries (list/remove), vocabulary/corrections table, notes search | ✅ |
+| **History & logs** | *(v1.13: page "History" — search all saved turns, ask again, mark wrong, export JSON; the event/audit log stays on Safety; retention in v1.26)* searchable turns, event log, replay a turn, export; retention controls | ✅ |
+| **Tasks & agents** | background task list with cancel, coding-agent sessions (Claude Code/Codex) with live output, scheduled/proactive jobs | ✅ |
+| **Screen & browser** | what Jarvis sees (annotated screenshot with numbered boxes), browser profile/page being driven, screen-share state machine trace; **no continuous capture** — frames only on demand or during an action | ✅ (live view ➕) |
+| **Research & reports** | rendered markdown reports, sources, save/export | ✅ |
+| **Diagnostics** | `jarvis doctor`, service health, mic health, GPU/RAM/CPU, benchmark & eval results, usertests runner | ✅ |
+| **Automations & skills** | catalogue of actions/skills with enable/disable, trigger editor (routines, schedules), try-it box | ➕ |
+| **Devices / Phone** | paired devices, QR pairing, revoke, KDE Connect link, push-notification (ntfy/Telegram) settings | ✅ (D71) |
+| **HUD page** | full-screen "Jarvis" arc-reactor view: orb + tiles (time, weather, next event, CPU/GPU/battery, tasks, captions) — also the wall-display / second-monitor mode | ➕ (D72) |
+| **Updates / About** | version, update check, changelog, licences | ➕ |
+
+### 9.2 Cross-cutting UX
+Command palette (`Ctrl+K`) to run any action/setting; global search; keyboard-first (same Vim keys as the bar panel); responsive (phone layout, compact rail <1100 px, never fixed-width columns in resize handlers — Kayra lesson); dark/light from the Omarchy theme; i18n-ready strings; accessibility (focus rings, reduced-motion switch, captions always available).
+
+> **As built (v1.8, D90):** `ui/web/` is a Vue 3 + Vite project (`src/App.vue` shell, `src/jarvis.js` store + connection, `src/theme.css` design tokens, `src/components/` Orb, AreaChart, Donut, Stat, Seg, Icon; `src/pages/` Home, Chat, Timeline, Safety, Settings). `python setup.py` builds it into `ui/web/dist`, which the daemon serves (`/` and `/assets`). Design: your references — warm cream sheet and cards, chocolate top bar / left rail / floating tab bar, skeuomorphic raised and inset surfaces, Inter font bundled locally, glass orb; motion: staggered rise, page glide, sliding tab pill and segmented thumbs, counting numbers, self-drawing charts, breathing/listening/thinking orb; all off under "reduce motion". The web UI no longer follows the Omarchy theme (the overlay still does).
+
+## 10. Frontend stack
+> **Revised 2026-11-16 (D85): Vue 3 + Vite**, built to static files in `ui/web/dist/` and served by the daemon; design and animations supplied by you at v1.8; UI memory budget 300–400 MB. The table below (htmx + Alpine, no build step) is superseded.
+
+### Original plan — light, no build step (D70)
+> **As built (v1.4, D83):** server = `aiohttp` inside the daemon (`jarvis/ipc/web.py`), on `127.0.0.1:8765` (setting `ui.port`; a free port if busy, written to `$XDG_RUNTIME_DIR/jarvis/ui-port`). Login token in `~/.jarvis/config/ui-token` (0600), opened by `python run.py ui` as `/#token=…`, swapped for an HttpOnly SameSite=Strict cookie. The v1.4 page is plain JS (no library yet): `ui/web/index.html`, `app.js`, `style.css`. Alpine needs `unsafe-eval` under our CSP, so v1.8 uses Alpine's CSP build.
+| Concern | Choice | Why |
+|---|---|---|
+| Served by | the daemon's own HTTP server (`aiohttp`/`starlette` in the **UI/IPC worker**, not the event loop's hot path, D59) | one process, no extra service |
+| Markup/logic | static HTML + **htmx** (server-rendered fragments) + **Alpine.js** for small local state; **no Node, no bundler, no npm at install** | low RAM, nothing to build, easy for you to edit; files live in `ui/web/` |
+| Live data | one **WebSocket** `/ws` (same JSON events as `jarvis.sock`, versioned, carries `origin`) + REST `/api/*` for commands | thin client; phone uses the same |
+| Styling | plain CSS with custom properties; **theme tokens injected from the Omarchy colour file**, hot-swapped on theme change; no CSS framework required | follows Omarchy live |
+| Charts/timeline | inline SVG / tiny canvas helper | no heavy chart library |
+| Offline/PWA | `manifest.json` + service worker caching only the static shell | installable, opens instantly |
+| Escape hatch | if a page outgrows htmx (e.g. live screen/timeline), swap **that page only** for a small Svelte/Preact island built once and committed as static files | avoids a Node build for the whole app |
+Excluded: Electron/Tauri (RAM, §7), SPA frameworks with a runtime build, any CDN at runtime (all assets vendored; works offline).
+
+## 11. Protocol, auth and security (D71, D73)
+- **Single source of truth stays the daemon.** The Web UI contains no business logic: it renders state by **revision number** (drops older revisions) and sends the same commands as `jarvis-ctl` (`talk`, `cancel`, `answer yes|no <token>`, `set …`, `ask <text>`). The latched-pre-boot-read bug (Kayra) is avoided by "subscribe, then re-read".
+- **Bind:** `127.0.0.1` by default. LAN/phone access is an explicit toggle (`ui.remote = off|lan|tailscale`), off until paired.
+- **Auth:** every request needs a **per-device token**. Loopback: token placed in a `0600` file opened by `jarvis ui` (URL fragment, never logged). Remote: **QR pairing** (one-time code, 60 s) → device token stored hashed; per-device **revoke**; idle expiry; optional PIN for floor actions.
+- **Transport:** loopback plain HTTP; remote = **HTTPS** (self-signed with pinned fingerprint shown in the QR, or Tailscale/`tailscale serve` certificates). Strict `Origin`/`Host` check on WebSocket (blocks DNS-rebinding and other-tab attacks), CSRF token on state-changing calls, tight CSP (no inline script, no third-party origins), `SameSite=Strict`.
+- **Scope of remote devices:** a phone gets chat, status, confirmations and push-to-talk. **Safety floor actions require the confirmation to come from a trusted device** (D63 spirit); secrets and key values are never sent to any client; screenshots to remote clients follow `privacy.screen_to_cloud`.
+- **Privacy:** UI shows an "audio leaving this machine" indicator; the audit log is local; no analytics, no external fonts or scripts.
+- Remote-control hooks already planned in [remote-control-future](../future/remote-control-future.md) become the **same** API (that doc's "future app" is just this PWA plus push).
+
+## 12. Look and feel — Jarvis HUD style, Omarchy-themed (D72)
+- **Default web theme = "Jarvis HUD":** dark glass panels, thin cyan/amber line accents, monospaced numerics, subtle scan-line/grid background, an **arc-reactor orb** (concentric rings that react to loudness and state) as the persistent header element. Accent colour is taken from the active Omarchy theme so it still follows the desktop.
+- **Follow Omarchy:** colours read live from `~/.local/state/omarchy/current/theme/colors.toml` (via a tiny daemon endpoint `/theme.css`); no hard-coded colours outside the theme file. A "classic" light/dark switch exists for readability.
+- **Mascots stay optional:** Auren/Veyra characters are QML (overlay only). The web header shows the orb; an SVG/Lottie port of a mascot is a ➕ later item, not required.
+- **Idle cost:** animations stop when state is idle and when the tab is hidden (`visibilitychange`); `prefers-reduced-motion` honoured; no continuous full-screen blur (CPU-composited in browsers) — blur is cached/static.
+- **HUD mode** (D33/D34 extension): full-screen route `/hud` showing orb + tiles from existing services; shares the same `jarvis.sock` events, no extra data collection.
+
+## 13. Resources and failure modes
+| Item | Plan |
+|---|---|
+| Daemon cost | HTTP/WebSocket server idle ≈ a few MB; no polling — push events only; coalesce loudness to ≤20 Hz and drop to 2 Hz when no client is subscribed |
+| Browser tab | only paid while open; hidden tab pauses animation and drops to state-only events |
+| Crash isolation | UI server crash must not stop the voice loop (own task, restart-on-failure); the Quickshell overlay keeps working without it |
+| Browser not default / no browser | `jarvis ui --print-url`; overlay and bar panel still give confirmations |
+| Port clash | choose a free port at start, write it to the runtime dir; `jarvis doctor` reports it |
+| Stale assets after update | assets are hashed/versioned; service worker refreshes on version change |
+
+## 14. Build order and tests
+> The M-labels below are UI phases. Where each page lands in the main build is set by [BUILD-ORDER.md](../overview/BUILD-ORDER.md): base server v1.4, core pages v1.8, Safety v1.9, History/Memory v1.13, Screen & browser v1.23, Memory (full) v1.24, Research v1.25, Tasks/Diagnostics v1.26, Devices/Phone v1.28, HUD and Updates v1.29.
+- **M0:** daemon HTTP + `/ws` hello-world with token auth; `jarvis ui` opens it; mirror state in a plain page (proves reconnect on daemon restart, revision dropping).
+- **M1:** Home/Live, Chat, confirm banner, Settings (voice audition, brain, safety); Quickshell overlay + slim bar panel read `jarvis.sock`.
+- **M2:** Timeline, Memory, History, Diagnostics, Tasks; theme endpoint.
+- **M3:** Devices/Phone (pairing, HTTPS, PWA, push); Screen & browser; Research.
+- **Later:** Automations editor, HUD page, mascot ports, Updates.
+- **Tests (`usertests/12_ui` + `tests/`):** WebSocket event-replay tests with a stub daemon; auth/Origin/CSRF negative tests; pairing/revoke flow; "daemon restarts → page reconnects, no stale state"; Playwright smoke test of each page against the stub (screenshots kept as eval artefacts); idle-RAM and idle-CPU of daemon-with-UI recorded (target to be set after M0 measurement — **no figure assumed here**).
+
+## 15. Open items
+- Pick port range, Python HTTP framework, and confirm WebSocket server cost inside the existing event loop (measure in M0).
+- Confirm Quickshell plugin-in-shell route for the overlay on the installed Omarchy shell version (Auren ran it as a separate instance).
+- Decide HTTPS approach for LAN (self-signed + pinned fingerprint vs Tailscale-only).
+- Decide whether the Orb is drawn as SVG/CSS or canvas (measure idle CPU).
+- HUD tile list (weather source, calendar via D56).

@@ -1,0 +1,142 @@
+"""Screen actions (family L): what's on screen, read it out, copy its text, click a word, screenshots.
+
+Importing this module registers them with the gate. Everything is read from the focused window
+with OCR (hands/screen.py), so it works in any app — and stays on this computer. Understanding a
+picture (an error, a chart) needs a vision model and arrives with the brains (v1.12 / v1.15).
+
+Clicking by visible text (Kayra's rules): the whole phrase, a fresh look every time (never an old
+picture), exactly one match or you say which one ("the second Save"), never Jarvis's own overlay,
+and a click on a risky word ("Send", "Delete", "Pay" …) always asks first, at every safety level.
+"""
+
+from jarvis.actions.registry import Spec, register
+from jarvis.hands import hyprland, keymouse, screen, tools
+
+SPOKEN_WORDS = 80  # "read this to me" reads at most this many words; the rest is for the screen
+# A click on one of these can't be taken back (Kayra's risky-word list, safety.md §2): always ask.
+RISKY = {"send", "delete", "remove", "pay", "buy", "purchase", "order", "submit", "post", "publish", "confirm",
+         "transfer", "uninstall", "install", "format", "erase", "discard", "reset", "share", "accept", "allow",
+         "unsubscribe", "leave", "sign out", "log out", "end call", "empty trash", "place order", "checkout"}
+ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "last": -1}
+
+
+def _read() -> tuple[list[str], str]:
+    """(lines of text, window title) of the focused window."""
+    words, title = screen.read_window()
+    return [line for line in screen.lines(words) if len(line) > 1], title
+
+
+def _describe(_args: dict) -> str:
+    """'In Claude: …the first few real lines…' — a short look, not the whole window."""
+    found, title = _read()
+    lines = [line for line in found if _real_words(line) >= 3][:3]  # skip icons and lone labels
+    if not lines:
+        return f"That's {title}, but I can't read any text in it."
+    return f"That's {title}. It says: " + " … ".join(lines)
+
+
+def _real_words(line: str) -> int:
+    """How many real words a line has (two or more letters): OCR reads icons as "B & D" or "<>"."""
+    return sum(1 for word in line.split() if sum(ch.isalpha() for ch in word) >= 2)
+
+
+def _read_out(_args: dict) -> str:
+    """The window's text, up to SPOKEN_WORDS words."""
+    found, _title = _read()
+    words = " ".join(found).split()
+    if not words:
+        return "I can't read any text there."
+    return " ".join(words[:SPOKEN_WORDS]) + (" … and more." if len(words) > SPOKEN_WORDS else "")
+
+
+def _copy_text(_args: dict) -> str:
+    """Put the window's text on the clipboard, one line per line."""
+    found, _title = _read()
+    if not found:
+        raise LookupError("I can't read any text there")
+    keymouse.copy("\n".join(found))
+    return f"Copied {len(found)} lines."
+
+
+register(Spec(
+    kind="screen.describe", title="Say what's on the screen", risk="read",
+    run=_describe, describe=lambda a: "look at the screen", example={},
+))
+
+register(Spec(
+    kind="screen.read", title="Read the screen's text aloud", risk="read",
+    run=_read_out, describe=lambda a: "read the screen", example={},
+))
+
+register(Spec(
+    kind="screen.copy_text", title="Copy the text on the screen", risk="change",
+    run=_copy_text, describe=lambda a: "copy the text on the screen to the clipboard",
+    snapshot=lambda a: keymouse.clipboard(), undo=lambda a, before: keymouse.copy(before),
+    example={},
+))
+
+
+# ---------- clicking by visible text ----------
+
+def click_risk(args: dict) -> str:
+    """'floor' (always asks) when the phrase contains a risky word, else 'change'."""
+    text = " ".join(str(args.get("text", "")).lower().split())
+    return "floor" if any(f" {risky} " in f" {text} " for risky in RISKY) else "change"
+
+
+def _click(args: dict) -> str:
+    """Find the phrase in the bound (or focused) window right now and click it."""
+    phrase = str(args.get("text", "")).strip()
+    if not phrase:
+        raise ValueError("what should I click?")
+    address = args.get("address")
+    if address:  # target binding: the window the request was about, brought forward if needed
+        window = hyprland.find(address)
+        if window is None:
+            raise LookupError("that window is gone")
+        active = hyprland.active()
+        if active is None or active.address != address:
+            hyprland.focus(window)
+    points = screen.find(screen.read_window()[0], phrase)
+    ordinal = int(args.get("ordinal") or 0)
+    if not points:
+        raise LookupError(f"I can't see \"{phrase}\" on the screen")
+    if len(points) > 1 and not ordinal:
+        raise LookupError(f"I see \"{phrase}\" {len(points)} times. Say the first, second … or last one")
+    if ordinal > len(points):
+        raise LookupError(f"I only see \"{phrase}\" {len(points)} times")
+    index = ordinal - 1 if ordinal > 0 else (-1 if ordinal < 0 else 0)  # -1 = the last one
+    x, y = points[index]
+    keymouse.click(str(args.get("button", "left")), x, y, bool(args.get("double")))
+    return "Clicked." if tools.DRY_RUN is None else f"Would click at {x}, {y}."
+
+
+def _click_words(args: dict) -> str:
+    """'click "Send" in WhatsApp' — for the question, so you know exactly what will be clicked."""
+    which = {v: k for k, v in ORDINALS.items()}.get(int(args.get("ordinal") or 0), "")
+    kind = {"right": "right-click", "middle": "middle-click"}.get(str(args.get("button")), "click")
+    where = f" in {args['title']}" if args.get("title") else ""
+    double = "double-" if args.get("double") else ""
+    which = f"{which} " if which else ""
+    return f"{double}{kind} {which}\"{args.get('text')}\"{where}"
+
+
+register(Spec(
+    kind="screen.click", title="Click a word or button by its text", risk="change", risk_of=click_risk,
+    run=_click, describe=_click_words,
+    args={"text": "the words on the button or link", "ordinal": "1, 2, 3 … or -1 for the last (optional)",
+          "button": "left | right | middle (optional)", "double": "true for a double click (optional)",
+          "address": "the window (optional: the focused one)", "title": "its title, for the question (optional)"},
+    example={"text": "Jarvis usertest button that does not exist"},
+))
+
+
+# ---------- screenshots you ask for ----------
+
+register(Spec(
+    kind="screenshot.take", title="Take a screenshot", risk="change",
+    run=lambda a: f"Screenshot saved as {screen.save_screenshot(str(a.get('what', 'screen'))).name} and copied.",
+    describe=lambda a: f"take a screenshot of the {a.get('what', 'screen')}",
+    args={"what": "screen | window | region (you drag a box)"},
+    example={"what": "window"},
+))

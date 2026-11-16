@@ -1,0 +1,109 @@
+"""Web UI server: login, every security check, commands over /api, and live events over /ws."""
+
+import asyncio
+
+import aiohttp
+
+import main
+from jarvis.core import config, paths
+from jarvis.ipc import web
+
+
+def run_with_web(check):
+    """Start a real daemon with its web UI on a free port, run async `check(base_url)`, then stop it."""
+    async def scenario():
+        paths.ensure()
+        config.write_default_file()
+        config.set_value("ui.port", 0)  # any free port, so tests never clash with a running Jarvis
+        daemon = main.Daemon()
+        task = asyncio.create_task(daemon.run())
+        for _ in range(200):
+            if web.port_file().exists():
+                break
+            await asyncio.sleep(0.02)
+        try:
+            return await check(f"http://127.0.0.1:{web.port_file().read_text()}")
+        finally:
+            daemon.stop.set()
+            await task
+
+    return asyncio.run(scenario())
+
+
+HEADERS = {"X-Jarvis": "1"}
+
+
+def session() -> aiohttp.ClientSession:
+    """A client that keeps cookies from 127.0.0.1 (aiohttp refuses cookies from IP addresses by default)."""
+    return aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True))
+
+
+async def login(session: aiohttp.ClientSession, base: str) -> None:
+    """Log in the way the page does: POST the token, get the cookie."""
+    async with session.post(f"{base}/api/login", json={"token": web.ui_token()}, headers=HEADERS) as r:
+        assert r.status == 200
+
+
+def test_security_checks(capsys):
+    async def check(base):
+        async with session() as s:
+            async with s.get(f"{base}/") as r:  # the page itself is public and locked down by CSP
+                assert r.status == 200 and "script-src 'self'" in r.headers["Content-Security-Policy"]
+            async with s.get(f"{base}/api/status") as r:
+                assert r.status == 401  # no cookie
+            async with s.get(f"{base}/", headers={"Host": "evil.com"}) as r:
+                assert r.status == 403  # DNS rebinding
+            async with s.post(f"{base}/api/login", json={"token": web.ui_token()},
+                              headers={**HEADERS, "Origin": "http://evil.com"}) as r:
+                assert r.status == 403  # another website
+            async with s.post(f"{base}/api/login", json={"token": web.ui_token()}) as r:
+                assert r.status == 403  # no X-Jarvis header (CSRF)
+            async with s.post(f"{base}/api/login", json={"token": "wrong"}, headers=HEADERS) as r:
+                assert r.status == 401
+            await login(s, base)
+            async with s.get(f"{base}/api/status") as r:
+                assert r.status == 200 and (await r.json())["result"]["state"] == "idle"
+            async with s.post(f"{base}/api/bogus", json={}, headers=HEADERS) as r:
+                assert r.status == 404
+            async with s.post(f"{base}/api/set", json={"key": "nope"}, headers=HEADERS) as r:
+                assert r.status == 400  # bad arguments: an error reply, the daemon keeps running
+
+    run_with_web(check)
+
+
+def test_websocket_events(capsys):
+    async def check(base):
+        async with session() as s:
+            await login(s, base)
+            async with s.ws_connect(f"{base}/ws", headers={"Origin": base}) as ws:
+                assert (await ws.receive_json())["event"] == "snapshot"
+                async with s.post(f"{base}/api/ask", json={"text": "hello"}, headers=HEADERS) as r:
+                    assert (await r.json())["ok"]
+                seen = []
+                while not seen or seen[-1].get("state") != "idle":
+                    seen.append(await asyncio.wait_for(ws.receive_json(), 5))
+                return seen
+
+    seen = run_with_web(check)
+    assert [e["state"] for e in seen if e["event"] == "state"] == ["thinking", "speaking", "idle"]
+    assert any(e["event"] == "turn" and e["origin"] == "ui" for e in seen)
+
+
+def test_built_ui_is_served_with_its_assets(capsys):
+    """The Vue build (ui/web/dist) is served at / and /assets; without a build, / explains how to make one."""
+    async def check(base):
+        async with session() as s:
+            async with s.get(f"{base}/") as r:
+                page = await r.text()
+            if not web.DIST.joinpath("index.html").exists():
+                return page, None
+            asset = next((web.DIST / "assets").glob("index-*.js")).name
+            async with s.get(f"{base}/assets/{asset}") as r:
+                return page, (r.status, r.headers.get("Content-Security-Policy"))
+
+    page, asset = run_with_web(check)
+    if asset is None:
+        assert "isn't built yet" in page
+    else:
+        assert '<div id="app">' in page and asset[0] == 200 and "script-src 'self'" in asset[1]
+

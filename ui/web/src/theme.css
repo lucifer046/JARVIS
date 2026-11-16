@@ -1,0 +1,169 @@
+/* Jarvis web UI theme (v1.8): warm cream + chocolate brown, skeuomorphic, fluid motion.
+
+   Surfaces feel physical: a light top edge (inset highlight), a soft deep shadow underneath,
+   and pressed states that sink. Colours are tokens below; change them here only.
+   Motion: one easing curve, short and calm; everything stops with "reduce motion" (bottom). */
+
+@import "@fontsource-variable/inter";
+
+:root {
+  /* cream: page, sheet, cards */
+  --cream-0: #e9e2d7;
+  --cream-1: #f1ece4;
+  --cream-2: #f8f5f0;
+  --cream-3: #e7dfd3;
+  --cream-edge: rgba(255, 255, 255, 0.85);
+  /* chocolate: bars, rail, tab bar, dark buttons */
+  --choc-950: #1f1713;
+  --choc-900: #2a201a;
+  --choc-800: #3b2e26;
+  --choc-700: #514035;
+  --choc-300: #b9a597;
+  /* text */
+  --ink: #2a211c;
+  --ink-2: #6e6158;
+  --ink-3: #a3958a;
+  --on-choc: #f3ece3;
+  --on-choc-2: #b7a89c;
+  /* accents (charts, chips, states) */
+  --coral: #e0745e;
+  --coral-soft: rgba(224, 116, 94, 0.18);
+  --mint: #6fc2ab;
+  --mint-soft: #d6efe7;
+  --green: #4c9a67;
+  --red: #cf5a49;
+  --amber: #e3a73f;
+  --blue: #4f7fe0;
+  --violet: #8a6cf0;
+  /* shadows */
+  --shadow-card: 0 1px 0 var(--cream-edge) inset, 0 -1px 0 rgba(120, 90, 60, 0.06) inset,
+                 0 16px 34px -18px rgba(76, 50, 30, 0.38), 0 2px 5px rgba(76, 50, 30, 0.07);
+  --shadow-lift: 0 1px 0 var(--cream-edge) inset, 0 26px 44px -20px rgba(76, 50, 30, 0.45),
+                 0 4px 10px rgba(76, 50, 30, 0.08);
+  --shadow-choc: 0 1px 0 rgba(255, 255, 255, 0.12) inset, 0 -1px 0 rgba(0, 0, 0, 0.45) inset,
+                 0 20px 40px -18px rgba(40, 24, 14, 0.65), 0 3px 8px rgba(40, 24, 14, 0.25);
+  --shadow-inset: inset 0 2px 5px rgba(86, 58, 38, 0.16), inset 0 -1px 0 var(--cream-edge);
+  /* shape + motion */
+  --r-sheet: 34px;
+  --r-card: 22px;
+  --r-pill: 999px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --fast: 160ms;
+  --mid: 320ms;
+  --slow: 620ms;
+  font-family: "Inter Variable", system-ui, sans-serif;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  background:
+    radial-gradient(1200px 700px at 50% -10%, #f6f1ea 0%, transparent 60%),
+    linear-gradient(180deg, var(--cream-0), #e2d9cc);
+  background-attachment: fixed;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+::selection { background: var(--coral-soft); }
+
+/* ---------- surfaces ---------- */
+.sheet {
+  background: linear-gradient(180deg, var(--cream-1), #ebe4da);
+  border-radius: var(--r-sheet);
+  box-shadow: 0 1px 0 var(--cream-edge) inset, 0 40px 80px -36px rgba(70, 45, 25, 0.45),
+              0 6px 14px rgba(70, 45, 25, 0.08);
+}
+.card {
+  position: relative;
+  background: linear-gradient(180deg, var(--cream-2) 0%, #f1ece4 100%);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-card);
+  padding: 18px;
+  transition: transform var(--mid) var(--ease), box-shadow var(--mid) var(--ease);
+}
+.card.hover:hover { transform: translateY(-3px); box-shadow: var(--shadow-lift); }
+.card.mint { background: linear-gradient(160deg, var(--mint-soft) 0%, var(--cream-2) 46%); }
+.choc {
+  background: linear-gradient(180deg, var(--choc-800), var(--choc-900));
+  color: var(--on-choc);
+  box-shadow: var(--shadow-choc);
+}
+.inset { background: var(--cream-3); box-shadow: var(--shadow-inset); border-radius: 14px; }
+
+/* ---------- type ---------- */
+h1 { font-size: clamp(26px, 3.2vw, 38px); font-weight: 600; letter-spacing: -0.02em; margin: 0; }
+h2 { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
+.label { font-size: 13px; color: var(--ink-2); font-weight: 500; }
+.muted { color: var(--ink-2); }
+.faint { color: var(--ink-3); }
+.big { font-size: 30px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.mono { font-family: ui-monospace, "JetBrains Mono", monospace; }
+
+/* ---------- controls ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 40px; padding: 0 18px; border: 0; border-radius: var(--r-pill); cursor: pointer;
+  background: linear-gradient(180deg, #fbf8f4, #ece5db); color: var(--ink);
+  box-shadow: var(--shadow-card); font-weight: 500;
+  transition: transform var(--fast) var(--ease), box-shadow var(--fast) var(--ease), background var(--mid);
+}
+.btn:hover { transform: translateY(-1px); box-shadow: var(--shadow-lift); }
+.btn:active { transform: translateY(1px); box-shadow: var(--shadow-inset); }
+.btn.dark { background: linear-gradient(180deg, var(--choc-700), var(--choc-900)); color: var(--on-choc);
+            box-shadow: var(--shadow-choc); }
+.btn.small { height: 32px; padding: 0 12px; font-size: 13px; }
+.btn:disabled { opacity: 0.5; cursor: default; transform: none; }
+.btn:focus-visible, .seg button:focus-visible, input:focus-visible { outline: 2px solid var(--choc-700); outline-offset: 2px; }
+
+.field {
+  height: 40px; padding: 0 14px; border: 0; border-radius: 12px; min-width: 0;
+  background: var(--cream-3); box-shadow: var(--shadow-inset); outline: none;
+}
+
+/* segmented control (This week / This month …) with a sliding thumb */
+.seg {
+  position: relative; display: inline-flex; padding: 4px; border-radius: var(--r-pill);
+  background: var(--cream-3); box-shadow: var(--shadow-inset);
+}
+.seg button {
+  position: relative; z-index: 1; border: 0; background: none; cursor: pointer;
+  height: 32px; padding: 0 14px; border-radius: var(--r-pill); font-size: 13px; font-weight: 500;
+  color: var(--ink-2); transition: color var(--mid) var(--ease);
+}
+.seg button.on { color: var(--on-choc); }
+.seg .thumb {
+  position: absolute; top: 4px; bottom: 4px; border-radius: var(--r-pill);
+  background: linear-gradient(180deg, var(--choc-700), var(--choc-900)); box-shadow: var(--shadow-choc);
+  transition: left var(--mid) var(--ease), width var(--mid) var(--ease);
+}
+
+/* small change chips: ↑ 8% vs last period */
+.chip {
+  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px;
+  border-radius: var(--r-pill); font-size: 12px; font-weight: 600; background: var(--cream-3);
+}
+.chip.up { color: var(--green); background: rgba(76, 154, 103, 0.12); }
+.chip.down { color: var(--red); background: rgba(207, 90, 73, 0.12); }
+.chip.warn { color: #9a6a12; background: rgba(227, 167, 63, 0.18); }
+.icon-chip {
+  display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%;
+  background: linear-gradient(180deg, #fbf8f4, #e9e1d6); box-shadow: var(--shadow-card); color: var(--choc-700);
+}
+
+/* ---------- motion ---------- */
+.rise { animation: rise var(--slow) var(--ease) both; animation-delay: calc(var(--i, 0) * 60ms); }
+@keyframes rise { from { opacity: 0; transform: translateY(14px) scale(0.985); } }
+
+.page-enter-active { transition: opacity 420ms var(--ease), transform 420ms var(--ease); }
+.page-leave-active { transition: opacity 160ms ease-out, transform 160ms ease-out; }
+.page-enter-from { opacity: 0; transform: translateY(16px) scale(0.99); }
+.page-leave-to { opacity: 0; transform: translateY(-6px); }
+
+.list-enter-active { transition: opacity var(--mid) var(--ease), transform var(--mid) var(--ease); }
+.list-enter-from { opacity: 0; transform: translateY(8px); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important;
+                           transition-duration: 1ms !important; }
+}

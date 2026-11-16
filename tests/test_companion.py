@@ -1,0 +1,204 @@
+"""The desktop companion's daemon side (v1.18): the jarvis.localhost address, opening the web UI as an
+app window, the [companion] settings in the snapshot, the new events and commands, today's numbers,
+setup.py's launcher entry, and that every QML file stays within the size limit.
+
+No test opens a window: the QML itself is checked by usertests/companion.py (gallery, cycle, panel).
+"""
+
+import asyncio
+import json
+import time
+from pathlib import Path
+
+import main
+import setup
+from jarvis.actions.gate import Gate
+from jarvis.actions.registry import Action
+from jarvis.brain import orchestrator
+from jarvis.core import config, paths
+from jarvis.core.events import Bus
+from jarvis.ipc import web
+from jarvis.services import history
+from tests.test_web import HEADERS, login, run_with_web, session
+
+UI = Path(__file__).resolve().parents[1] / "ui" / "quickshell"
+
+
+# ---------- the web UI address (D101) ----------
+
+def test_jarvis_localhost_is_allowed_and_ui_url_uses_it(capsys):
+    async def check(base):
+        port = base.rsplit(":", 1)[1]
+        async with session() as s:
+            for host in (f"jarvis.localhost:{port}", f"localhost:{port}", f"[::1]:{port}"):
+                async with s.get(f"{base}/", headers={"Host": host}) as r:
+                    assert r.status == 200, host
+            async with s.get(f"{base}/", headers={"Host": f"jarvis.example.com:{port}"}) as r:
+                assert r.status == 403  # only our own names (DNS rebinding)
+            async with s.post(f"{base}/api/login", json={"token": web.ui_token()},
+                              headers={**HEADERS, "Origin": f"http://jarvis.localhost:{port}"}) as r:
+                assert r.status == 200  # the app window's own origin
+        url = web.ui_url("history")
+        assert url.startswith(f"http://jarvis.localhost:{port}/#token=") and url.endswith("&page=history")
+
+    run_with_web(check)
+
+
+def test_ui_url_refuses_unknown_pages():
+    paths.ensure()
+    web.port_file().parent.mkdir(parents=True, exist_ok=True)
+    web.port_file().write_text("8765")
+    try:
+        try:
+            web.ui_url("../evil")
+            raise AssertionError("an unknown page was accepted")
+        except ValueError:
+            pass
+    finally:
+        web.port_file().unlink()
+
+
+def test_open_command_prefers_a_chrome_app_window(monkeypatch):
+    paths.ensure()
+    monkeypatch.setattr(web.shutil, "which", lambda name: "/usr/bin/" + name if name == "google-chrome" else None)
+    command = web.open_command("http://jarvis.localhost:8765/#token=x")
+    assert command == ["google-chrome", "--profile-directory=Default", "--app=http://jarvis.localhost:8765/#token=x"]
+    monkeypatch.setattr(web.shutil, "which", lambda name: None)
+    assert web.open_command("http://x/")[0] == "xdg-open"  # no Chrome: the default browser
+
+
+# ---------- snapshot, settings, commands ----------
+
+def test_snapshot_has_the_companion_settings_and_set_publishes_them(capsys):
+    async def check(base):
+        async with session() as s:
+            await login(s, base)
+            async with s.get(f"{base}/api/status") as r:
+                snap = (await r.json())["result"]
+            assert snap["companion"]["character"] == "jarvis" and snap["answering"] is None
+            async with s.post(f"{base}/api/set", json={"key": "companion.character", "value": "veyra"},
+                              headers=HEADERS) as r:
+                assert (await r.json())["result"] == {"companion.character": "veyra"}
+            async with s.post(f"{base}/api/today", json={}, headers=HEADERS) as r:
+                assert (await r.json())["result"]["requests"] == 0
+            async with s.post(f"{base}/api/fresh", json={}, headers=HEADERS) as r:
+                assert (await r.json())["result"] == "fresh conversation"
+            async with s.post(f"{base}/api/switch", json={"name": "bogus", "on": True}, headers=HEADERS) as r:
+                assert r.status == 400
+
+    run_with_web(check)
+    assert config.get("companion.character") == "veyra"
+
+
+def test_a_running_action_is_published_before_it_finishes():
+    async def scenario():
+        bus = Bus()
+        queue = bus.subscribe()
+        gate = Gate(bus.publish)
+        await gate._run(Action("jarvis.setting", {"key": "voice.speed", "value": 1.1}, "cli"))
+        events = [queue.get_nowait() for _ in range(queue.qsize())]
+        return [e["event"] for e in events], events[0]
+
+    paths.ensure()
+    names, first = asyncio.run(scenario())
+    assert names[0] == "doing" and names[-1] == "action"
+    assert first["kind"] == "jarvis.setting" and "voice.speed" in first["text"]
+
+
+def test_fresh_forgets_what_it_points_at():
+    orchestrator._STATE["target"] = {"app": "firefox", "at": time.time()}
+    orchestrator.fresh()
+    assert orchestrator.last_target() is None
+
+
+def test_today_counts_only_todays_heard_turns():
+    paths.ensure()
+    now = time.time()
+    turns = [{"at": now, "text": "volume up", "tier": "rule", "actions": [{"kind": "volume.set", "status": "done"}],
+              "ms": {"first_words": 300}},
+             {"at": now, "text": "what is a qubit", "tier": "claude", "actions": None, "ms": {"first_words": 900}},
+             {"at": now, "text": None, "tier": None},  # nothing heard: not a request
+             {"at": now - 3 * 86400, "text": "old", "tier": "claude"}]
+    (paths.folder("data") / "turns.jsonl").write_text("".join(json.dumps(t) + "\n" for t in turns))
+    numbers = history.today()
+    assert numbers["requests"] == 2 and numbers["brains"] == {"rule": 1, "claude": 1}
+    assert numbers["actions"] == 1 and numbers["first_words_ms"] == 900
+
+
+def test_the_daemon_passes_the_place_file_to_the_overlay(monkeypatch):
+    started = []
+    monkeypatch.setattr(main.shutil, "which", lambda name: "/usr/bin/qs")
+    monkeypatch.setattr(main.subprocess, "Popen", lambda args, **kw: started.append((args, kw["env"])) or _Done())
+
+    async def check(base):
+        return None
+
+    config.set_value("companion.enabled", True)
+    run_with_web(check)
+    args, env = started[0]
+    assert args[:2] == ["qs", "-p"] and args[2].endswith("ui/quickshell")
+    assert env["JARVIS_COMPANION_PLACE"] == str(paths.folder("data") / "companion.json")
+
+
+class _Done:
+    """A stand-in for the overlay process (already finished)."""
+    def poll(self):
+        """Finished."""
+        return 0
+
+
+# ---------- setup.py and the QML files ----------
+
+def test_launcher_entry_opens_the_web_ui_and_is_marked_as_ours():
+    entry = setup.launcher_entry()
+    assert "Name=Jarvis" in entry and entry.splitlines()[4].endswith("run.py ui") and "X-Jarvis=1" in entry
+
+
+def test_no_screen_share_rule_matches_the_overlay_layer_names():
+    rule = setup.key_lines()[-1]
+    assert "no_screen_share = true" in rule and "^jarvis-(overlay|bubble)$" in rule
+    shell = (UI / "shell.qml").read_text()
+    for name in ("jarvis-overlay", "jarvis-bubble"):
+        assert f'WlrLayershell.namespace: "{name}"' in shell
+    assert "jarvis-overlay" in (Path(__file__).resolve().parents[1] / "jarvis" / "hands" / "screen.py").read_text()
+
+
+def test_every_qml_file_is_within_the_size_limit_and_speech_is_plain_text():
+    for file in UI.rglob("*.qml"):
+        assert len(file.read_text().splitlines()) <= 600, file
+    # bubble and panel text comes from speech: it must never be read as markup (companion.md §0)
+    for name in ("shell.qml", "PageHome.qml"):
+        text = (UI / name).read_text()
+        assert "textFormat: Text.PlainText" in text and "Text.RichText" not in text and "StyledText" not in text
+
+
+# ---------- show in screen shares (owner's request after the install) ----------
+
+def test_an_old_share_rule_line_is_replaced_not_doubled():
+    old = 'hl.layer_rule({ match = { namespace = "^jarvis-(overlay|bubble)$" }, no_screen_share = true })'
+    before = ["bind A", "", setup.BIND_MARK, *setup.key_lines()[:3], old, "bind B"]
+    after, added = setup.add_keys(before)
+    assert old not in after and after.count(setup.key_lines()[-1]) == 1 and added == ["the no-screen-share rule"]
+    assert setup.remove_keys(after) == ["bind A", "", "bind B"]
+
+
+def test_the_share_rule_is_switchable_and_reads_the_setting():
+    rule = setup.key_lines()[-1]
+    assert rule.startswith("JARVIS_NO_SHARE = hl.layer_rule(") and str(setup.config_toml()) in rule
+    assert "show_in_shares%s*=%s*true" in rule  # what config.toml says when you turn it on
+    config.set_value("companion.show_in_shares", True)
+    assert "show_in_shares = true" in paths.config_file().read_text()
+
+
+def test_turning_show_in_shares_on_switches_the_rule_off(monkeypatch):
+    from jarvis.hands import hyprland
+    from jarvis.services import conversation
+
+    sent = []
+    monkeypatch.setattr(hyprland, "SEND", lambda command: sent.append(command) or "ok")
+    config.set_value("companion.show_in_shares", True)
+    conversation.apply_share_setting()
+    config.set_value("companion.show_in_shares", False)
+    conversation.apply_share_setting()
+    assert sent == ["eval if JARVIS_NO_SHARE then JARVIS_NO_SHARE:set_enabled(false) end",
+                    "eval if JARVIS_NO_SHARE then JARVIS_NO_SHARE:set_enabled(true) end"]

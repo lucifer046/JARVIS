@@ -1,0 +1,226 @@
+"""Windows and workspaces through Hyprland's own socket (family A, hands.md §2).
+
+    hyprland.go_to_workspace("3")
+    hyprland.window_state(hyprland.active(), "fullscreen")
+
+Why the socket and not `hyprctl`: it is the same request without starting a process (~0.1 ms).
+The socket is $XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock; a leading "j/"
+asks for JSON.
+
+Kayra lesson (Hyprland 0.55+): `dispatch` now takes a Lua expression such as
+`hl.dsp.focus({ workspace = "3" })`. The old form gets an error *string* back, not a refused
+connection, so a client that took "any reply" as success silently did nothing. dispatch() tries
+Lua first, falls back to the old form, and counts only a literal "ok" as success.
+
+Jarvis's own windows are never targets (automation-catalog §P).
+"""
+
+import json
+import os
+import socket
+from dataclasses import dataclass
+
+from jarvis.hands import tools
+
+TIMEOUT_S = 0.5
+OWN_CLASSES = ("jarvis",)  # window classes that belong to Jarvis itself (never closed or moved)
+_LUA = {"works": None}  # learned from the first dispatch: does this Hyprland speak Lua?
+
+
+# ---------- the socket ----------
+
+def socket_path() -> str | None:
+    """The request socket, or None when this isn't a Hyprland session."""
+    signature = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+    if not signature:
+        return None
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    path = os.path.join(runtime, "hypr", signature, ".socket.sock")
+    return path if os.path.exists(path) else None
+
+
+def _send(command: str) -> str | None:
+    """One request, the raw reply (tests swap SEND for a fake). None when Hyprland can't be reached."""
+    path = socket_path()
+    if not path:
+        return None
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(TIMEOUT_S)
+            sock.connect(path)
+            sock.sendall(command.encode())
+            chunks = []
+            while data := sock.recv(65536):
+                chunks.append(data)
+        return b"".join(chunks).decode(errors="replace")
+    except OSError:
+        return None
+
+
+SEND = _send
+
+
+def ask(what: str):
+    """A JSON query such as "clients" or "activeworkspace". Raises Unavailable without Hyprland."""
+    reply = SEND("j/" + what)
+    if reply is None:
+        raise tools.Unavailable("Hyprland isn't reachable")
+    try:
+        return json.loads(reply)
+    except ValueError as error:
+        raise RuntimeError(f"Hyprland gave an odd answer to {what}") from error
+
+
+def lua(value) -> str:
+    """A Lua literal for a dispatch argument (strings are quoted and escaped)."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int | float):
+        return str(value)
+    text = str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
+    return f'"{text}"'
+
+
+def dispatch(lua_call: str, legacy: str) -> None:
+    """Run one dispatcher: the Lua form first, then the old form. Raises unless Hyprland said "ok"."""
+    if tools.DRY_RUN is not None:
+        tools.DRY_RUN.append(f"hyprland dispatch {lua_call}")
+        return
+    if _LUA["works"] is not False and (SEND(f"dispatch {lua_call}") or "").strip() == "ok":
+        _LUA["works"] = True
+        return
+    if _LUA["works"] is not True and (SEND(f"dispatch {legacy}") or "").strip() == "ok":
+        _LUA["works"] = False
+        return
+    raise RuntimeError("Hyprland refused that")
+
+
+def show_in_shares(show: bool) -> None:
+    """Let screen shares and recordings see Jarvis's character and bubble (True), or black them out (False).
+
+    Turns the layer rule JARVIS_NO_SHARE on or off while Hyprland runs (setup.py --desktop puts it in
+    bindings.lua; that line also reads companion.show_in_shares, so a config reload keeps the choice).
+    This is the companion's own look, set only by you (companion.show_in_shares), not a gate Action.
+    Raises Unavailable without Hyprland, RuntimeError if Hyprland refused.
+    """
+    reply = SEND(f"eval if JARVIS_NO_SHARE then JARVIS_NO_SHARE:set_enabled({lua(not show)}) end")
+    if reply is None:
+        raise tools.Unavailable("Hyprland isn't reachable")
+    if reply.strip() != "ok":
+        raise RuntimeError(f"Hyprland refused the share setting: {reply.strip()[:80]}")
+
+
+# ---------- windows ----------
+
+@dataclass
+class Window:
+    """One window, as Hyprland reports it (only the fields Jarvis uses)."""
+    address: str
+    app: str  # window class, e.g. "com.microsoft.VSCode"
+    title: str
+    workspace: str
+    floating: bool
+    fullscreen: int  # 0 none, 1 maximized, 2 fullscreen
+    pinned: bool
+    recent: int  # focus history: 0 = focused now, 1 = before that …
+
+    @property
+    def selector(self) -> str:
+        """How dispatchers name this exact window (never by name: by address)."""
+        return f"address:{self.address}"
+
+    @property
+    def own(self) -> bool:
+        """True for Jarvis's own windows."""
+        return any(name in self.app.lower() for name in OWN_CLASSES)
+
+
+def _window(client: dict) -> Window:
+    """A Window from one entry of `clients` / `activewindow`."""
+    return Window(client["address"], str(client.get("class") or client.get("initialClass") or ""),
+                  str(client.get("title") or ""), str((client.get("workspace") or {}).get("name", "")),
+                  bool(client.get("floating")), int(client.get("fullscreen") or 0), bool(client.get("pinned")),
+                  int(client.get("focusHistoryID", 99)))
+
+
+def windows(hidden: bool = False) -> list[Window]:
+    """Every window except Jarvis's own, most recently used first. hidden=True includes minimized ones."""
+    found = [_window(c) for c in ask("clients")
+             if c.get("mapped", True) and c.get("address") and (hidden or not _hidden(c))]
+    return sorted((w for w in found if not w.own), key=lambda w: w.recent)
+
+
+def _hidden(client: dict) -> bool:
+    """Hidden from view: minimized (a special workspace) or behind another tab in a group."""
+    return bool(client.get("hidden")) or str((client.get("workspace") or {}).get("name", "")).startswith("special:")
+
+
+def active() -> Window | None:
+    """The focused window, or None."""
+    client = ask("activewindow")
+    return _window(client) if isinstance(client, dict) and client.get("address") else None
+
+
+def find(address: str) -> Window | None:
+    """The window with this address, if it still exists (minimized ones too)."""
+    return next((w for w in windows(hidden=True) if w.address == address), None)
+
+
+def focus(window: Window) -> None:
+    """Bring a window to the front (switches to its workspace)."""
+    dispatch(f"hl.dsp.focus({{ window = {lua(window.selector)} }})", f"focuswindow {window.selector}")
+
+
+def close(window: Window) -> None:
+    """Ask a window to close (the app may still ask to save first)."""
+    dispatch(f"hl.dsp.window.close({{ window = {lua(window.selector)} }})", f"closewindow {window.selector}")
+
+
+# op -> (Lua call, old-style dispatcher, the field that shows it worked). All are toggles, so undo = same op.
+STATES = {
+    "maximize": ('fullscreen({{ mode = "maximized", action = "toggle", window = {w} }})', "fullscreen 1"),
+    "fullscreen": ('fullscreen({{ mode = "fullscreen", action = "toggle", window = {w} }})', "fullscreen 0"),
+    "float": ('float({{ action = "toggle", window = {w} }})', "togglefloating"),
+    "pin": ("pin({{ window = {w} }})", "pin"),
+}
+
+
+def window_state(window: Window, op: str) -> None:
+    """Toggle maximize / fullscreen / float / pin on one window."""
+    call, legacy = STATES[op]
+    dispatch("hl.dsp.window." + call.format(w=lua(window.selector)), f"{legacy} {window.selector}")
+
+
+def state_of(window: Window, op: str) -> bool:
+    """Is the window maximized / fullscreen / floating / pinned right now?"""
+    return {"maximize": window.fullscreen == 1, "fullscreen": window.fullscreen == 2,
+            "float": window.floating, "pin": window.pinned}[op]
+
+
+# ---------- workspaces ----------
+
+def current_workspace() -> str:
+    """The name of the workspace on screen ("1", "2" …)."""
+    return str(ask("activeworkspace").get("name", ""))
+
+
+def empty_workspace() -> str:
+    """The lowest-numbered workspace with no windows ("an empty workspace", automation-catalog A)."""
+    used = {w.workspace for w in windows()}
+    return str(next(n for n in range(1, 100) if str(n) not in used))
+
+
+def go_to_workspace(name: str) -> None:
+    """Switch the screen to a workspace."""
+    dispatch(f"hl.dsp.focus({{ workspace = {lua(name)} }})", f"workspace {name}")
+
+
+def move_to_workspace(window: Window, name: str) -> None:
+    """Move a window to another workspace without following it (you stay where you are)."""
+    dispatch(f"hl.dsp.window.move({{ workspace = {lua(name)}, follow = false, window = {lua(window.selector)} }})",
+             f"movetoworkspacesilent {name},{window.selector}")
+
+
+def move_cursor(x: int, y: int) -> None:
+    """Put the mouse pointer at screen position x, y (layout pixels)."""
+    dispatch(f"hl.dsp.cursor.move({{ x = {int(x)}, y = {int(y)} }})", f"movecursor {int(x)} {int(y)}")

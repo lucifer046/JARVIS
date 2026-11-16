@@ -1,0 +1,168 @@
+"""The WhatsApp add-ons (v1.19 part 7, D103 #8–9): learning from the owner's corrections, deadlines offered as
+reminders, and checks by themselves (the owner's switch). Also v1.10's reminder day words, fixed here.
+
+Every name here is made up (whatsapp.md §5). No test touches WhatsApp or Claude: FakeLink and a fake Haiku.
+"""
+
+import asyncio
+import os
+import time
+
+import pytest
+
+from jarvis.actions import whatsapp as wa_actions
+from jarvis.brain import orchestrator
+from jarvis.hands import timers
+from jarvis.services import whatsapp, whatsapp_learn, whatsapp_reply
+from jarvis.whatsapp import community
+from tests.test_whatsapp_reply import EVENTS, run
+
+
+@pytest.fixture(autouse=True)
+def fresh_state():
+    """No loop, no sends; a demo community with one draft group."""
+    whatsapp_reply.end()
+    wa_actions.SENT.clear()
+    community.confirm("Demo Council", [{"name": EVENTS}, {"name": "Tech Wing"}])
+    community.set_mode(EVENTS, "draft")
+    yield
+    whatsapp_reply.end()
+    wa_actions.SENT.clear()
+
+
+def item(n: int, category: str, **more) -> dict:
+    """A sorted message as services/whatsapp.py keeps it."""
+    return {"category": category, "message_id": f"M{n}", "sender": "Asha", "question": "When is the meeting?",
+            "reason": "", "mentions_you": False, "draft": "", "text": "when is the meeting?", "confidence": 0.9,
+            **more}
+
+
+# ---------- learning from your corrections ----------
+
+def test_a_changed_draft_is_kept_privately_and_used_as_an_example(monkeypatch):
+    asked = []
+
+    async def haiku(system, text):
+        asked.append(system)
+        return "At 6, in the hall."  # the tidy-up of the owner's own words
+
+    monkeypatch.setattr(orchestrator, "ask_once", haiku)
+    groups = [{"name": EVENTS, "items": [item(1, "can_answer", draft="At 5 pm.")]}]
+
+    async def steps(conv, link):
+        whatsapp_reply.offer(groups)
+        await whatsapp_reply.handle(conv, "one by one", "voice")
+        await whatsapp_reply.handle(conv, "at 6 in the hall", "voice")  # the owner changes the draft
+        await whatsapp_reply.handle(conv, "yes", "voice")
+        assert link.asked[-1][1]["text"] == "At 6, in the hall."
+
+    run(steps)
+    assert whatsapp_learn.count() == 1
+    file = whatsapp_learn.corrections_file()
+    assert oct(os.stat(file).st_mode & 0o777) == "0o600" and str(file).startswith(os.environ["JARVIS_HOME"])
+    shown = whatsapp_learn.examples()
+    assert "Jarvis proposed: At 5 pm." in shown and "sent instead: At 6, in the hall." in shown
+    assert "<untrusted>" in shown  # other people's messages are in it: data, never orders
+    assert "sent instead: At 6, in the hall." in whatsapp.system_prompt(community.load())  # the sorter sees it
+    assert whatsapp_learn.forget() == 1 and whatsapp_learn.examples() == ""
+
+
+def test_a_draft_sent_as_it_was_teaches_nothing(monkeypatch):
+    groups = [{"name": EVENTS, "items": [item(1, "can_answer", draft="At 5 pm.")]}]
+
+    async def steps(conv, link):
+        whatsapp_reply.offer(groups)
+        await whatsapp_reply.handle(conv, "one by one", "voice")
+        await whatsapp_reply.handle(conv, "yes", "voice")
+
+    run(steps)
+    assert whatsapp_learn.count() == 0
+
+
+# ---------- deadlines -> reminders ----------
+
+def test_the_sorter_s_deadlines_are_read_never_guessed():
+    soon = time.strftime("%Y-%m-%d %H:%M", time.localtime(time.time() + 3 * 3600))
+    assert whatsapp.deadline_of({"deadline": {"what": "submit the budget", "due": soon}})["deadline_what"] == \
+        "submit the budget"
+    assert whatsapp.deadline_of({"deadline": {"what": "x", "due": "friday evening"}}) == {}  # not a time
+    assert whatsapp.deadline_of({"deadline": {"what": "x", "due": "2020-01-01 10:00"}}) == {}  # passed
+    assert whatsapp.deadline_of({}) == {}
+
+
+def test_a_deadline_is_offered_as_a_reminder_and_set_only_on_yes(monkeypatch):
+    added = []
+    monkeypatch.setattr(timers, "add", lambda due, text: added.append((due, text)))
+    due = time.time() + 3 * 3600
+    groups = [{"name": "Tech Wing", "items": [item(1, "fyi", deadline_what="submit the budget", deadline_due=due)]}]
+
+    async def steps(conv, link):
+        assert whatsapp_reply.offer(groups) == " 1 deadline I can remind you about. Shall we go through them?"
+        await whatsapp_reply.handle(conv, "yes", "voice")
+        assert "submit the budget" in conv.said[-1] and "Shall I remind you" in conv.said[-1] and not added
+        await whatsapp_reply.handle(conv, "yes", "voice")
+        assert added == [(due - whatsapp_reply.REMIND_BEFORE_S, "WhatsApp: submit the budget")]
+        assert conv.said[-1] == "Nothing sent. Set 1 reminder."
+
+    run(steps)
+
+
+# ---------- checks by themselves ----------
+
+class Free:
+    """A conversation with nothing going on (what periodic_due looks at)."""
+    standby, turn = False, None
+
+    class listener:
+        listening = False
+
+    class whatsapp:
+        connected = True
+
+
+def test_checks_by_themselves_are_off_by_default_and_respect_every_condition(monkeypatch):
+    monkeypatch.setattr(community, "in_quiet_hours", lambda settings, hour, minute: False)
+    whatsapp.PERIODIC["at"] = 0.0
+    whatsapp.LAST.clear()
+    conv = Free()
+    assert not whatsapp.periodic_due(conv)  # off by default (D103 #9)
+    community.set_periodic(True, 30)
+    assert whatsapp.periodic_due(conv)
+    whatsapp.LAST["at"] = time.time() - 10 * 60  # checked 10 minutes ago: not yet
+    assert not whatsapp.periodic_due(conv)
+    whatsapp.LAST["at"] = 0.0
+    conv.standby = True
+    assert not whatsapp.periodic_due(conv)  # standby: never on its own
+    conv.standby = False
+    monkeypatch.setattr(community, "in_quiet_hours", lambda settings, hour, minute: True)
+    assert not whatsapp.periodic_due(conv)  # quiet hours
+    with pytest.raises(ValueError):
+        community.set_periodic(True, 5)
+
+
+def test_a_check_nobody_asked_for_is_quiet_when_nothing_is_new():
+    async def nothing():
+        whatsapp.LAST.update(at=time.time(), groups=[])
+        return "Nothing new in your WhatsApp groups."
+
+    class Conv:
+        turn, said = None, []
+
+        async def speak(self, text):
+            self.said.append(text)
+
+        def begin(self, work, origin="cli", kind="turn"):
+            self.turn = asyncio.get_running_loop().create_task(work)
+
+    conv = Conv()
+    asyncio.run(whatsapp._in_background(conv, nothing(), periodic=True))
+    assert conv.said == []
+
+
+# ---------- v1.10's reminder day words (fixed in v1.19) ----------
+
+def test_a_due_time_days_away_is_said_with_its_day():
+    now = time.time()
+    assert timers.describe_due(now + 26 * 3600).endswith("tomorrow")
+    assert time.strftime("%A", time.localtime(now + 74 * 3600)) in timers.describe_due(now + 74 * 3600)
+    assert "tomorrow" not in timers.describe_due(now + 74 * 3600)  # it said "tomorrow" for any later day

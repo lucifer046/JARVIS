@@ -1,0 +1,253 @@
+"""Screen understanding, undo rules and presence (v1.11).
+
+No real screen is read: OCR results are built by hand, and clicks are recorded instead of sent.
+"""
+
+import asyncio
+import json
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from jarvis.actions import builtin, desktop, gate, policy, registry, screen, system  # noqa: F401  (registers them)
+from jarvis.actions.gate import Gate
+from jarvis.actions.registry import Action
+from jarvis.brain.fastpath import control, rules
+from jarvis.core import config
+from jarvis.hands import keymouse, media, tools
+from jarvis.hands import screen as hands_screen
+
+TSV_HEAD = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+
+
+def tsv(*rows) -> str:
+    """Tesseract TSV from (text, conf, left, top, width, height, line) rows (image pixels)."""
+    body = "".join(f"5\t1\t1\t1\t{line}\t{n}\t{x}\t{y}\t{w}\t{h}\t{conf}\t{text}\n"
+                   for n, (text, conf, x, y, w, h, line) in enumerate(rows))
+    return TSV_HEAD + body
+
+
+WINDOW = tsv(("Save", 95, 100, 100, 80, 30, 1), ("Saved", 95, 300, 100, 90, 30, 1),
+             ("Send", 90, 100, 400, 80, 30, 2), ("message", 40, 200, 400, 120, 30, 2),
+             ("Save", 92, 100, 700, 80, 30, 3), ("as", 92, 200, 700, 30, 30, 3), ("copy", 92, 250, 700, 70, 30, 3))
+
+
+@pytest.fixture
+def fake_screen(monkeypatch):
+    """read_window() returns WINDOW at screen corner (10, 20); clicks are recorded."""
+    clicks = []
+    monkeypatch.setattr(hands_screen, "read_window",
+                        lambda: (hands_screen.parse_tsv(WINDOW, 10, 20), "Notes"))
+    monkeypatch.setattr(keymouse, "click", lambda button, x, y, double=False: clicks.append((button, x, y, double)))
+    return clicks
+
+
+def run(coroutine):
+    """Run one coroutine to the end."""
+    return asyncio.run(coroutine)
+
+
+# ---------- reading ----------
+
+def test_tsv_to_screen_points_and_confidence():
+    words = hands_screen.parse_tsv(WINDOW, 10, 20)
+    assert "message" not in [w.text for w in words]  # confidence 40 < 50: a guess, dropped
+    save = words[0]
+    assert (save.x, save.y, save.w) == (60, 70, 40)  # image pixels / SCALE (2) + the window's corner
+
+
+def test_lines_in_reading_order():
+    assert hands_screen.lines(hands_screen.parse_tsv(WINDOW, 0, 0)) == ["Save Saved", "Send", "Save as copy"]
+
+
+def test_find_whole_phrases_only():
+    words = hands_screen.parse_tsv(WINDOW, 0, 0)
+    assert len(hands_screen.find(words, "save")) == 2  # "Saved" is not "Save"
+    assert hands_screen.find(words, "save as copy") == [(105, 358)]  # x 50-160, y 350 + half of 15
+    assert hands_screen.find(words, "as copy save") == []
+
+
+def test_overlay_words_are_ignored(monkeypatch):
+    monkeypatch.setattr(hands_screen, "_overlay_boxes", lambda: [(50, 50, 100, 100)])
+    word = hands_screen.parse_tsv(WINDOW, 10, 20)[0]  # centre (80, 85): inside the overlay
+    assert hands_screen._on_overlay(word)
+
+
+# ---------- clicking by text, through the gate ----------
+
+def test_risky_words_always_ask():
+    spec = registry.get("screen.click")
+    decide = lambda text, level: policy.classify(Action("screen.click", {"text": text}, "voice"), spec, level)  # noqa: E731
+    assert decide("Send", "free").decision == "CONFIRM"
+    assert decide("Delete forever", "free").decision == "CONFIRM"
+    assert decide("Next", "task").decision == "ALLOW"
+    assert decide("Sender info", "task").decision == "ALLOW"  # whole words: "Sender" isn't "Send"
+
+
+def test_click_one_match(fake_screen):
+    outcome = run(Gate().submit(Action("screen.click", {"text": "Saved"}, "voice")))
+    assert outcome.status == "done" and fake_screen == [("left", 182, 78, False)]
+
+
+def test_click_ambiguous_then_ordinal(fake_screen):
+    outcome = run(Gate().submit(Action("screen.click", {"text": "save"}, "voice")))
+    assert outcome.status == "failed" and "2 times" in outcome.message and fake_screen == []
+    run(Gate().submit(Action("screen.click", {"text": "save", "ordinal": -1}, "voice")))  # "the last Save"
+    assert fake_screen == [("left", 80, 378, False)]
+
+
+def test_click_send_asks_with_the_window_name(fake_screen):
+    outcome = run(Gate().submit(Action("screen.click", {"text": "Send", "title": "WhatsApp"}, "voice")))
+    assert outcome.status == "asked" and outcome.message == 'Click "Send" in WhatsApp?' and fake_screen == []
+
+
+def test_click_missing_word(fake_screen):
+    outcome = run(Gate().submit(Action("screen.click", {"text": "Archive"}, "voice")))
+    assert outcome.status == "failed" and "can't see \"Archive\"" in outcome.message and fake_screen == []
+
+
+def test_describe_and_read(fake_screen):
+    assert run(Gate().submit(Action("screen.read", {}, "voice"))).message == "Save Saved Send Save as copy"
+    assert run(Gate().submit(Action("screen.describe", {}, "voice"))).message == "That's Notes. It says: Save as copy"
+
+
+# ---------- rules ----------
+
+@pytest.mark.parametrize("text, kind, args", [
+    ("what's on my screen", "screen.describe", {}),
+    ("read this to me", "screen.read", {}),
+    ("copy the text on the screen", "screen.copy_text", {}),
+    ("take a screenshot of this window", "screenshot.take", {"what": "window"}),
+    ("screenshot a region", "screenshot.take", {"what": "region"}),
+    ("click on the second Save button", "screen.click", {"text": "Save", "ordinal": 2, "button": "left",
+                                                          "double": False}),
+    ("right click Downloads", "screen.click", {"text": "Downloads", "ordinal": 0, "button": "right",
+                                               "double": False}),
+    ("double click", "mouse.click", {"button": "left", "double": True}),  # no word: a plain click
+])
+def test_screen_rules(text, kind, args):
+    assert rules.match(text) == (kind, args)  # no Hyprland in tests, so no window is bound
+
+
+@pytest.mark.parametrize("text", ["click it", "click on this", "click the button"])
+def test_click_needs_a_real_target(text):
+    assert rules.match(text) is None
+
+
+def test_speech_speed_and_voice_rules():
+    config.set_value("voice.speed", 1.45)
+    assert rules.match("speak faster") == ("jarvis.setting", {"key": "voice.speed", "value": 1.5})  # capped
+    config.set_value("voice.name", "M3")
+    assert rules.match("use a female voice") == ("jarvis.setting", {"key": "voice.name", "value": "F3"})
+    assert rules.match("voice f9") is None
+
+
+# ---------- undo (family M) ----------
+
+def test_irreversible_change_is_said_not_skipped():
+    config.set_value("voice.speed", 1.0)
+    g = Gate()
+    run(g.submit(Action("jarvis.setting", {"key": "voice.speed", "value": 1.2}, "cli")))
+    registry.register(registry.Spec(kind="test.oneway", title="one way", risk="change", run=lambda a: "ok",
+                                    describe=lambda a: "send the message"))
+    try:
+        run(g.submit(Action("test.oneway", {}, "cli")))
+        first = run(g.undo())
+        assert first.status == "failed" and "send the message can't be taken back" in first.message
+        assert config.get("voice.speed") == 1.2  # the older change was NOT quietly undone
+        assert run(g.undo()).status == "done" and config.get("voice.speed") == 1.0  # asked again: now it is
+    finally:
+        registry._SPECS.pop("test.oneway")
+
+
+def test_old_actions_expire():
+    config.set_value("voice.speed", 1.0)
+    g = Gate()
+    run(g.submit(Action("jarvis.setting", {"key": "voice.speed", "value": 1.2}, "cli")))
+    action, saved, _when = g.undo_stack.pop()
+    g.undo_stack.append((action, saved, time.time() - gate.UNDO_MAX_AGE_S - 1))
+    assert "last few minutes" in run(g.undo()).message and config.get("voice.speed") == 1.2
+
+
+def test_skipping_a_track_is_not_undoable(monkeypatch):
+    monkeypatch.setattr(system.media, "pick_player", lambda op: "org.mpris.MediaPlayer2.x")
+    monkeypatch.setattr(system.media, "player_command", lambda op, player="": player)
+    g = Gate()
+    assert run(g.submit(Action("media.control", {"op": "next"}, "voice"))).status == "done"
+    assert not g.undo_stack and "can't be taken back" in run(g.undo()).message
+
+
+# ---------- presence (family N) ----------
+
+@pytest.mark.parametrize("text, action", [
+    ("go to sleep", "standby"), ("Jarvis, take a break", "standby"), ("wake up", "wake"), ("are you there", "ping"),
+    ("what can you do", "capabilities"), ("shut yourself down", "quit"), ("what's the safety level", "status"),
+])
+def test_presence_words(text, action):
+    assert control.match(text) == action
+
+
+def test_sleep_for_the_computer_is_not_standby():
+    assert control.match("put the computer to sleep") is None
+    assert rules.match("put the computer to sleep") == ("power.action", {"op": "sleep"})
+
+
+def test_mic_in_use_ignores_jarvis(monkeypatch):
+    import os
+
+    def pw_dump(pids: list[int]):
+        """A PipeWire object list with one running recording stream per pid."""
+        return json.dumps([{"info": {"state": "running", "props": {"media.class": "Stream/Input/Audio",
+                                                                    "application.process.id": pid}}} for pid in pids])
+
+    monkeypatch.setattr(tools, "EXEC", lambda a, t, s: SimpleNamespace(returncode=0, stdout=pw_dump([os.getpid()]),
+                                                                       stderr=""))
+    assert not media.mic_in_use()  # only Jarvis is recording
+    monkeypatch.setattr(tools, "EXEC", lambda a, t, s: SimpleNamespace(returncode=0, stdout=pw_dump([1234]),
+                                                                       stderr=""))
+    assert media.mic_in_use()  # another app: a call
+
+
+def test_standby_keeps_timers_quiet(monkeypatch):
+    from jarvis.core.events import Bus, VoiceState
+    from jarvis.services.conversation import Conversation
+
+    async def scenario():
+        bus = Bus()
+        conversation = Conversation(bus, VoiceState(bus))
+        conversation.standby = True
+        quiet = await conversation.may_speak_unprompted()
+        conversation.standby = False
+        monkeypatch.setattr(media, "mic_in_use", lambda: True)
+        in_call = await conversation.may_speak_unprompted()
+        monkeypatch.setattr(media, "mic_in_use", lambda: False)
+        free = await conversation.may_speak_unprompted()
+        return quiet, in_call, free
+
+    assert run(scenario()) == ("standby", "in a call", "")
+
+
+def test_screenshot_saved_copied_and_pruned(monkeypatch):
+    from jarvis.core import paths
+
+    calls = []
+
+    def fake(args, timeout, stdin):
+        """grim writes a file; wl-copy receives the picture's bytes."""
+        calls.append((args[0], type(stdin).__name__))
+        if args[0] == "grim":
+            Path(args[-1]).write_bytes(b"\x89PNG fake")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(tools, "EXEC", fake)
+    monkeypatch.setattr(hands_screen.hyprland, "ask", lambda what: [{"name": "eDP-2", "focused": True}])
+    folder = paths.folder("data") / "screenshots"
+    folder.mkdir()
+    for n in range(hands_screen.KEEP_SCREENSHOTS):
+        (folder / f"screenshot-2026010{n:02d}.png").write_bytes(b"old")
+    file = hands_screen.save_screenshot("screen")
+    assert calls == [("grim", "NoneType"), ("wl-copy", "bytes")]  # the picture itself goes on the clipboard
+    assert file.exists() and (file.stat().st_mode & 0o777) == 0o600
+    assert len(list(folder.glob("screenshot-*.png"))) == hands_screen.KEEP_SCREENSHOTS  # oldest one dropped

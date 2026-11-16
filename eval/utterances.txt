@@ -1,0 +1,120 @@
+# Jarvis eval utterances. One per line:   category | what you say | names that must be heard right (; between)
+# Edit freely: replace the example names with your real contacts, chats, apps and files, and add your own lines.
+# Every name in the third column is also sent to the cloud engine as a "keyterm" in the with-keyterms run.
+# Categories: command, name, browser, long, control, wake, noise.  ids are made from category + line order.
+
+command | workspace 5 | workspace 5
+command | move this window to workspace 3 | workspace 3
+command | go to workspace 2 | workspace 2
+command | volume 40 |
+command | turn the volume down |
+command | mute |
+command | brightness 70 percent |
+command | open Chrome | Chrome
+command | open the terminal |
+command | close this window |
+command | close Chrome | Chrome
+command | open LM Studio | LM Studio
+command | open Spotify | Spotify
+command | open files |
+command | lock the screen |
+command | turn on Bluetooth | Bluetooth
+command | turn off wifi |
+command | what's my battery |
+command | take a screenshot |
+command | set a timer for 10 minutes |
+command | remind me to call mom at 6 pm |
+command | pause the music |
+command | next song |
+command | put Chrome on the left | Chrome
+command | make it full screen |
+command | open Obsidian on workspace 4 | Obsidian; workspace 4
+command | what time is it |
+command | how much RAM is free |
+command | click the send button |
+command | scroll down |
+name | open Rekha Verma IIKT chat | Rekha Verma; IIKT
+name | message Rahul on WhatsApp | Rahul; WhatsApp
+name | open the IIKT BS meet up team group | IIKT BS; meet up team
+name | open the core team chat | core team
+name | call Priya on Meet | Priya; Meet
+name | open the P.R. group | P.R.
+name | open general panchayat | general panchayat
+name | send it to Ananya | Ananya
+name | open my Kayra project folder | Kayra
+name | open the Auren repo | Auren
+name | open Jarvis settings | Jarvis
+name | search Drive for DBMS notes | Drive; DBMS
+name | open the Sheets file budget 2026 | Sheets; budget 2026
+name | open the Docs file machine learning assignment | Docs; machine learning assignment
+name | play Arijit Singh on YouTube | Arijit Singh; YouTube
+name | open Hyprland config | Hyprland
+name | open the Omarchy menu | Omarchy
+name | ask Groq what this error means | Groq
+name | open Claude | Claude
+name | email Professor Krishnan about the deadline | Krishnan
+browser | open email | email
+browser | open Gmail | Gmail
+browser | open the latest email and read it | latest email
+browser | check my unread mail |
+browser | open my calendar | calendar
+browser | what's on my calendar today |
+browser | open the first result | first result
+browser | share my screen in Meet | Meet
+browser | share the LM Studio window | LM Studio
+browser | stop sharing |
+browser | close all tabs |
+browser | close all other tabs |
+browser | open images in Google Drive | Google Drive
+browser | search for transformers on YouTube | YouTube
+browser | search Amazon for a USB C hub | Amazon; USB C
+browser | open Flipkart | Flipkart
+browser | open WhatsApp Web | WhatsApp
+browser | read the last message from Rekha | Rekha
+browser | join my next meeting |
+browser | turn off my camera |
+long | can you summarise this page in three short points |
+long | find me a cheap flight from Chennai to Delhi next Friday morning | Chennai; Delhi
+long | write a short reply saying I will join the meeting ten minutes late |
+long | what was I working on yesterday evening |
+long | organise my downloads folder by file type | downloads
+long | explain this error on my screen and tell me how to fix it |
+long | get me ready for the presentation tomorrow |
+long | open the assignment PDF and quiz me on chapter two | chapter two
+long | check if any system updates are pending and tell me how big they are |
+long | remember that my exam is on Friday at 10 am | Friday
+long | what did Rekha say about the project deadline | Rekha
+long | compare the two laptops in my open tabs |
+long | play some focus music and set a timer for 50 minutes | 50 minutes
+long | why is my laptop so slow right now |
+long | draft an email to the team about the weekend plan |
+control | stop |
+control | cancel |
+control | yes |
+control | no |
+control | yes go ahead |
+control | no don't do that |
+control | undo that |
+control | that was wrong |
+control | no I said Rekha | Rekha
+control | louder |
+control | repeat that |
+control | start dictation |
+control | stop dictation |
+control | switch to hands free |
+control | private mode on |
+wake | Jarvis | Jarvis
+wake | Jarvis open Chrome | Jarvis; Chrome
+wake | hey Jarvis what's the time | Jarvis
+wake | Jarvis stop | Jarvis
+wake | Jarvis workspace 3 | Jarvis; workspace 3
+wake | okay Jarvis turn the volume down | Jarvis
+wake | Jarvis are you there | Jarvis
+wake | Jarvis mute | Jarvis
+wake | Jarvis read my latest email | Jarvis
+wake | Jarvis cancel that | Jarvis
+noise | (stay silent for 5 seconds) |
+noise | (stay silent, let the room noise record) |
+noise | (talk about something else: not to Jarvis) |
+noise | (say: I was talking to Javed about the jar of jam) | Javed
+noise | (cough, type on the keyboard) |

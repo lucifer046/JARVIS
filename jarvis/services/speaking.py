@@ -1,0 +1,111 @@
+"""How Jarvis's words become sound: captions, the 'speaking' state, streamed speech and the voice model.
+
+    await speaking.say(conv, "Volume 40.")              # one reply (Conversation.speak() wraps this)
+    text = await speaking.say_stream(conv, chunks)       # a reply spoken clause by clause as it arrives (D51)
+    conv.voice_loading = asyncio.create_task(speaking.load_voice(conv))
+
+Plain functions on the Conversation (services/conversation.py), split out in v1.14 to keep that file
+under the size limit. When the voice is muted ("text only") or there is no sound card, the words are
+still shown as captions and the states still change, so the UIs behave the same.
+"""
+
+import asyncio
+import time
+
+from jarvis.core import config
+
+
+async def say(conv, text: str) -> None:
+    """Speak one reply (or only show it when muted). Captions and 'speaking' follow each clause."""
+    conv.last_reply = text
+    conv.said.append((time.monotonic(), text))  # the echo ledger (hands-free)
+    conv.mark("replied", reply=text)
+    if conv.voice_loading and not conv.voice_loading.done():
+        await conv.voice_loading  # the first sentence after start-up waits for the model
+    if not conv.speech or conv.muted:  # no sound / text only: still show it and walk the states
+        conv.state.update(turn="speaking")
+        conv.mark("first_words")
+        conv.bus.publish("caption", who="jarvis", text=text)
+        await asyncio.sleep(0.5)
+        return
+
+    def on_clause(clause: str, index: int) -> None:
+        """As each clause starts playing: 'speaking' (only now, when you can hear it) + its caption."""
+        conv.state.update(turn="speaking")
+        conv.mark("first_words")  # only the first clause counts (setdefault)
+        conv.bus.publish("caption", who="jarvis", text=clause, part=index)
+
+    await conv.speech.say(text, on_clause)
+
+
+async def say_stream(conv, chunks) -> str:
+    """Speak text as it arrives; captions and the 'speaking' state follow each clause. Returns the text."""
+    said: list[str] = []
+
+    async def keep():
+        """Pass the chunks through, keeping a copy of everything said."""
+        async for chunk in chunks:
+            said.append(chunk)
+            yield chunk
+
+    if conv.voice_loading and not conv.voice_loading.done():
+        await conv.voice_loading  # the first answer after start-up waits for the voice model
+    if not conv.speech or conv.muted:  # text only: show the whole reply once it is complete
+        async for _ in keep():
+            pass
+        text = "".join(said).strip()
+        if text:
+            await conv.speak(text)
+        return text
+
+    def on_clause(clause: str, index: int) -> None:
+        """As each clause starts playing: 'speaking' (only now, when you can hear it) + its caption."""
+        conv.state.update(turn="speaking")
+        conv.mark("first_words")
+        conv.bus.publish("caption", who="jarvis", text=clause, part=index)
+
+    await conv.speech.say_stream(keep(), on_clause)
+    text = "".join(said).strip()
+    conv.last_reply = text
+    conv.said.append((time.monotonic(), text))  # the echo ledger (hands-free)
+    conv.mark("replied", reply=text)
+    return text
+
+
+async def audition(conv, name: str) -> None:
+    """Speak a short sample in another voice without changing your setting."""
+    if not conv.speech:
+        await conv.speak("My voice isn't ready yet.")
+        return
+    voice = conv.speech.voice
+    previous = voice.name
+    voice.configure(name=name)
+    try:
+        await conv.speak(f"Hi, I'm voice {name[0]} {name[1]}. This is how I would sound.")
+    finally:
+        voice.configure(name=previous)
+        asyncio.get_running_loop().run_in_executor(conv.speech.worker, voice.prewarm)
+
+
+async def load_voice(conv) -> None:
+    """Load Supertonic in a worker thread, render the fixed phrases, announce it."""
+    from jarvis.tts.streamer import Speech  # here: the voice model's libraries load only when needed
+    from jarvis.tts.supertonic import Voice
+
+    loop = asyncio.get_running_loop()
+    voice = await loop.run_in_executor(None, lambda: Voice(
+        str(config.get("voice.name")), int(config.get("voice.steps")), float(config.get("voice.speed"))))
+    conv.speech = Speech(voice, conv.speaker)
+    await loop.run_in_executor(conv.speech.worker, voice.prewarm)  # same thread as all synthesis
+    conv.bus.publish("log", level="info", text=f"voice ready ({voice.name}, loaded in {voice.load_ms:.0f} ms)")
+
+
+async def publish_levels(conv) -> None:
+    """While audio plays, send its loudness 20 times a second (the orb animates with it)."""
+    was_busy = False
+    while True:
+        await asyncio.sleep(0.05)
+        busy = bool(conv.speaker and conv.speaker.busy)
+        if busy or was_busy:
+            conv.bus.publish("level", value=round(conv.speaker.level if busy else 0.0, 3))
+        was_busy = busy
