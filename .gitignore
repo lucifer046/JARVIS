@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Jarvis keeps all data outside the repo (docs/subsystems/data-and-persistence.md); never commit these
+.jarvis/
+secrets.env
+*.env
+.env*
+*.db
+*.db-wal
+*.db-shm
+*.log
+recordings/
+
+# Downloaded models and caches (setup.py fetches them into ~/.jarvis)
+*.onnx
+*.gguf
+*.safetensors
+
+# Web UI (built by: cd ui/web && npm run build; setup.py does it)
+node_modules/
+ui/web/dist/
+
+# Local tooling and editors
+graphify-out/
+.claude/
+.idea/
+.vscode/
+.DS_Store

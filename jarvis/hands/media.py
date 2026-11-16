@@ -1,0 +1,178 @@
+"""Media players, volume, microphone, brightness, night light, do-not-disturb (family C).
+
+    media.player_command("pause")     # MPRIS: the player that is playing
+    media.set_volume("+10")           # "40", "+10", "-10"; never above 100 %
+    media.set_dnd(True)
+
+Media players are reached over MPRIS with `gdbus` (playerctl isn't installed here, D42). Jarvis's
+own voice is not an MPRIS player, so "pause" can never pause Jarvis.
+Volume and microphone go through `wpctl` (PipeWire). Brightness goes through Omarchy's own script,
+which knows which of this laptop's two backlights is the screen; plain `brightnessctl` otherwise.
+Night light and do-not-disturb are toggles in Omarchy, so the state is read first and only
+toggled when it differs (D42).
+"""
+
+import json
+import os
+import re
+
+from jarvis.hands import tools
+
+MIN_BRIGHTNESS = 5  # never darker than this by voice: a black screen is hard to fix by voice
+MPRIS = "org.mpris.MediaPlayer2"
+
+
+# ---------- media players (MPRIS) ----------
+
+def _bus(dest: str, path: str, method: str, *args: str, change: bool = False) -> str:
+    """One D-Bus call on the session bus through gdbus."""
+    command = ["gdbus", "call", "--session", "--dest", dest, "--object-path", path, "--method", method, *args]
+    return tools.change(command) if change else tools.read(command)
+
+
+def players() -> list[str]:
+    """The bus names of every running media player."""
+    names = _bus("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.ListNames")
+    return re.findall(rf"'({re.escape(MPRIS)}\.[^']+)'", names)
+
+
+def _property(player: str, name: str, interface: str = f"{MPRIS}.Player") -> str:
+    """A player property as gdbus prints it, e.g. "(<'Playing'>,)"."""
+    return _bus(player, "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties.Get", interface, name)
+
+
+def status(player: str) -> str:
+    """Playing | Paused | Stopped."""
+    found = re.search(r"'(\w+)'", _property(player, "PlaybackStatus"))
+    return found.group(1) if found else "Stopped"
+
+
+def pick_player(op: str) -> str:
+    """Which player a command is for: the playing one for pause/next, a paused one for play."""
+    found = players()
+    if not found:
+        raise tools.Unavailable("no media player is open")
+    states = {p: status(p) for p in found}
+    wanted = ("Paused", "Stopped") if op == "play" else ("Playing",)
+    return next((p for p in found if states[p] in wanted), found[0])
+
+
+def player_command(op: str, player: str = "") -> str:
+    """play | pause | toggle | next | previous on one player. Returns the player's bus name."""
+    method = {"play": "Play", "pause": "Pause", "toggle": "PlayPause", "next": "Next", "previous": "Previous"}[op]
+    player = player or pick_player(op)
+    _bus(player, "/org/mpris/MediaPlayer2", f"{MPRIS}.Player.{method}", change=True)
+    return player
+
+
+def now_playing() -> str:
+    """What is playing, in words."""
+    found = players()
+    if not found:
+        return "Nothing is playing."
+    player = next((p for p in found if status(p) == "Playing"), found[0])
+    meta = _property(player, "Metadata")
+    title = re.search(r"'xesam:title': <'((?:[^'\\]|\\.)*)'>", meta)
+    artist = re.search(r"'xesam:artist': <\['((?:[^'\\]|\\.)*)'", meta)
+    app = re.search(r"'([^']*)'", _property(player, "Identity", MPRIS))
+    what = (title.group(1) if title else "something") + (f" by {artist.group(1)}" if artist else "")
+    return f"{status(player)} in {app.group(1) if app else 'a player'}: {what}."
+
+
+# ---------- volume and microphone (wpctl) ----------
+
+SPEAKER, MIC = "@DEFAULT_AUDIO_SINK@", "@DEFAULT_AUDIO_SOURCE@"
+
+
+def audio(device: str = SPEAKER) -> tuple[int, bool]:
+    """(volume in percent, muted?) of the default speaker or microphone."""
+    out = tools.read(["wpctl", "get-volume", device])  # "Volume: 0.40" or "Volume: 0.40 [MUTED]"
+    found = re.search(r"Volume:\s*([\d.]+)", out)
+    if not found:
+        raise RuntimeError("couldn't read the volume")
+    return round(float(found.group(1)) * 100), "MUTED" in out
+
+
+def target_level(level: str | int, current: int, low: int = 0) -> int:
+    """'40' -> 40, '+10' -> current + 10, '-10' -> current - 10; kept between `low` and 100."""
+    text = str(level).strip().rstrip("%")
+    value = current + int(text) if text[:1] in "+-" else int(text)
+    return max(low, min(100, value))
+
+
+def set_volume(level: str | int, device: str = SPEAKER) -> int:
+    """Set the speaker (or mic) volume; also unmutes, so you hear the change. Returns the new percent."""
+    percent = target_level(level, audio(device)[0])
+    tools.change(["wpctl", "set-volume", device, f"{percent / 100:.2f}"])
+    tools.change(["wpctl", "set-mute", device, "0"])
+    return percent
+
+
+def set_mute(muted: bool, device: str = SPEAKER) -> None:
+    """Mute or unmute the default speaker or microphone."""
+    tools.change(["wpctl", "set-mute", device, "1" if muted else "0"])
+
+
+def mic_in_use() -> bool:
+    """Is another app recording from a microphone right now (a call, a recorder)? Jarvis's own is ignored.
+
+    Used to keep Jarvis quiet during calls (automation-catalog N). Read from PipeWire's object list.
+    """
+    try:
+        objects = json.loads(tools.read(["pw-dump"], timeout=3))
+    except (RuntimeError, ValueError):
+        return False  # can't tell: don't block Jarvis on it
+    for item in objects:
+        info = item.get("info") or {}
+        props = info.get("props") or {}
+        if (str(props.get("media.class", "")).startswith("Stream/Input/Audio") and info.get("state") == "running"
+                and str(props.get("application.process.id", "")) != str(os.getpid())):
+            return True
+    return False
+
+
+# ---------- brightness ----------
+
+def brightness() -> int:
+    """Screen brightness in percent."""
+    if tools.have("omarchy-brightness-display"):
+        return int(tools.read(["omarchy-brightness-display", "--no-osd"]).strip().rstrip("%"))
+    return int(tools.read(["brightnessctl", "-m"]).split(",")[3].rstrip("%"))
+
+
+def set_brightness(level: str | int) -> int:
+    """Set screen brightness ('60', '+10', '-10'), never below MIN_BRIGHTNESS. Returns the new percent."""
+    percent = target_level(level, brightness(), MIN_BRIGHTNESS)
+    if tools.have("omarchy-brightness-display"):
+        tools.change(["omarchy-brightness-display", f"{percent}%"])  # also shows Omarchy's on-screen meter
+    else:
+        tools.change(["brightnessctl", "set", f"{percent}%"])
+    return percent
+
+
+# ---------- night light and do-not-disturb ----------
+
+def nightlight() -> bool:
+    """Is the night light on?"""
+    return '"enabled":true' in tools.read(["omarchy-toggle-nightlight", "--status"]).replace(" ", "")
+
+
+def set_nightlight(on: bool) -> None:
+    """Turn the night light on or off (Omarchy only has a toggle, so toggle only when needed)."""
+    if nightlight() != on:
+        tools.change(["omarchy-toggle-nightlight"], timeout=10)  # it may wait for hyprsunset to start
+
+
+def dnd() -> bool:
+    """Is do-not-disturb on (notifications silenced)?"""
+    return tools.read(["omarchy-shell", "notifications", "isDnd"]).strip() == "on"
+
+
+def set_dnd(on: bool) -> None:
+    """Silence notifications, or let them through again."""
+    tools.change(["omarchy-shell", "notifications", "setDnd", "on" if on else "off"])
+
+
+def clear_notifications() -> None:
+    """Dismiss every notification on screen."""
+    tools.change(["omarchy-shell", "notifications", "dismissAll"])

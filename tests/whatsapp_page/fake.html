@@ -1,0 +1,173 @@
+<!doctype html>
+<!-- A fake WhatsApp Web page for tests (v1.19 part 8, whatsapp.md §12). It has only the parts Jarvis's extension
+     uses, built the way the real page was seen live (2026-11-16/17): test ids, rows, a contenteditable box,
+     own messages marked by their tick label ("Delivered"), icons written as words, the message menu, the
+     "select messages" toolbar and the "Delete for everyone" dialog. Made-up names only. No network.
+     tests/test_whatsapp_page.py loads the extension's real files into it (selectors.js, content.js, sending.js). -->
+<html>
+<head>
+<meta charset="utf-8">
+<title>Fake WhatsApp</title>
+<script>
+  // what content.js needs from Chrome: a message listener to register, and the manifest's version
+  window.chrome = { runtime: { onMessage: { addListener() {} }, getManifest: () => ({ version: "test" }) } };
+  window.escapes = 0;  // Jarvis must never press Escape (in WhatsApp it closes the open chat)
+</script>
+<script src="../../extension/jarvis-whatsapp/selectors.js"></script>
+<script src="../../extension/jarvis-whatsapp/content.js"></script>
+<script src="../../extension/jarvis-whatsapp/sending.js"></script>
+</head>
+<body>
+<div data-testid="wa-web-main-screen">
+  <div id="side">
+    <div data-testid="chat-list-search-container"><input type="text" aria-label="Search"></div>
+    <div id="pane-side" style="height:400px; overflow:auto">
+      <div data-testid="chat-list" role="grid"></div>
+    </div>
+  </div>
+  <div data-main style="display:none"><!-- id="main" only while a chat is open, as on the real page -->
+    <header><span data-testid="conversation-info-header-chat-title"></span></header>
+    <div data-testid="conversation-panel-messages" style="height:300px; overflow:auto"></div>
+    <footer></footer>
+  </div>
+</div>
+<script>
+// ---------- the fake WhatsApp's data and behaviour ----------
+// (every function here starts with "fake": the page shares one scope with the extension's scripts)
+const CHATS = {
+  "Events Team": { community: "Demo Council", unread: 2, messages: [
+    { id: "A1", own: false, sender: "Asha", text: "Can I share the screenshot of the chat?" },
+    { id: "A2", own: false, sender: "Ravi", text: "Sure" },
+    { id: "A3", own: true, text: "I'll check the venue" } ] },
+  "Tech Wing": { community: "Demo Council", unread: 0, messages: [ { id: "B1", own: false, sender: "Mia", text: "Build done" } ] },
+  "Family": { community: "", unread: 5, messages: [ { id: "C1", own: false, sender: "Mum", text: "Dinner?" } ] },
+};
+let openName = "", selectMode = false, quoting = null, counter = 100;
+const q = (s, r) => (r || document).querySelector(s);  // not "$": the extension's scripts define that
+
+function fakeRow(name) {
+  // A chat row like the real one: the name in a title attribute, the community's name, an unread badge.
+  const chat = CHATS[name];
+  const el = document.createElement("div");
+  el.setAttribute("role", "row");
+  el.innerHTML = `<div data-testid="cell-frame-container">
+      ${chat.community ? `<span data-testid="subgroup-identity" title="${chat.community}">${chat.community}</span>` : ""}
+      <div data-testid="cell-frame-title"><span title="${name}" dir="auto">${name}</span></div>
+      ${chat.unread ? `<span data-testid="icon-unread-count">${chat.unread}</span>` : ""}
+      <span data-testid="chat-list-timestamp">10:00</span></div>`;
+  el.addEventListener("click", () => fakeOpen(name));
+  return el;
+}
+
+function fakeBubble(m) {
+  // One message: own ones carry the tick label (only your own messages have it), received ones a sender header.
+  const el = document.createElement("div");
+  el.setAttribute("data-id", m.id);
+  el.setAttribute("data-testid", "conv-msg-" + m.id);
+  if (m.deleted) {
+    el.innerHTML = `<div><span data-icon="recalled"></span>You deleted this message</div>`;
+    return el;
+  }
+  const quote = m.quote ? `<div data-testid="quoted-message"><span data-testid="selectable-text">${m.quote}</span></div>` : "";
+  const header = m.own ? "" : ` data-pre-plain-text="[10:00, 17/11/2026] ${m.sender}: "`;
+  const tick = m.own ? `<span aria-label="${m.pending ? "Pending" : "Delivered"}"><svg><title>${m.pending ? "wds-ic-pending" : "wds-ic-read"}</title></svg></span>` : "";
+  el.innerHTML = `<div class="msg"${header}>${quote}<span data-testid="selectable-text">${m.text.replace(/\n/g, "<br>")}</span>
+      <div data-testid="msg-meta"><span>10:01</span>${tick}</div>
+      ${selectMode && m.selected ? `<div role="checkbox" aria-checked="true"></div>` : ""}</div>`;
+  el.addEventListener("contextmenu", (e) => { e.preventDefault(); fakeMenu(m); });
+  return el;
+}
+
+function fakeDraw() {
+  // The chat list, and the open chat (its messages, then the box or the select-mode toolbar).
+  const list = q("[data-testid='chat-list']");
+  list.innerHTML = "";
+  Object.keys(CHATS).forEach((name) => list.appendChild(fakeRow(name)));
+  const main = q("[data-main]");
+  if (!openName) { main.style.display = "none"; main.removeAttribute("id"); return; }
+  main.style.display = "";
+  main.id = "main";
+  q("[data-testid='conversation-info-header-chat-title']").textContent = openName;
+  const panel = q("[data-testid='conversation-panel-messages']");
+  panel.innerHTML = "";
+  CHATS[openName].messages.forEach((m) => panel.appendChild(fakeBubble(m)));
+  const footer = q("footer");
+  if (selectMode) {
+    footer.innerHTML = `<button aria-label="Cancel delete" id="cancel-delete">ic-close</button>
+                        <button aria-label="Delete" id="toolbar-delete">ic-delete</button>`;
+    q("#cancel-delete").onclick = () => fakeLeaveSelect();
+    q("#toolbar-delete").onclick = () => fakeDeleteDialog();
+    return;
+  }
+  footer.innerHTML = `${quoting ? `<div data-testid="quoted-message">${quoting.text}</div>` : ""}
+      <div data-testid="conversation-compose-box-input" contenteditable="true" data-lexical-editor="true"></div>
+      <button aria-label="Send" id="send"><span>wds-ic-send-filled</span></button>`;
+  q("#send").onclick = () => fakeSend();
+}
+
+function fakeOpen(name) { openName = name; CHATS[name].unread = 0; selectMode = false; quoting = null; fakeDraw(); }
+
+function fakeSend() {
+  // Send what the box holds: a new own message, pending at first, then delivered (the tick comes a moment later).
+  const box = q("[data-testid='conversation-compose-box-input']");
+  const text = box.innerText.replace(/\n$/, "");
+  if (!text.trim()) return;
+  const m = { id: "3EB0" + (counter++), own: true, text, pending: true, quote: quoting && quoting.text };
+  CHATS[openName].messages.push(m);
+  quoting = null;
+  fakeDraw();
+  // like the real page, the tick changes in place (the bubble is not drawn again)
+  setTimeout(() => {
+    m.pending = false;
+    const tick = document.querySelector(`[data-id='${m.id}'] [aria-label='Pending']`);
+    if (tick) { tick.setAttribute("aria-label", "Delivered"); tick.querySelector("title").textContent = "wds-ic-read"; }
+  }, 150);
+}
+
+function fakeMenu(m) {
+  // A message's menu (the real one lists Message info, Reply, Copy, React, Forward, Pin, Star, Edit, Delete).
+  fakeCloseMenu();
+  const el = document.createElement("div");
+  el.setAttribute("role", "application");
+  el.id = "menu";
+  el.innerHTML = ["Message info", "Reply", "Copy", "Forward", "Delete"].map((w) => `<li role="menuitem">${w}</li>`).join("");
+  el.querySelectorAll("li").forEach((li) => li.addEventListener("click", () => {
+    fakeCloseMenu();
+    if (li.textContent === "Reply") { quoting = m; fakeDraw(); }
+    if (li.textContent === "Delete") { selectMode = true; m.selected = true; fakeDraw(); }
+  }));
+  document.body.appendChild(el);
+}
+
+function fakeCloseMenu() { const el = q("#menu"); if (el) el.remove(); }
+
+function fakeDeleteDialog() {
+  const el = document.createElement("div");
+  el.setAttribute("role", "dialog");
+  el.id = "dialog";
+  el.innerHTML = `<button id="everyone">Delete for everyone</button><button>Delete for me</button><button id="cancel">Cancel</button>`;
+  q("#everyone", el).onclick = () => {
+    CHATS[openName].messages.forEach((m) => { if (m.selected) { m.deleted = true; m.selected = false; } });
+    el.remove(); fakeLeaveSelect();
+  };
+  q("#cancel", el).onclick = () => el.remove();
+  document.body.appendChild(el);
+}
+
+function fakeLeaveSelect() { selectMode = false; CHATS[openName].messages.forEach((m) => { m.selected = false; }); fakeDraw(); }
+
+// the search box filters the list (rows are found by their title, as on the real page)
+q("input").addEventListener("input", (e) => {
+  const q = e.target.value.toLowerCase();
+  document.querySelectorAll("[role='row']").forEach((r) => {
+    r.style.display = !q || r.textContent.toLowerCase().includes(q) ? "" : "none";
+  });
+});
+document.addEventListener("click", (e) => { if (!e.target.closest("#menu")) fakeCloseMenu(); }, true);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { window.escapes++; openName = ""; fakeDraw(); }  // what the real page does: the chat closes
+});
+fakeDraw();
+</script>
+</body>
+</html>

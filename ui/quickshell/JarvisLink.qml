@@ -1,0 +1,172 @@
+// JarvisLink: the companion's and the bar panel's connection to the Jarvis daemon (jarvis.sock).
+//
+// Two connections, as the protocol wants (jarvis/ipc/socket.py):
+//   events   - sends one "subscribe" request, then only receives events (a snapshot first)
+//   commands - sends requests ("talk", "cancel" …); request() also gets the reply back (the panel's
+//              settings, brains and today's numbers), send() ignores it
+// Both reconnect every 2 s while Jarvis isn't running, so the UI never needs restarting.
+// The state is shown by revision number: an older revision than the one on screen is ignored.
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+Item {
+  id: link
+
+  // ---- what the UI binds to
+  property bool alive: events.connected        // daemon reachable
+  property string status: "off"                 // off / idle / listening / thinking / speaking / …
+  property string reason: ""
+  property int rev: -1
+  property string partial: ""                   // live transcript while you speak
+  property string heard: ""                     // what Jarvis heard (final)
+  property string caption: ""                   // what Jarvis is saying now
+  property real level: 0                        // loudness 0..1 while Jarvis speaks
+  property bool muted: false
+  property bool standby: false  // "go to sleep": answers when asked, never speaks on its own
+  property string safetyLevel: "task"
+  property bool handsFree: false                // hands-free: the mic stays open (shown as a dot on the orb)
+  property double followUntil: 0                // the follow-up window is open until this time (ms), 0 = closed
+  property int followSeconds: 0                 // its length, for the countdown bar
+  property bool strangerVoice: false            // the last hands-free command wasn't your voice (shown briefly)
+  property bool dictating: false                // typing what you say (v1.13)
+  property string answering: ""                 // the model brain answering now: claude, sonnet, groq, local
+  property string doing: ""                     // the action running now, in words ("open firefox")
+  property bool mouse: false                    // … and it uses the mouse (the pointer pose)
+  property string voice: ""                     // voice.name
+  property bool enrolled: false                 // your voice is enrolled (the speaker check is on)
+  property var prefs: ({})                      // the [companion] settings (character, bubble, fade …)
+  property var questions: []                    // open yes/no questions: [{token, question}], newest last
+  readonly property var question: questions.length ? questions[questions.length - 1] : null
+  property double lastActivity: Date.now()      // for fading when idle
+
+  signal settingChanged(string key)              // any setting changed (the panel reloads its settings)
+
+  // JARVIS_SOCKET: a fake Jarvis for usertests/companion.py (the gallery-free checks); normally unset
+  readonly property string socketPath: Quickshell.env("JARVIS_SOCKET") || Quickshell.env("XDG_RUNTIME_DIR") + "/jarvis/jarvis.sock"
+  property int nextId: 1
+  property var waiting: ({})                    // request id -> callback(ok, result)
+
+  // Send one command, e.g. send("talk", {action: "toggle"}). The reply is ignored.
+  function send(cmd, args) { request(cmd, args, null) }
+
+  // Send one command and call done(ok, result) with the reply (result is the error text when !ok).
+  function request(cmd, args, done) {
+    if (!commands.connected) { if (done) done(false, "Jarvis isn't running"); return }
+    var id = "qs-" + (nextId++)
+    if (done) waiting[id] = done
+    commands.write(JSON.stringify({v: 1, id: id, origin: "overlay", cmd: cmd, args: args || {}}) + "\n")
+    commands.flush()
+  }
+
+  // A reply on the commands connection -> the callback that asked for it.
+  function replied(line) {
+    var r
+    try { r = JSON.parse(line) } catch (error) { return }
+    var done = waiting[r.id]
+    if (!done) return
+    delete waiting[r.id]
+    done(!!r.ok, r.ok ? r.result : r.error)
+  }
+
+  // Change a setting (same as the web UI): set("companion.character", "auren").
+  function set(key, value) { send("set", {key: key, value: value}) }
+
+  // Answer the newest open question (the overlay's Yes/No buttons).
+  function answer(yes) {
+    if (question) send("answer", {token: question.token, yes: yes})
+  }
+
+  // One event from the daemon -> properties above.
+  function handle(line) {
+    var e
+    try { e = JSON.parse(line) } catch (error) { return }
+    if (e.event === undefined) return                     // the reply to "subscribe"
+    lastActivity = Date.now()
+    if (e.event === "setting") settingChanged(e.key)
+    if (e.event === "snapshot") {                          // (re)connected: trust it fully
+      rev = e.rev; status = e.state; reason = e.reason || ""; muted = !!e.muted; standby = !!e.standby
+      handsFree = !!e.hands_free; dictating = !!e.dictating; answering = e.answering || ""
+      voice = e.voice || ""; enrolled = !!e.voice_enrolled; prefs = e.companion || ({})
+      partial = ""; level = 0; doing = ""
+      safetyLevel = e.safety_level || "task"
+      questions = (e.questions || []).map(q => ({token: q.token, question: q.question}))
+    } else if (e.event === "state") {
+      if (e.rev <= rev) return                            // older than what we show
+      rev = e.rev; status = e.state; reason = e.reason || ""
+      if (status === "listening") { partial = ""; heard = ""; caption = "" }
+      if (status === "idle") { level = 0; doing = ""; answering = "" }
+    } else if (e.event === "partial") {
+      partial = e.text
+    } else if (e.event === "heard") {
+      heard = e.text || "(nothing heard)"; partial = ""
+    } else if (e.event === "turn") {
+      if (heard === "") heard = e.text                    // typed requests show too
+    } else if (e.event === "caption") {
+      caption = e.part > 0 ? caption + " " + e.text : e.text
+    } else if (e.event === "level") {
+      level = e.value
+    } else if (e.event === "setting" && e.key === "muted") {
+      muted = !!e.value
+    } else if (e.event === "setting" && e.key === "standby") {
+      standby = !!e.value
+    } else if (e.event === "setting" && e.key === "safety.level") {
+      safetyLevel = e.value
+    } else if (e.event === "setting" && e.key === "hands_free") {
+      handsFree = !!e.value; if (!handsFree) followUntil = 0
+    } else if (e.event === "setting" && e.key === "dictating") {
+      dictating = !!e.value
+    } else if (e.event === "setting" && e.key === "voice.name") {
+      voice = e.value
+    } else if (e.event === "setting" && String(e.key).indexOf("companion.") === 0) {
+      var p = Object.assign({}, prefs); p[e.key.slice(10)] = e.value; prefs = p   // a new object: bindings update
+    } else if (e.event === "doing") {
+      doing = e.text || ""; mouse = /^(mouse\.|screen\.click)/.test(e.kind || "")
+    } else if (e.event === "brain") {
+      answering = e.name || ""
+    } else if (e.event === "follow_up") {
+      followSeconds = e.seconds; followUntil = e.seconds > 0 ? Date.now() + e.seconds * 1000 : 0
+    } else if (e.event === "speaker") {
+      strangerVoice = true; strangerTimer.restart()
+    } else if (e.event === "confirm") {
+      questions = questions.concat([{token: e.token, question: e.question}])
+    } else if (e.event === "confirm_done") {
+      questions = questions.filter(q => q.token !== e.token)
+    }
+  }
+
+  Socket {
+    id: events
+    path: link.socketPath
+    connected: true
+    parser: SplitParser { onRead: data => link.handle(data) }
+    onConnectionStateChanged: {
+      if (connected) {
+        write(JSON.stringify({v: 1, id: "qs-events", origin: "overlay", cmd: "subscribe"}) + "\n")
+        flush()
+      } else {
+        link.status = "off"; link.rev = -1; link.level = 0
+      }
+    }
+  }
+
+  Socket {
+    id: commands
+    path: link.socketPath
+    connected: true
+    parser: SplitParser { onRead: data => link.replied(data) }
+    onConnectionStateChanged: if (!connected) link.waiting = ({})   // those replies will never come
+  }
+
+  Timer { id: strangerTimer; interval: 6000; onTriggered: link.strangerVoice = false }
+
+  Timer {  // reconnect while Jarvis is down (cheap: one attempt every 2 s)
+    interval: 2000
+    repeat: true
+    running: !events.connected || !commands.connected
+    onTriggered: {
+      if (!events.connected) events.connected = true
+      if (!commands.connected) commands.connected = true
+    }
+  }
+}

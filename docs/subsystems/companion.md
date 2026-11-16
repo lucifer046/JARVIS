@@ -1,0 +1,201 @@
+# companion.md — The desktop companion: a Jarvis character + a bar panel, Auren-style (built: v1.18)
+
+> **Status:** built 2026-11-16 (v1.18, D102), following the plan below; the owner's answers to §10 are in
+> §11 and "As built" notes mark where the build differs from the plan. Read [ui.md](ui.md) §8 (what
+> Auren has, what Jarvis keeps) first. Update log: [updates/v1/v1.18.md](../../updates/v1/v1.18.md).
+
+## 0. Instructions for whoever builds this (read first)
+- **Ask the owner before deciding anything left open** (§10), and **show the character before
+  building every pose**: a still picture or the gallery (§7) of 2–3 ideas, then the chosen one. The look
+  is the owner's call; questions are cheap, rebuilding a character is not.
+- Port, don't rewrite: Auren is the owner's own project, **MIT licensed**
+  (`~/Documents/Auren/mascot/`, `~/Documents/Auren/omarchy-plugin/`, ~3,800 lines of QML). Keep its
+  proven parts (input mask, drag, fixed-size surface, bubble, fade/sleep, panel layout and keys) and
+  change only what Jarvis needs (§4). Keep the MIT notice in the copied files.
+- Follow AGENTS.md: comments in QML too, no file over 600 lines (Auren's `Panel.qml` is 1,569: split it
+  by page), plain text only in bubbles (`Text.PlainText`: speech is never markup), no network, a
+  usertest, an update log. The daemon side stays small: the UI only reads `jarvis.sock` and sends the
+  same commands as `ctl` and the web UI.
+- Respect reduced motion where Quickshell allows (a setting: "calm animations"), and keep CPU low
+  (§8 budget).
+
+## 1. What it is for
+The web UI is the full app, but it lives in a browser tab. The companion is what you see **all day
+without opening anything**: a small character in the corner that shows what Jarvis is doing (listening,
+thinking, working, speaking, waiting for your yes), and one click on the bar for the switches you use
+most (hands-free, voice, safety level, brains). Both must work with the web UI and the browser closed.
+
+## 2. Decisions already made by the owner (2026-11-16, D100)
+| Topic | Decision |
+|---|---|
+| When | **Next step, v1.18**, before the WhatsApp assistant (now v1.19); later steps renumbered (v1 ends at v1.29) |
+| Character | **A new Jarvis character**, built on Auren's mascot base; **Auren (hover-bot) and Veyra (fox) kept as alternatives**, switchable on the panel |
+| Scope | the overlay character + the bar panel (Auren's two surfaces), wired to Jarvis |
+
+## 3. What gets built
+**3.1 The overlay character** (replaces `ui/quickshell/shell.qml`'s orb; the orb stays available as a
+"plain orb" choice for anyone who wants no character).
+- A layer-shell overlay on every workspace, never takes keyboard focus, click-through everywhere
+  except the character and the bubble's buttons (Auren's input mask).
+- **Moves and remembers:** drag to move, scroll to resize, place and size remembered
+  (`~/.jarvis/data/companion.json`; owner preferences in `~/.jarvis/config/config.toml` `[companion]`).
+- **Fades** after 12 s idle, **sleeps** after 4 min (sleep animation optional, ~6 % CPU in Auren).
+- **Bubble:** live transcript while listening, what you said while thinking, the caption while
+  speaking, the question with Yes / No while waiting. Plain text only.
+- **Clicks:** click = talk (again = send; while busy = stop), right-click = poke / stop (decide, §10),
+  hover = wake + hint.
+- **Theme:** colours follow the Omarchy theme for the bubble; the character keeps its own colours.
+
+**3.2 Every Jarvis state gets a pose** (Auren had fewer states; the new ones are Jarvis's):
+
+| Jarvis state / event | Pose (to design) | Bubble |
+|---|---|---|
+| starting / voice loading | wakes up | "Waking up…" |
+| idle | hovers, blinks, looks around; fades; sleeps | — |
+| listening (Super+Z or wake word) | listening pose, rings grow with your voice | live words |
+| thinking | thinking pose | what you said |
+| working (an action running) | working pose; mouse pose for clicks | the action in words |
+| speaking | mouth/light follows the voice level | the caption |
+| waiting for yes/no | head tilt, "?" | the question + Yes / No |
+| error / brain unavailable | error pose | the reason |
+| off (daemon not running) | asleep, dim | "Jarvis isn't running" |
+| **hands-free on** (v1.16) | a small "ear"/mic light on the character (the privacy marker) | — |
+| **follow-up window** (v1.17) | attentive pose + countdown ring | "Listening for a follow-up… 4 s" |
+| **voice not recognised** (v1.17) | puzzled / shrug | "Voice not recognised: I won't change anything" |
+| **dictation** (v1.13) | writing pose | "Dictating" |
+| **standby** (v1.11) | dozing (not the full sleep) | — |
+| **Sonnet thinking hard** (v1.14) | deeper thinking pose | "Thinking it through…" |
+| **text only** (v1.7) | mouth closed, captions only | the caption |
+
+**3.3 The bar icon + panel** (Auren's `Panel.qml`, split by page):
+- **Home page** also gets the **"Open full web UI"** button (the owner's request, 2026-11-16).
+- **Icon:** a tiny version of the character: bar colour when idle, character colour + bobbing when
+  active, dim when off, a dot when a question waits. Click = panel, right-click = talk / open web UI
+  (decide, §10). `omarchy-shell jarvis.assistant toggle` from a key.
+- **Panel** (Omarchy settings-panel layout and keys: arrows/hjkl, Enter, Esc, Tab), pages:
+
+| Page | What |
+|---|---|
+| **Home** | live character (click to talk), status, Yes / No + the question, last exchange; switches: hands-free, text only, standby, stop |
+| **Character** | Jarvis / Auren / Veyra / plain orb as live previews; bubble on/off; sleep animation; idle fade; size; reset place; "voice follows character" |
+| **Voice** | the 10 voices (click = sample), speed, quality, mute |
+| **Listening** | push-to-talk / hands-free; voice enrolled or not (+ how to enrol); follow-up seconds; the speech engine |
+| **Brain** | who can answer now (Claude, Sonnet, Groq, local, classifier); model, effort, manner; picture of your window ask/always/never; safety level ask/task/free |
+| **Open** | **"Open full web UI"** (opens it in Google Chrome, already logged in, at the friendly address in §3.4), plus History, Memory, Settings straight to their page |
+
+**3.4 A friendly address for the web UI** (instead of `http://127.0.0.1:8765`):
+- **`http://jarvis.localhost:8765`.** Any name ending in `.localhost` always means "this computer" (RFC 6761):
+  Chrome maps it to the laptop itself without asking DNS, and this laptop's resolver already answers
+  `jarvis.localhost` with `::1`. No hosts file and no root needed. It is as safe as `127.0.0.1`: nobody
+  can register a `.localhost` name, so the server's DNS-rebinding check simply adds this one name.
+  Changes: allow `jarvis.localhost:<port>` in the Host/Origin check, listen on `::1` as well as
+  `127.0.0.1`, and make `ui_url()` use it (the login cookie is per address, so you log in once there).
+- **Without the `:8765`**: possible only by serving on port 80, which needs root or a system-wide
+  proxy. Not worth it; the app window below hides the address anyway.
+- **"Open in Chrome" as its own window:** `google-chrome --app=<address>` opens the web UI as an app
+  window (no tabs, no address bar, its own icon in the window list), like Omarchy's web apps. A
+  **"Jarvis" entry in the app launcher** (a desktop file installed by `setup.py --desktop`) opens the same.
+  Which Chrome profile: decided, `ui.chrome_profile` = Default (§11).
+
+Every switch sends the same command the web UI sends (`set`, `handsfree`, `level`, `answer` …): no new
+daemon logic, and the safety level still changes only by your hand.
+
+## 4. What changes from Auren
+| Auren | Jarvis |
+|---|---|
+| reads `$XDG_RUNTIME_DIR/auren/state.json` + a `level` file | reads **`jarvis.sock`** events through the existing `JarvisLink.qml` (state, partial, caption, level, confirm, setting, follow_up, speaker …) |
+| `auren-ctl …`, `systemctl --user … auren` | the `jarvis.sock` commands (`talk`, `cancel`, `answer`, `set`, `handsfree`, `level`, `open_ui` …) |
+| its own `qs` process (~104 MB) | decide (§10): Jarvis's own `qs` process (as today), or **inside the Omarchy shell** as a plugin (saves ~78 MB, ui.md §8.3) |
+| Vocabulary / Updates pages | not needed in the panel (names live in Settings; updates come with v1.29) |
+| voices F2/M3/F1/M1 | Jarvis's 10 voices |
+
+## 5. The new Jarvis character (to design with the owner)
+Ideas to show first (owner picks or mixes; none is decided):
+1. **Arc-reactor bot**: a small round bot whose chest is a glowing ring (the HUD's arc reactor, D72): the
+   ring is Jarvis's state light; it spins while thinking, pulses with the voice.
+2. **Floating visor**: a sleek floating helmet/visor with a light bar for eyes; the light bar is the
+   equaliser when speaking.
+3. **Living orb, upgraded**: today's orb grown into a character: layered glass rings, small "hands" of
+   light for working and pointing, eyes that appear when it listens.
+Built the Auren way: vector shapes in QML on the shared `MascotBase` (no image files), so it scales,
+recolours and animates cheaply. Its own colours and a default voice ("voice follows character").
+
+## 6. Daemon-side changes (small)
+- Publish what the poses need that isn't an event yet (e.g. "working on: <action in words>",
+  "brain: sonnet") if missing, and include `dictating`, `hands_free`, `standby` in the overlay snapshot
+  (some already are).
+- `ui.overlay` becomes `[companion] character = jarvis | auren | veyra | orb` (+ bubble, fade, sleep
+  animation, size), set from the panel through `set`.
+- `setup.py --desktop` installs the new panel plugin (and removes the old simple widget).
+
+## 7. Tests
+- **No test opens windows.** QML is checked by loading it headless where possible, and by a
+  **gallery** (`usertests/companion.py --gallery`): every character in every pose side by side, fed
+  fake events (Auren's `gallery.qml` idea), for the owner to look at.
+- `usertests/companion.py --cycle`: walks the real overlay through every state from a fake socket.
+- Python side: the new settings, the snapshot fields, `setup.py` install/undo of the plugin (pure
+  functions, like `add_keys`).
+- **Measure** memory and CPU: idle, faded, asleep, speaking (budget §8).
+
+## 8. Budget
+Overlay ≤ ~110 MB as its own process (or ~25 MB inside the shell), CPU ≤ 1 % awake-idle, ≤ 0.6 %
+faded; sleep animation optional (Auren: ~6 %). Nothing animates while the character is hidden.
+
+## 9. Done when (v1.18)
+- The owner has chosen the Jarvis character from shown ideas, and it has every pose in §3.2.
+- Auren, Veyra and the plain orb can be picked on the panel and switch live.
+- Drag, resize, remembered place, fade and sleep work; Yes / No works from the bubble and the panel.
+- The bar panel's pages work with the keyboard and the mouse, and every switch takes effect live.
+- Works with the web UI and browser closed; the budget in §8 is met and measured.
+
+## 10. Open questions (ask the owner when building)
+1. The Jarvis character's look: which idea from §5 (or another), its colours, its default voice.
+2. Run inside the Omarchy shell (saves ~78 MB; restarts with the shell) or as Jarvis's own process?
+3. Right-click on the character: poke (Auren) or stop? And on the bar icon: talk or open the web UI?
+4. Default size and corner; should it hide during screen sharing (D64 says Jarvis is marked
+   no-screen-share; hide entirely or just stay out of the share)?
+5. Sleep animation on by default (~6 % CPU) or off?
+6. Keep the plain orb as an option, or remove it?
+7. Anything from Auren's panel to add (e.g. a "fresh conversation" button for Claude)?
+8. ~~App window or tab~~ **decided 2026-11-16: a Chrome app window at `http://jarvis.localhost:8765`,
+   plus a "Jarvis" app-launcher entry** (owner: "go with your suggestion"). Still open: which Chrome
+   profile (Default, or Profile 1 where WhatsApp is), and whether to add a key (e.g. Super+Shift+J).
+
+## 11. The owner's answers and how it was built (2026-11-16, D102)
+| Question (§10) | Answer |
+|---|---|
+| 1. Character | **Arc-reactor bot** (idea 1 of 3 shown as a gallery): navy body, brass trim, dark faceplate with cyan LED eyes, the chest ring as the state light. Default voice **M1** ("voice follows character" on) |
+| 2. Process | **Jarvis's own `qs` process** (as before); the daemon starts it when `companion.enabled` |
+| 3. Right-click | character: **stop**; bar icon: **open the web UI** |
+| 4. Place / shares | **bottom-right**, drag to any corner (place and size remembered); **kept out of shares** by Hyprland's `no_screen_share` layer rule (black box in a share, visible on your screen) |
+| 5. Sleep animation | **off** by default |
+| 6. Plain orb | **kept** as the fourth choice |
+| 7. Panel extras | **Fresh conversation** button, **today's numbers** on the Brain page, **voice follows character** on |
+| 8. Web UI | Chrome **Default** profile (Profile 1 stays for WhatsApp), key **Super+Shift+J**, plus "Jarvis" in the app launcher |
+
+**As built:**
+- **Three surfaces, not one** (differs from Auren's full-screen surface): `jarvis-overlay` is the drawing,
+  small and moved with the character (Hyprland's no-screen-share rule blacks out a whole surface, and
+  `hands/screen.py` skips words inside this box); `jarvis-input` is full-screen and transparent, and only
+  the character's box takes clicks (dragging needs a surface that doesn't move under the pointer);
+  `jarvis-bubble` is the bubble. All click-through except the character and Yes/No.
+- Files (`ui/quickshell/`): `shell.qml` (overlay), `JarvisLink.qml` (now also gets replies: `request()`),
+  `mascots/jarvis/Jarvis.qml` (the character, every §3.2 pose), `mascots/orb/Orb.qml`, Auren's
+  `mascots/common|auren|veyra` and `MascotDragArea.qml` (MIT notice + `LICENSE-AUREN`), `Panel.qml` +
+  `Page*.qml` (the panel split by page), `Choice.qml`, `SliderRow.qml`, `MiniMascot.qml`, `gallery.qml`.
+  `BarWidget.qml` was removed (the panel replaces it).
+- `MascotBase` gained Jarvis's extra inputs (handsFree, follow, stranger, dictating, standby, deep,
+  textOnly, calm); Auren and Veyra ignore them (the shell maps dictating → working, standby → drowsy).
+  Quiet idle breathing steps at 8 fps (was 10) to keep CPU down.
+- Daemon: `[companion]` settings (replace `ui.overlay`), the snapshot carries them and `answering`;
+  new events `doing` (an action starts, in words) and `brain` (which model answers); new commands
+  `fresh`, `today`, `switch` (text only / standby, same as the control words); `open_ui page=…`.
+  Web UI on `jarvis.localhost` (+ `::1`), opened by `web.open_command()` (Chrome `--app`, else xdg-open).
+- **Show in screen shares** (owner's request after the install): `companion.show_in_shares` (default off). The
+  bindings.lua rule is the global `JARVIS_NO_SHARE`; Jarvis turns it on/off live over Hyprland's socket
+  (`eval … set_enabled`), and the line reads config.toml so a Hyprland reload keeps the choice.
+- **On/off in the panel** (added after the install, owner's request): Home's On switch and the footer's Turn on/off and
+  Restart run `systemctl --user start|stop|restart jarvis`; a Jarvis started by hand is stopped with `shutdown`.
+- Measured (usertests/companion.py --measure): CPU awake idle 1.2 % with Jarvis (orb 0.7–0.9 %), faded
+  0.4–0.5 %, asleep 0.3–0.4 %, speaking ~10 %. Private memory 100–155 MB, varying from run to run
+  (graphics-driver buffers); Auren's own overlay measured 138 MB the same way the same day.

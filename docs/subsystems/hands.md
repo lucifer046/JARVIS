@@ -1,0 +1,126 @@
+# hands.md — Linux desktop and system control ("hands")
+
+Decisions: D21 include screen vision + click/drag/type anywhere and risk-classified shell commands in phase 1; D22 coding-agent delegation (herdr) and Spotify are **phase 2** (not most important); Excalidraw **skipped**. Interpretation note: "these 2 features for later" was read as coding-agent delegation + Spotify. Confirm if you meant otherwise.
+
+## 1. Principle
+One **typed Action** is the only thing the executor accepts, whether it came from a rule (T0), the local classifier (T1a), or Claude's MCP tool call (T2/T3). Pipeline (Kayra's, kept because it is testable and verified):
+```
+Action{domain, action, target, params, confidence}
+  → policy.classify_action  → ALLOW / CONFIRM / DENY           (safety.md)
+  → resolver                → Resolution (exact identity; AMBIGUOUS is a first-class outcome: "Which one?")
+  → planner                 → ordered groups, mutating actions SEQUENTIAL (concurrent gather once sent keys to the wrong window)
+  → executor                → ActionResult
+  → verify                  → poll / re-stat / diff; never say "Done" unverified
+  → undo stack push         (10 actions / 5 min)
+```
+The sentence is parsed once. Names are never guessed (apps resolve from XDG desktop entries by **exact identity**; windows by Hyprland address).
+
+> **Full list of every automation (families A–P: apps, windows, input, media, connectivity, power, timers, files, sysadmin, diagnostics, scenes/triggers/briefing, screen understanding, undo, assistant control) and the Kayra-module → Jarvis-module port map is in [automation-catalog.md](../planning/automation-catalog.md).** The table below is a summary; the catalog is authoritative. Screen sharing has its own design: [screen-share.md](screen-share.md).
+
+## 2. Capability inventory (Linux, Omarchy/Hyprland)
+| Area | Actions | Mechanism (exact tools) |
+|---|---|---|
+| Apps | open/focus/close, launch on workspace N | XDG `.desktop` resolution (`linux_apps.py`), `omarchy-launch-or-focus*`, `uwsm-app`; web apps via Omarchy web-app launchers |
+| Windows / workspaces | focus, close (asks, verified), move, snap, maximize, minimize, fullscreen, "an empty workspace" = lowest-numbered empty | **Hyprland IPC socket client** (never `hyprctl` subprocess). **Hyprland 0.55+ dispatch is Lua**: always `platforms.hyprland.dispatch(lua, legacy)`, try `hl.dsp.*` first, fall back, count only literal `ok` |
+| Volume / media / brightness | set/mute, play/pause/next, brightness | `wpctl` (PipeWire), `playerctl` / MPRIS over `gdbus`, `brightnessctl`, Omarchy audio/brightness commands |
+| Connectivity | Wi-Fi / Bluetooth on/off | `nmcli`, `bluetoothctl` |
+| Clipboard / typing / keys | copy/paste, type text, shortcuts | `wl-clipboard`, `wtype`; never `keyboard.press_and_release` (stuck-modifier bug) — one `send_keys()` that normalises modifiers |
+| Screenshots | full/region/window | `grim` (+ `slurp`) |
+| Timers / reminders / notifications | set, list, cancel | `omarchy-reminder`, `omarchy-notification-send`, notification log child process (reaped by handle) |
+| System info | battery, RAM, disk, CPU, IP, GPU | sysfs/`/proc` (battery from sysfs, no subprocess on hot paths), `psutil`; answered deterministically in ~1 ms |
+| Files | create / find / open / delete / move / rename | stdlib + `xdg-open`; delete/move/rename CONFIRM; trash not rm; model may never propose delete/move/rename |
+| Power | shutdown/restart/lock/sleep | CONFIRM; **power-target boundary** (Kayra): "shutdown" for Jarvis ≠ for the computer |
+| Voice settings | voice gender/speed, safety level, mode | local control layer |
+| Undo | pop last action | Kayra undo stack |
+| Diagnosis | read-only checks, then fixes via CONFIRM | `diagnostics.py` |
+
+## 3. Screen vision + click/drag/type anywhere (D21, Auren's `hands/screen.py`)
+Tools: `look_at_screen`, `click_at`, `drag_at`, `scroll_at`, `type_text`, `press_keys`.
+- `grim` screenshot, resized (1024 px wide) and **annotated with numbered boxes** (from the AX tree or a detector) rather than Auren's dense magenta grid (research: grids obscure UI); keep the **300 s staleness guard** (image→layout coordinate map, screenshot id binding).
+- Input injection: `/dev/uinput` via `evdev` (real clicks/drags), `wtype` for text, clipboard paste for long text. Needs a udev rule/group (ops.md). Without access: reported unavailable once, never silently ignored.
+- **OCR click by visible text** (Kayra: `grim` + `tesseract` on the focused monitor, never inside Jarvis's own window), CONFIRM-gated for risky words.
+- With a browser in front and a bridge connected, clicks go **into the page** (browser.md), not to OCR/uinput. Screen layer is the fallback for popups, permission dialogs, screen-share pickers, non-DOM apps.
+- Focus handling: "held windows" — no workaround keystrokes while a confirmation question is open.
+- Screenshots go to the cloud only per `privacy.screen_to_cloud` (brain.md); local vision (thinking off) otherwise.
+
+## 4. Shell commands (D21)
+- Tools: `run_command`, `job_status`, `close_job`. Foreground in a visible terminal tab when long/interactive, else background job with captured output.
+- Analysis before running (both projects, merged): Auren regex families + `shlex` walker (wrappers, `bash -c`, `find -exec`, `mv`, `rsync --delete`, `cd && rm`, `$()`), plus Kayra's **DENY list**: stopping/disabling/masking any service, `kill`/`pkill`, critical-package or forced removal, recursive chmod/chown of system paths or `~`, `rm -rf ~`, kernel/boot/firewall/mount/user-management tools. Inline code (`-c/-e/-m`) and network kill-switches = CONFIRM.
+- `shell=False` always, argument vectors, no string concatenation; never terminate by process name (PID-scoped only) — AST-asserted in tests.
+- Command output is `<untrusted>` when fed back to the model.
+
+## 5. Phase 2 (not most important)
+| Feature | Source | Plan |
+|---|---|---|
+| **Coding-agent delegation** | Auren `herdr` tools: `start_agent(wait=False)`, `prompt_agent`, `read_agent`, `list_agents`, `show_agent` | Hand large jobs to Claude Code / Codex in a terminal workspace; agents tracked per tab; keep the heavy work out of the voice loop |
+| **Spotify "play X"** | Auren `spotify_play` | MPRIS + `OpenUri` + vision on the green button + MPRIS verification |
+| ~~Excalidraw~~ | — | **skipped** |
+
+## 6. Hyprland / Wayland specifics that bit you before
+- Hyprland 0.55+ Lua dispatch (above); `movecursor` silently stopped working on 0.56 → verified via dispatch wrapper.
+- `/dev/uinput` is root-only by default.
+- Wayland: no global key injection without `wtype`/uinput; no window list outside the compositor IPC.
+
+## 7. Tech stack
+| Concern | Choice |
+|---|---|
+| Compositor | Hyprland IPC (stdlib socket client) |
+| Audio/media | `wpctl`, `playerctl`, `gdbus` MPRIS |
+| Input | `evdev` (uinput), `wtype`, `wl-clipboard` |
+| Capture/OCR | `grim`, `slurp`, `tesseract` |
+| System | `psutil`, sysfs, `nmcli`, `bluetoothctl`, `brightnessctl`, `omarchy-*` |
+| Apps | XDG desktop entries, `uwsm-app` |
+| Logging | structured `logbus` with subsystem constants, credential redaction |
+
+## 8. Tests
+Kayra's pattern: fake compositor + recording runner (unit tier never touches the host), AST asserts (no `shell=True`, no kill-by-name, no import-time side effects), matrix test for the classifier, live tier needs a human.
+
+## 8a. As built in v1.10 (D91)
+| File | What it does |
+|---|---|
+| `hands/tools.py` | the one runner: `read()` (always runs), `change()` (recorded instead in a dry run), `wait_for()` polling, `Unavailable` |
+| `hands/hyprland.py` | socket client, Lua-first dispatch, windows (by address, Jarvis's own excluded), window state toggles, workspaces, pointer moves |
+| `hands/apps.py` | XDG entries with exact identity + aliases (files, terminal, browser, vs code …), open = focus or launch and wait, close and verify gone |
+| `hands/keymouse.py` | `wtype` typing (stdin) and shortcuts (one call), clipboard, uinput mouse click/scroll, `release_all()` for panic |
+| `hands/media.py` | MPRIS players via `gdbus`, volume and mic (`wpctl`), brightness (Omarchy script, ≥ 5 %), night light, do-not-disturb, clear notifications |
+| `hands/system.py` | Wi-Fi, Bluetooth, lock / sleep / shutdown / restart, power profile, device questions (battery, CPU temp/load, memory, disk, uptime, IP, top process, time) |
+| `hands/timers.py` | timers and reminders, saved across restarts, notification + spoken when due (not in standby or a call, v1.11) |
+| `hands/screen.py` (v1.11) | focused-window `grim` at 2×, grey + invert on dark themes, Tesseract word boxes, whole-phrase find, overlay excluded; screenshots you ask for (`~/.jarvis/data/screenshots`, newest 30) |
+Actions: `actions/desktop.py` (families A, B), `actions/system.py` (C–G) and `actions/screen.py` (L, v1.11: describe, read, copy text, click by text with risky words always asking, screenshots). Undo (M, v1.11): last 10 reversible actions from the last 5 minutes; irreversible ones say so. Sentences: `brain/fastpath/rules.py`. Probe: `python usertests/hands.py` (dry run) / `--live`. Not built yet: per-app volume, audio-output switch, display resolution/scale, screen recording, Bluetooth connect by name, reading notifications, "shut down in 30 minutes", layouts and "what's open where" beyond the list.
+
+## 8b. Approved optimizations (2026-11-12, D42, D55, D62, D67)
+- **Machine facts (D42):** `playerctl` is not installed here — `install.sh` adds it, and media control/state uses MPRIS over D-Bus in-process (events instead of polling). `mako` is not installed — Do-Not-Disturb goes through one notification abstraction that detects the available backend (here `omarchy-toggle-notification-silencing`; it is a toggle, so read the state first and record whether Jarvis changed it). `/dev/uinput` already carries an ACL on this machine; `doctor` tests by opening it, not by group name.
+- **OCR quality (D55):** before recognition, crop to the focused window, upscale 2×, and invert when the theme is dark. RapidOCR (ONNX, CPU, same runtime as the speech stack) is compared with Tesseract on 30 of your own screenshots; the more accurate one becomes default.
+- **Shell allowlist (D62):** auto-run is decided by an allowlist of known read-only commands and argument shapes (`git status`, `ls`, `df`, `uname`…). Anything not on it asks. The DENY list in §4 still refuses outright. A deny list alone is not a boundary, because a new spelling of a dangerous command passes it.
+- **Dictation (D67, M2):** final STT segments typed into the focused app with `wtype`, long segments by clipboard paste; never into a field marked secret. *(As built, v1.13: each segment is an `input.type` action through the gate; secret-field detection is not built yet — Wayland gives no reliable way to see it.)*
+- **Worker threads (D59):** OCR and screenshot processing run off the event loop.
+
+---
+
+## 9. Comparison — how to control a Linux desktop, why other tools fail on Wayland (added 2026-11-12)
+Tags: **[doc]** your docs (Kayra `LINUX_AUTOMATION.md`) · **[judgment]** well-known Linux facts, not freshly searched · **[web]** none new here.
+
+### 9.1 Why this matters
+Most "desktop assistant" tutorials are written for X11 or Windows. On **Wayland** the compositor owns windows and input: apps cannot freely list windows, move the cursor or press keys. Tools that assume X11 silently do nothing — the same failure class as Kayra's Hyprland 0.55+ Lua change, where the old command returned an *error string* that looked like a reply **[doc]**.
+
+### 9.2 Mechanisms compared
+| Need | Options | Works on Hyprland/Wayland? | Chosen | Why |
+|---|---|---|---|---|
+| Window list/focus/move/close | `hyprctl` subprocess · **IPC socket client** · `xdotool`/`wmctrl` (X11) | socket ✅, hyprctl ✅ (slower), X11 tools ❌ (XWayland only) | **IPC socket + Lua dispatch wrapper** | no process spawn (~ms), exact window addresses [doc] |
+| Type text / keys | `wtype` · `ydotool` · uinput · `xdotool` | wtype ✅ (needs compositor support), ydotool/uinput ✅ (needs permission), xdotool ❌ | **`wtype`, uinput fallback** | stdin text avoids shell quoting issues [doc] |
+| Mouse click/scroll | uinput · `ydotool` · compositor dispatch | uinput ✅ (root-only by default) | **uinput via evdev + udev rule** | honest, one-time permission [doc] |
+| Read UI text/controls | AT-SPI accessibility · OCR · app APIs | AT-SPI coverage uneven; OCR universal | **OCR (`grim`+`tesseract`) + browser AX tree** | works everywhere; AT-SPI later if needed [judgment] |
+| Screenshots | `grim` · portal screenshot | grim ✅ (wlroots-style) | **`grim`/`slurp`** | fast, no dialog |
+| Media | `playerctl` · MPRIS over D-Bus | ✅ | **`playerctl`, gdbus fallback** | per-app, excludes Jarvis's own audio [doc] |
+| Volume/devices | `wpctl` (PipeWire) · `pactl` · `pamixer` | ✅ | **`wpctl`** | PipeWire-native [doc] |
+| Launch apps | `gtk-launch` · `uwsm-app` · `xdg-open` | ✅ | **XDG entries + `uwsm-app`** | exact identity, no fuzzy match (ended "open GitHub → Git GUI") [doc] |
+
+### 9.3 Why other automation approaches fail
+- **Fuzzy app matching** launches the wrong thing; exact XDG identity + ambiguity questions don't **[doc]**.
+- **Concurrent actions** race (Kayra once sent keys to the wrong window); sequential mutating actions + verification don't **[doc]**.
+- **Fixed sleeps** break on slow machines; readiness polling doesn't **[doc]**.
+- **Reporting success on a reply** (Hyprland error strings) — count only a literal `ok` **[doc]**.
+- **Unverified "Done"** erodes trust; every action re-reads state **[doc]**.
+
+### 9.4 Best practices adopted
+One injectable runner for every process start (testable with a recording runner) · compositor calls only through one wrapper · honest failure messages ("Install X") · power-target gate (Jarvis ≠ the computer) · undo stack for reversible actions only · never kill by name · see [automation-catalog](../planning/automation-catalog.md) for the full list.

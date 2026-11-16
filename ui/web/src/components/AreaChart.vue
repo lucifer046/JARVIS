@@ -1,0 +1,107 @@
+<!-- AreaChart: smooth lines over a soft area fill, drawn in when shown, with a hover read-out.
+     series = [{ name, color, values: [numbers], fill: true|false }], labels = [x labels], unit = "ms". -->
+<script setup>
+import { computed, ref } from "vue";
+
+const props = defineProps({
+  series: { type: Array, default: () => [] },
+  labels: { type: Array, default: () => [] },
+  unit: { type: String, default: "" },
+  height: { type: Number, default: 220 },
+});
+const W = 600, PAD = { l: 38, r: 10, t: 12, b: 24 };
+// SVG ids must be unique on the page and contain no spaces ("first words" broke the fill: it went black)
+const uid = `chart${Math.random().toString(36).slice(2, 8)}`;
+const hover = ref(-1);
+
+const count = computed(() => Math.max(1, ...props.series.map((s) => s.values.length)));
+const top = computed(() => {
+  // A round number just above the biggest value, so gridlines read nicely (0, 250, 500 …).
+  const max = Math.max(1, ...props.series.flatMap((s) => s.values.filter((v) => v != null)));
+  const step = Math.pow(10, Math.floor(Math.log10(max)));
+  return Math.ceil(max / step) * step;
+});
+const x = (i) => PAD.l + (count.value <= 1 ? 0 : (i * (W - PAD.l - PAD.r)) / (count.value - 1));
+const y = (v) => PAD.t + (1 - v / top.value) * (props.height - PAD.t - PAD.b);
+
+function smooth(points) {
+  // Catmull-Rom -> cubic Bézier: a calm curve through every point (the "fluid" look of the reference).
+  if (points.length < 2) return points.length ? `M${points[0][0]},${points[0][1]}` : "";
+  let d = `M${points[0][0]},${points[0][1]}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const [p0, p1, p2, p3] = [points[i - 1] || points[i], points[i], points[i + 1], points[i + 2] || points[i + 1]];
+    // keep control points between the two ends' heights, so the curve never dips past a value (no overshoot)
+    const lo = Math.min(p1[1], p2[1]), hi = Math.max(p1[1], p2[1]);
+    const clamp = (v) => Math.min(hi, Math.max(lo, v));
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, clamp(p1[1] + (p2[1] - p0[1]) / 6)];
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, clamp(p2[1] - (p3[1] - p1[1]) / 6)];
+    d += ` C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${p2[0]},${p2[1]}`;
+  }
+  return d;
+}
+const paths = computed(() => props.series.map((s, i) => {
+  const pts = s.values.map((v, i) => [x(i), y(v ?? 0)]);
+  const line = smooth(pts);
+  const base = props.height - PAD.b;
+  const area = pts.length ? `${line} L${pts[pts.length - 1][0]},${base} L${pts[0][0]},${base} Z` : "";
+  return { ...s, line, area, fillId: `${uid}-${i}` };
+}));
+const grid = computed(() => [0, 0.25, 0.5, 0.75, 1].map((f) => ({ v: Math.round(top.value * f), y: y(top.value * f) })));
+const key = computed(() => props.series.map((s) => s.values.join(",")).join("|")); // redraw when data changes
+
+function move(event) {
+  // Which point is under the mouse (nearest x)?
+  const box = event.currentTarget.getBoundingClientRect();
+  const px = ((event.clientX - box.left) / box.width) * W;
+  hover.value = Math.max(0, Math.min(count.value - 1, Math.round(((px - PAD.l) / (W - PAD.l - PAD.r)) * (count.value - 1))));
+}
+</script>
+
+<template>
+  <div class="chart">
+    <svg :viewBox="`0 0 ${W} ${height}`" preserveAspectRatio="none" :style="{ height: height + 'px' }"
+         @mousemove="move" @mouseleave="hover = -1" role="img" :aria-label="series.map((s) => s.name).join(', ')">
+      <defs>
+        <linearGradient v-for="s in paths" :key="s.fillId" :id="s.fillId" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" :stop-color="s.color" stop-opacity="0.32" />
+          <stop offset="100%" :stop-color="s.color" stop-opacity="0.02" />
+        </linearGradient>
+      </defs>
+      <g class="grid">
+        <line v-for="g in grid" :key="g.v" :x1="PAD.l" :x2="W - PAD.r" :y1="g.y" :y2="g.y" />
+        <text v-for="g in grid" :key="'t' + g.v" :x="PAD.l - 6" :y="g.y + 4" text-anchor="end">{{ g.v }}</text>
+      </g>
+      <g :key="key">
+        <path v-for="s in paths.filter((p) => p.fill)" :key="'a' + s.name" class="area" :d="s.area" :fill="`url(#${s.fillId})`" />
+        <path v-for="s in paths" :key="'l' + s.name" class="line" :d="s.line" :stroke="s.color" pathLength="1" />
+      </g>
+      <g v-if="hover >= 0">
+        <line class="cursor" :x1="x(hover)" :x2="x(hover)" :y1="PAD.t" :y2="height - PAD.b" />
+        <circle v-for="s in series" :key="'c' + s.name" :cx="x(hover)" :cy="y(s.values[hover] ?? 0)" r="4.5"
+                :fill="s.color" stroke="#fff" stroke-width="2" />
+      </g>
+    </svg>
+    <div class="tip card" v-if="hover >= 0" :style="{ left: `${(x(hover) / W) * 100}%` }">
+      <div class="faint">{{ labels[hover] }}</div>
+      <div v-for="s in series" :key="s.name"><i :style="{ background: s.color }"></i>{{ s.name }}
+        <b>{{ s.values[hover] ?? "–" }}{{ unit }}</b></div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.chart { position: relative; }
+svg { width: 100%; display: block; overflow: visible; }
+.grid line { stroke: rgba(80, 55, 35, 0.08); }
+.grid text { font-size: 10px; fill: var(--ink-3); }
+.line { fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1;
+        vector-effect: non-scaling-stroke; animation: draw 1.1s var(--ease) forwards; }
+.area { opacity: 0; animation: fade 0.9s var(--ease) 0.35s forwards; }
+.cursor { stroke: rgba(60, 40, 30, 0.25); stroke-dasharray: 3 3; }
+.tip { position: absolute; top: 6px; transform: translateX(-50%); padding: 8px 12px; font-size: 12px;
+       pointer-events: none; white-space: nowrap; display: grid; gap: 3px; }
+.tip i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.tip b { margin-left: 8px; font-variant-numeric: tabular-nums; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes fade { to { opacity: 1; } }
+</style>

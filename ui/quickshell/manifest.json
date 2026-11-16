@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "jarvis.assistant",
+  "name": "Jarvis",
+  "version": "0.1.18",
+  "author": "Jarvis",
+  "license": "MIT (parts ported from Auren, see LICENSE-AUREN)",
+  "description": "Jarvis voice assistant: a tiny Jarvis that shows what it is doing, and quick settings. Click for the panel; right-click opens the full web UI.",
+  "kinds": ["bar-widget"],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Jarvis",
+    "description": "What Jarvis is doing, and its quick settings. Click for the panel; right-click opens the full web UI.",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {},
+    "schema": []
+  }
+}

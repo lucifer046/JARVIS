@@ -1,0 +1,90 @@
+"""Screen reading check (v1.11): OCR of the focused window, finding a phrase, clicking it.
+
+  python usertests/screen.py                   focus a window within 3 s; shows timings and what was read
+  python usertests/screen.py --find "Save"     also shows where "Save" is (nothing is clicked)
+  python usertests/screen.py --click "Save"    clicks it for real, through the safety gate (may ask you)
+  python usertests/screen.py --wait 0          read the window that is focused now (this terminal)
+
+The text read stays in this terminal; the pictures are deleted straight after reading.
+"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import setup  # noqa: E402
+
+setup.ensure_venv()
+
+import argparse  # noqa: E402
+import asyncio  # noqa: E402
+import time  # noqa: E402
+
+from jarvis.actions import screen  # noqa: E402, F401  (registers the screen actions)
+from jarvis.actions.gate import Gate  # noqa: E402
+from jarvis.actions.registry import Action  # noqa: E402
+from jarvis.core import config, paths  # noqa: E402
+from jarvis.hands import hyprland, tools  # noqa: E402
+from jarvis.hands import screen as hands_screen  # noqa: E402
+from usertests.harness import Report, temp_home  # noqa: E402
+
+
+async def click(report: Report, phrase: str) -> None:
+    """Click the phrase through the real gate; a risky word asks you here first."""
+    gate = Gate()
+    window = hyprland.active()
+    args = {"text": phrase, "address": window.address if window else "", "title": window.title[:40] if window else ""}
+    outcome = await gate.submit(Action("screen.click", args, "cli"))
+    if outcome.status == "asked":
+        question = f"   Jarvis asks: {outcome.message} [y/N] "
+        answer = await asyncio.get_running_loop().run_in_executor(None, input, question)
+        outcome = (await gate.answer(outcome.token, answer.strip().lower().startswith("y"), "cli"))[0]
+    report.details.append(f"click {phrase!r} -> {outcome.status}: {outcome.message}")
+    if outcome.status == "failed":
+        report.fail(outcome.message)
+
+
+def main() -> int:
+    """Wait for you to focus a window, read it, then find or click a phrase if asked."""
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--find", help="show where this phrase is")
+    parser.add_argument("--click", help="click this phrase for real (through the gate)")
+    parser.add_argument("--wait", type=float, default=3, help="seconds to focus another window first")
+    args = parser.parse_args()
+    report = Report("Read the focused window with OCR (v1.11)", requires="Hyprland, grim, tesseract")
+    if hyprland.socket_path() is None:
+        report.result, report.reason = "SKIP", "not in a Hyprland session"
+        report.print()
+        return 0
+    if args.wait:
+        print(f"Focus the window to read … {args.wait:g} s")
+        time.sleep(args.wait)
+    with temp_home():
+        paths.ensure()
+        config.write_default_file()
+        try:
+            with report.timer("screenshot + OCR"):
+                words, title = hands_screen.read_window()
+        except tools.Unavailable as error:
+            report.result, report.reason = "SKIP", str(error)
+            report.print()
+            return 0
+        lines = hands_screen.lines(words)
+        report.details.append(f"window {title[:50]!r}: {len(words)} words on {len(lines)} lines")
+        report.details.extend(f"  | {line[:100]}" for line in lines[:12])
+        if not words:
+            report.fail("no text read")
+        if args.find:
+            with report.timer(f"find {args.find!r}"):
+                points = hands_screen.find(words, args.find)
+            report.details.append(f"{args.find!r} found at {points or 'nowhere'}")
+        if args.click:
+            asyncio.run(click(report, args.click))
+    report.should_see = "the window's text, in reading order; OCR takes about 0.5-1 s"
+    report.next_step = "try --find with a button name, then say \"click <button>\" with Super+Z"
+    report.print()
+    return 1 if report.result == "FAIL" else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

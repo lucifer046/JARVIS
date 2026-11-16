@@ -1,0 +1,134 @@
+"""The safety gate (v1.9): policy table, shell analysis, confirmations, undo, audit, and the daemon path."""
+
+import asyncio
+
+import pytest
+
+from jarvis.actions import builtin, gate, policy, registry  # noqa: F401  (builtin registers the actions)
+from jarvis.actions.gate import Gate
+from jarvis.actions.registry import Action, Spec
+from jarvis.core import config
+
+
+def spec(risk: str) -> Spec:
+    """A throwaway spec with the given risk (not registered)."""
+    return Spec(kind=f"test.{risk}", title=f"test {risk}", risk=risk, run=lambda a: "ok", describe=lambda a: "x")
+
+
+@pytest.mark.parametrize("risk, level, expected", [
+    ("read", "ask", "ALLOW"), ("change", "ask", "CONFIRM"), ("change", "task", "ALLOW"),
+    ("change", "free", "ALLOW"), ("floor", "free", "CONFIRM"), ("floor", "task", "CONFIRM"),
+    ("deny", "free", "DENY"), ("change", "bogus-level", "CONFIRM"),  # unknown level = safest
+])
+def test_policy_table(risk, level, expected):
+    assert policy.classify(Action(f"test.{risk}", {}, "cli"), spec(risk), level).decision == expected
+
+
+@pytest.mark.parametrize("command, risk", [
+    ("uptime", "read"), ("ls -la /tmp", "read"), ("df -h", "read"),
+    ("rm -rf /", "deny"), ("sudo pacman -Syu", "deny"), ("/usr/bin/kill 1", "deny"),
+    ("ls | wc", "deny"), ("echo $(whoami)", "deny"), ("cat x > y", "deny"), ("", "deny"),
+    ("find / -delete", "floor"), ("touch /tmp/x", "floor"), ("git status", "floor"),
+])
+def test_shell_analysis(command, risk):
+    assert policy.shell_risk(command)[0] == risk
+
+
+def test_protected_setting_and_remote_cap():
+    setting = registry.get("jarvis.setting")
+    assert policy.classify(Action("jarvis.setting", {"key": "safety.level", "value": "free"}, "cli"),
+                           setting, "free").decision == "DENY"
+    # a phone at level "free" is treated as "task": still fine for a change, never fewer questions than that
+    assert policy.classify(Action("test.change", {}, "remote:phone"), spec("change"), "free").decision == "ALLOW"
+
+
+def run(coro):
+    """Run one coroutine (tests are synchronous)."""
+    return asyncio.run(coro)
+
+
+def test_gate_confirm_yes_runs_exactly_once():
+    events = []
+    g = Gate(lambda event, **data: events.append(event))
+
+    async def scenario():
+        asked = await g.submit(Action("shell.run", {"command": "true"}, "voice"))  # unknown cmd -> asks
+        assert asked.status == "asked" and g.questions()[0]["token"] == asked.token
+        first = await g.answer(asked.token, True, "voice")
+        again = await g.answer(asked.token, True, "voice")  # single use
+        return first, again
+
+    first, again = run(scenario())
+    assert first[0].status == "done"
+    assert again[0].message == "There's nothing waiting for an answer."
+    assert events.count("confirm") == 1 and "confirm_done" in events
+
+
+def test_gate_no_and_expiry(monkeypatch):
+    g = Gate()
+
+    async def scenario():
+        asked = await g.submit(Action("shell.run", {"command": "true"}, "voice"))
+        declined = await g.answer(None, False, "ui")  # None = the newest question
+        asked2 = await g.submit(Action("shell.run", {"command": "true"}, "voice"))
+        monkeypatch.setattr(gate.time, "time", lambda: 10**12)  # far in the future: expired
+        late = await g.answer(asked2.token, True, "voice")
+        return asked, declined, late
+
+    _, declined, late = run(scenario())
+    assert declined[0].message == "Okay, I won't."
+    assert late[0].status == "failed" and not g.pending
+
+
+def test_remote_origin_cannot_answer_local_question():
+    g = Gate()
+
+    async def scenario():
+        asked = await g.submit(Action("shell.run", {"command": "true"}, "voice"))
+        return asked, await g.answer(asked.token, True, "remote:phone")
+
+    asked, answer = run(scenario())
+    assert answer[0].status == "denied" and asked.token in g.pending  # still open for you at the PC
+
+
+def test_undo_and_verify():
+    config.set_value("voice.speed", 1.0)
+    g = Gate()
+
+    async def scenario():
+        done = await g.submit(Action("jarvis.setting", {"key": "voice.speed", "value": 1.25}, "cli"))
+        changed = config.get("voice.speed")
+        undone = await g.undo()
+        nothing = await g.undo()
+        return done, changed, undone, nothing
+
+    done, changed, undone, nothing = run(scenario())
+    assert done.status == "done" and changed == 1.25
+    assert undone.status == "done" and config.get("voice.speed") == 1.0
+    assert nothing.message == "There's nothing from the last few minutes I can undo."
+
+
+def test_failed_action_and_unknown_kind():
+    g = Gate()
+    failed = run(g.submit(Action("shell.run", {"command": "ls /definitely/not/here"}, "cli")))
+    unknown = run(g.submit(Action("nope.nothing", {}, "cli")))
+    assert failed.status == "failed" and "exit code" in failed.message
+    assert unknown.status == "denied"
+
+
+def test_audit_logs_names_not_values():
+    run(Gate().submit(Action("shell.run", {"command": "echo secret-value-123"}, "cli")))
+    entries = gate.audit_tail(5)
+    assert entries[-1]["args"] == ["command"] and entries[-1]["decision"] == "RAN"
+    assert "secret-value-123" not in str(entries)
+
+
+def test_every_registered_action_is_complete():
+    """D65: the registry is the source of truth; each kind needs a description and a harmless example."""
+    from jarvis.actions import desktop, system  # noqa: F401  (v1.10 actions)
+
+    for item in registry.specs():
+        assert item.risk in registry.RISKS and item.title and item.describe(item.example)
+        required = [name for name, text in item.args.items() if "optional" not in text]
+        assert item.example or not required, f"{item.kind} has no example for the usertest"
+        assert (item.undo is None) == (item.snapshot is None), f"{item.kind}: undo needs a snapshot"

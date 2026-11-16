@@ -1,0 +1,146 @@
+# Jarvis — Feature list (what is built, as of v1.17)
+
+Everything here is **built and tested** (built through v1.17, 2026-11-16). For *how* to use it, see the
+[User manual](USER-MANUAL.md). For the full design and what comes next, see [BLUEPRINT](overview/BLUEPRINT.md)
+and [BUILD-ORDER](overview/BUILD-ORDER.md); each step's details are in [updates/v1](../updates/v1/README.md).
+
+**Legend:** *Use* = what it is good for. *Step* = the build step that added it.
+
+---
+
+## 1. Talking to Jarvis
+
+| Feature | What it does | Use | Step |
+|---|---|---|---|
+| **Push-to-talk (Super+Z)** | Press Super+Z, speak, press Super+Z again. The mic is open only between the two presses. | The most accurate and private way to talk: no wake word, no false triggers. | v1.6–v1.7 |
+| **Hands-free ("Jarvis, …")** | Say "hands free" once; then "Jarvis, …" or "Hey Jarvis, …" starts a command, which ends by itself when you stop talking (0.7 s of silence). | Talk without touching the keyboard. The wake word is listened for **on your laptop**; nothing leaves it before you say "Jarvis". | v1.16 |
+| **Interrupt Jarvis (barge-in)** | While Jarvis is talking: "stop" or "Jarvis" (hands-free), or Super+Z, or the Stop button. | Cut off a long answer. It only silences; it never does anything else. | v1.7, v1.16 |
+| **Follow-up window** | After a hands-free answer, keep talking for 6 s without "Jarvis". | Natural back-and-forth ("…and turn it up"). | v1.17 |
+| **Typed requests** | Type in the web UI's top bar or Chat page, or `python run.py ctl ask …`. | When you can't talk (a meeting, a library). Answered exactly like speech. | v1.3, v1.8 |
+| **Text-only mode** | "text only" / "voice on". | Jarvis answers on screen without speaking. | v1.7 |
+| **Standby** | "go to sleep" / "wake up". | Jarvis stays quiet unless you ask; timers only show a notification. | v1.11 |
+
+## 2. Hearing you right (speech-to-text)
+
+| Feature | What it does | Use | Step |
+|---|---|---|---|
+| **Cloud speech-to-text** | AssemblyAI streaming, connected the moment you press the key. Text arrives ~0.2 s after you stop. | Best accuracy, especially for names and an Indian English accent. | v1.6 |
+| **Offline fallback** | NVIDIA Parakeet v3 on your CPU, loaded only when the cloud fails, unloaded after 10 idle minutes. | Jarvis still hears you with no internet. | v1.6 |
+| **Your name list** | `~/.jarvis/config/vocab.txt` (or Settings): contacts, apps, places. Names are sent to the speech engine, and misheard ones are repaired by sound ("Reka Verma IKT" → "Rekha Verma IIKT"). | Names come out right. | v1.6 |
+| **"No, I said …"** | Correct a misheard name by voice, or with "Heard wrong? Fix" in Chat. The name is remembered and sent first next time. | Jarvis gets better at your names over time. | v1.8, v1.13 |
+| **Unsure hearing** | If the speech engine wasn't confident, Jarvis asks "Did you say …?" before acting. | No action from a misheard sentence. | v1.6 |
+| **Mic health** | Warns when the mic is too quiet or clipping. | Explains bad hearing. | v1.6 |
+| **Dictation** | "start dictation": what you say is typed where your cursor is, with spoken punctuation ("comma", "full stop", "new line"); "stop dictation" ends it. | Write emails, notes or messages by voice in any app. | v1.13 |
+
+## 3. Jarvis's voice
+
+| Feature | What it does | Use | Step |
+|---|---|---|---|
+| **Local voice (Supertonic)** | 10 voices (F1–F5, M1–M5), on your CPU, no cloud. A short reply starts in ~0.6 s; long answers are spoken while still being written. | A fast, private voice. | v1.5, v1.12 |
+| **Voice by voice** | "speak faster / slower / normal speed", "use a female voice", "voice F2". Undo works. | Change how it sounds without settings. | v1.11 |
+| **Earcons** | Short sounds for listening, done, failed, question, stop. | "Done." isn't spoken after every volume change. | v1.5, v1.10 |
+| **Repeat** | "say that again". | You missed it. | v1.7 |
+
+## 4. Controlling your desktop (instant rules, under 1 ms)
+
+| Area | What you can say (examples) | Step |
+|---|---|---|
+| **Apps** | "open Chrome", "switch to Files", "close Obsidian" (asks first). Only exact installed apps: never a guess. | v1.10 |
+| **Windows** | "close this window" (asks), "minimize", "maximize this", "fullscreen", "float", "pin", "what windows are open". | v1.10 |
+| **Workspaces** | "workspace 3", "go to an empty workspace", "move this to workspace 2". | v1.10 |
+| **Follow-ups** | "open Spotify" … "close it": "it" means what Jarvis just acted on (2 minutes); "this" is the window in front. | v1.13 |
+| **Media** | "play", "pause", "next song", "previous", "what's playing". | v1.10 |
+| **Sound** | "volume up", "volume 40", "mute", "unmute", "mute the mic". | v1.10 |
+| **Display** | "brightness up", "brightness 60", "night light on", "do not disturb on", "clear notifications". | v1.10 |
+| **Connectivity** | "turn off wifi" (asks), "turn on wifi", "bluetooth on/off". | v1.10 |
+| **Power** | "lock the screen", "put the computer to sleep", "shut down the computer" (asks), "restart the computer", "performance mode". "Shut down" alone asks "me or the computer?". | v1.10 |
+| **Timers and reminders** | "set a timer for 10 minutes", "remind me to call Mom at 9 pm", "wake me up at 7", "what timers do I have", "cancel all timers". Saved across restarts; a missed one fires when Jarvis starts. | v1.10 |
+| **Questions about the PC** | time and date, battery, CPU temperature, RAM, disk space, uptime, IP address, Wi-Fi, Bluetooth, power profile, "what's using my CPU". | v1.10 |
+| **Keys and mouse** | "copy", "paste", "select all", "new tab", "close tab", "refresh", "go back", "save", "press ctrl t", "type hello world", "click", "right click", "scroll down". | v1.10 |
+
+## 5. Seeing your screen
+
+| Feature | What it does | Use | Step |
+|---|---|---|---|
+| **What's on my screen** | Reads the window in front (OCR, on your laptop) and says what it is. | Quick summary of a window. | v1.11 |
+| **Read / copy the screen** | "read this", "copy the text on the screen". | Hear or grab text you can't select. | v1.11 |
+| **Click by name** | "click Save", "double click Report", "click the second Next". Risky words (send, delete, pay, submit …) always ask. | Click without the mouse. | v1.11 |
+| **Screenshots** | "take a screenshot" (screen, window or a region you drag). Saved in `~/.jarvis/data/screenshots` and copied. | Quick captures. | v1.11 |
+| **Sonnet sees your window** | For hard questions about the screen ("solve the question on my screen"), Jarvis asks "Send a picture of … to Claude?" and sends one picture only on your yes. | Assignments, errors, diagrams. | v1.14 |
+
+## 6. The brains (who answers)
+
+| Feature | What it does | Use | Step |
+|---|---|---|---|
+| **Instant rules** | Known command shapes are recognised in under 1 ms, no AI. | Most daily commands. | v1.10 |
+| **Learned shortcuts** | When Claude answers the same sentence the same simple way 3 times, Jarvis does it instantly from then on. Listed (and removable) on the Memory page. | Jarvis gets faster with use. | v1.13 |
+| **Local classifier** | While **gemma-4-e4b is loaded in LM Studio**, reworded or misheard simple commands ("could you turn it up a bit", "kill the wifi") are understood in ~0.5 s, on your GPU. Jarvis never loads the model itself. | Fast, free, offline for simple commands. | v1.15 |
+| **Claude Haiku** | Everything else (questions, chat, multi-step requests) goes to Claude through your own `claude -p` login. It acts only through Jarvis's tools and the safety gate. First words ~0.8 s. | The smart part. | v1.12 |
+| **Claude Sonnet** | "think step by step", "solve this", or when Haiku hands it over. Says a short answer; the full worked answer goes to the Chat page (and `~/.jarvis/data/answers/`). | Hard reasoning, maths, code, assignments. | v1.14 |
+| **Backup brains** | If Claude can't answer (limit, no network), **Groq** (needs a free key) or **the local model** answers instead. Never switches halfway through an answer. | Jarvis keeps working. | v1.14 |
+| **Your own instructions** | `~/.jarvis/config/instructions.md` and the "Jarvis / Plain" manner setting. | Shape how it talks (can't override safety). | v1.12 |
+
+## 7. Safety and control
+
+| Feature | What it does | Use | Step |
+|---|---|---|---|
+| **One safety gate** | Every action (from rules, the classifier, or any AI) is checked, run, verified and logged in one place. | Nothing happens behind your back. | v1.9 |
+| **Safety levels** | **ask** (every change asks), **task** (default: only risky things ask), **free** (fewest questions; asks before switching). Only you can change it ("set safety to ask", Safety page, `ctl level`). | Choose how careful Jarvis is. | v1.9 |
+| **Always-ask actions** | Closing apps/windows, Wi-Fi off, power, unknown shell commands, risky clicks: asked every time. Dangerous ones (deleting system files, killing processes …) are never done. | Protection at every level. | v1.9–v1.11 |
+| **Yes / No** | Say yes/no, click the overlay or web buttons, or `ctl yes`/`ctl no`. A question expires after 5 minutes and is bound to exactly what was asked. | Confirm safely. | v1.9 |
+| **Undo** | "undo": the last change (up to 10, from the last 5 minutes). Changes that can't be undone say so. | Take it back. | v1.9, v1.11 |
+| **Stop everything** | "stop everything": drops all questions, stops speech and Claude, releases the mouse. | Panic button. | v1.9 |
+| **Audit log** | Every action, decision and reason (`~/.jarvis/logs/audit.jsonl`, Safety page). Argument values are never logged. | See what happened. | v1.9 |
+| **Your voice only (hands-free)** | After `python run.py enrol`, a voice that isn't yours is answered but can never change anything. | A friend, a video or the TV can't control your PC. | v1.17 |
+| **Super+Y for risky yes** | While music or a video plays, a spoken "yes" to a risky question is refused (it could be the video); press Super+Y or click Yes. | A video can't approve a shutdown. | v1.17 |
+| **Echo protection** | On speakers, PipeWire echo cancelling while hands-free is on, plus ignoring commands that are Jarvis's own words. Your audio devices are always put back. | Jarvis doesn't answer itself. | v1.16 |
+
+## 8. Learning and explaining
+
+| Feature | What it does | Use | Step |
+|---|---|---|---|
+| **"Why did you do that?"** | Explains the last request: which brain, what it did, asked or refused. | Understand Jarvis. | v1.13 |
+| **"That was wrong"** | Notes it, blocks that shortcut / classifier answer, tells Claude, offers undo. | Correct it once. | v1.13 |
+| **Replay** | `python run.py replay 20`: re-decides saved requests and shows what would change (nothing is run). | Check after an update. | v1.13 |
+
+## 9. The web UI (`python run.py ui`)
+
+| Page | What it shows | Step |
+|---|---|---|
+| **Overview** | Jarvis's state, last exchange, today's numbers, response times, open questions, hands-free / dictation chips. | v1.8 |
+| **Chat** | Typed + spoken conversation in one place; fix misheard words; Sonnet's full answers. | v1.8 |
+| **Timeline** | How fast each turn was (heard, decided, first words), who answered, CSV export. | v1.8 |
+| **History** | Search every saved request, "Ask again", "Wrong", export JSON. | v1.13 |
+| **Memory** | Learned shortcuts (with progress and Remove) and corrected names. | v1.13 |
+| **Safety** | Safety level, questions waiting, undo, everything Jarvis can do with its risk, audit log. | v1.8 |
+| **Settings** | Voices (with audition), hearing, your names, brains and who can answer now, Sonnet's screen picture, push-to-talk / hands-free, API keys (write-only), your name. | v1.8–v1.16 |
+
+Plus the **desktop overlay** (a plain orb, bottom-right: state colours, captions, Yes/No buttons, follow-up countdown, mic dot) and the **bar icon** (click = talk, middle = stop, right = open the web UI). The Auren-style character and bar panel come in **v1.18**. The web UI is in cream and chocolate, per your design.
+
+## 10. Looking after itself
+
+| Feature | What it does | Step |
+|---|---|---|
+| **Your data in one place** | Everything in `~/.jarvis/` (settings, history, learning, logs, models); the project folder holds only code. | v1.1 |
+| **Machine check** | `python run.py doctor`: 29 checks with fixes. | v1.1 |
+| **Device changes** | Follows switching between buds and speakers; never opens a Bluetooth headset's mic. | v1.16 |
+| **Sleep and wake** | Closes and reopens sound and brains around laptop sleep. | v1.16 |
+| **Hand-run checks** | `usertests/*.py`: one per feature, changing nothing unless asked. | every step |
+
+---
+
+## Not built yet (planned)
+
+| Coming | Step |
+|---|---|
+| Desktop companion: a new Jarvis character (plus Auren and Veyra) and a bar panel with quick pages, Auren-style | v1.18 |
+| WhatsApp community assistant (your core-team community) | v1.19 |
+| Browser control (Chrome profiles, pages, Meet/Zoom screen sharing, site skills for Gmail, Calendar, Docs …) | v1.20–v1.23 |
+| Long-term memory ("remember that …") and the full Memory page | v1.24 |
+| Proactive alerts, morning briefing, deep research, scenes | v1.25 |
+| Diagnostics ("why is my PC slow?"), backups, a background task manager, phone push | v1.26 |
+| Hand-gesture control (from Kayra) | v1.27 |
+| Phone access over your network | v1.28 |
+| One-command installer, first-run wizard, HUD page, auto-start service by default | v1.29 |
+
+Smaller gaps inside built areas (from the update logs): reading notifications ("what did I miss?"), window layouts, Bluetooth connect by device name, per-app volume, screen recording, "same for the other one", Markdown rendering of Sonnet's full answers.

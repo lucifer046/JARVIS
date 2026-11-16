@@ -1,0 +1,81 @@
+"""The MCP server Claude Code starts for the cloud brain: Jarvis's grouped tools, relayed to the daemon.
+
+    python -m jarvis.brain.claude.mcp_server      (started by the claude CLI, never by hand)
+
+MCP over stdio is newline-delimited JSON-RPC 2.0 with three methods that matter here: initialize,
+tools/list and tools/call. That is small enough to write with the standard library, so Jarvis does
+not need the `mcp` package and its dependencies (D93).
+
+This process holds no state and runs nothing itself: each tools/call is sent to the daemon over
+jarvis.sock as the command "tool" (origin "claude"); the daemon turns it into typed Actions and
+runs them through the safety gate. If the daemon isn't running, the tool says so.
+"""
+
+import json
+import socket
+import sys
+
+from jarvis.brain.claude.tools import TOOLS
+from jarvis.core import paths
+from jarvis.core.events import PROTOCOL_VERSION
+
+CALL_TIMEOUT_S = 60  # an app may take 10 s to open; a question to the user is NOT waited for
+
+
+def relay(name: str, arguments: dict) -> tuple[str, bool]:
+    """Send one tool call to the daemon; (text for Claude, is_error)."""
+    request = {"v": PROTOCOL_VERSION, "id": "tool", "origin": "claude", "cmd": "tool",
+               "args": {"name": name, "input": arguments}}
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(CALL_TIMEOUT_S)
+            sock.connect(str(paths.runtime_dir() / "jarvis.sock"))
+            sock.sendall(json.dumps(request).encode() + b"\n")
+            with sock.makefile("rb") as stream:
+                reply = json.loads(stream.readline())
+    except (OSError, ValueError) as error:
+        return f"Jarvis isn't reachable ({error}); nothing was done.", True
+    if not reply.get("ok"):
+        return f"error: {reply.get('error')}", True
+    result = reply.get("result") or {}
+    return str(result.get("text", "")), bool(result.get("error"))
+
+
+def answer(request: dict) -> dict | None:
+    """The JSON-RPC reply to one request, or None for a notification (no id: nothing to answer)."""
+    method, rid = request.get("method"), request.get("id")
+    if rid is None:
+        return None  # e.g. notifications/initialized
+    if method == "initialize":
+        result = {"protocolVersion": (request.get("params") or {}).get("protocolVersion", "2025-06-18"),
+                  "capabilities": {"tools": {}}, "serverInfo": {"name": "jarvis", "version": "1"}}
+    elif method == "tools/list":
+        result = {"tools": TOOLS}
+    elif method == "tools/call":
+        params = request.get("params") or {}
+        text, failed = relay(str(params.get("name", "")), params.get("arguments") or {})
+        result = {"content": [{"type": "text", "text": text}], "isError": failed}
+    elif method == "ping":
+        result = {}
+    else:
+        return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"unknown method {method}"}}
+    return {"jsonrpc": "2.0", "id": rid, "result": result}
+
+
+def main() -> None:
+    """Read requests from stdin until Claude Code closes it; answer each on stdout."""
+    for line in sys.stdin:
+        if not line.strip():
+            continue
+        try:
+            request = json.loads(line)
+        except ValueError:
+            continue  # not JSON: nothing sensible to answer
+        reply = answer(request)
+        if reply is not None:
+            sys.stdout.write(json.dumps(reply) + "\n")
+            sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()
