@@ -12,16 +12,16 @@ import Quickshell
 import Quickshell.Wayland
 // Quickshell only serves QML files its scanner found through imports: import every character folder
 import "mascots/jarvis"
-import "mascots/auren"
-import "mascots/veyra"
-import "mascots/orb"
+import "mascots/panda"
+import "mascots/owl"
+import "mascots/penguin"
 
 ShellRoot {
   id: root
 
   readonly property string out: Quickshell.env("GALLERY_OUT") || ""
   readonly property real u: Number(Quickshell.env("GALLERY_U") || 5)
-  readonly property var kinds: (Quickshell.env("GALLERY_KINDS") || "jarvis,auren,veyra,orb").split(",")
+  readonly property var kinds: (Quickshell.env("GALLERY_KINDS") || "jarvis,panda,owl,penguin").split(",")
   readonly property var only: (Quickshell.env("GALLERY_ONLY") || "").split(",").filter(function(x) { return x })
   readonly property var moods: allMoods.filter(function(m) { return only.length === 0 || only.indexOf(m.label) >= 0 })
   // every pose in companion.md §3.2; the flags are the MascotBase inputs the overlay sets
@@ -41,6 +41,12 @@ ShellRoot {
     { label: "follow-up", mood: "idle", follow: 0.6, handsFree: true },
     { label: "hands-free", mood: "idle", handsFree: true },
     { label: "error", mood: "error" },
+    { label: "determined", mood: "working", face: "determined", effort: true },
+    { label: "hmm", mood: "working", face: "hmm" },
+    { label: "aha", mood: "working", face: "aha" },
+    { label: "crash", mood: "idle", crash: "unheard" },
+    { label: "crash: refused", mood: "idle", crash: "refused" },
+    { label: "crash: stuck", mood: "working", crash: "stuck" },
     { label: "happy", mood: "idle", cheer: true },
     { label: "standby", mood: "idle", standby: true },
     { label: "drowsy", mood: "idle", drowsy: true },
@@ -119,7 +125,11 @@ ShellRoot {
                 item.opacity = s.off ? 0.4 : s.drowsy ? 0.45 : 1
                 item.layer.enabled = item.opacity < 1     // faded as one picture, not part by part
                 if (s.cheer) cheerTimer.start()
+                if (s.crash) crashTimer.start()
+                if (s.face) item.workFace = s.face          // the acting face (MascotBase.workFace)
+                if (s.effort) item.workStart = -20            // as if it had worked a while: sweating
               }
+              Timer { id: crashTimer; interval: 300; onTriggered: loader.item.crash(cell.spec.crash) }   // the head-crash
               Timer { id: cheerTimer; interval: 400; onTriggered: loader.item.cheer() }
               Timer {     // keep the voice level up so the pose shows it
                 running: loader.status === Loader.Ready && (cell.spec.level || 0) > 0

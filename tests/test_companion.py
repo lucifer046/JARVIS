@@ -1,6 +1,7 @@
 """The desktop companion's daemon side (v1.18): the jarvis.localhost address, opening the web UI as an
 app window, the [companion] settings in the snapshot, the new events and commands, today's numbers,
-setup.py's launcher entry, and that every QML file stays within the size limit.
+setup.py's launcher entry, that every QML file stays within the size limit, the four characters (D111)
+and the "mishap" event that makes the character crash its head.
 
 No test opens a window: the QML itself is checked by usertests/companion.py (gallery, cycle, panel).
 """
@@ -76,9 +77,9 @@ def test_snapshot_has_the_companion_settings_and_set_publishes_them(capsys):
             async with s.get(f"{base}/api/status") as r:
                 snap = (await r.json())["result"]
             assert snap["companion"]["character"] == "jarvis" and snap["answering"] is None
-            async with s.post(f"{base}/api/set", json={"key": "companion.character", "value": "veyra"},
+            async with s.post(f"{base}/api/set", json={"key": "companion.character", "value": "owl"},
                               headers=HEADERS) as r:
-                assert (await r.json())["result"] == {"companion.character": "veyra"}
+                assert (await r.json())["result"] == {"companion.character": "owl"}
             async with s.post(f"{base}/api/today", json={}, headers=HEADERS) as r:
                 assert (await r.json())["result"]["requests"] == 0
             async with s.post(f"{base}/api/fresh", json={}, headers=HEADERS) as r:
@@ -87,7 +88,7 @@ def test_snapshot_has_the_companion_settings_and_set_publishes_them(capsys):
                 assert r.status == 400
 
     run_with_web(check)
-    assert config.get("companion.character") == "veyra"
+    assert config.get("companion.character") == "owl"
 
 
 def test_a_running_action_is_published_before_it_finishes():
@@ -123,6 +124,27 @@ def test_today_counts_only_todays_heard_turns():
     numbers = history.today()
     assert numbers["requests"] == 2 and numbers["brains"] == {"rule": 1, "claude": 1}
     assert numbers["actions"] == 1 and numbers["first_words_ms"] == 900
+
+
+def test_ram_counts_the_daemon_and_the_processes_it_started():
+    import subprocess
+    import sys
+
+    from jarvis.ipc import commands
+    alone = commands.own_memory_kb()
+    assert alone > 0
+    # a child that holds ~50 MB of its own: the total must grow by about that much
+    child = subprocess.Popen([sys.executable, "-c", "import time; b = bytearray(50 * 2**20); time.sleep(30)"])
+    try:
+        for _ in range(50):  # wait until the child has filled its memory
+            if commands._process_kb(child.pid) > 40 * 1024:
+                break
+            time.sleep(0.05)
+        assert commands.own_memory_kb() - alone > 40 * 1024
+    finally:
+        child.kill()
+        child.wait(timeout=5)
+    assert commands._process_kb(child.pid) == 0  # an ended process counts as nothing
 
 
 def test_the_daemon_passes_the_place_file_to_the_overlay(monkeypatch):
@@ -176,7 +198,7 @@ def test_every_qml_file_is_within_the_size_limit_and_speech_is_plain_text():
 
 def test_an_old_share_rule_line_is_replaced_not_doubled():
     old = 'hl.layer_rule({ match = { namespace = "^jarvis-(overlay|bubble)$" }, no_screen_share = true })'
-    before = ["bind A", "", setup.BIND_MARK, *setup.key_lines()[:3], old, "bind B"]
+    before = ["bind A", "", setup.BIND_MARK, *setup.key_lines()[:-1], old, "bind B"]  # every key but the rule
     after, added = setup.add_keys(before)
     assert old not in after and after.count(setup.key_lines()[-1]) == 1 and added == ["the no-screen-share rule"]
     assert setup.remove_keys(after) == ["bind A", "", "bind B"]
@@ -202,3 +224,49 @@ def test_turning_show_in_shares_on_switches_the_rule_off(monkeypatch):
     conversation.apply_share_setting()
     assert sent == ["eval if JARVIS_NO_SHARE then JARVIS_NO_SHARE:set_enabled(false) end",
                     "eval if JARVIS_NO_SHARE then JARVIS_NO_SHARE:set_enabled(true) end"]
+
+
+# ---------- the characters and the head-crash (D111, owner's request 2026-11-17) ----------
+
+CHARACTERS = ("jarvis", "panda", "owl", "penguin")
+
+
+def test_the_four_characters_are_listed_everywhere_and_the_old_ones_are_gone():
+    for kind in CHARACTERS:
+        assert (UI / "mascots" / kind / f"{kind.capitalize()}.qml").is_file(), kind
+        for name in ("shell.qml", "gallery.qml", "Panel.qml", "MiniMascot.qml"):
+            assert f'"{kind}"' in (UI / name).read_text() or kind in (UI / name).read_text(), (kind, name)
+    for old in ("auren", "veyra", "orb"):
+        assert not (UI / "mascots" / old).exists(), old      # moved to archive/
+        assert f'kind: "{old}"' not in (UI / "Panel.qml").read_text()
+    # an old saved choice falls back to Jarvis: the shell only accepts the four
+    assert '["jarvis", "panda", "owl", "penguin"].indexOf(prefs.character)' in (UI / "shell.qml").read_text()
+
+
+def _report(outcome):
+    """Run Conversation.report on one outcome without speaking; return the mishap kinds it published."""
+    from jarvis.core.events import VoiceState
+    from jarvis.services.conversation import Conversation
+
+    async def scenario():
+        bus = Bus()
+        queue = bus.subscribe()
+        conversation = Conversation(bus, VoiceState(bus))
+
+        async def quiet(text):
+            """Stand-in for speak(): nothing is said in a test."""
+        conversation.speak = quiet
+        await conversation.report(outcome)
+        events = [queue.get_nowait() for _ in range(queue.qsize())]
+        return [e["kind"] for e in events if e["event"] == "mishap"]
+
+    return asyncio.run(scenario())
+
+
+def test_a_failure_or_refusal_makes_the_character_crash_but_your_own_no_does_not():
+    from jarvis.actions.gate import Outcome
+
+    assert _report(Outcome("failed", "Firefox didn't open.")) == ["failed"]
+    assert _report(Outcome("denied", "I won't do that: it is blocked.")) == ["refused"]
+    assert _report(Outcome("failed", "Okay, I won't.")) == []
+    assert _report(Outcome("done", "Opened Firefox.")) == []

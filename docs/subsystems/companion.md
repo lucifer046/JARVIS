@@ -77,7 +77,7 @@ most (hands-free, voice, safety level, brains). Both must work with the web UI a
 | Page | What |
 |---|---|
 | **Home** | live character (click to talk), status, Yes / No + the question, last exchange; switches: hands-free, text only, standby, stop |
-| **Character** | Jarvis / Auren / Veyra / plain orb as live previews; bubble on/off; sleep animation; idle fade; size; reset place; "voice follows character" |
+| **Character** | Jarvis / Panda / Owl / Penguin as live previews (D111; was Jarvis / Auren / Veyra / plain orb); bubble on/off; sleep animation; idle fade; size; reset place; "voice follows character" |
 | **Voice** | the 10 voices (click = sample), speed, quality, mute |
 | **Listening** | push-to-talk / hands-free; voice enrolled or not (+ how to enrol); follow-up seconds; the speech engine |
 | **Brain** | who can answer now (Claude, Sonnet, Groq, local, classifier); model, effort, manner; picture of your window ask/always/never; safety level ask/task/free |
@@ -189,7 +189,9 @@ faded; sleep animation optional (Auren: ~6 %). Nothing animates while the charac
   Quiet idle breathing steps at 8 fps (was 10) to keep CPU down.
 - Daemon: `[companion]` settings (replace `ui.overlay`), the snapshot carries them and `answering`;
   new events `doing` (an action starts, in words) and `brain` (which model answers); new commands
-  `fresh`, `today`, `switch` (text only / standby, same as the control words); `open_ui page=…`.
+  `fresh`, `today`, `switch` (text only / standby, same as the control words); `open_ui page=…`;
+  `ram` (memory of the daemon and everything it started, incl. the overlay, in MB: shown next to the
+  panel's title, asked every 3 s while the panel is open; PSS, so shared pages are not counted twice).
   Web UI on `jarvis.localhost` (+ `::1`), opened by `web.open_command()` (Chrome `--app`, else xdg-open).
 - **Show in screen shares** (owner's request after the install): `companion.show_in_shares` (default off). The
   bindings.lua rule is the global `JARVIS_NO_SHARE`; Jarvis turns it on/off live over Hyprland's socket
@@ -199,3 +201,21 @@ faded; sleep animation optional (Auren: ~6 %). Nothing animates while the charac
 - Measured (usertests/companion.py --measure): CPU awake idle 1.2 % with Jarvis (orb 0.7–0.9 %), faded
   0.4–0.5 %, asleep 0.3–0.4 %, speaking ~10 %. Private memory 100–155 MB, varying from run to run
   (graphics-driver buffers); Auren's own overlay measured 138 MB the same way the same day.
+
+## 12. Four characters, acting and the head-crash (owner's request 2026-11-17, D111)
+- **The characters:** Jarvis (unchanged drawing), **Panda**, **Owl** and **Penguin**, one folder each in `ui/quickshell/mascots/`,
+  all on `MascotBase` with every §3.2 pose. Auren, Veyra and the plain orb moved to `archive/mascots/`; a saved `auren`, `veyra`
+  or `orb` shows Jarvis. Voices with "voice follows character": Jarvis M1, Panda F1, Owl M3, Penguin F3.
+- **Acting** (`MascotBase`, read by every drawing): `face` (focus, determined, hmm, aha while working; hmm/aha while thinking; worried,
+  puzzled, curious, happy, sleepy, ouch otherwise), `mouthShape`, the brow pose, `typing()` (typing speed follows the face),
+  `wHmm` (paw to the chin), `wAha`, `wDetermined`, `effort` (sweat). Calm mode keeps one face.
+- **Effects** (`common/Reactions.qml`): sweat drop, steam puffs, light bulb, crash stars and sign, the yes/no "?". Hidden effects never
+  read the clock, so they cost nothing while idle.
+- **The head-crash:** the daemon publishes `mishap` (`Conversation.mishap(kind)`): **unheard** (nothing understood), **refused** (a denied
+  action), **failed** (a failed action or brain turn). Your own "no" is not a mishap. The shell adds **stuck** after 45 s of thinking or
+  working. `crash(kind)` slams the head onto the keyboard (X eyes, red keys, stars, a sign ? × ! …) for about 2 s.
+- **Where a character is listed** (change all when adding one): `shell.qml` (import, `kind` list, `Component`, `Loader`), `Panel.qml`
+  (`characters`), `MiniMascot.qml` (bar icon), `gallery.qml`, `core/config.py` (comment), `usertests/companion.py` (`--character`),
+  `tests/test_companion.py`.
+- **Measured** (`usertests/companion.py --measure`, 2026-11-17): awake idle Jarvis 1.2 %, Panda 1.4 %, Owl 1.3 %, Penguin 1.2 %; faded
+  0.5–0.7 %; asleep 0.4–0.5 %; speaking 8–9 %; 140–160 MB. Same as v1.18; the 1 % awake-idle aim is still missed (a known v1.18 issue).
