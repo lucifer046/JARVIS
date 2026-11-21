@@ -7,7 +7,8 @@
 // that exact name is in the allowed list Jarvis sent (the daemon checked it once already). list_groups and
 // unread only report what is already in the chat list; they open nothing.
 //
-// Built: health, probe, list_communities, list_groups, unread, read (part 3); send and delete_own live in
+// Built: health, probe, list_communities, list_groups, unread, read (part 3); open_group and close_chat (the
+// owner's "open X group" / "close this chat", community groups only, D116); send and delete_own live in
 // sending.js (part 5), loaded after this file into the same page context. react and poll answer "not built
 // yet". No fixed sleeps: every wait is for the page to show the expected state, with a time limit (Kayra L8).
 //
@@ -15,9 +16,11 @@
 // MutationObserver, which Chrome keeps running for hidden windows), not on animation frames (Chrome pauses
 // those for a window you can't see; that froze the first group search).
 
-/* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, send, deleteOwn, probeSend, lastOwn, clearChatBox */
+/* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, send, deleteOwn, probeSend, lastOwn, clearChatBox, whoAmI,
+   mentionsOf */
 
-const GROUP_COMMANDS = ["read", "send", "react", "poll", "delete_own", "probe_send", "last_own", "clear_box"];
+const GROUP_COMMANDS = ["read", "send", "react", "poll", "delete_own", "probe_send", "last_own", "clear_box",
+  "open_group"];
 const LATER = ["react", "poll"];
 const MAX_CHATS = 600;      // how many chats the list scan goes through at most
 const MAX_MESSAGES = 100;   // a read never returns more (whatsapp.md §6: 50-100)
@@ -58,12 +61,17 @@ async function handle({ cmd, args, allowed }) {
     case "list_communities": return listCommunities();
     case "list_groups": return listGroups(String(args.community || ""));
     case "unread": return unread(allowed);
-    case "read": return read(String(args.group), Math.min(MAX_MESSAGES, Number(args.count) || 70));
+    case "fresh": return fresh(allowed);
+    case "me": return { names: whoAmI().names };  // D131: the owner's WhatsApp name, read from the account
+    case "read": return read(String(args.group), Math.min(MAX_MESSAGES, Number(args.count) || 70),
+      String(args.since || ""), Number(args.unread) || 0, String(args.today || ""), String(args.after || ""));
     case "send": return send(String(args.group), String(args.text || ""), String(args.reply_to || ""), !!args.dry);
     case "probe_send": return probeSend(String(args.group));
     case "delete_own": return deleteOwn(String(args.group), String(args.message || ""), String(args.text || ""));
     case "last_own": return lastOwn(String(args.group));
     case "clear_box": return clearChatBox(String(args.group));
+    case "open_group": await openChat(String(args.group)); return { open: String(args.group) };
+    case "close_chat": return closeChat(allowed);
   }
   if (LATER.includes(cmd)) throw new Error(`${cmd} isn't built yet (v1.19 part 5)`);
   throw new Error(`unknown command ${cmd}`);
@@ -224,10 +232,23 @@ async function unread(allowed) {
     .map((chat) => ({ group: chat.name, unread: chat.unread, time: chat.time }));
 }
 
+function fresh(allowed) {
+  // D131 real-time checks: unread counts of the allowed groups among the rows already drawn, WITHOUT scrolling
+  // the list (it may be in use). New messages move a chat to the top, so the top rows are where news shows up.
+  // When the list is scrolled down, nothing is reported this time (the top rows aren't drawn).
+  const scroller = $(SELECTORS.chatListScroller);
+  if (!scroller || scroller.scrollTop > 4) return { groups: [], scrolled: !!scroller };
+  const inside = new Set((allowed && allowed.groups) || []);
+  return { groups: $$(SELECTORS.chatRow).map(rowInfo).filter((chat) => inside.has(chat.name) && chat.unread > 0)
+    .map((chat) => ({ group: chat.name, unread: chat.unread, time: chat.time })), scrolled: false };
+}
+
 // ---------- opening a group and reading it ----------
 
 function openChatName() {
-  // The exact name of the chat that is open now ("" when none is).
+  // The exact name of the chat that is open now ("" when none is). No chat panel = no chat: after a close the
+  // title can linger in the page, and "open X" again would then think X was still open (found with F3).
+  if (!$(SELECTORS.chat)) return "";
   const title = $(SELECTORS.chatTitle);
   return title ? (title.getAttribute("title") || text(title)) : "";
 }
@@ -285,6 +306,39 @@ async function openChat(name) {
   await until(() => $$(SELECTORS.message).length > 0, 5000); // its messages have drawn
 }
 
+function openWindow() {
+  // A WhatsApp window (dialog) the owner can actually see: on the page, drawn with a size, not hidden, and with
+  // at least one button. F3 (live 2026-11-17 and 11-19): the plain selector also matched an empty, invisible
+  // popup layer WhatsApp keeps in the page, so "close this chat" always said a window was open.
+  return $$(SELECTORS.dialog).find((d) => {
+    if (!d.getClientRects().length || d.closest("[aria-hidden='true']")) return false;
+    const style = getComputedStyle(d);
+    return style.visibility !== "hidden" && style.display !== "none" && !!$("button, [role='button']", d);
+  }) || null;
+}
+
+async function closeChat(allowed) {
+  // Close the chat that is open (the owner's "close this chat"), only when it is one of the community's groups:
+  // a private chat is never touched (the boundary, whatsapp.md §4). WhatsApp closes a chat on Escape, so Escape
+  // is pressed as the owner would; never while a menu or window is open (Escape would close that instead).
+  const name = $(SELECTORS.chat) ? openChatName() : "";
+  if (!name) return { closed: false, why: "no chat is open" };
+  if (!((allowed && allowed.groups) || []).includes(name)) {
+    throw new Error("the open chat isn't one of your community's groups, so I leave it alone");
+  }
+  if (openWindow()) throw new Error("a WhatsApp window is open; close it first");
+  const target = document.activeElement || document.body;
+  for (const type of ["keydown", "keyup"]) {
+    target.dispatchEvent(new KeyboardEvent(type, { key: "Escape", code: "Escape", keyCode: 27, which: 27,
+      bubbles: true, cancelable: true }));
+  }
+  // closed = the chat panel is gone (its title alone may linger in the page for a moment)
+  if (!(await until(() => !$(SELECTORS.chat) || openChatName() !== name, 3000))) {
+    throw new Error("WhatsApp didn't close the chat");
+  }
+  return { closed: true, group: name };
+}
+
 // a tick's label (English, Hindi) and the names of the tick drawings: only the owner's messages have them
 const TICK_WORDS = /^\s*(sent|delivered|read|भेजा गया|डिलीवर हुआ|पढ़ा गया)\s*$/i;
 const PENDING_WORDS = /^\s*(pending|भेजा जा रहा है)\s*$/i;
@@ -315,8 +369,9 @@ function isOwn(element) {
   return null;
 }
 
-function parseMessage(element) {
+function parseMessage(element, me) {
   // One message as plain data (whatsapp.md §6). Anything we can't read becomes type "other", never a guess.
+  // me (whoAmI): to tell whether the message @mentions the owner (D131).
   const id = element.getAttribute("data-id") || "";
   const header = $(SELECTORS.messageHeader, element);
   const match = header ? /^\[([^\]]+)\]\s*(.*?):\s*$/.exec(header.getAttribute("data-pre-plain-text") || "") : null;
@@ -325,6 +380,7 @@ function parseMessage(element) {
   const textEl = $$(SELECTORS.messageText, element).find((e) => !(quoteEl && quoteEl.contains(e)));
   const body = text(textEl);
   const hasImage = !!$(SELECTORS.messageImage, element);
+  const tags = mentionsOf(textEl, me || { names: [], number: "" });
   return {
     id,
     from_me: isOwn(element) === true,
@@ -333,6 +389,8 @@ function parseMessage(element) {
     text: body,
     quoted: quoteEl ? text(quoteEl).slice(0, 160) : "",
     type: hasImage ? "image" : body || header ? "text" : "other",
+    mentions: tags.mentions,
+    mentions_me: tags.mentions_me,
   };
 }
 
@@ -342,9 +400,35 @@ function scrollerOf(panel) {
   return panel;
 }
 
-async function read(group, count) {
-  // The last `count` messages of a group, oldest first: open it, then scroll up for older ones until
-  // there are enough or the chat's start is reached.
+function possibleDays(time) {
+  // The day a message's time ("10:05, 16/11/2026", maybe with am/pm) can mean, as "YYYY-MM-DD" strings. The page
+  // writes the date in the computer's order (day/month or month/day), so both readings are kept while both are
+  // possible; null when there is no date to read.
+  const m = /(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/.exec(time || "");
+  if (!m) return null;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  const year = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+  const day = (month, date) => `${year}-${String(month).padStart(2, "0")}-${String(date).padStart(2, "0")}`;
+  const days = [];
+  if (b <= 12) days.push(day(b, a)); // day/month/year
+  if (a <= 12 && a !== b) days.push(day(a, b)); // month/day/year
+  return days;
+}
+
+function olderThan(message, since, today) {
+  // Is this message from before `since` (F9)? Only when EVERY possible reading of its date is: a reading after
+  // `today` is impossible and ignored. A message without a readable date never counts as old.
+  const days = (possibleDays(message.time) || []).filter((d) => !today || d <= today);
+  return days.length > 0 && days.every((d) => d < since);
+}
+
+async function read(group, count, since, unread, today, after) {
+  // The last `count` messages of a group, oldest first: open it, then scroll up for older ones until there are
+  // enough or the chat's start is reached. With `since` ("YYYY-MM-DD", F9 / D125) it also stops at the first
+  // message older than that day, and gives back only the messages from that day on, but never fewer than the
+  // last `unread` (what the owner hasn't seen is always read, however old). With `after` (a message id: the
+  // newest one Jarvis already summarised, F10) it stops there and gives back only the newer messages;
+  // `after_found` false tells Jarvis that message is gone, so it reads the day fresh.
   await openChat(group);
   const panel = $(SELECTORS.messages);
   if (!panel) throw new Error("WhatsApp changed its page: the messages aren't there");
@@ -352,10 +436,14 @@ async function read(group, count) {
   const seen = new Set();
   let all = [];
   for (let pass = 0; pass < 40; pass++) {
-    const fresh = $$(SELECTORS.message).map(parseMessage).filter((m) => m.id && !seen.has(m.id));
+    const me = whoAmI();
+    const fresh = $$(SELECTORS.message).map((m) => parseMessage(m, me)).filter((m) => m.id && !seen.has(m.id));
     fresh.forEach((m) => seen.add(m.id));
     all = pass === 0 ? fresh : fresh.concat(all); // scrolling up: newly drawn ones are older
     if (all.length >= count) break;
+    if (after && seen.has(after) && all.length >= unread) break; // back to what was already summarised
+    // the window is covered: the oldest drawn message is from before it, and every unread one is drawn
+    if (since && all.length >= unread && all.length && olderThan(all[0], since, today)) break;
     const firstId = all.length ? all[0].id : "";
     box.scrollTop = 0;
     // wait for older messages to draw; none within the limit = the start of the chat
@@ -366,7 +454,23 @@ async function read(group, count) {
     if (!more) break;
   }
   box.scrollTop = box.scrollHeight; // back to the newest messages
-  return { group, messages: all.slice(-count) };
+  let kept = all.slice(-count);
+  if (since) {
+    // everything after the newest old message is in the window (a message without a date stays with its run)
+    let lastOld = -1;
+    kept.forEach((m, i) => { if (olderThan(m, since, today)) lastOld = i; });
+    const windowed = kept.slice(lastOld + 1);
+    const least = Math.min(unread, kept.length);
+    kept = windowed.length >= least ? windowed : kept.slice(kept.length - least);
+  }
+  const at = after ? all.findIndex((m) => m.id === after) : -1;
+  if (at >= 0) { // only what came after the summarised message (still never fewer than the unread ones)
+    const later = new Set(all.slice(at + 1).map((m) => m.id));
+    const newer = kept.filter((m) => later.has(m.id));
+    const least = Math.min(unread, kept.length);
+    kept = newer.length >= least ? newer : kept.slice(kept.length - least);
+  }
+  return { group, messages: kept, after_found: !after || at >= 0 };
 }
 
 // ---------- health: is the page what Jarvis expects? ----------

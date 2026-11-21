@@ -112,6 +112,8 @@ usertests/whatsapp.py           hand-run checks;  tests/test_whatsapp.py + a fak
 | `last_own(group)` | the owner's newest message there: id, words, WhatsApp time ("delete the last message I sent", D107) | — |
 | `probe()`, `probe_send(group)` | the page's structure, and the open chat's sending parts and a message menu's labels (no message text, no names) | — |
 | `clear_box(group)` | empty the message box: **the owner's test chat only** (the daemon refuses any other) | the box is empty |
+| `open_group(group)` | open a community group on screen ("open Cultural Core Team", D116) | that group is the open chat |
+| `close_chat()` | close the open chat with Escape ("close this chat", D116); **only when it is a community group**, never while a menu or window is open | the chat panel is gone |
 | `reload()` | the extension reloads itself from its files after an update (nothing on the page) | it reconnects |
 | `poll(group, message)` | read a poll's options and votes | — |
 | `health()` | do the page selectors still match? WhatsApp version | all found |
@@ -122,6 +124,17 @@ bubble carries a tick or clock label ("Sent", "Delivered", "Read", "Pending") or
 English/Hindi words. Escape is never pressed (it closes the open chat). Any group-naming command is refused by the
 daemon AND the extension unless the group is confirmed (or, for the usertest's test commands only, the owner's test
 chat). `react` and `poll` are not built (the owner's choice).
+
+**When WhatsApp isn't open (D126, F17, 2026-11-19).** The owner's WhatsApp is a Chrome web app (`WhatsApp.desktop`,
+`omarchy-launch-webapp`, Chrome Profile 1). If the extension isn't connected (Chrome closed) or answers "WhatsApp isn't
+open in this Chrome profile" (Chrome open, no WhatsApp window), the channel first runs its `opener`: a safety-gate
+`app.open` of "WhatsApp" (`services/whatsapp.open_app`, wired in `main.py`). It then waits up to 30 s (`OPEN_WAIT_S`) for
+Chrome, the extension and the chat list, and sends the request once. Only "not open" and "still loading" messages
+(`STARTING`) retry; any other error is returned at once. A refused launch (for example at safety level `ask`) or a
+timeout says why ("WhatsApp is open but not ready: logged out" means the QR code is waiting).
+For 20 s after the extension connects (`LOADING_S`, F86), "WhatsApp changed its page" means the chat list isn't
+drawn yet: the command is tried again each second, then "WhatsApp is still loading; ask me again in a moment". The
+extension refuses before doing anything while the page isn't ready, so a retry never sends or deletes twice.
 
 Each message comes back as data: `id, group, sender (as shown), from_me, time, text, quoted
 (id + snippet), type (text / image / voice / document / poll / system / deleted), mentions_me`.
@@ -145,12 +158,20 @@ Each message comes back as data: `id, group, sender (as shown), from_me, time, t
    them?"; "reply to them" starts it later): Jarvis says the question → "What should I send?" → the
    owner answers (voice or typed) → Claude fixes grammar and matches the chat's language → the gate
    reads it back → "yes" → `send(..., reply_to=that message)` → checks it was sent → next item.
-   "Skip", "later", "stop" and "no" work at any point; new words while asked replace the draft.
-6. **Can-answer items:** handled by the group's mode (§8): `auto` sends what passes every limit (after a
-   10-second countdown), then `draft` (and auto's leftovers) are offered: "send all, one by one, or later?".
+   "Skip", "later", "stop" and "no" work at any point; new words while asked replace the draft. A clear
+   request for Jarvis ("open X group", "close WhatsApp": a command verb first and something Jarvis works on)
+   is not a reply: the loop steps aside and "reply to them" resumes it. When the local speech engine heard
+   the words, its known mishearings of "skip" ("Escape", "Es que", "Esquipa", "It's good") count as skip (D112).
+6. **Can-answer items:** handled by the group's mode (§8): `auto` sends what passes every limit (no countdown;
+   what was sent is said afterwards, D114), then `draft` (and auto's leftovers) are offered: "send all, one by one, or later?".
    Order after a check: digest → auto sends → the offer. "Reply that …" or "send a message to X saying …"
    works at any time through Claude's `whatsapp` tool (op `send`); the gate always reads it back first.
 7. At the end: what was sent, what was skipped, what is still waiting.
+
+**Naming a group by voice** (`community.find_groups()`, D112): exact name first; then every spoken word in the
+name in any order, with "and", "&", "the", "group", "chat", the year and a plural "s" ignored ("public relations
+and outreach group"); then the same allowing one close spelling per word ("outreach code team" → "Core Team").
+One match is used; several → "Which one: …?"; none → "None of your groups is called …. Did you mean A or B?".
 
 **When Claude asks for a check (its `whatsapp` tool), steps 1–4 run in the background.** The tool
 answers at once ("checking now") and Jarvis says the digest itself once Claude's reply has finished.
@@ -164,9 +185,22 @@ ends in silence. "Stop" / "cancel" stops it.
 | Mode | Jarvis may … |
 |---|---|
 | `off` | nothing (the group is ignored) |
-| `read` | read, summarise, list what needs you (**the starting mode for every group**) |
-| `draft` | also prepare replies; nothing is sent until the owner approves (one by one, or "send all 5?") |
-| `auto` | send `can_answer` replies by itself, within the limits below |
+| `read` | read, summarise, list what needs you, each with a reply it suggests (**the starting mode for every group**) |
+| `draft` | also prepare replies to everyday messages; nothing is sent until the owner approves (one by one, or "send all 5?") |
+| `auto` | send everyday (`can_answer`) replies by itself, within the limits below, and say afterwards what it sent |
+
+**What Jarvis answers by itself, and how it sounds (D114, owner's choices 2026-11-17):**
+- `can_answer` = what a sensible team member would answer: greetings or wishes, thanks, congratulations,
+  acknowledging an update or task, encouragement, a routine okay already given by the person in charge, light
+  banter, a simple question the facts or the chat answer. Not every message gets a reply.
+- `needs_you` (never by itself) = money, a promise/date/commitment in the owner's name, a decision only they can
+  make, discipline, conflicts, complaints, personal or sensitive or urgent things, the always-ask topics and people.
+  Jarvis still suggests a reply: "Sir, should I send this reply: '…'? Or if you have something to reply, please
+  speak it." Yes sends it (after the usual gate); the owner's own words replace it.
+- Every reply is written like the owner: the tone, length, language and emoji of their own (ME) messages in the
+  chat, short, with a light touch of humour when the mood is casual, never in serious moments, never inventing facts.
+- **Watch my groups** (Settings, one On/Off switch): On = a check every 5 minutes by itself (the first within a
+  minute), replying in `auto` groups; Off = it stops at once. Quiet hours, standby and talking to Jarvis pause it.
 
 - **Beta plan:** 2–3 days with every group on `read`, comparing Jarvis's sorting with what the
   owner would have done; then `draft`; then `auto` group by group, the owner's choice. The owner's
@@ -177,14 +211,15 @@ ends in silence. "Stop" / "cancel" stops it.
   - no links, files, phone numbers or emails Jarvis wasn't given in the facts file;
   - never information from another chat;
   - at most N sends per check and per hour;
-  - a **10-second spoken countdown** before each send ("Sending to Events … say stop");
+  - no countdown (D114, the owner's choice: no asking for everyday replies); after the sends Jarvis says what it
+    sent where ("I replied to Asha in Events Team: '…'. Say undo that to take the last one back.");
   - never in the announcements group;
   - never at quiet hours;
   - never when Claude's confidence is low;
   - never when the message mentions money, marks, exams, complaints or anything on the owner's
     "always ask" list. Those become `needs_you`.
-- **Kill switch:** "stop WhatsApp" stops the current check and puts every group back to `draft`
-  until the owner switches it again.
+- **Kill switch:** "stop WhatsApp" stops the current check, puts every group back to `draft` and switches
+  "Watch my groups" off, until the owner switches them again.
 
 ## 9. Safety (why the limits are strict)
 This feature combines all three parts of the "lethal trifecta" (safety.md §7): private data,
@@ -284,7 +319,7 @@ everyone"), and a way to send messages. So:
 |---|---|---|
 | 1 | Channel | **Native Messaging** (as D60): Chrome starts a small Jarvis host for the extension; no open port. **As built (part 2):** the host pipes to the daemon's own socket `$XDG_RUNTIME_DIR/jarvis/whatsapp.sock` (0600), never `jarvis.sock`, so the extension can't reach Jarvis's general commands at all; on that socket the daemon only accepts replies to its own requests (and the extension's hello) |
 | 2 | Settings format | **`~/.jarvis/config/whatsapp.toml`** (0600), edited mostly from the web UI |
-| 3 | Context per group | **All unread + earlier messages, up to 70 in total** (setting `context_messages`, 50–100) |
+| 3 | Context per group | **Today's messages (before 06:00 also yesterday's) and every unread one, up to 70 in total** (settings `context_messages`, 50–100, and `day_start_hour`, 0–12; changed by D125 / F9, see §18.1) |
 | 4 | Auto limits | **Balanced:** replies ≤ 300 characters, only to messages from the last **6 hours**; at most **3 sends per check** and **10 per hour**; quiet hours **23:00–08:00**; always ask about money, marks, exams, complaints, personal matters and anything urgent. Each one a setting |
 | 5 | Announcements group | Read like any group; Jarvis posts there **only with the owner's yes** after a read-back (a dictated announcement), **never in `auto`** |
 | 6 | Approvals in `draft` | **The owner chooses each time:** "I have 5 replies ready: send all, or one by one?" (batch still reads them out if asked) |
@@ -345,11 +380,14 @@ everyone"), and a way to send messages. So:
   - Web UI: "Sent today" on the WhatsApp card (`whatsapp_sent`). Usertest `--send N "TEXT"` and `--sent`.
   - Reactions (`react`) and `poll` still answer "not built yet" (the owner's choice).
 - **Part 6** (2026-11-16, D105): your own words, modes and limits.
+  - Claude's `whatsapp` tool ops `open` (group: the spoken words, one match or it asks) and `close`: gate actions
+    `whatsapp.open` / `whatsapp.close` (risk `change`) → the extension's `open_group` / `close_chat`; a private
+    chat is never opened or closed (D116). Clicking or typing in WhatsApp stays refused.
   - Claude's `whatsapp` tool op `send`: "reply that …" / "send a message to X saying …" → the daemon finds the
     group and message from the last check → Haiku tidies → the gate reads it back (`whatsapp_reply.direct`).
   - `draft` groups: ready replies offered after the digest; "send all" = one question, or one by one.
-  - `auto` groups (`services/whatsapp_auto.py`): every limit in `actions/whatsapp.py auto_refusal`, a 10 s spoken
-    countdown before each send, the rest offered as drafts; nothing by itself at safety level `ask`.
+  - `auto` groups (`services/whatsapp_auto.py`): every limit in `actions/whatsapp.py auto_refusal`, no countdown,
+    one spoken report of what was sent ("undo that" takes the last back), the rest offered as drafts; nothing by itself at safety level `ask`.
   - Kill switch "stop WhatsApp" (control word): stops everything, auto groups → draft. Modes: the web UI's
     WhatsApp card (Off / Read only / Drafts / Auto; no Auto for the announcements group), usertest `--mode`.
   - Limits are edited in the web UI's WhatsApp card (`whatsapp_limits`), checked before saving.
@@ -371,3 +409,82 @@ everyone"), and a way to send messages. So:
   `--list` is `--groups`. In WhatsApp it goes
   menu Delete → the select-mode toolbar's Delete → "Delete for everyone". WhatsApp actions are never reachable
   through `run_action`.
+
+## 18. Same-day reading and rolling summaries (design, D125; build as F9 and F10 in docs/fixes/BUGS.md)
+
+**Why.** A check read up to 70 messages whatever their date, and read them all again every time. The owner wants only the relevant day, and not to re-read what Jarvis already understood.
+
+**18.1 The day window (F9).**
+- Start at 00:00 today, end at the newest message, never more than `context_messages` (70).
+- Before `day_start_hour` (default 6, setting) the window also includes yesterday, so a 1 AM check still has context.
+- Unread messages are always read, even older ones. A chat with nothing today reads only its unread messages.
+- The extension's `read` takes an optional `since`: it scrolls up until a message is older than `since` or the count is reached.
+- **As built (F9, 2026-11-20):** `services/whatsapp.py` `read_window()` gives `since` and `today` ("YYYY-MM-DD"); `read` also gets `unread`, the least it returns. The page writes dates in the computer's order, so `content.js` keeps both readings of an ambiguous date (05/11) and calls a message old only when every reading is before `since` (a reading after `today` is impossible and ignored). A message without a date is never old. "What did I miss in X" on a chat with nothing today and nothing unread says "nothing new today" without asking Claude.
+
+**18.2 Rolling summaries (F10).**
+- Per chat, the last N summaries are kept (N = `summary_keep`, default 3, allowed 2 to 5). Each holds: a sequence number, the time it was made, the first and last message it covers (id and time), the summary text, and the open items (needs the owner, promises made, unanswered questions).
+- A check reads the new messages after the newest summary, plus the saved summaries, then saves a new summary. With N = 3: checks 1, 2, 3 save S1, S2, S3; check 4 saves S4 and drops S1; check 5 saves S5 and drops S2.
+- Each summary covers only its own slice, so details do not blur through summaries of summaries.
+- A summary from an earlier day is context only when the early-morning rule (18.1) reaches back that far.
+- **No new messages:** answer from the summaries, read nothing.
+- **Rebuild** (clear the queue, then a fresh same-day read): "refresh that group" by voice, the last summarised message cannot be found (deleted or cleared), or `jarvis whatsapp forget` (every chat). Summaries older than 3 days are deleted on start-up and when a new one is saved.
+- Open items are checked against the newest messages before a reply is offered. A summary alone never causes an auto-send.
+
+**18.3 Safety and storage.**
+- Files live under `~/.jarvis/` (path from `core/paths.py`), one small file per chat, the oldest entry removed in the same write that adds the new one. Permissions `0600`.
+- Summaries come from other people's messages, so they go to Claude inside the `<untrusted>` block like the messages themselves (§9). Logs name chats by number only.
+- Jarvis may say "from the 2:10 PM summary" when it answers from a saved summary, so the owner knows it did not re-read.
+
+**18.4 Settings added.** `day_start_hour` (0 to 12, default 6), `summary_keep` (2 to 5, default 3). Both validated in `community.py` like `context_messages`.
+
+
+**18.5 The chat in focus (F2, as built 2026-11-20).** The chat last read ("what did I miss in X", or a check where only one group had news), opened, sent to or deleted in is "that group" for 10 minutes (`services/whatsapp_reply.py` `set_focus` / `focus_group`, `FOCUS_S`). Claude is told it in each request's snapshot (`orchestrator.focus`; the group's name only, never message text). A delete or a send that names no group goes there; closing the chat forgets it. A declined message outside the reply loop gets "Okay, not sent. What should I change?" and Claude is told it may send the changed words; the loop keeps its own "What should I send instead?".
+
+**18.6 Rolling summaries as built (F10, 2026-11-20).** `services/whatsapp_notes.py`: one JSON file per chat in `~/.jarvis/data/whatsapp-notes/`, named by a hash of the group's key (the folder never shows a name), 0600. A check and "what did I miss" read with `after` = the newest summarised message id (`content.js` stops there and answers `after_found`); the saved summaries go into the sorting request inside `<untrusted>`, and a new summary (its slice's first/last id and time, the summary, up to 5 open items) is saved after sorting, the oldest dropped beyond `summary_keep`. A dry check saves nothing. Rebuild: Claude's `whatsapp` op `refresh` ("refresh that group"; empty group = the chat in focus), a gone summarised message (`after_found` false), or `python run.py ctl whatsapp_forget` (every chat; the daemon command also takes `group`, the exact name; this computer only). Not built: open items are not re-checked against the newest messages separately (the sorter sees them with the new messages), and "from the 2:10 PM summary" is said only when nothing is new.
+
+### 18.7 Fixes 2026-11-21 (BUGS.md F21, F22, F28, F31, F32)
+- The reply loop understands mixed answers: "no, skip the deadlines" drops the reminder offers and goes on;
+  "what's next", "go on", "yes tell me the deadline", "remind me" go on or set the reminder. A short answer with
+  "skip" in it, or a local mishearing starting with "sk", is a skip. After the loop steps aside for a request,
+  a skip or "what's next" within 3 minutes still reaches it (`ASIDE_S`).
+- "Nothing new since the summary" also says the summary's open items ("Still open: …").
+- Claude's snapshot carries the check's state (running / finished, what was said, whether it was cut off) and a
+  dictated message waiting for a yes, with how to correct it (op send again with the whole corrected text).
+- "Skip / stop / cancel the check" is a control word that really stops it; Claude's tool has `op stop`.
+- The sorting instructions, JSON parsing and digest live in `services/whatsapp_sort.py` (split for size).
+
+### 18.8 Auto mode in real time, questions Jarvis can't answer, your WhatsApp name (D131, 2026-11-21)
+- **Your WhatsApp name is read from your account,** never typed in (owner's wish: no name in the code or the
+  settings): the extension's `me` command reads WhatsApp Web's own local storage (`people.js whoAmI`), and the
+  daemon also learns it from the header WhatsApp writes on your own messages. Memory only: never saved or logged.
+  A real @mention is flagged by the extension (`mentions_me`, by the account number on the mention, which never
+  leaves the page) or by "@<your name>" in the text. The sorter is told how you appear; a tagged line is marked
+  "(tags the owner)", the item counts as a mention, and the digest says "<your Jarvis name>, Asha tagged you in …".
+- **needs_info:** a new sorting result for a plain question Jarvis could answer with one fact it doesn't have.
+  The reply loop asks you ("Asha asks: … I don't know that. What should I tell them?"), reads back and sends
+  your answer, then offers "Shall I remember that for next time?"; yes adds "- question -> answer" to
+  `whatsapp-facts.md` (0600), so the next such question is answered by itself.
+- **Real time (auto groups):** every 30 s the extension's `fresh` command reports unread counts among the chat
+  list rows already drawn (no scrolling; nothing when you have scrolled the list). A group in auto mode whose
+  count has not changed for `realtime.settle_s` (60 s) is checked once (`check(counts=…)`, no full scan): auto
+  replies within the limits, the rest offered. On by default (`realtime.enabled`); quiet hours, a running check,
+  a waiting reply loop, listening or a turn in progress skip the look.
+- **While you were away:** when Jarvis may not speak (standby, a call), a check's words are kept (newest 3) and
+  said once it may ("While you were away, on WhatsApp: …").
+- **Auto sends never count down:** a send from the auto runner (origin `whatsapp`) that broke a limit asks (and
+  stays a draft) even at safety level free (D129's countdown is for your own requests).
+- **"What did you reply today?"** starts with a summary: how many, in how many groups, how many by themselves.
+- Extension 0.1.38 (new `people.js`; `me`, `fresh`; `mentions`, `mentions_me` on each message): reload it in
+  Chrome after updating.
+
+## 19. A check Jarvis couldn't say (F55, F56, 2026-11-21)
+A check that finishes while Jarvis may not speak (a call, standby) keeps its words for later, and its offer is
+**held**: kept, but not waiting for an answer, so a "yes" meant for anything else is never taken as "go through
+them". It starts when the held words are said ("While you were away, on WhatsApp: …") or when you ask for the
+replies ("send all", "one by one", "reply to them"): Jarvis says what the check found first. Claude is told what
+is held. Mixed answers like "send all one by one" are understood; with both, one by one wins (each reply is read
+back before it goes).
+
+**One switch (F77, D144):** "Watch my groups" in the web UI switches both kinds of checks by themselves: the periodic
+check every 5 minutes and the real-time check soon after new messages in auto groups. Off = no checks and nothing
+said about WhatsApp unless you ask; what a check kept for later is dropped when you switch it off.

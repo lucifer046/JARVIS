@@ -1,0 +1,89 @@
+"""Rolling chat summaries (F10, D125, whatsapp.md §18.2): each group keeps its last few summaries, so a check
+reads only the messages after the newest one instead of the whole day again.
+
+    notes = whatsapp_notes.load(settings, group)        # oldest first, at most summary_keep, none older than 3 days
+    after = whatsapp_notes.last_id(notes)               # the extension reads only the messages after this one
+    text = whatsapp_notes.context(notes)                # the saved summaries, for the sorting request (untrusted)
+    whatsapp_notes.add(settings, group, sorted, messages)   # after a check: a new summary; the oldest drops out
+    whatsapp_notes.forget(group)  /  forget()           # "refresh that group" / ctl whatsapp_forget (all chats)
+
+One small JSON file per chat in ~/.jarvis/data/whatsapp-notes/ (0600), named by a hash of the group's key, so
+the folder never shows a group's name. Each summary covers only its own slice of messages (never a summary of a
+summary). Summaries come from other people's messages: they go back to Claude inside <untrusted> like the
+messages themselves, and a summary alone never causes a send. Logs name groups by number only.
+"""
+
+import hashlib
+import json
+import time
+
+from jarvis.brain import orchestrator
+from jarvis.core import log, paths
+from jarvis.whatsapp import community
+
+logger = log.get("whatsapp")
+MAX_AGE_S = 3 * 24 * 3600  # summaries older than 3 days are deleted (on load and on every new one)
+
+
+def folder():
+    """~/.jarvis/data/whatsapp-notes/ (made on first write)."""
+    return paths.folder("data") / "whatsapp-notes"
+
+
+def _file(group: str):
+    """The notes file of one group: a hash of its key, never its name."""
+    return folder() / (hashlib.sha256(community.key(group).encode()).hexdigest()[:16] + ".json")
+
+
+def load(settings: dict, group: str) -> list[dict]:
+    """The group's saved summaries, oldest first: at most `summary_keep`, none older than 3 days.
+    A damaged file counts as no summaries (the next check simply reads the day again)."""
+    file = _file(group)
+    try:
+        notes = json.loads(file.read_text(encoding="utf-8")) if file.exists() else []
+    except (OSError, json.JSONDecodeError):
+        return []
+    fresh = [n for n in notes if isinstance(n, dict) and time.time() - float(n.get("at", 0)) < MAX_AGE_S]
+    return fresh[-int(settings["summary_keep"]):]
+
+
+def last_id(notes: list[dict]) -> str:
+    """The id of the newest message the summaries cover ("" when there are none)."""
+    return str(notes[-1].get("last_id", "")) if notes else ""
+
+
+def context(notes: list[dict]) -> str:
+    """The summaries as plain lines for the sorting request, inside <untrusted> (other people's words)."""
+    if not notes:
+        return ""
+    lines = [f"[summary {time.strftime('%H:%M', time.localtime(n['at']))}] {n.get('summary', '')}"
+             + (f" Open: {'; '.join(n['open'])}" if n.get("open") else "") for n in notes]
+    return "Earlier summaries of this group:\n" + orchestrator.untrusted("\n".join(lines)) + "\n"
+
+
+def add(settings: dict, group: str, sorted_group: dict, messages: list[dict]) -> None:
+    """Save a summary of the messages just read (only when there were any and Claude sorted them), and drop
+    the oldest beyond `summary_keep`, in the same write. Open items = what still needs the owner."""
+    if not messages or not sorted_group.get("sorted"):
+        return
+    notes = load(settings, group)
+    note = {"seq": (notes[-1]["seq"] + 1) if notes else 1, "at": time.time(),
+            "first_id": str(messages[0].get("id", "")), "last_id": str(messages[-1].get("id", "")),
+            "first_time": str(messages[0].get("time", "")), "last_time": str(messages[-1].get("time", "")),
+            "summary": str(sorted_group.get("summary") or "")[:600],
+            "open": [str(i.get("question") or i.get("reason") or "")[:160] for i in sorted_group.get("items", [])
+                     if i.get("category") == "needs_you"][:5]}
+    keep = [*notes, note][-int(settings["summary_keep"]):]
+    paths.write_text_atomic(_file(group), json.dumps(keep, ensure_ascii=False))
+    logger.info("whatsapp %s: summary %d saved (%d kept)", community.label(settings, group), note["seq"], len(keep))
+
+
+def forget(group: str = "") -> int:
+    """Delete one group's summaries ("refresh that group"), or every chat's ("" = all). Returns files removed."""
+    files = [_file(group)] if group else (list(folder().glob("*.json")) if folder().exists() else [])
+    removed = 0
+    for file in files:
+        if file.exists():
+            file.unlink()
+            removed += 1
+    return removed

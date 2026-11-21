@@ -50,11 +50,14 @@ def groups(name: str = EVENTS) -> list[dict]:
 def test_only_a_whole_request_asks_jarvis_to_write():
     asks = {"send something according to you": "contextual", "reply something funny": "funny",
             "kuch funny bhejo": "funny", "you decide": "contextual", "make a joke": "funny",
-            "something witty please": "funny"}
+            "something witty please": "funny",
+            # live 2026-11-17: these were read back as the reply itself
+            "just frame something and send it by yourself": "contextual", "frame a reply": "contextual",
+            "write something funny and send it": "funny", "you handle it": "contextual"}
     for said, style in asks.items():
         assert whatsapp_compose.style_asked(said) == style, said
     for reply in ("bring something to eat", "that joke was great", "it's up to you, Ravi",
-                  "something went wrong in the hall", "we start at 5"):
+                  "something went wrong in the hall", "we start at 5", "make it 5 pm"):
         assert whatsapp_compose.style_asked(reply) == "", reply  # these ARE replies: the owner's own words
 
 

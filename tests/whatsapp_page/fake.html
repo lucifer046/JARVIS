@@ -3,7 +3,7 @@
      uses, built the way the real page was seen live (2026-11-16/17): test ids, rows, a contenteditable box,
      own messages marked by their tick label ("Delivered"), icons written as words, the message menu, the
      "select messages" toolbar and the "Delete for everyone" dialog. Made-up names only. No network.
-     tests/test_whatsapp_page.py loads the extension's real files into it (selectors.js, content.js, sending.js). -->
+     tests/test_whatsapp_page.py loads the extension's real files into it (selectors.js, people.js, content.js, sending.js). -->
 <html>
 <head>
 <meta charset="utf-8">
@@ -14,6 +14,7 @@
   window.escapes = 0;  // Jarvis must never press Escape (in WhatsApp it closes the open chat)
 </script>
 <script src="../../extension/jarvis-whatsapp/selectors.js"></script>
+<script src="../../extension/jarvis-whatsapp/people.js"></script>
 <script src="../../extension/jarvis-whatsapp/content.js"></script>
 <script src="../../extension/jarvis-whatsapp/sending.js"></script>
 </head>
@@ -69,7 +70,7 @@ function fakeBubble(m) {
     return el;
   }
   const quote = m.quote ? `<div data-testid="quoted-message"><span data-testid="selectable-text">${m.quote}</span></div>` : "";
-  const header = m.own ? "" : ` data-pre-plain-text="[10:00, 17/11/2026] ${m.sender}: "`;
+  const header = m.own ? "" : ` data-pre-plain-text="[${m.time || "10:00, 17/11/2026"}] ${m.sender}: "`;
   const tick = m.own ? `<span aria-label="${m.pending ? "Pending" : "Delivered"}"><svg><title>${m.pending ? "wds-ic-pending" : "wds-ic-read"}</title></svg></span>` : "";
   el.innerHTML = `<div class="msg"${header}>${quote}<span data-testid="selectable-text">${m.text.replace(/\n/g, "<br>")}</span>
       <div data-testid="msg-meta"><span>10:01</span>${tick}</div>

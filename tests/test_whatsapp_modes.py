@@ -1,5 +1,5 @@
 """WhatsApp in your own words and the group modes (v1.19 part 6): "reply that …" through Claude's tool, ready
-drafts ("send all, or one by one?"), auto mode's limits and countdown, and the "stop WhatsApp" kill switch.
+drafts ("send all, or one by one?"), auto mode's limits and report, and the "stop WhatsApp" kill switch.
 
 Every name here is made up (whatsapp.md §5). No test touches WhatsApp: the extension is FakeLink, and the
 loop's conversation is the small Conv from test_whatsapp_reply.
@@ -173,8 +173,7 @@ def test_every_auto_limit_is_checked(monkeypatch):
     assert wa_actions.auto_refusal(auto_send(group="Demo Council")) == "that group isn't in auto mode"
 
 
-def test_auto_sends_after_a_countdown_and_keeps_the_rest_as_drafts(monkeypatch):
-    monkeypatch.setattr(whatsapp_auto, "COUNTDOWN_S", 0)
+def test_auto_sends_without_asking_says_what_it_sent_and_keeps_the_rest_as_drafts():
     community.set_mode(EVENTS, "auto")
     groups = [{"name": EVENTS, "items": [sorted_item(1, "can_answer", "Asha", "At 5 pm."),
                                          sorted_item(2, "can_answer", "Ravi", "Ask the treasurer.",
@@ -187,7 +186,7 @@ def test_auto_sends_after_a_countdown_and_keeps_the_rest_as_drafts(monkeypatch):
             said.append(line)
 
         assert await whatsapp_auto.run(conv, groups, say) == 1
-        assert said == ['Sending to Events Team in 0 seconds: "At 5 pm.". Say stop to cancel.', "Sent to Events Team."]
+        assert said == ['I replied to Asha in Events Team: "At 5 pm.". Say undo that to take the last one back.']
         assert [a["text"] for _, a in link.asked] == ["At 5 pm."] and not conv.gate.pending  # no question
         assert wa_actions.SENT[-1]["auto"]
         # the money one is never sent by itself: it is offered as a draft instead
@@ -292,12 +291,14 @@ def test_message_times_in_several_formats():
 
 def test_limits_are_checked_before_they_are_saved():
     saved = community.set_limits({"max_chars": 200, "quiet_from": "22:30", "always_ask_topics": ["Budget", "budget"],
-                                  "always_ask_people": ["Asha"], "context_messages": 80})
+                                  "always_ask_people": ["Asha"], "context_messages": 80, "day_start_hour": 4,
+                                  "summary_keep": 5})
     assert saved["limits"]["max_chars"] == 200 and saved["limits"]["quiet_from"] == "22:30"
     assert saved["limits"]["always_ask_topics"] == ["Budget"] and saved["always_ask_people"] == ["Asha"]
-    assert community.load()["context_messages"] == 80
+    assert community.load()["context_messages"] == 80 and community.load()["day_start_hour"] == 4
     for wrong in ({"max_chars": 5000}, {"per_hour": True}, {"quiet_to": "25:00"}, {"always_ask_people": "Asha"},
-                  {"always_ask_topics": [""]}, {"surprise": 1}):
+                  {"always_ask_topics": [""]}, {"surprise": 1}, {"day_start_hour": 13}, {"day_start_hour": True},
+                  {"summary_keep": 1}, {"summary_keep": 6}):
         with pytest.raises(ValueError):
             community.set_limits(wrong)
     assert community.load()["limits"]["max_chars"] == 200  # nothing changed by a refused edit

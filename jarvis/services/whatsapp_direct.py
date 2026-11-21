@@ -29,7 +29,7 @@ def _target(given: dict, groups: list[dict]) -> tuple[str, dict | None] | str:
     named = community.find_groups(settings, str(given.get("group") or "")) if given.get("group") else []
     if given.get("group") and len(named) != 1:
         found = ", ".join(spoken_name(n) for n in named)
-        return f"Which group: {found}?" if named else f"None of your community's groups is called {given['group']}."
+        return f"Which group: {found}?" if named else community.not_found(settings, str(given["group"]))
     to = community.key(str(given.get("to") or ""))
     seen = [(g["name"], i) for g in groups for i in g["items"] if i["category"] != "ignore"
             and (not named or g["name"] == named[0]) and (not to or to in community.key(i["sender"]))]
@@ -50,6 +50,8 @@ def _target(given: dict, groups: list[dict]) -> tuple[str, dict | None] | str:
     if len(seen) == 1:
         # the only message from the last check
         return seen[0][0], whatsapp_reply.loop_item(seen[0][0], seen[0][1], "needs")
+    if focus := whatsapp_reply.focus_group():  # F2: the chat just worked on ("send them a message saying …")
+        return focus, None
     return "Which group should it go to, and is it a reply to someone?"
 
 
@@ -66,6 +68,7 @@ async def direct(conv, given: dict, groups: list[dict], origin: str) -> tuple[st
     if isinstance(found, str):
         return f"NOT SENT: ask the user: {found}", True
     group, item = found
+    whatsapp_reply.set_focus(group)  # F2: the next "that group" means this one
     if whatsapp_reply.active():
         whatsapp_reply.STATE["stage"] = "idle"  # this send replaces whatever the loop was waiting for
     if style:  # Jarvis writes it (D108), from that group's recent messages
@@ -79,7 +82,13 @@ async def direct(conv, given: dict, groups: list[dict], origin: str) -> tuple[st
     action = (whatsapp_reply.action(item, polished, origin) if item
               else Action("whatsapp.send", {"group": group, "text": polished}, origin))
     await whatsapp_reply.withdraw_sends(conv)
-    return orchestrator.tool_result([await conv.gate.submit(action)])
+    outcome = await conv.gate.submit(action)
+    if outcome.status == "asked":  # F28: a correction by voice changes THIS message instead of starting a new one
+        orchestrator.focus("whatsapp_draft", "A WhatsApp message waits for the user's yes, to "
+                           f"{spoken_name(group)}: {orchestrator.untrusted(polished, 'draft')} If the user corrects "
+                           "a word (\"it's X not Y\", letters spelled out), call op send again with the WHOLE "
+                           "corrected message for the same group; the old question is withdrawn.", 300)
+    return orchestrator.tool_result([outcome])
 
 
 # ---------- "undo that" ----------
@@ -109,14 +118,17 @@ async def delete_last(conv, given: dict, origin: str) -> tuple[str, bool]:
     """Claude's op delete ("delete the last message I sent (in X)"): the owner's newest message in that group,
     typed by them or sent by Jarvis (D107), read from WhatsApp, within the owner's time, asked and read back first.
     Never anyone else's. Claude never handles message ids. Returns (text for Claude, is_error)."""
-    # 1. the group: the one named, else where Jarvis last sent
+    # 1. the group: the one named, else the chat in focus (F2), else where Jarvis last sent
     if given.get("group"):
-        named = community.find_groups(community.load(), str(given["group"]))
+        settings = community.load()
+        named = community.find_groups(settings, str(given["group"]))
         if len(named) != 1:
             found = ", ".join(spoken_name(n) for n in named)
             return (f"NOT DONE: ask the user: Which group: {found}?" if named else
-                    f"NOT DONE: tell the user none of their community's groups is called {given['group']}."), True
+                    f"NOT DONE: tell the user: {community.not_found(settings, str(given['group']))}"), True
         group = named[0]
+    elif whatsapp_reply.focus_group():
+        group = whatsapp_reply.focus_group()
     elif wa_actions.last_send():
         group = wa_actions.last_send()["group"]
     else:
@@ -127,7 +139,31 @@ async def delete_last(conv, given: dict, origin: str) -> tuple[str, bool]:
         return f"NOT DONE: tell the user: I can't see a message of yours in {spoken_name(group)}.", True
     if why := wa_actions.own_message_too_old(str(found.get("time", ""))):
         return f"NOT DONE: tell the user: {why}.", True
+    whatsapp_reply.set_focus(group)
     args = {"group": group, "message": str(found["id"]), "text": str(found.get("text", "")),
             "message_time": str(found.get("time", "")), "own": True}
     await whatsapp_reply.withdraw_sends(conv)  # one WhatsApp question at a time
     return orchestrator.tool_result([await conv.gate.submit(Action("whatsapp.delete_own", args, origin))])
+
+
+# ---------- opening and closing a group chat (D116; split out of services/whatsapp.py) ----------
+
+async def open_or_close(conv, op: str, spoken: str, origin: str) -> tuple[str, bool]:
+    """Claude's ops open (group: the words said for it) and close (the chat that is open), D116. Only the
+    community's groups: a private chat is never opened or closed. Returns (text for Claude, is_error)."""
+    if op == "open":
+        settings = community.load()
+        matches = community.find_groups(settings, spoken) if spoken else []
+        if len(matches) != 1:
+            found = ", ".join(spoken_name(n) for n in matches)
+            return ("NOT DONE: ask the user which group: " + found if matches else
+                    f"NOT DONE: tell the user: {community.not_found(settings, spoken or 'that')}"), True
+        action = Action("whatsapp.open", {"group": matches[0]}, origin)
+        whatsapp_reply.set_focus(matches[0])
+    else:
+        action = Action("whatsapp.close", {}, origin)
+        whatsapp_reply.set_focus("")  # closed: no chat is "that group" any more
+    outcome = await conv.gate.submit(action)
+    if outcome.status == "asked":  # F19: "NOT DONE YET …", so a later step of the request waits for the answer
+        return orchestrator.tool_result([outcome])
+    return outcome.message, outcome.status != "done"

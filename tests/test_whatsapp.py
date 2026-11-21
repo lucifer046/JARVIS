@@ -30,7 +30,7 @@ GROUPS = [{"name": "Tech Wing"}, {"name": "Events"}, {"name": "Announcements", "
 def test_defaults_are_the_owners_answers_when_nothing_is_saved():
     settings = community.load()
     assert settings["community"] == "" and settings["groups"] == []
-    assert settings["context_messages"] == 70 and settings["periodic"] == {"enabled": False, "minutes": 30}
+    assert settings["context_messages"] == 70 and settings["periodic"] == {"enabled": False, "minutes": 5}
     limits = settings["limits"]
     assert (limits["max_chars"], limits["max_age_hours"], limits["per_check"], limits["per_hour"]) == (300, 6, 3, 10)
     assert (limits["quiet_from"], limits["quiet_to"]) == ("23:00", "08:00")
@@ -285,6 +285,128 @@ def test_not_connected_and_disconnecting_say_unavailable():
     asyncio.run(scenario())
 
 
+def test_a_closed_whatsapp_app_is_opened_and_the_request_then_goes_through():
+    """F17: Chrome closed (not connected) and Chrome open without a WhatsApp window both start the app, once."""
+    async def scenario():
+        link = Channel()
+        await link.start()
+        opened, hosts = [], []
+
+        async def opener():
+            opened.append(1)
+            if not hosts:  # starting the app brings the extension's connection with it
+                hosts.append(await fake_host(lambda r: {"id": r["id"], "ok": True, "result": "hi"}))
+                await asyncio.sleep(0.05)
+            return ""
+
+        link.opener = opener
+        assert await link.request("health") == "hi"  # 1. not connected: opened, then answered
+        assert opened == [1]
+        assert await link.request("health") == "hi"  # 2. now open: no second launch
+        assert opened == [1]
+        hosts[0][2].cancel()
+        hosts[0][1].close()
+        await link.stop()
+
+    asyncio.run(scenario())
+
+
+def test_connected_but_no_whatsapp_window_opens_the_app_and_retries():
+    async def scenario():
+        link = Channel()
+        await link.start()
+        answers = iter([{"ok": False, "error": "WhatsApp isn't open in this Chrome profile"},
+                        {"ok": True, "result": 7}])
+        _, writer, task, _ = await fake_host(lambda r: {"id": r["id"], **next(answers)})
+        await asyncio.sleep(0.05)
+        calls = []
+
+        async def opener():
+            calls.append(1)
+            return ""
+
+        link.opener = opener
+        assert await link.request("health") == 7
+        assert calls == [1]
+        task.cancel()
+        writer.close()
+        await link.stop()
+
+    asyncio.run(scenario())
+
+
+def test_a_whatsapp_page_still_loading_after_the_connect_is_waited_for(monkeypatch):
+    """F86 (11-21 12:46): "open whatsapp and then open graphics team group": the group step ran 1.8 s after the
+    extension connected and failed "WhatsApp changed its page". Right after a connect that answer means "still
+    loading": the step waits for the chat list; a page that never loads gives one plain failure."""
+    from jarvis.whatsapp import channel
+
+    monkeypatch.setattr(channel.asyncio, "sleep", _fast_sleep)
+
+    async def scenario():
+        link = Channel()
+        await link.start()
+        answers = iter([{"ok": False, "error": "WhatsApp changed its page: reading is paused"}] * 2
+                       + [{"ok": True, "result": "opened"}])
+        _, writer, task, _ = await fake_host(lambda r: {"id": r["id"], **next(answers)})
+        await _real_sleep(0.05)
+        assert await link.request("health") == "opened"  # waited through two "not drawn yet" answers
+        task.cancel()
+        writer.close()
+        _, writer, task, _ = await fake_host(lambda r: {"id": r["id"], "ok": False,
+                                                         "error": "WhatsApp changed its page: reading is paused"})
+        await _real_sleep(0.05)
+        monkeypatch.setattr(channel, "LOADING_S", 0.3)
+        with pytest.raises(RuntimeError, match="still loading"):
+            await link.request("health")
+        link.connected_at -= 10  # long after the connect the same answer is a real page change: said at once
+        with pytest.raises(RuntimeError, match="changed its page"):
+            await link.request("health")
+        task.cancel()
+        writer.close()
+        await link.stop()
+
+    asyncio.run(scenario())
+
+
+_real_sleep = asyncio.sleep
+
+
+async def _fast_sleep(seconds):
+    """The channel's one-second waits, shortened so the test is quick (real time still passes)."""
+    await _real_sleep(min(seconds, 0.05))
+
+
+def test_a_refused_launch_says_why_and_a_real_error_never_launches():
+    async def scenario():
+        link = Channel()
+        await link.start()
+
+        async def refuse():
+            return "it needs your OK first"
+
+        link.opener = refuse
+        with pytest.raises(Unavailable, match="needs your OK"):
+            await link.request("health")
+        _, writer, task, _ = await fake_host(lambda r: {"id": r["id"], "ok": False, "error": "the box is broken"})
+        await asyncio.sleep(0.05)
+        calls = []
+
+        async def opener():
+            calls.append(1)
+            return ""
+
+        link.opener = opener
+        with pytest.raises(RuntimeError, match="box is broken"):
+            await link.request("health")
+        assert calls == []  # only "not open" starts the app
+        task.cancel()
+        writer.close()
+        await link.stop()
+
+    asyncio.run(scenario())
+
+
 def test_the_real_host_pipes_chrome_framing_to_the_daemon_and_back(monkeypatch):
     """host.py as Chrome starts it: framed JSON on stdin/stdout, JSON lines to the daemon's socket."""
     monkeypatch.setattr(channel_module, "TIMEOUT_S", 5)
@@ -440,3 +562,37 @@ def test_a_request_that_gets_no_answer_says_how_long_it_waited():
         assert not link.pending  # the open request is forgotten
 
     asyncio.run(go())
+
+
+def test_background_work_never_opens_whatsapp_but_a_request_you_made_does():
+    """F38 (11-21 09:43-09:50): the real-time look and periodic checks opened WhatsApp right after the owner closed
+    it. With no WhatsApp page, background work gets Unavailable and the app is NOT launched; a request the owner
+    made (the default) still opens it."""
+    from jarvis.whatsapp import channel as channel_module
+
+    async def scenario():
+        link = Channel()
+        await link.start()
+        opened = []
+
+        async def opener():
+            opened.append(1)
+            return "refused in this test"
+
+        link.opener = opener
+        with pytest.raises(Unavailable, match="background"):  # 1. the real-time look passes open_if_needed=False
+            await link.request("fresh", open_if_needed=False)
+
+        async def periodic():  # 2. a periodic check runs with BACKGROUND set in its own task
+            channel_module.BACKGROUND.set(True)
+            await link.request("unread")
+
+        with pytest.raises(Unavailable, match="background"):
+            await asyncio.create_task(periodic())
+        assert opened == []
+        with pytest.raises(Unavailable, match="couldn't open it"):  # 3. "check my WhatsApp": the app is opened
+            await link.request("unread")
+        assert opened == [1]
+        await link.stop()
+
+    asyncio.run(scenario())
