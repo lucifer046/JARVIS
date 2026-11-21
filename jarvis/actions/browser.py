@@ -1,0 +1,334 @@
+"""Browser actions (v1.20): open a page in the right profile, read it, list tabs and profiles, close Jarvis's tabs.
+
+Importing this module registers them with the gate. They work in your real Chrome through Open Browser Use
+(browser/obu.py), in tabs Jarvis opens itself; your own tabs are only ever listed, never changed or closed.
+
+    browser.open      {url | query, profile?, workspace?}   a page (or a Google search) in a new Jarvis tab   change
+    browser.read      {elements?}               the Jarvis tab's text (or its numbered elements)  read
+    browser.tabs      {profile?}                every open tab, named by profile (Kayra B4)       read
+    browser.profiles  {}                        your profiles and which are connected             read
+    browser.close     {profile?}                close the tabs Jarvis opened                      change
+
+No profile named = the browser.profile setting (Personal, the owner's choice). A profile name nobody has is
+refused with the list of yours: never a guess (Kayra B1 opened Work pages in Personal).
+"""
+
+import re
+import time
+from urllib.parse import quote_plus, urlsplit
+
+from jarvis.actions.registry import Spec, progress, register
+from jarvis.browser import obu, page, profiles
+from jarvis.browser import share as tab_lane  # claiming / releasing a user's tab lives with screen sharing
+from jarvis.hands import hyprland
+from jarvis.hands import tools as hand_tools
+
+SPOKEN_TITLE = 60  # characters of a page title said aloud
+CURRENT: dict = {"profile": None, "tab": None}  # the Jarvis tab acted on last ({"profile": "Default", "tab": 123})
+# F83 (11-21 12:54): after a rollover the new Claude process did not know which page "it" was. The page last
+# opened or changed by Jarvis is kept here and told in every snapshot (browser.page_line) for PAGE_MEMORY_S.
+PAGE: dict = {"directory": "", "profile": "", "title": "", "url": "", "at": 0.0}
+PAGE_MEMORY_S = 600
+
+
+# ---------- which profile ----------
+
+def profile_for(words: str | None) -> profiles.Profile:
+    """The profile a request means (words like "work"); with none named, the profile Jarvis's current tab is in
+    (F79, 11-21 12:52: "open my email" right after working in Work went to Personal), else the default setting.
+    LookupError names your profiles."""
+    working = next((p for p in profiles.every() if p.browser == "chrome" and p.directory == CURRENT["profile"]),
+                   None) if not words and CURRENT["profile"] else None
+    found = profiles.find(words) if words else (working or profiles.default())
+    if found is None:
+        known = [p for p in profiles.every() if p.browser == "chrome"]
+        raise LookupError(f"I don't know a browser profile called {words!r}; you have {profiles.names(known)}"
+                          if words else "there is no Chrome profile on this computer")
+    if not found.obu:
+        raise LookupError(f"I can't control {found.label}: Open Browser Use isn't installed there "
+                          f"(add it from {obu.STORE_URL})")
+    return found
+
+
+def spoken_terms() -> list[str]:
+    """Words the speech engine should expect for the browser (F84: "work profile" was heard as "web web profile",
+    "all mail" as "all meals"): each Chrome profile name with "profile", and Gmail's own folder names."""
+    names = [f"{p.name} profile" for p in profiles.every() if p.browser == "chrome" and p.obu]
+    return names + ["All Mail", "Inbox", "Starred", "Sent", "Drafts", "Spam"]
+
+
+def url_of(text: str) -> str:
+    """A spoken or typed address as a URL: "github dot com" / "github.com/x" -> https://github.com/x."""
+    text = text.strip().replace(" dot ", ".").replace(" slash ", "/")
+    text = re.sub(r"\s+", "", text) if re.fullmatch(r"[\w.\-/: ]+\.[a-z]{2,}[\w./\-?=&%#]*", text, re.I) else text
+    if re.match(r"^[a-z][a-z0-9+.-]*://", text, re.I):
+        return text
+    if re.fullmatch(r"[\w\-]+(\.[\w\-]+)+([/?#].*)?", text):
+        return "https://" + text
+    raise ValueError(f"{text!r} isn't a web address (say it like 'github.com', or ask me to search for it)")
+
+
+# ---------- browser.open ----------
+
+def _host(url: str) -> str:
+    """'mail.google.com' for any Gmail address ('' when there is none): the site a tab is on."""
+    return urlsplit(url).hostname or ""
+
+
+def same_site_tab(directory: str, url: str) -> int | None:
+    """A Jarvis tab of that profile already on url's site (the current one first, else the newest), or None.
+    F104 (11-21 20:58): "check out all mail" opened a SECOND Gmail tab next to the one Jarvis had just opened."""
+    host = _host(url)
+    # found live 11-21: asked before Chrome was started in that profile, session_tabs raised "isn't connected".
+    # Not connected = Jarvis has no tab there: the caller opens one (and starts Chrome first)
+    if not host or directory not in {row["directory"] for row in obu.connected()}:
+        return None
+    tabs = [t for t in obu.session_tabs(directory) if _host(str(t.get("url") or "")) == host]
+    if not tabs:
+        return None
+    current = next((t["id"] for t in tabs if t.get("id") == CURRENT["tab"]), None)
+    return current if current is not None else tabs[-1].get("id")
+
+
+def _open(args: dict) -> str:
+    """Open the page in the chosen profile, wait for it, and say its title. A Jarvis tab already on the same site is
+    sent to the new address (F104: Gmail's All Mail in the same tab); a new tab only when there is none, or when
+    new_tab is true ("open it in a new tab")."""
+    target = profile_for(args.get("profile"))
+    query = str(args.get("query") or "").strip()
+    # F59 (11-21 10:48): "open chrome on my work profile" became a Google search for "": no words = Google's page
+    url = url_of(args["url"]) if args.get("url") else \
+        ("https://www.google.com/search?q=" + quote_plus(query) if query else "https://www.google.com")
+    if target.directory not in {row["directory"] for row in obu.connected()}:
+        progress(f"Opening Chrome in {target.name}.")  # F49: starting Chrome takes a few seconds
+    obu.ensure(target.directory, target.browser)
+    # a workspace move (F44) wants the window Chrome makes for a new tab, so it always opens one
+    tab = None if args.get("new_tab") or args.get("workspace") else same_site_tab(target.directory, url)
+    if tab is not None:  # F104: the same tab, brought forward (Chrome doesn't lay out a background tab)
+        obu.navigate(target.directory, tab, url)
+        obu.front(target.directory, tab)
+        CURRENT.update(profile=target.directory, tab=tab)
+        obu.wait_ready(target.directory, tab)
+        title = note_page(target.directory, tab, target.label)
+        where = f" in {target.label}" if args.get("profile") else ""
+        return f"Opened {title[:SPOKEN_TITLE] or url}{where} in the same tab."
+    tab = obu.open_tab(target.directory, url)
+    CURRENT.update(profile=target.directory, tab=tab)
+    try:
+        obu.wait_ready(target.directory, tab)
+        title = note_page(target.directory, tab, target.label)
+    except obu.Unavailable:
+        # F94: the tab was made but the page never came: close it (only that tab) rather than leave it blank
+        others = [t["id"] for t in obu.session_tabs(target.directory) if t.get("id") != tab]
+        obu.close_tabs(target.directory, keep=others)
+        CURRENT.update(tab=None)
+        raise
+    where = f" in {target.label}" if args.get("profile") else ""
+    if args.get("workspace"):  # F44: Chrome opens where it likes; its window is moved to the asked workspace
+        obu.front(target.directory, tab)
+        _place(title, str(args["workspace"]))
+        where += f" on workspace {args['workspace']}"
+    return f"Opened {title[:SPOKEN_TITLE] or url}{where}."
+
+
+def _place(title: str, workspace: str) -> None:
+    """Move the Chrome window showing the tab titled `title` to `workspace`, go there, and check it arrived.
+    F44 (11-21 09:46): "open Chrome in workspace 4 with my work profile" left the window where it was, twice."""
+    for _ in range(10):  # a window Chrome just made may need a moment to show the new tab's title
+        hits = [w for w in hyprland.windows() if "chrome" in w.app.lower()
+                and re.sub(r" - Google Chrome$", "", w.title).strip() == title]
+        if len(hits) == 1:
+            break
+        time.sleep(0.3)
+    else:
+        raise LookupError(f"the page opened, but I can't tell which Chrome window to move to workspace {workspace}")
+    if hits[0].workspace != workspace:
+        hyprland.move_to_workspace(hits[0], workspace)
+    hyprland.go_to_workspace(workspace)
+    moved = hyprland.find(hits[0].address)
+    if moved is None or moved.workspace != workspace:
+        raise RuntimeError(f"the page opened, but its window didn't move to workspace {workspace}")
+
+
+def _describe_open(args: dict) -> str:
+    """'open github.com in Work' / 'search Google for "weather"'."""
+    query = str(args.get("query") or "").strip()
+    what = args.get("url") or (f'a Google search for "{query}"' if query else "Chrome")
+    return f"open {what}" + (f" in the {args['profile']} profile" if args.get("profile") else "") + \
+        (f" and move its Chrome window to workspace {args['workspace']}" if args.get("workspace") else "")
+
+
+def _opened(args: dict, result: object) -> bool:
+    """Did the tab really open? (It is in Jarvis's session tabs of that profile.)"""
+    return CURRENT["tab"] in {t.get("id") for t in obu.session_tabs(CURRENT["profile"])}
+
+
+# ---------- the page Jarvis is on (F83) ----------
+
+def note_page(profile: str, tab: int, label: str = "") -> str:
+    """Remember the address and title of the page Jarvis just opened or changed (for the snapshot). Returns the
+    title. label = the profile's spoken name, when the caller knows it."""
+    title = str(obu.evaluate(profile, tab, "document.title", timeout=5) or "").strip()
+    url = str(obu.evaluate(profile, tab, "location.href", timeout=5) or "")
+    if not label:  # keep the spoken name from browser.open while Jarvis stays in the same profile
+        label = PAGE["profile"] if PAGE.get("directory") == profile else profile
+    PAGE.update(directory=profile, profile=label, title=title, url=url, at=time.time())
+    return title
+
+
+def page_line() -> str:
+    """'browser page: "Inbox (3)" https://mail.google.com/… in Work' for the snapshot, or '' when Jarvis hasn't
+    been on a page in the last PAGE_MEMORY_S."""
+    if not PAGE["url"] or time.time() - PAGE["at"] > PAGE_MEMORY_S:
+        return ""
+    return f"browser page Jarvis is on: \"{PAGE['title'][:80]}\" {PAGE['url'][:100]} in profile {PAGE['profile']}"
+
+
+# ---------- browser.read ----------
+
+def _current() -> tuple[str, int]:
+    """The Jarvis tab to read: the last one acted on, if it is still open; else the newest Jarvis tab."""
+    directory, tab = CURRENT["profile"], CURRENT["tab"]
+    if directory and tab:
+        try:
+            if tab in {t.get("id") for t in obu.session_tabs(directory)}:
+                return directory, tab
+        except obu.Unavailable:
+            pass
+    for row in obu.connected():
+        tabs = obu.session_tabs(row["directory"])
+        if tabs:
+            CURRENT.update(profile=row["directory"], tab=tabs[-1]["id"])
+            return row["directory"], tabs[-1]["id"]
+    raise LookupError("I have no browser tab open (I only read tabs I opened: ask me to open the page first)")
+
+
+def _read(args: dict) -> str:
+    """The page as text (default) or as numbered elements (elements=true, for acting on it in v1.22)."""
+    directory, tab = _current()
+    obu.front(directory, tab)
+    if args.get("elements"):
+        info = obu.evaluate(directory, tab, "({title: document.title, url: location.href})") or {}
+        nodes = obu.cdp(directory, tab, "Accessibility.getFullAXTree").get("nodes", [])
+        return page.snapshot(nodes, directory, tab, info.get("title", ""), info.get("url", "")).text()
+    return page.page_text(obu.evaluate(directory, tab, page.TEXT_SCRIPT) or {})
+
+
+# ---------- browser.tabs / profiles / close ----------
+
+def _tabs(args: dict) -> str:
+    """Every open tab of the connected profiles (or one), named by profile: 'Work: Inbox, Sheets …'."""
+    wanted = profile_for(args["profile"]).directory if args.get("profile") else None
+    names = {p.directory: p.name for p in profiles.every() if p.browser == "chrome"}
+    lines = []
+    for row in obu.connected():
+        if wanted and row["directory"] != wanted:
+            continue
+        titles = [page.clean_text(str(t.get("title") or t.get("url") or ""))[:50]
+                  for t in obu.user_tabs(row["directory"])][:15]
+        lines.append(f"{names.get(row['directory'], row['directory'])}: " + ("; ".join(titles) or "no tabs"))
+    return "\n".join(lines) or "No Chrome profile is connected (no Chrome window is open)."
+
+
+def window_profile(window: hyprland.Window) -> str | None:
+    """Kayra B4: which profile a Chrome window belongs to, by matching its title with each profile's tabs
+    (Chrome's title is "<front tab> - Google Chrome"). None when no profile's tab matches."""
+    front_title = re.sub(r" - Google Chrome$", "", window.title).strip()
+    names = {p.directory: p.name for p in profiles.every() if p.browser == "chrome"}
+    hits = [names.get(row["directory"], row["directory"]) for row in obu.connected()
+            if any(str(t.get("title") or "").strip() == front_title for t in obu.user_tabs(row["directory"]))]
+    return hits[0] if len(hits) == 1 else None
+
+
+def front_tab() -> tuple[str, int, str]:
+    """(profile folder, tab id, url) of the tab in front of the focused Chrome window, yours or Jarvis's (F39, F42:
+    "click join" / "search X in YouTube" on a tab you opened by hand). LookupError when Chrome isn't in front or the
+    tab can't be told apart (two tabs with the same title): never a guess."""
+    try:
+        window = hyprland.active()
+    except hand_tools.Unavailable:
+        window = None  # no Hyprland: no window is "in front"
+    if window is None or not any(name in window.app.lower() for name in ("chrome", "chromium")):
+        raise LookupError("Chrome isn't the window in front")
+    front_title = re.sub(r" - Google Chrome$", "", window.title).strip()
+    try:
+        hits = [(row["directory"], int(t["id"]), str(t.get("url") or "")) for row in obu.connected()
+                for t in obu.user_tabs(row["directory"]) if str(t.get("title") or "").strip() == front_title]
+    except obu.Unavailable as error:
+        raise LookupError(f"I can't reach Chrome's tabs: {error}") from None
+    if len(hits) != 1:
+        raise LookupError("I can't tell which tab is in front" if hits else "I can't reach the tab in front")
+    return hits[0]
+
+
+def bring_tab(words: list[str]) -> str | None:
+    """F36: the browser tab (any profile, even behind other tabs) whose title holds all the words, brought to the
+    front of its window. Returns its title, None when no tab fits; LookupError when several fit (never a guess).
+    Your tab is claimed only for the moment of the switch and given back (ungrouped, never closed)."""
+    try:
+        hits = [(row["directory"], t) for row in obu.connected() for t in obu.user_tabs(row["directory"])
+                if all(word in str(t.get("title") or "").lower() for word in words)]
+    except obu.Unavailable:
+        return None
+    if not hits:
+        return None
+    if len(hits) > 1:
+        raise LookupError("several tabs match: " + "; ".join(f"'{str(t.get('title'))[:40]}'" for _, t in hits[:4])
+                          + ". Which one?")
+    directory, tab = hits[0][0], int(hits[0][1]["id"])
+    own = tab in {t.get("id") for t in obu.session_tabs(directory)}
+    if not own:
+        tab_lane.claim(directory, tab)
+    try:
+        obu.cdp(directory, tab, "Page.bringToFront")
+    finally:
+        if not own:
+            tab_lane.release(directory, tab)
+    return str(hits[0][1].get("title") or "")
+
+
+def _profiles(_args: dict) -> str:
+    """'Chrome: Personal (connected), Work, Study … Default for requests: Personal.'"""
+    try:
+        live = {row["directory"] for row in obu.connected()}
+    except obu.Unavailable:
+        live = set()
+    by_browser: dict[str, list[str]] = {}
+    for p in profiles.every():
+        mark = " (connected)" if p.browser == "chrome" and p.directory in live else "" if p.obu else " (no OBU)"
+        by_browser.setdefault(profiles.LABELS.get(p.browser, p.browser), []).append(p.name + mark)
+    default = profiles.default()
+    lines = [f"{browser}: {', '.join(names)}" for browser, names in by_browser.items()]
+    return "\n".join(lines + [f"Default for requests: {default.name if default else 'none'}."])
+
+
+def _close(args: dict) -> str:
+    """Close every tab Jarvis opened in that profile (or the current one). Your own tabs stay."""
+    directory = profile_for(args["profile"]).directory if args.get("profile") else (CURRENT["profile"] or "")
+    if not directory:
+        return "I have no browser tabs open."
+    count = len(obu.session_tabs(directory))
+    obu.close_tabs(directory)
+    if CURRENT["profile"] == directory:
+        CURRENT.update(profile=None, tab=None)
+    return f"Closed {count} tab{'s' if count != 1 else ''} I opened." if count else "I had no tabs open there."
+
+
+# ---------- registration ----------
+
+register(Spec(kind="browser.open", title="Open a web page", risk="change", run=_open, describe=_describe_open,
+              verify=_opened, args={"url": "address, e.g. github.com", "query": "or: words to search Google for",
+                                    "profile": "optional: Chrome profile name (default: browser.profile)",
+                                    "workspace": "optional: move its Chrome window to this workspace (1-10)",
+                                    "new_tab": "optional: true = a new tab even if one is on that site (F104)"},
+              example={"url": "example.com"}))
+register(Spec(kind="browser.read", title="Read the web page Jarvis opened", risk="read", run=_read,
+              describe=lambda a: "read the page" + (" elements" if a.get("elements") else ""),
+              args={"elements": "optional: true = numbered links, buttons and fields instead of text"}, example={}))
+register(Spec(kind="browser.tabs", title="List open browser tabs", risk="read", run=_tabs,
+              describe=lambda a: "list the browser tabs", args={"profile": "optional: only this profile"}, example={}))
+register(Spec(kind="browser.profiles", title="List browser profiles", risk="read", run=_profiles,
+              describe=lambda a: "list the browser profiles", example={}))
+register(Spec(kind="browser.close", title="Close the tabs Jarvis opened", risk="change", run=_close,
+              describe=lambda a: "close the browser tabs I opened", args={"profile": "optional: only this profile"},
+              example={}))
