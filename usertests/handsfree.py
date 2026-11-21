@@ -6,9 +6,13 @@
   python usertests/handsfree.py --echo-test     load echo cancelling for 3 s on your current devices, then undo
   python usertests/handsfree.py --voice         v1.17: is your voice enrolled, and is anything playing now (D63)?
                                                 (to enrol / see your scores: python run.py enrol [--test])
+  python usertests/handsfree.py --record 30     record YOUR "Jarvis" for 30 s, as hands-free hears it, to replay later:
+                                                the plain mic and the echo-cancelled mic at once, saved in
+                                                ~/.jarvis/cache/wake-test/ (raw.wav, aec.wav; replaced each time)
 
-Everything except --echo-test changes nothing: the mic is only read, locally (nothing is sent or saved).
---echo-test switches your default sink and source to the echo canceller for 3 s and puts them back.
+Everything except --echo-test and --record changes nothing: the mic is only read, locally (nothing is sent or saved).
+--echo-test and --record switch your default sink and source to the echo canceller while they run and put them back.
+--record keeps the two recordings on this laptop only (delete the folder any time).
 """
 
 import sys
@@ -83,8 +87,9 @@ def clips(report: Report) -> None:
             false += woke
     report.details += [f"wake caught {caught}/40, false wakes {false}/60", f"missed voices: {sorted(set(missed))}"]
     report.timings["ears per 50 ms chunk"] = round(float(np.mean(cost)) * 1000, 2)
-    if caught < 36 or false:
-        report.fail("the wake word is less reliable than measured in v1.16 (38/40, 0 false)")
+    # D115 (tuned for the owner's real voice): 40/40 caught, 1/60 false ("Travis went to …" in voice F4)
+    if caught < 38 or false > 1:
+        report.fail("the wake word is less reliable than measured in D115 (40/40, at most 1 false)")
 
 
 async def live(report: Report, seconds: float) -> None:
@@ -160,6 +165,39 @@ def echo_test(report: Report) -> None:
         report.fail(f"your devices weren't put back exactly (before {before})")
 
 
+def record(report: Report, seconds: float) -> None:
+    """Record the plain mic and the echo-cancelled mic at the same time (what hands-free's wake word hears with
+    the speakers on), so a missed "Jarvis" can be replayed through the spotter and the voice check later."""
+    import subprocess
+
+    from jarvis.audio import devices
+    from jarvis.core import paths
+
+    folder = paths.folder("cache") / "wake-test"
+    folder.mkdir(parents=True, exist_ok=True)
+    raw_source = devices.defaults()[1]
+    echo = devices.EchoCancel()
+    echo.start()
+    fmt = ["--rate", "16000", "--channels", "1", "--format", "s16"]
+    recorders = []
+    try:
+        time.sleep(1.0)  # let the canceller settle before the first word
+        recorders = [subprocess.Popen(["pw-record", "--target", raw_source, *fmt, str(folder / "raw.wav")]),
+                     subprocess.Popen(["pw-record", "--target", devices.ECHO_SOURCE, *fmt, str(folder / "aec.wav")])]
+        print(f'\nRECORDING for {seconds:.0f} s. Say "Jarvis" about 8 times as you normally would, 2 s apart;')
+        print('then "Hey Jarvis" twice and one normal sentence.\n', flush=True)
+        end = time.monotonic() + seconds
+        while (left := end - time.monotonic()) > 0:
+            print(f"  {left:4.0f} s left", flush=True)
+            time.sleep(min(5.0, left))
+    finally:
+        for recorder in recorders:
+            recorder.terminate()
+            recorder.wait(timeout=5)
+        echo.stop()  # your devices back as they were
+    report.details.append(f"saved: {folder / 'raw.wav'} and {folder / 'aec.wav'}")
+
+
 def main() -> int:
     """Parse options and run the chosen check."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -167,6 +205,7 @@ def main() -> int:
     parser.add_argument("--live", type=float, metavar="SECONDS", help="listen to your mic")
     parser.add_argument("--echo-test", action="store_true", help="echo cancelling on for 3 s, then undone")
     parser.add_argument("--voice", action="store_true", help="voiceprint and 'is media playing' (v1.17)")
+    parser.add_argument("--record", type=float, metavar="SECONDS", help="record your wake word to replay later")
     args = parser.parse_args()
     report = Report("Hands-free: devices, wake word, echo cancelling (v1.16)",
                     requires="the speech models (python setup.py); --live: a mic; --echo-test: PipeWire")
@@ -181,9 +220,12 @@ def main() -> int:
         echo_test(report)
     elif args.voice:
         voice_and_media(report)
+    elif args.record:
+        record(report, args.record)
     else:
         show_devices(report)
-    report.should_see = "--clips: about 38/40 caught and 0 false wakes; --live: HEARD jarvis each time you say it"
+    report.should_see = ("--clips: about 40/40 caught and at most 1 false wake; "
+                         "--live: HEARD jarvis each time you say it")
     report.next_step = "start Jarvis, say 'hands free', then 'Jarvis, what time is it?'"
     report.print()
     return 1 if report.result == "FAIL" else 0

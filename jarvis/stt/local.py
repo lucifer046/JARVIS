@@ -69,6 +69,7 @@ class Parakeet:
                 joiner=str(folder / "joiner.int8.onnx"), tokens=str(folder / "tokens.txt"),
                 num_threads=THREADS, model_type="nemo_transducer")
             self.load_ms = round((time.perf_counter() - start) * 1000, 1)
+            self.last_used = time.monotonic()  # a load ahead of need (F16) counts as use: not unloaded at once
             logger.info("local speech model loaded in %.0f ms", self.load_ms)
 
     def decode(self, pcm: bytes) -> str:

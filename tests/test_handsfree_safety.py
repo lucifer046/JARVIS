@@ -48,11 +48,41 @@ def test_enrol_keeps_only_a_vector_and_judges_in_bands(fake_voices):
     assert voiceprint.verdict(fake_voices("other"))[0] == "off"
 
 
-def test_a_guest_may_read_but_never_change():
+def test_a_guest_may_read_but_a_change_waits_for_a_key():
     speak = Action("jarvis.setting", {"key": "voice.speed", "value": 1.2}, "guest")
     look = Action("device.info", {"topic": "time"}, "guest")
-    assert policy.classify(speak, registry.get("jarvis.setting"), "free").decision == "DENY"
+    level = Action("jarvis.setting", {"key": "safety.level", "value": "free"}, "guest")
+    rm = Action("shell.run", {"command": "rm -rf /tmp/x"}, "guest")
+    assert policy.classify(speak, registry.get("jarvis.setting"), "free").decision == "CONFIRM"  # F4
     assert policy.classify(look, registry.get("device.info"), "task").decision == "ALLOW"
+    assert policy.classify(level, registry.get("jarvis.setting"), "free").decision == "DENY"  # still never
+    assert policy.classify(rm, registry.get("shell.run"), "free").decision == "DENY"
+
+
+def test_silence_is_cut_before_the_voice_is_compared():
+    tone = (np.sin(np.arange(16000) / 5) * 8000).astype(np.int16).tobytes()  # 1 s of "voice"
+    trimmed = voiceprint.speech_only(SECOND + tone + SECOND)
+    assert len(trimmed) == len(tone)
+    assert voiceprint.speech_only(SECOND) == SECOND  # nothing loud: kept whole, never empty
+
+
+def test_an_unrecognised_voice_asks_and_only_a_key_answers(fake_audio, fake_voices, monkeypatch):  # noqa: F811
+    voiceprint.enrol([fake_voices("you")])
+    config.set_value("handsfree.follow_up_s", 0)
+
+    async def check(daemon):
+        conv = daemon.conversation
+        hands_free_command(monkeypatch, conv, "speak faster", fake_voices("other"))
+        await conv.handsfree.start("ui")
+        await wake_and_say(conv.handsfree, conv)
+        asked = len(conv.gate.pending)
+        guest = await conv.gate.answer(None, True, "guest")  # the gate itself refuses a guest's yes
+        still = len(conv.gate.pending)
+        await conv.answer(True, "cli")  # Super Y
+        return asked, guest[0].status, still, config.get("voice.speed")
+
+    asked, guest, still, speed = run_daemon(check)
+    assert asked == 1 and guest == "denied" and still == 1 and speed == 1.1
 
 
 # ---------- in a running daemon ----------
@@ -78,7 +108,7 @@ async def wake_and_say(hands, conv):
         await conv.turn
 
 
-@pytest.mark.parametrize("who, status", [("you", "done"), ("other", "denied")])
+@pytest.mark.parametrize("who, status", [("you", "done"), ("other", "asked")])
 def test_only_your_voice_changes_things(fake_audio, fake_voices, monkeypatch, who, status):  # noqa: F811
     voiceprint.enrol([fake_voices("you")])
     config.set_value("handsfree.follow_up_s", 0)
@@ -92,8 +122,8 @@ def test_only_your_voice_changes_things(fake_audio, fake_voices, monkeypatch, wh
 
     turn, reply = run_daemon(check)
     assert turn["actions"][0]["status"] == status
-    if who == "other":
-        assert "only your own voice" in reply and config.get("voice.speed") == 1.0
+    if who == "other":  # F4: asked, and only a key or a button may answer
+        assert "didn't recognise your voice" in reply and "Super Y" in reply and config.get("voice.speed") == 1.0
     else:
         assert config.get("voice.speed") == 1.1
 
@@ -181,10 +211,24 @@ def test_follow_up_window(fake_audio, monkeypatch):  # noqa: F811
 def test_super_y_is_added_inside_the_jarvis_block_and_removed_with_it():
     before = ["bind A", "", setup.BIND_MARK, setup.key_lines()[0], "bind B"]  # an older install: Super+Z only
     after, added = setup.add_keys(before)
-    assert added == ["Super+Y", "Super+Shift+J", "the no-screen-share rule"]  # v1.18 added the last two
+    assert added == ["Super+A", "Super+Y", "Super+Shift+J", "the no-screen-share rule"]  # D130 added Super+A
     assert after.index(setup.key_lines()[1]) == after.index(setup.key_lines()[0]) + 1
     assert setup.add_keys(after)[1] == []  # safe to run again
     assert setup.remove_keys(after) == ["bind A", "", "bind B"]
     fresh, added = setup.add_keys(["bind A"])
-    assert added == ["Super+Z", "Super+Y", "Super+Shift+J", "the no-screen-share rule"]
-    assert fresh[-5] == setup.BIND_MARK
+    assert added == ["Super+Z", "Super+A", "Super+Y", "Super+Shift+J", "the no-screen-share rule"]
+    assert fresh[-6] == setup.BIND_MARK
+
+
+def test_a_wake_word_with_nothing_heard_ends_quietly(fake_audio, fake_voices, monkeypatch):  # noqa: F811
+    """F15 (11-19 17:15-17:16): three wake/follow-ups heard nothing and each got "Sorry, I didn't catch that"."""
+    config.set_value("handsfree.follow_up_s", 0)
+
+    async def check(daemon):
+        conv = daemon.conversation
+        hands_free_command(monkeypatch, conv, "", fake_voices("you"))
+        await conv.handsfree.start("ui")
+        await wake_and_say(conv.handsfree, conv)
+        return conv.last_reply
+
+    assert "didn't catch" not in (run_daemon(check) or "")

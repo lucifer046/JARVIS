@@ -96,6 +96,7 @@ def test_echo_cancel_puts_your_devices_back(pactl):
     echo.start()
     load = next(c for c in pactl.calls if c[0] == "load-module")
     assert "sink_master=alsa_output.speakers" in load and "source_master=alsa_input.mic" in load
+    assert "aec_args=webrtc.noise_suppression=false" in load  # D115: it cut words and changed your voice
     assert (pactl.sink, pactl.source) == (devices.ECHO_SINK, devices.ECHO_SOURCE)
     assert (paths.runtime_dir() / "echo-cancel.json").exists()  # survives a crash: cleanup() restores
     echo.stop()
@@ -339,3 +340,33 @@ def test_sleep_watcher_reads_logind(monkeypatch):
         return seen
 
     assert asyncio.run(scenario()) == ["sleep", "wake"]
+
+
+def test_its_own_jarvis_while_speaking_is_not_a_wake_word(fake_audio, monkeypatch):
+    """F15 (11-19 17:15, 11-20 21:12): "wake word (barge-in)" 2.2 s after "Say Jarvis when you need me" was spoken.
+    While Jarvis speaks and WAKE_QUIET_S after, "Jarvis" opens nothing; after that it does."""
+    from jarvis.services import handsfree as service
+
+    async def check(daemon):
+        conv = daemon.conversation
+        conv.speaker = type("S", (), {"busy": True, "close": lambda self: None})()
+        hands = conv.handsfree
+        await hands.start("ui")
+        await feed(hands, [(True, ["jarvis"])])
+        during = hands.tap is not None
+        conv.speaker.busy = False
+        hands.talked_at -= service.WAKE_QUIET_S + 0.1  # a moment later
+        await feed(hands, [(True, ["jarvis"])])
+        await asyncio.sleep(0.05)
+        return during, hands.tap is not None
+
+    during, after = run_daemon(check)
+    assert not during and after
+
+
+def test_misheard_hands_free_words_still_switch_it():
+    """F15: "turn off hands to remove", "turn off handspring", "turn on hands pre mode" all fell through."""
+    from jarvis.brain.fastpath import control
+
+    assert control.match("turn off hands to remove") == control.match("turn off handspring") == "hands_free_off"
+    assert control.match("turn on hands pre mode") == "hands_free"

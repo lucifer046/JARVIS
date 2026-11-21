@@ -31,7 +31,14 @@ from jarvis.core import paths
 KWS_NAME = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
 KWS_FILES = "epoch-12-avg-2-chunk-16-left-64"
 WAKE_PHRASES = ("JARVIS", "HEY JARVIS")  # your choice (v1.16): both
+# Other ways the owner says the wake word, reported as "jarvis" (owner's recording 2026-11-17: a soft or silent
+# "r", heard by the speech engine as "Javis"). "CHARLIE"-like words are NOT added: they are real words.
+WAKE_VARIANTS = ("JAVIS",)
 STOP_PHRASES = ("STOP", "JARVIS STOP")  # barge-in while Jarvis is talking (ignored otherwise)
+# Measured on the owner's recording (about 16 wake words) + 56 look-alike TTS sentences (D115): threshold 0.25 and
+# no boost caught 6; 0.15 with a 1.5 boost and "Javis" caught 11, the only extra false wake being "Java is …".
+WAKE_THRESHOLD = 0.15
+WAKE_BOOST = 1.5
 
 
 def models_missing() -> str:
@@ -51,17 +58,23 @@ def to_float(pcm: bytes) -> np.ndarray:
 class Wake:
     """The keyword spotter, listening continuously for the wake phrases (and "stop" for barge-in)."""
 
-    def __init__(self, threshold: float = 0.25):
+    def __init__(self, threshold: float = WAKE_THRESHOLD):
         """Load the spotter (~0.2 s) and turn the phrases into its tokens (written to the cache folder)."""
         import sentencepiece
         import sherpa_onnx
 
         folder = paths.folder("models") / KWS_NAME
         bpe = sentencepiece.SentencePieceProcessor(model_file=str(folder / "bpe.model"))
-        phrases = [*WAKE_PHRASES, *STOP_PHRASES]
+        def line(phrase: str, name: str, boost: str = "") -> str:
+            """One keyword line: its tokens, an optional boost (":1.5": easier to trigger), the name it reports."""
+            return f"{' '.join(bpe.encode(phrase, out_type=str))}{boost} @{name}\n"
+
+        boost = f" :{WAKE_BOOST}"
+        lines = [line(p, p.lower().replace(" ", "_"), boost) for p in WAKE_PHRASES]
+        lines += [line(p, "jarvis", boost) for p in WAKE_VARIANTS]
+        lines += [line(p, p.lower().replace(" ", "_")) for p in STOP_PHRASES]  # stop: no boost (only cancels speech)
         keywords = paths.folder("cache") / "wake-keywords.txt"
-        keywords.write_text("".join(f"{' '.join(bpe.encode(p, out_type=str))} @{p.lower().replace(' ', '_')}\n"
-                                    for p in phrases))
+        keywords.write_text("".join(lines))
         self.spotter = sherpa_onnx.KeywordSpotter(
             tokens=str(folder / "tokens.txt"), encoder=str(folder / f"encoder-{KWS_FILES}.int8.onnx"),
             decoder=str(folder / f"decoder-{KWS_FILES}.int8.onnx"),
@@ -121,7 +134,7 @@ class Vad:
 class Ears:
     """VAD + wake word together: what the always-open mic feeds every chunk."""
 
-    def __init__(self, threshold: float = 0.25):
+    def __init__(self, threshold: float = WAKE_THRESHOLD):
         """Load both models (~1.3 s: call from a worker thread)."""
         self.wake, self.vad, self.recent = Wake(threshold), Vad(), Recent(0.4)
         self.speaking = False
@@ -146,7 +159,8 @@ class Endpointer:
 
     END_SILENCE_S = 0.7  # this much silence after speech = the command is over
     NO_SPEECH_S = 4.0  # nothing said this long after the wake word = never mind
-    MAX_S = 15.0  # a command longer than this is cut (the key still allows long dictation)
+    MAX_S = 10.0  # a command longer than this is cut (F15: noise kept one capture open 11.3 s; the key still
+    #               allows long dictation)
 
     def __init__(self):
         """Not started."""

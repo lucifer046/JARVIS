@@ -13,7 +13,9 @@ all come from one model and so sound alike: the enrolled voice scored 0.52-0.83 
 the closest other voice up to 0.50-0.59):
     score >= handsfree.voice_accept (0.55)  -> "you"
     score <= handsfree.voice_reject (0.40)  -> "other"
-    in between, or under 0.6 s of speech    -> "unsure"  (treated like "other": answered, never acted on)
+    in between, or under 0.6 s of speech    -> "unsure"  (treated like "other")
+"other" and "unsure" are answered, and a change they ask for waits for a key or a button (F4, D127).
+Silence is cut out before comparing (speech_only), both when enrolling and when judging.
 `python run.py enrol --test` shows your real scores, so the two numbers can be set for your voice.
 """
 
@@ -28,6 +30,9 @@ from jarvis.core import config, paths
 MODEL = "nemo_en_titanet_small.onnx"
 MODEL_URL = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/{MODEL}"
 MIN_SPEECH_S = 0.6  # shorter than this ("yes") is too little voice to judge
+FRAME = RATE // 50  # 20 ms frames for finding the quiet parts
+QUIET_SHARE = 0.1  # a frame under 10 % of the loud frames' level is silence or room noise
+QUIET_FLOOR = 100  # … and anything under this (of 32768) is silence whatever the recording's level
 
 _EXTRACTOR: dict = {}  # the loaded model, made on first use (~0.1 s)
 
@@ -64,11 +69,30 @@ def embed(pcm: bytes) -> np.ndarray:
     return vector / (np.linalg.norm(vector) or 1.0)
 
 
+def speech_only(pcm: bytes) -> bytes:
+    """Drop the quiet 20 ms frames (silence before and after, pauses) so only the voice is compared.
+
+    F4 (2026-11-20): a hands-free command carries ~0.4 s of audio from before the wake word and ~0.7 s of
+    silence at the end, and an enrolment recording has the gaps around the Enter presses. That silence and
+    room noise pulls the voice vector away from your voice. If too little is left (< 0.3 s), the recording
+    is kept whole: better a weak judgement than none.
+    """
+    samples = np.frombuffer(pcm[: len(pcm) - len(pcm) % (2 * FRAME)], np.int16).astype(np.float32)
+    if len(samples) < FRAME:
+        return pcm
+    frames = samples.reshape(-1, FRAME)
+    level = np.sqrt(np.mean(frames ** 2, axis=1))
+    loud = frames[level >= max(QUIET_SHARE * float(np.percentile(level, 95)), QUIET_FLOOR)]
+    if len(loud) * FRAME < 0.3 * RATE:
+        return pcm
+    return loud.astype(np.int16).tobytes()
+
+
 def enrol(recordings: list[bytes]) -> dict:
     """Average the voice vectors of your recordings and save them (replacing any earlier enrolment)."""
     if not recordings:
         raise ValueError("no recordings to enrol")
-    vectors = [embed(pcm) for pcm in recordings]
+    vectors = [embed(speech_only(pcm)) for pcm in recordings]
     average = np.mean(vectors, axis=0)
     average /= np.linalg.norm(average) or 1.0
     spread = [round(float(np.dot(average, v)), 3) for v in vectors]  # how alike your own recordings are
@@ -84,7 +108,7 @@ def score(pcm: bytes) -> float | None:
     if not enrolled():
         return None
     owner = np.array(json.loads(owner_file().read_text())["vector"], np.float32)
-    return round(float(np.dot(owner, embed(pcm))), 3)
+    return round(float(np.dot(owner, embed(speech_only(pcm)))), 3)
 
 
 def verdict(pcm: bytes) -> tuple[str, float | None]:

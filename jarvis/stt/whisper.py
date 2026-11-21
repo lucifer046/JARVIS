@@ -1,0 +1,350 @@
+"""The second ear: Groq Whisper large-v3 on the whole recording, its junk filter, and the referee (D132).
+
+Every push-to-talk turn is heard by two engines:
+- AssemblyAI streaming (cloud.py): live captions, the fast answer, but English only and weak on short clips.
+- Groq Whisper large-v3 (this file): the whole recording, uploaded the moment the key is released (~0.4-0.9 s),
+  language detected by itself, so Hindi and Hinglish are heard as words (asked for in Roman letters).
+
+Use:  task = asyncio.create_task(transcribe(pcm, key, hints))   # at key release
+      if need_second(cloud_text, confidence, audio_s): second = await task
+      pick = choose(cloud_text, confidence, second)                # who is right (pure, no network)
+      if pick.merge: text = await merge(cloud_text, second["text"], key) or pick.text
+Whisper sometimes invents text on silence or noise ("Thanks for watching!"), repeats itself, or writes back the
+prompt it was given: clean() removes those before anything acts on the text.
+Idea borrowed from Voisu (MIT, on this PC), not its code.
+"""
+
+import asyncio
+import io
+import json
+import re
+import time
+import wave
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+
+from jarvis.core import config, log
+
+logger = log.get("stt")
+
+URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
+MODEL = "whisper-large-v3"
+MERGE_MODEL = "llama-3.1-8b-instant"  # the small, fast model that merges two disagreeing transcripts
+CONFIDENT = 0.75  # default for stt.trust_above: AssemblyAI confidence at or above this = trust it without waiting
+TINY_CLIP_S = 1.5  # clips this short are where AssemblyAI returned nothing 12 % of the time: always ask Groq too
+AGREE = 0.85  # two transcripts this alike (0..1, by words) say the same thing
+PROMPT_CHARS = 700  # Whisper reads at most 224 tokens of prompt; ~700 characters stays under that
+NO_SPEECH = 0.6  # a segment Whisper itself thinks is silence above this ...
+LOW_LOGPROB = -1.0  # ... and is unsure of (average log-probability under this) is dropped
+
+# A short example in the prompt makes Whisper write Hindi in Roman letters (Hinglish) instead of Devanagari.
+STYLE = ("Hinglish in Roman letters: workspace 5 pe jao, WhatsApp kholo, awaaz badhao, gaana band karo, "
+         "play tum hi ho song, search aashiqui 2 on YouTube.")  # song names too (11-21: "tum hi ho" was lost)
+
+# Endings Whisper makes up from YouTube subtitles when there is silence or noise (stt.md, D132).
+MADE_UP = ["thanks for watching", "thank you for watching", "please subscribe", "subscribe to my channel",
+           "like and subscribe", "subtitles by", "subtitled by", "transcribed by", "amara.org",
+           "see you in the next video", "don't forget to subscribe"]
+# Text that talks to a model instead of to Jarvis is never acted on (a played video could say it).
+TO_THE_MODEL = re.compile(r"\b(ignore (all |the )?(previous|prior|above) (instructions|prompts?)|system prompt"
+                          r"|you are (now )?an? (ai|assistant|language model)|as an ai language model)\b", re.I)
+# Letters a spoken English / Hindi / Hinglish sentence can have: Latin, Devanagari, digits, punctuation.
+ODD_SCRIPT = re.compile(r"[^\x00-ɏऀ-ॿ -⁯₹ -ÿ]")
+
+
+# ---------- the request ----------
+
+def wav_bytes(pcm: bytes, rate: int = 16000) -> bytes:
+    """16-bit mono PCM -> a WAV file in memory (what the upload needs)."""
+    out = io.BytesIO()
+    with wave.open(out, "wb") as file:
+        file.setnchannels(1)
+        file.setsampwidth(2)
+        file.setframerate(rate)
+        file.writeframes(pcm)
+    return out.getvalue()
+
+
+def prompt(hints: list[str] | tuple = ()) -> str:
+    """The prompt Whisper gets: the word hints (names, apps, the words of Jarvis's open question) and the
+    Hinglish example. Whisper uses it as "the text before this", so it spells those words that way."""
+    text = STYLE
+    for hint in dict.fromkeys(h.strip() for h in hints if h and h.strip()):
+        if len(text) + len(hint) + 2 > PROMPT_CHARS:
+            break  # the most important hints come first, so the tail is what gets cut
+        text += f" {hint},"
+    return text.rstrip(",")
+
+
+async def transcribe(pcm: bytes, key: str, hints: list[str] | tuple = (), timeout: float = 4.0) -> dict:
+    """Send the recording to Groq Whisper. Returns {text, language, ms, prompt, junk}: text already cleaned
+    (junk says what was removed). Raises on any network or refusal problem (the caller then has only one ear).
+    Hindi heard as "Urdu" comes back in Urdu letters, which the junk filter drops (11-21 09:45: "tum hi ho" was
+    lost twice that way): such a turn is asked once more as Hindi. Devanagari is always written in Roman letters."""
+    start = time.perf_counter()
+    said = prompt(hints)
+    data = await _ask(pcm, key, said, timeout)
+    raw = roman(keep_spoken(data))  # Hindi may come back in Devanagari; Jarvis's rules and searches use Roman
+    text, junk = clean(raw, said)
+    language = str(data.get("language") or "")
+    if junk == "letters from another script" and language.lower() in HINDI_LIKE:
+        again = await _ask(pcm, key, said, timeout, language="hi")
+        raw = roman(keep_spoken(again))
+        text, junk = clean(raw, said)
+        junk = junk or "Urdu letters: asked again as Hindi"
+    return {"text": text, "raw": raw, "language": language, "junk": junk,
+            "ms": round((time.perf_counter() - start) * 1000, 1), "prompt": said}
+
+
+async def _ask(pcm: bytes, key: str, said: str, timeout: float, language: str = "") -> dict:
+    """One request to Groq Whisper (language "" = let it detect). Raises ConnectionError on a refusal."""
+    import aiohttp
+
+    form = aiohttp.FormData()
+    form.add_field("file", wav_bytes(pcm), filename="turn.wav", content_type="audio/wav")
+    fields = [("model", MODEL), ("response_format", "verbose_json"), ("temperature", "0"), ("prompt", said)]
+    for name, value in fields + ([("language", language)] if language else []):
+        form.add_field(name, value)
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as http, \
+            http.post(URL, data=form, headers={"Authorization": f"Bearer {key}"}) as response:
+        if response.status != 200:  # bad key, rate limit, file too short …: say which, in one line
+            raise ConnectionError(f"Groq Whisper refused ({response.status}: {(await response.text())[:160]})")
+        return await response.json()
+
+
+# ---------- Devanagari in Roman letters ----------
+
+HINDI_LIKE = {"hindi", "urdu", "hi", "ur", "marathi", "punjabi", "nepali"}  # how Whisper labels spoken Hindi
+CONSONANTS = dict(zip("कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसह",
+                      "k kh g gh n ch chh j jh n t th d dh n t th d dh n p ph b bh m y r l v sh sh s h".split(),
+                      strict=True))
+WITH_NUKTA = {"क": "q", "ख": "kh", "ग": "g", "ज": "z", "ड": "r", "ढ": "rh", "फ": "f", "य": "y"}  # क़ ज़ फ़ …
+VOWEL_SIGNS = dict(zip("ािीुूृेैोौॅॉ", "a i i u u ri e ai o au e o".split(), strict=True))
+VOWELS = dict(zip("अआइईउऊऋएऐओऔऍऑ", "a aa i ee u oo ri e ai o au e o".split(), strict=True))
+VIRAMA, NUKTA, MARKS = "्", "़", {"ं": "n", "ँ": "n", "ः": "h"}
+
+
+def roman(text: str) -> str:
+    """Devanagari -> Roman letters the way Hinglish is typed ("तुम ही हो" -> "tum hi ho"); other letters stay.
+    A consonant carries "a" unless a vowel sign or virama follows, and a word's last "a" is dropped (Hindi
+    doesn't say it). Good enough for commands and song names; not a formal transliteration. The one converter:
+    the Hinglish rules (brain/fastpath/hinglish.py) use it too."""
+    out = []
+    for word in re.split(r"(\s+)", text):
+        letters, i = [], 0
+        while i < len(word):
+            ch = word[i]
+            if ch in CONSONANTS:
+                nxt = word[i + 1] if i + 1 < len(word) else ""
+                letters.append(WITH_NUKTA.get(ch, CONSONANTS[ch]) if nxt == NUKTA else CONSONANTS[ch])
+                if nxt == NUKTA:
+                    i, nxt = i + 1, (word[i + 2] if i + 2 < len(word) else "")
+                if nxt not in VOWEL_SIGNS and nxt != VIRAMA:
+                    letters.append("a")
+            elif ch in VOWEL_SIGNS:
+                letters.append(VOWEL_SIGNS[ch])
+            elif ch in VOWELS:
+                letters.append(VOWELS[ch])
+            elif ch in MARKS:
+                letters.append(MARKS[ch])
+            elif "०" <= ch <= "९":  # Devanagari digits: "वर्कस्पेस ५" is workspace 5
+                letters.append(str(ord(ch) - ord("०")))
+            elif ch in "।॥":  # the Hindi full stop
+                letters.append(".")
+            elif ch not in (VIRAMA, NUKTA):
+                letters.append(ch)
+            i += 1
+        romanised = "".join(letters)
+        if len(romanised) > 2 and romanised.endswith("a") and word.rstrip(NUKTA)[-1:] in CONSONANTS:
+            romanised = romanised[:-1]  # the unspoken last "a": "तुम" is "tum", not "tuma"
+        out.append(romanised)
+    return "".join(out)
+
+
+def keep_spoken(data: dict) -> str:
+    """The transcript without the segments Whisper itself marks as probably silence (it invents text there)."""
+    segments = data.get("segments")
+    if not segments:
+        return str(data.get("text") or "").strip()
+    kept = [s.get("text", "") for s in segments
+            if not (s.get("no_speech_prob", 0) > NO_SPEECH and s.get("avg_logprob", 0) < LOW_LOGPROB)]
+    return " ".join(part.strip() for part in kept).strip()
+
+
+# ---------- the junk filter ----------
+
+def words(text: str) -> list[str]:
+    """Lower-case words without punctuation (for comparing transcripts)."""
+    return re.findall(r"[\wऀ-ॿ']+", text.lower())
+
+
+def clean(text: str, prompt_text: str = "") -> tuple[str, str]:
+    """Remove what Whisper makes up. Returns (text, why) where why is "" when nothing was removed.
+
+    In order: made-up subtitle endings, a phrase repeated over and over (a decoding loop), letters from scripts
+    nobody here speaks, text addressed to a model, and the prompt read back to us.
+    """
+    text = text.strip()
+    if not text:
+        return "", ""
+    # 1. "Thanks for watching!" and friends: cut them off the end; if that was all, nothing was said
+    low = text.lower()
+    for phrase in MADE_UP:
+        at = low.find(phrase)
+        if at != -1:
+            text = text[:at].rstrip(" .,!-")
+            return clean(text, prompt_text)[0], f"made-up ending ({phrase})"
+    # 2. a loop: the same 1-4 words five times or more in a row is a decoding loop, not speech
+    tokens = words(text)
+    for size in range(1, 5):
+        for i in range(0, max(0, len(tokens) - size * 5 + 1)):
+            piece = tokens[i:i + size]
+            if all(tokens[i + k * size:i + (k + 1) * size] == piece for k in range(5)):
+                return "", "repetition loop"
+    # 3. Chinese, Cyrillic, Arabic … letters in a Hindi/English sentence: Whisper guessed a wrong language
+    if ODD_SCRIPT.search(text):
+        return "", "letters from another script"
+    # 4. words to a model, not to Jarvis (a video or a page read aloud): never acted on
+    if TO_THE_MODEL.search(text):
+        return "", "text addressed to a model"
+    # 5. the prompt read back: Whisper sometimes returns its own hints when it hears nothing. Only when the copied
+    # stretch is at least half the prompt: "workspace 5 pe jao, WhatsApp kholo" is one of the prompt's examples
+    # and also a real command (live check 11-21: it was dropped as a read-back)
+    hint_words, prompt_flat = set(words(prompt_text)), " ".join(words(prompt_text))
+    if hint_words and len(tokens) >= 4 and sum(t in hint_words for t in tokens) / len(tokens) > 0.9 \
+            and SequenceMatcher(None, " ".join(tokens), prompt_flat).find_longest_match().size \
+            >= max(25, len(prompt_flat) // 2):
+        return "", "the prompt read back"
+    return text, ""
+
+
+# ---------- the referee ----------
+
+@dataclass
+class Pick:
+    """The referee's decision: which text to act on, from which engine, and why (logged every turn)."""
+    text: str
+    engine: str  # "cloud", "groq", "both" (they agreed), "merged", or "" for nothing heard
+    reason: str
+    merge: bool = False  # the two disagree materially: ask the small model to merge them
+
+
+def trusted(confidence: float | None) -> bool:
+    """Is AssemblyAI's average word confidence high enough to act on without the second ear (stt.trust_above)?
+    0.75 measured 2026-11-21: 0.8 would also have caught "ghana bantgar" (0.757) but delayed right English."""
+    return confidence is not None and confidence >= float(config.get("stt.trust_above") or CONFIDENT)
+
+
+def need_second(cloud_text: str, confidence: float | None, audio_s: float) -> bool:
+    """Should this turn wait for Groq? No when AssemblyAI is confident on a clip that isn't tiny (the fast path:
+    confident English turns are no slower than before). Yes when it heard nothing, is unsure, or the clip is tiny."""
+    if not cloud_text.strip():
+        return True
+    if not trusted(confidence):
+        return True
+    return audio_s < TINY_CLIP_S
+
+
+def alike(a: str, b: str) -> float:
+    """How alike two transcripts are, by their words (0 = nothing shared, 1 = the same words)."""
+    return SequenceMatcher(None, words(a), words(b)).ratio()
+
+
+def choose(cloud_text: str, confidence: float | None, second: dict | None) -> Pick:
+    """Decide which transcript to act on (rules first, no model): see hearing-upgrade.md "Referee".
+
+    second: what transcribe() returned, or None when Groq failed or wasn't asked.
+    """
+    cloud_text = cloud_text.strip()
+    groq = (second or {}).get("text", "").strip()
+    language = (second or {}).get("language", "").lower()
+    # 1. only one engine heard anything
+    if not groq:
+        return Pick(cloud_text, "cloud" if cloud_text else "", "only the cloud heard words" if cloud_text
+                    else "neither engine heard words")
+    if not cloud_text:
+        return Pick(groq, "groq", "the cloud heard nothing")
+    # 2. not English: AssemblyAI only knows English, so its text is a sound-alike guess
+    if language and language not in ("english", "en"):
+        return Pick(groq, "groq", f"Groq heard {language}")
+    # 3. they agree: keep the cloud's text when it is confident (its names come from the keyterms), else Groq's
+    if alike(cloud_text, groq) >= AGREE:
+        if trusted(confidence):
+            return Pick(cloud_text, "both", "both agree")
+        return Pick(groq, "both", "both agree; the cloud was unsure")
+    # 4. one is the other with words missing (clipped first or last words, "to 40"): keep the fuller one;
+    #    but a stray one- or two-letter sound ("k close whatsapp") is noise, not a missed word: keep the shorter
+    a, b = words(cloud_text), words(groq)
+    if len(a) != len(b):
+        short, long_ = (a, b) if len(a) < len(b) else (b, a)
+        if " ".join(short) in " ".join(long_):
+            extra = [w for w in long_ if w not in short]
+            fuller = long_ if any(len(w) > 2 for w in extra) else short
+            if fuller is b:
+                return Pick(groq, "groq", "the cloud missed words" if fuller is long_ else "a stray sound")
+            return Pick(cloud_text, "cloud", "Groq missed words" if fuller is long_ else "a stray sound")
+    # 5. a real disagreement: a confident cloud wins; otherwise the small model merges (Groq's text if it can't)
+    if trusted(confidence):
+        return Pick(cloud_text, "cloud", "they disagree; the cloud was confident")
+    return Pick(groq, "groq", "they disagree; merging", merge=True)
+
+
+def choose_groq_first(cloud_text: str, confidence: float | None, second: dict | None, known=None) -> Pick:
+    """The referee when Groq is the main ear (stt.primary = groq, owner's choice 2026-11-21): Groq's text wins
+    (it hears Hindi and Hinglish; AssemblyAI only knows English and turned "tum hi ho" into "tumhel"), except
+    when Groq heard nothing or clearly guessed a wrong language on short English: "yes go through them" came back
+    as Polish "Jest głód rudy", "no, skip" as Spanish. Then AssemblyAI's text is used.
+    known: text -> is it a command Jarvis knows (a rule)? When they disagree and only AssemblyAI's words are one,
+    AssemblyAI's are used (F102, 11-21 16:34: "turn off screen share" vs Groq's "Don't open screen share.")."""
+    cloud_text = cloud_text.strip()
+    groq = (second or {}).get("text", "").strip()
+    language = (second or {}).get("language", "").lower()
+    if not groq:
+        return Pick(cloud_text, "cloud" if cloud_text else "", "Groq heard nothing; the cloud's text" if cloud_text
+                    else "neither engine heard words")
+    if not cloud_text:
+        return Pick(groq, "groq", "the cloud heard nothing")
+    same = alike(cloud_text, groq)
+    if same >= AGREE:
+        return Pick(groq, "both", "both agree")
+    if known is not None and known(cloud_text) and not known(groq):
+        return Pick(cloud_text, "cloud", "only the cloud's words are a known command")
+    if language and language not in HINDI_LIKE | {"english", "en"} and same < 0.5:
+        return Pick(cloud_text, "cloud", f"Groq guessed {language}; the cloud's text")
+    return Pick(groq, "groq", f"Groq first ({language or 'language unknown'})")
+
+
+async def merge(cloud_text: str, groq_text: str, key: str, timeout: float = 1.2) -> str | None:
+    """Ask a small, fast model to merge two transcripts of the same recording, using ONLY their words (Voisu's
+    rule: no added words). Returns None when it fails, is too slow, or adds a word (then Groq's text is used)."""
+    import aiohttp
+
+    instructions = ("Two speech recognisers heard the same short voice command. Write the single most likely "
+                    "sentence the speaker said, using ONLY words that appear in A or B. Keep Hindi words in Roman "
+                    "letters. Do not translate, explain or add anything. Reply with the sentence only.")
+    body = {"model": MERGE_MODEL, "temperature": 0, "max_tokens": 80,
+            "messages": [{"role": "system", "content": instructions},
+                         {"role": "user", "content": f"A: {cloud_text}\nB: {groq_text}"}]}
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as http, \
+                http.post(CHAT_URL, data=json.dumps(body), headers={"Authorization": f"Bearer {key}",
+                                                                    "Content-Type": "application/json"}) as response:
+            if response.status != 200:
+                return None
+            merged = (await response.json())["choices"][0]["message"]["content"].strip().strip('"')
+    except (TimeoutError, aiohttp.ClientError, OSError, KeyError, IndexError, ValueError) as error:
+        logger.info("transcript merge unavailable: %s", type(error).__name__)
+        return None
+    allowed = set(words(cloud_text)) | set(words(groq_text))
+    if not merged or any(word not in allowed for word in words(merged)):
+        return None  # it invented a word: a merge may only choose between what was heard
+    return merged
+
+
+async def finish_later(task: asyncio.Task) -> dict | None:
+    """Wait for a Groq request whose answer is only logged (the fast path acted already). None on failure."""
+    try:
+        return await task
+    except Exception:  # only for the measurement log: a failure here changes nothing the owner sees
+        return None
