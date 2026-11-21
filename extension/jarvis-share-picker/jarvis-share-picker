@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Jarvis's screen-share picker for xdg-desktop-portal-hyprland (screen-share.md §3 ARM, v1.21).
+
+Set as `screencopy:custom_picker_binary` in ~/.config/hypr/xdph.conf by `python run.py share setup` (asked,
+backed up, reversible with `python run.py share remove`). When an app asks to share the screen, the portal runs
+this program and reads ONE line from it:
+
+    [SELECTION]/window:<handle>        a window, by the handle the portal listed
+    [SELECTION]/screen:<monitor name>  a whole monitor
+
+THE JARVIS LANE: just before Jarvis presses Meet's share button it writes a request
+($XDG_RUNTIME_DIR/jarvis/share-request.json, 0600, 30 s). This program reads it, uses one of its `uses` (the file
+is deleted when none are left), picks the window or monitor, prints the selection, and writes an ACK file
+(share-ack.json: the request id, "answered" or "fell-through", and why), so Jarvis KNOWS whether the portal was
+answered instead of guessing from windows (H1, H2). Several uses because Chrome asks the portal TWICE for one
+share (once for its dialog's preview, once for the stream, seen live 2026-11-21); Jarvis withdraws the request
+when the attempt ends, so a later manual share is never answered by it.
+
+EVERY OTHER CASE is your normal picker, unchanged: no request, a stale one, a window that isn't listed, two
+windows that fit (never a guess), a broken file. Manual sharing never changes.
+
+Stdlib only, no Jarvis import. Ported from Kayra's kayra-share-picker (the owner's own project), plus the ack.
+The tests load it as a module (select, parse_sharing_list are pure).
+"""
+
+import json
+import os
+import shutil
+import sys
+import time
+
+REQUEST_TTL_S = 30.0  # a request older than this is ignored (the share didn't happen; never answer later)
+PICKERS = ("hyprland-preview-share-picker", "hyprland-share-picker")
+
+
+def runtime_dir(environ=None):
+    """$XDG_RUNTIME_DIR/jarvis: private to you, emptied at logout."""
+    environ = os.environ if environ is None else environ
+    base = environ.get("XDG_RUNTIME_DIR") or os.path.join("/tmp", f"jarvis-{os.getuid()}")
+    return os.path.join(base, "jarvis")
+
+
+def request_path(environ=None):
+    """Where Jarvis writes the one-shot request."""
+    return os.path.join(runtime_dir(environ), "share-request.json")
+
+
+def ack_path(environ=None):
+    """Where this program says what it did with the request."""
+    return os.path.join(runtime_dir(environ), "share-ack.json")
+
+
+def fallback_record(environ=None):
+    """The picker that was configured before Jarvis's (written by `share setup`), in Jarvis's config folder."""
+    environ = os.environ if environ is None else environ
+    home = environ.get("JARVIS_HOME") or os.path.join(os.path.expanduser("~"), ".jarvis")
+    return os.path.join(home, "config", "share-picker-fallback")
+
+
+def parse_sharing_list(raw):
+    """XDPH_WINDOW_SHARING_LIST -> [{"handle", "class", "title", "address"}].
+    Entries are `<handle>[HC>]<class>[HT>]<title>[HE>]<window address>[HA>]` (older portals: no address)."""
+    windows = []
+    for entry in str(raw or "").split("[HA>]"):
+        if "[HC>]" not in entry:
+            continue
+        handle, rest = entry.split("[HC>]", 1)
+        cls, rest = rest.split("[HT>]", 1) if "[HT>]" in rest else (rest, "")
+        title, address = rest.split("[HE>]", 1) if "[HE>]" in rest else (rest, "")
+        windows.append({"handle": handle.strip(), "class": cls, "title": title, "address": _as_int(address)})
+    return windows
+
+
+def _as_int(text):
+    """'0x55d1…' or '1234' -> int; anything else -> None."""
+    text = str(text or "").strip().lower()
+    if not text:
+        return None
+    try:
+        return int(text, 16) if text.startswith("0x") else int(text)
+    except ValueError:
+        return None
+
+
+def select(request, windows, now=None):
+    """(selection line or None, reason). None = run the normal picker.
+
+    A window is matched by its Hyprland address first (exact identity), then class AND title, then a class or a
+    title only ONE listed window has. Never a guess between two windows: the wrong window is worse than a picker.
+    """
+    if not isinstance(request, dict):
+        return None, "no request"
+    now = time.time() if now is None else now
+    created = request.get("created")
+    if not isinstance(created, (int, float)) or not (0 <= now - created <= REQUEST_TTL_S):
+        return None, "the request was too old"
+    kind = request.get("kind")
+    if kind == "monitor":
+        name = str(request.get("name") or "").strip()
+        return (f"[SELECTION]/screen:{name}", "monitor") if name and "\n" not in name else (None, "no monitor name")
+    if kind != "window":
+        return None, f"unknown kind {kind!r}"
+    address = _as_int(request.get("address"))
+    if address is not None:
+        hits = [w for w in windows if w["address"] == address]
+        if len(hits) == 1:
+            return f"[SELECTION]/window:{hits[0]['handle']}", "window by address"
+    cls = str(request.get("class") or "").lower()
+    title = str(request.get("title") or "")
+    hits = [w for w in windows if cls and w["class"].lower() == cls and title and w["title"] == title]
+    if len(hits) != 1:
+        hits = [w for w in windows if cls and w["class"].lower() == cls]
+    if len(hits) != 1:
+        hits = [w for w in windows if title and w["title"] == title]
+    if len(hits) == 1 and hits[0]["handle"].isdigit():
+        return f"[SELECTION]/window:{hits[0]['handle']}", "window by class/title"
+    return None, "the window isn't listed, or two windows fit"
+
+
+def take_request(path=None):
+    """Read the request and use one of its `uses` (default 1): the file is rewritten with one use fewer, or
+    deleted when this was the last one (or it can't be read)."""
+    path = path or request_path()
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        data = None
+    uses = data.get("uses", 1) if isinstance(data, dict) else 0
+    try:
+        if isinstance(uses, int) and uses > 1:
+            fd = os.open(path + ".part", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump({**data, "uses": uses - 1}, handle)
+            os.replace(path + ".part", path)
+        else:
+            os.remove(path)
+    except OSError:
+        pass
+    return data
+
+
+def write_ack(request, answered, reason, path=None):
+    """Tell Jarvis what happened to its request (only when there was one)."""
+    if not isinstance(request, dict):
+        return
+    path = path or ack_path()
+    try:
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        fd = os.open(path + ".part", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump({"id": request.get("id"), "result": "answered" if answered else "fell-through",
+                       "reason": reason, "at": time.time()}, handle)
+        os.replace(path + ".part", path)
+    except OSError:
+        pass  # the ack only helps diagnosis; the share itself must never fail because of it
+
+
+def normal_picker(environ=None):
+    """argv of the picker that was there before Jarvis's, never this program itself."""
+    me = os.path.realpath(__file__)
+    try:
+        with open(fallback_record(environ), encoding="utf-8") as handle:
+            recorded = handle.read().strip().split()
+    except OSError:
+        recorded = []
+    if recorded:
+        found = shutil.which(recorded[0]) or recorded[0]
+        if os.path.exists(found) and os.path.realpath(found) != me:
+            return [found] + recorded[1:]
+    for name in PICKERS:
+        found = shutil.which(name)
+        if found and os.path.realpath(found) != me:
+            return [found]
+    return None
+
+
+def main(argv):
+    """Answer Jarvis's request, or hand over to the normal picker."""
+    request = take_request()
+    line, reason = select(request, parse_sharing_list(os.environ.get("XDPH_WINDOW_SHARING_LIST")))
+    write_ack(request, bool(line), reason)
+    if line:
+        sys.stdout.write(line + "\n")
+        sys.stdout.flush()
+        return 0
+    picker = normal_picker()
+    if picker is None:
+        sys.stderr.write("jarvis-share-picker: no normal share picker is installed\n")
+        return 1
+    os.execv(picker[0], picker + list(argv[1:]))
+    return 1  # not reached
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

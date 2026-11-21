@@ -1,0 +1,319 @@
+"""Backend A: Open Browser Use (OBU), the bridge to your real, logged-in Chrome (browser.md §3, D16, v1.20).
+
+How it works: the Open Browser Use extension (installed by Auren in your Chrome profiles) starts a native host
+that listens on a Unix socket in /tmp/open-browser-use, one socket per profile with a Chrome window open.
+Jarvis runs the `open-browser-use` command for each request (`--socket` = that profile's socket), so two
+profiles are never mixed up (Kayra bug B1).
+
+    connected()                          -> [{"directory": "Default", "displayName": "Personal", "socketPath": …}]
+    tab = open_tab("Default", "https://example.com")
+    evaluate("Default", tab, "document.title")       -> "Example Domain"
+    cdp("Default", tab, "Accessibility.getFullAXTree") -> {"nodes": […]}
+    close_tabs("Default", keep=[])                   # closes only the tabs Jarvis opened
+
+Rules kept from Auren and Kayra: Jarvis works in tabs it opens itself (an OBU "session", grouped as "jarvis" in
+Chrome); it never closes or reuses your tabs; a profile that isn't connected gets a window opened in it and
+Jarvis waits for the extension; anything missing is said plainly ("unavailable"), never guessed.
+Tests replace RUN, so they never start a program.
+"""
+
+import contextlib
+import json
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+from jarvis.core import config, log
+
+logger = log.get("browser")
+
+AUREN_COPY = Path.home() / ".local/share/auren/obu/open-browser-use"  # where Auren installed it (pinned 1.1.0)
+SESSION = "jarvis"  # Jarvis's tab group in Chrome; tabs outside it are yours
+CACHE_S = 2.0  # a scan of the connected profiles is reused this long (each scan starts a program)
+CONNECT_WAIT_S = 25  # after opening a window in a profile, wait this long for its extension to connect
+RECONNECT_WAIT_S = 3  # a host that dropped its socket often comes back with a new one within this long (Auren)
+BROWSERS = {"chrome": "google-chrome-stable", "chromium": "chromium", "brave": "brave"}
+STORE_URL = "https://chromewebstore.google.com/detail/bgjoihaepiejlfjinojjfgokghnodnhd"
+
+
+class Unavailable(Exception):
+    """Browser control can't work right now; the message says why in plain words."""
+
+
+class NotConnected(Unavailable):
+    """The profile has no live extension connection (no window open, or the extension is reloading)."""
+
+
+# ---------- running the command ----------
+
+def _run(args: list[str], timeout: float) -> tuple[int, str, str]:
+    """Run a program for real: (exit code, stdout, stderr). No shell, a timeout (AGENTS.md §5)."""
+    result = subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
+    return result.returncode, result.stdout, result.stderr
+
+
+def _launch(args: list[str]) -> None:
+    """Start a browser window that outlives this request (no shell; Chrome is never waited for)."""
+    subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)  # noqa: S603
+
+
+RUN = _run  # tests swap these for fakes
+LAUNCH = _launch
+
+
+def binary() -> str:
+    """The open-browser-use program: the browser.obu_path setting, Auren's copy, or one on PATH."""
+    for candidate in (str(config.get("browser.obu_path") or ""), str(AUREN_COPY)):
+        if candidate and Path(candidate).is_file():
+            return candidate
+    found = shutil.which("open-browser-use")
+    if not found:
+        raise Unavailable("Open Browser Use isn't installed (Auren's setup installs it: `auren browser setup`)")
+    return found
+
+
+def command(args: list[str], timeout: float = 15.0) -> dict | list:
+    """Run one open-browser-use command and return its JSON result. Raises Unavailable / NotConnected."""
+    try:
+        code, out, err = RUN([binary(), *args], timeout)
+    except subprocess.TimeoutExpired:
+        raise Unavailable(f"the browser didn't answer within {timeout:.0f} s") from None
+    except OSError as error:
+        raise Unavailable(f"Open Browser Use couldn't start ({error})") from None
+    try:
+        data = json.loads(out) if out.strip() else {}
+    except json.JSONDecodeError:
+        data = {}
+    problem = data.get("error") if isinstance(data, dict) else None
+    if code != 0 or problem:
+        message = (problem.get("message") if isinstance(problem, dict) else problem) or err or out
+        text = str(message).strip()[:300]
+        if any(word in text.lower() for word in ("connect", "no active", "socket", "no such file")):
+            raise NotConnected(text)
+        raise Unavailable(f"browser: {text}")
+    return data.get("result", data) if isinstance(data, dict) else data
+
+
+# ---------- which profiles are connected ----------
+
+_SCAN: dict = {"at": 0.0, "rows": []}
+
+
+def scan(fresh: bool = False) -> list[dict]:
+    """Every Chrome profile that has the extension, with `connected` and `socketPath` for the live ones.
+    (OBU 1.1 reads Chrome's own profile files for this; Chromium and Brave are listed by profiles.py.)"""
+    if not fresh and time.monotonic() - _SCAN["at"] < CACHE_S:
+        return _SCAN["rows"]
+    rows = command(["profiles", "--json", "--connected"], timeout=10)
+    _SCAN.update(at=time.monotonic(), rows=rows if isinstance(rows, list) else [])
+    return _SCAN["rows"]
+
+
+def connected() -> list[dict]:
+    """The profiles whose extension is connected right now."""
+    return [row for row in scan() if row.get("connected") and row.get("socketPath")]
+
+
+def socket_of(directory: str) -> str:
+    """The live socket of a profile ("Default", "Profile 1"); NotConnected if it has none."""
+    for row in connected():
+        if row.get("directory") == directory:
+            return str(row["socketPath"])
+    raise NotConnected(f"Chrome profile {directory!r} isn't connected")
+
+
+# F93 (11-21): Chrome shows its "started debugging this browser" bar on EVERY tab while any tab of that profile has
+# a debugger attached. So the turn is ended in every profile Jarvis sent a page command to since the last end, not
+# only after some kinds of actions. These commands only read or end and never attach.
+NO_ATTACH = {"turn-ended", "tabs", "user-tabs", "profiles", "ping", "info", "version", "name-session"}
+USED: set[str] = set()  # profiles (folder names) that may have a debugger attached since the last end_turns()
+
+
+def call(directory: str, args: list[str], timeout: float = 15.0) -> dict | list:
+    """One command for one profile's extension, in Jarvis's own tab session.
+    If the profile's socket is gone or dead (the extension reconnects now and then with a NEW socket), the scan is
+    thrown away and re-read for up to RECONNECT_WAIT_S, then the command is tried once more (from Auren: F78, the
+    "connected" flag was stale, so the first command failed). A profile that stays away raises NotConnected."""
+    if args and args[0] not in NO_ATTACH:
+        USED.add(directory)
+    try:
+        return command([*args, "--session-id", SESSION, "--socket", socket_of(directory)], timeout)
+    except NotConnected:
+        pass
+    end = time.monotonic() + RECONNECT_WAIT_S
+    while True:
+        _SCAN["at"] = 0.0  # forget the cached scan: it names the dead socket
+        if any(row.get("directory") == directory for row in connected()):
+            break
+        if time.monotonic() >= end:
+            raise NotConnected(f"Chrome profile {directory!r} isn't connected")
+        time.sleep(0.5)
+    return command([*args, "--session-id", SESSION, "--socket", socket_of(directory)], timeout)
+
+
+def ensure(directory: str, browser: str = "chrome", wait_s: float = CONNECT_WAIT_S) -> None:
+    """Make sure a profile is connected: if not, open a window in it and wait for its extension.
+    Raises Unavailable with the reason (no extension in that profile, or it never connected)."""
+    try:
+        socket_of(directory)
+        return
+    except NotConnected:
+        pass
+    known = [row for row in scan(fresh=True) if row.get("directory") == directory]
+    if not known:
+        raise Unavailable(f"Open Browser Use isn't installed in that profile ({directory}); add it from "
+                          f"{STORE_URL}")
+    program = shutil.which(BROWSERS.get(browser, browser))
+    if not program:
+        raise Unavailable(f"{browser} isn't installed")
+    asked = known[0].get("displayName") or directory
+    logger.info("opening a %s window in profile %s (%s) so its extension connects", browser, directory, asked)
+    LAUNCH([program, f"--profile-directory={directory}"])  # F45: only the asked profile is ever launched
+    end = time.monotonic() + wait_s
+    while time.monotonic() < end:
+        time.sleep(0.5)
+        rows = scan(fresh=True)
+        if any(row.get("directory") == directory and row.get("connected") for row in rows):
+            # F45 (11-21 09:42): Chrome may bring up another profile by itself (a running app or a restored
+            # window there); the log says which one was asked, so "Personal and Work connected" is explained
+            others = [f"{row.get('displayName') or row.get('directory')} ({row.get('directory')})" for row in rows
+                      if row.get("connected") and row.get("directory") != directory]
+            logger.info("%s (%s) connected as asked%s", asked, directory,
+                        f"; Chrome also has {', '.join(others)} open" if others else "")
+            return
+    raise Unavailable(f"the extension in profile {directory} didn't connect within {wait_s:.0f} s")
+
+
+# ---------- tabs and pages ----------
+
+def open_tab(directory: str, url: str) -> int:
+    """Open `url` in a new Jarvis tab of that profile; returns Chrome's tab id."""
+    call(directory, ["name-session", "--name", SESSION])
+    before = [t.get("id") for t in session_tabs(directory)]
+    for attempt in (1, 2):
+        try:
+            result = call(directory, ["open-tab", "--url", url], timeout=40)
+            tab = ((result or {}).get("tab") or {}).get("id") if isinstance(result, dict) else None
+            if not tab:
+                raise Unavailable(f"Chrome didn't open a tab ({str(result)[:120]})")
+            return int(tab)
+        except Unavailable as error:
+            # F94 (11-21 12:51, 12:56): OBU makes an about:blank tab first; when createTab then failed or gave no
+            # id, that empty tab stayed on screen. Close any Jarvis tab that wasn't there before this try.
+            with contextlib.suppress(Unavailable):
+                if not isinstance(error, NotConnected) and \
+                        [t for t in session_tabs(directory) if t.get("id") not in before]:
+                    close_tabs(directory, keep=before)
+            # F78 (Auren saw it too): right after profiles are reopened the extension's createTab answers with no
+            # tab id; one more try a moment later works. Anything else, and the second failure, is raised.
+            no_tab = "tab id" in str(error) or "didn't open" in str(error)
+            if attempt == 2 or isinstance(error, NotConnected) or not no_tab:
+                raise
+            logger.info("Chrome gave no tab id for the new tab in %s; trying once more", directory)
+            time.sleep(1)
+    raise Unavailable("Chrome didn't open a tab")  # not reached; keeps the return type honest
+
+
+def navigate(directory: str, tab: int, url: str) -> None:
+    """Send a Jarvis tab to another address."""
+    call(directory, ["navigate", "--tab-id", str(tab), "--url", url], timeout=40)
+
+
+def session_tabs(directory: str) -> list[dict]:
+    """The tabs Jarvis opened in that profile: [{id, title, url, active}]."""
+    result = call(directory, ["tabs"])
+    return result if isinstance(result, list) else []
+
+
+def user_tabs(directory: str) -> list[dict]:
+    """Every tab in that profile, most recently used first: [{id, title, url, lastOpened}] (read only)."""
+    result = call(directory, ["call", "--method", "getUserTabs", "--params", json.dumps({"session_id": SESSION})])
+    return result if isinstance(result, list) else []
+
+
+def cdp(directory: str, tab: int, method: str, params: dict | None = None, timeout: float = 15.0) -> dict:
+    """One Chrome DevTools Protocol command on a tab (Accessibility, Runtime, Page, Input)."""
+    result = call(directory, ["cdp", "--tab-id", str(tab), "--method", method,
+                              "--params", json.dumps(params or {})], timeout)
+    return result if isinstance(result, dict) else {}
+
+
+def evaluate(directory: str, tab: int, script: str, timeout: float = 15.0):
+    """Run a small script in the page and return its value (Runtime.evaluate, by value, promises awaited)."""
+    result = cdp(directory, tab, "Runtime.evaluate",
+                 {"expression": script, "returnByValue": True, "awaitPromise": True}, timeout)
+    if result.get("exceptionDetails"):
+        raise Unavailable("the page script failed: " + str(result["exceptionDetails"].get("text"))[:160])
+    return (result.get("result") or {}).get("value")
+
+
+def wait_ready(directory: str, tab: int, timeout: float = 15.0) -> bool:
+    """Wait until the page has loaded (readyState complete), plus a moment for apps that draw afterwards."""
+    end = time.monotonic() + timeout
+    time.sleep(0.4)
+    while time.monotonic() < end:
+        try:
+            if evaluate(directory, tab, "document.readyState", timeout=5) == "complete":
+                time.sleep(0.6)  # Gmail, Sheets, WhatsApp draw their content after the load event (Auren)
+                return True
+        except Unavailable:
+            pass
+        time.sleep(0.4)
+    return False
+
+
+def front(directory: str, tab: int) -> None:
+    """Bring a Jarvis tab to the front of its window: Chrome doesn't lay out background tabs, so their text
+    reads as empty (Auren, Google Drive rows)."""
+    try:
+        if evaluate(directory, tab, "document.visibilityState", timeout=5) != "visible":
+            cdp(directory, tab, "Page.bringToFront")
+            time.sleep(0.5)
+    except Unavailable:
+        pass
+
+
+def end_turn(directory: str) -> None:
+    """Tell the extension Jarvis's turn is over: it detaches Chrome's debugger from Jarvis's tabs (the "Open Browser
+    Use started debugging this browser" bar goes away; the next command attaches again by itself) and hides its drawn
+    cursor in those tabs. Without it the bar and a cursor stayed on screen for good (owner's report 2026-11-21)."""
+    call(directory, ["turn-ended"])
+
+
+def end_turns() -> None:
+    """end_turn() in every connected profile; a profile that can't be reached is skipped (nothing to clean there).
+    Called after any turn that used Chrome, and at daemon start and stop (F93: a debugger left attached by an
+    earlier run, a failed step or a rule action would keep the bar on every tab)."""
+    USED.clear()
+    try:
+        rows = connected()
+    except Unavailable:
+        return
+    for row in rows:
+        try:
+            end_turn(row["directory"])
+        except Unavailable:
+            pass
+
+
+def close_tabs(directory: str, keep: list[int] | tuple = ()) -> None:
+    """Close the tabs Jarvis opened in that profile, except `keep`. Your own tabs are never touched."""
+    call(directory, ["finalize-tabs", "--keep", json.dumps([{"tabId": t, "status": "handoff"} for t in keep])])
+
+
+# ---------- heartbeat ----------
+
+def heartbeat(previous: set[str]) -> tuple[set[str], list[str]]:
+    """One heartbeat (browser.md §3, Kayra B5): which profiles are connected now, and a log line for every
+    change since `previous` ("Work connected", "Personal disconnected"). Unavailable OBU = nothing connected."""
+    try:
+        rows = scan(fresh=True)
+    except Unavailable:
+        rows = []
+    names = {row.get("directory", ""): row.get("displayName") or row.get("directory", "") for row in rows}
+    now = {row["directory"] for row in rows if row.get("connected") and row.get("directory")}
+    # F45: the folder is named too ("Work (Profile 1)"), so a log line can't be read as the wrong profile
+    changes = [f"{names.get(d, d)} ({d}) connected" for d in sorted(now - previous)]
+    changes += [f"{names.get(d, d)} ({d}) disconnected" for d in sorted(previous - now)]
+    return now, changes
