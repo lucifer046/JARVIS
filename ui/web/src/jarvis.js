@@ -6,20 +6,29 @@
 //    carry a revision number; anything older than what is shown is ignored.
 // 3. Reconnect: if Jarvis stops or restarts, retry with a growing delay; the next snapshot replaces all.
 // 4. Commands: POST /api/<command> with the X-Jarvis header (the server refuses POSTs without it).
-import { reactive } from "vue";
+// 5. New build: when `npm run build` writes a new UI, an open page notices and reloads by itself.
+// 6. Look: light / dark / follow the system, remembered in this browser.
+import { computed, reactive, ref, unref, watch } from "vue";
 
 export const jarvis = reactive({
   live: false, loggedIn: true,
-  status: "off", reason: "", rev: -1,
+  status: "off", reason: "", rev: -1, updateWaiting: false,
   partial: "", caption: "", level: 0,
   muted: false, standby: false, dictating: false, handsFree: false, handsFreeOutput: "", voiceEnrolled: false,
-  followUntil: 0, strangerAt: 0, // follow-up window end (ms) and when a voice wasn't recognised (v1.17) safetyLevel: "task", questions: [],
+  followUntil: 0, strangerAt: 0, // follow-up window end (ms) and when a voice wasn't recognised (v1.17)
+  safetyLevel: "task", questions: [],
   userName: "", voice: "", version: "", uptime: 0,
   messages: [], // chat: {id, who: "you"|"jarvis", text, origin, heard, raw}
   turns: [],    // finished turns with timings (Timeline)
   audit: [],    // newest last (Safety)
   learnedAt: 0, // bumped when the learned fast path changes (the Memory page reloads)
+  settingAt: 0, // bumped when any setting changes, even by voice (the Settings page reloads)
+  snapshotAt: 0, // when the last snapshot came (uptime = its uptime + the time since)
+  character: "jarvis", // the desktop character (companion.character): the web UI's colours follow it
 });
+
+// small page-to-page wishes: which Settings section to show (Memory's "Your name list" opens Hearing)
+export const ui = reactive({ settingsTab: "voice" });
 
 let nextId = 1;
 
@@ -63,8 +72,8 @@ function say(who, text, extra = {}) {
 }
 
 export async function refreshAudit() {
-  // The newest audit entries (Safety page and Home).
-  jarvis.audit = await api("audit", { count: 40 }).catch(() => jarvis.audit);
+  // The newest audit entries (Safety page and Home). 120 lines = about 60 actions (most write two lines).
+  jarvis.audit = await api("audit", { count: 120 }).catch(() => jarvis.audit);
 }
 
 function handle(e) {
@@ -76,7 +85,9 @@ function handle(e) {
     jarvis.handsFree = !!e.hands_free; jarvis.handsFreeOutput = e.hands_free_output || "";
     jarvis.voiceEnrolled = !!e.voice_enrolled; jarvis.safetyLevel = e.safety_level || "task";
     jarvis.questions = e.questions || []; jarvis.userName = e.user_name || "";
-    jarvis.voice = e.voice || ""; jarvis.version = e.version; jarvis.uptime = e.uptime_s;
+    jarvis.voice = e.voice || ""; jarvis.version = e.version; jarvis.uptime = e.uptime_s; jarvis.snapshotAt = Date.now();
+    jarvis.character = (e.companion || {}).character || "jarvis";
+    jarvis.updateWaiting = !!e.update_waiting; // F54: newer code on disk: "Restart to update"
     jarvis.partial = ""; jarvis.level = 0;
     api("history", { count: 200 }).then((turns) => {
       jarvis.turns = turns;
@@ -93,6 +104,8 @@ function handle(e) {
     jarvis.rev = e.rev; jarvis.status = e.state; jarvis.reason = e.reason || "";
     if (e.state === "listening") { jarvis.partial = ""; jarvis.caption = ""; }
     if (e.state === "idle") jarvis.level = 0;
+  } else if (kind === "update_waiting") {
+    jarvis.updateWaiting = true;
   } else if (kind === "partial") {
     jarvis.partial = e.text;
   } else if (kind === "heard") {
@@ -125,12 +138,14 @@ function handle(e) {
   } else if (kind === "learned" || kind === "feedback") {
     jarvis.learnedAt = Date.now();
   } else if (kind === "setting") {
+    jarvis.settingAt = Date.now();
     if (e.key === "muted") jarvis.muted = !!e.value;
     if (e.key === "standby") jarvis.standby = !!e.value;
     if (e.key === "dictating") jarvis.dictating = !!e.value;
     if (e.key === "hands_free") { jarvis.handsFree = !!e.value; jarvis.handsFreeOutput = e.output || ""; }
     if (e.key === "safety.level") jarvis.safetyLevel = e.value;
     if (e.key === "voice.name") jarvis.voice = e.value;
+    if (e.key === "companion.character") jarvis.character = e.value; // the character theme follows (D123)
   }
 }
 
@@ -151,6 +166,90 @@ function connect(delay = 500) {
 export function start() {
   // Called once by main.js.
   login().then(() => connect()).catch(() => connect());
+  if (BUILD) { // only a built page (the dev server reloads by itself)
+    setInterval(checkBuild, 3000);
+    document.addEventListener("visibilitychange", checkBuild);
+  }
+}
+
+// ---------- new build: reload by itself ----------
+// Vue updates the page when data changes, but new code needs a fresh page. The daemon serves index.html
+// uncached, so we compare the script it names now with the one this page was loaded from.
+
+const BUILD = document.querySelector('script[src*="/assets/index-"]')?.getAttribute("src") || "";
+
+async function checkBuild() {
+  // Reload when a new build is fully on disk; never while you are typing (your text would be lost).
+  if (document.hidden) return;
+  const typing = document.activeElement?.matches?.("input, textarea") && document.activeElement.value;
+  if (typing) return; // asked again in 3 s
+  const page = await fetch("/", { cache: "no-store" }).then((r) => (r.ok ? r.text() : "")).catch(() => "");
+  const found = page.match(/\/assets\/index-[\w-]+\.js/)?.[0];
+  if (!found || found === BUILD) return; // same build, or the daemon is down / mid-build
+  // vite writes index.html near the end; make sure the new script really loads before leaving this page
+  const ready = await fetch(found, { method: "HEAD", cache: "no-store" }).then((r) => r.ok).catch(() => false);
+  if (ready) location.reload();
+}
+
+// ---------- look: light / dark, and the character theme ----------
+// Light / dark: "system" follows the computer; "light" / "dark" are pinned.
+// Character theme (D123): "auto" follows the desktop character (companion.character, live: the bar panel's
+// switch arrives as a setting event); or one theme pinned. Both kept in this browser only (a look, not
+// Jarvis data). jarvis.js always sets <html data-theme> to the look you see and <html data-skin> to the
+// theme in use; theme.css + skins.css read them. Switching crossfades the whole page (View Transitions).
+
+const THEME_KEY = "jarvis.theme";
+const SKIN_KEY = "jarvis.skin";
+export const SKINS = ["jarvis", "owl", "panda", "penguin"];
+export const look = reactive({ choice: "system", systemDark: false, skinChoice: "auto" });
+export const dark = computed(() => look.choice === "dark" || (look.choice === "system" && look.systemDark));
+// an old or unknown character (auren, veyra, orb) shows Jarvis, as the desktop does
+export const skin = computed(() => look.skinChoice !== "auto" ? look.skinChoice
+  : SKINS.includes(jarvis.character) ? jarvis.character : "jarvis");
+
+export function startTheme() {
+  // Called once by main.js before the app shows, so the first paint already has the right colours.
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === "light" || saved === "dark") look.choice = saved;
+    const pinned = localStorage.getItem(SKIN_KEY);
+    if (SKINS.includes(pinned)) look.skinChoice = pinned;
+  } catch { /* storage blocked: follow the system and the character */ }
+  const media = matchMedia("(prefers-color-scheme: dark)");
+  look.systemDark = media.matches;
+  media.addEventListener("change", (e) => (look.systemDark = e.matches));
+  applyTheme();
+  // from now on every change (your switch, the system, the character) crossfades into the new colours
+  watch([dark, skin], () => {
+    if (document.startViewTransition && !document.hidden) document.startViewTransition(applyTheme);
+    else applyTheme();
+  });
+}
+
+function remember(key, value, fallback) {
+  // keep a choice in this browser; the default needs no entry
+  try {
+    if (value === fallback) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch { /* storage blocked: still works until the page closes */ }
+}
+
+export function setTheme(choice) {
+  // "system" | "light" | "dark": show it now and remember it.
+  look.choice = choice;
+  remember(THEME_KEY, choice, "system");
+}
+
+export function setSkin(choice) {
+  // "auto" (follow the character) | "jarvis" | "owl" | "panda" | "penguin"
+  look.skinChoice = choice;
+  remember(SKIN_KEY, choice, "auto");
+}
+
+function applyTheme() {
+  // the look you see, always written out, so the CSS needs no system rules of its own
+  document.documentElement.dataset.theme = dark.value ? "dark" : "light";
+  document.documentElement.dataset.skin = skin.value;
 }
 
 // ---------- small helpers the pages share ----------
@@ -163,6 +262,10 @@ export function median(values) {
   return list.length % 2 ? list[mid] : (list[mid - 1] + list[mid]) / 2;
 }
 
+// Jarvis's state in words (the top bar and Overview)
+export const STATE_WORDS = { idle: "Ready", listening: "Listening", thinking: "Thinking", working: "Working",
+                             speaking: "Speaking", confirm: "Waiting for you", error: "Something's wrong", off: "Offline" };
+
 export function greeting() {
   // "Good morning" / "Good afternoon" / "Good evening" by the local clock.
   const hour = new Date().getHours();
@@ -174,16 +277,58 @@ export function clock(seconds) {
   return new Date(seconds * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 
-export const TIER_COLOURS = { control: "#e3a73f", action: "#e0745e", placeholder: "#3b2e26", local: "#6fc2ab",
-                              claude: "#4f7fe0", sonnet: "#2b4fa8", groq: "#8a6cf0", rule: "#4c9a67", learned: "#6fc2ab",
-                              agent: "#b9a597",
-                              dictation: "#b9a597" };
+// who answered a turn -> its colour (theme tokens, so the colours suit light and dark)
+export const TIER_COLOURS = { control: "var(--amber)", action: "var(--coral)", placeholder: "var(--ink-2)",
+                              local: "var(--mint)", claude: "var(--blue)", sonnet: "var(--blue-deep)", groq: "var(--violet)",
+                              rule: "var(--green)", learned: "var(--mint)", agent: "var(--taupe)", dictation: "var(--taupe)" };
 
 export function when(seconds) {
   // Unix seconds -> "14:05" today, else "16 Nov 14:05" (History and Memory list older things).
   const date = new Date(seconds * 1000);
   return date.toDateString() === new Date().toDateString() ? clock(seconds)
     : date.toLocaleDateString([], { day: "numeric", month: "short" }) + " " + clock(seconds);
+}
+
+export function mergeAudit(entries) {
+  // One line per action: the gate writes ALLOW (or CONFIRMED after your yes) and then RAN for the same
+  // action, so a RAN right after an ALLOW/CONFIRMED of the same kind and origin replaces it.
+  // `asked: true` remembers that you were asked first. Entries stay newest last.
+  const out = [];
+  for (const e of entries) {
+    const last = out[out.length - 1];
+    if (e.decision === "RAN" && last && (last.decision === "ALLOW" || last.decision === "CONFIRMED")
+        && last.kind === e.kind && last.origin === e.origin) {
+      out.pop();
+      out.push(last.decision === "CONFIRMED" ? { ...e, asked: true } : e);
+    } else {
+      out.push(e);
+    }
+  }
+  return out;
+}
+
+export function paged(list, size) {
+  // Split a list (a ref or computed) into pages of `size` rows, for <Pager>. Use p.shown in the v-for.
+  // The page is kept in range when the list shrinks (a filter changed, a row was removed).
+  const page = ref(1);
+  const dir = ref(1); // 1 = went forward, -1 = back: <PageSlide> slides the new page in from that side
+  watch(page, (now, before) => (dir.value = now >= before ? 1 : -1));
+  const pages = computed(() => Math.max(1, Math.ceil(unref(list).length / size)));
+  const shown = computed(() => {
+    const at = Math.min(page.value, pages.value);
+    return unref(list).slice((at - 1) * size, at * size);
+  });
+  watch(pages, (count) => { if (page.value > count) page.value = count; });
+  return reactive({ page, pages, shown, size, dir, total: computed(() => unref(list).length) });
+}
+
+export function counted(options, list, field) {
+  // Filter chips with counts: [{value, label}] -> labels like "Read 4"; "all" counts everything.
+  // Options with nothing to show are left out (except "all").
+  return options
+    .map((o) => ({ ...o, n: o.value === "all" ? list.length : list.filter((x) => field(x) === o.value).length }))
+    .filter((o) => o.value === "all" || o.n)
+    .map((o) => ({ value: o.value, label: `${o.label} ${o.n}` }));
 }
 
 export function download(name, text, type = "application/json") {

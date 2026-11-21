@@ -6,9 +6,11 @@ import { computed, ref } from "vue";
 import AreaChart from "../components/AreaChart.vue";
 import Donut from "../components/Donut.vue";
 import Icon from "../components/Icon.vue";
+import PageSlide from "../components/PageSlide.vue";
+import Pager from "../components/Pager.vue";
 import Seg from "../components/Seg.vue";
 import Stat from "../components/Stat.vue";
-import { TIER_COLOURS, clock, jarvis, median } from "../jarvis.js";
+import { TIER_COLOURS, clock, jarvis, median, paged } from "../jarvis.js";
 
 const range = ref(20);
 const RANGES = [{ value: 10, label: "Last 10" }, { value: 20, label: "Last 20" }, { value: 200, label: "All" }];
@@ -28,9 +30,10 @@ const tiers = computed(() => {
   const counts = {};
   for (const t of turns.value) counts[t.tier || "other"] = (counts[t.tier || "other"] || 0) + 1;
   return Object.entries(counts).sort((a, b) => b[1] - a[1])
-    .map(([label, value]) => ({ label, value, color: TIER_COLOURS[label] || "#b9a597" }));
+    .map(([label, value]) => ({ label, value, color: TIER_COLOURS[label] || "var(--taupe)" }));
 });
 const newestFirst = computed(() => [...turns.value].reverse());
+const turnPages = paged(newestFirst, 10);
 const widest = computed(() => Math.max(1, ...turns.value.map((t) => t.ms?.total || 0)));
 
 function exportCsv() {
@@ -58,35 +61,35 @@ function exportCsv() {
     </div>
 
     <div class="stats">
-      <Stat class="rise" style="--i: 1" icon="chat" label="Turns" :value="turns.length" :note="`of ${jarvis.turns.length} saved`" />
-      <Stat class="rise" style="--i: 2" icon="ear" label="Heard after release" :value="heard" unit="ms"
+      <Stat class="rise" data-i="1" icon="chat" label="Turns" :value="turns.length" :note="`of ${jarvis.turns.length} saved`" />
+      <Stat class="rise" data-i="2" icon="ear" label="Heard after release" :value="heard" unit="ms"
             :delta="change(heard, stat(earlier, 'heard'))" good="down" note="vs earlier turns" />
-      <Stat class="rise" style="--i: 3" icon="wave" label="First words" :value="first" unit="ms"
+      <Stat class="rise" data-i="3" icon="wave" label="First words" :value="first" unit="ms"
             :delta="change(first, stat(earlier, 'first_words'))" good="down" note="vs earlier turns" />
-      <Stat class="rise" style="--i: 4" icon="clock" label="Whole turn" :value="total" unit="ms"
+      <Stat class="rise" data-i="4" icon="clock" label="Whole turn" :value="total" unit="ms"
             :delta="change(total, stat(earlier, 'total'))" good="down" note="median" />
     </div>
 
     <div class="row2">
-      <section class="card rise" style="--i: 5">
+      <section class="card rise" data-i="5">
         <div class="between"><div><h2>Response time per turn</h2><p class="faint small">Hover the chart to compare any turn.</p></div>
-          <div class="legend"><span><i class="coral"></i>first words</span><span><i class="choc-dot"></i>heard</span></div></div>
-        <AreaChart v-if="turns.length" :height="240" unit=" ms" :labels="turns.map((t) => clock(t.at))"
-                   :series="[{ name: 'first words', color: '#e0745e', fill: true, values: turns.map((t) => t.ms?.first_words ?? null) },
-                             { name: 'heard', color: '#3b2e26', fill: false, values: turns.map((t) => t.ms?.heard ?? null) }]" />
+          <div class="legend"><span><i class="accent"></i>first words</span><span><i class="choc-dot"></i>heard</span></div></div>
+        <AreaChart v-if="turns.length" :height="280" unit=" ms" :labels="turns.map((t) => clock(t.at))"
+                   :series="[{ name: 'first words', color: 'var(--accent)', fill: true, values: turns.map((t) => t.ms?.first_words ?? null) },
+                             { name: 'heard', color: 'var(--ink)', fill: false, values: turns.map((t) => t.ms?.heard ?? null) }]" />
         <p v-else class="faint empty">No turns yet. Press Super+Z and talk, or type in the bar above.</p>
       </section>
-      <section class="card rise" style="--i: 6">
+      <section class="card rise" data-i="6">
         <h2>Who answered</h2>
         <Donut v-if="tiers.length" :segments="tiers" :title="String(turns.length)" caption="turns" />
         <p v-else class="faint empty">—</p>
       </section>
     </div>
 
-    <section class="card rise" style="--i: 7">
+    <section class="card panel rise" data-i="7">
       <h2>Turns</h2>
-      <TransitionGroup name="list" tag="div" class="turns">
-        <div v-for="t in newestFirst" :key="t.id" class="turn">
+      <PageSlide :p="turnPages" :k="range"><TransitionGroup name="list" tag="div" class="turns">
+        <div v-for="t in turnPages.shown" :key="t.id" class="turn">
           <span class="faint mono">{{ clock(t.at) }}</span>
           <span class="text"><b>{{ t.text || "…" }}</b><span class="faint"> → {{ t.reply || t.status }}</span></span>
           <span class="chip" :style="{ color: TIER_COLOURS[t.tier] || 'var(--ink-2)' }">{{ t.tier || "—" }}</span>
@@ -97,7 +100,8 @@ function exportCsv() {
           </span>
           <span class="mono ms">{{ Math.round(t.ms?.first_words ?? t.ms?.total ?? 0) }} ms</span>
         </div>
-      </TransitionGroup>
+      </TransitionGroup></PageSlide>
+      <Pager :p="turnPages" />
     </section>
   </div>
 </template>
@@ -112,14 +116,14 @@ function exportCsv() {
 .small { font-size: 12px; margin: 0 0 8px; }
 .legend { display: flex; gap: 14px; font-size: 12px; color: var(--ink-2); }
 .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
-.coral { background: var(--coral); } .choc-dot { background: var(--choc-800); }
+.accent { background: var(--accent); } .choc-dot { background: var(--ink); }
 .turns { display: grid; }
 .turn { display: grid; grid-template-columns: 52px 1fr auto minmax(120px, 220px) 70px; gap: 14px; align-items: center;
-        padding: 10px 0; border-bottom: 1px solid rgba(80, 55, 35, 0.07); font-size: 14px; }
+        padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stages { display: flex; height: 10px; border-radius: 99px; overflow: hidden; padding: 0; }
 .s { height: 100%; transition: width 0.9s var(--ease); }
-.s.heard { background: var(--choc-700); } .s.speak { background: var(--coral); } .s.rest { background: var(--mint); }
+.s.heard { background: var(--ink-2); } .s.speak { background: var(--coral); } .s.rest { background: var(--mint); }
 .ms { text-align: right; font-size: 12px; }
 .empty { text-align: center; margin: 40px 0; }
 @media (max-width: 1000px) { .stats { grid-template-columns: 1fr 1fr; } .row2 { grid-template-columns: 1fr; } }

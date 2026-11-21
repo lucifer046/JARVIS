@@ -6,6 +6,7 @@ defineProps({ name: { type: String, required: true }, size: { type: Number, defa
 // Each icon is one or more SVG path strings on a 24x24 grid, stroked with the current colour.
 const PATHS = {
   home: ["M4 11.5 12 5l8 6.5", "M6 10v9h12v-9"],
+  globe: ["M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z", "M4 12h16", "M12 4c2.5 2.2 2.5 13.8 0 16", "M12 4c-2.5 2.2-2.5 13.8 0 16"],
   chat: ["M5 6h14v9H9l-4 3.5z"],
   timeline: ["M4 18h16", "M5 15l4-5 4 3 6-7"],
   shield: ["M12 3.5 19 6v5.5c0 4.4-3 7.6-7 9-4-1.4-7-4.6-7-9V6z", "M9 12l2 2 4-4"],
@@ -31,6 +32,11 @@ const PATHS = {
   bell: ["M6 17h12l-1.5-2v-4a4.5 4.5 0 0 0-9 0v4z", "M10 20h4"],
   pencil: ["M5 19l1-4 9-9 3 3-9 9z", "M14 7l3 3"],
   moon: ["M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"],
+  sun: ["M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+    "M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"],
+  history: ["M4.5 12a7.5 7.5 0 1 0 2.2-5.3", "M4.5 4.5v3.5H8", "M12 8.5V12l2.5 2"],
+  memory: ["M12 5.5v13", "M12 5.5a3 3 0 0 0-5 1.8 3 3 0 0 0-2 4.4 3 3 0 0 0 2 4.6 3 3 0 0 0 5 2.2",
+    "M12 5.5a3 3 0 0 1 5 1.8 3 3 0 0 1 2 4.4 3 3 0 0 1-2 4.6 3 3 0 0 1-5 2.2"],
 };
 </script>
 

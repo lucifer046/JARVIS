@@ -46,10 +46,10 @@ watch(() => jarvis.messages.length, async () => {
 <template>
   <div class="page">
     <div class="head rise"><h1>Chat</h1><span class="muted">Typed and spoken, in one place</span></div>
-    <div class="card thread rise" style="--i: 1" ref="list">
+    <div class="card thread rise" data-i="1" ref="list">
       <TransitionGroup name="list" tag="div" class="stack">
         <div v-for="m in jarvis.messages" :key="m.id" class="msg" :class="m.who">
-          <div class="bubble" :class="[m.who === 'you' ? 'choc' : 'card', { full: m.full }]">
+          <div class="bubble" :class="[m.who === 'you' ? 'strong' : 'card', { full: m.full }]">
             <template v-if="fixing === m.id">
               <input class="field" v-model="fixText" @keyup.enter="saveFix(m)" aria-label="What you really said" />
               <div class="row"><button class="btn small" @click="saveFix(m)"><Icon name="check" :size="14" />Save</button>
@@ -65,12 +65,12 @@ watch(() => jarvis.messages.length, async () => {
           </div>
         </div>
       </TransitionGroup>
-      <div v-if="jarvis.status === 'listening'" class="msg you"><div class="bubble choc live">{{ jarvis.partial || "Listening…" }}</div></div>
+      <div v-if="jarvis.status === 'listening'" class="msg you"><div class="bubble strong live">{{ jarvis.partial || "Listening…" }}</div></div>
       <div v-if="!jarvis.messages.length && jarvis.status !== 'listening'" class="empty faint">
-        <Orb :status="jarvis.status" :size="56" /><p>Say something with Super+Z, or type below.</p>
+        <Orb :status="jarvis.status" :size="88" /><p>Say something with Super+Z, or type below.</p>
       </div>
     </div>
-    <form class="composer card rise" style="--i: 2" @submit.prevent="send">
+    <form class="composer card rise" data-i="2" @submit.prevent="send">
       <input class="field grow" v-model="text" placeholder="Type to Jarvis…" aria-label="Message" />
       <button class="btn dark" type="submit"><Icon name="chat" :size="16" />Send</button>
       <button class="btn" type="button" @click="api('talk', { action: 'toggle' })"><Icon name="mic" :size="16" />Talk</button>
@@ -81,9 +81,10 @@ watch(() => jarvis.messages.length, async () => {
 <style scoped>
 .page { display: grid; gap: 16px; }
 .head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
-.thread { height: min(58vh, 620px); overflow-y: auto; padding: 22px; }
+/* the thread fills the window: its height minus the top bar, title, composer and tab bar (about 400 px) */
+.thread { height: max(360px, calc(100vh - 400px)); overflow-y: auto; padding: 22px; }
 .stack { display: grid; gap: 14px; }
-.msg { display: grid; gap: 4px; max-width: min(620px, 86%); }
+.msg { display: grid; gap: 4px; max-width: min(720px, 86%); }
 .msg.you { justify-self: end; justify-items: end; }
 .bubble { padding: 12px 16px; border-radius: 18px; font-size: 15px; line-height: 1.45; display: grid; gap: 8px; }
 .msg.you .bubble { border-bottom-right-radius: 6px; }

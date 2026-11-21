@@ -4,7 +4,9 @@
 <script setup>
 import { onMounted, onUnmounted, ref, watch } from "vue";
 import Icon from "../components/Icon.vue";
-import { TIER_COLOURS, api, download, jarvis, when } from "../jarvis.js";
+import PageSlide from "../components/PageSlide.vue";
+import Pager from "../components/Pager.vue";
+import { TIER_COLOURS, api, download, jarvis, paged, when } from "../jarvis.js";
 
 const PAGE = 50;
 const query = ref("");
@@ -12,6 +14,7 @@ const turns = ref([]);
 const more = ref(false); // true when an older page may exist
 const note = ref("");
 let timer = 0;
+const turnPages = paged(turns, 10); // 10 turns a page; "Load older" fetches 50 more from Jarvis
 
 async function load(older = false) {
   // First page (or the next older page) of turns matching the search.
@@ -31,7 +34,7 @@ function exportJson() {
 }
 
 // search as you type (a short pause first, so each key press isn't a request)
-watch(query, () => { clearTimeout(timer); timer = setTimeout(() => load(), 250); });
+watch(query, () => { clearTimeout(timer); timer = setTimeout(() => { turnPages.page = 1; load(); }, 250); });
 // a new turn finished: show it at the top (only when not searching, so a search isn't disturbed)
 watch(() => jarvis.turns.length, () => { if (!query.value) load(); });
 onMounted(() => load());
@@ -47,11 +50,11 @@ onUnmounted(() => clearTimeout(timer));
         <button class="btn dark" @click="exportJson" :disabled="!turns.length"><Icon name="download" :size="16" />Export</button>
       </div>
     </div>
-    <Transition name="list"><p v-if="note" class="card note">{{ note }}</p></Transition>
+    <Transition name="pop"><p v-if="note" class="card note">{{ note }}</p></Transition>
 
-    <section class="card rise" style="--i: 1">
-      <TransitionGroup name="list" tag="div" class="turns">
-        <div v-for="t in turns" :key="t.id" class="turn" :class="{ wrong: t.wrong }">
+    <section class="card panel rise" data-i="1">
+      <PageSlide :p="turnPages"><TransitionGroup name="list" tag="div" class="turns">
+        <div v-for="t in turnPages.shown" :key="t.id" class="turn" :class="{ wrong: t.wrong }">
           <span class="faint mono small">{{ when(t.at) }}</span>
           <div class="body">
             <div><b>{{ t.text }}</b> <span class="faint small">· {{ t.origin }}</span></div>
@@ -67,9 +70,11 @@ onUnmounted(() => clearTimeout(timer));
             <button class="btn small" @click="again(t)" :disabled="!t.text" title="Ask Jarvis this again"><Icon name="play" :size="14" />Ask again</button>
           </div>
         </div>
-      </TransitionGroup>
+      </TransitionGroup></PageSlide>
       <p v-if="!turns.length" class="faint empty">{{ query ? "Nothing matches that." : "No turns yet." }}</p>
-      <div v-if="more" class="center"><button class="btn" @click="load(true)">Load older turns</button></div>
+      <Pager :p="turnPages" />
+      <!-- on the last page: fetch the next 50 older turns from Jarvis -->
+      <div v-if="more && turnPages.page === turnPages.pages" class="center"><button class="btn small" @click="load(true)">Load older turns</button></div>
     </section>
   </div>
 </template>
@@ -82,12 +87,12 @@ onUnmounted(() => clearTimeout(timer));
 .note { padding: 12px 16px; margin: 0; }
 .turns { display: grid; }
 .turn { display: grid; grid-template-columns: 96px 1fr auto auto; gap: 14px; align-items: start; padding: 12px 0;
-        border-bottom: 1px solid rgba(80, 55, 35, 0.07); font-size: 14px; }
+        border-bottom: 1px solid var(--line); font-size: 14px; }
 .turn.wrong .body b { text-decoration: line-through; text-decoration-color: var(--red); }
 .body { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
 .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .act { padding: 2px 8px; border-radius: 8px; background: var(--cream-3); color: var(--ink-2); }
-.act.done { color: var(--green); } .act.denied, .act.failed { color: var(--red); } .act.asked { color: #9a6a12; }
+.act.done { color: var(--green); } .act.denied, .act.failed { color: var(--red); } .act.asked { color: var(--amber-ink); }
 .buttons { display: flex; gap: 8px; align-items: center; }
 .small { font-size: 12px; }
 .empty { text-align: center; margin: 40px 0; }
