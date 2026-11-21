@@ -103,8 +103,12 @@ class EchoCancel:
         if self.running:
             return
         sink, source = defaults()
+        # noise suppression off (D115): on the owner's recording it shortened every word and changed the voice, so the
+        # wake word was caught 4-5 times instead of 6-11 and the voice check scored them as someone else (0.27-0.47
+        # instead of 0.47-0.71). The echo itself is still cancelled.
         self.module = _pactl("load-module", "module-echo-cancel", "aec_method=webrtc", f"sink_master={sink}",
-                             f"source_master={source}", f"sink_name={ECHO_SINK}", f"source_name={ECHO_SOURCE}").strip()
+                             f"source_master={source}", f"sink_name={ECHO_SINK}", f"source_name={ECHO_SOURCE}",
+                             "aec_args=webrtc.noise_suppression=false").strip()
         self.saved = (sink, source)
         _saved_file().write_text(json.dumps({"sink": sink, "source": source, "module": self.module}))
         _pactl("set-default-sink", ECHO_SINK)

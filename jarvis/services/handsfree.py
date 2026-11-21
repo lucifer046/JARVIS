@@ -9,8 +9,9 @@ How it works (stt.md "Hands-free mode", D57, D58):
 2. "Jarvis" / "Hey Jarvis" opens a command: a Tap gives the Listener the audio from just before the
    wake word on, so the usual cloud speech-to-text hears the command. The Endpointer ends it after
    0.7 s of silence (or quietly, if nothing is said within 4 s).
-3. While Jarvis is talking, "stop" or "Jarvis" silences it (barge-in). Barge-in only ever stops
-   speech and the running turn: it never runs an action (Kayra rule).
+3. While Jarvis is talking, "stop" silences it (barge-in). Barge-in only ever stops speech and the
+   running turn: it never runs an action (Kayra rule). "Jarvis" is ignored while it talks and 1 s after
+   (F15: it heard its own "Say Jarvis when you need me" as the wake word).
 4. Echo: on speakers, PipeWire's echo canceller removes what is playing from the mic (D58, your
    choice); with headphones none is needed. Second guard, the echo ledger: a command whose words
    are mostly what Jarvis itself said in the last 15 s is dropped.
@@ -19,8 +20,9 @@ How it works (stt.md "Hands-free mode", D57, D58):
 v1.17 (hands-free safety and comfort, D99):
 6. Speaker check: each wake-word command is compared with your enrolled voiceprint
    (audio/voiceprint.py). Another voice — or one too short or unclear to judge — becomes origin
-   "guest": answered, but the gate refuses anything that changes the computer, and it can't answer
-   yes/no questions or use control words beyond stop / repeat / status / why.
+   "guest": answered, but anything that changes the computer becomes a question only a key or a
+   button can answer (Super Y, Yes on the overlay; F4, D127), and a guest can't answer yes/no questions
+   or use control words beyond stop / repeat / status / why.
 7. Follow-up window: after Jarvis answers a hands-free command, it keeps listening for
    handsfree.follow_up_s (6 s) without the wake word; speech starts a new command, silence closes it.
 8. While another app plays sound, a spoken "yes" can't approve a risky question (send, delete,
@@ -32,6 +34,7 @@ speaker before the laptop sleeps and reopening them after it wakes (D57), in eit
 
 import asyncio
 import contextlib
+import difflib
 import re
 import time
 
@@ -45,6 +48,9 @@ from jarvis.core import config, log
 logger = log.get("handsfree")
 ECHO_WINDOW_S = 15  # a command matching what Jarvis said this recently may be its own voice
 ECHO_OVERLAP = 0.6  # this share of the command's words in a recent reply = an echo
+WAKE_QUIET_S = 1.0  # F15: the wake word is ignored while Jarvis speaks and this long after
+ECHO_MIN_WORDS = 4  # push-to-talk (F23): shorter texts are never taken as an echo
+ECHO_PTT_SHARE = 0.8  # push-to-talk: this share of the words, in Jarvis's order, = its own voice
 
 
 class HandsFree:
@@ -69,6 +75,7 @@ class HandsFree:
         self.from_wake = False  # the open command came from the wake word / follow-up (speaker check applies)
         self.follow_until = 0.0  # the follow-up window is open until this time (monotonic), 0 = closed
         self.follow_task: asyncio.Task | None = None
+        self.talked_at = 0.0  # when Jarvis was last heard speaking (monotonic): its own "Jarvis" isn't a wake word
 
     # ---------- on / off ----------
 
@@ -154,11 +161,19 @@ class HandsFree:
             if time.monotonic() > self.follow_until:
                 self._close_follow_up()
         talking = bool(self.conv.speaker and self.conv.speaker.busy)
+        if talking:
+            self.talked_at = time.monotonic()
         if talking and any(h in ("stop", "jarvis_stop") for h in heard):
             logger.info("barge-in: stop")
             asyncio.ensure_future(self.conv.cancel("barge-in"))  # only silences: never an action
         elif any(h in ("jarvis", "hey_jarvis") for h in heard):
-            asyncio.ensure_future(self._wake(talking))
+            # F15 (11-19 17:15, 11-20 21:12): "wake word (barge-in)" 2.2 s after "Hands-free on. Say Jarvis when you
+            # need me." was spoken: Jarvis heard its own "Jarvis". While it speaks, and WAKE_QUIET_S after, only
+            # "stop" interrupts it; say "stop", then "Jarvis"
+            if time.monotonic() - self.talked_at < WAKE_QUIET_S:
+                logger.info("wake word ignored while Jarvis speaks (its own voice?)")
+                return
+            asyncio.ensure_future(self._wake(False))
 
     async def _wake(self, talking: bool, follow_up: bool = False) -> None:
         """The wake word (or speech in the follow-up window): open a command, cancelling Jarvis's speech."""
@@ -222,7 +237,7 @@ class HandsFree:
         if asked is None or not (self.conv.current or {}).get("handsfree"):
             return ""  # Super+Z, typed, buttons and keys are always fine
         risky = asked.on_yes is not None or any(
-            (spec.risk_of(a.args) if spec.risk_of else spec.risk) == "floor"
+            (spec.risk_of(a.args) if spec.risk_of else spec.risk) in ("floor", "loss", "always")  # D128
             for a in asked.actions if (spec := _spec(a.kind)) is not None)
         if not risky:
             return ""
@@ -270,6 +285,27 @@ class HandsFree:
                 if sum(w in own for w in words) / len(words) >= ECHO_OVERLAP:
                     return True
         return False
+
+    def without_echo(self, heard: str) -> str:
+        """F23 (11-20 20:37, push-to-talk): what is left of `heard` once Jarvis's own recent words are taken out.
+
+        "" when the whole text is Jarvis's voice (the key was pressed while it spoke on the speakers); the
+        owner's part when the text starts with Jarvis's words; else `heard` unchanged. Stricter than is_echo
+        (at least ECHO_MIN_WORDS, words in the same order, ECHO_PTT_SHARE of them), because with push-to-talk
+        the owner often repeats Jarvis's words ("yes remind me" after "Shall I remind you?")."""
+        words = _words(heard)
+        if len(words) < ECHO_MIN_WORDS:
+            return heard
+        for when, said in self.conv.said:
+            if time.monotonic() - when > ECHO_WINDOW_S:
+                continue
+            blocks = difflib.SequenceMatcher(None, words, _words(said), autojunk=False).get_matching_blocks()
+            if sum(b.size for b in blocks) / len(words) >= ECHO_PTT_SHARE:
+                return ""
+            first = blocks[0]
+            if first.a == 0 and first.size >= ECHO_MIN_WORDS:  # it starts with Jarvis's words: keep the rest
+                return " ".join(heard.split()[first.size:]) if len(heard.split()) == len(words) else heard
+        return heard
 
     # ---------- device changes and sleep (both modes) ----------
 

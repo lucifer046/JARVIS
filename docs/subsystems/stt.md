@@ -2,7 +2,7 @@
 
 Decisions this doc implements: D2 (push-to-talk + hands-free), D3 (accuracy first), D4 (cloud primary, local fallback), D5 (English, Indian accent).
 
-> **As built (v1.6, D87):** `jarvis/audio/capture.py` (mic + WAV stand-in + mic health), `jarvis/stt/cloud.py` (AssemblyAI v3 session: open at key-down, ForceEndpoint at key-up, clean close in the background), `jarvis/stt/local.py` (Parakeet, lazy load ~2 s / ~1 GB, unload after 10 min idle), `jarvis/stt/repair.py` (`~/.jarvis/config/vocab.txt` → keyterms; sound-alike repair with Kayra's rules), `jarvis/stt/listen.py` (one push-to-talk turn, cloud → local fallback, `Heard` with engine/confidence/repairs/timings, logged every turn). Measured on recordings: final text **~0.18 s after key release** (cloud), 0.14 s (local, model loaded); mic opens in ~100 ms. Settings: `stt.engine` (auto | cloud | local), `stt.final_timeout_s`.
+> **As built (v1.6, D87):** `jarvis/audio/capture.py` (mic + WAV stand-in + mic health), `jarvis/stt/cloud.py` (AssemblyAI v3 session: open at key-down, ForceEndpoint at key-up, kept open 30 s for the next turn, then a clean close, D113), `jarvis/stt/local.py` (Parakeet, lazy load ~2 s / ~1 GB, unload after 10 min idle), `jarvis/stt/repair.py` (`~/.jarvis/config/vocab.txt` → keyterms; sound-alike repair with Kayra's rules), `jarvis/stt/listen.py` (one push-to-talk turn, cloud → local fallback, `Heard` with engine/confidence/repairs/timings, logged every turn). Measured on recordings: final text **~0.18 s after key release** (cloud), 0.14 s (local, model loaded); mic opens in ~100 ms. Settings: `stt.engine` (auto | cloud | local), `stt.final_timeout_s`, `stt.keep_open_s`.
 
 ## 1. Why Kayra mishears (root causes, from your own docs)
 1. **Chrome owns the mic.** Kayra's STT is the Web Speech API inside headless Chrome driven by Selenium. Python never sees the audio, so it cannot re-run, log, replay or compare it. "I said X, it recorded Y" can't even be diagnosed (BUGS B9: what was said is not logged).
@@ -30,17 +30,64 @@ PipeWire mic ──► capture (sounddevice / pw-record, 16k mono, 20–50 ms fr
             ──► Silero VAD
             ──► wake word (openWakeWord)                                          [hands-free only]
             ──► endpointer (Kayra endpointing.py logic + turn signal)             [hands-free only]
-            ──► STT router ──► cloud streaming (primary)
+            ──► STT router ──► cloud streaming (AssemblyAI, live captions, the fast answer)
+                           ├─► Groq Whisper large-v3 on the whole recording at key release (D132)
+                           │     └─► junk filter ──► referee (picks, or a small model merges)
                            └─► local CPU model (fallback only)
             ──► vocabulary bias (pre) + repair (post) + confidence gate
             ──► committed utterance ──► control words / fast path / brain
 ```
 ### Push-to-talk mode (default, most accurate)
 - Hyprland keybind (e.g. Super+A) → `jarvis-ctl talk` → daemon starts capture + opens cloud stream; second press = release → **ForceEndpoint** → final text. Pauses never end the turn; the key does (Auren design, `min/max_turn_silence = 10000`).
+- On a short clip AssemblyAI may answer the ForceEndpoint with an **empty** turn before it has decoded the audio sent in one burst after the connect; the real final follows 0.2–0.5 s later. So when the recording had sound, an empty end of turn is not the answer until a final has come (or `stt.final_timeout_s` runs out) (D112). F16 (2026-11-21): if no word has come by then, one extra 0.6 s wait (`LATE_FINAL_S`); and on a clip up to 3 s the local model starts loading at key release (only when it is on disk), so a fallback no longer waits 2.7-3.3 s for the load. Letters spelled out ("d o n t") are joined into the word before name repair (F28). In every voice turn (not only hands-free) Jarvis's own words of the last 15 s are dropped (F23). In hands-free, "Jarvis" is ignored while Jarvis speaks and 1 s after (F15).
+- AssemblyAI refuses **new** sessions ("Too many concurrent sessions") after about 5 starts within a short time, for ~20–60 s, even when every earlier session closed cleanly (measured 2026-11-17; 3 open at once are fine). So **one session is kept open for the next turn** (D113): after a turn it stays connected for `stt.keep_open_s` (30 s) with no audio sent, and the next key-down reuses it (no ~1.2 s connect; each Turn's `turn_order` keeps a late message of the last turn out). Measured: 9 turns on one session, one after 28 s idle, each final ~175 ms after release. If the kept session has died, a new one is opened. When a final is already in before the key comes up, Jarvis waits at most 0.3 s for more (the server may send no answer to that ForceEndpoint). A piece of audio under 20 ms is held back and sent with the next (AssemblyAI ends the session on it: error 3007).
 - No wake word, no echo problem, no false triggers. Audio leaves the machine only while the key is held.
+
+### Two ears and a referee (hearing upgrade, D132, built 2026-11-21)
+- **Second engine:** at key release the whole recording (plus a 0.3 s tail: the mic stays open `stt.tail_s`
+  after the key comes up, so the last word isn't cut) is uploaded to **Groq Whisper large-v3**
+  (`stt/whisper.py`, `GROQ_API_KEY`, ~0.35–0.45 s). Language is detected by Whisper; a short Hinglish example in
+  the prompt makes it write Hindi in Roman letters; when it still writes Devanagari, `whisper.roman` turns it into
+  typed Hinglish ("तुम ही हो" → "tum hi ho"), and Hindi it labels "Urdu" (Urdu letters) is asked again as Hindi. The prompt also carries the word hints: the extra terms first (WhatsApp group names), then
+  vocab.txt (~700 characters, Whisper's limit).
+- **Junk filter** (`whisper.clean`) before anything acts: segments Whisper marks as silence
+  (no_speech > 0.6 and logprob < −1), made-up subtitle endings ("thanks for watching", "subscribe"), a phrase
+  repeated 5+ times, letters from other scripts (Chinese, Cyrillic, Arabic), text addressed to a model
+  ("ignore previous instructions"), and the prompt read back (at least half the prompt copied: a real command
+  that matches one of its examples is kept).
+- **Groq first** (`stt.primary = groq`, the default since D146, owner's choice): every turn waits for Groq and
+  `whisper.choose_groq_first` acts on its text. AssemblyAI's text is used only when Groq heard nothing or failed,
+  or guessed a language other than English/Hindi on a sentence that shares little with AssemblyAI's (short English
+  heard as Polish or Spanish). Both alike → "both". A yes/no to an open question still acts at once on AssemblyAI.
+- **Referee for `stt.primary = cloud`** (the old order, `whisper.choose`, rules only):
+  1. AssemblyAI confident (≥ `stt.trust_above`, 0.75) on a clip ≥ 1.5 s → act at once; Groq's text is only logged.
+  2. Otherwise wait for Groq. Only one heard words → that one. Groq heard a non-English language → Groq.
+  3. Both alike (≥ 0.85 by words) → the cloud's text if confident, else Groq's.
+  4. One is the other with words missing → the fuller one (a stray 1–2 letter sound like "k close whatsapp"
+     doesn't count).
+  5. A real disagreement → a confident cloud wins; else `llama-3.1-8b-instant` merges them using only words
+     from the two (a merge that adds a word is refused) within 1.2 s, else Groq's text.
+- **A slow Groq costs at most 1.5 s** (F85): when AssemblyAI has text, Groq is waited for at most 1.5 s after
+  release (`SECOND_WAIT_S`), then AssemblyAI's text is used; its late answer is only logged. With no AssemblyAI
+  text, Groq gets the full `stt.second_timeout_s` (3 s).
+- **Empty cloud no longer costs 1.8 s:** once Groq has words, the cloud gets 0.25 s more (`GRACE_S`) to show any
+  word, then `CloudSession.finish(enough=…)` stops waiting.
+- Only a cloud-only answer can be "unsure" (Groq gives no word confidence). If both ears fail, the local
+  Parakeet engine answers as before. `stt.second_engine: false` turns the second ear off.
+- **Measurement:** one line per turn in `~/.jarvis/data/hearing.jsonl` (AssemblyAI's text and confidence,
+  Groq's text, language and time, what was chosen and why; no audio). `usertests/stt.py --record` records the
+  phrase set in your voice; `--phrases` runs it through both ears and counts empty / wrong results.
+- **Hinglish for the instant rules** (`brain/fastpath/hinglish.py`): Devanagari → Roman letters (`whisper.roman`,
+  the one converter), then common
+  verbs to English ("kholo" = open, "band karo" = close, "pe jao" = go to workspace, "chalao" = play,
+  "awaaz badhao/kam karo" = volume up/down, Hindi numbers ek…das after "workspace"), and "X aur Y" /
+  "X and Y" split into parts. Used only when EVERY part is a rule; the parts run in order, and a part that
+  asks waits for your yes (F34's queue). Anything else goes to Claude exactly as said; Claude always answers
+  in English.
 
 ### Hands-free mode
 > **As built (v1.16, D98):** `audio/handsfree.py` (Silero VAD + sherpa keyword spotter for "Jarvis" / "Hey Jarvis" — no training — restarted at every speech onset with a 0.4 s pre-roll, because one endless stream caught only 22/40; Endpointer 0.7 s silence / 4 s nothing said / 15 s max; Tap), `audio/devices.py` (headphones vs speakers, PipeWire echo canceller as the default sink+source while on — only on speakers — restored on stop, shutdown and after a crash; `pactl subscribe` and logind watchers), `services/handsfree.py` (the always-open mic while on, wake → command through the normal cloud STT, barge-in "stop"/"Jarvis" only silences, echo ledger 15 s / 60 % word overlap, Bluetooth mic refused, device changes, sleep/wake). Off by default; "hands free" / "push to talk" (or Settings, the rail, `ctl handsfree on|off`). Measured on the 10 TTS voices: 38/40 wakes, 0/60 false wakes, ~1.7 ms CPU per 50 ms chunk; your own voice is still to be measured (`usertests/handsfree.py --live`). openWakeWord was not needed.
+> **Tuned for the owner's voice (2026-11-17, D115)** from `usertests/handsfree.py --record 30` (the plain and the echo-cancelled mic at once, kept in `~/.jarvis/cache/wake-test/`): the echo canceller's **noise suppression** shortened every word and changed the voice (wake words caught 4–5 of ~16 instead of 6, voice scores 0.27–0.47 instead of 0.47–0.71), so it is off (`aec_args=webrtc.noise_suppression=false`; the echo is still cancelled). The owner says the word with a soft "r" ("Javis"), so "JAVIS" is a variant reported as "jarvis", the threshold is 0.15 (was 0.25) and wake phrases get a 1.5 boost: 11 of ~16 caught (was 6). TTS voices: 40/40 caught, 1/60 false ("Travis went to …", one voice); "Java is …" also wakes it.
 - Wake word → listen → endpoint by VAD silence + recogniser-quiet (two signals, Kayra: fast endpoint ~420 ms for short commands, grace for uncommitted words).
 - **Echo**: because capture and playback now live in one process/PipeWire graph, use real AEC with TTS as reference; keep Kayra's audible-interval timestamp ledger as second guard.
 - **Barge-in**: "stop/wait/hold" on interim results, needs *sustained* voice, back-channels ignored; **barge-in may only silence playback, never trigger shutdown or actions** (Kayra rule).
@@ -51,9 +98,9 @@ PipeWire mic ──► capture (sounddevice / pw-record, 16k mono, 20–50 ms fr
 |---|---|---|
 | Language | Python 3.13 (uv) | same as Auren |
 | Audio capture | PipeWire via `sounddevice` (PortAudio) or `pw-record` | Auren used `pw-record`; decide at prototype |
-| AEC | PipeWire `libpipewire-module-echo-cancel` (WebRTC) | **verify on this machine** |
+| AEC | PipeWire `libpipewire-module-echo-cancel` (WebRTC), noise suppression off (D115) | verified on this machine 2026-11-17 |
 | VAD | **Silero VAD** (ONNX, MIT) | replaces in-page RMS VAD |
-| Wake word | ~~openWakeWord~~ → **sherpa-onnx keyword spotter** (D43, built v1.16: phrases as text, no training) | measured 38/40, 0 false on TTS voices; your voice: `usertests/handsfree.py --live` |
+| Wake word | ~~openWakeWord~~ → **sherpa-onnx keyword spotter** (D43, built v1.16: phrases as text, no training) | TTS voices 40/40, 1/60 false; the owner's voice 11 of ~16 (D115; `usertests/handsfree.py --record` / `--live`) |
 | Cloud STT (primary) | **AssemblyAI Universal streaming v3** (`wss://streaming.assemblyai.com/v3/ws`) with `keyterms_prompt` | Auren's proven path; ≈$0.15/h + keyterms (vendor price, verify) |
 | Cloud STT (candidate B) | **Deepgram Nova-3 / Flux** with keyterms | evaluate in bake-off; Flux has built-in end-of-turn |
 | Local STT (fallback, candidate 1) | NVIDIA **Parakeet TDT 0.6B v3**, ONNX on **CPU** via `sherpa-onnx` (D43) | English; vendor table shows strong Indian-English score; **test first** (see §9) |
@@ -103,13 +150,24 @@ Where these differ from the sections above, these win.
 | **AEC (D58)** | Capture from PipeWire's echo-cancel source and play to its sink; PipeWire supplies the reference, so music and video are cancelled too, not only TTS. `libspa-aec-webrtc.so` is present on this machine. Skipped when output is headphones | cancellation quality on laptop speakers |
 | **Audio devices (D57)** | Follow default-device changes (headset plug/unplug) by reopening streams; never pick a Bluetooth mic unless set explicitly, because opening it drops the headset to call-quality audio | — |
 | **Suspend/resume (D57)** | On logind resume: close and reopen the STT socket and capture stream before accepting a turn | — |
-| **Speaker verification (D67, M4)** *(built v1.17, D99: NeMo TitaNet small via sherpa-onnx, `python run.py enrol` (6 sentences; only the average vector is saved, 0600), bands you ≥ 0.55 / other ≤ 0.40 / unsure between or < 0.6 s; other and unsure = "guest")* | Small CPU speaker-embedding model, enrolled once; in hands-free, speech that is not your voice cannot trigger actions | false reject rate on your voice |
+| **Speaker verification (D67, M4)** *(built v1.17, D99: NeMo TitaNet small via sherpa-onnx, `python run.py enrol` (6 sentences; only the average vector is saved, 0600), bands you ≥ 0.55 / other ≤ 0.40 / unsure between or < 0.6 s; other and unsure = "guest", whose changes wait for a key or a button (D127); silence is cut before comparing)* | Small CPU speaker-embedding model, enrolled once; in hands-free, speech that is not your voice cannot trigger actions | false reject rate on your voice |
 | **Mic health (D67, M1)** | `doctor` and the wizard measure level, clipping and noise floor and say so plainly ("your mic is too quiet") | — |
 | **Dictation mode (D67, M2)** | "Start dictation" streams final segments into the focused app (`wtype`/clipboard) until "stop dictation"; formatted turns on, routing off | — |
 | **Follow-up window (D67, M4)** *(built v1.17: `handsfree.follow_up_s` = 6, opened once Jarvis's voice has finished; speech opens a command, silence closes it; overlay countdown)* | In hands-free the mic stays open 5–8 s after a reply so a follow-up needs no wake word; closes on silence | — |
 **As built (v1.13, D95):** dictation is formatted locally (spoken punctuation → marks, capitals after a sentence end), not by the engine, so no formatted turns are requested. For commands, route on the unformatted final (faster); request formatted text only for dictation and chat (verify the engine's option name).
 
 ---
+
+## 8c. Real-time fixes (2026-11-21, F48, F50, F53, F57, D142)
+- **Tail (F48):** after the key comes up the mic listens on only while you are still speaking: no tail if the
+  last 0.25 s were quiet, else until the first 0.15 s of quiet, at most `stt.tail_s` (0.3 s). The fixed tail had
+  cost every turn ~0.3 s (text 514-570 ms after release).
+- **Yes/no (F50):** with a question open, a cloud "yes"/"no" is used at once; the second ear isn't waited for
+  (one short word always scores low with the cloud; it cost 0.9-1.2 s).
+- **Warm-up (F53):** when Jarvis asks a question, the cloud session opens ahead (`Listener.prewarm`), so the
+  answer doesn't wait ~1.2 s for the connection; a turn that starts meanwhile takes that session (one session only).
+- **Local model (F57):** loaded ahead only when the cloud has no text 0.7 s after release (a load blocked the event
+  loop 3.6 s while the cloud had already answered).
 
 ## 9. Comparison — why these choices, why others fail (research added 2026-11-12)
 Tags: **[doc]** your docs · **[vendor]** run by the seller · **[web]** independent-but-small or secondary · **[judgment]** mine.
