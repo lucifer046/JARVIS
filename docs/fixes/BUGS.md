@@ -1,0 +1,828 @@
+# BUGS.md — open and fixed bugs
+
+Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
+
+## GMAIL — FOUND 2026-11-21 EVENING (owner's order: at the top; F104 first, the rest later)
+
+From the turns of 12:51–12:56 and 20:57–21:00 (`jarvis.log`, `data/turns.jsonl`) and the owner's report. The mail
+features asked for at the same time are listed in [browser.md §11a](../subsystems/browser.md).
+
+### F104 — "Check out all mail section" opens Gmail in a NEW tab instead of the same one · fixed 2026-11-21
+- **What changed:** `browser.open` (and so `web.page` and `web.search`) first looks for a Jarvis tab of that profile
+  already on the same site (`browser.same_site_tab`: the current tab first, else the newest) and sends it to the new
+  address, brought forward ("Opened … in the same tab."); a new tab only when there is none, when `new_tab` is true
+  (Claude passes it only when you ask for a new tab) or when a workspace move is asked (F44 needs the new window).
+  `web.page` for Gmail waits for the new list, not the old one still drawn after the switch. Claude's browser tool
+  says tabs are re-used. Tests: `test_a_jarvis_tab_already_on_the_site_is_reused_instead_of_a_new_tab`,
+  `test_check_my_email_twice_reads_the_new_view_in_the_same_tab` (test_browser). Live: example.com then
+  example.com/?second in Personal used the same tab (same id). Not tried on Gmail itself yet.
+- **Seen:** 20:58:41 `browser.open` (claude) `https://mail.google.com/mail/u/0/#all` in Work: a second Gmail tab next
+  to the one "check my email" had just opened (20:58:08 `web.page`). Owner: "why is it opening a new tab? It can
+  check out the mails in All Mail on the same tab."
+- **Cause (from the code):** `actions/browser._open` always calls `obu.open_tab`; `web.page` (`web_skills._page`)
+  and `web.search` call `_open` too, so every Gmail view, every "check my email" and every search makes a new tab.
+  Nothing re-uses the Jarvis tab already on that site.
+- **Planned fix:** when a Jarvis tab of the same profile is already on the same site (same host), send THAT tab to
+  the new address (`obu.navigate`) and bring it forward; open a new tab only when there is none (or the owner says
+  "in a new tab"). Applies to `browser.open`, `web.page` and `web.search`.
+- **Files:** `jarvis/actions/browser.py`, `jarvis/actions/web_skills.py`, `jarvis/brain/claude/tools.py`.
+- **Test:** Gmail inbox open in a Jarvis tab + "check out all mail" -> the same tab goes to `#all`, no new tab; a
+  different site still opens a new tab; "in a new tab" opens one.
+
+### F105 — "Open the Coding Club mail" can't open a mail and read it · fixed 2026-11-21
+- **What changed:** new action `web.mail {query | n, profile?}` (Claude: web tool op mail). It uses Jarvis's Gmail tab
+  (opens the inbox if there is none), finds the newest mail whose sender, subject or preview holds the words (or the
+  n-th row), and if none is on screen runs Gmail's own search in the same tab. The mail is opened with a real click
+  and Claude gets sender, address, date, subject and the newest message's text (secrets hidden, at most 3000
+  characters, wrapped as untrusted data: words in a mail are never orders); `web.page` results are now wrapped too.
+  Only the rows you can see count (Gmail keeps hidden earlier lists in the page). No voice rule: Claude reads the
+  mail and tells you what it says and asks. Found while testing live: F104's same-tab check failed when that
+  profile's Chrome wasn't open yet; now it opens a new tab as before. Tests:
+  `test_open_the_jarvis_society_mail_opens_it_in_the_same_tab_and_reads_it`,
+  `test_a_mail_not_in_the_list_is_searched_in_gmail_in_the_same_tab`, `test_claude_opens_a_mail_through_the_web_tool`
+  (test_browser). Live (Work profile, an already-read mail found by its sender): opened in 0.97 s in the one Jarvis
+  tab; subject, date and 748 characters of text read. The Gmail search path is unit-tested only.
+- **Seen:** 12:55:15 `browser.click` on the row's whole link text failed ("that element changed since the page was
+  read"); 12:55:57 "yes, open it again" -> `browser.result` failed ("can't tell the results apart"). Claude said
+  "I can't open and check it". Owner: opening and reading a mail should just happen when asked.
+- **Cause:** there is no "open this mail" skill: Claude must read the whole page, pick a row by its long label and
+  click it. The 12:55 error came from the pinning check removed later that day (D145) and "open the first result"
+  on Gmail rows was F81 (fixed 11-21), but the path is still fragile and nothing reads the opened mail back.
+- **Planned fix:** a Gmail skill "open the mail from / about X" (`web.mail`): find the row by sender or subject in
+  the list Gmail shows, open it in the same tab, and return sender, date, subject and the body (cleaned of secrets,
+  wrapped as untrusted data so words in a mail are never followed). "Read the second one" by number.
+- **Files:** `jarvis/browser/skills.py`, `jarvis/actions/web_skills.py`, `jarvis/brain/claude/tools.py`,
+  `jarvis/brain/fastpath/web_rules.py`.
+- **Test:** a fake Gmail list with a "Coding Club" row: "open the Coding Club mail" opens it in the same tab
+  and reads back its sender, subject and body.
+
+### F106 — "Compose a mail" fails: there is no compose skill · open
+- **Seen:** 20:59:20 "Compose mail, I am going to resign" -> `browser.click` failed ("I haven't read a page yet:
+  read it first"): Claude clicked Compose on the new tab (F104) before reading it. Nothing was drafted.
+- **Cause:** composing is left to step-by-step clicks; there is no skill.
+- **Planned fix:** `web.mail_compose` opens Gmail's own compose window filled in (to, subject, body, by URL), reads
+  the draft back and asks before sending (risk `always`: asks at every level, free too); corrections like the
+  WhatsApp drafts ("change the subject to …"); "save it as a draft" never sends.
+- **Files:** `jarvis/browser/skills.py`, `jarvis/actions/web_skills.py`, `jarvis/brain/claude/tools.py`.
+- **Test:** "write a mail to x@example.com saying …" -> the compose window holds those words; nothing is sent
+  without a yes; a no keeps the draft.
+
+### F107 — Every mail is read out, the unimportant ones too (Meet records, newsletters) · open
+- **Seen:** 12:54:19 and 20:58:45: the answer led with "a batch of Google Meet meeting-record notifications". Owner:
+  "Google Meet records are not necessary to tell; only the prioritised mails".
+- **Cause:** `skills.gmail_summary` hands Claude the first 15 rows as they are; nothing sorts them.
+- **Planned fix:** sort before Claude sees them: routine mail (Meet records, "accepted your invitation",
+  newsletters, promotions, no-reply senders) is counted, not read ("plus 9 routine mails"); people writing to you,
+  deadline / money words, replies to you, Gmail's "important" mark and senders you name come first. Tunable by
+  voice ("never tell me about Meet records", "always tell me mails from Coding Club"), kept in memory.
+- **Files:** `jarvis/browser/skills.py`, `jarvis/actions/web_skills.py`, `jarvis/actions/memory.py`.
+- **Test:** a list with 3 Meet records, a newsletter and 2 mails from people: the summary names the 2 and counts 4.
+
+### F108 — Small Gmail findings: lost reply in the history, an 11 s check, no "scheduled" view · open
+- **Seen:** (1) 20:58 the saved reply for the inbox check is only "Working on it." (`turns.jsonl`): the slow-action
+  line replaced the real answer in the turn record. (2) That check took 11 s (`web.page` 20:58:08.9 -> 20:58:20.1),
+  mostly a new tab and waiting for the list. (3) Only "inbox" and "unread" are known Gmail pages
+  (`skills.PAGES`): "scheduled", "sent", "starred", "drafts", "spam", labels are not.
+- **Planned fix:** (1) the turn's reply is the brain's words, never a progress line; (2) mostly fixed by F104 (no new
+  tab); (3) add the Gmail views and labels to `PAGES` (with F104 they open in the same tab).
+- **Files:** `jarvis/services/conversation.py`, `jarvis/browser/skills.py`.
+- **Test:** a slow action during a brain turn: the saved reply is the brain's answer; "check my scheduled mails"
+  opens `#scheduled`.
+
+## FIRST TO FIX ON THE NEXT START (owner's order, 2026-11-21)
+
+### F103 — Jarvis talks too much during a screen share · fixed 2026-11-21
+- **What changed (2026-11-21 evening session):** the working-tree edits below were checked and finished: at safety level "free" a share's countdown says only "Okay, sir." (still cancelled by "stop", `controls.countdown(quiet)`, `gate.QUIET_KINDS`); no step lines from `share.py` or the screen agent during a share; no "Working on it."; the result is "Screen sharing started, sir.". One stale test fake (`countdown(words)`) and three long lines fixed; full suite 866 passed. Tests: `test_a_share_speaks_nothing_until_it_has_started` (test_share), `test_a_free_share_starts_with_okay_sir_only…` (test_conversation). **Not tried live** (a real share puts your screen into a call). (c) answered by the owner 2026-11-21: the spoken lines of other long actions (`browser.open`'s "Opening Chrome in …", the generic "Working on it.") stay as they are; only a share is quiet.
+- **Owner's report:** a share should sound like this and nothing more: "Okay, sir." → the share runs silently → "Screen sharing started, sir." Instead Jarvis narrates every step ("Pressing share", "Clicking Share", "Working on it", a long countdown sentence).
+- **Cause (found in `~/.jarvis/logs/jarvis.log` + code):** bug F49 ("26 s of silence after yes", fixed earlier today) added spoken progress lines for ALL long actions, and a share is the longest. Everything spoken during one share: (1) the free-level countdown `services/controls.py countdown`: "Share your entire screen (I may look at the screen to press Chrome's share buttons). Say stop to cancel." (2) `actions/share.py progress(...)`: "Pressing share.", "Picking the screen.", "Picking the screen again.", "Answering Chrome's share dialog." (3) `services/screen_agent.py`: "Clicking <label>." before each pointer click. (4) `actions/gate.py _slow_notice`: "Working on it." after 2.5 s for any action. (5) the share's result text "You're sharing your entire screen (eDP-2)…", which Claude re-words in its own long way.
+- **Edits already made in the working tree, NOT yet verified or approved by the owner (owner then said "don't code"):** progress lines removed from `share.py` (kept only "Click Share in Chrome's box." when the screen agent is off: the owner must act then); `screen_agent.py` says no "Clicking X." during a share; `gate.QUIET_KINDS = ("share.start",)` mutes "Working on it."; the "I may look at the screen…" suffix removed from `_describe_start`; `share.start` returns "Screen sharing started."; Claude's `screen_share` tool text says to say only "Screen sharing started, sir." / "Screen sharing stopped, sir."; tests in `tests/test_share.py` updated + new `test_a_share_speaks_nothing_until_it_has_started`. The last full `pytest` run had 10 failures that were old assertions on the previous text; they were updated but the re-run never finished, so run `uv run pytest` and `uv run ruff check .` first and check the edits.
+- **Still to do / owner decision:** (a) the 3 s countdown at safety level "free" (D128/D129, owner's own choice) is still a spoken line: ask whether to replace it with "Okay, sir." (still cancellable by "stop") or keep it short. (b) The spoken "Okay, sir." at the start is not built. (c) Do the same check for other long actions that now narrate (`browser.open` "Opening Chrome in …", the generic "Working on it.") and ask the owner which should stay.
+- **Test:** a full share (rule and Claude paths) speaks only the start line and "Screen sharing started, sir."; nothing else; a failed share still says why; progress still shows in the bubble/captions and the share trace.
+- **Files:** `jarvis/actions/share.py`, `jarvis/actions/gate.py`, `jarvis/services/screen_agent.py`, `jarvis/services/controls.py`, `jarvis/brain/claude/tools.py`, `tests/test_share.py`.
+
+## Priority 1 — wrong actions and repeated commands
+
+### F1 — Voice mis-hears names and commands · fixed 2026-11-20
+- **What changed:** (1) the confirmed WhatsApp groups' spoken names are added to the cloud keyterms after your vocab.txt (`stt/repair.py keyterms(extra=…)`, `stt/listen.py Listener.extra_terms`, set by the conversation to `services/whatsapp.py group_keyterms`). (2) `whatsapp/community.py find_groups` step 4: one misheard word is allowed when at least two others fit and only ONE group is like that ("all personal coordinators" -> All Zonal Coordinators); two such groups are still asked about. (3) Confirmations: an unsure "yes" already answered only an open question ("nothing waiting" otherwise); now locked by a test. The reply loop still re-asks an unsure yes before a send (on purpose: a send can't be taken back). Tests: `test_known_group_names_are_added_to_the_keyterms` (test_stt), `test_one_misheard_word_still_finds_the_only_group_that_fits` (test_whatsapp_flows), `test_an_unsure_yes_counts_only_while_a_question_is_open` (test_conversation).
+- **Seen:** 17:48 to 17:49 on 11-17: "zonal coordinators" heard as "personal coordinators"; "open whatsapp" heard as "opened my whatsapp"; "hey mary voice", "recognize skip", "ific" (conf 0.39). Short "yes" answers at conf 0.51 to 0.55.
+- **Likely cause:** the cloud speech model has no vocabulary for the owner's group and contact names.
+- **Planned fix:**
+  1. Give the cloud STT a keyword/vocabulary boost built from the known WhatsApp group and contact names.
+  2. Fuzzy-match a heard group or contact name against the real list before acting. Below a safe score, ask "did you mean X?" instead of acting.
+  3. Confirmations ("yes"/"no"): accept low-confidence short answers only while a confirmation is waiting.
+- **Files:** `jarvis/stt/cloud.py`, `jarvis/stt/listen.py`, `jarvis/services/whatsapp_*.py`, `jarvis/brain/fastpath/control.py`.
+- **Test:** unit test that "all personal coordinators group" resolves to the real group; "yes" at conf 0.5 is accepted only while a confirmation is open.
+- **More sightings 2026-11-19:** "hands-free" heard as "hands pre mode", "hands to remove", "handspring" (see F15); "switch to works" for "workspace"; "yes" at conf 0.603 and 0.701 worked, so keep that path.
+
+### F2 — The assistant forgets the current chat and last message (context loss) · fixed 2026-11-20
+- **What changed:** the chat last read, opened, sent to or deleted in is "that group" for 10 minutes (`services/whatsapp_reply.py set_focus/focus_group`); Claude is told it in every snapshot (`orchestrator.focus`, the name only). A delete or send naming no group goes there; closing the chat forgets it. A declined message outside the reply loop gets "Okay, not sent. What should I change?" and Claude is told it may send changed words (`services/conversation.py answer`). Tests: `test_that_group_means_the_chat_just_read` (test_whatsapp_reply), `test_a_declined_whatsapp_message_asks_what_to_change` (test_conversation). The last-read message text is not kept for Claude (other people's words); "reply to it" still uses the last check's items.
+- **Seen:** 17:49 to 17:55: deleting the last message in "All Zonal Coordinators" took 4 turns, and the group name had to be repeated. "that group" / "that message" turns (14:24, 17:53, 17:55) rely on context that is not kept. Many `whatsapp.send` drafts were declined (22:09, 22:43, 22:44, seven at 02:06 to 02:08).
+- **Likely cause:** the current chat and the last-read message are not held in the conversation state, so each turn starts from the words alone.
+- **Planned fix:** keep "current chat", "last read messages" and "last draft" in the conversation state, clear them after a timeout or when the owner changes chat, and let the brain use them for "that group", "that message", "reply to it". When a draft is declined, ask what to change instead of dropping it.
+- **Files:** `jarvis/services/conversation.py`, `jarvis/services/brain_turn.py`, `jarvis/services/whatsapp_compose.py`, `jarvis/services/whatsapp_reply.py`, `jarvis/brain/claude/tools.py`.
+- **Test:** a two-turn test: "check group X" then "delete my last message there" must target group X with no second group name.
+
+### F3 — Actions fail because of order or the wrong rule · fixed 2026-11-20
+- **What changed:** (1) `content.js closeChat` counts only a WINDOW YOU CAN SEE (`openWindow()`: drawn, not hidden, with a button), so WhatsApp's empty hidden popup layer no longer blocks "close this chat". Found on the way: after a close the chat title lingered, so opening the same group again did nothing; `openChatName()` now needs the chat panel. Extension 0.1.37. (2) A bare "skip" / "next" is a media command only while a media player is open (`brain/fastpath/rules.py _ONLY_WITH_PLAYER`); otherwise it goes on to the brain. (3) Multi-line typing was already fixed in v1.19 (paste in one go, test `test_lines_are_kept_…`). The order of "close the chat, then close WhatsApp" is F19. Tests: `test_an_invisible_popup_layer_does_not_stop_close_chat` (test_whatsapp_page), `test_a_bare_skip_is_a_media_command_only_while_a_player_is_open` (test_hands). **Not tried live yet** (reload the extension).
+- **Seen:** `whatsapp.close` failed "a WhatsApp window is open; close it first" (11-17 22:09) after "close this chat and then close whatsapp". `media.control` failed "no media player is open" on "skip" (17:32), which the owner meant for WhatsApp. `whatsapp_test` failed three times (00:41, 00:59, 01:01): not connected; box text did not match (10 letters vs 24, 1 line vs 2); unsent text left in the chat.
+- **Likely cause:** "close chat then close app" runs as separate steps in the wrong order; the "skip" rule ignores what is open; multi-line text is typed wrongly into WhatsApp's box.
+- **Planned fix:**
+  1. Make "close chat, then close WhatsApp" one ordered action.
+  2. The media "skip" rule applies only when a media player is open; otherwise "skip" goes to the WhatsApp flow.
+  3. Fix typing of multi-line messages (Shift+Enter between lines) and compare text with newlines normalised.
+- **Files:** `jarvis/actions/whatsapp.py`, `jarvis/brain/fastpath/control.py`, `extension/jarvis-whatsapp/content.js`, `jarvis/whatsapp/channel.py`.
+- **Test:** tests for the close order, for "skip" with and without a player, and for a 2-line message typed and verified.
+- **Seen again 2026-11-19 23:09:** "close the chat and then close the whatsapp" again failed `whatsapp.close` with "a WhatsApp window is open; close it first" (`content.js` `closeChat`: `$(SELECTORS.dialog)`), although the owner saw no window. The `dialog` selector in `selectors.js` (`[role='dialog'], [role='alertdialog'], [data-animate-modal-popup='true']`) may match something that is always on the page. Check with `--test-probe` what matches while no window is open. The order problem is F19.
+
+### F9 — A check reads old days' messages, not just today's · fixed 2026-11-20
+- **What changed:** `services/whatsapp.py read_window()` gives `since`/`today` (before `day_start_hour`, default 6, from yesterday); `read` gets `since`, `today`, `unread`. `content.js read` stops scrolling at the first message older than `since` once every unread one is drawn, and returns only the window (never fewer than `unread`). Ambiguous dates (05/11) count as old only if both readings are before `since`; a reading after `today` is ignored. "What did I miss in X" with nothing today and nothing unread says "nothing new today" without asking Claude. Setting `day_start_hour` (0-12) in `community.py`. Tests: `test_a_read_keeps_to_the_day_window_but_always_gives_the_unread` (test_whatsapp_page), `test_a_check_reads_only_the_day_window_and_every_unread_message` (test_whatsapp_flows), limits test. **Not tried live yet** (reload the extension; the "group 1 / group 2" question from 11-19 is not answered).
+- **Seen:** owner's report 2026-11-18: every check reads up to 70 to 80 earlier messages (`context_messages` = 70, `services/whatsapp.py` `count = min(100, max(context_messages, unread + 10))`) even when they are days old. Wasteful and it mixes old topics into today's.
+- **Decided rule (D125, owner said "do as per the best"):**
+  1. Reading starts at **00:00 today** and stops at the newest message. Hard cap stays `context_messages` (70).
+  2. **Early-morning rule:** before the cutoff hour (default **06:00**, setting `day_start_hour`) the window also reaches back to **yesterday 00:00**, so a 1 AM check still has context. Still capped at 70.
+  3. **Unread messages are always read**, even if older than the window. Nothing the owner has not seen is dropped.
+  4. A chat with nothing today reads only its unread messages (none if there are none).
+- **Planned fix:** `extension/jarvis-whatsapp/content.js` `read(group, count)` gets an optional `since` (a date-time): it scrolls up until a message is older than `since` or `count` is reached, whichever comes first (the message `time` is already parsed from `data-pre-plain-text`; handle both `HH:MM, DD/MM/YYYY` and `HH:MM, MM/DD/YYYY` by trusting the page's order and testing both). `jarvis/services/whatsapp.py` works out `since` from the clock and the setting; `jarvis/whatsapp/community.py` adds `day_start_hour` (0 to 12, default 6) to the settings and its validation.
+- **Files:** `content.js`, `jarvis/whatsapp/channel.py` (pass `since`), `jarvis/services/whatsapp.py`, `jarvis/whatsapp/community.py`, `jarvis/ipc/commands.py` (the `read` command).
+- **Test:** with a fake clock at 14:00 only today's messages are asked for; at 01:00 yesterday's are included; unread older than the window are still read; the 70 cap holds; a time-format test for both date orders.
+- **Seen again 2026-11-19:** each check read 70 messages and took 62 s (16:59), 15 s (17:00) and 46 s (17:45) to give a first answer, with only "Checking now" spoken. At 17:00:49 a second request got "Still checking, sir". Confirm whether `group 1` and `group 2` at 17:00 to 17:01 were the same chat (the owner asked for the advisory group both times).
+
+### F10 — Rolling chat summaries (last 3 per chat) so old messages are not re-read · fixed 2026-11-20
+- **What changed:** new `services/whatsapp_notes.py` (one hashed-name JSON file per chat in `~/.jarvis/data/whatsapp-notes/`, 0600, last `summary_keep` (2-5, default 3), none older than 3 days). A check / summary reads only the messages after the newest summary (`read` arg `after`, answer `after_found`), sends the summaries along inside `<untrusted>`, then saves a new one. Nothing new = the answer comes from the newest summary. Rebuild: Claude op `refresh`, a gone summarised message, or `ctl whatsapp_forget`. A dry check saves nothing. Tests: `test_rolling_summaries_read_only_what_is_new_and_keep_the_last_three`, `test_refresh_that_group_forgets_its_summaries_and_reads_again` (test_whatsapp_flows), `test_a_read_after_a_summarised_message_gives_only_the_newer_ones` (test_whatsapp_page). **Not tried live yet.**
+Improvement tied to F2 and F9 (less to read, more context kept). Design in [whatsapp.md §18](../subsystems/whatsapp.md). Short form:
+- Each chat keeps its **last N summaries** (default **N = 3**, setting `summary_keep` 2 to 5). A new check reads only the messages after the newest summary, plus the saved summaries, and saves a new summary. When there are more than N, the **oldest is dropped**. Each summary covers only its own slice, never a summary of a summary.
+- Stored in `~/.jarvis/` (never the project folder), one small file per chat. Summaries are untrusted data when fed back to Claude. Logs name groups by number only.
+- **Rebuild** (clear the queue, read today's messages fresh): the owner says "refresh that group"; the last summarised message cannot be found; or `jarvis whatsapp forget` (clears all). Summaries older than 3 days are deleted automatically.
+- **Files:** `jarvis/services/whatsapp.py` (or a new `jarvis/services/whatsapp_notes.py` if the file nears 500 lines), `jarvis/whatsapp/community.py` (setting), `jarvis/core/paths.py` (the folder), `jarvis/ipc/commands.py` and `jarvis/cli.py` (forget/refresh), `jarvis/brain/claude/tools.py` (the "refresh" op).
+- **Test:** three paths (no new messages; some new messages; rebuild), queue drops the oldest at N+1, day rule respected, stale-day summaries skipped, a prompt-injection line in a summary stays inert.
+- **Do F9 first, then F2, then F10.**
+
+### F11 — Garbled local-STT text is treated as a real answer or command · fixed 2026-11-20
+- **What changed:** `services/conversation.py _unclear_words` (spoken turns that no rule knows): while a yes/no question is open, an answer of up to 5 words is re-asked once ("Sorry, was that a yes or a no? …"), then "I'll keep the question open…"; it never reaches the brain and the question stays open. A local-only result of 1 to 3 words gets "Did you say: …?" instead of a brain turn. Typed text is unchanged. Test: `test_unclear_short_words_never_reach_the_brain` (test_conversation).
+- **Seen:** 2026-11-19 17:42:45 "I can be able to" (local, no confidence) went to the agent while a WhatsApp send confirmation was waiting. 17:53:16 "Uh definitely." (local) became an agent turn that asked to close a window. 17:06:58 "Switch the fuck space, man." (local) went to the agent. 17:13:52 and 17:14:25 "Yes." / "It's good." (local) the same.
+- **Likely cause:** when cloud returns nothing, the local text has no confidence and is used as is. While a confirmation is waiting, a non-yes/no answer is sent to the agent instead of being handled by the confirm flow.
+- **Planned fix:** (1) while a confirmation is open, a short answer goes only to the yes/no matcher; if it is neither, re-ask once, never to the agent. (2) A local-only result of 1 to 3 words that matches no rule is not sent to the agent; ask "did you say X?" instead.
+- **Files:** `jarvis/services/conversation.py`, `jarvis/services/brain_turn.py`, `jarvis/stt/listen.py`, `jarvis/brain/fastpath/control.py`.
+- **Test:** a pending confirmation + "I can be able to" never reaches the agent and keeps the confirmation open; a 2-word local result with no rule match asks instead of acting.
+
+### F12 — A confirmation answered on the overlay races a voice turn; failures are told late and wrongly · fixed 2026-11-20
+- **What changed:** the log showed why: the voice turn began while the send was asked, the overlay's yes ran and failed 1 s later, and Claude's stale reply (then the next key press, which stops all speech) talked over the failure. Each turn now remembers the question open when it began; an answer from a screen (overlay, web) to THAT question stops the still-running turn first, so the real result is said at once (`conversation.py begin/answer`). With F11 the short answer would not have reached Claude at all. Test: `test_a_screen_answer_stops_a_voice_turn_that_began_during_the_question` (test_conversation).
+- **Seen:** 2026-11-19 17:42:32 to 17:43:00. The send was confirmed on the overlay (17:42:47) and failed ("WhatsApp isn't open in this Chrome profile"), but the voice turn running at the same moment said "That wasn't a clear yes or no, so I haven't sent anything" and re-asked. The failure was spoken only at 17:45 in an unrelated turn. A later "yes" got "There's nothing waiting for an answer."
+- **Likely cause:** the agent turn started before the overlay answer and does not re-check the pending action; a failed action is not spoken at once.
+- **Planned fix:** when an action fails, say so right away in plain words (what failed, why). A turn that was started while a confirmation was pending re-reads the state before it replies.
+- **Files:** `jarvis/services/conversation.py`, `jarvis/services/brain_turn.py`, `jarvis/actions/whatsapp.py`.
+- **Test:** confirm on the overlay while a voice turn is in flight; the spoken reply matches the real result, and a failed send is announced in that turn.
+
+### F13 — Confirmed shell output is read aloud raw · fixed 2026-11-20
+- **What changed:** `conversation.py report`: a `shell.run` result longer than 160 characters or several lines is shown on the Chat page (the `answer` event), Claude gets it as untrusted data in its next snapshot, and only "Done. The output is on the Chat page; ask me if you want a summary." is spoken. Short output is still spoken. `journalctl` was not added to the read-only list (it has options that change things). Test: `test_long_command_output_is_shown_not_read_aloud` (test_conversation).
+- **Seen:** 2026-11-19 17:13:52. After "yes" to `journalctl -p err -b -n 50`, the control turn's reply was the raw log text ("Nov 19 10:16:54 omarchy kernel: ..."), spoken for 31 s until the owner interrupted. The agent only summarised it on the next turn, and said the output was cut short.
+- **Likely cause:** the "yes" control path returns the action's raw result as the reply instead of handing it back to the brain.
+- **Planned fix:** after a confirmed `shell.run`, give the output to the brain to summarise, or say "done" and show the text on screen. Never speak raw output longer than a sentence. `journalctl -p err` could also go on the read-only list.
+- **Files:** `jarvis/services/conversation.py`, `jarvis/actions/` (shell spec), `jarvis/brain/claude/tools.py`.
+- **Test:** a confirmed command with 50 lines of output produces a short spoken reply.
+
+### F14 — "Close this tab" closes the whole window, and a remark is taken as a request · fixed 2026-11-20
+- **What changed:** "close this tab" was already the rule ctrl+w; "close the tab / that tab / the current tab" now are too (`rules.py SHORTCUTS`). The 17:53 sentence was a remark that reached Claude: its instructions now say a remark about a habit is not a request, and a tab is not a window (ctrl+w with the keyboard tool); the window tool's description says close shuts every tab. Tests: `test_closing_a_tab_presses_ctrl_w_never_closes_the_window`, `test_claude_is_told_a_tab_is_not_a_window_and_a_remark_is_not_a_request` (test_hands). **Not done:** naming the tab count in the question (Hyprland does not know a window's tabs).
+- **Seen:** 2026-11-19 17:53:02 "so I always close this tab and then close youtube" (a remark). The agent asked to close the window "Meet - abc-defg-hij - Google Chrome"; after the confirmation the whole window closed, which also disconnected the WhatsApp extension (17:53:19).
+- **Likely cause:** there is no tab-level close, only `window.close`, and the brain treats a habit remark as a command.
+- **Planned fix:** a "tab" request must not close the window (use ctrl+w on the focused tab, or say it cannot). Name how many tabs the window has in the confirmation question.
+- **Files:** `jarvis/brain/claude/tools.py`, `jarvis/actions/` (window spec).
+- **Test:** "close this tab" with a 3-tab window closes one tab; the confirmation names the window and tab count.
+
+### F17 — Jarvis asks you to open WhatsApp instead of opening it · fixed 2026-11-19
+- **Seen:** owner's report 2026-11-19, and the log at 17:42:47 (`whatsapp.send failed: WhatsApp isn't open in this Chrome profile`). With Chrome closed, or open without a WhatsApp window, every WhatsApp request failed and the owner had to open WhatsApp by hand first.
+- **What changed:** `jarvis/whatsapp/channel.py` now starts the owner's WhatsApp web app through the safety gate (`app.open`, via `services/whatsapp.open_app`, wired in `main.py`), waits up to 30 s for Chrome, the extension and the chat list, and then sends the request once. Only "not open" and "still loading" retry; real errors never launch anything. `actions/whatsapp.py` `_ask` no longer refuses when not connected. D126.
+- **Second part (2026-11-19 23:01, found when the owner tried it):** the first fix did nothing for "check my WhatsApp", because `services/whatsapp.py` `_ready()` refused with "WhatsApp isn't connected" before the channel was reached. It now only checks that the link exists; the background periodic check still needs a connected extension (it never starts WhatsApp by itself). Test: `test_a_check_with_the_extension_not_connected_still_reaches_the_channel` in `tests/test_whatsapp_flows.py`.
+- **Test:** `tests/test_whatsapp.py`: `test_a_closed_whatsapp_app_is_opened_and_the_request_then_goes_through`, `test_connected_but_no_whatsapp_window_opens_the_app_and_retries`, `test_a_refused_launch_says_why_and_a_real_error_never_launches`.
+- **Not tried live yet:** needs the extension installed in the same Chrome profile the WhatsApp app uses (Profile 1). Confirm the app window class with `hyprctl clients`.
+
+### F18 — A reminder test failed when run late in the evening · fixed 2026-11-19
+- **Seen:** 2026-11-19 22:47, `tests/test_whatsapp_addons.py::test_a_due_time_days_away_is_said_with_its_day` (26 h from 22:47 is the day after tomorrow, so "tomorrow" was wrong in the test, not in `describe_due`).
+- **What changed:** the test counts from today's noon, so it passes at any hour.
+
+### F19 — A request with two parts does only one of them (or does them in the wrong order) · fixed 2026-11-20
+- **What changed:** `services/brain_turn.py run_tool`: every tool call is one step of the turn; steps run one after another under a per-turn lock, in the order they arrive, and after a step that failed, was refused or waits for a yes (NOT DONE YET / NOT SENT) the later steps are not run; the brain is told which step stopped them. A turn with a failed step is recorded `failed`, not `done`. Claude's instructions: several steps = one tool at a time, in order; stop at a failure; do the clear part and ask about the unclear one. WhatsApp open/close now report an asked question as NOT DONE YET. Test: `test_the_steps_of_one_request_run_in_order_and_stop_at_a_failure` (test_conversation). **Not tried live yet.**
+Marked by the owner on 2026-11-19 as a bug to fix.
+- **Seen:** (1) 23:09:27 "close the chat and then close the whatsapp". Claude called both tools at once: `whatsapp.close` failed ("a WhatsApp window is open; close it first") at 23:09:28, and `app.close` was asked anyway at 23:09:30. The first step failed, the second still ran, so WhatsApp closed with the chat still open and the owner got only part of what they asked. The turn is recorded `cancelled`. (2) 23:07:41 "tell me what's new in that group and the red line also": only the first part was done ("Checking that group now"); the second was dropped with "I'm not sure what you mean by the red line". The earlier 11-17 22:09 failure of the same phrase (F3) is the same bug.
+- **Likely cause:** the brain's tools run side by side, not in order, and a failed step does not stop the later ones. Nothing splits a spoken "A and then B" into an ordered list of steps; the unclear half is asked about but the clear half is not done first.
+- **Planned fix:** (1) run a request's steps in the order spoken, one after the other; if a step fails or is refused, stop and say which step failed and that the rest was not done. (2) For "A and B" where only B is unclear, do A and ask only about B. (3) Tell Claude in its instructions to call tools one at a time, in order, for "then". (4) Record the turn as done or failed from its steps, not `cancelled`.
+- **Files:** `jarvis/brain/claude/tools.py`, `jarvis/brain/claude/agent.py` (the instructions and tool loop), `jarvis/services/brain_turn.py`, `jarvis/actions/whatsapp.py`.
+- **Test:** a fake brain that calls close-chat then close-app: when close-chat fails, close-app is not run and the reply names the failed step; "do A and B" with B unclear still runs A.
+
+### F20 — A speech repair drops a command word · fixed 2026-11-20
+- **What changed:** `stt/repair.py`: a phrase that already contains the vocabulary name is never repaired ("Jarvis check" stays), and contractions of everyday words count as everyday words ("what's" had become WhatsApp with the local engine: found while reproducing). Test: `test_a_repair_never_drops_words_after_a_name_already_said` (test_stt).
+- **Seen:** 2026-11-19 23:06:57 the owner said "Jarvis check out what's happening on my whatsapp"; the repair rule turned `'jarvis check'` into `'Jarvis'`, so the text became "Jarvis out what's happening on my whatsapp" (the word "check" was lost). It still worked only because the agent guessed.
+- **Likely cause:** a repair for the wake word "Jarvis check" (a mis-hearing of "Jarvis, check" or of the wake phrase) removes the word after Jarvis.
+- **Planned fix:** a repair may replace only the wake word itself and must keep the words after it. Find the rule in the repair table and keep "check".
+- **Files:** `jarvis/stt/` (the repair list; search for `repaired`), `jarvis/services/conversation.py`.
+- **Test:** "jarvis check out my whatsapp" stays "Jarvis check out my whatsapp" after repair.
+
+### F21 — After a check, "skip the deadlines, what's next" loses the item still waiting · fixed 2026-11-21
+- **What changed:** (1) `whatsapp_reply.py`: in the offer and reminder stages "skip/no … deadlines/reminders" drops the reminder items and goes on (`NO_REMINDERS`, `_drop_reminders`); "what's next", "go on", "tell me the deadline" go on (`WHATS_NEXT`, `YES_REMIND`). (2) `services/whatsapp.py summary`: the "nothing new since the summary" answer adds "Still open: …" from the saved summary. (3) is covered by F31's check state. Tests: `test_skip_the_deadlines_goes_on_to_what_still_needs_you` (test_whatsapp_addons), `test_nothing_new_since_the_summary_still_says_what_needs_you` (test_whatsapp_flows).
+Found 2026-11-20 20:36 to 20:38 (first live try after the F1–F20 fixes; owner's report).
+- **Seen:** 20:36 check: group 7 (5 messages, 1 item) and group 2 (33 messages, 7 items); the digest ended with an offer about two deadlines Jarvis could remind about. 20:37:12 "no just skip the deadlines and tell me what's next in the group" went to Claude, which started op summary ("Reading that group now…"). The one item that still needed the owner was never said.
+- **Cause (from the code):** (1) the reply loop's offer/remind answers only know exact words (`whatsapp_reply.py` SKIP / END / ONE_BY_ONE); a longer mixed answer makes the loop step aside (stage idle), so its items are left unsaid. (2) Claude then re-read the group, and **F10's "nothing new since the summary" answer (`services/whatsapp.py summary`) says only the summary text, not the open items** (a regression from F10).
+- **Planned fix:** (1) "skip the deadlines / reminders", "no reminders", "what's next", "next one" in the offer/remind stages = drop the reminder offers and go on to the next item. (2) The no-new-messages answer also says the saved open items. (3) While the loop still has unsaid items, Claude's op summary/check result says so ("2 items still waiting; say reply to them") instead of a re-read.
+- **Files:** `jarvis/services/whatsapp_reply.py`, `jarvis/services/whatsapp.py`, `jarvis/services/whatsapp_notes.py`.
+- **Test:** offer with reminders + "no just skip the deadlines and tell me what's next" goes to the next needs-you item; a no-new-messages summary with an open item says it.
+
+### F22 — A spoken "skip" is mis-heard and then asked about instead of skipping · fixed 2026-11-21
+- **What changed:** `whatsapp_reply.skip_like`: a short answer with "skip" in it ("The skip", "no it skipped") and any local result starting with "sk" or on LOCAL_SKIP count as skip; when the loop stepped aside, a skip / what's next within 3 min (`ASIDE_S`) goes back to it (`_step_aside` remembers the stage). Test: `test_yes_remind_me_and_a_misheard_skip_stay_in_the_loop` (test_whatsapp_addons). F16's part is under F16.
+- **Seen:** 2026-11-20 20:37:33 "The skip" and 20:37:41 "Es que" (both local, after "cloud returned nothing"). Jarvis answered "Did you say: The skip?" / "Did you say: Es que?" (the F11 rule), so the owner had to say it a third time ("no it skipped", 20:37:48, which went to Claude).
+- **Cause:** the reply loop had stepped aside (F21), so its local-mishearing list (LOCAL_SKIP has "es que") was not used; "the skip" is in no list; F11 then asked instead. Root cause of the bad words is F16 (cloud gives nothing for short words).
+- **Planned fix:** while the loop's items are fresh (not only while it is waiting), "skip", "the skip", "skip it", "es que", "escape" (local) etc. mean skip; a 1-3 word local result that sounds like skip (fuzzy, first sound "sk") counts as skip instead of "Did you say". Fix F16 too.
+- **Files:** `jarvis/services/whatsapp_reply.py`, `jarvis/services/conversation.py` (`_unclear_words`).
+- **Test:** loop stepped aside with items left; local "The skip" moves to the next item and is not asked about.
+
+### F23 — Jarvis hears its own voice as a command (push-to-talk) · fixed 2026-11-21
+- **What changed:** `services/handsfree.py without_echo` runs on every voice turn (not only hands-free): a text of 4+ words of which 80 % are Jarvis's words of the last 15 s, in its order, is dropped; a text that starts with 4+ of its words keeps only the owner's part. Short answers that repeat its words ("yes remind me") still count. Test: `test_push_to_talk_drops_jarvis_own_voice` (test_conversation).
+- **Seen:** 2026-11-20 20:37:57 "only in communities groups two deadlines i can remind you about shall we go" and 20:38:05 "through them" (cloud, conf 0.86 / 0.81): these are Jarvis's own words from the offer, recorded while it was speaking. Both went to Claude (then cancelled by the next key press).
+- **Cause:** the key was pressed while Jarvis spoke on the speakers; the mic picked up its voice. The echo check (`handsfree.is_echo`, "words mostly what Jarvis said in the last 15 s") only runs in hands-free mode (`conversation.py _voice_turn`).
+- **Planned fix:** run the echo check for every voice turn, not only hands-free; when the whole text is an echo, drop it; when it starts with an echo, keep only the owner's part.
+- **Files:** `jarvis/services/conversation.py`, `jarvis/services/handsfree.py`.
+- **Test:** a push-to-talk turn whose text is the last reply is ignored.
+
+### F24 — Voice turns are saved with origin "cli" · fixed 2026-11-21
+- **What changed:** `conversation.talk`: the voice turn is begun with origin "voice" (it used the key press's origin, "cli"). Test: `test_a_voice_turn_is_saved_as_voice_whoever_pressed_the_key` (test_conversation).
+- **Seen:** `data/turns.jsonl` 2026-11-20 20:36 to 20:38: every turn has origin "cli", while the log says "turn from voice". The Timeline/History then show the wrong source.
+- **Likely cause:** the turn record is begun with the default origin (`conversation.py begin(..., origin="cli")`) somewhere on the voice path.
+- **Files:** `jarvis/services/conversation.py`. **Test:** a voice turn is saved with origin "voice".
+
+### F25 — "It crashed" after the restart: cause not found yet · deferred 2026-11-21
+- **Deferred 2026-11-21:** asked the owner what crashed; they don't remember. The crash-animation log line (below) stays, so the next sighting can be matched to its cause; reopen then.
+- **What changed (2026-11-21, second pass):** every crash animation is now a log line (`mishap (the character crashes its head): kind, turn '…'`), so the next "it crashed" can be matched to its cause. What the log already shows for 20:36-20:38: two "Sorry, I didn't catch that" (cloud gave nothing, F16) and failed turns, each a crash animation; F15 and F16 now remove most of those. Still need the owner to say what crashed. Test: `test_every_crash_animation_is_logged` (test_conversation).
+- **Seen:** owner's report 2026-11-20 after the 20:36 restart. **Jarvis itself did not crash:** running since 20:36:02, 0 restarts, no ERROR or traceback in the log, no core dump today. What the log does show: (1) 20:38:21 the WhatsApp extension disconnected (the WhatsApp window closed or reloaded); (2) 20:35:44 to 20:35:53 the extension connected and disconnected 4 times in 10 s (before the restart: the extension being reloaded?); (3) three turns ended `cancelled` and two with "Sorry, I didn't catch that", which makes the desktop character do its crash animation (D111).
+- **Update 2026-11-20 night:** probably the crash animation after `cancelled` turns (see F33): five turns between 22:52 and 22:58 ended `cancelled` although they worked. Confirm with the owner.
+- **Update 2026-11-21:** a `cancelled` turn does not trigger the crash animation (only `mishap` events: nothing heard, refused, failed), so the F33 guess was wrong. Still waiting for the owner.
+- **Next step:** ask the owner what crashed (the WhatsApp window, the desktop character, the overlay, or Jarvis's voice stopping), then add the sighting here.
+
+### F26 — "Close the app in workspace 5" has no idea what runs in workspace 5, and offers to close the owner's own Claude Code session · fixed 2026-11-21
+- **What changed (2026-11-21, second pass):** the owner asked for it after all. (1) `hands/apps.py protected`: the Claude app (class "anthropic"/"claude": workspace 5 runs `com.anthropic.Claude`) and a terminal whose title says claude are never closed; `close_windows` refuses them, whatever asked; moving/focusing them still works. (2) `app.close` takes `workspace` (only that app's windows there) and a new `windows.close_workspace` (floor, asks) closes everything on a workspace except protected windows and `keep` apps. (3) Questions name the windows and the workspace. (4) `windows.list` shows titles and marks protected windows, and Claude is told to look first and ask which when several fit. Test: `test_the_claude_session_is_never_closed_and_a_workspace_close_names_what_goes` (test_hands). **Not tried live yet.**
+- **Deferred 2026-11-21:** the owner said to skip this one for now.
+- **Seen:** 2026-11-20 22:52:42 "close whatsapp and close claude which is running on workspace 5" and 22:53:13 "close the app running in workspace 5" (`turns.jsonl`). The owner runs **Claude Code in a terminal on workspace 5**. Jarvis asked "Close an app: always asks" for **Claude** and ran `app.close` (22:53:18, confirmed on the overlay). Nothing in the confirmation says which window or which workspace; it only says "close Claude". Closing that terminal ends the owner's working session (and a Claude process Jarvis itself may be using).
+- **Likely cause:** (1) the `apps` tool takes only a launcher name (`brain/claude/tools.py` `_app`, `apps.find`), so the brain cannot ask "what is on workspace N?" and guesses from the words. (2) "Claude" resolves to the terminal/app whose title or class contains Claude, which is the coding session. (3) No protected list: a window hosting Claude Code or Jarvis's own brain is closed like any other.
+- **Planned fix:** (1) a read-only window list per workspace (Hyprland `hyprctl clients -j`: class, title, workspace) the brain can call, and `apps close` accepting `workspace` (close every window there, or ask which). (2) The confirmation names the app, its window title and the workspace ("Close Ghostty 'claude' on workspace 5?"). (3) Protect the terminal that hosts a Claude Code session (and Jarvis's own processes): never close it from an agent turn unless the owner names it exactly and confirms twice. (4) When several apps match, ask "which one" instead of choosing.
+- **Files:** `jarvis/brain/claude/tools.py`, `jarvis/actions/apps.py` / `desktop.py`, `jarvis/brain/orchestrator.py` (line 340, the close confirmation text), `jarvis/brain/fastpath/rules.py`.
+- **Test:** with fake windows (WhatsApp on 5, a Claude Code terminal on 5) "close the app in workspace 5" asks which, names the workspace, and never offers the protected terminal as the default; "close everything on workspace 5 except Claude" skips it.
+
+### F27 — A close request with two parts asks about only the first and drops the rest · fixed 2026-11-21
+- **What changed:** fixed by F34 (the second close is kept and asked/run after the first one's yes).
+- **Seen:** 2026-11-20 22:52:42 "close whatsapp and close claude which is running on workspace 5": only `app.close` for WhatsApp was asked (22:52:43); the Claude part was never mentioned, the turn was saved `cancelled` with `reply: null`. The owner had to say it again at 22:53:13, and then WhatsApp was reported as closed again ("WhatsApp is closed. Shall I close Claude…"). Same pattern as F19 (two-part requests) but through the confirmation path: the first confirmation consumes the turn.
+- **Related:** the confirming "yes" was accepted at cloud confidence 0.489 (22:52:50). That is fine only while one close is waiting; with two closes queued a single "yes" must not confirm both.
+- **Likely cause:** the agent calls `apps` once per turn; a CONFIRM result ("asked") ends the tool loop before the second call is made, and the pending second action is not remembered.
+- **Planned fix:** when an action is "asked", keep the rest of the request as a queue in the conversation state; after the answer, run or ask the next one ("Now Claude on workspace 5, sir?"). Say the queue out loud when it is longer than one.
+- **Files:** `jarvis/services/conversation.py`, `jarvis/brain/claude/agent.py`, `jarvis/actions/` (confirm flow).
+- **Test:** two closes in one request produce two separate confirmations, each answered on its own; "no" to the first still asks about the second.
+
+### F28 — Fixing a drafted WhatsApp message by voice takes many turns and ends with a different message · fixed 2026-11-21
+- **What changed:** (1) `whatsapp_direct.direct`: while a dictated send is asked, Claude's snapshot carries the draft and "a correction = op send again with the WHOLE corrected message" (cleared when answered). (2) `stt/repair.py join_spelled`: 3+ letters spelled out become the word ("d o n t" -> "dont", "d o n apostrophe t" -> "don't"). Tests: `test_spelled_letters_become_the_word` (test_stt), `test_claude_is_told_which_draft_a_spoken_correction_changes` (test_whatsapp_reply). **Not tried live yet.**
+- **Seen:** 2026-11-20 22:46:37 to 22:47:38: "reply that tron to stop it let them share this" (heard wrong), then three correction turns that are spelled-out words ("not drawn it's dot d o and", "t it's not drawn it's dot d o and", "t it's dont not drawn"), then the draft was declined (22:47:17), then "imply that let them share this in group" ("reply" heard as "imply") and a 19-character message was confirmed on the overlay (22:47:38). About 60 s and 5 turns for one short reply. Each turn went to Claude (`-> agent`).
+- **Likely cause:** short dictated message text has no vocabulary help (see F1), and spelled-out corrections ("it's don't, d o n apostrophe t") are not understood as an edit of the draft; the low-confidence texts (0.64 to 0.73) were accepted as instructions.
+- **Planned fix:** (1) while a draft is open, a turn is treated as an edit of the draft (replace / append / "don't send"), and the new draft is read back whole. (2) Accept spelled letters as a word. (3) For text that will be SENT, always read the final text back before the yes (already done) and show it on the overlay.
+- **Files:** `jarvis/services/whatsapp_compose.py`, `jarvis/services/whatsapp_reply.py`, `jarvis/stt/repair.py`.
+- **Test:** open draft + "change X to Y" / "it's d o n t" gives one new draft, not a new send.
+
+### F29 — The desktop notification for a timer fails: no notification daemon · fixed 2026-11-21
+- **What changed:** `hands/timers.py`: the notify-send failure is logged once while it keeps failing (`NOTIFY`); the timer is still spoken, and when it can't be spoken (standby, a call) and no notification worked, the overlay's caption shows it. `jarvis doctor` checks for a notification service (busctl). Test: `test_a_failing_notification_is_logged_once_and_the_timer_still_fires` (test_hands).
+- **Seen:** 2026-11-20 12:01:37 `[jarvis.hands] timer notification failed: notify-send failed: ... GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name is not activatable`.
+- **Likely cause:** no notification service (mako/dunst/swaync) was running or reachable on the session bus when the timer fired.
+- **Planned fix:** when `notify-send` fails, fall back to the spoken line and the overlay toast so the timer is never silent; log once, not on each failure; check the notification daemon in `jarvis doctor`.
+- **Files:** `jarvis/services/timers.py` / `jarvis/actions/` (the timer notification), `jarvis/cli.py` (doctor).
+- **Test:** a fake `notify-send` that fails: the timer still speaks and shows on the overlay.
+
+### F30 — A new Claude process is started for almost every burst of use · fixed 2026-11-21
+- **What changed (2026-11-21, second pass):** **cause found and reproduced** with the real claude CLI: when a turn was cut off (barge-in, the next key press) while its answer was being spoken, the answer stream stayed paused and kept holding the process's lock; 2 s later the interrupt fallback killed the process and the next request started a new one (4.9 s instead of ~1 s; the log's bursts at 01:35:13→17 and 21:12:35→40 fit). Now the stream is closed with the turn (`contextlib.aclosing` in `orchestrator.think/_ask` and `brain_turn.answer`), so the lock is free at once. Measured after the fix: same process, next answer 1.6 s. The idle start-ups after 10 min (`brain.idle_minutes`) are by design (D47). Diagnosis lines from the first pass stay. Test: `test_a_cut_off_answer_frees_the_claude_process_at_once` (test_brain).
+- **What changed:** the log shows no kill and no idle timeout before the 21:12 restarts: the process from 21:12:01 had ended by itself within 6 s. Nothing logged why, so now: `agent.py _note_exit` logs a process that ended by itself (exit code, stderr), and `close(why)` logs each deliberate stop (idle, rollover, setting changed, unfinished answer). **Next:** read the next `claude … exited by itself` line in the log. Test: `test_a_claude_process_that_ended_by_itself_is_logged` (test_brain).
+- **Seen:** `claude started (pid …, haiku)` 57 times in the log; on 2026-11-20 at 13:45, 13:59, 20:18, 20:36, 21:12:01, 21:12:07, 21:12:40 and 22:44:57. Three starts in 40 s at 21:12 (hands-free on, wake word, first workspace command). A start adds delay to the first answer of a turn.
+- **Likely cause:** the brain process is closed after a short idle time or after a cancelled turn, and a cancel (barge-in, the next key press) kills it.
+- **Planned fix:** keep the brain process warm while a voice session or hands-free mode is on; on cancel stop the turn, not the process; log why a process was stopped.
+- **Files:** `jarvis/brain/claude/agent.py`, `jarvis/services/brain_turn.py`.
+- **Test:** two turns within the idle window use one pid; a cancelled turn leaves the process alive.
+
+### F31 — Talking while a WhatsApp check is running or being read out: a stale "still running", then silence · fixed 2026-11-21
+- **What changed:** (1) `services/whatsapp.py check_state`: Claude's snapshot carries the check's state for 15 min: running (with start time) or finished, with what Jarvis said and whether it was cut off. (2) offer answers like "yes tell me the deadline" / "remind me" are taken by the loop (F21's patterns). (3) If the digest was cut off, Claude is told so and has its text, so "tell me the deadline" gets an answer. (4) Log lines `check finished (N groups, s)` and `digest said / interrupted`. Tests: `test_claude_is_told_when_the_check_has_finished` (test_whatsapp_flows), `test_yes_remind_me_and_a_misheard_skip_stay_in_the_loop`.
+Owner's report 2026-11-20 night ("asked to check the design team, it offered to remind me of a deadline, I said remind me, it said the check is still running and then said nothing").
+- **Seen (log + `turns.jsonl`):** 22:59:41 "what's about design team" → "Checking the Design Team group now"; the read finished at **22:59:54** (`group 2: 1 messages read, 1 items`, summary saved). 23:00:22 "and yes tell me the deadline" went to Claude (`-> agent`, no tools) which answered **"The Design Team summary is still being read, sir. Jarvis will tell you the deadline when it's ready."** 28 s after the read was done. Nothing more was spoken. Same at 22:56:13: "what are those new messages just tell me" → "The check is still running" 8 s after `group 1: 2 messages read` (22:56:05).
+- **Cause (from the code):** (1) the answer to the offer ("yes tell me the deadline", "remind me") is a longer mixed sentence, so the reply loop (`whatsapp_reply.py`, exact words only) does not take it and it goes to Claude (the same hole as F21). (2) Claude only knows what its own `whatsapp` tool said ("being read now; Jarvis says the result by itself", `services/whatsapp.py tool()`); it is never told that the check has FINISHED and the digest/offer was said or cut off, so it repeats "still running". (3) Nothing speaks afterwards: the digest and the offer are said once by `_in_background`; if the owner presses the key while they are being read (push-to-talk interrupts speech) the rest is lost and nothing re-says it.
+- **Planned fix:** (1) the snapshot Claude gets each turn carries the check state: `none / running / finished (N groups, items waiting, reminders offered)` from `whatsapp.running()`, `LAST` and the reply loop, so it cannot claim "still running" when `running()` is False. (2) While the reply loop has an open offer, a longer answer containing remind / yes / deadline / skip / next is handled by the loop (extends F21's fix), not Claude. (3) If the digest or the offer was interrupted, keep the unsaid part and say it after the owner's turn ("Back to the Design Team: …"), or say "say 'read it again'". (4) Log lines: `digest said`, `offer said`, `digest interrupted` and `check finished (N groups, s)`: today the log has none, so what was spoken cannot be checked.
+- **Files:** `jarvis/services/whatsapp.py` (`tool`, `_in_background`), `jarvis/services/whatsapp_reply.py`, `jarvis/brain/orchestrator.py` (the snapshot), `jarvis/services/conversation.py`.
+- **Test:** (a) a finished check + "tell me the deadline" never gets "still running"; (b) an offer + "yes remind me" is answered by the loop; (c) a digest cut off by a key press is offered again after the next turn.
+
+### F32 — "Skip the check" says "Skipped" but the check keeps running · fixed 2026-11-21
+- **What changed:** new control word `stop_check` ("skip/stop/cancel the check", "skip checking whatsapp", "don't check" …) really stops it and says "Stopped the WhatsApp check." or "No WhatsApp check is running."; Claude's `whatsapp` tool has `op stop` and is told never to say a check was skipped unless it says done. Test: `test_skip_the_check_really_stops_it_and_says_so` (test_whatsapp_flows).
+- **Seen:** 22:52:16 "check out what's happening on my whatsapp and switch to workspace 5 and open whatsapp in workspace 5" started a check; 22:52:29 "skip checking whatsapp" → Claude answered **"Skipped the check. I've switched to workspace 5 and opened WhatsApp there."** but the log shows the check going on: `group 12: 38 messages read` and `group 1: 49 messages read` at 22:52:35, six seconds after the "skip" (summaries saved too).
+- **Cause (from the code):** `conversation.cancel()` ends only the turn; "A background WhatsApp check keeps going … only an explicit stop ends it" (`stop_all`). A spoken "skip checking" goes to Claude, which has no tool to stop the check and says what the owner wanted to hear.
+- **Planned fix:** "skip / stop / never mind the check" (also "skip checking whatsapp", "don't check") is a control rule that calls `stop_all`; and Claude's `whatsapp` tool gets an op `stop` so it never says "skipped" unless it ran. The reply tells what really happened ("Stopped the check").
+- **Files:** `jarvis/brain/fastpath/control.py`, `jarvis/brain/claude/tools.py`, `jarvis/services/whatsapp.py`.
+- **Test:** "skip checking whatsapp" during a running check ends the task (`running()` is False) and the answer says so.
+
+### F33 — A new request in the middle of a task replaces the old one, and old context leaks into the answer · fixed 2026-11-21
+- **What changed:** (1) `conversation._turn`: a turn cut off after it asked or acted is saved `done` (marked `interrupted`), not `cancelled`. (2) Claude's instructions: every message is a new request; never mention earlier ones unless asked. (3) A WhatsApp check runs in the background: Claude is told not to wait for it and do the other steps now. Found on the way: a `cancelled` turn does NOT make the character crash (only `mishap` events do), so F25 is still unexplained. Tests: `test_a_turn_cut_off_after_its_question_is_saved_done` (test_conversation). **Not tried live yet.**
+Owner's report: "if I ask something in the middle of a thing it stops the old working thing". Mostly in WhatsApp.
+- **Seen:** (1) `ipc/commands.py:77` every new request calls `conv.cancel()` ("a new request replaces the one still running"). Turns that ended `cancelled` with no reply but did their job: 22:52:42 (close WhatsApp and Claude, see F27), 22:57:09 (reply in Steering Board), 22:57:33 (delete my message), 22:58:03 (text in Steering Board), 22:58:50 (delete the recent message). In each the confirmation question was cut off by the owner's next words ("yes", a correction) and the turn is marked cancelled; a cancelled turn makes the desktop character play its crash animation (D111), which is probably what the owner saw as "it crashed" (**F25**). (2) The first reply to 22:55:52 "check out what's happening on my whatsapp" was **"Checking your WhatsApp now, sir. Claude wasn't open, so nothing was closed there."**: that is the previous, unrelated request (close Claude, 22:53), added to a new turn: Claude's session keeps the old conversation and mixes tasks. (3) 22:52:16: one sentence with three parts ("check whatsapp, switch to workspace 5, open whatsapp there") was answered "Once that's done, I'll switch…" (the later parts waited for the check), and the next sentence replaced the turn before they ran (they ran only after "skip checking", 22:52:29).
+- **Likely cause:** one shared turn slot; cancel does not tell "the owner interrupted my speech" from "the owner replaced the task"; the Claude session is long-lived with no marker between tasks.
+- **Planned fix:** (1) a turn that already asked a confirmation, or whose action finished, ends `done` when the owner speaks during its speech (only the speech is cut). (2) The snapshot lists "open tasks: none / WhatsApp check running / waiting for yes" so a new request can run next to a background one instead of replacing it, and Claude is told that earlier requests are finished and must not be mentioned. (3) Parts of one request run in order without waiting for a long background check (see F19, F27).
+- **Files:** `jarvis/services/conversation.py` (`cancel`, `answer`), `jarvis/ipc/commands.py`, `jarvis/brain/claude/agent.py`, `jarvis/brain/orchestrator.py`.
+- **Test:** an answer to a question that was cut off by "yes" is saved `done`; a new unrelated request never mentions the previous one; "check whatsapp and then switch to workspace 5" does both while the check runs.
+
+### F34 — The second part of a two-part request is never run after the first part's "yes" (root cause of F27) · fixed 2026-11-21
+- **What changed:** `services/brain_turn.py run_tool`: a step called after a step that asked a question is kept (`conv.later[token]`, result `QUEUED`) instead of dropped; after the yes, `run_later` runs the kept steps in order through the gate (each still asks if it must; a later question keeps the rest waiting for its own answer); a no drops them and says "So I didn't do the rest of that request either." Claude is told to call the later steps' tools even when a step is NOT DONE YET (`agent.py`, `tools.py result_text`). Serial order kept (Kayra rule). Tests: `test_steps_after_a_question_run_after_the_yes`, `test_a_later_step_that_asks_waits_for_its_own_answer` (test_conversation). **Not tried live yet.**
+Owner's report 2026-11-20 night: "when I give two tasks at the same time it doesn't do them; is async not working?"
+- **Seen (log + `turns.jsonl`):** 23:03:04 "close whatsapp and then switch to workspace one" → `CONFIRM app.close` (23:03:05); the owner said yes; `RAN app.close` (23:03:13, "Closed WhatsApp."). **No `workspace.go` ever ran**, so "switch to workspace one" was dropped. The turn is saved `cancelled` with no reply. Same on 22:52:42 ("close whatsapp and close claude…": the Claude part never ran, F27). For comparison, 21:12:35 "switch to workspace 5 and open whatsapp in workspace 5" ran BOTH steps (`workspace.go`, then `app.open`), so two-part requests work whenever the first step needs no question.
+- **Cause (from the code):** it is not a missing async. Steps are run one after another **on purpose** (`services/brain_turn.py run_tool`: "never side by side", after a Kayra concurrent batch typed into the wrong window; F19). When step 1 needs the owner's yes ("Close an app: always asks"), the result starts with `NOT DONE YET`, so `turn["stopped"]` is set and every later step returns "NOT DONE: … do the rest after their yes". The turn then ends (saved `cancelled`). But the owner's "yes" is handled by the control tier (`turn … -> control yes`, `conversation.py answer`), which only runs the stored action; **nothing goes back to Claude or to a queue to do "the rest"**. The promise "do the rest after their yes" is never kept. The same happens when step 1 is a WhatsApp check that runs in the background (22:52:16: "Once that's done I'll switch…").
+- **Planned fix:** a per-turn **step queue** kept in the conversation state: when a step is "asked" (or a background check starts), store the remaining requested steps (tool name + arguments, as Claude gave them, or the original sentence); after the yes runs the action, run the queue in order through the same gate (each step still asks if it must), and say one line ("Closed WhatsApp. Now switching to workspace 1."). A "no" drops the queue and says so. The turn is saved `done`, not `cancelled`, when the question was asked (see F33). Do NOT run steps in parallel (the Kayra rule stays); the bug is the missing resume, not the serial order.
+- **Files:** `jarvis/services/brain_turn.py` (`run_tool`), `jarvis/services/conversation.py` (`answer`, `current`), `jarvis/actions/` (the confirm path), `jarvis/brain/claude/agent.py` (how Claude is told about the rest).
+- **Test:** (a) "close whatsapp and then switch to workspace one": after "yes" both ran, in that order, one spoken summary; (b) after "no" the workspace step is not run and Jarvis says so; (c) step 2 that needs its own question asks it after step 1; (d) two safe steps still run in order with no queue.
+
+### F35 — "What's on my screen" takes 12 s and reads Jarvis's own overlay text · fixed 2026-11-21
+- **What changed:** `hands/screen.py`: every layer whose name starts with `jarvis-` is left out of the OCR (only `jarvis-overlay` was; the speech bubble `jarvis-bubble` with Jarvis's own words was read). The action itself takes ~1.2 s; most of the 12 s total was speaking the answer. Test: `test_every_jarvis_layer_is_left_out_of_the_reading` (test_screen).
+- **Seen:** 2026-11-20 23:01:54 `rule screen.describe`: total 12.0 s (action itself 1.2 s); the spoken text included the OCR of Jarvis's own just-said sentence: "arvis what's on ny screen lachine-Le … Study / Revision". At 23:02:44 "check out what's happening on workspace 6" took 13.5 s (workspace switch 1 s, then describe).
+- **Likely cause:** the screen text is sent to the brain as one long OCR dump (garbled, with the overlay's live transcript in it); the answer waits for it. The overlay is in the picture being read.
+- **Planned fix:** exclude Jarvis's overlay windows from the screenshot (grab only the active window or the chosen workspace's windows, `hyprctl clients`), and keep the spoken answer to the window title plus one summarised sentence; time each stage in the log.
+- **Files:** `jarvis/actions/screen.py`, `jarvis/brain/fastpath/rules.py` (screen.describe), `jarvis/services/brain_turn.py`.
+- **Test:** a screenshot with the overlay open does not contain its text; the answer is spoken within a stated time.
+
+### F36 — "Switch to the Meet tab" was refused because WhatsApp was in front · fixed 2026-11-21 (tabs behind others too, since the v1.24 session)
+- **What changed (2026-11-21, v1.24 session, the deferred part):** `window.focus_title` now also searches the Chrome tabs of every connected profile through Open Browser Use when no window shows the words in front (`actions/browser.py bring_tab`): exactly one tab → claimed, brought to the front (CDP Page.bringToFront), given back (ungrouped, never closed), then its window is focused; several → "Which one?". Rule "switch to the X tab". Claude's instructions updated. Test: `test_a_tab_behind_other_tabs_is_found_brought_forward_and_given_back` (test_browser). **Not tried live yet** (it would change your own tabs).
+- **What changed (2026-11-21, second pass):** `window.focus_title` (Claude's window tool, op focus_title) focuses the one window whose title holds the words, which is the tab in front of a browser window ("switch to the Meet tab"). None or several matches are said, never guessed. A tab hidden behind others still needs the browser part (v1.20, on hold). Test: `test_a_window_is_found_by_words_from_its_title` (test_hands).
+- **Seen:** 2026-11-20 13:46:29 "switch to meet tab": Claude tried `screen.click`, which the gate refuses while WhatsApp is in front ("WhatsApp is in front").
+- **Cause:** there is no tool to pick a browser tab by name; that is the browser part (v1.20), on hold.
+- **Done now:** Claude is told there is no such tool yet: focus the browser window and ask the user to pick the tab; never click to find a tab (`agent.py`). **Deferred** to v1.20 for a real tab switch.
+
+### F38 — A background WhatsApp check re-opens WhatsApp after the owner closed it · fixed 2026-11-21
+- **What changed:** `whatsapp/channel.py request(open_if_needed=…)`: only a request the owner made may open the app (F17). The real-time look passes `open_if_needed=False`, and a periodic check runs with `channel.BACKGROUND` set in its own task (`services/whatsapp.py _in_background`), so with no WhatsApp page they get Unavailable and skip the round quietly (the loop already logs "real-time WhatsApp look skipped"). The extra 10-minute pause was not needed: a closed WhatsApp now simply stays closed. Test: `test_background_work_never_opens_whatsapp_but_a_request_you_made_does` (test_whatsapp). Done in v1.30.
+- **Seen:** 2026-11-21 09:43:30, 09:47:41 and 09:50:12 in `audit.jsonl`: `app.open` with `origin=whatsapp`, seconds after the owner closed WhatsApp or switched profile. The owner never asked. (Owner report: "I close WhatsApp and it opens again, many times".)
+- **Likely cause:** `realtime_checks()` (`services/whatsapp.py`, every `REALTIME_EVERY_S` = 30 s) sends the `fresh` command; `channel.request()` finds no WhatsApp page and runs `_open_then_send()`, which calls the opener (F17) = `app.open WhatsApp`.
+- **Planned fix:** only commands the owner asked for may open the app. Background work (`realtime_checks`, periodic checks) passes `open_if_needed=False`; if WhatsApp is not open, it skips that round quietly. Also stop the loop for 10 minutes after the owner closes WhatsApp by voice.
+- **Files:** `jarvis/whatsapp/channel.py`, `jarvis/services/whatsapp.py`.
+- **Test:** with no WhatsApp page, a real-time round sends no `app.open`; a voice "check my WhatsApp" still opens it.
+
+### F39 — "Click join" on a Meet page fails: the screen-click is used where the page's own click should be · fixed 2026-11-21
+- **What changed:** (1) "click X" (rule) now tries, in order: the page's accessibility tree on the tab in front, yours too (`web.click`, claimed for the click and given back), then OCR (`screen.click`), then the screen agent (v1.30); a way that can't find X hands over quietly, so a click never ends with only "I can't see" (`services/screen_agent.py click`). (2) "join this meet / join now" is the call's own Join button (`web.call op join`, `skills.CALL_BUTTONS`). Tests: `test_a_click_tries_the_page_then_ocr_then_the_screen_agent`, `test_click_join_now_presses_the_button_on_your_own_meet_tab`, `test_join_this_meet_is_the_calls_join_button` (test_screen_agent). **Not tried live yet.**
+- **Seen:** 2026-11-21 09:48:34 to 09:48:52: "turn off my camera and click on the join button" ran `web.call camera_off` (ok) then `screen.click "join"` failed "I can't see 'join' on the screen"; "click on join now button" failed the same way; "join this meet" only ran `screen.describe` / `screen.read` and stopped.
+- **Likely cause:** (1) `rules._screen` turns every "click X" into an OCR `screen.click`, even when a browser page is in front. (2) The Meet tab was opened by the owner, not by Jarvis, so OBU (Jarvis tabs only) cannot reach it. (3) After a failed click nothing tries another way.
+- **Planned fix:** a "click X" turn first tries the page's accessibility tree (`browser` L2 click) on the tab in front; if that tab is not a Jarvis tab, say so and use the screen agent (F47 / v1.30); never end a failed click with only a description. Meet has named skills: `join`, `ask_to_join`, `camera_off`, `mic_off`.
+- **Files:** `jarvis/brain/fastpath/rules.py`, `jarvis/brain/fastpath/web_rules.py`, `jarvis/actions/browser_agent.py`, `jarvis/browser/skills.py`.
+- **Test:** "click join now" on a fake Meet tree clicks the "Join now" node; with no browser tab it falls back, not a bare failure.
+
+### F40 — Screen share presses "Share screen" but never answers Chrome's chooser or the final Share button · fixed 2026-11-21
+- **What changed:** Chrome's "Choose what to share" is drawn INSIDE the Chrome window (no new window, so the Enter path never ran and no page click reaches it). (1) No picker helper and no screen agent: said at once with the fix ("say 'set up screen sharing'", new asked action `share.setup`, undo puts the old picker back). (2) When stuck, ESCALATE hands Chrome's dialog (and a portal picker window) to the screen agent with an exact goal (pick the option, select the item, press Share); its click on Chrome's Share button is part of the share you said yes to (`screen.point` risk, only while `share.STATE["starting"]`). (3) The share button is never pressed twice. After the budget, presenting is checked once more. Tests: `test_chromes_in_window_dialog_is_answered_by_the_screen_agent`, `test_no_picker_helper_and_no_screen_agent_is_said_at_once`, `test_inside_a_share_only_chromes_share_button_is_pressed_unasked`, `test_nothing_happening_escalates_then_reports_within_the_budget_never_hangs` (test_share). **Not tried live yet** (needs a real call).
+- **Seen:** 2026-11-21 09:49:22 to 09:49:52, `share-trace.json`: `PRECHECK picker not-installed`, `ARM request none (picker helper not set)`, `PRESS clicked "Share screen"`, `ESCALATE` pressed it again, then "nothing to press on the page"; failed after 25 s.
+- **Likely cause:** Jarvis's xdph picker helper (`browser/share.py setup()`) is not installed, and Chrome's "Choose what to share" dialog is browser UI, not page content, so a page click cannot reach it.
+- **Planned fix:** (1) at the start of a share, if `picker_status()` is `not-installed`, say so at once and offer `setup()` (asked, reversible) instead of failing after 25 s. (2) When no helper is set, use the screen agent (v1.30) to pick the tab / window / entire screen in Chrome's chooser and press its rounded Share button. (3) Do not press "Share screen" twice.
+- **Files:** `jarvis/browser/share.py`, `jarvis/actions/share.py` (or where `share.start` lives), later the screen agent.
+- **Test:** the not-installed state is reported in under 1 s with the fix offered; ESCALATE never repeats the same button.
+
+### F41 — "Click on the search bar / search button" on YouTube fails; the sentence is read as one target · fixed 2026-11-21
+- **What changed:** (1) a click target with " and " is never one OCR target; "click on the search bar/button and search X" = `web.search {query, here}` in the tab in front. (2) "search bar / box / field" means the page's search field and "search button" a button named Search (`skills.named`). (3) "click on the first result": web rules now come before the screen rules, so it is `browser.result`, which also works on the tab in front when it is yours. Tests: `test_click_the_search_button_and_search_is_one_search_not_one_click_target`, `test_elements_are_found_by_the_words_people_use` (test_screen_agent). **Not tried live yet.**
+- **Seen:** 2026-11-21 09:45:06 "Click on the search button and search Singara Song" -> `screen.click` target "search button and search Singara Song"; 09:45:22 "click on the search bar" -> "I can't see 'search bar'"; 09:46:21 "Click on the first result" -> "I can't see 'result'".
+- **Likely cause:** OCR only finds visible words; the search box has no text and the button is an icon. The rule has no split on "and".
+- **Planned fix:** split "A and B" into two steps; "search bar / search box / search button" map to the page's `searchbox` / `button name=Search` in the accessibility tree; "first result" maps to `browser.result`. On a non-Jarvis tab use the screen agent.
+- **Files:** `jarvis/brain/fastpath/rules.py`, `jarvis/browser/skills.py` (YouTube), `jarvis/actions/browser_agent.py`.
+- **Test:** "click on the search bar and search X" types X into the YouTube search box and submits.
+
+### F42 — "In YouTube search X" runs `web.search`, which may not search inside YouTube · fixed 2026-11-21
+- **What changed:** `web.search` searches in the tab in front when it is that site (your own YouTube tab too: claimed, sent to the results page, given back), else in a new Jarvis tab, and the answer says which ("…in the tab in front" / "…in a new tab"). Rules: "in YouTube search X", "search X in YouTube". Any other site in front with here=true: typed into its search box. Test: `test_in_youtube_search_uses_the_youtube_tab_in_front` (test_screen_agent). **Not tried live yet.**
+- **Seen:** 2026-11-21 09:45:52 to 09:45:56: `web.search (claude) done: ok`; the owner saw no search on YouTube.
+- **Likely cause:** `web.search` opens a Google search (v1.23); there is no "search inside this site" in it, or the YouTube tab was not Jarvis's.
+- **Planned fix:** "search X on / in YouTube" opens `youtube.com/results?search_query=X` in the front tab, or types into the page's search box; say which tab was used.
+- **Files:** `jarvis/browser/skills.py`, `jarvis/actions/web.py` (or its current file).
+- **Test:** the URL / typed text is checked; the result says "searched YouTube for X".
+
+### F43 — A low-confidence speech result is acted on as a click or a search term · fixed 2026-11-21
+- **What changed (owner's choice: below 0.80):** `services/conversation.py`: a rule request whose free words (a click target, search words, a Google query) were heard below `CHECK_WORDS_BELOW` = 0.80 asks "I heard \"X\". Is that right?"; yes runs it as heard, no drops it. Adding song words to the keyterms on request was not built (vocab.txt already takes them). Test: `test_a_search_heard_unsurely_is_checked_first_and_a_sure_one_runs` (test_screen_agent).
+- **Seen:** 2026-11-21 09:45:06 conf 0.729 "Singara Song"; 09:45:52 conf 0.742 "tom he who song" -> `web.search` ran with the wrong words.
+- **Planned fix:** for actions that use a free-text name (song, search, click target), below conf 0.8 say "I heard X, is that right?" first. Add the owner's song/artist words to the keyterms when asked.
+- **Files:** `jarvis/services/conversation.py`, `jarvis/stt/repair.py`.
+- **Test:** a search at conf 0.74 asks first; at 0.9 it runs.
+
+### F44 — "Open Chrome in workspace 4 with my work profile" opens it on the wrong workspace, twice · fixed 2026-11-21
+- **What changed:** rule "open chrome (in workspace N) (with my X profile)" -> `browser.open {url google.com, profile, workspace}`; after the page opens, the Chrome window showing it is moved to the workspace, Jarvis goes there, and the move is checked (`actions/browser.py _place`; a move that didn't happen is said). Tests: `test_open_chrome_in_workspace_4_moves_its_window_there` (test_screen_agent), routing tests updated. **Not tried live yet.**
+- **Seen:** 2026-11-21 09:46:48 to 09:47:12: `workspace.go`, `browser.open`, then the owner had to say "chrome isn't open in workspace so open with my work profile" -> `app.open` and `browser.open` again.
+- **Likely cause:** `browser.open` starts Chrome in the current workspace without waiting for the window, and the window rule for the target workspace is not applied.
+- **Planned fix:** `browser.open` with a workspace opens the window there (Hyprland `exec [workspace N]` or a move after the window appears) and checks it.
+- **Files:** `jarvis/actions/browser.py`, `jarvis/browser/obu.py`, `jarvis/hands/hyprland.py`.
+- **Test:** the window ends in the asked workspace (fake Hyprland).
+
+### F45 — Profile names look mixed up: "open work profile" connected Personal and Work together · fixed 2026-11-21
+- **What changed (owner confirmed Default = Personal, Profile 1 = Work):** names already come from Chrome's `Local State`, and only the asked profile is launched (`--profile-directory=Profile 1`). Chrome itself brought up Personal too (a running app or restored window there). The log now names the folder with the name ("Work (Profile 1) connected") and says which profile was asked and what else Chrome has open (`obu.ensure`, `obu.heartbeat`). Tests: `test_opening_work_launches_only_work_and_the_log_says_which_was_asked`, heartbeat test (test_browser).
+- **Seen:** 2026-11-21 09:42:58 "opening a chrome window in profile Profile 1" followed by "Personal connected" and "Work connected" in the same second; 09:47:58 the same profile was called "Work" by the owner and "Profile 1".
+- **Planned fix:** check `profiles.py` names against Chrome's `Local State`; open only the asked profile; log which one connected. Confirm with the owner first whether Default = Personal and Profile 1 = Work.
+- **Files:** `jarvis/browser/profiles.py`, `jarvis/browser/obu.py`.
+- **Test:** "open my work profile" connects only Profile 1.
+
+### F46 — Open Browser Use can only touch Jarvis's own tabs, so a Meet / YouTube tab the owner opened cannot be clicked or read · fixed 2026-11-21 (design)
+- **What changed:** a tab you opened is now used for the one step you ask (`web.click`, `web.search`, `browser.result`: claimed through OBU, given back at once, never closed), and the screen agent (v1.30) moves the real pointer for anything else (Chrome's dialogs, other apps). No standing "use this tab" hand-over was needed.
+- **Seen:** 2026-11-21 09:48 (Meet opened by the owner by hand): OBU route unusable, OCR route failed (F39).
+- **Why:** by design (`browser/obu.py`: "never closes or reuses your tabs"). OBU controls Chrome through its extension and CDP (`Input.dispatchMouseEvent`); it never moves the real pointer, and it cannot reach Chrome's own dialogs (the share chooser, permission prompts) or other apps.
+- **Planned fix:** an ASKED, per-tab hand-over ("use this tab"); the visible screen agent (v1.30) for anything else.
+
+### F47 — OCR reads nothing anywhere: Jarvis's see-through input layer hides every word · fixed 2026-11-21
+- **What changed:** `hands/screen.py SEE_THROUGH = {"jarvis-input"}`: the transparent full-screen layer (only the character's box takes clicks) is no longer counted as "Jarvis's overlay". Tests: `test_the_full_screen_input_layer_does_not_hide_the_words`, F35's test updated (test_screen). Live after the fix: 378 words read from the same window, "Claude" found 3 times.
+- **Seen (live test, 2026-11-21 ~10:20):** `usertests/screen.py` read the Claude window: Tesseract found 405 words (381 confident), and 0 were kept. Hyprland's layers: `jarvis-input 0 0 1440 900` (full screen) and `jarvis-overlay 1292 329 144 114`.
+- **Cause:** F35's fix (11-20) skipped every layer whose name starts with `jarvis-`, which includes the full-screen `jarvis-input`, so every word on screen looked "on the overlay". Since then every OCR click ("click join now", "click on the search bar") and every "what's on my screen" read nothing, which is part of why F39 and F41 failed. It would also have refused every screen-agent click ("that point is on Jarvis's own overlay").
+
+### F48 — Every turn waits a fixed 0.3 s after the key comes up · fixed 2026-11-21
+- **What changed:** `stt/listen.py _tail()`: no tail when the last 0.25 s before release were already quiet; otherwise listening stops at the first 0.15 s of quiet (at most `stt.tail_s`). The tail is logged in the turn's timings (`tail`). Test: `test_the_tail_ends_at_once_when_you_had_finished_and_waits_while_you_speak` (test_stt). **Measure on your next session:** `final_after_release` should drop from ~540 ms toward ~250 ms.
+- **Seen (log + turns.jsonl):** text arrives 514-570 ms after release when the cloud is confident (09:42 to 09:49, 20 turns); before the hearing upgrade it was 56-185 ms (04:07: 56 ms). `stt.tail_s` = 0.3 s is slept on every turn, even when the owner had already stopped speaking.
+- **Planned fix:** an adaptive tail in `stt/listen.py stop()`: if the last 250 ms before release were already quiet (peak under `SPEECH_PEAK_DB`), no tail; otherwise keep listening until 150 ms of quiet, at most `tail_s`. Log `tail_ms` in the timings.
+- **Files:** `jarvis/stt/listen.py`, `jarvis/audio/` (level of the last chunks).
+- **Test:** a recording that ends in silence stops at once; one that ends mid-word waits for the quiet (fake source); the measured `final_after_release` median on the owner's next session drops from ~540 ms toward ~250 ms.
+
+### F49 — Long silences while a brain turn or a long action works · fixed 2026-11-21
+- **What changed:** (1) `brain_turn.with_ack`: a Haiku turn silent for 1.5 s says "On it." once, inside the same voice stream (never over the answer; Sonnet already says "Let me think about that."). (2) `Gate.on_slow`: an action still running after 2.5 s says "Working on it." once, unless Jarvis is already speaking. (3) Progress lines from long actions (`registry.progress`, wired in main.py): "Opening Chrome in Work.", "Pressing share.", "Answering Chrome's share dialog.", and the screen agent's "Clicking Join now.". Not done: Claude's stream milestones in the log (the 44 s gap stays unexplained; reopen if it is seen again). Tests: `test_a_silent_brain_says_on_it_once_and_a_quick_one_does_not`, `test_a_slow_action_says_working_on_it_once` (test_conversation).
+- **Seen:** 09:42:13 "open my work profile chrome": 44 s from the turn to Claude's first tool call, 49.5 s before the first word (a cold Claude answers in 3.6 s, measured live; the tool server imports in 47 ms, measured live; the log has nothing in between). 09:49:26 "yes" to the share: 26.9 s of silence, then the failure. Brain turns with tools: 6-16 s before the first word (median 2.9 s, p90 6.6 s over the last 117 brain turns).
+- **Planned fix:** (1) if a turn has said nothing after 1.5 s, say a short "On it." once (earcon + 2 words; never twice; not for a question being asked). (2) Long actions report progress through a small `progress(text)` hook spoken at most every 5 s: the share states ("Pressing share…", "Answering Chrome's dialog…"), the screen agent's steps ("Clicking Join now…"), browser.open waiting for Chrome ("Opening Chrome…"). (3) Log Claude's stream milestones per turn (first token, each tool_use arriving, each MCP relay) so a 44 s gap can be explained next time.
+- **Files:** `jarvis/services/brain_turn.py`, `jarvis/services/speaking.py`, `jarvis/brain/claude/agent.py` (milestones), `jarvis/actions/share.py`, `jarvis/services/screen_agent.py`.
+- **Test:** a fake brain that is silent for 2 s gets exactly one "On it."; a fake share reports its states; the turn record has the milestone times.
+
+### F50 — A "yes" waits for the second ear: 0.9-1.2 s for one word · fixed 2026-11-21
+- **What changed:** `Listener.is_answer` (set by the conversation): with a question open, a cloud text that the control words read as yes or no is used at once (referee "an answer to the open question"); Groq's answer is still logged. Test: `test_a_plain_yes_to_an_open_question_does_not_wait_for_the_second_ear` (test_stt).
+- **Seen:** 09:43:46 "Yes." 898 ms, 09:45:06 1141 ms, 09:46:21 755 ms, 09:49:27 "Yes." 1209 ms after release, each "[referee: both agree; the cloud was unsure]". Short words always score low with the cloud, so Groq is waited for, then they agree.
+- **Planned fix:** while a yes/no question is open, a cloud text that is clearly a yes or no word (the control matcher's list) is used at once: the referee is skipped (Groq's answer is still logged for measurement). Anything else still waits for the referee (F1's safety: an unsure send stays asked again).
+- **Files:** `jarvis/stt/listen.py` (`_referee`, a hook for "a question is open"), `jarvis/services/conversation.py`.
+- **Test:** question open + cloud "Yes." at 0.6 returns without waiting for a slow fake Groq; no question open = unchanged.
+
+### F51 — The screen agent's look takes 6.7 s (a cold Claude process every step) · fixed 2026-11-21
+- **What changed:** (1) `agent.Vision`: one warm look-only process per model for the whole task (`orchestrator.vision/look`); measured live: 2nd look 3.3 s against 6.9 s cold. (2) A "click X" starts that process while the page and OCR ways are tried, so the first look rarely pays the CLI start (~3.5 s). (3) The picture is a JPEG (quality 75): 150 KB against 454 KB. Not done: OCR words as hints (OCR costs ~1.2 s per look; not worth it yet). Tests: the screen-agent tests (fake look); live timings in v1.30.md.
+- **Seen (live test, 2026-11-21):** `usertests/screen.py --look`: picture 272 ms, Haiku's look 6667 ms (it answered correctly: it would not press the stop button). With up to 8 steps a task could take a minute.
+- **Planned fix:** (1) one warm vision process per task (stream-json, no tools, like the brain's own process) instead of a new `claude -p` per look: saves the CLI start (~2-3 s); (2) send a JPEG (quality ~70) instead of PNG (454 KB): fewer tokens; (3) give the OCR words with their boxes as a hint, so the model can answer with a word's box instead of guessing pixels. Measure each with `--look`.
+- **Files:** `jarvis/services/screen_agent.py`, `jarvis/brain/orchestrator.py`, `jarvis/brain/claude/agent.py`, `jarvis/hands/screen.py`.
+- **Test:** two looks in one task start one process (fake CLI); the JPEG path keeps the click point exact; `--look` timing recorded (target ≤ 3 s).
+
+### F52 — A brain turn that only acted says nothing · fixed 2026-11-21
+- **What changed:** `brain_turn.answer`: a turn whose tools finished and that said nothing says "Done: <what each did>." (at most three); a turn that asked a question stays quiet (the question was said). Test: `test_a_brain_turn_that_only_acted_says_what_it_did` (test_conversation).
+- **Seen:** 09:46:08 "close the current youtube tab and switch to next youtube app": both tools ran (`input.keys` ctrl+w, `window.focus_title`), the reply was empty, so the owner heard nothing. 09:49:20 the share question was asked but the turn's own reply was empty too.
+- **Planned fix:** when a brain turn ran tools that finished and produced no words, Jarvis says a short line from the tool results ("Done: closed the tab, switched to YouTube."), and the done sound plays. A turn that asked a question says nothing more (the question was said).
+- **Files:** `jarvis/services/brain_turn.py`, `jarvis/brain/claude/tools.py` (`result_text`).
+- **Test:** a fake brain that calls two tools and returns "" gets one spoken "Done: …" line.
+
+### F53 — The hearing session is cold when an answer is expected · fixed 2026-11-21
+- **What changed:** `Listener.prewarm()`, called on every gate question (`conversation._gate_event` "confirm"): the cloud session opens ahead and is kept for the answer; a turn that starts while it is still opening takes it (never a second session, F5). Test: `test_a_question_warms_the_hearing_once_and_a_turn_takes_that_session` (test_stt).
+- **Seen:** after 30 s idle (`stt.keep_open_s`), the cloud needs ~1.2 s to connect (median of 70 turns: 1224 ms). A short answer ("yes", 1-2 s of speech) then waits for the connection. Jarvis knows an answer is coming every time it asks a question.
+- **Planned fix:** when Jarvis asks a yes/no question (gate "confirm" event) or ends a sentence with "?", open (or keep) the cloud session for the next 30 s, so the owner's answer starts on a warm session.
+- **Files:** `jarvis/stt/listen.py` (`warm()`), `jarvis/services/conversation.py` (`_gate_event`).
+- **Test:** a confirm event warms the listener (fake session opened once); no question = no extra session (F5 still holds: only one at a time).
+
+### F55 — "Send all one by one" to the WhatsApp offer went to Claude · fixed 2026-11-21
+- **What changed:** `whatsapp_words.ONE_BY_ONE_ANY / SEND_ALL_ANY` are matched anywhere in the answer; when both are said, one by one wins (each reply is read back before it goes). Test: `test_send_all_one_by_one_goes_through_them_one_by_one` (test_whatsapp_reply).
+- **Seen:** 2026-11-21 10:51:09 "send all one by one" (conf 0.87): the offer's exact word lists had neither, the loop stepped aside, and Claude asked "do you mean the screen share again, or messages to a WhatsApp group?".
+
+### F56 — A WhatsApp check held during a call hides from Claude, and its unheard offer takes the next "yes" · fixed 2026-11-21
+- **What changed:** (1) `whatsapp_reply.hold()`: an offer made while Jarvis couldn't speak is kept but not waiting (`active()` is False), so a "yes" meant for anything else is never taken by it. (2) It starts when it is said (`unhold()` after "While you were away…") or when the owner asks for the replies ("send all", "one by one", "reply to them"): Jarvis first says what the check found, then goes on. (3) Claude's snapshot now says a check finished while Jarvis couldn't speak, what it found, and which words start the replies (`check_state`, was cleared). Tests: `test_a_held_offer_never_takes_a_yes_meant_elsewhere_and_asking_for_it_says_it_first`, `test_a_check_held_during_a_call_is_told_to_claude` (test_whatsapp_reply).
+- **Seen:** 10:49:56 "WhatsApp check kept for later (in a call)" (1 draft held, 4 items in group 7); 10:51:09 the owner's "send all one by one" reached Claude, which knew nothing of the check (F55 too). The armed offer would also have taken the next bare "yes" for one-by-one.
+
+### F57 — Loading the local speech model ahead froze Jarvis for 3.6 s · fixed 2026-11-21
+- **What changed:** `stt/listen.py _preload_if_late`: on a short clip the local model loads only when the cloud still has no text 0.7 s after release (an empty cloud answer takes ≥1.2 s, so the load still starts in time when it is needed). Tests: `test_the_local_model_is_not_loaded_when_the_cloud_answers_in_time`, F16's test updated (test_stt).
+- **Seen:** 10:49:00 "yes" was heard by the cloud in 0.54 s; at 10:49:04 `local speech model loaded in 4686 ms` and `event loop was blocked for 3611 ms`, during the screen share. The load (onnxruntime) holds the CPU even in a worker thread.
+
+### F58 — "Share my entire screen on this meet" went through Claude (12.6 s) · fixed 2026-11-21
+- **What changed:** the share rule accepts the call's name ("on / in this meet, meeting, call, zoom, teams, discord") and "start sharing my screen". Test: `test_share_on_this_meet_is_a_rule_and_an_empty_search_opens_google` (test_conversation).
+- **Seen:** 10:48:43: 11.3 s until Claude asked the share question (first words 12.7 s).
+
+### F59 — "Open chrome on my work profile" opened a Google search for nothing · fixed 2026-11-21
+- **What changed:** `browser.open` with neither address nor words opens google.com (the question says "open Chrome in the work profile"); the sentence itself is now a rule (F44's), so it no longer goes through Claude. Same test as F58.
+- **Seen:** 10:48:25: Claude called `browser.open {profile: work, query: ""}` -> "open a Google search for \"\" in the Work profile".
+
+### F60 — A share is called "sharing" while the system's picker has opened a second time · fixed 2026-11-21
+- **What changed:** `actions/share.py`: (1) after VERIFY, `_no_picker_left` watches Hyprland's window list (exact, no picture) for up to 10 s; a picker that opens again is answered (the screen agent, goal `picker_goal`), at most 3 times; only when none has been open for 2 s is "You're sharing …" said; one that can't be answered is said as such. (2) A picker that opens during OBSERVE is answered at once (it waited 4 s for ESCALATE before). (3) The picker helper's request answers up to 3 portal requests of one attempt (`REQUEST_USES`, was one-shot) and is withdrawn when the attempt ends. (4) The screen agent's share goal says the picker may open twice. Tests: `test_a_picker_that_opens_again_after_presenting_is_answered_before_sharing_is_said`, `test_a_picker_that_cant_be_answered_is_never_called_sharing`, `test_one_request_answers_chromes_two_portal_requests_then_is_used_up` (test_share).
+- **Seen (owner's screenshots, 2026-11-21 11:14-11:15):** the screen agent picked Entire Screen, answered the "Windows / Outputs / Region" picker and pressed Share; Meet showed "You, presenting" and Jarvis said "You're sharing your entire screen (eDP-2)", but the picker had opened again (Chrome asks the portal once for its dialog's preview and once for the stream) and was left for the owner.
+
+### F61 — Typing into Chrome / Electron apps may drop letters; a typed newline sends · fixed 2026-11-21
+- **What changed:** `keymouse.type_text`: outside a terminal the text is pasted (`wl-copy --sensitive`, Ctrl+V) and the owner's clipboard is put back (unless they copied something meanwhile); terminals still get `wtype`. Test: `test_text_is_pasted_outside_terminals_and_the_clipboard_is_put_back` (test_hands).
+- **Found in Auren** (its live lesson: Discord typed "This is from Aure The permissions"). Jarvis typed with `wtype` up to 2000 characters, so the screen agent's typing into YouTube or Meet was at risk.
+
+### F62 — "Press ctrl+2" (go to tab 2) does nothing in Chrome · fixed 2026-11-21
+- **What changed:** `keymouse.press_keys`: a modifier with a digit is pressed by physical key on Jarvis's own uinput device (`KEY_CODES`, released in a `finally`, also by `release_all`); other shortcuts stay one `wtype` call; no uinput = `wtype` as before. Test: `test_ctrl_and_a_digit_are_pressed_as_real_keys` (test_hands).
+- **Found in Auren:** wtype's keys sit on made-up keycodes, and Chromium reads the keycode for Ctrl+1..9.
+
+### F63 — A confirmed screen-agent click isn't re-checked after the yes · fixed 2026-11-21
+- **What changed:** the screen agent pins each click to the window in front and the window under the point (`hyprland.window_at`); `screen.point` checks both just before it clicks, so a "yes" given after the screen changed never clicks something else ("ask me again so I look at the screen again"). Test: `test_a_confirmed_screen_click_lands_only_where_it_was_decided`, `test_the_window_under_a_point_is_the_topmost_on_a_showing_workspace` (test_hands).
+- **Found in Auren** (`_same_screen`): a safety gap in v1.30's first build.
+
+### F64 — "Open X on workspace N" works only for Chrome; a showing scratchpad catches new windows · fixed 2026-11-21
+- **What changed:** `app.open {name, workspace}` (and Claude's apps tool op open with workspace): the window is moved there, Jarvis goes there, and the move is checked (F44 did this for Chrome only); a showing special workspace (the scratchpad) is hidden before an app starts (`hyprland.hide_special`). Tests: `test_an_app_opened_on_a_workspace_is_moved_there_and_checked`, `test_a_showing_scratchpad_is_hidden_before_an_app_opens` (test_hands).
+- **Found in Auren** (`launch_app`, `hide_scratchpad`).
+
+### F65 — After stop-and-start, the share button opened nothing and the screen agent said "done" until time ran out · fixed 2026-11-21
+- **What changed:** `actions/share.py _escalate`: when the screen agent clicked nothing ("done" with no step: no dialog was open), the share button is pressed once more; while a dialog is open it still isn't pressed twice (F40). Test: `test_a_first_press_that_opened_nothing_is_pressed_again` (test_share).
+- **Seen:** 11:36:43 PRESS "Share screen" -> 11:36:50 agent stuck (Haiku) -> done (Sonnet, no click) twice -> 11:37:08 failed after 25 s. The share at 11:35:25 had worked (eDP-2 thumbnail, then Share, VERIFY, no picker left).
+
+### F66 — The hands-free mic heard Jarvis's own progress line as a request · fixed 2026-11-21
+- **What changed:** `conversation.progress`: in hands-free mode a progress line ("Clicking …") is only shown (bubble, captions), never spoken. Test: `test_progress_lines_are_only_shown_in_hands_free_mode` (test_conversation).
+- **Seen:** 11:35:38 "Clicking EDP, do screen photo now." (groq, conf 0.52) became a Claude turn that took a screenshot, during the share.
+
+### F67 — "Play the second result" on YouTube opened the first song again · fixed 2026-11-21
+- **What changed:** `browser/look.py`: on youtube.com/results the results are the real videos in order (`YOUTUBE_RESULTS`: video renderers by video id; Mix/radio lockups, Shorts and ads left out); the generic list counted the first song's "Mix" playlist as result 2 (its link differed only in a tracking parameter). Checked live in a Jarvis tab: 1 "तुम ही हो …", 2 "Tum Hi Ho 8K Full Song", no Mix. A YouTube result says "Playing …". Test: `test_youtube_results_are_real_videos_and_the_second_one_plays` (test_screen_agent).
+
+### F68 — "Play the second result" went to Claude, which asked instead of playing · fixed 2026-11-21
+- **What changed:** rule "play / watch / open / click the Nth result / video / song (on YouTube)" -> `browser.result` (works on the tab in front, yours too, since F41). Claude's browser tool now says op result works on the tab in front, the user's own included (it believed it could only touch its own tabs and answered "I can't see a search results list"). Live through the daemon 11:41: rule in ~2.5 s, "Playing आशिकी 2 का गाना तुम ही हो …". Test: `test_play_the_second_result_is_a_rule`.
+- **Seen:** 11:25:03 "play the second result" -> Claude (cut off); 11:25:21 "play the second result in youtube" -> screen.describe, then "What should I search YouTube for?".
+
+### F69 — A "yes" to a question Claude asked in words got "There's nothing waiting for an answer" · fixed 2026-11-21
+- **What changed:** `conv.brain_said` keeps the brain's latest words (even a reply cut off); `controls.answer`: with no gate question open, a yes/no within 60 s of the brain asking something ("?") is sent to the brain as the answer ("Yes." / "No."), once. Test: `test_a_yes_to_a_question_the_brain_asked_in_words_goes_back_to_the_brain` (test_conversation).
+- **Seen:** 11:25:13 "yes" (conf 0.95) after Claude's spoken question -> "There's nothing waiting for an answer."
+
+### F70 — "No, skip" heard as "no escape" became a WhatsApp reply "no escape" · fixed 2026-11-21
+- **What changed:** `whatsapp_reply._confirm`: after a read-back, "no" + a skip word (skip, next, escape, es que …) declines and goes to the next message; "no" + a stop word ends the loop; neither is ever a new reply. Test: `test_no_escape_after_a_read_back_is_a_skip_not_a_reply` (test_whatsapp_reply).
+- **Seen:** 11:27:19 "no escape" -> DECLINED the draft and asked `Send "no escape" to Alumni Core Team …?`.
+
+### F71 — "Pause the video" failed with "no media player is open"; a search read out a raw address · fixed 2026-11-21
+- **What changed:** "pause / play the video" with no system media player pauses the YouTube tab's own player (`web.youtube`); a site search answers "Searched YouTube for X in a new tab." (no "Opened https://…" when the title isn't drawn yet). Test: `test_pause_the_video_pauses_youtube_when_no_media_player_shows`.
+- **Seen (live test 11:41-11:42):** `media.control failed: no media player is open` while the video played; "Opened https://www.youtube.com/results?search_query=tum+hi+ho." was spoken.
+
+### F72 — Asked from another workspace, Chrome's share dialog opened out of sight and the share failed · fixed 2026-11-21
+- **What changed:** `actions/share.py` FRONT step: before pressing Share, the call's tab is brought to the front of its window and that window onto the screen (`World.bring_forward`: CDP bringToFront, then the Chrome window whose title is the tab's); after a verified entire-screen share Jarvis goes back to the workspace you were on (your work is what you share). The trace says where it was. Tests: `test_the_call_is_brought_on_screen_first_and_a_screen_share_goes_back_to_your_workspace` (test_share).
+- **Seen:** 11:34:38 and 11:36:43 (Meet in Personal on workspace 4, the owner on another workspace): PRESS, then the screen agent "stuck" (Haiku) and "done" without a click (Sonnet), twice, then failed at 25 s. 11:35:25, in the same tab while it was on screen, worked. Checked live: Meet's window is on workspace 4 while WhatsApp is on 3; window and tab titles match ("Google Meet - Google Chrome" / "Google Meet").
+
+### F73 — The screen agent called a share "done" when it had done nothing · fixed 2026-11-21
+- **What changed:** the share goal now says: done only after pressing Share or when the call shows you are presenting; nothing visible = stuck, and say what you see. The agent counts its clicks (`screen_agent.LAST`); the share presses its button again when the agent clicked nothing (F65, now also when the agent is stuck), and never more than once. Each look's reason is logged (`screen agent step …: click X in 2.1 s (why)`).
+- **Seen:** 11:34:49, 11:36:54, 11:37:02 "screen agent step 2 (sonnet): done" with 0 clicks, read by the share as success of the escalation.
+
+### F74 — The share trace kept only the newest attempt, with no result · fixed 2026-11-21
+- **What changed:** `Trace.save(result)`: `logs/share-trace.json` (the last attempt) now records the result, and `logs/share-traces.jsonl` keeps the last 20 attempts; the screen agent's steps and reasons are in the ESCALATE / AFTER notes; `python run.py share trace` shows the last attempt and the recent results. Test: `test_every_attempt_is_kept_in_the_trace_history` (test_share).
+- **Seen:** the trace file showed only 11:37:08 (a failure); the successes at 11:14, 11:15 and 11:35, and the same failure at 11:34, were only in jarvis.log.
+
+### F75 — "Open Browser Use started debugging this browser" stays on screen for good · fixed 2026-11-21
+- **What changed:** Jarvis now ends Open Browser Use's turn (`obu.end_turn`, the extension's own `turn-ended`) at the end of every Jarvis turn that drove Chrome (browser / web / share actions, in the background) and before giving a tab back. That detaches Chrome's debugger from Jarvis's tabs, which is what removes the bar (the extension's code says so); the next command attaches again by itself. No Chrome setting is changed (a flag that silences the bar would hide a security warning). Tests: `test_a_turn_that_used_the_browser_ends_open_browser_uses_turn` (test_conversation).
+- **Seen:** owner's screenshot and report 2026-11-21 ("it always shows when I share any tab or anything"). Cause: Jarvis attached for each step and never ended the turn, and a tab given back was detached only at the very end of a share.
+
+### F76 — Open Browser Use's drawn cursor stays on the Meet page after a share · fixed 2026-11-21
+- **What changed:** `browser/share.release` ends the turn while the tab is still Jarvis's, then gives it back: the extension's `turnEnded` sends "hide the cursor" to the session's tabs, while `finalize-tabs` (what releasing did alone) detaches but leaves the last cursor painted on the page. Test: `test_giving_a_tab_back_ends_the_turn_first_so_the_drawn_cursor_is_hidden` (test_share). **Not checked live yet** (Chrome wasn't running when it was built).
+- **Seen:** owner's screenshot 2026-11-21: a white arrow with a dark outline (the extension's `content-cursor.js` overlay, not the system pointer) left on the Meet tiles after the share started.
+
+### F77 — WhatsApp checked and spoke by itself with "Watch my groups" off · fixed 2026-11-21
+- **What changed (owner's choice: one switch for both):** `services/whatsapp.py realtime_due` now also needs "Watch my groups" (`periodic.enabled`), so off means no checks by itself at all, periodic or real-time; turning it off also drops what such a check kept to say later (and its held offer), and held words are said only while watching. The web UI text says so. `realtime.enabled` stays as an inner setting (on). Test: `test_watch_my_groups_switches_the_real_time_checks_too` (test_whatsapp_reply).
+- **Seen:** checks nobody asked for at 11:26, 11:49 (digest said) and 11:56 (kept for later, in a call), with periodic checks off. They were the real-time checks (D131: every 30 s, 14 of 15 groups in auto), on by their own setting with no switch in the web UI; the owner flipped "Watch my groups" on and off at 11:58 to stop them, which changed nothing.
+
+### F78 — "Open Chrome with my work profile" shows "About" and a blank page, then fails · fixed 2026-11-21 (partly: see note)
+- **What changed (ported from Auren's browser code):** `obu.open_tab` tries once more after 1 s when Chrome gives no tab id; `obu.call` re-scans and retries once when a profile's socket is dead (waits up to 3 s for the new socket). Tests: `test_a_missing_tab_id_is_tried_once_more_and_a_second_failure_is_said`, `test_a_dead_socket_is_rescanned_and_the_command_tried_again` (test_browser). **Note:** not checked live; if the Work window still shows a blank page after both tries, `ensure()` must also test the socket (still to do).
+- **Seen:** 2026-11-21 12:51:35 and 12:56:35 (`rule browser.open`): `browser: createTab response did not include numeric tab id`, then the "crashes its head" mishap. Work (Profile 1) was listed as connected since 12:46:15 (a Chrome session restore after the reboot), so Chrome was not launched; the owner saw a restored "about" / blank window that Jarvis never loaded a page into. At 12:37 the same request worked because the window was freshly launched.
+- **Likely cause:** `obu.ensure()` trusts the "connected" flag and never tests the socket; the Work extension connection is stale (service worker asleep or its window gone), so `open-tab` returns no tab id. `obu.open_tab()` has no retry and no fallback.
+- **Planned fix:** (1) when `createTab` gives no id, re-scan fresh, launch Chrome in that profile with the URL, wait for the extension, and try `open-tab` once more; (2) say plainly what failed if it still does; (3) never leave a blank window open after a failure.
+- **Files:** `jarvis/browser/obu.py` (`ensure`, `open_tab`), `jarvis/actions/browser.py` (`_open`).
+- **Test:** a fake `command` that returns no tab id once: the open retries and succeeds; twice: a clear spoken failure.
+- **Found in Open Browser Use's code (2026-11-21, `~/Documents/open-browser-use`):** the "About" / blank page is OBU's own `createTab` (`apps/chrome-extension/background.js:348`, `createBackgroundTab` at 1424): it always opens an `about:blank` tab in the focused (or first) window, and if Chrome has no normal window it creates a whole new window with `about:blank`. The CLI's `open-tab` (`cmd/open-browser-use/main.go:1445`) then loads the URL with `Page.navigate`; if anything fails between those two steps the blank tab or window stays. "createTab response did not include numeric tab id" is raised at `main.go:1455` when the extension's reply has no `id`; OBU gives no reason. Auren retries it once after 1 s (`hands/browser.py browser_open`); Jarvis now does too (see F94 for the leftover blank tab).
+
+### F79 — "Open my email" went to the Personal profile when the owner's mail is in Work · fixed 2026-11-21
+- **What changed:** with no profile named, `profile_for` keeps to the profile of Jarvis's current tab (`CURRENT`), and only with no Jarvis tab uses the default setting (Personal, the owner's choice). A named profile always wins. Test: test_with_no_profile_named_jarvis_keeps_to_the_profile_it_is_working_in. The "say so after a failed open in X" part is covered by F78's spoken failure.
+- **Seen:** 2026-11-21 12:51:59 to 12:52:09: `web.page` launched Personal (Default). The owner then had to say "check my email on my work profile" (12:52:49). Also "open Chrome on my Work Profile" at 12:51:35 had just failed (F78), so Claude took the other profile.
+- **Likely cause:** with no profile named, `profile_for` picks the default (Personal); the failure of F78 and the last-used profile are not considered.
+- **Planned fix:** when the last browser action was in a profile, use it for the next page request unless a profile is named; after a failed open in profile X, say so instead of switching silently.
+- **Files:** `jarvis/actions/browser.py` (`profile_for`), `jarvis/brain/claude/tools.py`.
+- **Test:** open in Work, then "open my email": Work is used.
+
+### F80 — `browser.click` fails with "that element changed since the page was read" and the turn ends · fixed 2026-11-21
+- **What changed (second pass, owner's choice):** clicks and typing now name an item by its NUMBER from the last read or by WORDS of its label (Auren's way, `page.target`), always against the latest read; the pinned-ref name re-check and `_find_again` were removed, so a re-drawn page can no longer say "changed since the page was read". The risky-word check (Send, Pay, Delete …) still asks first, but it no longer re-checks the element after the yes. Argument `ref` became `target` (`browser.click`, `browser.type`, the brain tool); read output shows `[12] button "Send"`. Tests: number, label words and missing item in test_browser_agent.
+- **First pass (replaced):** the real cause was the name check in `browser_agent._click`: the snapshot stores names cleaned and cut to 100 characters, but the live name was compared raw, so any long name (a Gmail row, a Sheets result) always counted as "changed". `page.same_name` compares them the same way; if the name really changed, `_find_again` takes a fresh look and uses the one element with the same role and name (else refuses as before). `act.click` also no longer presses what covers the element (Auren's aim): it uses a script click instead. Tests in test_browser_agent: long name, renamed element found again, two twins refused, covered / uncovered click.
+- **Seen:** 2026-11-21 12:38:15 (Google Sheets search) and 12:55:15 (Gmail, opening the Coding Club mail).
+- **Likely cause:** the page re-renders between `browser.read` and `browser.click`; the stale-element guard fails the action and Claude does not read again.
+- **Planned fix:** on this error the tool re-reads the page, re-finds the element by its role and name, and clicks once; if it is gone, say so. Do not end the turn.
+- **Files:** `jarvis/actions/browser.py`, `jarvis/browser/act.py`, `jarvis/brain/claude/tools.py`.
+- **Test:** a fake page that changes once between read and click: the click lands on the same element after a re-read.
+
+### F81 — "Click / open the first result" fails on pages that are not YouTube or Google search · fixed 2026-11-21
+- **What changed:** when a page has no result links, `look.results` falls back to the page's list rows (`look.ROWS`: `[role=row]`, `[role=option]`, `[role=listitem]`, table rows in the main part; header rows skipped). `browser.result` scrolls the chosen row into view (`look.row_point`), clicks it, and double-clicks if one click opened nothing (Drive, Sheets); still nothing = "I clicked X but nothing opened". Test: `test_the_first_row_of_an_app_list_is_opened_by_a_click` (test_browser_agent). Live: the row list read right on a real page (GitHub's file list); the click itself not tried on Gmail.
+- **Seen:** 2026-11-21 12:38:43 (voice rule), 12:38:52 and 12:55:57 (Claude): `browser.result` says "I can't tell the results apart on this page" on Google Sheets search results and the Gmail list.
+- **Likely cause:** `browser.result` (F67/F68) only knows YouTube and Google search layouts, but the fast rule fires on any page.
+- **Planned fix:** when the page is not a known results page, fall back to the first link or row in the page's main list (from `browser.read`), or hand the turn to Claude with the element list instead of failing.
+- **Files:** `jarvis/brain/fastpath/web_rules.py`, `jarvis/actions/browser.py`.
+- **Test:** a Gmail-like list and a Drive-like list: "open the first result" opens the first row.
+
+### F82 — The voice rule "click on X" gives up before the browser tools are tried · fixed 2026-11-21
+- **What changed:** the cause was the name, not the order: the rule already tries the page's own elements first (`web.click`), but "all mail section" never matched "All Mail". `skills.named` now drops words naming the kind of place (`PLACE_WORDS`: section, tab, folder, option, menu, label, icon, page) and, last, accepts a label holding all the words in any order. Test: `test_click_on_the_all_mail_section_finds_the_all_mail_link` (test_screen_agent).
+- **Seen:** 2026-11-21 12:53:21: "click on the all mail section" ran `web.click` then `screen.click`, both failed ("nothing called 'all mail section'"; "I can't see it on the screen"), then the mishap. About 25 s later Claude's `browser.click` did it from "go to all mails section".
+- **Likely cause:** the rule's fallback chain is `web.click` then `screen.click` and never `browser.read` + `browser.click` (OBU) for a profile the owner is working in.
+- **Planned fix:** when a Jarvis browser tab is current, the rule tries the OBU page elements first; fuzzy-match "all mail" to the "All Mail" label.
+- **Files:** `jarvis/actions/screen.py`, `jarvis/brain/fastpath/rules.py`, `jarvis/actions/browser.py`.
+- **Test:** "click on the all mail section" with a page that has an "All Mail" link clicks it.
+
+### F83 — Browser turns lose "it" when Claude restarts mid-task (rollover) · fixed 2026-11-21
+- **What changed:** the page Jarvis last opened or changed (title, address, profile) is kept in `actions/browser.py PAGE` (`note_page`, called by `browser.open`, a click that changed the page, and `browser.result`) and put in every snapshot for 10 minutes (`browser.page_line`, `orchestrator.snapshot`), so a fresh Claude process after a rollover knows which page "it" is. The rollover size was not changed (Claude's tool results can't be trimmed from outside its process). Test: `test_the_page_jarvis_is_on_is_in_every_snapshot_even_after_a_rollover` (test_browser).
+- **Seen:** 2026-11-21 12:54:19 and 12:55:54: "claude stopped: rollover (long conversation)" twice in 95 s. After the second, "Yes, open it again" had no meaning and `browser.result` failed (F81). Same family as F2.
+- **Likely cause:** the current page, profile and last opened mail are not in the snapshot given to a new Claude process, and rollover is too early for short browser turns (haiku, each tool read is large).
+- **Planned fix:** put the current browser profile, tab title and URL in the snapshot; trim big `browser.read` results in the history so rollover happens later.
+- **Files:** `jarvis/brain/claude/agent.py`, `jarvis/brain/orchestrator.py`.
+- **Test:** after a rollover, "open it again" resolves to the last page.
+
+### F93 — Open Browser Use still shows in Chrome on every tab the owner opens, after F75/F76 · fixed 2026-11-21 (Jarvis side; owner to confirm)
+- **What changed:** Chrome shows its "started debugging this browser" bar on EVERY tab while any tab of that profile has a debugger attached, so one attach left behind looks like OBU "on every tab". Now `obu.call` remembers each profile sent a page command (`obu.USED`); the turn is ended after ANY turn that used Chrome (rules, failed steps, tab searches, not only browser/web/share kinds), in every profile that (re)connects (`services/browser.heartbeat`, covers Jarvis restarts and Chrome reopening) and at shutdown (`browser.end_all`). Tests: `test_every_profile_jarvis_drove_is_remembered_and_its_turn_ended` (test_browser), `test_a_turn_that_used_the_browser_ends_open_browser_uses_turn` (test_conversation). Live: turn ended in the connected profile with no error; on restart both profiles got it. If something still shows, a screenshot is needed (it would then be OBU's page scripts, F95).
+- **Seen:** owner's report 2026-11-21 (after the debugging-bar fix): the Open Browser Use extension still appears in Chrome whenever the owner opens any tab. The owner finds this embarrassing (screen shares, meetings); it must not show on the owner's own tabs.
+- **What is known:** F75/F76 only call `turn-ended` after a Jarvis turn that drove Chrome (`conversation.py:200` runs `obu.end_turns`; `share.py:66`). That detaches the debugger from Jarvis's tabs only. It does nothing about what the extension shows on other tabs. Not yet confirmed what exactly shows (the "started debugging this browser" bar, a drawn cursor, the toolbar icon or badge, a tab-group label, or a side panel); the log has no entry for it.
+- **Likely causes (to check in this order):** (1) a debugger attach is left on the owner's own tabs (a tab given back, or a `getUserTabs` / user-tab read, F46) and `turn-ended` is never sent for that profile because it ran in a different profile or after a failed step (F78: a profile with a stale socket is skipped by `end_turns`); (2) the content script (`content-cursor.js`) is injected into every tab, so its overlay or badge shows everywhere, not only in Jarvis's tabs; (3) the end-of-turn call runs only after turns that went through the conversation, not after rule actions (`browser.open` by voice) or a daemon restart.
+- **Planned fix:** (1) ask the owner for a screenshot or the exact thing shown, and reproduce with a fresh Chrome profile; (2) end the turn in every connected profile after every browser action, including rule-routed ones and failures, and at daemon start and stop; (3) if the content script is the cause, limit it to Jarvis's own tabs or hide it unless a Jarvis turn is running (ask the extension's `turn-ended` to remove it everywhere); (4) as a last resort, show a clear "Jarvis is using this browser" state only while a turn runs, and nothing at other times.
+- **Files:** `jarvis/browser/obu.py` (`end_turn`, `end_turns`), `jarvis/services/conversation.py`, `jarvis/actions/browser.py`, `jarvis/browser/share.py`.
+- **Test:** after a voice-rule `browser.open`, a failed open and a share, `turn-ended` has been sent to every connected profile; a fake extension that is "still attached" after a turn fails the test.
+- **Found in Open Browser Use's code (2026-11-21):** (1) OBU registers two content scripts in EVERY page (`background.js:20-35`, `matches: ["<all_urls>"]`, `runAt: document_start`, `content-webmcp-main.js` in the page's own world and `content-webmcp-bridge.js` isolated). They are on by default: the switch `OPEN_BROWSER_USE_WEBMCP_ENABLED` in the extension's storage turns them off only when it is `false` (`WebMcpGate`, line 250). So OBU's code runs in every tab the owner opens, whether or not Jarvis is using the browser. (2) `turn-ended` (`background.js:871`) only detaches the debugger and drops the cursor on the SESSION's tabs; it does not touch other tabs or these scripts. (3) Chrome's "started debugging this browser" bar shows only on tabs the extension attached to. (4) Jarvis's tab group carries the session name; a group titled "Open Browser Use xxxxxxxx" is OBU's old default name (`LEGACY_SESSION_GROUP_TITLE_PATTERN`, line 15).
+- **Added to the plan:** look in the extension's popup for the WebMCP switch and turn it off (or set it from Jarvis once, through the extension's storage); check the exact thing shown with a screenshot; Auren never calls `turn-ended` or reads user tabs, so it does not show this.
+
+### F94 — A failed or half-done `browser.open` leaves an empty `about:blank` tab or window · fixed 2026-11-21
+- **What changed:** `obu.open_tab` closes any Jarvis tab that appeared during a failed try (createTab error or no id), keeping the tabs from before; `browser.open` closes its new tab when the page then can't be read. A window Chrome opened for a profile that never connected is left alone (it is your profile's own window, not an empty tab). Test: `test_a_failed_open_leaves_no_empty_tab_behind` (test_browser). Live: `usertests/browser.py --open example.com` PASS (open 1.7 s, read, close).
+- **Seen:** 2026-11-21 12:51:35 and 12:56:35: after `createTab failed` / no tab id the owner saw "About" and a blank page in the Work profile (see F78).
+- **Likely cause:** OBU opens `about:blank` first and navigates after (F78 note). Jarvis (`browser/obu.py open_tab`, `actions/browser.py _open`) never closes that tab when the later step fails, and `ensure()` may have launched a window that then stays empty.
+- **Planned fix:** when `open_tab`, `navigate` or `wait_ready` fails after a tab was made, close that tab (`finalize-tabs` with no keep) and say what failed; after a launch by `ensure()` that ends in failure, leave no empty window we opened (only ours, never the owner's own windows).
+- **Files:** `jarvis/browser/obu.py`, `jarvis/actions/browser.py`.
+- **Test:** a fake where `open-tab` makes a tab and the navigate fails: the tab is closed and the failure is spoken.
+
+### F95 — Open Browser Use itself: missing tab id, no window check, and extension code in every tab · fixed 2026-11-21 (Jarvis side; upstream issue needs the owner's OK)
+- **What changed:** `jarvis doctor` now shows, per profile, whether OBU's page scripts are switched off (`profiles.webmcp_off` reads the extension's own storage files; WARN while on). Live: both profiles report "on" (the default). The popup has no switch: to turn them off, open chrome://extensions, Developer mode, Open Browser Use, "service worker", and run `chrome.storage.local.set({OPEN_BROWSER_USE_WEBMCP_ENABLED: false})` in its console (Jarvis does not use WebMCP). Retry/cleanup on Jarvis's side is F78/F94. Nothing was posted upstream. Test: `test_the_doctor_reads_whether_obus_page_scripts_are_switched_off` (test_browser).
+- **Seen:** the same events as F78 and F93. Cause is in OBU, not Jarvis: `createTab` returns no `id` in some states (profile just reopened, no normal window, stale host); `chooseWindowId` (`background.js:1442`) takes the focused or first window and does not check it is a visible, usable one; the WebMCP scripts load in all pages by default.
+- **Planned fix:** (1) keep Jarvis's retry and cleanup (F78, F94); (2) turn the WebMCP switch off in the owner's extension and have `jarvis setup` / `jarvis doctor` check it; (3) if the owner agrees, write an issue for github.com/iFurySt/open-browser-use with the three findings (nothing is posted without the owner saying so); (4) Jarvis pins version 1.1.0, so any upstream fix needs a version bump and a new checksum.
+- **Files:** `jarvis/browser/obu.py`, `jarvis/cli.py` (doctor), docs.
+- **Test:** the doctor check reports the switch state.
+
+### F96 — "Play Tum Hi Ho" was typed as English sound-alikes ("tom he who", "tumhel") · fixed 2026-11-21
+- **Seen:** 2026-11-21 09:45:39, 09:45:52 and 11:24 (`hearing.jsonl`). AssemblyAI (English only) heard "in youtube search tom he who song" / "search for tumhel song"; Groq heard "Tum Hi Ho" every time.
+- **Cause:** (1) a "confident" AssemblyAI (≥ 0.75) was acted on without waiting for Groq; (2) Groq's Hindi came back in Urdu letters and the junk filter dropped it as "letters from another script"; (3) Hindi in Devanagari was passed on unconverted.
+- **What changed (owner's choice: Groq first, AssemblyAI second, D146):** `stt.primary = groq` (default): every turn waits for Groq and `whisper.choose_groq_first` acts on its text; AssemblyAI's text is used only when Groq hears nothing, fails, or plainly guesses a wrong language on English (Polish "Jest głód rudy" for "yes go through them"). A yes/no to an open question still goes at once. Urdu letters → asked again as Hindi; every Groq answer goes through `whisper.roman` (Devanagari → typed Hinglish, "तुम ही हो" → "tum hi ho"), now the only converter (the fast path's copy was removed). The prompt read-back filter needs half the prompt copied: "workspace 5 pe jao, WhatsApp kholo" (one of the prompt's examples, said for real) was dropped in the live check. `stt.primary = cloud` restores the old order.
+- **Tests:** test_hearing (Groq first: song, wrong language, failure, Urdu retry, Devanagari, read-back). Live with Jarvis's own voice: 5/5 right, Groq 350–650 ms.
+
+### F97 — Share sticks after the picker answers: Chrome's own "Share" dialog is never answered · fixed 2026-11-21
+- **What changed (D147):** Chrome's box is read with OCR on this computer (`share_pick.answer_box`): 1 s after the picker's answer (or after the press, for a tab), at most 3 reads 2 s apart; it clicks the tab's title (tab share) and the "Share" word on the line with "Cancel", with the real pointer, only in a focused Chrome window. If nothing can answer it, Jarvis says "Click Share in Chrome's box" at the first escalation and keeps watching; the failure names "screen pictures are set to never". A tab share no longer needs the picker helper. The Enter-on-focus and Chrome-flag ideas were not used (Enter can't pick a tab; the flag changes Chrome for every start). Tests: test_share (box answered without the cloud, owner told to click, Share beside Cancel).
+- **Seen:** 2026-11-21 15:51 to 15:57, 6 tries, 5 failed at 25 s (`share-traces.jsonl`): PRESS "Share screen" → the picker helper answered "monitor" in 0.3 s → no new window → ESCALATE twice "nothing to press on the page, and the screen agent is off" → failed. The one success (15:55) went presenting at 19.9 s, most likely the owner clicking Share by hand.
+- **Cause:** after the portal pick, Chrome shows its "choose what to share" dialog with a **Share** button *inside the call's own window* (tab-modal). `share._run` only presses Enter on a dialog that opens as a NEW Hyprland window, so it never fires. The fallback (the screen agent) is off because `privacy.screen_to_cloud` was set to `never` from the web UI at 12:41:54; until then the agent clicked that Share button (11:55 trace: "click Share (Entire screen is selected in the Chrome dialog)").
+- **Planned fix:** (1) after the helper's ack, if the page isn't presenting within ~1 s and the page has lost focus (`document.hasFocus()` is false while a Chrome dialog is up), press Enter on the call's window through `enter_on` (focus checked, no blind Enter; Share is the dialog's default button); retry once at the first escalation. (2) Optional, owner's choice: Chrome's `--auto-select-desktop-capture-source="Entire screen"` in `~/.config/chrome-flags.conf` skips Chrome's dialog entirely (a system change: `share setup` would offer it). (3) When no step can answer the dialog, say at the first escalation "Click Share in Chrome's dialog" instead of staying silent for 25 s, and keep watching until the budget ends. (4) The failure message names the real reason: "screen pictures to the cloud are set to never".
+- **Files:** `jarvis/actions/share.py` (`_run`, `_escalate`, `World`), `jarvis/browser/share.py` (a focus check script).
+- **Test:** a fake World where the helper acks, no window opens and the page has no focus: Enter is pressed once on the call window and VERIFY follows; with the page focused, no Enter.
+
+### F98 — "Stop everything" doesn't stop a running share attempt · fixed 2026-11-21
+- **What changed:** `share.cancel()` (called by `controls.stop_everything`) sets `STATE["stop"]`; the OBSERVE loop checks it every tick, withdraws the picker request, releases the tab and says "Stopped the share, as you asked". Test: test_stop_everything_ends_a_running_share_at_the_next_tick.
+- **Seen:** 2026-11-21 15:57:40 to 15:57:56: 16 × "stopped everything (cli)" while `share.start` kept going until its 25 s budget ran out (15:57:55).
+- **Cause:** `share.run` loops in a worker thread; `controls.stop_everything` cancels the turn, questions and checks, but nothing tells the share loop to stop.
+- **Planned fix:** a stop flag in `share.STATE` that `stop_everything` sets; the OBSERVE loop checks it every tick, then withdraws the picker request, releases the tab and returns "Stopped the share".
+- **Files:** `jarvis/actions/share.py`, `jarvis/services/controls.py`.
+- **Test:** a share in OBSERVE plus stop_everything: the loop ends within one tick, the request is withdrawn and the tab released.
+
+### F99 — The screen agent was told to share "the call's own tab" for a tab share · fixed 2026-11-21
+- **Seen:** 16:34:03-16:34:27: for "share my YouTube tab" the agent clicked "the call's own tab", then "Meet window preview in picker" twice; the share may have been the Meet window, not the YouTube tab.
+- **Cause:** `share_goal` still had its pre-D147 tab text and also told the agent to expect a separate picker.
+- **What changed:** the tab goal names the tab's title, says never the call's own tab, and that a tab share has no separate picker (close one if it opens). Goals moved to `share_pick.py`. Test: test_the_screen_agent_is_told_the_tab_by_name_never_the_call.
+
+### F100 — Chrome's box: OCR never found Share beside Cancel · fixed 2026-11-21
+- **Seen:** every live box read (16:21, 16:32, 16:33:47 "picked the tab; no Share button seen"); the screen agent pressed Share each time.
+- **Cause:** tesseract's sparse mode (`--psm 11`) gives separate buttons separate "lines" (checked live: 94 words in 63 lines), so "Cancel" and "Share" never shared a line key.
+- **What changed:** `share_point` pairs them by position (same height within 0.8 × text height, at most 400 points apart); after picking a tab it waits 0.4 s before reading again (Share is enabled a moment later). Test: test_share_beside_cancel_is_found_by_position_when_ocr_puts_them_on_separate_lines.
+
+### F101 — Switching shares ("instead") failed: "I can't find the share button" · fixed 2026-11-21
+- **Seen:** 16:33:29: STOP pressed "Stop presenting", then PRESS 0.1 s later found no share button.
+- **Cause:** Meet redraws its Share button a moment after the share stops.
+- **What changed:** PRESS waits up to 3 s (`BUTTON_WAIT_S`) for the share button. Test: test_after_stop_presenting_the_share_button_is_waited_for.
+
+### F102 — "Turn off screen share" was misheard as "Don't open screen share" and nothing stopped · fixed 2026-11-21
+- **Seen:** 16:34:41: AssemblyAI "turn off screen share" (0.64), Groq "Don't open screen share.", Groq first kept Groq's; Claude then said it had "stopped" without doing anything.
+- **What changed:** (1) "turn off / end / close / stop (my) screen share(ing)" are rules for share.stop; (2) the Groq-first referee keeps AssemblyAI's text when they disagree and only AssemblyAI's words are a known command (the listener's new `is_command`, from `orchestrator.decide`). Tests: share rules, test_groq_first_keeps_the_cloud_when_only_its_words_are_a_known_command.
+- **Not fixed:** Claude claiming an action it didn't take ("I've stopped …" with no tool call) is a prompt matter, not addressed here.
+
+## Priority 2 — reliability
+
+### F4 — Voice-owner check denies the owner · fixed 2026-11-21
+- **What changed (D127, owner's choice: option c):** the log had 10 speaker checks and the owner never scored "you" (0.25 to 0.52 on three mics), so (a) would never help. (1) `actions/policy.py`: a change asked by an unrecognised voice (guest) is now a question, not a refusal; only a key or a button answers it (`Gate.answer` refuses origin guest; the control words already refuse a guest's yes). Jarvis says "I didn't recognise your voice. … Press Super Y or click Yes." WhatsApp send/delete, "deny" actions and protected settings stay denied for a guest. (2) `audio/voiceprint.py speech_only`: silence is cut out before comparing (enrol and check), which should raise your scores. (3) `run.py enrol` prints which microphone it records from. **Owner to do:** re-enrol (`python run.py enrol`) with the mic and noise filter you use for hands-free (clean_mic), then `python run.py enrol --test`. Tests: `test_an_unrecognised_voice_asks_and_only_a_key_answers`, `test_a_guest_may_read_but_a_change_waits_for_a_key`, `test_silence_is_cut_before_the_voice_is_compared` (test_handsfree_safety).
+- **Found 2026-11-20:** the log shows the denial WAS spoken at once (17:16:17, with the Super Z hint), so the remaining problem is the threshold: the owner scored 0.507, between `handsfree.voice_reject` 0.40 and `voice_accept` 0.55 ("unsure" = guest). **Question for the owner before coding:** (a) count "unsure" as you if your voice was recognised ("you") in the last ~2 minutes of the hands-free session ("other" stays denied); or (b) lower `voice_accept` to 0.50; or (c) an unsure voice gets a yes/no question answered only by key or button. Also run `python run.py enrol --test` to see your real scores.
+- **Seen:** `app.open` denied "only your own voice can change things; press Super Z" at 11-17 17:43 (just after hands-free mode was turned on) and 11-16 14:17; `workspace.go` denied at 11-17 11:25.
+- **Likely cause:** the owner-voice check is too strict in hands-free mode or with quiet speech.
+- **Planned fix:** review the threshold and the hands-free path; when it denies, say so out loud and offer the Super Z hint once, instead of staying silent.
+- **Files:** `jarvis/audio/handsfree.py`, `jarvis/actions/` (the guest check), `jarvis/core/config.py`.
+- **Test:** hands-free test where the owner's voice passes and a different voice is still denied.
+- **Seen again 2026-11-19 17:16:17:** hands-free "close youtube" (cloud conf 0.953) → `voice check: unsure (score 0.507): answered as a guest` → `app.close` denied. The owner got the Super Z message only after saying it a first time.
+- **Seen again 2026-11-20 21:12 to 21:13 (hands-free, headphones, `clean_mic`):** the owner's own voice scored `other` 0.325, 0.245 and 0.274 and `unsure` 0.424 (`switch to workspace 4` denied twice, "jarvis" and "works" went to the agent as a guest). Four failures in a row suggest the enrolled voice does not match the **clean_mic (RNNoise) chain**, not just a threshold: re-enrol through the same mic chain and re-run `python run.py enrol --test`.
+
+### F5 — Cloud STT "Too many concurrent sessions" · fixed 2026-11-20
+- **What changed:** `stt/listen.py`: every session closing in the background (a dropped kept session, a non-kept one after `finish`) is tracked in `Listener.closing`; `_connect` waits up to `CLOSE_WAIT_S` (1.5 s) for them before opening a new one, and on a "too many / concurrent" refusal waits `RETRY_WAIT_S` (0.6 s) and tries once more before local speech. Test: `test_only_one_cloud_session_is_open_and_a_busy_refusal_is_tried_again` (test_stt).
+- **Seen:** 11-17 02:07 and 02:08: AssemblyAI refused the session, local speech was used, and the daemon restarted at 02:08.
+- **Likely cause:** an old websocket session is still open when a new one starts.
+- **Planned fix:** close the previous session before opening a new one; allow only one at a time; on this specific refusal wait a moment and retry once before using local speech.
+- **Files:** `jarvis/stt/cloud.py`.
+- **Test:** a fake client that refuses when two sessions are open; assert only one is ever open.
+- **See also F16** (2026-11-19: cloud returned nothing six times; one blank-reason timeout).
+
+### F6 — Overlay command fails during shutdown · fixed 2026-11-20
+- **What changed:** `main.py`: the first thing the shutdown path does is replace every command (socket and web UI share the table) with `refuse_while_stopping`, which answers "Jarvis is shutting down"; nothing new starts while the parts close. Test: `test_a_command_during_shutdown_gets_a_plain_refusal` (test_daemon).
+- **Seen:** 11-17 02:08:12 `command answer from overlay failed: cannot schedule new futures after shutdown`.
+- **Likely cause:** the executor is shut down while the IPC socket still accepts commands.
+- **Planned fix:** stop accepting commands first, then shut down the executor (one shutdown path, AGENTS.md §5).
+- **Files:** `jarvis/ipc/commands.py`, `main.py` / the daemon shutdown code.
+- **Test:** send a command during shutdown; expect a clean "shutting down" answer, no traceback.
+
+### F15 — Hands-free mode: self-trigger, apology spam and long empty captures · fixed 2026-11-21
+- **What changed:** (1) `services/handsfree.py _chunk`: "Jarvis" is ignored while Jarvis speaks and 1 s after (`WAKE_QUIET_S`); only "stop" interrupts it. (2) `conversation._voice_turn`: a wake word / follow-up with nothing heard ends with the stop earcon, no "Sorry, I didn't catch that". (3) `audio/handsfree.py Endpointer.MAX_S` 15 -> 10 s. (4) `control.py`: misheard forms ("hands pre", "handspring", "hands to remove", "hand free" …). (5) Claude is told hands-free exists and its words. Tests: `test_its_own_jarvis_while_speaking_is_not_a_wake_word`, `test_misheard_hands_free_words_still_switch_it` (test_handsfree), `test_a_wake_word_with_nothing_heard_ends_quietly` (test_handsfree_safety).
+- **Where it stopped (2026-11-20):** code read, nothing changed yet. Plan: (1) `services/handsfree.py _chunk`: ignore "jarvis" wake hits while `conv.speaker.busy` and for ~1 s after Jarvis stops speaking (only "stop" may barge in), or require a higher keyword score then; (2) `services/conversation.py _voice_turn`: when the command came from the wake word / follow-up window and nothing was heard, end silently (earcon only) instead of "Sorry, I didn't catch that"; (3) `audio/handsfree.py Endpointer`: cap a capture at ~6 s without speech; (4) `brain/fastpath/control.py`: fuzzy hands-free phrases ("hands pre", "handspring", "hands to remove", "hand free") for on/off; (5) `brain/claude/agent.py`: tell Claude hands-free mode exists ("turn it on/off by saying hands free on/off"). Tests per the bug's Test line.
+- **Seen:** 2026-11-19 17:15 to 17:19. (1) 17:15:14 "wake word (barge-in)" 2.4 s after "Hands-free on. Say Jarvis when you need me." was spoken, so Jarvis likely heard its own voice. (2) Three times (17:15:19, 17:15:55, 17:16:27) a wake/follow-up heard nothing and Jarvis said "Sorry, I didn't catch that." (3) One empty capture ran 11.3 s. (4) "turn off hands free" took three tries (17:18:46 "turn off hands to remove" was dropped, 17:18:50 "turn off handspring" went to the agent, 17:19:01 worked), and "turn on hands pre mode" got the false answer "I don't have a hands-free mode".
+- **Likely cause:** the wake word is not muted while Jarvis speaks; an empty follow-up is treated like a failed command; the end-of-speech timeout is too long in noise; the control phrases for hands-free are exact-match only.
+- **Planned fix:** ignore the wake word during our own speech (or use a barge-in threshold higher than echo). A follow-up with no speech ends silently. Cap a follow-up capture (about 6 s of silence). Fuzzy-match "hands free on/off" in the control rules, and tell the agent hands-free exists.
+- **Files:** `jarvis/audio/handsfree.py`, `jarvis/stt/listen.py`, `jarvis/brain/fastpath/control.py`, `jarvis/brain/claude/tools.py`.
+- **Test:** wake word during TTS is ignored; an empty follow-up says nothing; "turn off handspring" / "hands pre mode" match the control rules.
+- **Seen again 2026-11-20 21:12:07:** "wake word (barge-in)" 2.2 s after "Hands-free on…", and 21:12:12 Jarvis's own words "when you need me" were heard as the owner's turn (the echo check did not catch it); 21:13:35 another barge-in right after the owner spoke. Hands-free ended by the overlay at 21:13:42 after "turn off hands free mode" got `voice can check turn off hands free mode` (agent, not the control rule).
+
+### F16 — Cloud speech returns nothing for short phrases; local fallback is slow and wrong · fixed 2026-11-21
+- **What changed:** (1) `stt/cloud.py finish`: when speech was recorded and no word came by `final_timeout_s`, one extra `LATE_FINAL_S` (0.6 s) wait before local. (2) `stt/listen.py`: on a clip up to 3 s, the local model starts loading at key release while the cloud answers (only if it is on disk; never a download); `local.load` counts as use. (3) The warning names the exception type. Tests: `test_a_late_final_after_the_time_limit_is_still_caught`, `test_the_local_model_is_loaded_while_the_cloud_answers_a_short_clip` (test_stt). **Not tried live yet;** whether the cloud's empty answers drop is to be read in the log.
+- **Seen again 2026-11-20:** "cloud returned nothing; tried local" at 20:18:33 (1.9 s), 20:37:33 (1.2 s, local heard "The skip"), 20:37:41 (2.0 s, "Es que") and 20:38:15 (6.9 s, nothing at all), plus 13:45:57 ("Close the chart." for "close the chat"). Local model reloads still cost 2.7-3.3 s (F7). This now causes F22.
+- **Seen:** 2026-11-19, six times "cloud returned nothing; tried local" on 1 to 2.5 s audio ("Yes.", "It's good.", "I can be able to", "Uh definitely."). Local added 1.2 to 4.7 s (model reload after the 600 s idle unload: 3974, 2915, 2445 ms). 17:06:44 logged `cloud speech failed, using local: ` with an empty reason (a `TimeoutError` with no text).
+- **Likely cause:** the cloud session closes or is not yet open for very short audio (see F5); the error text is lost when the exception has no message.
+- **Planned fix:** log the exception type with the reason; retry cloud once for short audio before local; keep the local model warm during a session (F7).
+- **Files:** `jarvis/stt/cloud.py`, `jarvis/stt/listen.py`.
+- **Test:** a fake cloud that returns nothing once then text: the retry is used; the log line names the exception type.
+- **Seen again 2026-11-20 evening:** "cloud returned nothing; tried local" at 21:13:25 ("What's can you?", 0.9 s) and 22:48:04 ("Yes.", 1.8 s; it worked as a confirmation). Each time the local model had to load (3229 ms and 3288 ms, `local speech model loaded`). The cloud also gave low-confidence texts for dictation (0.62 to 0.73, see F28).
+
+### F54 — After an update the running Jarvis keeps the old code, silently · fixed 2026-11-21
+- **What changed:** `main.py`: every 60 s the code on disk is compared with the code running; newer code logs once and shows "Restart to update" in the web UI header (never a restart by itself). New command `python run.py restart` (restarts the systemd service). Used live 11:04: restarted cleanly on the new code. Test: `test_newer_code_on_disk_is_noticed_once` (test_conversation).
+- **Seen:** 2026-11-21: v1.30 and the F38-F47 fixes are on disk, but the daemon started at 09:42 still runs the old code until it is restarted; nothing says so.
+- **Planned fix:** at start, note the newest modification time of `jarvis/**/*.py`; the 10-minute housekeeping checks it, and when code changed it shows "Jarvis was updated: restart to use it" in the web UI and bar (never restarts by itself: a turn or a share may be running). `python run.py restart` does the restart.
+- **Files:** `main.py`, `jarvis/services/conversation.py` (housekeeping), `jarvis/cli.py`.
+- **Test:** touching a code file after start sets the "restart to update" flag once.
+
+## Priority 3 — performance and housekeeping
+
+### F7 — Event loop stalls · fixed 2026-11-21
+- **What changed:** the model already loads in a worker thread (no stall at the 11-19/11-20 loads). The ~2 s "stalls" at wake-up were the suspend: `main.loop_lag_ms` skips a sleep where the boot clock ran ahead of the monotonic one. The short 56-110 ms warnings (8 in two days) are left as they are (known issue in v1.19.md). Test: `test_a_suspend_is_not_reported_as_a_stalled_event_loop` (test_daemon).
+- **Seen:** about 50 warnings of 50 to 160 ms (clusters 02:00 to 02:45 and 17:30 to 17:50 on 11-17); one of 2359 ms at 11-17 17:49:09, exactly when the local speech model loaded (4011 ms) and unloaded.
+- **Likely cause:** the local speech model loads and unloads on the main loop.
+- **Planned fix:** load and unload it in a worker thread; keep it warm while a conversation is active (it unloads after 600 s idle now). Then find what causes the short stalls.
+- **Files:** `jarvis/stt/listen.py`, `jarvis/stt/` local model code.
+- **Test:** timing test that loading the model does not block the loop for more than 50 ms; record the timing in the update log (AGENTS.md §6).
+- **Seen again 2026-11-19:** the model was reloaded three times after the 600 s idle unload (17:06 3974 ms, 17:42 2915 ms, 17:53 2445 ms), each time delaying a command by 2.4 to 4.7 s. No loop stall was logged for these loads. The 2696 ms stall at 12:07:39 is the resume from sleep (`system going to sleep` 11:33, `woke up` 12:07), so it is a false alarm: skip the stall check across a suspend.
+- **Seen again 2026-11-20:** 63 stall warnings in the log in total; a 1934 ms stall at 19:56:38 (not near a model load; check whether it is another suspend/resume). Other stalls today were 56 to 77 ms.
+
+### F8 — A log line is stamped after the current time · fixed 2026-11-21
+- **What changed (2026-11-21, second pass):** `main.py clock_jump_s`: a change of the system clock of 30 s or more is logged ("the system clock moved by … s"), so a start line stamped before the clock synced can be explained from the log. timedatectl: synced, NTP on, RTC in UTC. Test: `test_a_clock_change_is_measured_but_normal_time_is_not` (test_daemon).
+- **What changed:** not seen on 11-20 (start at 23:48:48 stamped correctly); `timedatectl`: synchronized, NTP active, RTC in UTC. Most likely the clock wasn't synced yet at those boots. Reopen if a start line is stamped wrong again.
+- **Seen:** a `jarvis 0.1.17 started` line stamped 2026-11-18 17:12 while the machine clock was 14:26 the same day (first start line of that day, pid 1519; a later start at 14:20 has pid 1581).
+- **Likely cause:** unknown (clock or timezone change, or a test with a fake clock). Confirm first whether it is a real bug.
+- **Planned fix:** find out what wrote it; if it is a bug, make `core/log.py` the only place that stamps times; if it was a one-off clock change, mark this `deferred`.
+- **Files:** `jarvis/core/log.py`, `jarvis/daemon` start-up.
+- **Test:** none until the cause is known.
+- **Seen again 2026-11-19:** the `started (pid 1571)` line is stamped 07:01:21, but the next lines are 01:55 and 02:51, so the real start was before 01:55. A pid this low means a start at boot. **Likely cause now:** the daemon starts at login before the clock is synced, so its first lines carry a wrong time. Check `timedatectl` and the start-up order (wait for time sync, or log a note when the clock jumps).
+
+### F37 — The web UI's Content-Security-Policy blocked inline styles (card stagger, the orb's gradient colours) · fixed 2026-11-21
+- **What changed:** `style="--i: N"` on the pages became `data-i="N"` with the step set in `theme.css`; the orb's SVG gradient stops got `:style` bindings (set through the DOM, which the CSP allows). Vue turns static template blocks into HTML strings, and a `style` attribute inside one is what `style-src 'self'` refuses. Checked in the built-in browser: no console errors on Overview, Memory, Screen & browser. Test: `test_no_vue_file_has_a_static_style_attribute` (test_web).
+- **Seen:** 2026-11-21 06:3x, while checking the new Memory page: "Applying inline style violates the following Content Security Policy directive 'style-src 'self''" (three times on Overview, once on Memory).
+- **Cause:** static `style="…"` attributes in templates (present since the pages were built, v1.18/v1.19) end up in Vue's stringified static HTML.
+
+### F84 — Speech mishears "work profile" and "all mail"; the referee keeps Groq over the better text · fixed 2026-11-21
+- **What changed:** the cloud's keyterms now include each Chrome profile with Open Browser Use as "<name> profile" and Gmail's folders (All Mail, Inbox, Starred, Sent, Drafts, Spam), from `actions/browser.spoken_terms()` next to the WhatsApp group names (F1); Groq's prompt gets the same hints. Both texts are already logged in `hearing.jsonl`; F102 keeps AssemblyAI's words when only they are a known command. Test: test_the_speech_engine_expects_profile_names_and_gmail_folders.
+- **Seen:** 2026-11-21 12:36:46 "Open Chrome Web Web Profile" (Groq kept, conf 0.675, they disagree); 12:53:34 "Go to all meals section" and 12:53:44 "Go to all mails section" (Groq first, conf 0.73). Cloud text was not logged for comparison.
+- **Likely cause:** no keyterms for profile names ("work profile", "personal profile") or Gmail labels ("all mail"); "Groq first (english)" rule wins at low confidence.
+- **Planned fix:** add the Chrome profile names from `browser.profiles` to the cloud keyterms (as F1 did for WhatsApp groups) and a few common Gmail words; log both texts when they disagree.
+- **Files:** `jarvis/stt/repair.py`, `jarvis/stt/listen.py`.
+- **Test:** the keyterms include the profile display names.
+
+### F85 — Groq Whisper timeout made a reply 3.2 s late · fixed 2026-11-21
+- **What changed:** when AssemblyAI already has text, the turn waits for Groq at most 1.5 s after the key comes up (`listen.SECOND_WAIT_S`), then uses AssemblyAI's text and logs "Groq Whisper slow: no answer N s after release"; Groq's late answer still goes to `hearing.jsonl` (one row per turn). When AssemblyAI heard nothing, Groq keeps its full `stt.second_timeout_s` (3 s): nothing else heard words. 1.5 s from 131 turns: median 0.46 s, 99 % within 0.87 s, one over 1.5 s. Matters more since D146 (every turn waits for Groq).
+- **Seen:** 2026-11-21 12:46:02: `Groq Whisper failed: TimeoutError`; the cloud text was used 3166.8 ms after release.
+- **Cause:** the referee awaited the Groq request until its own 3 s timeout before using the other result.
+- **Files:** `jarvis/stt/listen.py`, `jarvis/core/config.py` (comment).
+- **Test:** test_hearing: a Groq call that hangs 2 s → the cloud's text within the short wait; with no cloud text a slow Groq is still waited for.
+
+### F86 — "Open WhatsApp and then open <group>" runs the second step before WhatsApp is ready · fixed 2026-11-21
+- **What changed:** for 20 s after the extension connects (`channel.LOADING_S`), "WhatsApp changed its page" means the chat list isn't drawn yet: the command is tried again each second (`Channel._send_when_loaded`; the extension refuses before doing anything, so nothing is sent twice); after that, one plain "WhatsApp is still loading; ask me again in a moment". Long after a connect the same answer is still a real page change. Test: `test_a_whatsapp_page_still_loading_after_the_connect_is_waited_for` (test_whatsapp). **Not tried live** (it would open your WhatsApp and a group).
+- **Seen:** 2026-11-21 12:46:02 "open whatsapp and then open design team group". `app.open` finished at 12:46:06.0 (extension connected 12:46:05.9); `whatsapp.open` ran at 12:46:07.7 and failed "WhatsApp changed its page: reading is paused". Nothing retried and the owner got no next step.
+- **Likely cause:** "WhatsApp extension connected" is taken as "ready", but WhatsApp Web is still loading its chat list (worse right after a reboot / restored session). The page-change guard then fires on a page that is only half drawn. Steps of one request run back to back with no wait.
+- **Planned fix:** (1) after `app.open` (or any step that starts WhatsApp), wait until the chat list is drawn (a `ready` check in `content.js`, up to about 20 s) before the next WhatsApp step; (2) the guard must not trip while the page is still loading; (3) if it is still not ready, say "WhatsApp is still loading" and retry once, instead of failing; (4) the same wait applies to any "open X and then do Y" where Y needs X to finish.
+- **Files:** `jarvis/actions/whatsapp.py`, `jarvis/whatsapp/channel.py`, `extension/jarvis-whatsapp/content.js`.
+- **Test:** a fake page whose chat list appears 4 s after the connect: "open WhatsApp and then open group X" waits and opens X; a page that never loads gives one clear spoken failure.
+
+### F87 — The overlay's `ram` command fails during a restart: "Jarvis is shutting down" · fixed 2026-11-21
+- **What changed:** the socket logs a command refused during shutdown at INFO, not WARNING (`ipc/socket.py`); the reply is unchanged, so the overlay simply asks again after the restart. Test: test_a_command_during_shutdown_is_logged_quietly.
+- **Seen:** 2026-11-21 12:40:00 (WARNING), at the moment of the restart.
+- **Likely cause:** the overlay polls while the daemon stops; harmless but noisy.
+- **Planned fix:** the overlay stops polling on the shutdown reply; the daemon logs this at INFO, not WARNING.
+- **Files:** `jarvis/ipc/commands.py`, `ui/`.
+- **Test:** a command sent during shutdown logs no warning.
+
+### F88 — The daemon keeps running old code after it changes on disk (twice today) · fixed 2026-11-21
+- **What changed:** the companion's bubble says "I was updated. Say 'restart yourself' to use the new code."; the control words "restart yourself / update yourself / apply the update / restart jarvis" ask "Restart myself to use the new code?" and on yes queue systemd's restart (`controls.restart`, `systemctl --user --no-block restart`, so stopping can't cut it off); the web UI's "Restart to update" is now a button (`restart` command, refused while a request runs). Outside the service it says it can't. Test: `test_restart_yourself_asks_then_systemd_restarts_jarvis_but_never_mid_request` (test_conversation). Live: `ctl restart` restarted the service (pid 54629 -> 55079, about 4 s).
+- **Seen:** 2026-11-21 12:27:42 and 12:37:54: "Jarvis's code was updated on disk; restart to use it". Several tests of the browser at 12:37 to 12:39 ran old code.
+- **Likely cause:** by design the restart is manual (`python run.py restart`), but the owner is not shown it.
+- **Planned fix:** show the notice on the overlay and offer "restart now" by voice or button; never restart while a turn runs.
+- **Files:** `main.py`, `jarvis/ipc/commands.py`, `ui/web/`.
+- **Test:** the notice shows as an event and a restart command exists.
+
+### F89 — Share start failed four times on 2026-11-21 (09:49, 10:49, 11:35, 11:37) · fixed 2026-11-21 (by F97/F100)
+- **What changed:** the traces of these attempts are no longer kept (the history starts at 11:55), but the symptom ("nothing to press on the page", 25 s, then the screen agent) is the one root-caused this afternoon: Chrome's Share box inside the call window was never answered (F97) and the OCR answer never found Share (F100); switching shares (F101). Checked by the live share after those fixes (see v1.30 log).
+- **Seen:** `share.start` failed "I couldn't start sharing within 25 seconds" ("nothing to press on the page", then "screen agent: done"). F65, F72 and F73 are marked fixed; the last two failures (11:35 and 11:37) came after those fixes. Traces are in `~/.jarvis/logs/share-trace.json`.
+- **Likely cause:** not found yet; check the traces for 11:35 and 11:37 first.
+- **Planned fix:** read the trace, find which step stalls, fix it, and note it under F65.
+- **Files:** `jarvis/browser/share.py`, `jarvis/actions/screen.py`.
+- **Test:** depends on the cause.
+
+### F90 — Timer notifications fail: no notification daemon · fixed 2026-11-21 (duplicate of F29)
+- **What changed:** nothing new: this is the same 2026-11-20 12:01:37 sighting as F29, whose fix (log once, speak the timer, overlay caption, `jarvis doctor` check) is in `hands/timers.py` (`NOTIFY`). Logged twice by mistake in the handoff session.
+- **Seen:** 2026-11-20 12:01:37: `notify-send failed: ... ServiceUnknown: The name is not activatable`.
+- **Likely cause:** the desktop has no notification service running (or it was not started yet).
+- **Planned fix:** when `notify-send` fails, say the timer aloud and show it on the overlay; log once, not on every timer.
+- **Files:** `jarvis/hands/timers.py`.
+- **Test:** a failing `notify-send` still announces the timer.
+
+### F91 — `media.control` says "no media player is open" when the owner asks from the CLI (11-21 11:42) · fixed 2026-11-21 (duplicate of F71)
+- **What changed:** nothing new: 11:42:00 is the very live test F71 fixed ("pause the video" with no system player pauses the YouTube tab); the rule decides the same for every origin (rules don't look at the origin), and F71's test covers it.
+- **Seen:** 11:42:00, origin `cli`. F71 fixed the voice case; check whether the CLI path skips the same fix.
+- **Planned fix:** confirm it is the same code path; if so, nothing to change except a test for `origin=cli`.
+- **Files:** `jarvis/actions/system.py`, `jarvis/hands/system.py`.
+- **Test:** `media.control` with no player says so once, plainly, for any origin.
+
+### F92 — Event loop stalls again: 3611 ms on 2026-11-21 10:49 and 2 to 2.7 s on earlier days · fixed 2026-11-21 (diagnosis in place; watch the log)
+- **What changed:** (1) a `stall-watch` thread (`main.watch_stalls`) logs the event loop's stack once a stall passes 500 ms, so the next one names the blocking call; a suspend is never reported (monotonic clock). (2) A likely cause moved off the loop: the brain snapshot (two `hyprctl` calls and a memory search) ran on the loop at every brain turn; now in a worker thread. (3) Found on the way: the "event loop blocked" UI message was mis-indented and was published only on clock changes; now on stalls over 500 ms. Test: `test_a_stall_logs_where_the_event_loop_is_stuck` (test_daemon). Live: the thread runs in the restarted daemon. If a stall shows again, its stack is in jarvis.log.
+- **Seen:** 10:49:04 (3611 ms); 11-19 12:07 (2696 ms); 11-20 19:56 (1934 ms). F7 was closed as suspend-related; this one fell at 10:49, in the middle of share attempts (10:49:25 share failed).
+- **Likely cause:** check whether the machine suspended, or the screen agent / OBU call blocks the loop (a synchronous `subprocess.run` in `obu.command`).
+- **Planned fix:** find the blocking call from the stall log (add a stack dump over 500 ms); move it to a thread.
+- **Files:** `main.py`, `jarvis/browser/obu.py`.
+- **Test:** no call on the loop blocks over 50 ms.

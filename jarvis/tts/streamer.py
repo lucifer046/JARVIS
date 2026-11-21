@@ -23,7 +23,7 @@ _WAIT = object()  # say_stream: "the next clause hasn't arrived yet"
 def clauses(text: str) -> list[str]:
     """Split text into speakable pieces: sentences, then commas/semicolons, then at most MAX_WORDS words."""
     pieces = []
-    for sentence in re.split(r"(?<=[.!?])\s+", text.strip()):
+    for sentence in re.split(r"(?<=[.!?।])\s+", text.strip()):
         # 1. split at , ; : only when both sides are at least 3 words (keeps "Yes, sir." together)
         parts, current = [], ""
         for chunk in re.split(r"(?<=[,;:])\s+", sentence):

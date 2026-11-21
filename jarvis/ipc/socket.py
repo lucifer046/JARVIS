@@ -87,7 +87,9 @@ async def _answer(line: bytes, handlers: dict[str, Handler]) -> tuple[dict, bool
     try:
         result = await handlers[cmd](request.get("args") or {}, origin)
     except Exception as error:  # a bad command must never take the daemon down
-        logger.warning("command %s from %s failed: %s", cmd, origin, error)
+        # F87: the overlay keeps polling (ram, status) while Jarvis restarts: expected, so not a warning
+        log_it = logger.info if str(error) == "Jarvis is shutting down" else logger.warning
+        log_it("command %s from %s failed: %s", cmd, origin, error)
         return {**fail, "error": str(error)}, False
     return {"v": PROTOCOL_VERSION, "id": rid, "ok": True, "result": result}, False
 

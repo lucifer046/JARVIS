@@ -39,6 +39,10 @@ def main(argv: list[str] | None = None) -> int:
     replay = sub.add_parser("replay", help="decide saved turns again and show what changed")
     replay.add_argument("which", nargs="?", default="last", help="last | how many | all | a turn id")
     replay.add_argument("--run", action="store_true", help="send the turn to the running Jarvis again (one turn only)")
+    share = sub.add_parser("share", help="screen-share setup: the portal picker helper and the last trace (v1.21)")
+    share.add_argument("what", choices=["status", "setup", "remove", "trace"],
+                       help="status | setup (asks first) | remove | trace (the last attempt, step by step)")
+    sub.add_parser("restart", help="restart the running Jarvis so it uses updated code (F54)")
     ctl = sub.add_parser("ctl", help="control the running Jarvis (ctl help for the list)")
     ctl.add_argument("cmd", help="status | watch | ask | talk | cancel | set | shutdown | help | ping")
     ctl.add_argument("rest", nargs="*", help="words for the command, e.g. ctl ask open chrome")
@@ -58,6 +62,10 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_replay(args.which, args.run)
     if args.command == "enrol":
         return cmd_enrol(args.test)
+    if args.command == "share":
+        return cmd_share(args.what)
+    if args.command == "restart":
+        return cmd_restart()
     return cmd_doctor()
 
 
@@ -70,6 +78,26 @@ def start() -> None:
     logger = log.get("cli")
     for path in created:
         logger.info("created %s", path)
+
+
+def cmd_restart() -> int:
+    """F54: restart Jarvis's systemd service (the only way it runs in the background), so new code is used."""
+    import subprocess
+
+    def systemctl(*words: str) -> subprocess.CompletedProcess:
+        """One `systemctl --user` command, with a time limit."""
+        return subprocess.run(["systemctl", "--user", *words, "jarvis.service"], capture_output=True, text=True,
+                              timeout=30)
+    try:
+        if systemctl("is-active").stdout.strip() != "active":
+            print("Jarvis isn't running as a service. Start it with: python run.py")
+            return 1
+        done = systemctl("restart")
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print(f"Couldn't restart Jarvis: {error}")
+        return 1
+    print("Jarvis restarted." if done.returncode == 0 else f"Couldn't restart Jarvis: {done.stderr.strip()}")
+    return done.returncode
 
 
 def cmd_paths() -> int:
@@ -113,6 +141,33 @@ def doctor_checks() -> list[tuple[str, str, str]]:
     for name, where in platform.tools().items():
         step, fix = platform.TOOLS[name]
         add(where is not None, f"tool {name}", where or f"missing (needed from {step}): {fix}", WARN)
+    import subprocess
+
+    try:  # F29: without a notification service (mako, dunst, swaync …) timers can only be spoken
+        names = subprocess.run(["busctl", "--user", "--no-pager", "--no-legend", "list"], capture_output=True,
+                               text=True, timeout=5, check=False).stdout
+        add("org.freedesktop.Notifications" in names, "desktop notifications",
+            "a notification service is running" if "org.freedesktop.Notifications" in names
+            else "no notification service: timers are only spoken (start mako, dunst or swaync)", WARN)
+    except (OSError, subprocess.TimeoutExpired):
+        add(False, "desktop notifications", "couldn't ask the session bus (busctl missing)", WARN)
+    from jarvis.browser import obu  # v1.20: browser control needs Open Browser Use (Auren installs it)
+
+    try:
+        add(True, "Open Browser Use (browser control)", obu.binary())
+    except obu.Unavailable as error:
+        add(False, "Open Browser Use (browser control)", str(error), WARN)
+    from jarvis.browser import profiles  # F95: OBU's WebMCP scripts load into every page unless switched off
+
+    for profile in [p for p in profiles.every() if p.obu]:
+        off = profiles.webmcp_off(profile)
+        add(off, f"OBU page scripts off ({profile.name})",
+            "off" if off else "on: Open Browser Use runs code in every tab you open (see browser.md, F95)", WARN)
+    from jarvis.browser import share  # v1.21: the screen-share picker helper
+
+    add(share.picker_status() == "installed", "screen-share picker helper",
+        "set" if share.picker_status() == "installed" else "not set: `python run.py share setup` (you'd pick by hand)",
+        WARN)
     mouse = platform.uinput_writable()
     add(mouse, "mouse control (/dev/uinput)",
         "can write" if mouse else "no permission: clicks/scroll unavailable (udev rule comes in v1.29)", WARN)
@@ -190,6 +245,12 @@ def cmd_enrol(test: bool) -> int:
 
     async def session() -> int:
         """Enrol (6 sentences) or test (3 free sentences)."""
+        from jarvis.audio import devices
+
+        try:  # F4: enrol through the same mic (and noise filter) hands-free will use, or the scores stay low
+            print(f"Recording from: {devices.defaults()[1]}  (hands-free uses this same default microphone)")
+        except RuntimeError:
+            print("Recording from the default microphone (the sound system didn't say which).")
         if test:
             for n in range(3):
                 pcm = await record(f"Test {n + 1}/3: say anything, e.g. 'Jarvis, what time is it?'")
@@ -212,6 +273,50 @@ def cmd_enrol(test: bool) -> int:
         return 0
 
     return asyncio.run(session())
+
+
+def cmd_share(what: str) -> int:
+    """`share status|setup|remove|trace`: the screen-share picker helper (changes xdph.conf only after you say
+    yes, with a backup) and the last share attempt's trace."""
+    import json
+
+    from jarvis.browser import share
+
+    if what == "trace":
+        file = paths.folder("logs") / "share-trace.json"
+        if not file.exists():
+            print("No share attempt yet.")
+            return 0
+        data = json.loads(file.read_text(encoding="utf-8"))
+        print(f"Last share attempt: {data['at']}  ->  {data.get('result') or '(no result recorded)'}")
+        for step in data["steps"]:
+            print(f"  {step['t']:6.2f} s  {step['state']:<9} {step['note']}")
+        history = paths.folder("logs") / "share-traces.jsonl"
+        if history.exists():  # the pattern across attempts (logs/share-traces.jsonl keeps the last 20)
+            print("\nRecent attempts:")
+            for line in history.read_text(encoding="utf-8").splitlines()[-10:]:
+                old = json.loads(line)
+                print(f"  {old['at']}  {old.get('result', '')[:100]}")
+        return 0
+    if what == "status":
+        print({"installed": "Jarvis's share picker is set.",
+               "no-portal": "xdg-desktop-portal-hyprland isn't installed.",
+               "not-installed": f"Not set. The portal uses: {share.configured_picker() or 'its default picker'}."}
+              [share.picker_status()])
+        for problem in share.precheck():
+            print(f"  ! {problem}")
+        return 0
+    if what == "setup":
+        print(f"This points the screen-share portal at Jarvis's helper:\n  {share.HELPER}\nin {share.xdph_file()} "
+              "(backed up first; `python run.py share remove` puts it back). Manual sharing still shows your picker.")
+        if input("Go ahead? [y/N] ").strip().lower() not in ("y", "yes"):
+            print("Nothing changed.")
+            return 0
+        print(share.setup())
+    else:
+        print(share.remove())
+    print("Portal restarted." if share.restart_portal() else "Restart the portal (or log out and in) to apply it.")
+    return 0
 
 
 def cmd_replay(which: str, run: bool) -> int:

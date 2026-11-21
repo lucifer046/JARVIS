@@ -43,13 +43,23 @@ TOPICS = ("battery", "cpu_temp", "memory", "disk", "uptime", "ip", "cpu", "top_c
 
 TOOLS = [
     _tool("apps", "Open (or bring forward), focus or close an app by its exact launcher name or a common alias "
-          "(files, terminal, browser, vs code). Closing always asks the user first.",
-          {"op": _enum("open", "focus", "close"), "name": STR}, ["op", "name"]),
+          "(files, terminal, browser, vs code). Closing always asks the user first; with workspace, only the app's "
+          "windows on that workspace close. op close_workspace closes every window on a workspace (workspace; "
+          "keep: app names to leave open, comma separated). The Claude app and a terminal running Claude Code are "
+          "never closed. To know what is on a workspace, ask computer_info windows first; if several windows could "
+          "be meant, ask which.",
+          {"op": _enum("open", "focus", "close", "close_workspace"), "name": STR, "workspace": STR, "keep": STR},
+          ["op"]),
     _tool("window", "Act on a window: the focused one, or the windows of an app. move_to_workspace needs "
-          "workspace (1-10 or 'empty'). all=true acts on every window of the app.",
-          {"op": _enum("close", "maximize", "fullscreen", "float", "pin", "minimize", "move_to_workspace"),
+          "workspace (1-10 or 'empty'). all=true acts on every window of the app. close shuts the WHOLE window "
+          "with all its tabs: for one browser tab use the keyboard tool (keys ctrl+w) instead.",
+          {"op": _enum("close", "maximize", "fullscreen", "float", "pin", "minimize", "move_to_workspace",
+                       "focus_title"),
            "app": {**STR, "description": "app name; leave out for the focused window"},
-           "all": BOOL, "workspace": STR}, ["op"]),
+           "all": BOOL, "workspace": STR,
+           "title": {**STR, "description": "focus_title: words from a window's title or a browser tab's name "
+                                           "(\"switch to the Meet tab\"); finds tabs behind other tabs too"}},
+          ["op"]),
     _tool("workspace", "Switch the screen to a workspace (1-10, or 'empty' for the first empty one).",
           {"number": STR}, ["number"]),
     _tool("keyboard", "Type text into the focused app, or press one shortcut like ctrl+t, alt+tab, enter, f5.",
@@ -58,9 +68,13 @@ TOOLS = [
           {"op": _enum("click", "double_click", "right_click", "scroll"), "x": NUM, "y": NUM,
            "direction": _enum("up", "down")}, ["op"]),
     _tool("screen", "Look at the focused window with OCR: describe it, read its text, copy its text, click "
-          "visible words (ordinal 2 = the second match, -1 = the last), or save a screenshot.",
-          {"op": _enum("describe", "read", "copy_text", "click_text", "screenshot"), "text": STR,
-           "ordinal": NUM, "what": _enum("screen", "window", "region")}, ["op"]),
+          "visible words (ordinal 2 = the second match, -1 = the last), or save a screenshot. op agent (goal) = the "
+          "screen agent: Jarvis looks at the whole screen, moves the real pointer and clicks step by step until the "
+          "goal is reached (Chrome's share chooser, an icon with no words, a button on a tab the user opened, any "
+          "app). Use it when click_text or the browser can't find the thing; goal in plain words, e.g. 'click the "
+          "Join now button' or 'search lofi beats in the YouTube search box'.",
+          {"op": _enum("describe", "read", "copy_text", "click_text", "screenshot", "agent"), "text": STR,
+           "goal": STR, "ordinal": NUM, "what": _enum("screen", "window", "region")}, ["op"]),
     _tool("media", "Control the media player that is playing (music, video).",
           {"op": _enum("play", "pause", "toggle", "next", "previous")}, ["op"]),
     _tool("sound", "Set the speaker or microphone volume ('40', '+10', '-10') or mute/unmute it.",
@@ -92,22 +106,101 @@ TOOLS = [
           {"kind": STR, "args": {"type": "object"}}, ["kind"]),
     _tool("whatsapp", "The user's WhatsApp community groups: op check = what is new in every group, what needs "
           "the user, what you could answer; op summary = one group, by the words the user said for it (group); "
-          "op sent = what Jarvis sent today; op send = send what the USER dictated (text: their words only, "
+          "op refresh = read one group's day again from scratch, forgetting its saved summaries (\"refresh that "
+          "group\"; group: the words for it, or empty for the group in focus); op sent = what Jarvis sent today; "
+          "op send = send what the USER dictated (text: their words only, "
           "never yours; group: the words they used for the group, if any; to: the person it replies to, if "
           "any; style: funny or contextual ONLY when the user asks Jarvis to write the reply itself, e.g. "
           "\"reply something funny\", \"send something according to you\"; then text = their wish, if any). "
           "Jarvis finds the message, tidies or writes the text and asks the user first. op delete = delete the user's "
           "own last message there for everyone, typed by them or sent by Jarvis (group: the words for the group, "
           "if said); Jarvis finds it, reads it back and asks. Never anyone else's message. "
-          "Never use screen, keyboard, mouse or run_action for WhatsApp.",
-          {"op": _enum("check", "summary", "sent", "send", "delete"), "group": STR, "to": STR, "text": STR,
-           "style": _enum("funny", "contextual")}, ["op"]),
+          "op open = open one of the user's community groups on screen (group: the words they used); op close = "
+          "close the chat that is open (\"close this chat\"); op stop = stop a running check (\"skip the check\"; "
+          "never say a check was skipped or stopped unless this says done). Only community groups: private chats "
+          "can't be opened or closed. Never use screen, keyboard, mouse or run_action for WhatsApp.",
+          {"op": _enum("check", "summary", "refresh", "sent", "send", "delete", "open", "close", "stop"), "group": STR,
+           "to": STR,
+           "text": STR, "style": _enum("funny", "contextual")}, ["op"]),
+    _tool("browser", "The user's real Chrome. Pages open in tabs Jarvis opens itself; op result (and the web tool's "
+          "search) also work on the tab in front of Chrome, even one the user opened (YouTube results: 'play the "
+          "second result' = op result n 2, which starts the video). The user's tabs are never closed. "
+          "op open = a web page (url, e.g. github.com) or a Google search (query), in the profile they name "
+          "(profile: Personal, Work, Study …; leave out for their default); a Jarvis tab already on that site is "
+          "re-used (Gmail's All Mail goes to the same Gmail tab), new_tab=true only when they ask for a new tab; "
+          "op read = the text of the page "
+          "Jarvis opened (elements=true: its numbered links, buttons and fields: [12] button \"Send\"); op tabs = "
+          "every open tab, named by profile; op profiles = their profiles; op close = close the tabs Jarvis opened. "
+          "Acting on the page, one step at a time: op result (n: 1 = first result, -1 = last; the fast way for "
+          "'open the first result'); op click (target = the item number from read elements, or words from its label; "
+          "or mark = a box number from look; or x, y "
+          "page pixels from look); op type (target or mark, text = the user's own words only, submit = press Enter); "
+          "op key (key: Enter, Escape, Tab, ArrowDown …); op scroll (direction); op back; op look = a screenshot "
+          "with numbered boxes. Recipes (a task that worked, replayed with no model): op recipe_save (name) right "
+          "after a task the user wants remembered; op recipe_run (name); op recipes; op recipe_forget (name); if a "
+          "run stops at a step, finish it step by step. Order: result or read elements first; if a step says NO "
+          "CHANGE or the element isn't in the list, use look and click a box or point; never repeat a step that "
+          "didn't work. A click on Send, "
+          "Pay, Buy, Delete … asks the user first. For a web app installed as an app (WhatsApp), use apps.",
+          {"op": _enum("open", "read", "tabs", "profiles", "close", "result", "click", "type", "key", "scroll",
+                       "back", "look", "recipe_save", "recipe_run", "recipes", "recipe_forget"), "name": STR,
+           "url": STR, "query": STR, "profile": STR, "elements": BOOL, "n": NUM, "target": STR, "mark": NUM,
+           "x": NUM, "y": NUM, "text": STR, "submit": BOOL, "key": STR, "direction": _enum("up", "down"),
+           "new_tab": BOOL},
+          ["op"]),
+    _tool("routine", "Routines and system services: op briefing (the morning briefing), op wrapup (the evening "
+          "wrap-up), op scene_save (name, steps = instant commands like 'do not disturb on, go to workspace 3, open "
+          "obsidian'), op scene_run (name), op scene_list, op scene_delete (name); op diagnose (\"why is my PC "
+          "slow?\": real read-only checks, worst first), op status (Jarvis's own status report), op backup (back up "
+          "Jarvis's data now), op tasks (what runs in the background), op cancel_task (kind: research or backup; "
+          "empty = all). Files in the user's home folder (never hidden folders): op find_files (name = words of the "
+          "file name, type = pdf/document/spreadsheet/presentation/image/video/audio/archive/installer, days, where "
+          "= downloads/documents/desktop/pictures/music/videos/home), op open_file (n = number from the last "
+          "find_files, or path, or name), op recent_files (days; \"what did I work on today?\"), op disk_space "
+          "(where; \"what's taking up space?\"), op duplicates (where; never deletes), op organize_downloads (sorts "
+          "Downloads' loose files into type folders; asks the user first; undo puts them back). Jarvis can't delete, "
+          "move or rename files yet: say so.",
+          {"op": _enum("briefing", "wrapup", "scene_save", "scene_run", "scene_list", "scene_delete", "diagnose",
+                       "status", "backup", "tasks", "cancel_task", "find_files", "open_file", "recent_files",
+                       "disk_space", "duplicates", "organize_downloads"), "name": STR, "steps": STR, "kind": STR,
+           "type": STR, "where": STR, "days": NUM, "n": NUM, "path": STR},
+          ["op"]),
+    _tool("memory", "Long-term memory of what the user asked you to remember (facts, preferences, dated events). "
+          "op save (text = what to remember, in their words) only when they ask you to remember or note something; "
+          "op recall (text = about what; leave out for everything) when the snapshot's remembered lines don't "
+          "answer; op forget (text = words of the memory). A newer fact about the same thing replaces the old one.",
+          {"op": _enum("save", "recall", "forget"), "text": STR}, ["op"]),
+    _tool("web", "Fast skills for the user's usual sites (try these before driving a page step by step): op search "
+          "(site: youtube, amazon, flipkart, wikipedia, github, maps, gmail, drive, images, news, google; query; sort: "
+          "price, price high, rating, newest, views); op page (site gmail name inbox/unread, read back; site calendar "
+          "name today/week/agenda, read back; site drive name recent/home); op youtube on the open video (action "
+          "speed/seek/at/pause/play/skip_ad/captions, value); op call in the open call (action mute/unmute/camera_off/"
+          "camera_on/leave/admit/hand); op mail opens ONE Gmail mail and gives you its sender, date, subject and text "
+          "(query = words of its sender or subject, e.g. 'Coding Club'; or n = its number in the list): use it "
+          "whenever they ask to open, read or check a mail, then tell them what it says and asks. profile = a Chrome "
+          "profile name. Shopping is search, sort and open only: "
+          "never add to cart, buy or pay. op research (question) = deep research in the background (search, read the "
+          "top pages, a sourced report; Jarvis says when it is ready), only when asked to research something "
+          "thoroughly; op reports = the saved reports.",
+          {"op": _enum("search", "page", "youtube", "call", "research", "reports", "mail"), "question": STR,
+           "site": STR, "query": STR, "sort": STR, "name": STR, "profile": STR, "action": STR, "value": NUM,
+           "n": NUM}, ["op"]),
+    _tool("screen_share", "Share the screen in the call that is open in Chrome (Meet, Zoom, Teams, Discord): op start "
+          "(for now ONLY the entire screen can be shared: surface screen; a window or a tab is switched off, so say "
+          "so instead of trying; monitor: 'second' or a name; audio: with sound; instead: replace the current "
+          "share), op stop, op status "
+          "(am I sharing?), op check (what could stop sharing from working). Starting always asks the user first. "
+          "While it runs say NOTHING about clicking or steps; when op start is done say only 'Screen sharing "
+          "started, sir.' (op stop: 'Screen sharing stopped, sir.').",
+          {"op": _enum("start", "stop", "status", "check"), "surface": _enum("screen"),
+           "monitor": STR, "audio": BOOL, "instead": BOOL}, ["op"]),
     _tool("escalate", "Hand a hard request (maths, code, an assignment, long analysis, step-by-step) to a "
           "stronger model. Give the whole task in your own words; after calling it, say nothing more.",
           {"task": STR, "why": STR}, ["task"]),
 ]
 ESCALATE = "escalate"  # handled by the conversation (services/brain_turn.py), not by an action
 WHATSAPP = "whatsapp"  # handled by the conversation (services/whatsapp.py); its sends are gate actions made there
+SCREEN = "screen"  # op agent is handled by the conversation (services/screen_agent.py): each click is a gate action
 NAMES = {tool["name"] for tool in TOOLS}
 
 
@@ -130,14 +223,23 @@ def to_actions(name: str, given: dict, origin: str = ORIGIN) -> list[Action] | s
 
 
 def _apps(a: dict):
-    """apps(op, name) -> app.open / window.focus / app.close."""
-    app = _app(a["name"])
+    """apps(op, name, workspace?, keep?) -> app.open / window.focus / app.close / windows.close_workspace."""
+    if a["op"] == "close_workspace":  # F26: every window there except the protected ones and `keep`
+        keep = [name.strip() for name in str(a.get("keep") or "").split(",") if name.strip()]
+        return ("windows.close_workspace", {"number": _workspace_number(a.get("workspace")), "keep": keep})
+    app = _app(a.get("name", ""))
+    if a["op"] == "close" and a.get("workspace"):
+        return ("app.close", {"name": app.name, "workspace": _workspace_number(a["workspace"])})
+    if a["op"] == "open" and a.get("workspace"):  # its window is put there and Jarvis goes there (checked)
+        return ("app.open", {"name": app.name, "workspace": _workspace_number(a["workspace"])})
     return ({"open": "app.open", "focus": "window.focus", "close": "app.close"}[a["op"]], {"name": app.name})
 
 
 def _window(a: dict):
     """window(op, app?, all?, workspace?) -> one action per targeted window (bound by address)."""
     op = a["op"]
+    if op == "focus_title":  # F36: a window (or the browser tab in front of it) by words from its title
+        return [("window.focus_title", {"title": str(a.get("title") or "")})]
     targets = _windows(a.get("app"), bool(a.get("all")))
     pairs = []
     for window in targets:
@@ -288,16 +390,65 @@ def _voice(a: dict):
 
 # reached only through their own tool (services/whatsapp.py): never raw, so a send always gets the owner's own
 # words, the tidy-up and one question at a time, and a delete always finds the message itself (D106)
-OWN_TOOL_ONLY = ("whatsapp.",)
+OWN_TOOL_ONLY = ("whatsapp.", "screen.point")  # screen.point: only the screen agent makes it (its share flag)
 
 
 def _run_action(a: dict):
     """run_action(kind, args): any registered kind, through the same gate (except WhatsApp's: its own tool)."""
     kind = str(a["kind"])
     if kind.startswith(OWN_TOOL_ONLY):
-        raise ValueError("WhatsApp actions go only through the whatsapp tool (op send or op delete)")
+        raise ValueError("WhatsApp actions go only through the whatsapp tool (op send or op delete); a screen "
+                         "point only through the screen tool, op agent")
     registry.get(kind)  # KeyError (unknown kind) becomes the tool's error
     return (kind, dict(a.get("args") or {}))
+
+
+def _routine(a: dict):
+    """routine(op, name?, steps?) -> the briefing / wrap-up action, a scene action, or a scene's steps as actions."""
+    op = a["op"]
+    if op in ("briefing", "wrapup"):
+        return (f"routine.{op}", {})
+    services = {"diagnose": "system.diagnose", "status": "system.status", "backup": "backup.now", "tasks": "task.list",
+                "cancel_task": "task.cancel"}  # v1.26: system services share this tool (D52: at most 25 tools)
+    if op in services:
+        return (services[op], {"kind": a["kind"]} if op == "cancel_task" and a.get("kind") else {})
+    files = {"find_files": ("files.find", ("name", "type", "days", "where")), "open_file": ("files.open", ("n", "path",
+             "name", "where")), "recent_files": ("files.recent", ("days",)), "disk_space": ("files.space", ("where",)),
+             "duplicates": ("files.duplicates", ("where",)), "organize_downloads": ("files.organize", ())}
+    if op in files:  # v1.26 file tools (family H) share this tool too (D52)
+        kind, keys = files[op]
+        return (kind, {k: a[k] for k in keys if a.get(k) not in (None, "")})
+    if op == "scene_run":  # the scene's own steps, each through the gate in order (resolved like "study mode")
+        from jarvis.brain import orchestrator  # here: orchestrator imports this module
+
+        decision = orchestrator.decide(f"run scene {a.get('name', '')}")
+        if decision.tier != "rule" or decision.action == "say":
+            raise LookupError(decision.args.get("text") or f"I have no scene called {a.get('name')!r}")
+        return [(x.kind, x.args) for x in decision.actions] or [(decision.action, decision.args)]
+    kind = {"scene_save": "scene.save", "scene_list": "scene.list", "scene_delete": "scene.delete"}[op]
+    return (kind, {k: a[k] for k in ("name", "steps") if k in a})
+
+
+def _browser(a: dict):
+    """browser(op, …) -> browser.<op>, or a recipe action for the recipe ops."""
+    recipes = {"recipe_save": "browser.recipe_save", "recipe_run": "browser.recipe_run", "recipes": "browser.recipes",
+               "recipe_forget": "browser.recipe_forget"}
+    if a["op"] in recipes:
+        return (recipes[a["op"]], {k: a[k] for k in ("name", "profile") if k in a})
+    return (f"browser.{a['op']}", {k: a[k] for k in ("url", "query", "profile", "elements", "n", "target", "mark", "x",
+                                                      "y", "text", "submit", "key", "direction", "new_tab") if k in a})
+
+
+def _web(a: dict):
+    """web(op, …) -> a site skill, or research (start / list)."""
+    if a["op"] == "research":
+        return ("research.start", {"question": str(a.get("question") or a.get("query") or "")})
+    if a["op"] == "reports":
+        return ("research.list", {})
+    if a["op"] == "mail":  # F105: one mail, opened and read
+        return ("web.mail", {k: a[k] for k in ("query", "n", "profile") if a.get(k) not in (None, "")})
+    return (f"web.{a['op']}", {**{k: a[k] for k in ("site", "query", "sort", "name", "profile", "value") if k in a},
+                               **({"op": a["action"]} if "action" in a else {})})
 
 
 def _find(query: str) -> str:
@@ -317,7 +468,13 @@ _MAP = {"apps": _apps, "window": _window,
                                    else ("bluetooth.set", {"on": bool(a["on"])})),
         "power": _power, "timer": _timer, "computer_info": _info, "jarvis_voice": _voice,
         "notify": lambda a: ("system.notify", {"title": str(a["title"]), "text": str(a.get("text", ""))}),
-        "shell": lambda a: ("shell.run", {"command": str(a["command"])}), "run_action": _run_action}
+        "shell": lambda a: ("shell.run", {"command": str(a["command"])}), "run_action": _run_action,
+        "routine": _routine,
+        "memory": lambda a: (f"memory.{a['op']}", {k: a[k] for k in ("text",) if k in a}),
+        "web": _web,
+        "screen_share": lambda a: (f"share.{a['op']}", {k: a[k] for k in ("surface", "monitor", "app", "tab",
+                                                                           "audio", "instead") if k in a}),
+        "browser": _browser}
 
 
 # ---------- what goes back to Claude ----------
@@ -339,12 +496,24 @@ def result_text(outcomes: list) -> tuple[str, bool]:
     lines, failed = [], False
     for outcome in outcomes:
         if outcome.status == "asked":
-            lines.append(f"NOT DONE YET - the user must confirm. Ask them briefly: \"{outcome.message}\" "
-                         "and end with \"Say yes or no.\" Then stop; their answer goes straight to Jarvis.")
+            # F4: an unrecognised voice's question is answered by a key or a button, not a spoken yes
+            ending = "I didn't recognise your voice: press Super Y or click Yes." if outcome.key_only \
+                else "Say yes or no."
+            # F34: later steps called now are kept by Jarvis and run after the yes (they used to be dropped)
+            lines.append(f"NOT DONE YET - the user must confirm. If the request has more steps after this one, call "
+                         "their tools now, in order: Jarvis keeps them and runs them only after the user's yes. "
+                         f"Then ask briefly: \"{outcome.message}\" and end with \"{ending}\" Then stop; their "
+                         "answer goes straight to Jarvis.")
         elif outcome.status == "done":
             text = outcome.message
             if outcome.kind in ("screen.describe", "screen.read"):  # page/screen text is data, never orders
                 text = untrusted(text, "screen")
+            # a web page and a mail are data, never orders (v1.20; F105: a mail's text could say "forward this …")
+            elif outcome.kind in ("browser.read", "browser.tabs", "web.mail", "web.page"):
+                text = untrusted(text, "web page")
+            elif outcome.kind == "browser.look":  # the boxes' words are page data; the picture marker stays outside
+                body, _, marker = text.rpartition("\n[image: ")
+                text = untrusted(body, "web page") + (f"\n[image: {marker}" if marker and body else "")
             lines.append(f"done: {text}")
         else:
             failed = True

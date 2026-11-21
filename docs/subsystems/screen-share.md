@@ -1,6 +1,29 @@
 # screen-share.md — Screen sharing that never hangs (Meet first; Zoom/Teams/Discord/any site)
 
+> **For now only the entire screen (D149, 2026-11-21):** "share my screen" shares it; a window or a tab says it is
+> switched off. The rest of this note describes D147, which comes back when they are turned on again.
+>
+> **What to share, and Chrome's box (D147, 2026-11-21):** with no choice named Jarvis asks "Your entire screen, a
+> window, or a tab?"; "a window" alone → "Which window?"; "this tab" = the web tab you used last that isn't the
+> call (`actions/share_pick.py`). Chrome's own share box opens inside the call window: it is read with local OCR
+> and its tab and Share (beside Cancel) are clicked with the real pointer, no cloud picture needed; else Jarvis
+> says "Click Share in Chrome's box". "Stop everything" ends an attempt (F98).
+
 Decision D28: screen share is a first-class, **observation-driven state machine** with a time budget and a vision fallback — not a macro with fixed key presses. Target: you say "share my entire screen / my second screen / the LM Studio window / this tab (with sound)", and within ~10 s it is sharing, or Jarvis tells you precisely what is blocking it. It never silently waits.
+
+> **As built (v1.21, 2026-11-21, D134):** `actions/share.py` is the state machine (RESOLVE → PRECHECK → ARM →
+> PRESS → OBSERVE every 250 ms → VERIFY 1 s → AFTER; stuck 4 s → ESCALATE twice: an old-Meet menu item, else the
+> share button again; 25 s budget, then a precise report); `browser/share.py` finds the call tab (Meet, Zoom web,
+> Teams, Discord) in any connected profile, claims it through OBU and releases it right after VERIFY (that detaches
+> Chrome's debugger, so its bar is not in the share, D60), sets a page hook so Chrome preselects the surface (and
+> sound), writes the one-shot request and reads the helper's **ack**; `extension/jarvis-share-picker` (stdlib,
+> ported from Kayra) answers the portal exactly and writes the ack, else runs your normal picker. Buttons are found
+> by accessible name and pressed with a **trusted CDP click** (`browser/act.py`: a script click has no user gesture,
+> so getDisplayMedia would refuse; if something covers the button's middle, a free part of it is clicked). Chrome's own share dialog gets Enter only after it is seen AND has the focus (no
+> blind Enter, H1). After: do-not-disturb on (restored by "stop sharing" only if Jarvis set it). Every attempt writes
+> `~/.jarvis/logs/share-trace.json` (`python run.py share trace`). The helper is set by **you**:
+> `python run.py share setup` (asks, backs up xdph.conf; `share remove` undoes it). Not yet: L3 vision (v1.22), the
+> live acceptance test (§7, needs a real call), the "shared" state shown on the overlay.
 
 ## 1. What Kayra does today (read from `web_macros.meet_share`, `share_picker.py`, `kayra-share-picker`)
 1. `common.share_request()` normalises every phrasing into ONE `meet.share{surface, name, audio, instead}`.
@@ -62,6 +85,24 @@ Cooperates with the global rules in browser.md §2.1 (postconditions, hard timeo
 
 ## 6. Observability — how "stuck" gets diagnosed instead of guessed
 Every share attempt writes a **trace**: ordered state transitions with timestamps, what was observed (window list diff, AX controls, helper ack, bridge status), the decision taken, and (in debug mode) screenshots at each OBSERVE tick. `jarvis doctor share` runs a dry check; `jarvis-ctl share --trace` prints the last one. This is also the first thing built in M5 so the hypotheses H1–H7 are confirmed or killed in an afternoon.
+
+## 6b. Chrome's chooser and the screen agent (v1.30, F40, D141)
+The live test of 11-21 showed Chrome's "Choose what to share" is drawn INSIDE the Chrome window: no new window
+appears (so the Enter-on-dialog path never ran) and no page click reaches it. Now: (1) with no picker helper and no
+screen agent, `share.start` says so at once ("say 'set up screen sharing'": `share.setup`, asked, undoable);
+(2) ESCALATE first picks a page menu item, then hands Chrome's dialog and any portal picker window to the screen
+agent with an exact goal (option, item, Share button); (3) the share button is never pressed twice; (4) presenting
+is checked once more after the budget. The agent's click on Chrome's Share button is part of the share you said yes
+to (only while that share runs); the question says Jarvis may look at the screen.
+**The second picker (F60):** Chrome asks the portal twice for one share (its dialog's preview, then the stream), so
+the "Windows / Outputs / Region" picker can open again AFTER Meet already says "presenting". Jarvis now watches
+Hyprland's window list for 10 s after VERIFY and answers a picker that opens (helper, else the screen agent) before
+it says "You're sharing"; the helper's request answers up to 3 portal requests per attempt and is withdrawn after.
+**The call comes forward first (F72):** before the press, the call's tab and window are brought on screen (FRONT),
+so Chrome's dialog opens where the screen agent can see it; after an entire-screen share Jarvis goes back to the
+workspace you were on. The agent says "done" only after pressing Share (F73); when it clicked nothing, the share
+button is pressed once more. **Traces (F74):** `logs/share-trace.json` is the last attempt with its result;
+`logs/share-traces.jsonl` keeps the last 20; `python run.py share trace` shows both.
 
 ## 7. Acceptance test (live, you must run it)
 Pass = 10/10 over 3 days, each ≤ 12 s to VERIFY (or a precise report): entire screen · second monitor · named window (LM Studio, VS Code) · tab with sound · "instead" · stop · already-sharing · Work profile **and** Personal profile · after a bridge reconnect · Meet UI in a different language/label · Chrome and Brave. Unit tier uses a fake Hyprland + fake portal + fake bridge (Kayra's rig pattern) and replays the recorded trace states.

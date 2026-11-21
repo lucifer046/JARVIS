@@ -28,7 +28,7 @@ The sentence is parsed once. Names are never guessed (apps resolve from XDG desk
 | Screenshots | full/region/window | `grim` (+ `slurp`) |
 | Timers / reminders / notifications | set, list, cancel | `omarchy-reminder`, `omarchy-notification-send`, notification log child process (reaped by handle) |
 | System info | battery, RAM, disk, CPU, IP, GPU | sysfs/`/proc` (battery from sysfs, no subprocess on hot paths), `psutil`; answered deterministically in ~1 ms |
-| Files | create / find / open / delete / move / rename | stdlib + `xdg-open`; delete/move/rename CONFIRM; trash not rm; model may never propose delete/move/rename |
+| Files | find / open / recent / space / duplicates / organize Downloads (built, v1.26 `actions/files.py`, D151); create / delete / move / rename later | stdlib + `xdg-open`; home folder only, never hidden or tool folders; walks bounded (300 k entries, 6 s); organize asks (`loss`) and can be undone; delete/move/rename will CONFIRM, trash not rm, and Claude may propose them (D151 changes the old "model may never propose") |
 | Power | shutdown/restart/lock/sleep | CONFIRM; **power-target boundary** (Kayra): "shutdown" for Jarvis ≠ for the computer |
 | Voice settings | voice gender/speed, safety level, mode | local control layer |
 | Undo | pop last action | Kayra undo stack |
@@ -87,6 +87,40 @@ Kayra's pattern: fake compositor + recording runner (unit tier never touches the
 | `hands/timers.py` | timers and reminders, saved across restarts, notification + spoken when due (not in standby or a call, v1.11) |
 | `hands/screen.py` (v1.11) | focused-window `grim` at 2×, grey + invert on dark themes, Tesseract word boxes, whole-phrase find, overlay excluded; screenshots you ask for (`~/.jarvis/data/screenshots`, newest 30) |
 Actions: `actions/desktop.py` (families A, B), `actions/system.py` (C–G) and `actions/screen.py` (L, v1.11: describe, read, copy text, click by text with risky words always asking, screenshots). Undo (M, v1.11): last 10 reversible actions from the last 5 minutes; irreversible ones say so. Sentences: `brain/fastpath/rules.py`. Probe: `python usertests/hands.py` (dry run) / `--live`. Not built yet: per-app volume, audio-output switch, display resolution/scale, screen recording, Bluetooth connect by name, reading notifications, "shut down in 30 minutes", layouts and "what's open where" beyond the list.
+
+## 8c. Fixes 2026-11-21 (BUGS.md F26, F35, F36)
+- **Protected windows (F26):** the Claude app (class with "anthropic" or "claude") and a terminal whose title says
+  "claude" (a Claude Code session) are never closed by Jarvis (`hands/apps.py protected`, checked in
+  `close_windows`, so every close path refuses). Moving or focusing them is still allowed.
+- **Closing by workspace (F26):** `app.close` takes an optional `workspace` (only that app's windows there), and
+  `windows.close_workspace` closes every window on a workspace except protected ones and the apps in `keep`
+  (floor: always asks). The question names each window and the workspace. `windows.list` gives each window's
+  title and marks protected ones, so the brain can answer "what's on workspace 5?" before closing anything.
+- **Switching to a window by its title (F36):** `window.focus_title` focuses the one window whose title holds
+  the words ("the Meet tab" when that tab is in front of its browser window). None or several matches are said;
+  a tab behind others needs the browser part (v1.20).
+- **Screen reading (F35):** every layer named `jarvis-…` (overlay, input, speech bubble) is left out of the OCR.
+
+## 8d. The screen agent (v1.30, D140, D141)
+When the page's accessibility tree and OCR can't find a thing (an icon, an empty search box, Chrome's own share
+dialog, another app), `services/screen_agent.py` looks at the screen and acts, one step at a time:
+1. `hands/screen.screen_shot()`: the focused monitor 1024 px wide with a faint grid every 50 px, numbered every
+   100 (from Auren, D143: the model reads positions off it; numpy + zlib PNG, ~240-450 KB, ~0.3 s), mapped back to layout points (the 2.25x laptop gives
+   1440x900 in the same points the pointer uses, so no scaling error), shrunk only past 1568 px; ~0.3 s; kept in
+   memory. Never taken while a password, bank, payment or sign-in window is on screen (`PRIVATE_WINDOW`).
+2. Claude (Haiku; Sonnet after a step that changed nothing or when Haiku is stuck), in ONE warm look-only process
+   per task (F51: started while "click X" still tries the faster ways; 2nd look 3.3 s vs 6.9 s cold), answers ONE
+   JSON step: click a
+   point (with the label of what it is), type the user's own words, press a key, done or stuck.
+3. The step goes through the gate: `screen.point` glides the real pointer there (`keymouse.glide`: 12 eased steps,
+   0.35 s) and clicks; a risky label (Send, Share, Delete …) or no label asks first; never on Jarvis's own layers.
+4. A fresh picture checks it; at most 8 steps and 60 s.
+"Click X" uses it last: page tree on the tab in front (`web.click`) -> OCR (`screen.click`) -> the agent.
+A click is pinned to the window in front and the window under the point; `screen.point` re-checks both before it
+clicks (F63). Typing outside a terminal is pasted, clipboard put back (F61); Ctrl+digit goes by physical key on
+the uinput device (F62); `app.open` with a workspace moves and checks any app, after hiding a showing scratchpad (F64).
+Privacy: `privacy.screen_agent` = ask (first look after each start asks) or allow; `screen_to_cloud = never` = off.
+Try it: `python usertests/screen.py --look "click the Join now button"` (one look, no click), `--agent "…"` (real).
 
 ## 8b. Approved optimizations (2026-11-12, D42, D55, D62, D67)
 - **Machine facts (D42):** `playerctl` is not installed here — `install.sh` adds it, and media control/state uses MPRIS over D-Bus in-process (events instead of polling). `mako` is not installed — Do-Not-Disturb goes through one notification abstraction that detects the available backend (here `omarchy-toggle-notification-silencing`; it is a toggle, so read the state first and record whether Jarvis changed it). `/dev/uinput` already carries an ACL on this machine; `doctor` tests by opening it, not by group name.

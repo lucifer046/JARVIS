@@ -55,7 +55,7 @@ All commands are run in the Jarvis folder (`~/Documents/Jarvis`).
 
 | What | How |
 |---|---|
-| First-time setup (already done on this laptop) | `python setup.py`, then `python setup.py --desktop` (adds Super+Z / Super+Y / Super+Shift+J, the bar panel and "Jarvis" in the app launcher) |
+| First-time setup (already done on this laptop) | `python setup.py`, then `python setup.py --desktop` (adds Super+Z / Super+A / Super+Y / Super+Shift+J, the bar panel and "Jarvis" in the app launcher) |
 | WhatsApp assistant (v1.19, being built) | `python setup.py --whatsapp`, then load `extension/jarvis-whatsapp` unpacked in Chrome Profile 1 (Developer mode); check with `python usertests/whatsapp.py --health`. The community is set in Settings → WhatsApp |
 | **Jarvis starts at login** (installed) | It runs as a systemd user service: nothing to start. The Jarvis character appears bottom-right. If it ever freezes for 30 s, systemd restarts it. |
 | Is it running? | `systemctl --user status jarvis` (or `python run.py ctl status`) |
@@ -66,6 +66,7 @@ All commands are run in the Jarvis folder (`~/Documents/Jarvis`).
 | Its log | `~/.jarvis/logs/jarvis.log` (also `journalctl --user -u jarvis`) |
 | Install auto-start on another machine | `python setup.py --service`, then `systemctl --user enable --now jarvis` |
 | Open the web UI | `python run.py ui` (opens your browser, already logged in), or right-click the bar icon |
+| Use an update | say "restart yourself" (asks first), press "Restart to update" in the web UI, or `python run.py restart`. The companion's bubble says when newer code is on disk; a running request is never cut short |
 | Check the machine | `python run.py doctor` |
 | Watch everything live | `python run.py ctl watch` (in another terminal) |
 
@@ -79,13 +80,27 @@ classifier and the offline backup brain. Jarvis uses it only while it is loaded.
 **Push-to-talk (default):** press **Super+Z**, speak, press **Super+Z** again. The character (bottom-right)
 turns to "listening", then "thinking", then speaks. Pressing Super+Z while Jarvis talks interrupts it.
 
+**Stop everything: Super+A.** One press stops whatever Jarvis is doing, at once: speech is cut mid-word,
+Claude's answer and the request stop, a WhatsApp check or auto-reply stops, a free-mode countdown is
+cancelled, open yes/no questions are dropped, and the mic closes. What already happened stays done (say
+"undo" where that works). Saying "stop everything" does the same. (Auren's talk key moved to Super+Shift+A.)
+
 **Hands-free:** say "hands free" (once). Then start each request with **"Jarvis"** or **"Hey Jarvis"**.
 See [section 8](#8-hands-free-mode).
 
 **Typing:** type in the web UI's top bar or Chat page, or run `python run.py ctl ask "volume 40"`.
 
+**English, Hindi or Hinglish:** speak the way you like. Two engines hear every turn (AssemblyAI and Groq
+Whisper). Groq's text is used (it hears Hindi, song names too, written in Roman letters); AssemblyAI is the
+backup when Groq hears nothing or fails (`stt.primary: cloud` in config brings back the old AssemblyAI-first
+order). Common Hinglish commands are instant ("WhatsApp kholo",
+"Chrome band karo", "awaaz badhao", "workspace 5 pe jao aur wahan WhatsApp open karo"); everything else goes to
+Claude as you said it. Jarvis always answers in English, and text you dictate (a WhatsApp reply) is sent
+exactly as spoken.
+
 **Tips for best hearing:**
 - Speak normally, right after pressing the key. Short pauses are fine; the key ends the turn, not silence.
+  The mic stays open 0.3 s after you press the key again, so your last word isn't cut.
 - Put names you use often in your name list (Settings → Hearing, or `~/.jarvis/config/vocab.txt`).
 - If a name comes out wrong, say **"no, I said Rekha"**. It's remembered.
 
@@ -138,6 +153,86 @@ handle them.
 - "what's on my screen", "read this", "copy the text on the screen"
 - "click Save", "click the second Next", "double click Report" (risky words like Send / Delete / Pay ask)
 - "take a screenshot", "screenshot of this window", "screenshot of a region" (drag a box)
+- When the words can't be found (an icon, an empty search box, a dialog, another app), Jarvis's **screen agent**
+  looks at the screen and moves the pointer there itself (v1.30). The first time after each start it asks "May I send
+  pictures of your screen to Claude?" (web UI → Settings → Brain: "Ask after each start" or "Don't ask").
+
+**The browser** (your real Chrome, in tabs Jarvis opens; your own tabs are only listed, never changed)
+- "open github.com", "open docs.python.org in work profile", "google weather in Delhi",
+  "search the web for python asyncio in study 2 profile"
+- "what tabs are open" (named by profile), "list my browser profiles", "close the tabs you opened"
+- no profile named = **Personal** (setting `browser.profile`). A profile without a Chrome window gets one
+  opened. Profiles without the Open Browser Use extension (Study, Study 2, Sneha) are refused with the reason.
+- Ask Claude "read that page to me" or "what does this page say" for the page Jarvis opened.
+- On the tab in front, even one you opened yourself: "click on join now", "click on the search bar", "click on the
+  search button and search lofi beats", "in YouTube search tum hi ho", "join this meet" (v1.30).
+- "open Chrome in workspace 4 with my work profile" (the window is moved there).
+- "open the first result", "click the third link", "open the last result" (instant); anything else on a page
+  ("sign in with Google", "add the second one to the cart", "fill the search with my roll number") goes to Claude,
+  which reads the page, clicks and types one step at a time, and looks at a screenshot when the page doesn't react.
+  A click on Send, Pay, Buy, Delete … always asks you first; Jarvis never types passwords, card numbers or codes.
+
+**Your usual sites** (instant)
+- "search lofi beats on YouTube", "search Flipkart for earbuds sorted by price", "search GitHub for …",
+  "search … on maps", "check my email", "read my unread emails", "what's on my calendar today"
+- "open the Coding Club mail and tell me what they're asking", "read the third mail": Jarvis opens that mail in
+  its Gmail tab (searching Gmail if it isn't in the list) and tells you what it says. Gmail views open in the same
+  tab, not a new one.
+- on the open YouTube video: "play at 1.5x speed", "skip forward 10 seconds", "go back 30 seconds", "skip the ad"
+- in the open call: "mute me", "unmute me", "turn off my camera", "admit them", "raise my hand", "leave the call"
+  *(asks)*
+- Shopping is search, sort and open only: Jarvis never adds to cart, buys or pays.
+- **Recipes**: after doing something on a site, say "remember this as attendance"; later "run recipe attendance"
+  repeats it without asking Claude. "What recipes do I have?" lists them.
+- The web UI's **Screen & browser** page shows your profiles, Jarvis's tabs (with a "Look at it" screenshot), the
+  last screen-share attempt, your recipes and the last benchmark (`python usertests/browser_bench.py`).
+
+**Routines**
+- "good morning" / "brief me" → the briefing (date, what you asked to remember for today and tomorrow, timers, a
+  low battery; Gmail and Calendar too if you switch on `routines.briefing_mail` / `routines.briefing_calendar`).
+- "wrap up my day" → today's numbers; "what did we do yesterday" works from the next day.
+- To hear them by themselves, set `routines.briefing_at = "07:30"` / `routines.wrapup_at = "21:00"`.
+- **Scenes:** "create a scene called study with do not disturb on, go to workspace 3 and open obsidian", then
+  "study mode" runs it (each step through the safety gate). "List my scenes", "delete the study scene".
+- **Research:** "research the best budget earbuds under 2000" → Jarvis reads the top pages in a tab of its own and
+  writes a report with sources (Research page); it tells you when it's ready (a minute or two).
+- `routines.proactive = true` → Jarvis speaks up about a low battery, a full disk or a hot CPU (once an hour each).
+
+**Your PC and Jarvis itself**
+- "why is my PC so slow?" → real checks (CPU, memory, swap, disk, disk waits, heat, power profile, failed
+  services, out-of-memory kills, browser tabs, network); the worst first, with what to do. All findings: the
+  **Tasks** page ("Check now"). Nothing is changed by a check.
+- "what's running" / "cancel the research": background tasks (research, backups), also on the Tasks page.
+- "back up my data": a copy of Jarvis's databases now (it also happens once a day; the last 7 days are kept in
+  `~/.jarvis/backups/`). "Status report": how Jarvis itself is doing.
+
+**Your files** (your home folder; hidden folders like .config and tool folders like node_modules are never looked at)
+- "find my resume pdf", "find all pdfs in documents", "where are my photos from today", "find the budget file in
+  downloads" → the newest matches first; then "open the second file". "Open my budget file" opens it if only one
+  file fits, else asks which.
+- "what did I work on today / this week" → the files you changed, by folder.
+- "what's taking up space (in downloads)" → the biggest folders and how full the disk is.
+- "find duplicate files (in downloads)" → files with the same content and how much space they waste. Nothing is
+  deleted.
+- "organize my downloads" → loose files go into Documents/, Images/, Videos/, Audio/, Archives/, Installers/ inside
+  Downloads. It asks first (a short countdown at "free"); unfinished downloads, files from the last 2 minutes,
+  folders and unknown types stay; nothing is deleted or overwritten; "undo" puts every file back.
+- Not yet: delete, move, rename or create files (a later part of v1.26).
+
+**Screen sharing** (in the call open in Chrome: Meet, Zoom web, Teams, Discord)
+- "share my screen", "share my second screen", "share my screen with sound", "share my whole screen instead",
+  "stop sharing" / "turn off screen share", "am I sharing?" *(sharing always asks, and names private apps that
+  would be visible)*
+- For now only your entire screen can be shared: asking for a window or a tab gets "For now I can only share your
+  entire screen".
+- Once: `python run.py share setup` (or say "set up screen sharing") so Jarvis answers the screen picker itself.
+  Chrome's own "Choose what to share" box is read on your computer (no picture leaves it) and its Share button
+  pressed; if Jarvis can't, it tells you to click Share. "Stop everything" ends a share attempt.
+  `python run.py share trace` shows what happened in the last attempt.
+
+**Hindi and Hinglish** (instant): "WhatsApp kholo", "Chrome band karo", "awaaz badhao / kam karo",
+"gaana band karo", "workspace teen pe jao", "workspace 5 pe jao aur wahan WhatsApp open karo".
+Two commands in one sentence ("switch to workspace 5 and open WhatsApp") run in order.
 
 **How Jarvis sounds**
 - "speak faster", "speak slower", "normal speed", "use a female voice", "use a male voice", "voice F2"
@@ -173,6 +268,7 @@ Claude answers and acts through the same tools and safety gate.
 | "start dictation" / "stop dictation" | type what you say |
 | "hands free" / "push to talk" | hands-free on / off |
 | "shut yourself down" | stop Jarvis (asks first). "shut down the computer" is the PC. |
+| "restart yourself" / "apply the update" | restart Jarvis so it uses new code (asks first; back in a few seconds) |
 
 ---
 
@@ -181,14 +277,27 @@ Claude answers and acts through the same tools and safety gate.
 Every action goes through **one safety gate**, whoever suggested it (a rule, the local model, Claude).
 
 **Safety levels** (Safety page, "set safety to …", or `python run.py ctl level task`):
-- **ask**: every change asks first. Questions about your PC never ask.
-- **task** *(default)*: ordinary changes just happen; risky ones ask.
-- **free**: fewest questions (switching to it asks first). Risky ones still ask.
+- **ask**: every change asks first. Questions about your PC, switching windows or workspaces, volume and
+  brightness never ask.
+- **task** *(default)*: ordinary changes just happen. Closing an app or window, sleep and Wi-Fi off ask.
+- **free**: almost nothing asks. Closing apps and windows, sleep, Wi-Fi off, shut down / restart, closing a
+  terminal or a workspace, unknown shell commands, and sending or deleting WhatsApp messages are **said
+  first** ("Closing VS Code. Say stop to cancel.", or the message read back) and happen after 3 seconds unless
+  you say stop or press Super+Z. Switching to free asks first; the level you choose (free too) **stays after a
+  restart**.
 
-**Always asks, at every level:** closing apps and windows, turning Wi-Fi off, sleep / shut down /
-restart, shell commands that aren't known read-only ones, clicking risky words (Send, Delete, Pay …),
-sending a picture of your screen to Claude. **Never done:** deleting system files, killing processes,
-sudo, buying.
+**Always asks, at every level (free too):** clicking risky words on a page or in an app (Send, Delete, Pay,
+Buy …), sending a picture of your screen to Claude. A voice Jarvis doesn't recognise always needs a key press.
+**Never done:** deleting system files, killing processes, sudo, buying, closing your Claude session.
+
+**WhatsApp in auto mode:** groups set to *auto* are watched as messages arrive (Settings → WhatsApp; the
+chat list is only looked at, never scrolled). About a minute after a group goes quiet, Jarvis replies by
+itself to what it can answer from your facts and the chat (within the auto limits), and tells you what it
+sent. A question it can't answer ("what time is the meeting?") is asked to you: say the answer, it is read
+back and sent, and Jarvis offers to remember it for next time. If you are in standby or a call, it waits and
+says "While you were away, on WhatsApp: …" afterwards. Jarvis learns your WhatsApp name from your account,
+so a tag for you is said as "<your name>, Asha tagged you in Design Team: …". Ask "what did you reply today?"
+for the day's list (what went by itself, what you approved).
 
 **Answering a question:** say yes/no, click Yes/No in the character's bubble, the bar panel or the web page, press **Super+Y** (yes),
 or `python run.py ctl yes` / `ctl no`. A question lasts 5 minutes and approves exactly what was asked.
@@ -211,7 +320,9 @@ Jarvis picks the fastest one that can answer:
 3. **Local classifier**: only while **gemma-4-e4b is loaded in LM Studio**. Reworded or misheard
    simple commands in ~0.5 s ("could you turn it up a bit", "kill the wifi").
 4. **Claude Haiku**: everything else, through your `claude` login. ~1 s to the first words.
-5. **Claude Sonnet**: hard requests ("think step by step", "solve this") or when Haiku hands it over.
+5. **Claude Sonnet**: hard requests ("think step by step", "solve this") or when Haiku hands it over. Turn it
+   off in Settings → Brain → Sonnet (or `python run.py ctl set brain.sonnet false`): Haiku then does
+   everything, the screen agent included.
    Jarvis says "Let me think about that.", speaks a short answer, and puts the full worked answer on
    the **Chat page** (also saved in `~/.jarvis/data/answers/`).
    - For a hard question **about your screen** ("solve the question on my screen") it asks *"Send a
@@ -248,10 +359,12 @@ never used (it would drop to call quality): switch to the laptop mic.
 **Your voice only:** run **`python run.py enrol`** once (read 6 sentences; only a voice signature is
 kept, never audio). Then in hands-free:
 - your voice → normal;
-- someone else's voice (or a video) → answered, but **nothing on the PC changes**, and it can't answer
-  your questions. The character shrugs and says "Voice not recognised".
-- `python run.py enrol --test` shows your scores. If your own voice is often "unsure", tell me and the
-  threshold can be lowered.
+- a voice it doesn't recognise (someone else, a video, or yours on a bad day) → answered; a change on the PC
+  waits for **Super+Y** or a click on **Yes** ("I didn't recognise your voice … Press Super Y or click Yes"),
+  because a spoken yes from that voice doesn't count. WhatsApp messages are never sent for it. The character
+  shrugs and says "Voice not recognised".
+- `python run.py enrol --test` shows your scores. Enrol with the same microphone (and noise filter) you use
+  for hands-free; the command prints which one it records from.
 
 **"Yes" while music or a video plays:** a spoken "yes" to a risky question (Wi-Fi off, shut down …) is
 refused, because the video could have said it. Press **Super+Y** or click **Yes**.
@@ -260,6 +373,11 @@ refused, because the video could have said it. Press **Super+Y** or click **Yes*
 
 ## 9. Teaching Jarvis
 
+- **Things to remember:** "remember that my roll number is 21CS042", "remember my exam is on Friday",
+  "remember I like the male voice". A newer fact about the same thing replaces the old one (if it's only
+  similar, Jarvis asks first). "What do you remember (about my exam)?", "forget what I said about my roll
+  number". Dated things stop being used after their day. All of it is on the Memory page (add, edit, delete);
+  only the few lines that fit a request go to Claude with it. Turn it off with `memory.enabled = false`.
 - **Names:** "no, I said …", the *Fix* button in Chat, or your name list in Settings.
 - **Shortcuts:** happen by themselves (3 identical Claude answers). Remove any on the Memory page.
 - **Mistakes:** "that was wrong", or the *Wrong* button on the History page.
@@ -277,15 +395,28 @@ opens in its own Chrome window (no tabs) at `http://jarvis.localhost:8765`, alre
 
 | Page | Use it for |
 |---|---|
-| Overview | Jarvis's state, last exchange, today's numbers, open questions, hands-free / dictation chips |
+| Overview | Jarvis's state, last exchange, today's numbers, open questions and latest actions, hands-free / dictation chips |
 | Chat | Type to Jarvis; see spoken turns; fix misheard words; Sonnet's full answers |
 | Timeline | Speed of every turn and who answered; export CSV |
 | History | Search everything you ever asked; *Ask again*; *Wrong*; export JSON |
 | Memory | Learned shortcuts (Remove) and corrected names |
 | Safety | Safety level, waiting questions, undo, what Jarvis can do, audit log |
-| Settings | Voice (try all 10), hearing and names, brains, screen picture, hands-free, API keys, your name |
+| Settings | Voice (try all 10), hearing and names, brains, screen picture, hands-free, API keys, your name, light / dark look, colours |
 
 The left rail has quick buttons: talk, stop, text-only, undo, standby, hands-free, type.
+
+The top bar shows what Jarvis is doing (Ready, Listening …) and the safety level. Its moon/sun button switches
+between the light and dark look (Settings → You & keys also has *System*, which follows your computer). On a
+narrow window the bottom tabs show icons only. Long lists show a page or two at a time: use `‹ 01 02 ›` under
+the list, and the chips above it (*Read 4*, *Auto 3* …) to filter. Settings is split into sections (tabs at its top).
+The arc reactor in the top bar and on Overview is Jarvis: its coils light up with your voice while it listens
+(green), its rings spin fast while it thinks (blue), its core glows cyan when ready and swells while it speaks,
+and it blinks coral when it has a question for you.
+
+**Colours follow your character.** Jarvis, the Owl, the Panda and the Penguin each have their own colours, in
+light and dark. Pick a character in the bar panel, or in the web UI's Settings → You & keys (four tiles), and the web page changes with it. To keep one set of colours
+whatever the character, choose it in Settings → You & keys → Colours. You never need to refresh: data updates live, and after an
+update the page reloads itself within a few seconds (not while you are typing).
 
 **The character** (bottom-right; drag it to any corner, scroll to resize: place and size are remembered).
 It shows what Jarvis is doing: listening (rings from its chest light), thinking (the ring spins; violet
@@ -304,7 +435,7 @@ on your own screen it always stays.
 |---|---|
 | Home | the live character (click to talk, or to start Jarvis when it's off), Yes/No, last exchange; **On** (Jarvis itself on/off), Hands-free, Text only, Standby, Fresh (a new conversation), Stop |
 | (every page) | the footer: Turn on / Turn off, Restart, Web UI, Log |
-| Character | Jarvis, Auren, Veyra or the plain orb (switches live; with "voice follows character" it also changes voice and says hello); bubble, sleep animation, calm animations, show in screen shares, fade, size, show/hide, reset place |
+| Character | Jarvis, Panda, Owl or Penguin (switches live; with "voice follows character" it also changes voice and says hello); bubble, sleep animation, calm animations, show in screen shares, fade, size, show/hide, reset place |
 | Voice | the 10 voices (click = hear it), speed, quality |
 | Listening | push-to-talk or hands-free, enrol your voice, follow-up seconds, speech engine |
 | Brain | model, effort, manner, window pictures, safety level, who can answer now, today's numbers |
@@ -322,6 +453,7 @@ Change settings in the web UI, by voice (voice, speed, safety level), or with
 | `voice.name` / `speed` / `steps` | M1 / 1.0 / 4 | voice F1–F5, M1–M5; speed 0.7–1.5; quality 2 fast, 4 balanced, 8 best |
 | `safety.level` | task | ask / task / free |
 | `stt.engine` | auto | auto (cloud, local if it fails) / cloud / local |
+| `stt.keep_open_s` | 30 | seconds the cloud connection stays open after you speak, so the next answer starts at once (0 = close at once; no audio is sent while it waits) |
 | `brain.enabled` | true | any AI brain at all |
 | `brain.model` / `effort` / `persona` | haiku / low / jarvis | Claude's model, effort, manner (jarvis / plain) |
 | `brain.providers` | claude, groq, local | the order brains are tried |
@@ -331,7 +463,7 @@ Change settings in the web UI, by voice (voice, speed, safety level), or with
 | `handsfree.verify_voice`, `voice_accept`, `voice_reject` | true, 0.55, 0.40 | your-voice check and its thresholds |
 | `user.name` | your login name | how Jarvis greets you |
 | `ui.port`, `ui.chrome_profile` | 8765, Default | web UI port; the Chrome profile its app window opens in |
-| `companion.enabled`, `companion.character` | true, jarvis | show the desktop character; which one: jarvis, auren, veyra, orb |
+| `companion.enabled`, `companion.character` | true, jarvis | show the desktop character; which one: jarvis, panda, owl, penguin (an old auren, veyra or orb shows Jarvis) |
 | `companion.bubble`, `sleep_animation`, `calm`, `voice_follows` | true, false, false, true | the bubble; breathing while asleep (~6 % CPU); calm animations; picking a character also picks its voice |
 | `companion.show_in_shares` | false | screen shares and recordings see the character and bubble (off: a black box there) |
 | `companion.idle_opacity`, `fade_after_s`, `sleep_after_s` | 0.45, 12, 240 | how faded it gets, and after how many quiet seconds it fades and sleeps |
@@ -345,7 +477,7 @@ Change settings in the web UI, by voice (voice, speed, safety level), or with
 | `logs/` | `jarvis.log`, `audit.jsonl` |
 | `models/` | speech, wake-word and voice-check models |
 
-**What leaves your laptop:** your voice only while you talk (to AssemblyAI; in hands-free, only after
+**What leaves your laptop:** your voice only while you talk (to AssemblyAI and Groq; in hands-free, only after
 "Jarvis"); requests the rules can't answer (to Claude, or Groq if Claude can't); a picture of your
 window only after your yes. Everything else (rules, the voice, the wake word, the voice check, OCR,
 the local model) stays on the laptop.
@@ -358,7 +490,7 @@ the local model) stays on the laptop.
 |---|---|
 | The Jarvis bar icon is missing or old after an update | `python setup.py --desktop` (it restarts the Omarchy shell, which only reads plugin files when it starts), or `omarchy-restart-shell`. |
 | Super+Z does nothing | Is Jarvis running (`systemctl --user status jarvis`)? The character is grey and asleep when it isn't: `systemctl --user restart jarvis`. Re-add keys: `python setup.py --desktop`. |
-| It hears me wrong | Speak right after the key; add names to your list; "no, I said …"; check the mic: `python usertests/stt.py`. |
+| It hears me wrong | Speak right after the key; add names to your list; "no, I said …"; check the mic: `python usertests/stt.py`. To measure in your voice: `python usertests/stt.py --record`, then `--phrases` (each turn's two results are also in `~/.jarvis/data/hearing.jsonl`). |
 | "I can't answer that right now: …" | It says why (Claude not installed / switched off / limit reached). Settings → *Who can answer now*. |
 | Claude usage limit | Load gemma in LM Studio or add a Groq key; rules and shortcuts keep working. |
 | Hands-free doesn't wake | `python usertests/handsfree.py --live 30` and watch for "HEARD jarvis"; speak closer. |
@@ -387,7 +519,7 @@ the local model) stays on the laptop.
 
 `python run.py ctl …`: `status`, `watch`, `ask <text>`, `say <text>`, `talk [start|stop]`, `cancel`,
 `yes`, `no`, `undo`, `level [ask|task|free]`, `do <kind> name=value …`, `actions`, `audit [count]`,
-`set <key> <value>`, `handsfree [on|off]`, `fresh`, `today`, `open_ui [page=…]`, `shutdown`, `help` (lists every command).
+`set <key> <value>`, `handsfree [on|off]`, `fresh`, `today`, `ram`, `open_ui [page=…]`, `shutdown`, `help` (lists every command).
 
 **Hand-run checks** (`python usertests/<name>.py --help`): `stt`, `tts`, `hands`, `screen`, `brain`,
 `learning`, `classifier`, `handsfree`, `companion`, `daemon`, `ui`, `foundation`, `actions`, `voice_loop`.

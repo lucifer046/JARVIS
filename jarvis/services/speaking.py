@@ -12,6 +12,7 @@ still shown as captions and the states still change, so the UIs behave the same.
 import asyncio
 import time
 
+from jarvis.brain import orchestrator
 from jarvis.core import config
 
 
@@ -109,3 +110,37 @@ async def publish_levels(conv) -> None:
         if busy or was_busy:
             conv.bus.publish("level", value=round(conv.speaker.level if busy else 0.0, 3))
         was_busy = busy
+
+
+# ---------- how an action ended (split out of services/conversation.py, size limit) ----------
+
+async def report(conv, outcome) -> None:
+    """Say how an action ended (conversation.report): a question, done, or failed/refused (with an earcon)."""
+    if not outcome.message:  # nothing to say (e.g. a yes whose answer was already spoken)
+        return
+    if outcome.status == "asked":
+        if conv.speech:
+            await conv.speech.earcon("question")
+        if outcome.key_only:  # F4: hands-free didn't recognise the voice; a key or a button must answer
+            await conv.speak(f"I didn't recognise your voice. {outcome.message} Press Super Y or click Yes.")
+        else:
+            await conv.speak(f"{outcome.message} Say yes or no.")
+    elif outcome.status == "done":
+        if outcome.message == "Done." and conv.speech and not conv.muted:
+            await conv.speech.earcon("done")  # tts.md §8b: a sound instead of a spoken "Done."
+        elif outcome.kind == "shell.run" and (len(outcome.message) > 160 or "\n" in outcome.message):
+            # F13 (11-19 17:13): 50 log lines were read out for 31 s. Long output is shown, not spoken, and
+            # Claude gets it, so "what does it say?" can be answered in a sentence or two
+            conv.bus.publish("answer", text=outcome.message)
+            orchestrator.note("The command's output (the user saw it on screen; summarise it only if asked):\n"
+                              + orchestrator.untrusted(outcome.message))
+            await conv.speak("Done. The output is on the Chat page; ask me if you want a summary.")
+        else:
+            await conv.speak(outcome.message)
+    else:
+        # your own "no" to a question (and a yes with nothing waiting) is not a mishap; the rest is
+        if outcome.message not in ("Okay, I won't.", "There's nothing waiting for an answer."):
+            conv.mishap("refused" if outcome.status == "denied" else "failed")
+        if conv.speech:
+            await conv.speech.earcon("fail")
+        await conv.speak(outcome.message)

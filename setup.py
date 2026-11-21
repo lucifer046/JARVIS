@@ -139,14 +139,16 @@ def backup(file: Path) -> None:
 
 
 def key_lines() -> list[str]:
-    """The Hyprland lines Jarvis adds: Super+Z talk, Super+Y yes (v1.17, D63: confirms a risky question
-    while music or a video plays, when a spoken "yes" isn't accepted), Super+Shift+J the web UI (v1.18,
+    """The Hyprland lines Jarvis adds: Super+Z talk, Super+A stop everything (D130), Super+Y yes (v1.17, D63:
+    confirms a risky question while music or a video plays, when a spoken "yes" isn't accepted), Super+Shift+J the
+    web UI (v1.18,
     D101), and a rule that keeps the companion out of screen shares (v1.18, D64: Hyprland draws a black
     box over these surfaces in a share or recording, never over your own screen). The rule is the global
     JARVIS_NO_SHARE so Jarvis can switch it live, and it reads companion.show_in_shares from config.toml
     when Hyprland loads it, so a config reload keeps your choice."""
     jarvis = f"{VENV_PYTHON} {ROOT / 'run.py'}"
     return [f'o.bind("SUPER + Z", "Jarvis: talk (press again to send)", "{jarvis} ctl talk toggle")',
+            f'o.bind("SUPER + A", "Jarvis: stop everything now", "{jarvis} ctl stop")',
             f'o.bind("SUPER + Y", "Jarvis: yes (answer the open question)", "{jarvis} ctl yes")',
             f'o.bind("SUPER + SHIFT + J", "Jarvis: open the web UI", "{jarvis} ui")',
             'JARVIS_NO_SHARE = hl.layer_rule({ match = { namespace = "^jarvis-(overlay|bubble)$" }, '
@@ -155,7 +157,8 @@ def key_lines() -> list[str]:
             'return t:find("show_in_shares%s*=%s*true") ~= nil end)() })']
 
 
-OUR_KEYS = ('o.bind("SUPER + Z", "Jarvis', 'o.bind("SUPER + Y", "Jarvis', 'o.bind("SUPER + SHIFT + J", "Jarvis',
+OUR_KEYS = ('o.bind("SUPER + Z", "Jarvis', 'o.bind("SUPER + A", "Jarvis', 'o.bind("SUPER + Y", "Jarvis',
+            'o.bind("SUPER + SHIFT + J", "Jarvis',
             'hl.layer_rule({ match = { namespace = "^jarvis-', "JARVIS_NO_SHARE = hl.layer_rule(")
 
 

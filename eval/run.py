@@ -144,6 +144,10 @@ def cmd_fetch(args) -> None:
     from jarvis.tts.supertonic import ensure_model
 
     print(f"[have] supertonic {ensure_model(lambda text: print(f'[get ] {text}'))}")
+    # the memory model (v1.24, D66): 23 MB, pinned; memory works without it (a simpler fallback) until it is here
+    from jarvis.core import embed
+
+    print(f"[have] memory model {embed.ensure_model(lambda text: print(f'[get ] {text}'))}")
 
 
 def cmd_record(args) -> None:

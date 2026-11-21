@@ -7,33 +7,33 @@ send commands: the brain can never reach these (it only produces Actions, which 
 """
 
 import asyncio
-import time
+import json
+import os
 from collections.abc import Callable
 
+from jarvis.actions import diagnose, memory, research
 from jarvis.actions import gate as gate_module
 from jarvis.actions.policy import LEVELS
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
-from jarvis.core import config, log, paths
+from jarvis.core import config, log, paths, tasks
+from jarvis.ipc.whatsapp_commands import WhatsAppCommands
+from jarvis.services import browser as browser_service
 from jarvis.services import controls, history, learning, speaking
 from jarvis.services.conversation import Conversation, known_actions
 from jarvis.stt import repair
 from jarvis.tts.supertonic import VOICES
-from jarvis.whatsapp import community
 from jarvis.whatsapp.channel import Channel
 
 # the panel's on/off switches -> the control words that turn them (on, off); services/controls.py
 SWITCHES = {"text_only": ("mute_voice", "unmute_voice"), "standby": ("standby", "wake")}
-# going through the whole WhatsApp chat list (finding the community, its groups, unread counts) takes a while,
-# longer while WhatsApp is in the background
-SCAN_TIMEOUT_S = 150
 # API keys the web UI may set (write-only: their values are never sent back to any client)
 SECRET_NAMES = ("ASSEMBLYAI_API_KEY", "GROQ_API_KEY", "ANTHROPIC_API_KEY")
 
 logger = log.get("commands")
 
 
-class Commands:
+class Commands(WhatsAppCommands):
     """The command table: name -> handler. Built by the daemon, served by ipc/socket.py and ipc/web.py."""
 
     def __init__(self, conversation: Conversation, snapshot: Callable[[], dict], stop: asyncio.Event,
@@ -64,6 +64,12 @@ class Commands:
         self.stop.set()
         return "stopping"
 
+    async def cmd_restart(self, args: dict, origin: str) -> str:
+        """restart Jarvis so it uses updated code (the web UI's "Restart to update"); not while a request runs"""
+        if self.conv.turn and not self.conv.turn.done():  # F88: never cut a running request or share short
+            return "busy: a request is running; restart after it"
+        return await controls.restart(self.conv)
+
     # ---------- talking ----------
 
     async def cmd_talk(self, args: dict, origin: str) -> str:
@@ -90,6 +96,10 @@ class Commands:
             return "voice not ready"
         await self.conv.speech.earcon(str(args.get("name", "done")))
         return "played"
+
+    async def cmd_stop(self, args: dict, origin: str) -> str:
+        """stop EVERYTHING now: speech, the turn, a WhatsApp check, countdowns, open questions (Super+A, D130)"""
+        return await self.conv.stop_everything(origin)
 
     async def cmd_cancel(self, args: dict, origin: str) -> str:
         """stop whatever Jarvis is doing now (a WhatsApp check too)"""
@@ -282,174 +292,109 @@ class Commands:
         """today's numbers: requests, which brain answered, actions run, median time to the first words"""
         return await asyncio.get_running_loop().run_in_executor(None, history.today)  # reads a file (D59)
 
-    # ---------- the WhatsApp assistant (v1.19) ----------
+    async def cmd_ram(self, args: dict, origin: str) -> dict:
+        """memory Jarvis uses now: the daemon and everything it started (the overlay, helpers), in MB"""
+        # a few hundred small /proc reads (~5 ms): kept off the event loop so the voice path never waits
+        kb = await asyncio.get_running_loop().run_in_executor(None, own_memory_kb)
+        return {"mb": round(kb / 1024)}
 
-    async def cmd_whatsapp(self, args: dict, origin: str) -> dict:
-        """the WhatsApp assistant's community, its groups and their modes (from your private whatsapp.toml)"""
-        settings = community.load()
-        return {"community": settings["community"], "groups": settings["groups"],
-                "periodic": settings["periodic"], "limits": settings["limits"],
-                "always_ask_people": settings["always_ask_people"], "context_messages": settings["context_messages"],
-                "connected": self.whatsapp.connected, "extension": self.whatsapp.hello.get("version", "")}
+    # ---------- long-term memory (v1.24) ----------
 
-    async def cmd_whatsapp_community(self, args: dict, origin: str) -> dict:
-        """name=… switch the WhatsApp assistant to this community (another one starts with no groups)"""
-        settings = community.set_community(str(args.get("name", "")))
-        logger.info("WhatsApp community changed (from %s)", origin)  # never the name (whatsapp.md §5)
-        await self.whatsapp.send_allowed()  # the extension's own boundary follows at once
-        return {"community": settings["community"], "groups": settings["groups"]}
+    async def cmd_memories(self, args: dict, origin: str) -> dict:
+        """everything Jarvis remembers: active, past (expired events) and replaced memories"""
+        return await asyncio.get_running_loop().run_in_executor(None, memory.everything)
 
-    async def cmd_whatsapp_health(self, args: dict, origin: str) -> dict:
-        """is WhatsApp open and connected, and does Jarvis still recognise every part of its page?"""
-        return await self.whatsapp.request("health")
+    async def cmd_memory_add(self, args: dict, origin: str) -> dict:
+        """remember text (typed in the Memory page; a same-subject memory is replaced)"""
+        new_id, replaced = await asyncio.get_running_loop().run_in_executor(
+            None, lambda: memory.save(_text(args, "memory_add"), origin, replace=False))
+        return {"id": new_id, "replaced": replaced}
 
-    async def cmd_whatsapp_find_community(self, args: dict, origin: str) -> dict:
-        """look for your typed community in WhatsApp; exactly one match is saved with WhatsApp's own spelling"""
-        typed = community.load()["community"]
-        if not typed:
-            raise ValueError("type your community's name in Settings first")
-        found = await self.whatsapp.request("list_communities", timeout=SCAN_TIMEOUT_S)
-        matches = community.match_community(typed, found["communities"])
-        if len(matches) == 1 and matches[0] != typed:
-            community.set_community(matches[0])  # the same community (same key): its groups are kept
-        logger.info("WhatsApp community search: %d communities, %d match (from %s)",
-                    len(found["communities"]), len(matches), origin)  # never the names
-        return {"matches": matches, "communities": found["communities"], "scanned": found["scanned"],
-                "community": community.load()["community"]}
+    async def cmd_memory_edit(self, args: dict, origin: str) -> str:
+        """change a memory's words: id, text"""
+        await asyncio.get_running_loop().run_in_executor(None, memory.edit, int(args.get("id", 0)),
+                                                         _text(args, "memory_edit"))
+        return "saved"
 
-    async def cmd_whatsapp_groups(self, args: dict, origin: str) -> dict:
-        """your community's groups as WhatsApp lists them: {groups, scanned} (to confirm in Settings; nothing saved)"""
-        name = community.load()["community"]
-        if not name:
-            raise ValueError("choose your community in Settings first")
-        return await self.whatsapp.request("list_groups", {"community": name}, timeout=SCAN_TIMEOUT_S)
+    async def cmd_memory_delete(self, args: dict, origin: str) -> str:
+        """delete one memory for good: id"""
+        return await asyncio.get_running_loop().run_in_executor(None, memory.delete, int(args.get("id", 0)))
 
-    async def cmd_whatsapp_confirm(self, args: dict, origin: str) -> dict:
-        """groups=[{name, announcements}] the groups you confirmed: only these are inside (each starts read-only)"""
-        groups = [{"name": str(g["name"]), "announcements": bool(g.get("announcements"))}
-                  for g in args.get("groups") or [] if isinstance(g, dict) and str(g.get("name", "")).strip()]
-        settings = community.confirm(community.load()["community"], groups)
-        await self.whatsapp.send_allowed()
-        logger.info("WhatsApp groups confirmed: %d (from %s)", len(groups), origin)  # never their names
-        return {"community": settings["community"], "groups": settings["groups"]}
+    # ---------- tasks and diagnostics (v1.26) ----------
 
-    async def cmd_whatsapp_unread(self, args: dict, origin: str) -> list:
-        """unread messages in each confirmed group"""
-        return await self.whatsapp.request("unread", timeout=SCAN_TIMEOUT_S)
+    async def cmd_tasks(self, args: dict, origin: str) -> list:
+        """the background tasks: running first, then the last finished ones"""
+        return tasks.listing()
 
-    async def cmd_whatsapp_read(self, args: dict, origin: str) -> dict:
-        """group=… count=… the last messages of one confirmed group (opens it in WhatsApp)"""
-        count = int(args.get("count") or community.load()["context_messages"])
-        return await self.whatsapp.request("read", {"group": str(args.get("group", "")), "count": count}, timeout=60)
+    async def cmd_task_cancel(self, args: dict, origin: str) -> str:
+        """ask one background task to stop: id"""
+        return "stopping" if tasks.cancel(int(args.get("id", 0))) else "not running"
 
-    async def cmd_whatsapp_dry_check(self, args: dict, origin: str) -> dict:
-        """the whole check with nothing sent: the digest, what auto mode would send, what would be offered"""
-        from jarvis.services import whatsapp
+    async def cmd_diagnosis(self, args: dict, origin: str) -> dict:
+        """the last "why is my PC slow" report (run=true: check again now, ~1 s, read only)"""
+        if args.get("run"):
+            return await asyncio.get_running_loop().run_in_executor(None, diagnose.diagnose)
+        file = paths.folder("data") / "diagnosis.json"
+        return json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
 
-        return await whatsapp.dry_check(self.conv)
+    # ---------- research (v1.25) ----------
 
-    async def cmd_whatsapp_check(self, args: dict, origin: str) -> str:
-        """group=… (optional) the WhatsApp digest (every group with news), or what's new in one group, and the offer
-        to reply; read-only (auto mode sends only from a spoken check)"""
-        from jarvis.services import whatsapp, whatsapp_reply
+    async def cmd_research_list(self, args: dict, origin: str) -> list:
+        """the saved research reports, newest first"""
+        return await asyncio.get_running_loop().run_in_executor(None, research.reports)
 
-        if args.get("group"):
-            said = await whatsapp.summary(self.conv, str(args["group"]))
-        else:
-            said = await whatsapp.check(self.conv)
-        return said + whatsapp_reply.offer(whatsapp.LAST.get("groups") or [])
+    async def cmd_research_get(self, args: dict, origin: str) -> str:
+        """one research report's text: name"""
+        return await asyncio.get_running_loop().run_in_executor(None, research.report, str(args.get("name", "")))
 
-    async def cmd_whatsapp_mode(self, args: dict, origin: str) -> dict:
-        """group=… mode=off|read|draft|auto one group's mode (yours to change: the web UI; never a brain)"""
-        if origin not in gate_module.LOCAL_ORIGINS:  # like the safety level: only you, on this computer
-            raise PermissionError("a WhatsApp group's mode can only be changed on this computer")
-        name, mode = str(args.get("group", "")), str(args.get("mode", ""))
-        group = community.find_group(community.load(), name)
-        if mode == "auto" and group["announcements"]:  # the owner's answer (D103 #5): never auto there
-            raise ValueError("the announcements group never sends by itself")
-        settings = community.set_mode(name, mode)
-        logger.info("WhatsApp %s set to %s (from %s)", community.label(settings, name), mode, origin)
-        await self.whatsapp.send_allowed()  # an "off" group is outside for the extension too, at once
-        return {"groups": settings["groups"]}
+    async def cmd_browser(self, args: dict, origin: str) -> dict:
+        """the Screen & browser page: profiles, Jarvis's tabs, recipes, the last benchmark, the share trace"""
+        return await asyncio.get_running_loop().run_in_executor(None, browser_service.page_status)
 
-    async def cmd_whatsapp_periodic(self, args: dict, origin: str) -> dict:
-        """enabled=true|false minutes=15|30|60 WhatsApp checks by themselves (yours only; off by default)"""
-        if origin not in gate_module.LOCAL_ORIGINS:  # like the modes: only you, on this computer
-            raise PermissionError("WhatsApp's periodic checks can only be switched on this computer")
-        settings = community.set_periodic(args.get("enabled") in (True, "true", 1, "on"), int(args.get("minutes", 30)))
-        logger.info("WhatsApp periodic checks %s (from %s)", "on" if settings["periodic"]["enabled"] else "off", origin)
-        return {"periodic": settings["periodic"]}
+    async def cmd_browser_look(self, args: dict, origin: str) -> dict:
+        """an annotated screenshot of the tab Jarvis is driving (stays on this computer)"""
+        return await asyncio.get_running_loop().run_in_executor(None, browser_service.look_now)
 
-    async def cmd_whatsapp_limits(self, args: dict, origin: str) -> dict:
-        """limits={…} change auto mode's limits, always-ask topics and people, messages read per group (yours only)"""
-        if origin not in gate_module.LOCAL_ORIGINS:  # like the modes: only you, on this computer
-            raise PermissionError("WhatsApp limits can only be changed on this computer")
-        settings = community.set_limits(dict(args.get("limits") or {}))
-        logger.info("WhatsApp limits changed (from %s)", origin)  # never the topics or people themselves
-        return {"limits": settings["limits"], "always_ask_people": settings["always_ask_people"],
-                "context_messages": settings["context_messages"]}
+def own_memory_kb(root: int | None = None) -> int:
+    """Memory of process `root` (default: this daemon) and all its descendants, in kB, from /proc.
 
-    async def cmd_whatsapp_test(self, args: dict, origin: str) -> dict:
-        """op=chat|probe|dry|send|delete|last|reload (name=…, text=…) try sending on YOUR OWN test chat only (usertest);
-        reload = the extension re-reads its files after an update"""
-        from jarvis.actions import whatsapp as whatsapp_actions
+    Uses PSS (each shared library page split between the processes that share it), so the daemon and
+    the overlay are not both charged for the same Qt or Python pages; falls back to RSS when a
+    process's smaps_rollup can't be read. A process that ends while being read is skipped.
+    """
+    root = os.getpid() if root is None else root
+    # 1. who started whom: one pass over /proc/<pid>/stat (field 4 is the parent pid)
+    children: dict[int, list[int]] = {}
+    for entry in os.scandir("/proc"):
+        if not entry.name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry.name}/stat") as f:
+                # the name (field 2) is in brackets and may hold spaces: split after the last ")"
+                parent = int(f.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            continue
+        children.setdefault(parent, []).append(int(entry.name))
+    # 2. walk the tree from root and add up each process's memory
+    total, todo = 0, [root]
+    while todo:
+        pid = todo.pop()
+        todo.extend(children.get(pid, []))
+        total += _process_kb(pid)
+    return total
 
-        if origin not in gate_module.LOCAL_ORIGINS:
-            raise PermissionError("WhatsApp tests can only be run on this computer")
-        op, settings = str(args.get("op", "")), community.load()
-        if op == "chat":  # set the test chat: never one of the community's groups (those are never for tests)
-            name = str(args.get("name", "")).strip()
-            if name and any(g["name"] == name for g in settings["groups"]):
-                raise ValueError("the test chat must not be one of your community's groups")
-            settings["test_chat"] = name
-            community.save(settings)
-            await self.whatsapp.send_allowed()  # the extension learns it at once
-            return {"test_chat": name}
-        group, text = settings["test_chat"], str(args.get("text", ""))
-        if op == "clear":  # empty the test chat's message box (a stopped try may leave text there)
-            return await self.whatsapp.request("clear_box", {"group": group}, timeout=30, test=True)
-        if op == "last":  # read only: your newest message there (what "delete the last message I sent" finds)
-            return await self.whatsapp.request("last_own", {"group": group}, timeout=40, test=True)
-        if op == "reload":  # the extension answers, then reloads itself (and reconnects within ~30 s)
-            return await self.whatsapp.request("reload", timeout=10)
-        if op == "probe":  # structure only: which sending parts are found; a message's menu opened and closed
-            return await self.whatsapp.request("probe_send", {"group": group}, timeout=40, test=True)
-        if op == "dry":  # typed, checked and cleared again: nothing is sent
-            return await self.whatsapp.request("send", {"group": group, "text": whatsapp_actions.tidy(text),
-                                                        "dry": True}, timeout=60, test=True)
-        async def tried(work, *given) -> str:
-            """Run a test send/delete in a worker thread (it waits for WhatsApp); a failure is said, not raised."""
-            try:
-                return await asyncio.get_running_loop().run_in_executor(None, work, *given)
-            except Exception as error:
-                return f"That didn't work: {error}"
 
-        if op == "send":  # a real send: through the gate, which asks you first
-            async def send() -> str:
-                return await tried(whatsapp_actions.test_send, text)
-            outcome = self.conv.gate.ask([Action("whatsapp.test_send", {"text": text}, origin)],
-                                         f"Send \"{whatsapp_actions.tidy(text)}\" to your test chat?", origin,
-                                         "a test send to your own chat", on_yes=send)
-        elif op == "delete":
-            async def delete() -> str:
-                return await tried(whatsapp_actions.test_delete)
-            outcome = self.conv.gate.ask([Action("whatsapp.test_delete", {}, origin)],
-                                         "Delete your last test message for everyone?", origin,
-                                         "deleting a test send", on_yes=delete)
-        else:
-            raise ValueError("op must be chat, probe, dry, send, delete, last or reload")
-        return {"status": outcome.status, "message": outcome.message, "token": outcome.token}
-
-    async def cmd_whatsapp_sent(self, args: dict, origin: str) -> list:
-        """what Jarvis sent in WhatsApp today (kept in memory only): [{time, group, text, status, deleted}]"""
-        from jarvis.actions import whatsapp as whatsapp_actions
-
-        return [{"time": time.strftime("%H:%M", time.localtime(s["at"])), "group": s["group"], "text": s["text"],
-                 "status": s["status"], "deleted": s["deleted"]} for s in whatsapp_actions.sent_today()]
-
-    async def cmd_whatsapp_probe(self, args: dict, origin: str) -> dict:
-        """how the WhatsApp page is built (ids, roles, control names; never message text): to fix its selectors"""
-        return await self.whatsapp.request("probe")
+def _process_kb(pid: int) -> int:
+    """One process's memory in kB: PSS if the kernel shows it, else RSS, else 0 (it has ended)."""
+    for file, field in ((f"/proc/{pid}/smaps_rollup", "Pss:"), (f"/proc/{pid}/status", "VmRSS:")):
+        try:
+            with open(file) as f:
+                for line in f:
+                    if line.startswith(field):
+                        return int(line.split()[1])
+        except (OSError, ValueError):
+            continue
+    return 0
 
 
 def _text(args: dict, command: str) -> str:

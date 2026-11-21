@@ -2,6 +2,12 @@
 
 Read this before changing anything. These rules come from the project owner. If a rule and your own habit disagree, follow the rule.
 
+## 0. Bugs first, then new features (D124)
+- **Before any new step or feature, fix the open bugs.** When the owner says "start the next step", "continue", "update the project" or anything similar, first open [docs/fixes/BUGS.md](docs/fixes/BUGS.md) and fix every bug marked `open`, top to bottom. Only then start the next step in [BUILD-ORDER.md](docs/overview/BUILD-ORDER.md).
+- A bug is done only when it has a test, `uv run pytest` and `uv run ruff check .` pass, and BUGS.md says `fixed` with the date and a one-line "what changed". Never delete a bug from the file.
+- If a bug cannot be fixed now, mark it `deferred` with the reason and tell the owner. Do not silently skip it.
+- New bugs (from `~/.jarvis/logs/`, the owner, or failing tests) are added to BUGS.md as soon as they are found. The process is in [docs/fixes/README.md](docs/fixes/README.md).
+
 ## 1. Keep it simple
 - Write code the owner can read and understand without help. Prefer plain functions and plain data (dicts, dataclasses) over clever patterns, deep class hierarchies, metaclasses, decorators-on-decorators or heavy abstraction.
 - **No unnecessary code.** Build only what the current step in [BUILD-ORDER.md](docs/overview/BUILD-ORDER.md) needs. No "might need it later" options, wrappers, plugin systems or unused parameters.
@@ -39,7 +45,7 @@ jarvis/
    ├─ fastpath/  local/  claude/      one subfolder per brain (local/ = the T1a classifier)
 ```
 - `run.py` and `setup.py` use only the standard library (they run before anything is installed). `main.py` is where every part is started and wired together; new parts are connected there, not in `run.py`.
-- **Web UI** (`ui/web/`): Vue 3 single-file components; colours, shadows and motion only from the tokens in `src/theme.css` (cream + chocolate, skeuomorphic); every animation must respect `prefers-reduced-motion`; never `v-html` or innerHTML with daemon data; no inline scripts, CDNs or outside fonts (the daemon's CSP forbids them). Rebuild with `npm run build` in `ui/web` (setup.py does it).
+- **Web UI** (`ui/web/`): Vue 3 single-file components; colours, shadows and motion only from the tokens in `src/theme.css` and the character themes in `src/skins.css` (skeuomorphic; D123); every animation must respect `prefers-reduced-motion`; never `v-html` or innerHTML with daemon data; no inline scripts, CDNs or outside fonts (the daemon's CSP forbids them). Rebuild with `npm run build` in `ui/web` (setup.py does it).
 - Python **3.13 and 3.14** must both work. Don't use features only one of them has; check new dependencies on both.
 - Each brain lives in its own subfolder. `brain/orchestrator.py` connects them and decides which one answers. Other code calls the orchestrator, never a brain subfolder directly.
 - **Import direction (lower may never import higher):** `core` → `audio` → `stt`, `tts` → `hands`, `browser`, `whatsapp` → `actions` → `brain` → `services` → `ipc` → `cli`. `tests/test_layering.py` enforces this. `whatsapp` and `browser` are separate features and may not import each other (D94).
@@ -65,7 +71,7 @@ jarvis/
 - Record timings for anything on the voice path.
 
 ## 7. Every build step and every fix gets an update log
-- Work follows [BUILD-ORDER.md](docs/overview/BUILD-ORDER.md): v1.1, v1.2 … v1.29 is the first full build. v2 starts only after v1 is done. Numbers are flat: never `v1.1.1`.
+- Open bugs in [docs/fixes/BUGS.md](docs/fixes/BUGS.md) are fixed before any step starts (§0). Work follows [BUILD-ORDER.md](docs/overview/BUILD-ORDER.md): v1.1, v1.2 … v1.29 is the first full build. v2 starts only after v1 is done. Numbers are flat: never `v1.1.1`.
 - When a step is finished, write `updates/v1/v1.N.md` from [updates/TEMPLATE.md](updates/TEMPLATE.md). Fill in:
   - what was built;
   - the files added or changed;
@@ -79,7 +85,7 @@ jarvis/
 - A design change is recorded in [decisions.md](docs/overview/decisions.md) (next D-number), and the doc it affects is updated **in the same change**. Docs must never drift from code.
 
 ## 8. Before you finish any task
-1. Tests and ruff pass.
+1. Tests and ruff pass, and no bug in docs/fixes/BUGS.md is left `open` without the owner knowing.
 2. No file over 600 lines; no new file that could have been part of an existing one; every new or changed function has its docstring and comments (§1b).
 3. The update log and the status table are written.
 4. The README is still correct.

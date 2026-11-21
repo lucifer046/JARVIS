@@ -68,3 +68,13 @@ def test_real_voice_synth_and_cache(temp_jarvis_home):
     assert "Done." in voice.memory
     with pytest.raises(ValueError):
         voice.configure(name="Z9")
+
+
+def test_language_follows_the_script():
+    """Devanagari is spoken with Hindi rules; English and Hinglish (English letters) stay English."""
+    assert supertonic.language_of("नमस्ते, कैसे हैं?") == "hi"
+    assert supertonic.language_of("Send it to रोहन today") == "hi"
+    assert supertonic.language_of("main kal aaunga") == "en"
+    assert supertonic.language_of("Done.") == "en"
+    from jarvis.tts.streamer import clauses
+    assert clauses("मैं आऊंगा। आप कब आएंगे") == ["मैं आऊंगा।", "आप कब आएंगे"]  # the Hindi full stop ends a sentence

@@ -21,15 +21,17 @@ Steps come from [BUILD-ORDER.md](../../docs/overview/BUILD-ORDER.md). When a ste
 | [v1.15](v1.15.md) | Local classifier (T1a) | M3 | **done** (your voice test pending; the D46 smaller-model test not run) | 2026-11-16 |
 | [v1.16](v1.16.md) | Hands-free core | M4 | **done** (your spoken test pending: wake word on your voice, music, sleep) | 2026-11-16 |
 | [v1.17](v1.17.md) | Hands-free safety and comfort | M4 | **done** (your enrolment and spoken test pending) | 2026-11-16 |
-| [v1.18](v1.18.md) | Desktop companion: Jarvis character + bar panel | M4 | **done**, installed (your live look pending; awake-idle CPU 1.2 % vs 1 %) | 2026-11-16 |
-| [v1.19](v1.19.md) | WhatsApp community assistant | M5 | **done** (D103–D110; all 8 parts; reading, sorting, sending and deleting checked live; draft/auto modes, written replies, reminders, learning and checks by themselves pending your live try) | 2026-11-16 |
-| v1.20 | Browser transport and profiles | M5 | not started | — |
-| v1.21 | Screen-share state machine | M5 | not started | — |
-| v1.22 | Browser agent L2 and L3 | M5 | not started | — |
-| v1.23 | Site skills and recipes | M5 | not started | — |
-| v1.24 | Long-term memory | M6 | not started | — |
-| v1.25 | Proactive, research, scenes | M6 | not started | — |
-| v1.26 | System services | M6 | not started | — |
+| [v1.18](v1.18.md) | Desktop companion: Jarvis character + bar panel | M4 | **done**, installed (your live look pending; awake-idle CPU 1.2 % vs 1 %); characters now Jarvis, Panda, Owl, Penguin (D111, see v1.19) | 2026-11-16 |
+| [v1.19](v1.19.md) | WhatsApp community assistant | M5 | **done** (bug sessions 2026-11-20 and 2026-11-21: 34 bugs fixed (F36 for front tabs); only F25 open (waiting for your answer), see "Later fixes" at the end of v1.19.md; D103–D110; all 8 parts; reading, sorting, sending and deleting checked live; draft/auto modes, written replies, reminders, learning and checks by themselves pending your live try); web UI fixes, light/dark and self-reloading builds (D117), level cards, pages and instrument look (D118), smooth motion (D119), arc reactor (D120), Overview gauges (D121), graphite dark theme (D122), character themes (D123) | 2026-11-16 |
+| [hearing](hearing.md) | Hearing upgrade: two ears, referee, Hinglish (D132) | M5 | **done** (measuring on your own phrases pending: `usertests/stt.py --record`, `--phrases`) | 2026-11-21 |
+| [v1.20](v1.20.md) | Browser transport and profiles | M5 | **done** (Chrome via Open Browser Use; your live try pending) | 2026-11-21 |
+| [v1.21](v1.21.md) | Screen-share state machine | M5 | **done** in code and tests (live test in a real call and `share setup` pending) | 2026-11-21 |
+| [v1.22](v1.22.md) | Browser agent L2 and L3 | M5 | **done** (live: search → first result → click by ref → look → click by box; your live try pending) | 2026-11-21 |
+| [v1.23](v1.23.md) | Site skills and recipes | M5 | **done** (benchmark 8/8 live; Google API lane needs your OAuth; your live try pending) | 2026-11-21 |
+| [v1.24](v1.24.md) | Long-term memory | M6 | **done** (memory model downloads with `python setup.py`; your live try pending) | 2026-11-21 |
+| [v1.25](v1.25.md) | Proactive, research, scenes | M6 | **done** (research's report writing not tried live: it uses your Claude plan; your live try pending) | 2026-11-21 |
+| [v1.26](v1.26.md) | System services | M6 | **partly done**: diagnosis, background tasks + Tasks page, backups, status report, file tools part 1 (D151); the rest still to do (see the log) | 2026-11-21 |
+| [v1.30](v1.30.md) | Screen agent: see, move the pointer, click (built before v1.27–v1.29, D140) | M7 | **done** in code and tests (bugs F38–F59 fixed, several found in live tests; Jarvis restarted on it 11:04; your live try pending: Meet join, share through Chrome's dialog, YouTube search, the faster hearing) | 2026-11-21 |
 | v1.27 | Hand gesture | M6 | not started | — |
 | v1.28 | Phone and LAN access (D71) | M7 | not started | — |
 | v1.29 | Ship it | M7 | not started | — |

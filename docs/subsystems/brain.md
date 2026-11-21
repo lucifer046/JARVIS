@@ -32,6 +32,8 @@ Why this beats both originals:
 - Failure of any tier degrades gracefully: T3 → T2 → T1 → T0 → "I can't do that offline".
 
 ### Escalation to Sonnet (T3)
+
+> **D148 (2026-11-21):** `brain.sonnet = false` pauses Sonnet: hard requests, escalation, the screen agent's second look and research reports all use Haiku, and no picture is asked for.
 Triggers (any):
 1. Voice/typed "think harder", "solve this", "explain step by step".
 2. Router sees reasoning/vision work: "solve the assignment on my screen", "what's the answer to question 3".
