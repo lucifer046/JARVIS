@@ -27,6 +27,8 @@ from jarvis.hands import tools as hand_tools
 logger = log.get("actions")
 TOKEN_TTL_S = 300
 UNDO_DEPTH = 10  # hands.md: the last 10 reversible actions …
+QUIET_KINDS = ("share.start",)  # F103: a share takes ~10 s and the owner wants it silent until "started"
+SLOW_S = 2.5  # F49: an action still running after this long says "Working on it" once
 UNDO_MAX_AGE_S = 300  # … from the last 5 minutes (older ones are no longer what you mean by "undo")
 LOCAL_ORIGINS = {"voice", "text", "ui", "cli", "overlay"}  # all on this PC: any of them may answer a question
 # WhatsApp is touched ONLY by the WhatsApp assistant (D94, whatsapp.md §9): these general actions click, type or
@@ -45,6 +47,7 @@ class Outcome:
     message: str  # short, speakable
     token: str = ""  # set when status == "asked"
     kind: str = ""
+    key_only: bool = False  # F4: an "asked" question that only a key or a button can answer (unrecognised voice)
 
 
 @dataclass
@@ -68,6 +71,13 @@ class Gate:
         self.pending: dict[str, Pending] = {}
         self.undo_stack: deque = deque(maxlen=UNDO_DEPTH)  # (action, snapshot, when) of things that can be undone
         self.cannot_undo = ""  # the newest finished change that can't be undone, in words ("" = none since)
+        # D128: says "Closing X, say stop to cancel" and waits; True = go ahead. Called as countdown(words, quiet);
+        # quiet (F103, QUIET_KINDS) says only "Okay, sir." and still waits for "stop". Set by the conversation;
+        # without it (tests, usertests) a countdown is asked as a question instead, the safe way round
+        self.countdown: Callable[[str, bool], Awaitable[bool]] | None = None
+        # F49 (11-21 10:49: 26 s of silence after "yes" to a share): an action still running after SLOW_S says so
+        # once (set by the conversation; nothing in tests)
+        self.on_slow: Callable[[str], Awaitable[None]] | None = None
 
     # ---------- submit ----------
 
@@ -82,8 +92,14 @@ class Gate:
         if verdict.decision == "DENY":
             return self._finish(action, "DENY", verdict.reason,
                                 Outcome("denied", f"I won't do that: {verdict.reason}.", kind=action.kind))
-        if verdict.decision == "CONFIRM":
-            words = spec.describe(action.args)  # only the first letter is raised: "Close "Claude"?" keeps its capitals
+        words = spec.describe(action.args)  # only the first letter is raised: "Close "Claude"?" keeps its capitals
+        if verdict.decision == "COUNTDOWN" and self.countdown is not None:
+            self._audit(action, "COUNTDOWN", verdict.reason, "said")
+            if not await self.countdown(f"{words[:1].upper()}{words[1:]}", action.kind in QUIET_KINDS):
+                self._audit(action, "CANCELLED", "user said stop during the countdown", "not run")
+                return Outcome("failed", "Okay, I won't.", kind=action.kind)  # not a mishap: the owner's choice
+            return await self._run(action)
+        if verdict.decision in ("CONFIRM", "COUNTDOWN"):
             return self.ask([action], f"{words[:1].upper()}{words[1:]}?", action.origin, verdict.reason)
         self._audit(action, "ALLOW", verdict.reason, "running")
         return await self._run(action)
@@ -101,7 +117,7 @@ class Gate:
         for action in actions:
             self._audit(action, "CONFIRM", reason, f"asked {token}")
         self.publish("confirm", token=token, question=question, origin=origin, expires_in=TOKEN_TTL_S)
-        return Outcome("asked", question, token, actions[0].kind)
+        return Outcome("asked", question, token, actions[0].kind, key_only=origin == "guest")
 
     # ---------- the user's answer ----------
 
@@ -123,6 +139,8 @@ class Gate:
         pending = self.pending.get(token) if token else self.latest()
         if pending is None:
             return [Outcome("failed", "There's nothing waiting for an answer.")]
+        if origin == "guest":  # F4: a voice that isn't yours never answers, not even its own question
+            return [Outcome("denied", "Only a key or a button can answer that.")]
         if origin not in LOCAL_ORIGINS and origin != pending.origin:
             return [Outcome("denied", "That question can only be answered on this computer.")]
         del self.pending[pending.token]  # single use: gone whatever the answer
@@ -185,6 +203,10 @@ class Gate:
                                 Outcome("denied", f"I won't do that: {NO_WHATSAPP}.", kind=action.kind))
         # the companion's working pose and bubble ("Opening Firefox"): said before it runs, which may take a while
         self.publish("doing", kind=action.kind, text=spec.describe(action.args), origin=action.origin)
+        quiet = action.kind in QUIET_KINDS
+        slow = None
+        if self.on_slow and not quiet:
+            slow = asyncio.create_task(self._slow_notice(spec.describe(action.args)))
         try:
             saved = await loop.run_in_executor(None, spec.snapshot, action.args) if spec.snapshot else None
             result = await loop.run_in_executor(None, spec.run, action.args)
@@ -193,6 +215,9 @@ class Gate:
         except Exception as error:
             return self._finish(action, "RAN", str(error),
                                 Outcome("failed", f"That didn't work: {error}", kind=action.kind))
+        finally:
+            if slow:
+                slow.cancel()
         if spec.undo and saved is not registry.NO_UNDO:
             self.undo_stack.append((action, saved, time.time()))
             self.cannot_undo = ""
@@ -200,6 +225,11 @@ class Gate:
             self.cannot_undo = spec.describe(action.args)
         message = str(result) if result else "Done."
         return self._finish(action, "RAN", "ok", Outcome("done", message, kind=action.kind))
+
+    async def _slow_notice(self, words: str) -> None:
+        """After SLOW_S of running, say once that Jarvis is still at it (F49)."""
+        await asyncio.sleep(SLOW_S)
+        await self.on_slow(words)
 
     def _finish(self, action: Action, decision: str, reason: str, outcome: Outcome) -> Outcome:
         """Audit the end of an action and tell the UIs."""

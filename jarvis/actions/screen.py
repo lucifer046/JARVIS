@@ -7,7 +7,14 @@ picture (an error, a chart) needs a vision model and arrives with the brains (v1
 Clicking by visible text (Kayra's rules): the whole phrase, a fresh look every time (never an old
 picture), exactly one match or you say which one ("the second Save"), never Jarvis's own overlay,
 and a click on a risky word ("Send", "Delete", "Pay" …) always asks first, at every safety level.
+
+screen.point (v1.30, D141) is the screen agent's click: a point the agent found by looking at the screen. The
+pointer glides there so you can see it, then clicks. It names what it presses (the agent's label), so the same
+risky-word rule applies; a point with no label always asks. Only the screen agent (services/screen_agent.py)
+makes these; Claude's run_action can't (brain/claude/tools.py).
 """
+
+import time
 
 from jarvis.actions.registry import Spec, register
 from jarvis.hands import hyprland, keymouse, screen, tools
@@ -79,9 +86,10 @@ register(Spec(
 # ---------- clicking by visible text ----------
 
 def click_risk(args: dict) -> str:
-    """'floor' (always asks) when the phrase contains a risky word, else 'change'."""
+    """'always' (asks at every level, free too: money, posting, deleting outside Jarvis) for a risky word, else
+    'change'."""
     text = " ".join(str(args.get("text", "")).lower().split())
-    return "floor" if any(f" {risky} " in f" {text} " for risky in RISKY) else "change"
+    return "always" if any(f" {risky} " in f" {text} " for risky in RISKY) else "change"
 
 
 def _click(args: dict) -> str:
@@ -128,6 +136,53 @@ register(Spec(
           "button": "left | right | middle (optional)", "double": "true for a double click (optional)",
           "address": "the window (optional: the focused one)", "title": "its title, for the question (optional)"},
     example={"text": "Jarvis usertest button that does not exist"},
+))
+
+
+# ---------- the screen agent's click (v1.30) ----------
+
+def point_risk(args: dict) -> str:
+    """'always' for a risky label or no label at all; 'change' otherwise. Inside a share you already said yes to,
+    Chrome's own Share button is part of that share (share.start asked, naming what is shared): 'change'."""
+    from jarvis.actions import share  # here: share.py is a sibling, imported only when a click is judged
+
+    label = " ".join(str(args.get("label", "")).lower().split())
+    if not label:
+        return "always"
+    if args.get("share") and share.STATE.get("starting") and click_risk({"text": label}) == "always" \
+            and set(label.replace('"', "").split()) <= {"share", "button", "the"}:
+        return "change"
+    return click_risk({"text": label})
+
+
+def _point(args: dict) -> str:
+    """Glide the pointer to the point the agent found and click it (never on Jarvis's own overlay). The click
+    lands only where it was decided (from Auren): the same window in front, and the same window under the point
+    as when the agent looked. A confirmed click checked after your yes, so a screen that changed meanwhile is
+    never clicked blindly."""
+    x, y = int(args["x"]), int(args["y"])
+    if screen.on_own_layer(x, y):
+        raise PermissionError("that point is on Jarvis's own overlay")
+    if args.get("front") is not None:
+        now = hyprland.active()
+        if (now.address if now else "") != args["front"]:
+            raise PermissionError("a different window is in front now; ask me again so I look at the screen again")
+    if args.get("under") is not None and hyprland.window_at(x, y) != args["under"]:
+        raise PermissionError("that spot shows another window now; ask me again so I look at the screen again")
+    keymouse.glide(x, y)
+    time.sleep(0.12)  # let the page see the pointer arrive (hover styles, tooltips) before the press
+    keymouse.click(str(args.get("button", "left")), x, y, bool(args.get("double")))
+    return "Clicked." if tools.DRY_RUN is None else f"Would click at {x}, {y}."
+
+
+register(Spec(
+    kind="screen.point", title="Click a point the screen agent found", risk="change", risk_of=point_risk,
+    run=_point, describe=lambda a: f"click \"{a.get('label') or 'an unnamed spot'}\" on the screen",
+    args={"x": "screen x (layout points)", "y": "screen y", "label": "the words on what is clicked",
+          "button": "left | right (optional)", "double": "true for a double click (optional)",
+          "front": "the window in front when the agent looked (optional; re-checked)",
+          "under": "the window under the point when the agent looked (optional; re-checked)"},
+    example={"x": 1, "y": 1, "label": ""},  # no label = it always asks first (the usertest never clicks unasked)
 ))
 
 

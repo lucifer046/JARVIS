@@ -40,6 +40,7 @@ class Timer:
 
 
 ON_DUE: list[Callable[[Timer], None]] = []
+NOTIFY: dict = {"ok": True}  # did the last desktop notification work? (False: no notification service, F29)
 _TIMERS: dict[str, tuple[Timer, threading.Timer | None]] = {}
 _LOCK = threading.Lock()
 _STATE = {"running": False}
@@ -78,8 +79,11 @@ def _fire(timer_id: str) -> None:
     logger.info("timer %s due", timer.id)
     try:
         tools.change(["notify-send", "--app-name=Jarvis", "--urgency=critical", "Jarvis", timer.words()])
-    except Exception as error:  # the spoken part still happens
-        logger.warning("timer notification failed: %s", error)
+        NOTIFY["ok"] = True
+    except Exception as error:  # the spoken part still happens, and the overlay shows it (F29)
+        if NOTIFY["ok"]:  # F29: logged once while it keeps failing, not at every timer
+            logger.warning("timer notification failed (no notification service?): %s", error)
+        NOTIFY["ok"] = False
     for callback in ON_DUE:
         callback(timer)
 

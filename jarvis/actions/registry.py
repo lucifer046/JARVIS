@@ -5,17 +5,24 @@ registry entry for a kind ("how to do it safely"): its risk class, how to run it
 that it worked, and how to undo it. Rules, the local classifier and Claude's tools will all
 produce the same Actions, so every one of them passes the same gate (safety.md §1).
 
-Risk classes (the policy turns these into ALLOW / CONFIRM / DENY, see policy.py):
+Risk classes (the policy turns these into ALLOW / CONFIRM / DENY, see policy.py and D128):
   read    only looks at things (time, battery, "what's on my screen")
-  change  changes something you can easily change back (volume, a setting, a window)
-  floor   always asks at every level: send/post, delete, power, system changes, money, secrets
+  view    only changes what you see, and undo puts it back (workspace, a window's place, volume, brightness)
+  change  changes something, but nothing is lost (open an app, a setting, a timer, typing, Wi-Fi on)
+  loss    may lose unsaved work in ONE app, which usually asks to save itself (close one app or window,
+          sleep, Wi-Fi off): asks, except at "free", where a short spoken countdown can stop it
+  floor   your data or running work could really be lost (shut down, restart, a terminal, a whole workspace,
+          an unknown shell command), or it reaches other people (WhatsApp send, delete): asks at ask/task;
+          at "free" the same spoken countdown as `loss` (owner's choice, D129)
+  always  asks at EVERY level, free too: clicking a word like Send, Pay, Buy or Delete on a web page or in an
+          app (money, posting, things outside Jarvis's own read-back)
   deny    never done by Jarvis (kill processes, stop services, buy …)
 """
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-RISKS = ("read", "change", "floor", "deny")
+RISKS = ("read", "view", "change", "loss", "floor", "always", "deny")
 NO_UNDO = object()  # a snapshot returns this when THIS run can't be undone (e.g. skipping a track)
 
 
@@ -66,3 +73,17 @@ def get(kind: str) -> Spec:
 def specs() -> list[Spec]:
     """Every registered kind, sorted by name."""
     return [_SPECS[kind] for kind in sorted(_SPECS)]
+
+
+# ---------- progress while a long action runs (F49) ----------
+
+PROGRESS: dict = {"say": None}  # the daemon sets it (main.py): text -> said; actions run in worker threads
+
+
+def progress(text: str) -> None:
+    """Say how a long action is getting on ("Pressing share…"). Harmless without a speaker (tests, usertests)."""
+    if PROGRESS["say"] is not None:
+        try:
+            PROGRESS["say"](text)
+        except Exception:  # a progress line must never break the action itself
+            pass

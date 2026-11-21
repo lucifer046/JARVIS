@@ -75,6 +75,33 @@ def test_overlay_words_are_ignored(monkeypatch):
     assert hands_screen._on_overlay(word)
 
 
+def test_every_jarvis_layer_is_left_out_of_the_reading(monkeypatch):
+    """F35 (11-20 23:01): "what's on my screen" read Jarvis's own speech bubble ("jarvis-bubble")."""
+    from jarvis.hands import hyprland
+
+    def layer(name, x):
+        return {"namespace": name, "x": x, "y": 0, "w": 10, "h": 10}
+
+    layers = {"eDP-1": {"levels": {"2": [layer("jarvis-overlay", 0), layer("jarvis-bubble", 100),
+                                         layer("jarvis-input", 200), layer("omarchy-bar", 300)]}}}
+    monkeypatch.setattr(hyprland, "ask", lambda what: layers)
+    # F47 (11-21): jarvis-input is a see-through full-screen layer; counting it dropped every word on screen
+    assert [box[0] for box in hands_screen._overlay_boxes()] == [0, 100]
+
+
+def test_the_full_screen_input_layer_does_not_hide_the_words(monkeypatch):
+    """F47 (live, 11-21 10:2x): OCR read 381 words of the Claude window and kept 0, because the full-screen
+    jarvis-input layer (0,0 1440x900) made every word look like it was on Jarvis's overlay."""
+    from jarvis.hands import hyprland
+
+    layers = {"eDP-2": {"levels": {"3": [{"namespace": "jarvis-input", "x": 0, "y": 0, "w": 1440, "h": 900},
+                                         {"namespace": "jarvis-overlay", "x": 1292, "y": 329, "w": 144, "h": 114}]}}}
+    monkeypatch.setattr(hyprland, "ask", lambda what: layers)
+    word = hands_screen.Word("Send", 90, 600, 800, 40, 20, (1, 1, 1))
+    assert not hands_screen._on_overlay(word) and not hands_screen.on_own_layer(620, 810)
+    assert hands_screen.on_own_layer(1300, 340)  # the character itself is still never read or clicked
+
+
 # ---------- clicking by text, through the gate ----------
 
 def test_risky_words_always_ask():

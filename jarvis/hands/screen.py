@@ -4,6 +4,7 @@
     screen.lines(words)                           # the text in reading order
     screen.find(words, "send", ordinal=1)         # where "Send" is, in screen coordinates
     screen.save_screenshot("screen")              # a picture you asked for (kept, and on the clipboard)
+    screen.screen_shot()                          # the focused screen with a grid, for the screen agent (v1.30)
 
 How text is read (D55): `grim` takes only the focused window, at 2 image pixels per screen point
 (sharp text on a normal screen; this laptop is already 2.25×), then the picture is turned grey
@@ -28,7 +29,10 @@ SCALE = 2  # image pixels per screen point for OCR
 MIN_CONFIDENCE = 50  # Tesseract's own 0-100 score; below this a word is a guess (Kayra used 50 too)
 KEEP_SCREENSHOTS = 30  # screenshots you asked for: the newest 30 are kept
 OCR_TIMEOUT_S = 20
-OWN_LAYER = "jarvis-overlay"  # the overlay's layer name (ui/quickshell/shell.qml)
+OWN_LAYER = "jarvis-"  # every layer of Jarvis's own (ui/quickshell/shell.qml): overlay, speech bubble, gallery
+#   F35 (11-20 23:01): only "jarvis-overlay" was skipped, so "what's on my screen" read the speech bubble's words
+SEE_THROUGH = {"jarvis-input"}  # F47 (11-21): a transparent full-screen layer (only the character's box takes
+#   clicks); counting it as "Jarvis's overlay" threw away EVERY word read and refused every click
 
 
 @dataclass
@@ -130,7 +134,8 @@ def _overlay_boxes() -> list[tuple[int, int, int, int]]:
     except (tools.Unavailable, RuntimeError):
         return []
     return [(layer["x"], layer["y"], layer["w"], layer["h"]) for monitor in layers.values()
-            for level in monitor.get("levels", {}).values() for layer in level if layer.get("namespace") == OWN_LAYER]
+            for level in monitor.get("levels", {}).values() for layer in level
+            if str(layer.get("namespace", "")).startswith(OWN_LAYER) and layer.get("namespace") not in SEE_THROUGH]
 
 
 def lines(words: list[Word]) -> list[str]:
@@ -186,6 +191,137 @@ def window_picture() -> tuple[bytes, str]:
         return file.read_bytes(), title
     finally:
         file.unlink(missing_ok=True)
+
+
+# ---------- the screen agent's picture (v1.30, D141) ----------
+
+PICTURE_WIDTH = 1024  # the screen agent's picture (from Auren): smaller is faster to send and read, and the grid
+#   keeps small targets findable
+GRID = 50  # a faint line every 50 picture pixels, numbered every 100 along the top and left edges
+# windows whose picture never leaves this computer, by title or app (passwords, banking, payments, sign-in)
+PRIVATE_WINDOW = re.compile(r"password|passwort|keepass|bitwarden|1password|proton pass|\bbank|net ?banking|"
+                            r"\bupi\b|paypal|paytm|phonepe|razorpay|stripe|credit card|debit card|\bcvv\b|"
+                            r"\botp\b|\bsign in\b|\blog ?in\b|wallet|seed phrase|private key", re.I)
+
+
+@dataclass
+class Shot:
+    """One picture of the focused screen for the screen agent, and how to turn its pixels back into screen points."""
+    image: bytes
+    x: int  # the screen's top-left corner (layout points)
+    y: int
+    w: int  # its size in layout points
+    h: int
+    scale: float  # picture pixels per layout point (1.0, or less on a big screen)
+    titles: list  # the titles of the windows on it (for the model, and the privacy check)
+    media: str = "image/png"  # a PNG with the grid drawn in (no image library: numpy + zlib)
+
+    def to_screen(self, px: float, py: float) -> tuple[int, int]:
+        """A point in the picture -> a point on the screen (kept inside the screen)."""
+        sx = self.x + min(max(px / self.scale, 0), self.w - 1)
+        sy = self.y + min(max(py / self.scale, 0), self.h - 1)
+        return round(sx), round(sy)
+
+
+def private_window(windows: list) -> str:
+    """The title of the first private window (password manager, bank, payment, sign-in) among these, or ''."""
+    for window in windows:
+        if PRIVATE_WINDOW.search(f"{window.app} {window.title}"):
+            return window.title[:60] or window.app
+    return ""
+
+
+def screen_windows() -> tuple[dict, list]:
+    """(the focused monitor, the windows visible on it now): what a whole-screen picture would show."""
+    monitor = next((m for m in hyprland.ask("monitors") if m.get("focused")), None)
+    if monitor is None:
+        raise tools.Unavailable("no screen found")
+    shown = str((monitor.get("activeWorkspace") or {}).get("name", ""))
+    return monitor, [w for w in hyprland.windows() if w.workspace == shown]
+
+
+def screen_shot() -> Shot:
+    """The focused screen, PICTURE_WIDTH pixels wide, with a labelled grid so the model reads positions off the
+    picture instead of guessing them (Auren's lesson). Points map back to the pointer's own layout points
+    (Shot.to_screen), so a 2.25x screen has no scaling error. Kept in memory; the file is deleted."""
+    import numpy as np  # loaded only when the agent looks
+
+    monitor, shown = screen_windows()
+    w, h = round(monitor["width"] / monitor["scale"]), round(monitor["height"] / monitor["scale"])
+    scale = PICTURE_WIDTH / w
+    folder = paths.folder("cache") / "screen"
+    folder.mkdir(exist_ok=True)
+    file = folder / f"{time.time_ns()}.ppm"
+    try:
+        tools.read(["grim", "-s", f"{scale:.4f}", "-t", "ppm", "-g", f"{monitor['x']},{monitor['y']} {w}x{h}",
+                    str(file)], timeout=10)
+        data = file.read_bytes()
+    finally:
+        file.unlink(missing_ok=True)
+    _magic, size, _maxval, pixels = data.split(b"\n", 3)  # grim writes "P6\nW H\n255\n" then the pixels
+    width, height = map(int, size.split())
+    rgb = np.frombuffer(pixels, np.uint8, width * height * 3).reshape(height, width, 3).copy()
+    _draw_grid(rgb)
+    return Shot(_png(rgb), monitor["x"], monitor["y"], w, h, width / w, [win.title[:60] for win in shown])
+
+
+# 3x5 digits for the grid's numbers (no font file, no image library)
+DIGITS = {"0": "111101101101111", "1": "010110010010111", "2": "111001111100111", "3": "111001111001111",
+          "4": "101101111001001", "5": "111100111001111", "6": "111100111101111", "7": "111001001001001",
+          "8": "111101111101111", "9": "111101111001111"}
+
+
+def _draw_grid(rgb) -> None:
+    """Faint magenta lines every GRID pixels (stronger every 2*GRID), numbers in yellow on black every 2*GRID."""
+    height, width, _ = rgb.shape
+    magenta = (255, 0, 255)
+    for x in range(GRID, width, GRID):
+        alpha = 0.45 if x % (GRID * 2) == 0 else 0.25
+        rgb[:, x] = (rgb[:, x] * (1 - alpha) + [c * alpha for c in magenta]).astype(rgb.dtype)
+    for y in range(GRID, height, GRID):
+        alpha = 0.45 if y % (GRID * 2) == 0 else 0.25
+        rgb[y, :] = (rgb[y, :] * (1 - alpha) + [c * alpha for c in magenta]).astype(rgb.dtype)
+    for x in range(GRID * 2, width - 20, GRID * 2):
+        _label(rgb, str(x), x - 10, 1)
+    for y in range(GRID * 2, height - 8, GRID * 2):
+        _label(rgb, str(y), 1, y - 5)
+
+
+def _label(rgb, text: str, left: int, top: int) -> None:
+    """A number at (left, top): digits drawn 2x size, yellow on a black box."""
+    cell = 2  # each font dot is 2x2 pixels
+    box_w, box_h = len(text) * 4 * cell + cell, 5 * cell + 2 * cell
+    rgb[top:top + box_h, left:left + box_w] = 0
+    for i, digit in enumerate(text):
+        dots = DIGITS[digit]
+        for row in range(5):
+            for col in range(3):
+                if dots[row * 3 + col] == "1":
+                    y, x = top + cell + row * cell, left + cell + (i * 4 + col) * cell
+                    rgb[y:y + cell, x:x + cell] = (255, 230, 0)
+
+
+def _png(rgb) -> bytes:
+    """An RGB picture as PNG bytes (standard library zlib; every row starts with filter byte 0)."""
+    import struct
+    import zlib
+
+    import numpy as np
+
+    height, width, _ = rgb.shape
+    rows = np.concatenate([np.zeros((height, 1), np.uint8), rgb.reshape(height, width * 3)], axis=1).tobytes()
+
+    def chunk(tag: bytes, body: bytes) -> bytes:
+        """One PNG chunk: length, tag, body, CRC."""
+        return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body) & 0xFFFFFFFF)
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)  # 8-bit RGB, no interlace
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b"")
+
+
+def on_own_layer(x: int, y: int) -> bool:
+    """Is this screen point on one of Jarvis's own layers (overlay, bubble)? The agent never clicks Jarvis."""
+    return any(bx <= x <= bx + bw and by <= y <= by + bh for bx, by, bw, bh in _overlay_boxes())
 
 
 # ---------- screenshots you ask for ----------

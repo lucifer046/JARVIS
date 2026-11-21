@@ -1,9 +1,10 @@
 """Keyboard, clipboard and mouse (family B, hands.md §2–3).
 
-    keymouse.type_text("hello")         # typed into the focused app with wtype (text goes on stdin)
+    keymouse.type_text("hello")         # pasted into the focused app (a terminal: wtype, text on stdin)
     keymouse.press_keys("ctrl+shift+t") # one shortcut, modifiers always released afterwards
     keymouse.copy("some text")          # onto the clipboard
     keymouse.click("left", 800, 450)    # move the pointer there, then click (uinput)
+    keymouse.glide(800, 450)            # move the pointer there smoothly, so you can see where it goes (v1.30)
 
 Kayra rule: never press modifiers in separate calls (a crash in between left Ctrl held down).
 press_keys() sends the whole shortcut in ONE wtype call that presses and releases everything.
@@ -37,16 +38,45 @@ MAX_TYPED = 2000  # longer text goes on the clipboard instead (and is pasted)
 
 # ---------- keyboard ----------
 
+TERMINALS = ("kitty", "alacritty", "foot", "ghostty", "wezterm", "xterm", "konsole", "terminal")
+PASTE_SETTLE_S = 0.3  # the app reads the clipboard after Ctrl+V arrives; only then is your clipboard put back
+
+
 def type_text(text: str) -> str:
-    """Type text into the focused app. Long text is pasted from the clipboard instead."""
+    """Type text into the focused app. Apps other than terminals get it PASTED (from Auren: wtype drops letters
+    in Chrome and Electron apps, and a typed newline presses Enter, which sends in a chat); your clipboard is put
+    back afterwards. Terminals get wtype (Ctrl+V isn't paste there), unless the text is very long."""
     if not text:
         raise ValueError("there's nothing to type")
-    if len(text) > MAX_TYPED:
-        copy(text)
-        press_keys("ctrl+v")
-        return f"Pasted {len(text)} characters."
+    if len(text) > MAX_TYPED or not _in_terminal():
+        return _paste(text)
     tools.change(["wtype", "-"], stdin=text)  # stdin: no quoting problems, text never on a command line
     return f"Typed {len(text)} characters."
+
+
+def _in_terminal() -> bool:
+    """Is a terminal in front? (No Hyprland = assume one: wtype is the old, safe way.)"""
+    try:
+        window = hyprland.active()
+    except (tools.Unavailable, RuntimeError):
+        return True
+    return window is None or any(name in window.app.lower() for name in TERMINALS)
+
+
+def _paste(text: str) -> str:
+    """Paste text through the clipboard, marked sensitive (a clipboard history doesn't keep it), then put the old
+    clipboard back, unless you copied something else meanwhile."""
+    before = clipboard()
+    try:
+        tools.change(["wl-copy", "--sensitive", "--"], stdin=text)
+    except RuntimeError:  # an older wl-copy without --sensitive
+        copy(text)
+    press_keys("ctrl+v")
+    if tools.DRY_RUN is None:
+        time.sleep(PASTE_SETTLE_S)
+    if before and clipboard() == text:
+        copy(before)
+    return f"Pasted {len(text)} characters."
 
 
 def parse_keys(combo: str) -> tuple[list[str], str]:
@@ -63,8 +93,16 @@ def parse_keys(combo: str) -> tuple[list[str], str]:
 
 
 def press_keys(combo: str) -> str:
-    """Press one shortcut such as 'ctrl+c' — pressed and released in a single wtype call."""
+    """Press one shortcut such as 'ctrl+c' — pressed and released in a single wtype call. A modifier with a digit
+    (Ctrl+2: "go to tab 2") goes through Jarvis's own uinput device by physical key instead: wtype's keys sit on
+    made-up keycodes and Chromium reads the keycode for Ctrl+1..9, so wtype's Ctrl+2 did nothing in Chrome (Auren's
+    lesson). Without uinput it falls back to wtype."""
     mods, key = parse_keys(combo)
+    if mods and key.isdigit():
+        try:
+            return _press_physical(mods, key, combo)
+        except tools.Unavailable:
+            pass
     args = ["wtype"]
     for mod in mods:
         args += ["-M", mod]
@@ -72,6 +110,28 @@ def press_keys(combo: str) -> str:
     for mod in reversed(mods):
         args += ["-m", mod]
     tools.change(args)
+    return f"Pressed {combo}."
+
+
+# physical key codes (linux/input-event-codes.h) for _press_physical
+KEY_CODES = {"ctrl": 29, "shift": 42, "alt": 56, "logo": 125,
+             **{str(n): 1 + n for n in range(1, 10)}, "0": 11}  # KEY_1 = 2 … KEY_9 = 10, KEY_0 = 11
+
+
+def _press_physical(mods: list[str], key: str, combo: str) -> str:
+    """Press modifiers + a digit as real keys on the virtual device, and release them all (never left held)."""
+    codes = [KEY_CODES[m] for m in mods] + [KEY_CODES[key]]
+    if tools.DRY_RUN is not None:
+        tools.DRY_RUN.append(f"uinput keys {combo}")
+        return f"Pressed {combo}."
+    _mouse()  # the virtual device (made on first use) has these keys too
+    with _LOCK:
+        try:
+            for code in codes:
+                _emit([(EV_KEY, code, 1)])
+        finally:
+            for code in reversed(codes):  # Kayra rule: modifiers are always released, even after an error
+                _emit([(EV_KEY, code, 0)])
     return f"Pressed {combo}."
 
 
@@ -112,7 +172,8 @@ def _mouse() -> int:
         fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
     except OSError as error:
         raise tools.Unavailable("I can't use /dev/uinput (no permission), so I can't click") from error
-    for bit, value in [(UI_SET_EVBIT, EV_KEY), (UI_SET_EVBIT, EV_REL), *((UI_SET_KEYBIT, b) for b in BUTTONS.values()),
+    keys = [*BUTTONS.values(), *KEY_CODES.values()]  # mouse buttons, and the keys for Ctrl+digit shortcuts
+    for bit, value in [(UI_SET_EVBIT, EV_KEY), (UI_SET_EVBIT, EV_REL), *((UI_SET_KEYBIT, b) for b in keys),
                        (UI_SET_RELBIT, REL_X), (UI_SET_RELBIT, REL_Y), (UI_SET_RELBIT, REL_WHEEL)]:
         fcntl.ioctl(fd, bit, value)
     # struct uinput_setup: input_id (bustype=USB, vendor, product, version), name[80], ff_effects_max
@@ -128,6 +189,24 @@ def _emit(events: list[tuple[int, int, int]]) -> None:
     fd = _mouse()
     for kind, code, value in [*events, (EV_SYN, 0, 0)]:
         os.write(fd, struct.pack("llHHi", 0, 0, kind, code, value))
+
+
+GLIDE_STEPS = 12  # the screen agent's pointer: 12 small moves …
+GLIDE_S = 0.35  # … over 0.35 s: slow enough to follow with your eyes, fast enough not to feel slow
+
+
+def glide(x: int, y: int) -> None:
+    """Move the pointer to x, y in small eased steps (v1.30: you see where the screen agent is about to click).
+    Without a known start position it simply jumps there."""
+    start = hyprland.cursor_pos() if tools.DRY_RUN is None else None
+    if start is None:
+        hyprland.move_cursor(x, y)
+        return
+    for step in range(1, GLIDE_STEPS + 1):
+        t = step / GLIDE_STEPS
+        eased = t * t * (3 - 2 * t)  # smoothstep: starts and ends gently
+        hyprland.move_cursor(round(start[0] + (x - start[0]) * eased), round(start[1] + (y - start[1]) * eased))
+        time.sleep(GLIDE_S / GLIDE_STEPS)
 
 
 def click(button: str = "left", x: int | None = None, y: int | None = None, double: bool = False) -> str:
@@ -159,8 +238,9 @@ def scroll(direction: str, steps: int = 3) -> str:
 
 
 def release_all() -> None:
-    """Let go of every mouse button (panic). Harmless when nothing is held or no mouse was made."""
+    """Let go of every mouse button and key of the virtual device (panic). Harmless when nothing is held or no
+    device was made."""
     if _MOUSE["fd"] is None:
         return
     with _LOCK:
-        _emit([(EV_KEY, code, 0) for code in BUTTONS.values()])
+        _emit([(EV_KEY, code, 0) for code in [*BUTTONS.values(), *KEY_CODES.values()]])

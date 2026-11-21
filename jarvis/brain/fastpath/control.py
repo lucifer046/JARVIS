@@ -8,6 +8,20 @@ mean something while a question is open; otherwise they get a short "nothing to 
 
 import re
 
+# hands-free on/off in every usual form, with or without "mode" (owner, 2026-11-17: "turn on hands-free mode"
+# fell through to the brain): "turn on / switch on / enable / activate / start hands free (mode)", "hands free
+# (mode) on", "turn hands free (mode) on", and the same with off / disable / deactivate / stop / exit / end.
+_HF = ("hands free", "hands free mode", "the hands free", "the hands free mode",
+       # F15 (11-19 17:18, 11-20 21:13): how the cloud heard "hands free (mode)"
+       "hands pre", "hands pre mode", "handspring", "handspring mode", "hand free", "hand free mode",
+       "hands to remove", "hands three", "hands three mode", "hansfree", "hands free more")
+_HF_ON = [f"{verb} {hf}" for verb in ("turn on", "switch on", "switch to", "enable", "activate", "start", "go",
+                                      "go to", "use") for hf in _HF] + [f"{hf} on" for hf in _HF] \
+    + [f"turn {hf} on" for hf in _HF] + [f"switch {hf} on" for hf in _HF] + list(_HF)
+_HF_OFF = [f"{verb} {hf}" for verb in ("turn off", "switch off", "disable", "deactivate", "stop", "exit", "end",
+                                       "close", "leave") for hf in _HF] + [f"{hf} off" for hf in _HF] \
+    + [f"turn {hf} off" for hf in _HF] + [f"switch {hf} off" for hf in _HF]
+
 # action -> the phrases that mean it. Add phrases here; keep them short and unambiguous.
 PHRASES = {
     "cancel": ["stop", "cancel", "cancel that", "never mind", "nevermind", "forget it", "shut up", "be quiet",
@@ -15,10 +29,8 @@ PHRASES = {
     "repeat": ["repeat", "repeat that", "say that again", "say again", "come again", "what did you say", "pardon"],
     "mute_voice": ["text only", "silent mode", "mute your voice", "don't speak", "stop speaking out loud"],
     "unmute_voice": ["voice on", "speak again", "unmute your voice", "talk to me", "you can speak"],
-    "hands_free": ["hands free", "switch to hands free", "hands free mode", "go hands free", "hands free on",
-                   "turn on hands free"],
-    "hands_free_off": ["push to talk", "switch to push to talk", "hands free off", "turn off hands free",
-                       "stop hands free", "exit hands free", "stop listening"],
+    "hands_free": _HF_ON,
+    "hands_free_off": [*_HF_OFF, "push to talk", "switch to push to talk", "push to talk mode", "stop listening"],
     # answers to a yes/no question (Kayra V21: "yes yes", "yes go ahead", "okay sure do it" all count as yes)
     "yes": ["yes", "okay", "ok", "yeah", "yep", "yup", "sure", "yes please", "yes go ahead", "go ahead", "do it",
             "yes do it", "okay do it", "ok do it", "sure do it", "yes yes", "confirm", "confirmed", "affirmative"],
@@ -27,6 +39,11 @@ PHRASES = {
     # the WhatsApp kill switch (whatsapp.md §8): stop the check and every countdown, auto groups back to draft
     "whatsapp_off": ["stop whatsapp", "whatsapp off", "turn off whatsapp", "stop whatsapp replies",
                      "stop replying on whatsapp", "stop replying in whatsapp", "whatsapp stop"],
+    # F32 (11-20 22:52): "skip checking whatsapp" went to Claude, which said "Skipped" while the check went on
+    "stop_check": [f"{verb} {what}" for verb in ("skip", "stop", "cancel", "end", "never mind", "forget")
+                   for what in ("the check", "checking", "checking whatsapp", "the whatsapp check", "whatsapp check",
+                                "checking my whatsapp", "the checking")] + ["don't check", "dont check",
+                                                                            "don't check whatsapp"],
     "panic": ["stop everything", "emergency stop", "abort everything", "stop all"],
     "safety_ask": ["set safety to ask", "safety ask", "safety level ask", "ask mode", "ask before everything"],
     "safety_task": ["set safety to task", "safety task", "safety level task", "task mode", "normal safety"],
@@ -46,6 +63,8 @@ PHRASES = {
     "dictation_on": ["start dictation", "dictation mode", "take dictation", "begin dictation", "start dictating",
                      "dictate", "dictation on"],
     "dictation_off": ["stop dictation", "end dictation", "dictation off", "stop dictating", "exit dictation"],
+    "restart": ["restart yourself", "update yourself", "restart jarvis", "apply the update", "reload yourself",
+                "use the new code"],  # F88: new code on disk is used only after a restart
     "quit": ["shut yourself down", "turn yourself off", "shut down yourself", "power yourself off", "go offline",
              "quit yourself"],
 }

@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from jarvis.actions import desktop, policy, registry, system  # noqa: F401  (importing registers the actions)
+from jarvis.actions import builtin, desktop, policy, registry, screen, system  # noqa: F401  (importing registers them)
 from jarvis.actions.gate import Gate
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
@@ -172,6 +172,34 @@ def test_not_rules(text, desktop_entries):
     assert rules.match(text) is None  # Kayra B6 / placeholder guard / unknown names fall through
 
 
+@pytest.mark.parametrize("text", ["close this tab", "close the tab", "close the current tab", "close that tab"])
+def test_closing_a_tab_presses_ctrl_w_never_closes_the_window(text):
+    """F14 (11-19 17:53): a tab request closed the whole Chrome window (and the WhatsApp extension with it)."""
+    assert rules.match(text) == ("input.keys", {"keys": "ctrl+w"})
+
+
+def test_claude_is_told_a_tab_is_not_a_window_and_a_remark_is_not_a_request():
+    """F14: the brain's instructions and its window tool say so."""
+    from jarvis.brain.claude import agent
+    from jarvis.brain.claude import tools as claude_tools
+
+    prompt = agent.system_prompt(False)
+    assert "A tab is not a window" in prompt and "Act only on a request" in prompt
+    window = next(t for t in claude_tools.TOOLS if t["name"] == "window")
+    assert "ctrl+w" in window["description"]
+
+
+def test_a_bare_skip_is_a_media_command_only_while_a_player_is_open(monkeypatch):
+    """F3: "skip" with no media player open meant WhatsApp, not "next track": it is no rule then."""
+    from jarvis.hands import media
+
+    monkeypatch.setattr(media, "players", lambda: [])
+    assert rules.match("skip") is None and rules.match("next") is None
+    assert rules.match("next song") == ("media.control", {"op": "next"})  # clearly media: always a rule
+    monkeypatch.setattr(media, "players", lambda: ["org.mpris.MediaPlayer2.spotify"])
+    assert rules.match("skip") == ("media.control", {"op": "next"})
+
+
 def test_rules_resolve_apps_and_bind_windows(desktop_entries, hypr):
     assert rules.match("open vs code") == ("app.open", {"name": "Visual Studio Code"})
     assert rules.match("switch to files") == ("window.focus", {"name": "Files"})  # open -> focus, not launch
@@ -198,7 +226,9 @@ def test_numbers_durations_clock():
 def test_orchestrator_tiers():
     assert orchestrator.decide("volume 40").tier == "rule"
     assert orchestrator.decide("stop").tier == "control"  # control words come first
-    assert orchestrator.decide("open chrome on workspace two").tier == "placeholder"
+    assert orchestrator.decide("put chrome next to the terminal").tier == "placeholder"
+    # F44: since 11-21 "open chrome on workspace two" is a rule (the window is moved there and checked)
+    assert orchestrator.decide("open chrome on workspace two").action == "browser.open"
 
 
 # ---------- apps ----------
@@ -327,14 +357,54 @@ def test_brightness_never_below_minimum(runner, monkeypatch):
 
 
 def test_risk_classes():
-    def decide(kind, level):
-        """The policy decision for an action's example at a level."""
-        spec = registry.get(kind)
-        return policy.classify(Action(kind, spec.example, "voice"), spec, level).decision
+    """D128/D129: every cell of the table (policy.py): read and view always run; change asks only at "ask"; loss and
+    floor ask, except at "free" (a countdown); always asks at every level; deny never runs."""
+    def decide(kind, args, level):
+        """The policy decision for one action at a level."""
+        return policy.classify(Action(kind, args, "voice"), registry.get(kind), level).decision
 
-    assert decide("wifi.off", "free") == "CONFIRM" and decide("wifi.on", "task") == "ALLOW"
-    assert decide("power.action", "free") == "CONFIRM" and decide("app.close", "free") == "CONFIRM"
-    assert decide("device.info", "ask") == "ALLOW" and decide("volume.set", "ask") == "CONFIRM"
+    cases = {  # kind, args -> (ask, task, free)
+        ("device.info", (("topic", "time"),)): ("ALLOW", "ALLOW", "ALLOW"),  # read
+        ("volume.set", (("level", "+0"),)): ("ALLOW", "ALLOW", "ALLOW"),  # view
+        ("workspace.go", (("number", "2"),)): ("ALLOW", "ALLOW", "ALLOW"),  # view
+        ("wifi.on", ()): ("CONFIRM", "ALLOW", "ALLOW"),  # change
+        ("wifi.off", ()): ("CONFIRM", "CONFIRM", "COUNTDOWN"),  # loss
+        ("power.action", (("op", "sleep"),)): ("CONFIRM", "CONFIRM", "COUNTDOWN"),  # loss
+        ("power.action", (("op", "shutdown"),)): ("CONFIRM", "CONFIRM", "COUNTDOWN"),  # floor (D129)
+        ("power.action", (("op", "restart"),)): ("CONFIRM", "CONFIRM", "COUNTDOWN"),  # floor (D129)
+        ("shell.run", (("command", "touch x"),)): ("CONFIRM", "CONFIRM", "COUNTDOWN"),  # unknown shell: floor
+        ("screen.click", (("text", "Pay now"),)): ("CONFIRM", "CONFIRM", "CONFIRM"),  # always
+        ("shell.run", (("command", "rm -rf x"),)): ("DENY", "DENY", "DENY"),  # deny
+    }
+    for (kind, args), wanted in cases.items():
+        assert tuple(decide(kind, dict(args), level) for level in policy.LEVELS) == wanted, kind
+
+
+def test_closing_counts_down_at_free_and_a_terminal_asks_at_task(hypr):
+    """D128/D129: closing one window is "loss", a terminal "floor": both ask at "task"; at "free" both are said
+    first and "stop" cancels them."""
+    hypr.clients.append({"address": "0xt", "class": "com.mitchellh.ghostty", "title": "make build",
+                         "workspace": {"name": "2"}, "floating": False, "fullscreen": 0, "pinned": False,
+                         "focusHistoryID": 3, "mapped": True})
+    said, go = [], {"ahead": True}
+
+    async def countdown(words, quiet=False):
+        said.append(words)
+        return go["ahead"]
+
+    gate = Gate()
+    gate.countdown = countdown
+    assert run(gate.submit(Action("window.close", {"address": "0xt"}, "voice"))).status == "asked"  # task
+    config.set_value("safety.level", "free")
+    go["ahead"] = False  # "stop" during the countdown
+    stopped = run(gate.submit(Action("window.close", {"address": "0xb"}, "voice")))
+    assert stopped.status == "failed" and stopped.message == "Okay, I won't." and hyprland.find("0xb")
+    go["ahead"] = True
+    assert run(gate.submit(Action("window.close", {"address": "0xb"}, "voice"))).status == "done"
+    assert run(gate.submit(Action("window.close", {"address": "0xt"}, "voice"))).status == "done"  # terminal
+    assert hyprland.find("0xb") is None and hyprland.find("0xt") is None and len(said) == 3
+    no_voice = Gate()  # no countdown available (tests, usertests): asked instead, the safe way round
+    assert run(no_voice.submit(Action("window.close", {"address": "0xa"}, "voice"))).status == "asked"
 
 
 # ---------- input, media, system ----------
@@ -422,3 +492,148 @@ def test_timer_set_through_the_gate_can_be_undone(runner):
     assert outcome.status == "done" and "in 10 minutes" in outcome.message
     run(gate.undo())
     assert timers.pending() == []
+
+
+def test_a_failing_notification_is_logged_once_and_the_timer_still_fires(monkeypatch, caplog):
+    """F29 (11-20 12:01): notify-send failed (no notification service). The timer still reaches the daemon (which
+    speaks it, or shows a caption when it can't speak), and the failure is logged once, not at every timer."""
+    def broken(args, timeout, stdin):
+        raise tools.Unavailable("notify-send failed: The name is not activatable")
+
+    monkeypatch.setattr(tools, "EXEC", broken)
+    monkeypatch.setitem(timers.NOTIFY, "ok", True)
+    fired = []
+    timers.ON_DUE[:] = [fired.append]
+    timers.start()
+    timers.add(time.time() + 0.02, "tea")
+    timers.add(time.time() + 0.04, "coffee")
+    assert tools.wait_for(lambda: len(fired) == 2, 2)
+    timers.stop()
+    timers.ON_DUE.clear()
+    assert not timers.NOTIFY["ok"]
+    assert sum("timer notification failed" in r.getMessage() for r in caplog.records) == 1
+
+
+def test_the_claude_session_is_never_closed_and_a_workspace_close_names_what_goes(hypr):
+    """F26 (11-20 22:52): "close the app running in workspace 5" offered to close the owner's Claude session. The
+    Claude app and a terminal running Claude Code are never closed; closing a workspace names each window and
+    leaves those open; the window list says what runs where."""
+
+    def client(address, cls, title):
+        return {"address": address, "class": cls, "title": title, "workspace": {"name": "5"}, "floating": False,
+                "fullscreen": 0, "pinned": False, "focusHistoryID": 5, "mapped": True}
+
+    hypr.clients += [client("0xc", "com.anthropic.Claude", "Claude"),
+                     client("0xd", "com.mitchellh.ghostty", "✳ claude ~/Jarvis"),
+                     client("0xe", "chrome-web.whatsapp.com__-Default", "WhatsApp")]
+    gate = Gate()
+    listed = desktop._list_windows()
+    assert "Claude\" (protected)" in listed and "WhatsApp" in listed
+    outcome = run(gate.submit(Action("windows.close_workspace", {"number": "5"}, "voice")))
+    assert outcome.status == "asked" and "Nautilus" in outcome.message and "workspace 5" in outcome.message
+    assert "claude" not in outcome.message.lower()  # never offered
+    run(gate.answer(outcome.token, True, "voice"))
+    assert sorted(c["address"] for c in hypr.clients) == ["0xa", "0xc", "0xd"]  # only the Claude windows stay
+    with pytest.raises(PermissionError):  # the last guard, whatever asked for it
+        apps.close_windows([hyprland.find("0xc")])
+
+
+def test_a_window_is_found_by_words_from_its_title(hypr):
+    """F36 (11-20 13:46): "switch to the Meet tab" was refused. A tab in front of its window is found by its title;
+    none or several matches are said, never guessed."""
+    from jarvis.brain.claude import tools as claude_tools
+
+    hypr.clients[1]["title"] = "Meet - weekly sync - Google Chrome"
+    gate = Gate()
+    action = claude_tools.to_actions("window", {"op": "focus_title", "title": "meet"})[0]
+    outcome = run(gate.submit(action))
+    assert outcome.status == "done" and hyprland.active().address == "0xb"
+    missing = run(gate.submit(Action("window.focus_title", {"title": "calendar"}, "claude")))
+    assert missing.status == "failed" and "no window or browser tab shows" in missing.message  # F36: tabs searched too
+
+
+# ---------- from Auren (2026-11-21): paste typing, Ctrl+digit, app placement, click re-check ----------
+
+def test_text_is_pasted_outside_terminals_and_the_clipboard_is_put_back(hypr, runner, monkeypatch):
+    """Auren's lesson: wtype drops letters in Chrome and Electron apps ("This is from Aure The permissions"), and
+    a typed newline presses Enter (sends in a chat). Outside a terminal the text is pasted, marked sensitive, and
+    your clipboard comes back; a terminal still gets wtype."""
+    board = {"text": "my old clipboard"}
+    monkeypatch.setattr(keymouse, "clipboard", lambda: board["text"])
+    monkeypatch.setattr(keymouse, "copy", lambda text: board.update(text=text) or "copied")
+    monkeypatch.setattr(keymouse.time, "sleep", lambda s: None)
+    original = runner.__call__
+
+    def wl_copy(args, timeout, stdin):
+        if args[0] == "wl-copy":
+            board["text"] = stdin
+        return original(args, timeout, stdin)
+    monkeypatch.setattr(tools, "EXEC", wl_copy)
+    hypr.clients[0]["class"] = "google-chrome"  # Chrome in front
+    assert keymouse.type_text("line one\nline two") == "Pasted 17 characters."
+    lines = [line for line, _ in runner.calls]
+    assert lines == ["wl-copy --sensitive --", "wtype -M ctrl -k v -m ctrl"] and board["text"] == "my old clipboard"
+    runner.calls.clear()
+    hypr.clients[0]["class"] = "kitty"  # a terminal: Ctrl+V isn't paste there
+    keymouse.type_text("ls")
+    assert runner.calls == [("wtype -", "ls")]
+
+
+def test_ctrl_and_a_digit_are_pressed_as_real_keys(monkeypatch):
+    """Auren's lesson: wtype's Ctrl+2 did nothing in Chromium (it reads the keycode). Modifier + digit goes
+    through Jarvis's own virtual device; other shortcuts stay one wtype call."""
+    monkeypatch.setattr(tools, "DRY_RUN", [])
+    keymouse.press_keys("ctrl+2")
+    keymouse.press_keys("ctrl+c")
+    assert tools.DRY_RUN == ["uinput keys ctrl+2", "wtype -M ctrl -k c -m ctrl"]
+    assert keymouse.KEY_CODES["2"] == 3 and keymouse.KEY_CODES["0"] == 11 and keymouse.KEY_CODES["ctrl"] == 29
+
+
+def test_an_app_opened_on_a_workspace_is_moved_there_and_checked(desktop_entries, hypr, runner):
+    """F44 generalised (Auren's launch_app): "open files on workspace 7" puts its window there and goes there."""
+    assert apps.open_app(apps.find("files"), "7") == "Files is on workspace 7."
+    assert hypr.client("address:0xb")["workspace"]["name"] == "7" and hypr.workspace == "7"
+
+
+def test_a_showing_scratchpad_is_hidden_before_an_app_opens(monkeypatch):
+    sent = []
+
+    def fake(command):
+        sent.append(command)
+        if command == "j/monitors":
+            return json.dumps([{"focused": True, "specialWorkspace": {"name": "special:scratchpad"}}])
+        return "ok"
+    monkeypatch.setattr(hyprland, "SEND", fake)
+    monkeypatch.setattr(hyprland, "_LUA", {"works": None})
+    assert hyprland.hide_special() and 'dispatch hl.dsp.workspace.toggle_special("scratchpad")' in sent
+
+
+def test_the_window_under_a_point_is_the_topmost_on_a_showing_workspace(monkeypatch):
+    clients = [{"address": "0x1", "at": [0, 0], "size": [800, 600], "workspace": {"name": "1"}, "floating": False,
+                "focusHistoryID": 1, "mapped": True},
+               {"address": "0x2", "at": [100, 100], "size": [200, 200], "workspace": {"name": "1"}, "floating": True,
+                "focusHistoryID": 2, "mapped": True},
+               {"address": "0x3", "at": [0, 0], "size": [800, 600], "workspace": {"name": "4"}, "floating": False,
+                "focusHistoryID": 0, "mapped": True}]
+    answers = {"j/clients": clients, "j/monitors": [{"activeWorkspace": {"name": "1"}}]}
+    monkeypatch.setattr(hyprland, "SEND", lambda command: json.dumps(answers[command]))
+    assert hyprland.window_at(150, 150) == "0x2"  # the floating one on top
+    assert hyprland.window_at(500, 500) == "0x1"  # workspace 4 isn't showing
+    assert hyprland.window_at(900, 900) == ""
+
+
+def test_a_confirmed_screen_click_lands_only_where_it_was_decided(monkeypatch):
+    """From Auren: after your yes, the screen may have changed. screen.point re-checks the window in front and
+    the window under the point, and asks again instead of clicking something else."""
+    from jarvis.actions import screen as screen_actions
+
+    monkeypatch.setattr(screen_actions.screen, "on_own_layer", lambda x, y: False)
+    monkeypatch.setattr(hyprland, "active", lambda: SimpleNamespace(address="0xb"))
+    monkeypatch.setattr(hyprland, "window_at", lambda x, y: "0xb")
+    monkeypatch.setattr(tools, "DRY_RUN", [])
+    run = registry.get("screen.point").run
+    with pytest.raises(PermissionError, match="different window is in front"):
+        run({"x": 5, "y": 5, "label": "Share", "front": "0xa", "under": "0xa"})
+    with pytest.raises(PermissionError, match="another window"):
+        run({"x": 5, "y": 5, "label": "Share", "front": "0xb", "under": "0xa"})
+    assert run({"x": 5, "y": 5, "label": "Share", "front": "0xb", "under": "0xb"}).startswith("Would click")

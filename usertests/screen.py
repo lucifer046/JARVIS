@@ -4,6 +4,13 @@
   python usertests/screen.py --find "Save"     also shows where "Save" is (nothing is clicked)
   python usertests/screen.py --click "Save"    clicks it for real, through the safety gate (may ask you)
   python usertests/screen.py --wait 0          read the window that is focused now (this terminal)
+  python usertests/screen.py --look "click the Join now button"
+                                               v1.30: ONE screen-agent look (a picture to Claude, Haiku): prints
+                                               the step and the screen point, clicks nothing
+  python usertests/screen.py --look "…" --glide   also glides the pointer to that point (no click)
+  python usertests/screen.py --agent "click the Join now button"
+                                               the whole screen-agent loop for real, through the safety gate
+                                               (clicks; a risky click asks you here first)
 
 The text read stays in this terminal; the pictures are deleted straight after reading.
 """
@@ -44,12 +51,62 @@ async def click(report: Report, phrase: str) -> None:
         report.fail(outcome.message)
 
 
+async def look(report: Report, goal: str, glide: bool) -> None:
+    """v1.30: one look (timed): the picture, Claude's step, and where on screen it would click."""
+    from jarvis.services import screen_agent
+
+    _monitor, shown = hands_screen.screen_windows()
+    if private := hands_screen.private_window(shown):
+        report.fail(f"a private window is on screen ({private}): nothing is sent")
+        return
+    with report.timer("whole-screen picture"):
+        shot = hands_screen.screen_shot()
+    report.details.append(f"picture {round(shot.w * shot.scale)}x{round(shot.h * shot.scale)} px, "
+                          f"{len(shot.image) // 1024} KB, scale {shot.scale:.2f}")
+    with report.timer("one look (Haiku)"):
+        step = await screen_agent.locate(shot, goal, [], hard=False)
+    report.details.append(f"step: {step.do} {step.label!r} {step.text!r} {step.key!r}  why: {step.why}")
+    if step.do == "click":
+        x, y = shot.to_screen(step.x, step.y)
+        report.details.append(f"would click at screen {x}, {y}")
+        if glide:
+            from jarvis.hands import keymouse
+
+            keymouse.glide(x, y)
+
+
+async def agent(report: Report, goal: str) -> None:
+    """v1.30: the whole loop through a real gate; a question is answered in this terminal."""
+    from types import SimpleNamespace
+
+    from jarvis.actions import screen as _screen_actions  # noqa: F401  (registers screen.point)
+    from jarvis.services import screen_agent
+
+    screen_agent.ALLOWED["yes"] = True  # you started this test: that is your yes to the pictures
+    conv = SimpleNamespace(gate=Gate())
+
+    async def report_outcome(outcome):
+        report.details.append(f"  -> {outcome.status}: {outcome.message}")
+    conv.report = report_outcome
+    with report.timer("screen agent, whole task"):
+        outcome = await screen_agent.run(conv, goal, "cli")
+        if outcome.status == "asked":
+            answer = await asyncio.get_running_loop().run_in_executor(None, input, f"   {outcome.message} [y/N] ")
+            outcome = (await conv.gate.answer(outcome.token, answer.strip().lower().startswith("y"), "cli"))[0]
+    report.details.append(f"agent {goal!r} -> {outcome.status}: {outcome.message}")
+    if outcome.status == "failed":
+        report.fail(outcome.message)
+
+
 def main() -> int:
     """Wait for you to focus a window, read it, then find or click a phrase if asked."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--find", help="show where this phrase is")
     parser.add_argument("--click", help="click this phrase for real (through the gate)")
     parser.add_argument("--wait", type=float, default=3, help="seconds to focus another window first")
+    parser.add_argument("--look", help="v1.30: one screen-agent look for this goal (clicks nothing)")
+    parser.add_argument("--glide", action="store_true", help="with --look: glide the pointer to the point")
+    parser.add_argument("--agent", help="v1.30: run the screen agent for this goal, for real")
     args = parser.parse_args()
     report = Report("Read the focused window with OCR (v1.11)", requires="Hyprland, grim, tesseract")
     if hyprland.socket_path() is None:
@@ -80,6 +137,10 @@ def main() -> int:
             report.details.append(f"{args.find!r} found at {points or 'nowhere'}")
         if args.click:
             asyncio.run(click(report, args.click))
+        if args.look:
+            asyncio.run(look(report, args.look, args.glide))
+        if args.agent:
+            asyncio.run(agent(report, args.agent))
     report.should_see = "the window's text, in reading order; OCR takes about 0.5-1 s"
     report.next_step = "try --find with a button name, then say \"click <button>\" with Super+Z"
     report.print()
