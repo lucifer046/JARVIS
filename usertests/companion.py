@@ -89,6 +89,8 @@ class FakeJarvis:
         if cmd == "today":
             return {"requests": 14, "brains": {"rule": 6, "claude": 5, "classifier": 3}, "actions": 9,
                     "first_words_ms": 820}
+        if cmd == "ram":
+            return {"mb": 712}
         if cmd == "set":
             key = str(args.get("key"))
             if key.startswith("companion."):
@@ -339,7 +341,7 @@ def main() -> int:
     parser.add_argument("--cycle", action="store_true", help="the real overlay through every state (on screen)")
     parser.add_argument("--panel", action="store_true", help="the bar panel's pages as pictures (off-screen)")
     parser.add_argument("--measure", action="store_true", help="memory and CPU of the overlay (§8 budget)")
-    parser.add_argument("--character", default="jarvis", choices=["jarvis", "auren", "veyra", "orb"],
+    parser.add_argument("--character", default="jarvis", choices=["jarvis", "panda", "owl", "penguin"],
                         help="for --cycle and --measure")
     parser.add_argument("--out", help="--gallery: a PNG file; --panel: a folder for the pictures")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
@@ -362,7 +364,7 @@ def main() -> int:
         asyncio.run(measure(report, options.character))
     else:
         report = Report("Companion: every character in every pose (v1.18)", "a desktop session",
-                        should_see="four rows (Jarvis, Auren, Veyra, plain orb) × 20 poses",
+                        should_see="four rows (Jarvis, Panda, Owl, Penguin) × 26 poses (acting and head-crash too)",
                         next_step="close the window when done (or use --out to save a picture)")
         gallery(report, options.out)
     report.print(options.json)

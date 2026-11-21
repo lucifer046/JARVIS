@@ -20,6 +20,9 @@ import "../common"
 //   handsFree    the left ear glows: the microphone is open (privacy marker)
 //   standby      dozing: half-closed eyes, the ring dim
 //   error        red ring and eyes, dizzy, sparks; asleep: sinks, eyes shut, z's; off: grey
+//   acting       (D111) while working the face changes: LED brows and mouth go focused, determined (fast
+//                typing, steam), "hmm" (hand to the chin) or "aha" (a light bulb); sweats on long jobs
+//   crash        after a mishap it face-plants onto its hologram keyboard, stars circle it (MascotBase.crash)
 //
 // The stage is 16 x 13 units.
 MascotBase {
@@ -32,9 +35,9 @@ MascotBase {
   readonly property color edge: off ? "#4b4f57" : "#0E1626"
   readonly property color brass: off ? "#8f8a80" : "#C9A35B"
   readonly property color plate: "#070B14"
-  readonly property color glow: wError > 0.5 ? "#FF5D5D" : off ? "#5a5f6a" : deep ? "#B48CFF"
+  readonly property color glow: wError > 0.5 || wCrash > 0.3 ? "#FF5D5D" : off ? "#5a5f6a" : deep ? "#B48CFF"
                                 : (awaiting || stranger) ? "#FFC857" : "#5FE3FF"
-  readonly property color hot: wError > 0.5 ? "#FFD6D6" : deep ? "#EFE4FF" : "#E8FCFF"
+  readonly property color hot: wError > 0.5 || wCrash > 0.3 ? "#FFD6D6" : deep ? "#EFE4FF" : "#E8FCFF"
 
   accent: "#5FE3FF"
   padX: 4
@@ -43,19 +46,13 @@ MascotBase {
   implicitHeight: (13 + padTop + 1) * u
   hitbox: hit
   bubbleAnchorY: (wAsk > 0.5 || stranger || deep) ? (padTop - 3.4) * u : (padTop - 0.6) * u
-  extraLively: wHappy > 0.01 || wShrug > 0.01 || wWrite > 0.01 || follow > 0 || mood === "starting"
+  extraLively: wWrite > 0.01 || follow > 0 || mood === "starting"
 
-  // ---- Jarvis's own mood weights (eased like the base ones) --------------------------------------
-  property real wHappy: happy ? 1 : 0
-  property real wShrug: stranger && !off ? 1 : 0
+  // ---- Jarvis's own mood weights (eased like the base ones; wHappy, wShrug, wDoze are in MascotBase) ----
   property real wWrite: dictating && !off && (mood === "idle" || mood === "listening" || mood === "working") ? 1 : 0
   property real wDeep: deep && mood === "thinking" ? 1 : 0
-  property real wDoze: standby && mood === "idle" && !asleep ? 1 : 0
-  Behavior on wHappy { NumberAnimation { duration: 250 } }
-  Behavior on wShrug { NumberAnimation { duration: 300; easing.type: Easing.OutBack } }
   Behavior on wWrite { NumberAnimation { duration: 300 } }
   Behavior on wDeep { NumberAnimation { duration: 400 } }
-  Behavior on wDoze { NumberAnimation { duration: 900 } }
 
   // the eyes: the base shapes, plus dozing (standby), starting up and the puzzled stranger look
   readonly property string eyes: eyeShape !== "normal" ? eyeShape
@@ -92,8 +89,9 @@ MascotBase {
     if (r) { x = mix(x, 13.7, wListen); y = mix(y, 4.0, wListen) }                       // cupped at the ear
     if (r) { x = mix(x, 10.6, wSway); y = mix(y, 7.0 + 0.15 * Math.max(0, osc(2)), wSway) }  // on the chin
     var wx = mouse ? (r ? 14.4 : 1.6) : (r ? 9.8 : 6.2)                                // keyboard or mouse
-    var wy = mouse ? (r ? 9.6 : 8.6) : 11.0 - 0.45 * Math.max(0, osc(5, r ? 0.5 : 0))
+    var wy = mouse ? (r ? 9.6 : 8.6) : 11.0 - 0.45 * typing(r ? 0.5 : 0)
     x = mix(x, wx, wWork * (1 - wWrite)); y = mix(y, wy, wWork * (1 - wWrite))
+    if (r) { x = mix(x, 10.6, wHmm); y = mix(y, 7.0, wHmm) }                              // "hmm": hand to the chin
     // dictating: the left hand holds the pad, the right one writes across it
     x = mix(x, r ? 9.0 + 1.6 * osc(0.9) : 5.2, wWrite); y = mix(y, r ? 10.6 + 0.2 * osc(3.1) : 11.2, wWrite)
     x += side * wSpeak * lv * 0.4
@@ -101,11 +99,15 @@ MascotBase {
     if (r) { x = mix(x, 12.2, wAsk); y = mix(y, 1.6 + 0.2 * osc(2.5), wAsk) }            // scratching its head
     x = mix(x, r ? 15.6 : 0.4, wShrug); y = mix(y, 5.4 + 0.25 * osc(1.2), wShrug)        // a shrug
     x = mix(x, r ? 15.4 : 0.6, wError); y = mix(y, 6.0 + 0.8 * osc(5, r ? 0.5 : 0), wError)
+    x = mix(x, r ? 12.4 : 3.6, wCrash); y = mix(y, 11.6, wCrash)                          // flat beside the keys
     x = mix(x, r ? 15.2 : 0.8, wHappy); y = mix(y, 4.4 + 0.3 * osc(3, r ? 0.5 : 0), wHappy)
     return Qt.point(x, y)
   }
   readonly property point handL: hand(-1)
   readonly property point handR: hand(1)
+  // after a mishap the body drops and tips forward onto the hologram keyboard (units down, degrees)
+  readonly property real headDrop: wCrash * 1.9
+  readonly property real headTilt: wCrash * 8 - wHmm * 5
 
   // ---- drawing -------------------------------------------------------------------------------------
   Item {
@@ -158,7 +160,11 @@ MascotBase {
         id: torso
         width: 16 * c.u
         height: 13 * c.u
-        transform: Scale { origin.x: 8 * c.u; origin.y: 10 * c.u; xScale: c.stretchX; yScale: c.stretchY }
+        transform: [
+          Scale { origin.x: 8 * c.u; origin.y: 10 * c.u; xScale: c.stretchX; yScale: c.stretchY - 0.1 * c.wCrash },
+          Rotation { origin.x: 8 * c.u; origin.y: 5 * c.u; angle: c.headTilt },
+          Translate { y: c.headDrop * c.u }
+        ]
 
         // brass ear discs; the left one is the microphone light while hands-free keeps the mic open
         Repeater {
@@ -237,9 +243,14 @@ MascotBase {
                  shape: c.eyes; blink: c.blink; lookX: c.lookX; lookY: c.lookY; opacity: 1 - 0.4 * c.wDoze }
         LedEye { u: c.u * 0.85; led: c.glow; core: c.hot; x: 9.2 * c.u; y: 4.0 * c.u
                  shape: c.eyes; blink: c.blink; lookX: c.lookX; lookY: c.lookY; opacity: 1 - 0.4 * c.wDoze }
-        // mouth: a dim line, a smile when happy, an equaliser while speaking (shut when text only)
+        // LED brows: only while it acts (working, thinking, puzzled, an error); half the reach, the plate is small
+        Brows { m: c; color: c.glow; gap: 1.2; length: 1.2; thickness: 0.2; reach: 0.5; x: 8 * c.u; y: 2.95 * c.u
+                opacity: c.browShow * (c.off ? 0 : 0.9) }
+        // mouth: a dim line, a smile when happy, an equaliser while speaking (shut when text only);
+        // the acting shapes (frown, smirk, o, tongue, wavy) come from Mouth
+        Mouth { m: c; color: c.glow; size: 1.2; speaking: c.mouthOpen; skip: ["line", "smile"]; x: 8 * c.u; y: 5.35 * c.u }
         Rectangle {
-          visible: c.mouthOpen < 0.05 && !c.happy
+          visible: c.mouthOpen < 0.05 && !c.happy && c.mouthShape === "line"
           width: 1.0 * c.u
           height: 0.18 * c.u
           radius: height / 2
@@ -412,8 +423,9 @@ MascotBase {
 
       // working: a hologram keyboard under the hands
       Rectangle {
-        visible: c.wWork > 0.01 && !c.mouse && c.wWrite < 0.5
-        opacity: c.wWork
+        readonly property bool hit: c.wCrash > 0.3     // the crash: the keys flicker red under its face
+        visible: c.wWork > 0.01 && !c.mouse && c.wWrite < 0.5 || c.wCrash > 0.01
+        opacity: Math.max(c.wWork, c.wCrash)
         x: 4.6 * c.u
         y: 11.3 * c.u
         width: 6.8 * c.u
@@ -434,7 +446,8 @@ MascotBase {
               height: 0.3 * c.u
               radius: height / 2
               color: c.glow
-              opacity: 0.45 + 0.55 * Math.max(0, c.osc(5, index * 0.37))
+              opacity: parent.parent.hit ? 0.35 + 0.65 * Math.max(0, c.osc(11, index * 0.31))
+                                         : 0.45 + 0.55 * c.typing(index * 0.37)
             }
           }
         }
@@ -521,20 +534,9 @@ MascotBase {
           }
         }
       }
-    }
 
-    // waiting for a yes or no (or puzzled by a voice it doesn't know): a question mark
-    Text {
-      visible: c.wAsk > 0.01 || c.wShrug > 0.01
-      opacity: Math.max(c.wAsk, c.wShrug)
-      text: "?"
-      color: "#FFC857"
-      font.family: "monospace"
-      font.bold: true
-      font.pixelSize: c.u * (c.wShrug > c.wAsk ? 3 : 4)
-      x: 13.4 * c.u
-      y: -4.4 * c.u + c.osc(0.7) * c.u * 0.35 - c.hover * c.u
-      rotation: 12
+      // sweat, steam, light bulb, crash stars, "?": around the head, following it down
+      Reactions { m: c; halfWidth: 4.5; x: 8 * c.u; y: (1.2 + c.headDrop) * c.u }
     }
 
     Zzz { m: c; color: c.glow; x: 12.4 * c.u; y: 1.2 * c.u }

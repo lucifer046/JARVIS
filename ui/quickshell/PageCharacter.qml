@@ -2,7 +2,7 @@ import QtQuick
 import qs.Commons
 import qs.Ui
 
-// The bar panel's Character page (Panel.qml): Jarvis, Auren, Veyra and the plain orb as live previews
+// The bar panel's Character page (Panel.qml): Jarvis, Panda, Owl and Penguin as live previews
 // (click = pick; with "voice follows character" it also switches voice and says hello), then the
 // [companion] settings and the overlay's place and size.
 // Rows for the keyboard (Panel.qml pageRows): 0 characters, 1 bubble, 2 sleep animation, 3 voice follows,
@@ -53,6 +53,8 @@ Column {
           anchors.top: preview.bottom
           anchors.horizontalCenter: parent.horizontalCenter
           Text {
+            width: Math.min(implicitWidth, card.width - Style.space(12))
+            elide: Text.ElideRight
             anchors.horizontalCenter: parent.horizontalCenter
             text: card.modelData.name
             color: card.chosen ? p.fg : Qt.darker(p.fg, 1.2)
@@ -61,6 +63,9 @@ Column {
             font.bold: card.chosen
           }
           Text {
+            // never wider than the card: a long tip ends in "…" instead of spilling over the border
+            width: Math.min(implicitWidth, card.width - Style.space(12))
+            elide: Text.ElideRight
             anchors.horizontalCenter: parent.horizontalCenter
             text: card.modelData.tip + (card.modelData.voice ? " · " + card.modelData.voice : "")
             color: p.dim

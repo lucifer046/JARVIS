@@ -10,7 +10,7 @@
 //   scroll       bigger or smaller
 //   hover        wakes it up and shows a hint
 //
-// Which character shows is companion.character (jarvis, auren, veyra or orb); it switches live, like
+// Which character shows is companion.character (jarvis, panda, owl or penguin); it switches live, like
 // every [companion] setting. The place is kept in $JARVIS_COMPANION_PLACE (~/.jarvis/data/companion.json,
 // set by the daemon). It fades after a quiet while and sleeps after a longer one.
 //
@@ -28,9 +28,9 @@ import Quickshell.Io
 import Quickshell.Wayland
 // Quickshell only serves QML files its scanner found through imports: import every character folder
 import "mascots/jarvis"
-import "mascots/auren"
-import "mascots/veyra"
-import "mascots/orb"
+import "mascots/panda"
+import "mascots/owl"
+import "mascots/penguin"
 
 ShellRoot {
   id: root
@@ -72,6 +72,19 @@ ShellRoot {
   Timer { interval: 100; repeat: true; running: jarvis.followUntil > 0; onTriggered: root.nowMs = Date.now() }
   readonly property real follow: jarvis.followUntil > 0 && jarvis.followSeconds > 0
                                  ? Math.max(0, Math.min(1, (jarvis.followUntil - nowMs) / (jarvis.followSeconds * 1000))) : 0
+
+  // ---------- mishaps: the character crashes its head onto the keyboard (D111) ----------
+  // Jarvis sends "mishap" when nothing was understood, something was refused or something failed.
+  // "stuck": thinking or working for 45 s straight, which looks like a freeze.
+  Connections {
+    target: jarvis
+    function onMishapCountChanged() { if (root.mascot.crash) root.mascot.crash(jarvis.mishapKind) }
+  }
+  Timer {
+    interval: 45000
+    running: root.mood === "thinking" || root.mood === "working"
+    onTriggered: if (root.mascot.crash) root.mascot.crash("stuck")
+  }
 
   // ---------- idle: fade, then sleep ----------
   property real quietSince: Date.now() / 1000
@@ -130,25 +143,26 @@ ShellRoot {
   onKindChanged: Qt.callLater(root.geometryChanged)
 
   // ---------- the character ----------
-  readonly property string kind: ["jarvis", "auren", "veyra", "orb"].indexOf(prefs.character) >= 0 ? prefs.character : "jarvis"
+  // an old saved choice (auren, veyra, orb: archived, D111) or anything unknown falls back to Jarvis
+  readonly property string kind: ["jarvis", "panda", "owl", "penguin"].indexOf(prefs.character) >= 0 ? prefs.character : "jarvis"
   readonly property Item mascot: loader.item || placeholder
   Item { id: placeholder; property real u: 6; property real padX: 4; property real padTop: 6; implicitWidth: 144; implicitHeight: 108
          property Item hitbox: placeholder; property real bubbleAnchorY: 0; property string mood: "idle"
-         function poke() {} }
+         function poke() {} function crash(kind) {} }
   Component { id: jarvisComponent; Jarvis {} }
-  Component { id: aurenComponent; Auren {} }
-  Component { id: veyraComponent; Veyra {} }
-  Component { id: orbComponent; Orb {} }
+  Component { id: pandaComponent; Panda {} }
+  Component { id: owlComponent; Owl {} }
+  Component { id: penguinComponent; Penguin {} }
 
-  // Every input of the character (MascotBase's contract) bound to Jarvis's state. Auren and Veyra have
-  // no poses for Jarvis's extra states: dictating shows as working, standby as drowsy, Sonnet as thinking.
+  // Every input of the character (MascotBase's contract) bound to Jarvis's state. The animals have no
+  // writing pose: while you dictate they type it on their keyboard (shown as working).
   function bindMascot(m) {
     m.u = Qt.binding(() => root.u)
     m.mood = Qt.binding(() => root.mood === "off" ? "idle"
                               : root.kind !== "jarvis" && jarvis.dictating && root.mood === "idle" ? "working" : root.mood)
     m.off = Qt.binding(() => root.off)
     m.level = Qt.binding(() => jarvis.level)
-    m.drowsy = Qt.binding(() => root.drowsy || (jarvis.standby && root.kind !== "jarvis" && !root.active))
+    m.drowsy = Qt.binding(() => root.drowsy)
     m.asleep = Qt.binding(() => root.asleep)
     m.sleepAnimation = Qt.binding(() => !!root.prefs.sleep_animation)
     m.calm = Qt.binding(() => !!root.prefs.calm)
@@ -196,8 +210,8 @@ ShellRoot {
       layer.enabled: opacity < 0.999      // fade as one picture, so overlapping parts don't show through
       Loader {
         id: loader
-        sourceComponent: root.kind === "auren" ? aurenComponent : root.kind === "veyra" ? veyraComponent
-                       : root.kind === "orb" ? orbComponent : jarvisComponent
+        sourceComponent: root.kind === "panda" ? pandaComponent : root.kind === "owl" ? owlComponent
+                       : root.kind === "penguin" ? penguinComponent : jarvisComponent
         onLoaded: root.bindMascot(item)
       }
     }

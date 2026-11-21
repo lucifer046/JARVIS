@@ -11,10 +11,10 @@ import qs.Ui
 //
 //   bar icon     bar colour when idle; the character's colour, bobbing, while Jarvis listens/thinks/works/
 //                speaks; dim when off; a dot while a question waits
-//   click        the panel: a header (status, Close), the pages on the left, the page on the right:
+//   click        the panel: a header (status, RAM Jarvis uses, Close), the pages on the left, the page on the right:
 //                  Home       the live character (click it to talk), Yes/No, last exchange, quick switches
 //                             (On turns Jarvis itself on or off: the systemd user service "jarvis")
-//                  Character  Jarvis / Auren / Veyra / plain orb, bubble, sleep animation, calm, show in
+//                  Character  Jarvis / Panda / Owl / Penguin, bubble, sleep animation, calm, show in
 //                             screen shares, fade, size
 //                  Voice      the 10 voices (click = sample), speed, quality
 //                  Listening  push-to-talk / hands-free, voice enrolment, follow-up seconds, speech engine
@@ -58,12 +58,12 @@ Panel {
   }
 
   // ---------- the characters ----------
-  // voice: the voice it speaks with when "voice follows character" is on (orb: keeps yours)
+  // voice: the voice it speaks with when "voice follows character" is on (owner's choices, D111)
   readonly property var characters: [
     { kind: "jarvis", name: "Jarvis", tip: "arc bot", voice: "M1", hello: "Jarvis here. At your service." },
-    { kind: "auren", name: "Auren", tip: "hover-bot", voice: "M3", hello: "Hey, I'm Auren." },
-    { kind: "veyra", name: "Veyra", tip: "fox spirit", voice: "F2", hello: "Hi, I'm Veyra." },
-    { kind: "orb", name: "Plain orb", tip: "no character", voice: "", hello: "" }
+    { kind: "panda", name: "Panda", tip: "cuddly", voice: "F1", hello: "Hi, I'm Panda." },
+    { kind: "owl", name: "Owl", tip: "wise", voice: "M3", hello: "Hoo! Owl here, ready to help." },
+    { kind: "penguin", name: "Penguin", tip: "chilly", voice: "F3", hello: "Penguin reporting for duty!" }
   ]
   readonly property var prefs: Object.assign({ character: "jarvis", bubble: true, sleep_animation: false, idle_opacity: 0.45,
                                                voice_follows: true, calm: false, show_in_shares: false }, jarvis.prefs)
@@ -109,6 +109,11 @@ Panel {
   property var voices: []
   property var brains: []
   property var today: null
+  property int ramMb: 0         // memory Jarvis uses (daemon + overlay + helpers), 0 = not known yet
+  function refreshRam() { jarvis.request("ram", {}, function(ok, r) { root.ramMb = ok ? r.mb : 0 }) }
+  // asked every 3 s while the panel is open (one cheap /proc pass in the daemon)
+  Timer { interval: 3000; running: root.opened && root.alive; repeat: true; triggeredOnStart: true
+          onTriggered: root.refreshRam() }
   function refresh() {
     jarvis.request("settings", {}, function(ok, r) { if (ok) { root.cfg = r.settings; root.voices = r.voices } })
     jarvis.request("brains", {}, function(ok, r) { if (ok) root.brains = r })
@@ -404,7 +409,19 @@ Panel {
               anchors.right: closeButton.left
               anchors.rightMargin: Style.space(12)
               spacing: Style.space(3)
-              Text { text: "Jarvis"; color: root.fg; font.family: root.font; font.pixelSize: Style.font.title; font.bold: true }
+              Row {
+                spacing: Style.space(8)
+                Text { id: title; text: "Jarvis"; color: root.fg; font.family: root.font; font.pixelSize: Style.font.title; font.bold: true }
+                Text {  // RAM in use: MB below 1 GB, GB with one decimal above
+                  visible: root.alive && root.ramMb > 0
+                  anchors.baseline: title.baseline
+                  text: (root.ramMb < 1024 ? root.ramMb + " MB" : (root.ramMb / 1024).toFixed(1) + " GB") + " RAM"
+                  color: root.fg
+                  opacity: 0.7
+                  font.family: root.font
+                  font.pixelSize: Style.font.caption
+                }
+              }
               Text {
                 width: parent.width
                 text: root.statusText + " · " + root.hintText

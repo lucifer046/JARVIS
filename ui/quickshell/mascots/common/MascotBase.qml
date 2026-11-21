@@ -2,8 +2,9 @@
 import QtQuick
 
 // What every mascot shares: the contract with shell.qml and the bar plugin, the clock, mood weights,
-// one-off moves (poke, shake, cheer), blinking, glancing and where the eyes look. A mascot is a
-// MascotBase plus its own drawing (see auren/, veyra/).
+// one-off moves (poke, shake, cheer, crash), blinking, glancing, where the eyes look, and the acting
+// (the face it pulls while it works). A mascot is a MascotBase plus its own drawing (see jarvis/, panda/,
+// owl/, penguin/).
 //
 // The contract (shell.qml and the bar plugin rely on it):
 //   in:  u, mood, level, drowsy, asleep, sleepAnimation, mouse, awaiting, hovered, pointerX/Y, off
@@ -12,7 +13,9 @@ import QtQuick
 //        textOnly, calm (fewer, slower animations)
 //   out: implicitWidth/Height, padX/padTop (where the stage starts), hitbox (an Item placed in stage
 //        coordinates, for the input mask), bubbleAnchorY, accent (the mascot's colour)
-//   fn:  poke(), cheer()
+//   fn:  poke(), cheer(), crash(kind)  (crash: the head slams onto the keyboard after a mishap; see wCrash)
+//   acting (read by the drawings): face, mouthShape, browAngle/browLift/browRaiseR/browShow, typing(),
+//        wHmm, wAha, wDetermined, effort; and the shared weights wHappy, wShrug, wDoze
 //
 // Every pose is a sum of oscillators (driven by one clock, t) times mood weights that fade in and
 // out, so moods blend into each other instead of jumping.
@@ -58,6 +61,12 @@ Item {
   property real wAsk: awaiting && mood === "idle" ? 1 : 0
   property real wSleep: asleep ? 1 : 0
   property real wError: mood === "error" ? 1 : 0
+  property real wHappy: happy ? 1 : 0
+  property real wShrug: stranger && !off ? 1 : 0
+  property real wDoze: standby && mood === "idle" && !asleep ? 1 : 0
+  // wCrash is driven by crash() below (0 = normal, 1 = the head is down on the keyboard); crashKind says why
+  property real wCrash: 0
+  property string crashKind: ""     // unheard (didn't understand), refused (can't or won't), failed, stuck (froze)
   Behavior on wBreath { NumberAnimation { duration: 400 } }
   Behavior on wTall { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
   Behavior on wListen { NumberAnimation { duration: 250 } }
@@ -67,6 +76,9 @@ Item {
   Behavior on wAsk { NumberAnimation { duration: 400; easing.type: Easing.OutBack } }
   Behavior on wSleep { NumberAnimation { duration: 900 } }
   Behavior on wError { NumberAnimation { duration: 250 } }
+  Behavior on wHappy { NumberAnimation { duration: 250 } }
+  Behavior on wShrug { NumberAnimation { duration: 300; easing.type: Easing.OutBack } }
+  Behavior on wDoze { NumberAnimation { duration: 900 } }
 
   // Smoothed loudness: quick to rise, slower to fall, like a VU meter.
   property real lv: 0
@@ -78,11 +90,14 @@ Item {
   // stopped once faded or asleep, so a quiet mascot costs almost nothing.
   property real t: 0
   readonly property bool lively: !off && (mood !== "idle" || pokeAnim.running || shakeAnim.running || extraLively
-                                 || wTall > 0.01 || wSway > 0.01 || wWork > 0.01 || wSpeak > 0.01 || wError > 0.01
+                                 || crashAnim.running || wHappy > 0.01 || wShrug > 0.01 || wTall > 0.01 || wSway > 0.01 || wWork > 0.01 || wSpeak > 0.01 || wError > 0.01
                                  || wAsk > 0.01 && wAsk < 0.99)
   function tick(dt) {
     t += dt
     lv = Math.max(level, lv - dt * 2.2)
+    // typing has its own phase, so a change of speed never makes the paws jump; it only runs while
+    // working, so an idle character doesn't recompute its keys every frame (companion.md §8 CPU budget)
+    if (wWork > 0.01) typePhase += dt * typeHz
   }
   // calm: never every frame; 10 fps while lively, and the slow rules below otherwise
   FrameAnimation { running: !c.calm && (c.lively || (c.sleepAnimation && !c.off)); onTriggered: c.tick(frameTime) }
@@ -136,15 +151,99 @@ Item {
     NumberAnimation { target: c; property: "shakeA"; to: 0; duration: 45 }
   }
 
-  // A little hop when a reply starts, a happy face when it ends, a shake on errors.
+  // The mishap move: a quick slam, a pause with the head down, then it sits back up. Shown even in calm
+  // mode (it is information, not decoration), but then without the bump's shake.
+  function crash(kind) {
+    if (off || asleep) return
+    crashKind = kind || "failed"
+    happyTimer.stop()              // a crash right after a cheer must not smile
+    crashAnim.restart()
+  }
+  SequentialAnimation {
+    id: crashAnim
+    NumberAnimation { target: c; property: "wCrash"; to: 1; duration: 140; easing.type: Easing.InQuad }
+    ScriptAction { script: if (!c.calm) shakeAnim.restart() }   // the bump
+    PauseAnimation { duration: 1800 }
+    NumberAnimation { target: c; property: "wCrash"; to: 0; duration: 550; easing.type: Easing.OutBack }
+  }
+
+  // A little hop when a reply starts, a happy face when a reply or a job ends, a shake on errors.
   property string lastMood: mood
   onMoodChanged: {
     if (mood === "speaking" && lastMood !== "speaking" && !calm) pokeAnim.restart()
     if (lastMood === "speaking" && mood === "idle") cheer()
+    if (lastMood === "working" && mood === "idle" && !crashAnim.running) cheer()   // a job done quietly ("Done." earcon)
     if (lastMood === "starting" && mood === "idle") poke()
     if (mood === "error" && !calm) shakeAnim.restart()
+    if (mood === "working" && lastMood !== "working") { workStart = t; workFace = "focus" }
+    if (mood === "thinking" && lastMood !== "thinking") workFace = "hmm"
     lastMood = mood
   }
+
+  // ---- acting: the face it pulls while it thinks and works ----------------------------------------
+  // Every couple of seconds the face changes, so a long job looks like real effort rather than a loop:
+  //   focus       narrowed eyes, brows down, steady typing
+  //   determined  brows hard down, tongue out, fast typing, little steam puffs
+  //   hmm         stops typing, a paw on the chin, one brow up
+  //   aha         eyes wide, brows up, a light bulb, a quick burst of typing
+  // After ~4 s of work a sweat drop appears (effort). Calm mode keeps the first face (no changes).
+  property string workFace: "focus"
+  property real workStart: 0
+  readonly property bool acting: !off && !calm && (mood === "working" || mood === "thinking")
+  Timer {
+    running: c.acting
+    interval: 2200
+    repeat: true
+    onTriggered: {
+      interval = 1600 + Math.random() * 2200
+      // working cycles through all four; thinking only ponders and has ideas
+      var faces = c.mood === "working" ? ["focus", "determined", "focus", "hmm", "aha", "determined"] : ["hmm", "hmm", "aha"]
+      var next = c.workFace
+      while (next === c.workFace) next = faces[Math.floor(Math.random() * faces.length)]
+      c.workFace = next
+    }
+  }
+  readonly property bool working: mood === "working"
+  property real wHmm: working && workFace === "hmm" && !mouse ? 1 : 0
+  property real wAha: (working || mood === "thinking") && workFace === "aha" ? 1 : 0
+  property real wDetermined: working && workFace === "determined" ? 1 : 0
+  Behavior on wHmm { NumberAnimation { duration: 300 } }
+  Behavior on wAha { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
+  Behavior on wDetermined { NumberAnimation { duration: 300 } }
+  // 0..1: how hard it has been working (a sweat drop from ~4 s, full by ~8 s)
+  readonly property real effort: working ? Math.max(0, Math.min(1, (t - workStart - 4) / 4)) : 0
+
+  // Typing: keys per second follow the face; typing(phase) is 0..1, how far a paw is pressed down.
+  readonly property real typeHz: workFace === "determined" ? 8 : workFace === "aha" ? 7 : workFace === "hmm" ? 1.2 : 5
+  property real typePhase: 0
+  function typing(phase) { return Math.max(0, Math.sin(2 * Math.PI * (typePhase + (phase || 0)))) }
+
+  // The expression every drawing shows (brows, mouth); the most urgent reason wins.
+  readonly property string face: off ? "neutral"
+                               : wCrash > 0.3 ? "ouch"
+                               : mood === "error" ? "worried"
+                               : happy ? "happy"
+                               : stranger || (awaiting && mood === "idle") ? "puzzled"
+                               : working || mood === "thinking" ? workFace
+                               : mood === "listening" ? "curious"
+                               : asleep || drowsy || wDoze > 0.5 ? "sleepy" : "neutral"
+  // line, smile, tongue, side, o, frown, wavy (speaking opens the mouth on top of this)
+  readonly property string mouthShape: ({ happy: "smile", determined: "tongue", hmm: "side", puzzled: "side", aha: "o",
+                                          curious: "o", worried: "frown", ouch: "wavy" })[face] || "line"
+  // Brows, eased: angle in degrees for the left brow (the right one mirrors it); + = inner end down (cross),
+  // - = inner end up (worried). lift in units (+ = up); raiseR lifts the right brow only (a raised eyebrow).
+  readonly property var browPose: ({ focus: [12, -0.15, 0], determined: [24, -0.3, 0], hmm: [0, 0, 0.45],
+                                     aha: [-8, 0.45, 0], worried: [-20, 0.2, 0], ouch: [-24, 0.1, 0],
+                                     puzzled: [-6, 0.1, 0.5], curious: [-6, 0.3, 0], happy: [-4, 0.25, 0],
+                                     sleepy: [0, -0.2, 0] })[face] || [0, 0, 0]
+  property real browAngle: browPose[0]
+  property real browLift: browPose[1]
+  property real browRaiseR: browPose[2]
+  property real browShow: face === "neutral" || face === "sleepy" ? 0 : 1
+  Behavior on browAngle { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+  Behavior on browLift { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+  Behavior on browRaiseR { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+  Behavior on browShow { NumberAnimation { duration: 250 } }
 
   // ---- blinking and glancing ---------------------------------------------------------------
   property real blink: 0
@@ -187,11 +286,11 @@ Item {
   // the eyes would leave the face.
   readonly property real lookXTarget: hovered ? Math.max(-1, Math.min(1, (pointerX - 0.5) * 2))
                                     : mood === "thinking" ? (osc(0.22) > 0 ? 0.8 : -0.8)
-                                    : mood === "working" ? osc(0.35) * 0.6
+                                    : mood === "working" ? (workFace === "hmm" ? 0.6 : osc(0.35) * 0.6)
                                     : mood === "listening" ? 0 : glanceX
   readonly property real lookYTarget: hovered ? Math.max(-1, Math.min(1, (pointerY - 0.5) * 2))
                                     : mood === "thinking" ? -0.9
-                                    : mood === "working" ? 0.7
+                                    : mood === "working" ? (workFace === "hmm" ? -0.8 : 0.7)
                                     : mood === "listening" ? -0.35 : glanceY
   property real lookX: lookXTarget
   property real lookY: lookYTarget
@@ -200,11 +299,12 @@ Item {
 
   // normal, wide, focused, sleepy, closed, happy (^), x (dizzy)
   readonly property string eyeShape: off ? "closed"
-                                   : mood === "error" ? "x"
+                                   : mood === "error" || wCrash > 0.3 ? "x"
                                    : happy ? "happy"
+                                   : wAha > 0.5 ? "wide"
                                    : asleep ? "closed"
                                    : mood === "listening" ? "wide"
-                                   : mood === "working" ? "focused"
+                                   : mood === "working" && workFace !== "hmm" ? "focused"
                                    : drowsy && !hovered ? "sleepy"
                                    : "normal"
 

@@ -25,10 +25,12 @@ Item {
   property bool muted: false
   property bool standby: false  // "go to sleep": answers when asked, never speaks on its own
   property string safetyLevel: "task"
-  property bool handsFree: false                // hands-free: the mic stays open (shown as a dot on the orb)
+  property bool handsFree: false                // hands-free: the mic stays open (a marker on the character)
   property double followUntil: 0                // the follow-up window is open until this time (ms), 0 = closed
   property int followSeconds: 0                 // its length, for the countdown bar
   property bool strangerVoice: false            // the last hands-free command wasn't your voice (shown briefly)
+  property int mishapCount: 0                   // counts up on every mishap (the character crashes its head) ...
+  property string mishapKind: ""                // ... and says which: unheard, refused or failed
   property bool dictating: false                // typing what you say (v1.13)
   property string answering: ""                 // the model brain answering now: claude, sonnet, groq, local
   property string doing: ""                     // the action running now, in words ("open firefox")
@@ -69,7 +71,7 @@ Item {
     done(!!r.ok, r.ok ? r.result : r.error)
   }
 
-  // Change a setting (same as the web UI): set("companion.character", "auren").
+  // Change a setting (same as the web UI): set("companion.character", "panda").
   function set(key, value) { send("set", {key: key, value: value}) }
 
   // Answer the newest open question (the overlay's Yes/No buttons).
@@ -104,6 +106,8 @@ Item {
       if (heard === "") heard = e.text                    // typed requests show too
     } else if (e.event === "caption") {
       caption = e.part > 0 ? caption + " " + e.text : e.text
+    } else if (e.event === "update_waiting") {          // F88: newer code on disk is used only after a restart
+      caption = "I was updated. Say \"restart yourself\" to use the new code."
     } else if (e.event === "level") {
       level = e.value
     } else if (e.event === "setting" && e.key === "muted") {
@@ -128,6 +132,8 @@ Item {
       followSeconds = e.seconds; followUntil = e.seconds > 0 ? Date.now() + e.seconds * 1000 : 0
     } else if (e.event === "speaker") {
       strangerVoice = true; strangerTimer.restart()
+    } else if (e.event === "mishap") {
+      mishapKind = e.kind || "failed"; mishapCount += 1
     } else if (e.event === "confirm") {
       questions = questions.concat([{token: e.token, question: e.question}])
     } else if (e.event === "confirm_done") {
