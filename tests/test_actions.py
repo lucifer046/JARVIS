@@ -17,7 +17,8 @@ def spec(risk: str) -> Spec:
 
 @pytest.mark.parametrize("risk, level, expected", [
     ("read", "ask", "ALLOW"), ("change", "ask", "CONFIRM"), ("change", "task", "ALLOW"),
-    ("change", "free", "ALLOW"), ("floor", "free", "CONFIRM"), ("floor", "task", "CONFIRM"),
+    ("change", "free", "ALLOW"), ("floor", "free", "COUNTDOWN"), ("floor", "task", "CONFIRM"),  # D129
+    ("always", "free", "CONFIRM"), ("loss", "free", "COUNTDOWN"), ("view", "ask", "ALLOW"),
     ("deny", "free", "DENY"), ("change", "bogus-level", "CONFIRM"),  # unknown level = safest
 ])
 def test_policy_table(risk, level, expected):

@@ -6,7 +6,7 @@
 
 Questions are answered from /sys and /proc (about 1 ms, no process started) wherever the
 kernel already has the answer; only "what's using my CPU" asks `ps`.
-Power: shutdown / restart / sleep always ask first (risk "floor" in actions/system.py). Kayra's
+Power: shutdown / restart / sleep ask first, or are said first at safety level free (actions/system.py, D129). Kayra's
 power-target rule lives in the brain rules: "shut down" alone is never taken to mean the computer.
 """
 

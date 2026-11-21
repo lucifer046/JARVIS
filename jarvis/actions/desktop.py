@@ -10,6 +10,7 @@ the first time it is looked up: snapshot, run, verify and undo all get the same 
 they all see the same window even if the focus moves meanwhile.
 """
 
+from jarvis.actions import browser as browser_actions
 from jarvis.actions.registry import Spec, register
 from jarvis.hands import apps, hyprland, keymouse, tools
 
@@ -45,18 +46,60 @@ def _target(args: dict) -> hyprland.Window:
 
 register(Spec(
     kind="app.open", title="Open or switch to an app", risk="change",
-    run=lambda a: apps.open_app(_app(a)),
-    describe=lambda a: f"open {a.get('name')}",
-    args={"name": "app name as in the launcher, or files / terminal / browser"},
+    run=lambda a: apps.open_app(_app(a), str(a.get("workspace") or "")),
+    describe=lambda a: f"open {a.get('name')}" + (f" on workspace {a['workspace']}" if a.get("workspace") else ""),
+    args={"name": "app name as in the launcher, or files / terminal / browser",
+          "workspace": "optional: put its window on this workspace (1-10) and go there"},
     example={"name": "calculator"},
 ))
 
+def _describe_close(args: dict) -> str:
+    """F26: the question names the windows and the workspace ("close Google Chrome 'Meet' on workspace 5")."""
+    where = f" on workspace {args['workspace']}" if args.get("workspace") else ""
+    try:
+        found = [w for w in apps.windows_of(_app(args))
+                 if (not args.get("workspace") or w.workspace == args["workspace"]) and not apps.protected(w)]
+    except (LookupError, tools.Unavailable, RuntimeError):
+        found = []
+    titles = ", ".join(f"'{w.title[:40]}'" for w in found[:3])
+    return f"close {args.get('name')}{f' ({titles})' if titles else ''}{where}"
+
+
 register(Spec(
-    kind="app.close", title="Close an app", risk="floor",  # hands.md: closing can lose unsaved work, so it asks
-    run=lambda a: apps.close_app(_app(a)),
-    describe=lambda a: f"close {a.get('name')}",
-    args={"name": "app name"},
+    # D128: closing can lose unsaved work in that app ("loss": asks, or a countdown at "free"); a terminal's running
+    # jobs die without asking, so closing one is "floor"
+    kind="app.close", title="Close an app", risk="loss", risk_of=lambda a: _close_risk(a),
+    run=lambda a: apps.close_app(_app(a), str(a.get("workspace") or "")),
+    describe=_describe_close,
+    args={"name": "app name", "workspace": "only its windows on this workspace (optional)"},
     example={"name": "calculator"},
+))
+
+
+def _close_workspace(args: dict) -> str:
+    """F26: close every window on a workspace except the protected ones and the apps the owner kept."""
+    targets = apps.on_workspace(str(args.get("number", "")), list(args.get("keep") or []))
+    if not targets:
+        return f"Nothing to close on workspace {args.get('number')}."
+    apps.close_windows(targets)
+    return f"Closed {len(targets)} window{'s' if len(targets) != 1 else ''} on workspace {args.get('number')}."
+
+
+def _describe_close_workspace(args: dict) -> str:
+    """'close Google Chrome 'Meet', YouTube on workspace 5 (your Claude session stays open)'."""
+    try:
+        targets = apps.on_workspace(str(args.get("number", "")), list(args.get("keep") or []))
+    except (tools.Unavailable, RuntimeError):
+        targets = []
+    names = ", ".join(f"{w.app.rsplit('.', 1)[-1]} '{w.title[:30]}'" for w in targets[:5]) or "nothing"
+    return f"close {names} on workspace {args.get('number')}"
+
+
+register(Spec(
+    kind="windows.close_workspace", title="Close the windows on a workspace", risk="floor",
+    run=_close_workspace, describe=_describe_close_workspace,
+    args={"number": "workspace number", "keep": "app names to leave open (optional)"},
+    example={"number": "99"},  # an empty workspace: nothing to close
 ))
 
 
@@ -69,8 +112,23 @@ def _close_window(args: dict) -> str:
     return "Closed."
 
 
+def _close_risk(args: dict) -> str:
+    """D128: "floor" for a terminal (its running jobs die without a save question), else "loss"."""
+    try:
+        if args.get("address"):
+            window = hyprland.find(str(args["address"]))
+            targets = [window] if window else []
+        elif args.get("name"):
+            targets = apps.windows_of(_app(args))
+        else:
+            targets = [w for w in [hyprland.active()] if w]
+    except (LookupError, tools.Unavailable, RuntimeError):
+        return "floor"  # can't tell what it would close: the safe answer
+    return "floor" if any(apps.is_terminal(w) for w in targets) else "loss"
+
+
 register(Spec(
-    kind="window.close", title="Close a window", risk="floor",
+    kind="window.close", title="Close a window", risk="loss", risk_of=lambda a: _close_risk(a),
     run=_close_window,
     describe=lambda a: f"close the window \"{a.get('title') or 'in front'}\"",
     args={"address": "window address (optional: the focused one)", "title": "its title, for the question (optional)"},
@@ -102,8 +160,42 @@ def _refocus(_args: dict, address: str) -> None:
     hyprland.focus(window)
 
 
+def _focus_title(args: dict) -> str:
+    """F36 (11-20 13:46): "switch to the Meet tab". First a window whose title holds the words (a browser tab in
+    front); else (v1.24, finishing F36) a Chrome tab anywhere, even behind other tabs, through Open Browser Use:
+    it is brought to the front, then its window is focused. Exactly one match, or Jarvis asks which."""
+    words = str(args.get("title", "")).lower().split()
+    if not words:
+        raise ValueError("which window? say words from its title")
+    found = [w for w in hyprland.windows() if all(word in w.title.lower() for word in words)]
+    if not found:
+        title = browser_actions.bring_tab(words)
+        if title:  # the tab is in front of its window now: that window's title starts with the tab's title
+            tools.wait_for(lambda: any(w.title.startswith(title[:30]) for w in hyprland.windows()), 2.0)
+            found = [w for w in hyprland.windows() if w.title.startswith(title[:30])][:1]
+    if not found:
+        raise LookupError(f"no window or browser tab shows '{args.get('title')}'")
+    if len(found) > 1:
+        raise LookupError("several windows match: " + "; ".join(f"'{w.title[:40]}'" for w in found[:4])
+                          + ". Which one?")
+    hyprland.focus(found[0])
+    args["address"] = found[0].address  # bind: verify looks at exactly this window
+    return f"Switched to {found[0].title[:50]}."
+
+
 register(Spec(
-    kind="window.focus", title="Switch to an app's window", risk="change",
+    kind="window.focus_title", title="Switch to a window by its title (a browser tab in front)", risk="view",
+    run=_focus_title,
+    describe=lambda a: f"switch to the window showing {a.get('title')}",
+    verify=lambda a, _: _eventually(lambda: (w := hyprland.active()) is not None and w.address == a.get("address")),
+    snapshot=_focused_address, undo=_refocus,
+    args={"title": "words from the window's title"},
+    example={"title": "downloads"},
+))
+
+
+register(Spec(
+    kind="window.focus", title="Switch to an app's window", risk="view",
     run=_focus,
     describe=lambda a: f"switch to {a.get('name')}",
     verify=lambda a, _: _eventually(lambda: (w := hyprland.active()) is not None and _app(a).owns(w)),
@@ -147,7 +239,7 @@ def _state_undo(args: dict, saved: dict) -> None:
 
 
 register(Spec(
-    kind="window.state", title="Maximize, fullscreen, float or pin a window", risk="change",
+    kind="window.state", title="Maximize, fullscreen, float or pin a window", risk="view",
     run=_set_state, describe=lambda a: f"{a.get('op')} the window",
     verify=_state_verify, snapshot=_state_snapshot, undo=_state_undo,
     args={"op": "maximize | fullscreen | float | pin (each toggles)", "address": "window (optional)"},
@@ -167,7 +259,9 @@ def _list_windows() -> str:
     """'Workspace 1: Claude. Workspace 2: Visual Studio Code …' grouped by workspace."""
     by_workspace: dict[str, list[str]] = {}
     for window in hyprland.windows():
-        by_workspace.setdefault(window.workspace, []).append(window.app.rsplit(".", 1)[-1] or window.title)
+        # F26: the title too ("what runs on workspace 5?"), and which windows Jarvis may never close
+        name = f"{window.app.rsplit('.', 1)[-1] or 'window'} \"{window.title[:40]}\""
+        by_workspace.setdefault(window.workspace, []).append(name + (" (protected)" if apps.protected(window) else ""))
     if not by_workspace:
         return "No windows are open."
     order = sorted(by_workspace, key=lambda n: (not n.isdigit(), int(n) if n.isdigit() else 0, n))
@@ -194,7 +288,7 @@ def _go(args: dict) -> str:
 
 
 register(Spec(
-    kind="workspace.go", title="Switch workspace", risk="change",
+    kind="workspace.go", title="Switch workspace", risk="view",
     run=_go, describe=lambda a: f"switch to workspace {a.get('number')}",
     verify=lambda a, result: _eventually(lambda: f"Workspace {hyprland.current_workspace()}." == result),
     snapshot=lambda a: hyprland.current_workspace(),
@@ -227,7 +321,7 @@ def _move_undo(_args: dict, saved: dict) -> None:
 
 
 register(Spec(
-    kind="workspace.move_window", title="Move a window to another workspace", risk="change",
+    kind="workspace.move_window", title="Move a window to another workspace", risk="view",
     run=_move, describe=lambda a: f"move the window to workspace {a.get('number')}",
     verify=lambda a, _: _eventually(lambda: (w := hyprland.find(a["address"])) is not None
                                     and w.workspace == str(a["number"])),
@@ -247,7 +341,7 @@ def _minimize(args: dict) -> str:
 
 
 register(Spec(
-    kind="window.minimize", title="Minimize a window", risk="change",
+    kind="window.minimize", title="Minimize a window", risk="view",
     run=_minimize, describe=lambda a: f"minimize \"{a.get('title') or 'the window'}\"",
     verify=lambda a, _: _eventually(lambda: (w := hyprland.find(a["address"])) is None or w.workspace == MINIMIZED),
     snapshot=_move_snapshot, undo=_move_undo,

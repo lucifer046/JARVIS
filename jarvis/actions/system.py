@@ -5,7 +5,8 @@ such as "Volume 40." are short fixed phrases, so after the first time they are s
 from the voice cache (templated phrases, D86).
 
 Risk (policy.py): questions are "read"; volume, brightness, Bluetooth … are "change" and can be
-undone; turning Wi-Fi OFF (it can cut you off) and sleep / shutdown / restart always ask ("floor").
+undone; turning Wi-Fi OFF and sleep are "loss", shutdown / restart "floor" (D128/D129: they ask, or are said
+first with a 3-second "stop" at safety level free).
 """
 
 import time
@@ -33,10 +34,10 @@ def _on(args: dict) -> bool:
     return value if isinstance(value, bool) else str(value).strip().lower() in ("true", "on", "yes", "1")
 
 
-def _toggle_spec(kind: str, title: str, thing: str, read, write, example_on: bool) -> None:
+def _toggle_spec(kind: str, title: str, thing: str, read, write, example_on: bool, risk: str = "change") -> None:
     """Register an on/off action that can be checked (read) and undone (write the old value)."""
     register(Spec(
-        kind=kind, title=title, risk="change",
+        kind=kind, title=title, risk=risk,
         run=lambda a: _do(lambda: write(_on(a)), f"{thing} {'on' if _on(a) else 'off'}."),
         describe=lambda a: f"turn {thing.lower()} {'on' if _on(a) else 'off'}",
         verify=lambda a, _: tools.DRY_RUN is not None or _eventually(lambda: read() == _on(a)),
@@ -83,7 +84,7 @@ MEDIA_WORDS = {"play": "play the media", "pause": "pause the media", "toggle": "
                "next": "skip to the next track", "previous": "go back a track"}
 
 register(Spec(
-    kind="media.control", title="Play, pause or skip media", risk="change",
+    kind="media.control", title="Play, pause or skip media", risk="view",
     run=_media, describe=lambda a: MEDIA_WORDS.get(str(a.get("op")), "control the media"),
     verify=_media_verify, snapshot=_media_snapshot, undo=_media_undo,
     args={"op": "play | pause | toggle | next | previous"},
@@ -98,10 +99,10 @@ register(Spec(
 
 # ---------- C. volume, microphone, brightness ----------
 
-def _level_spec(kind: str, title: str, word: str, get, set_) -> None:
+def _level_spec(kind: str, title: str, word: str, get, set_, risk: str = "change") -> None:
     """Register a 0-100 level ('40', '+10', '-10') with verify and undo."""
     register(Spec(
-        kind=kind, title=title, risk="change",
+        kind=kind, title=title, risk=risk,
         run=lambda a: f"{word} {set_(a.get('level', ''))}.",
         describe=lambda a: f"set the {word.lower()} to {a.get('level')}",
         verify=lambda a, result: tools.DRY_RUN is not None or _eventually(lambda: f"{word} {get()}." == result),
@@ -111,10 +112,12 @@ def _level_spec(kind: str, title: str, word: str, get, set_) -> None:
     ))
 
 
-_level_spec("volume.set", "Set the volume", "Volume", lambda: media.audio()[0], media.set_volume)
+# D128: what you hear and see is "view" (never asks); the microphone stays "change" (a call depends on it)
+_level_spec("volume.set", "Set the volume", "Volume", lambda: media.audio()[0], media.set_volume, risk="view")
 _level_spec("mic.volume", "Set the microphone volume", "Microphone",
             lambda: media.audio(media.MIC)[0], lambda level: media.set_volume(level, media.MIC))
-_level_spec("brightness.set", "Set the screen brightness", "Brightness", media.brightness, media.set_brightness)
+_level_spec("brightness.set", "Set the screen brightness", "Brightness", media.brightness, media.set_brightness,
+            risk="view")
 
 
 def _mute(device: str):
@@ -122,10 +125,10 @@ def _mute(device: str):
     return (lambda: media.audio(device)[1]), (lambda on: media.set_mute(on, device))
 
 
-_toggle_spec("volume.mute", "Mute the sound", "Mute", *_mute(media.SPEAKER), example_on=False)
+_toggle_spec("volume.mute", "Mute the sound", "Mute", *_mute(media.SPEAKER), example_on=False, risk="view")
 _toggle_spec("mic.mute", "Mute the microphone", "Microphone mute", *_mute(media.MIC), example_on=False)
 _toggle_spec("nightlight.set", "Night light on or off", "Night light", media.nightlight, media.set_nightlight,
-             example_on=False)
+             example_on=False, risk="view")
 _toggle_spec("dnd.set", "Do not disturb on or off", "Do not disturb", media.dnd, media.set_dnd, example_on=False)
 
 register(Spec(
@@ -146,7 +149,9 @@ register(Spec(
 ))
 
 register(Spec(
-    kind="wifi.off", title="Turn Wi-Fi off", risk="floor",  # cuts the internet (and cloud speech): always asks
+    # D128: cuts the internet (and Claude and cloud speech) until "Wi-Fi on"; nothing is lost, but a download or a
+    # call may break: "loss" (asks, or a countdown at "free")
+    kind="wifi.off", title="Turn Wi-Fi off", risk="loss",
     run=lambda a: _do(lambda: system.set_wifi(False), "Wi-Fi off."), describe=lambda a: "turn Wi-Fi off",
     verify=lambda a, _: tools.DRY_RUN is not None or _eventually(lambda: not system.wifi_on()),
     snapshot=lambda a: system.wifi_on(), undo=lambda a, before: system.set_wifi(before),
@@ -165,7 +170,10 @@ register(Spec(
 ))
 
 register(Spec(
+    # D128: sleep keeps everything open ("loss": asks, countdown at "free"); shut down and restart close every app
+    # and can lose unsaved work everywhere ("floor": asks; said first with a "stop" window at free, D129)
     kind="power.action", title="Sleep, shut down or restart the computer", risk="floor",
+    risk_of=lambda a: "loss" if str(a.get("op")) == "sleep" else "floor",
     run=lambda a: system.power(_power_op(a)),
     describe=lambda a: {"sleep": "put the computer to sleep", "shutdown": "shut down the computer",
                         "restart": "restart the computer"}.get(str(a.get("op")), "change the power state"),

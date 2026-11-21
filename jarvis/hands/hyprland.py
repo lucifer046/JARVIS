@@ -166,6 +166,34 @@ def find(address: str) -> Window | None:
     return next((w for w in windows(hidden=True) if w.address == address), None)
 
 
+def hide_special() -> bool:
+    """Hide a special workspace (the scratchpad) showing on the focused screen, so a new window opens on the
+    normal workspace instead of inside it (from Auren). True when one was hidden; best effort (False when Hyprland
+    can't say)."""
+    try:
+        monitor = next((m for m in ask("monitors") if m.get("focused")), {})
+    except (tools.Unavailable, RuntimeError):
+        return False
+    special = str((monitor.get("specialWorkspace") or {}).get("name") or "")
+    if not special.startswith("special:"):
+        return False
+    name = special.removeprefix("special:")
+    dispatch(f"hl.dsp.workspace.toggle_special({lua(name)})", f"togglespecialworkspace {name}")
+    return True
+
+
+def window_at(x: int, y: int) -> str:
+    """The address of the window under screen point (x, y) on a workspace that is showing ('' when none): the
+    topmost one (floating first, then the most recently used). Used to re-check a confirmed click (from Auren)."""
+    shown = {str((m.get("activeWorkspace") or {}).get("name", "")) for m in ask("monitors")}
+    under = [c for c in ask("clients") if c.get("mapped", True) and not c.get("hidden")
+             and str((c.get("workspace") or {}).get("name", "")) in shown
+             and c["at"][0] <= x < c["at"][0] + c["size"][0] and c["at"][1] <= y < c["at"][1] + c["size"][1]]
+    if not under:
+        return ""
+    return min(under, key=lambda c: (not c.get("floating"), int(c.get("focusHistoryID", 99))))["address"]
+
+
 def focus(window: Window) -> None:
     """Bring a window to the front (switches to its workspace)."""
     dispatch(f"hl.dsp.focus({{ window = {lua(window.selector)} }})", f"focuswindow {window.selector}")
@@ -224,3 +252,12 @@ def move_to_workspace(window: Window, name: str) -> None:
 def move_cursor(x: int, y: int) -> None:
     """Put the mouse pointer at screen position x, y (layout pixels)."""
     dispatch(f"hl.dsp.cursor.move({{ x = {int(x)}, y = {int(y)} }})", f"movecursor {int(x)} {int(y)}")
+
+
+def cursor_pos() -> tuple[int, int] | None:
+    """Where the mouse pointer is now (layout pixels), or None when Hyprland can't say."""
+    try:
+        found = ask("cursorpos")
+    except (tools.Unavailable, RuntimeError):
+        return None
+    return (int(found["x"]), int(found["y"])) if isinstance(found, dict) and "x" in found else None

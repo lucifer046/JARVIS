@@ -15,6 +15,10 @@ Order matters, and the order is the table below:
   2. power, with the power-target boundary: "shut down" alone is never the computer;
   3. how Jarvis sounds, media, volume, brightness, display, connectivity, timers, questions, the
      screen ("click Send" before plain "click"), keys and mouse;
+  3b. the web (web_rules.py, v1.20-v1.23): pages, searches, tabs, results, site skills, recipes, screen share;
+  3c. long-term memory (v1.24): "remember …", "forget what I said about …", "what do you remember";
+  3d. routines (v1.25): briefing, wrap-up, scenes, deep research;
+  3e. system services and files (system_rules.py, v1.26): diagnosis, backups, tasks, find / open / organize files;
   4. apps and windows last, because "open X" / "close X" are the widest patterns.
 
 Follow-ups (v1.13, D65): "it" / "that" in a window command means the last thing Jarvis acted on
@@ -26,9 +30,10 @@ import re
 import time
 from datetime import datetime, timedelta
 
+from jarvis.brain.fastpath import system_rules, web_rules
 from jarvis.brain.fastpath.control import normalise
 from jarvis.core import config
-from jarvis.hands import apps, hyprland, keymouse, tools
+from jarvis.hands import apps, hyprland, keymouse, media, tools
 
 # ---------- numbers and times ----------
 
@@ -171,11 +176,21 @@ MEDIA = {
     "previous": ["previous", "previous song", "previous track", "last song", "go back a song"],
 }
 _MEDIA = {phrase: op for op, phrases in MEDIA.items() for phrase in phrases}
+# Words that are media commands only while a player is open. F3 (11-17 17:32): "skip" meant the WhatsApp
+# message, but became "next track" and failed with "no media player is open". Without a player they fall
+# through to the brain, which knows what is going on.
+_ONLY_WITH_PLAYER = {"next", "skip"}
 
 
 def _media(t: str):
     """Rule group 3a: media, volume, microphone, brightness, night light, do not disturb."""
     if t in _MEDIA:
+        if t in _ONLY_WITH_PLAYER and not media.players():  # gdbus missing raises Unavailable: no rule either
+            return None
+        if "video" in t and _MEDIA[t] in ("pause", "play") and not media.players():
+            # live 11-21 11:42: "pause the video" failed "no media player is open" while a YouTube tab played (Chrome
+            # didn't show it as a player): the YouTube tab's own player is paused instead
+            return "web.youtube", {"op": _MEDIA[t]}
         return "media.control", {"op": _MEDIA[t]}
     if re.fullmatch(r"what(?:'s| is) (?:playing|this song)|what song is (?:this|playing)", t):
         return "media.playing", {}
@@ -304,8 +319,8 @@ def _screen(t: str, original: str):
     if found := re.fullmatch(r"(?:(double|right|middle) )?click(?: on)?(?: the)?(?: (first|second|third|fourth|"
                              r"fifth|last))? (.+?)(?: button| link| tab| icon)?", t):
         phrase = found.group(3).strip()
-        if phrase in NOT_TARGETS or phrase in ("button", "link"):
-            return None
+        if phrase in NOT_TARGETS or phrase in ("button", "link") or " and " in f" {phrase} ":
+            return None  # F41: "click on the search button and search X" is two steps, not one target
         args = {"text": _original(original, phrase), "ordinal": ORDINALS.get(found.group(2) or "", 0),
                 "button": "left" if found.group(1) in (None, "double") else found.group(1),
                 "double": found.group(1) == "double", **_bound()}
@@ -315,7 +330,9 @@ def _screen(t: str, original: str):
 
 SHORTCUTS = {"copy": "ctrl+c", "copy that": "ctrl+c", "copy this": "ctrl+c", "paste": "ctrl+v",
              "paste it": "ctrl+v", "select all": "ctrl+a", "new tab": "ctrl+t", "close tab": "ctrl+w",
-             "close this tab": "ctrl+w", "reopen tab": "ctrl+shift+t", "reopen the tab": "ctrl+shift+t",
+             "close this tab": "ctrl+w", "close the tab": "ctrl+w", "close that tab": "ctrl+w",
+             "close the current tab": "ctrl+w", "close current tab": "ctrl+w",  # F14: a tab, never the window
+             "reopen tab": "ctrl+shift+t", "reopen the tab": "ctrl+shift+t",
              "refresh": "f5", "reload": "f5", "refresh the page": "f5", "reload the page": "f5",
              "go back": "alt+Left", "go forward": "alt+Right", "save": "ctrl+s", "save it": "ctrl+s",
              "find": "ctrl+f", "press enter": "enter", "hit enter": "enter"}
@@ -368,6 +385,49 @@ def _target(t: str, last: dict | None) -> dict:
     return _bound()
 
 
+def _memory(t: str, text: str):
+    """Rule group 3c, long-term memory (v1.24): "remember (that) …", "forget what I said about …", "what do you
+    remember". The words to keep come from the raw text (capitals, numbers like 21CS042)."""
+    if re.fullmatch(r"remember (?:that )?(?!this as |that as |these steps as )(.{3,})", t):
+        raw = re.sub(r"^\W*(?:hey |ok |okay )?(?:jarvis\W+)?(?:please\s+)?remember\s+(?:that\s+)?", "", text.strip(),
+                     flags=re.I)
+        return "memory.save", {"text": raw.strip() or t.removeprefix("remember ")}
+    if found := re.fullmatch(r"forget (?:what i (?:said|told you) about|about|my) (.+)", t):
+        return "memory.forget", {"text": found.group(1)}
+    if found := re.fullmatch(r"what do you (?:remember|know) about (.+)", t):
+        return "memory.recall", {"text": found.group(1)}
+    if re.fullmatch(r"what do you remember|what have i asked you to remember|list (?:my )?memories", t):
+        return "memory.recall", {}
+    return None
+
+
+def _routines(t: str, text: str):
+    """Rule group 3d (v1.25): the briefing, the wrap-up, scenes and deep research."""
+    if re.fullmatch(r"good morning|(?:the |my )?morning briefing|brief me|give me (?:the |my )?briefing|"
+                    r"what(?:'s| s| is) my day(?: look like)?", t):
+        return "routine.briefing", {}
+    if re.fullmatch(r"wrap up (?:my |the )?day|(?:the |my )?evening wrap ?up|how was my day|what did we do today", t):
+        return "routine.wrapup", {}
+    if re.fullmatch(r"what did we do yesterday", t):  # the wrap-up keeps each day as a memory (D66)
+        yesterday = datetime.now() - timedelta(days=1)
+        return "memory.recall", {"text": f"On {yesterday:%A %d %B %Y} we did"}
+    if found := re.fullmatch(r"(?:create|make|save) (?:a |the )?scene (?:called |named )?(.+?) "
+                             r"(?:with|that does|to do) (.+)", t):
+        raw = re.split(r"\s(?:with|that does|to do)\s", text, maxsplit=1, flags=re.I)
+        steps = re.split(r",|;|\s+(?:and then|then|and)\s+", raw[1] if len(raw) > 1 else found.group(2))
+        return "scene.save", {"name": found.group(1), "steps": [step.strip(" .") for step in steps if step.strip(" .")]}
+    if re.fullmatch(r"(?:list|show) (?:my |the )?scenes|what scenes do i have", t):
+        return "scene.list", {}
+    if found := re.fullmatch(r"delete (?:the |my )?(.+?) scene|delete (?:the )?scene (.+)", t):
+        return "scene.delete", {"name": found.group(1) or found.group(2)}
+    if found := re.fullmatch(r"(?:do (?:some |a )?(?:deep )?research on|research|look into) (.{4,}?)"
+                             r"(?: in depth| thoroughly)?", t):
+        return "research.start", {"question": found.group(1)}
+    if re.fullmatch(r"(?:show|list) (?:my |the )?research(?: reports)?|what have you researched", t):
+        return "research.list", {}
+    return None
+
+
 def _apps(t: str, last: dict | None):
     """Rule group 4: apps and windows. Names must be exact apps (hands/apps.py), or nothing matches."""
     if re.fullmatch(rf"close {THIS}", t):
@@ -398,7 +458,10 @@ def match(text: str, last: dict | None = None) -> tuple[str, dict] | None:
     if not t:
         return None
     try:  # rule order IS the priority (see the module docstring)
+        # web rules before the screen ones (F41): "click on the first result" is the page's result, not OCR words
         return (_workspace(t, last) or _power(t) or _assistant(t) or _media(t) or _timers(t, text) or _question(t)
-                or _screen(t, text) or _input(t, text) or _apps(t, last))
+                or web_rules.match(t, text) or _screen(t, text) or _input(t, text) or _memory(t, text)
+                or _routines(t, text) or system_rules.match(t)
+                or _apps(t, last))
     except tools.Unavailable:  # e.g. Hyprland not reachable while resolving "this window": not a rule then
         return None

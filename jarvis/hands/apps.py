@@ -141,31 +141,81 @@ def windows_of(app: App) -> list[hyprland.Window]:
     return [w for w in hyprland.windows() if app.owns(w)]
 
 
-def open_app(app: App) -> str:
-    """Bring the app forward if it is open; otherwise start it and wait for its first window."""
+def open_app(app: App, workspace: str = "") -> str:
+    """Bring the app forward if it is open; otherwise start it and wait for its first window. A showing scratchpad
+    is hidden first (a new window would open inside it). With a workspace, the window is moved there, Jarvis goes
+    there too, and the move is checked (from Auren; F44 did this for Chrome only)."""
     open_now = windows_of(app)
-    if open_now:
-        hyprland.focus(open_now[0])
-        return f"{app.name} is in front."
-    launch(["uwsm-app", "--", f"{app.id}.desktop"])
-    if tools.DRY_RUN is not None:
-        return f"Opening {app.name}."
-    if tools.wait_for(lambda: windows_of(app), OPEN_WAIT_S, 0.2):  # readiness polling, no fixed sleep
-        return f"{app.name} is open."
-    raise RuntimeError(f"{app.name} didn't open a window in {OPEN_WAIT_S} seconds")
+    if not open_now:
+        hyprland.hide_special()
+        launch(["uwsm-app", "--", f"{app.id}.desktop"])
+        if tools.DRY_RUN is not None:
+            return f"Opening {app.name}."
+        if not tools.wait_for(lambda: windows_of(app), OPEN_WAIT_S, 0.2):  # readiness polling, no fixed sleep
+            raise RuntimeError(f"{app.name} didn't open a window in {OPEN_WAIT_S} seconds")
+    window = windows_of(app)[0]
+    if not workspace:
+        if open_now:
+            hyprland.focus(window)
+        return f"{app.name} is in front." if open_now else f"{app.name} is open."
+    if window.workspace != workspace:
+        hyprland.move_to_workspace(window, workspace)
+    hyprland.go_to_workspace(workspace)
+    moved = hyprland.find(window.address)
+    if moved is None or moved.workspace != workspace:
+        raise RuntimeError(f"{app.name} opened, but its window didn't move to workspace {workspace}")
+    hyprland.focus(moved)
+    return f"{app.name} is on workspace {workspace}."
 
 
-def close_app(app: App) -> str:
-    """Close every window of the app, then check they are gone."""
-    targets = windows_of(app)
+# F26 (11-20 22:52): "close claude which is running on workspace 5" was about to close the owner's Claude session
+# (the Claude desktop app, or a terminal running Claude Code). Those windows are never closed by Jarvis: the owner
+# closes them by hand. Terminals are matched by title only, so a browser tab about Claude isn't protected.
+PROTECTED_CLASSES = ("anthropic", "claude")
+TERMINALS = ("ghostty", "alacritty", "kitty", "foot", "wezterm", "konsole", "gnome-terminal", "xterm", "terminal")
+PROTECTED_WHY = "it's your Claude session, so I never close it; close it yourself if you mean to"
+
+
+def is_terminal(window: hyprland.Window) -> bool:
+    """Is this a terminal window? (D128: closing one ends its running jobs without asking to save.)"""
+    return any(name in window.app.lower() for name in TERMINALS)
+
+
+def protected(window: hyprland.Window) -> bool:
+    """Is this window one Jarvis must never close (the Claude app, or a terminal running Claude Code)?"""
+    app = window.app.lower()
+    if any(name in app for name in PROTECTED_CLASSES):
+        return True
+    return is_terminal(window) and "claude" in window.title.lower()
+
+
+def close_app(app: App, workspace: str = "") -> str:
+    """Close every window of the app (only those on `workspace`, if given), then check they are gone.
+    Protected windows (F26) are left open and said so."""
+    targets = [w for w in windows_of(app) if not workspace or w.workspace == workspace]
+    where = f" on workspace {workspace}" if workspace else ""
     if not targets:
-        return f"{app.name} isn't open."
+        return f"{app.name} isn't open{where}."
+    kept = [w for w in targets if protected(w)]
+    targets = [w for w in targets if not protected(w)]
+    if not targets:
+        raise PermissionError(PROTECTED_WHY)
     close_windows(targets)
-    return f"Closed {app.name}." if len(targets) == 1 else f"Closed {len(targets)} {app.name} windows."
+    said = f"Closed {app.name}{where}." if len(targets) == 1 else f"Closed {len(targets)} {app.name} windows{where}."
+    return said + (" I left your Claude session open." if kept else "")
+
+
+def on_workspace(number: str, keep: list[str] | None = None) -> list[hyprland.Window]:
+    """The windows on a workspace that may be closed: not protected (F26), and not of an app in `keep`."""
+    keep_apps = [found for name in keep or [] if (found := find(name)) is not None]
+    return [w for w in hyprland.windows() if w.workspace == number and not protected(w)
+            and not any(app.owns(w) for app in keep_apps)]
 
 
 def close_windows(targets: list[hyprland.Window]) -> None:
     """Close these windows one by one (never all at once: Kayra once sent keys to the wrong window)."""
+    if any(protected(w) for w in targets):  # F26: the last guard, whichever action got here
+        raise PermissionError(PROTECTED_WHY)
     for window in targets:
         hyprland.close(window)
     if tools.DRY_RUN is not None:
