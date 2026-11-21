@@ -18,6 +18,7 @@ Split out of services/conversation.py (size limit); these are plain functions on
 """
 
 import asyncio
+import contextlib
 import re
 import time
 
@@ -26,7 +27,7 @@ from jarvis.brain import orchestrator
 from jarvis.core import config, log, paths
 from jarvis.hands import screen
 from jarvis.hands import tools as hand_tools
-from jarvis.services import learning, speaking, whatsapp
+from jarvis.services import learning, screen_agent, speaking, whatsapp
 
 logger = log.get("brain")
 NOT_SPOKEN = re.compile(r"[*#`]+")  # markdown marks a brain might still write: never read aloud
@@ -42,6 +43,7 @@ async def think(conv, text: str, origin: str, hard: bool = False, only: str | No
     the words; an escalation passes what YOUR words said, since Haiku's task text may not mention it.
     """
     about_screen = orchestrator.wants_screen(text) if about_screen is None else about_screen
+    hard = hard and orchestrator.sonnet_on()  # D148: Sonnet paused -> Haiku, with no "picture for Sonnet" question
     setting = str(config.get("privacy.screen_to_cloud"))
     if hard and about_screen and setting != "never":
         try:  # taken now, while the window you mean is in front; kept in memory, sent only if allowed
@@ -69,6 +71,7 @@ async def think(conv, text: str, origin: str, hard: bool = False, only: str | No
 async def answer(conv, text: str, hard: bool = False, picture: bytes | None = None, only: str | None = None) -> None:
     """Ask the brains (orchestrator.think), speaking the reply as it streams. Failures are said plainly."""
     conv.state.update(turn="thinking")
+    conv.brain_said = (0.0, "")  # a new answer: an older question of the brain's is no longer open
     used: list[str] = []
     split = FullAnswer()
     if hard or only == "sonnet":  # Sonnet takes a few seconds: say so first (brain.md §5)
@@ -76,29 +79,35 @@ async def answer(conv, text: str, hard: bool = False, picture: bytes | None = No
         conv.state.update(turn="thinking")
 
     async def pieces():
-        """The spoken text pieces; which brain answers, failovers, tool calls and timings noted on the way."""
-        async for kind, value in orchestrator.think(text, lambda name, given: run_tool(conv, name, given),
-                                                    hard, picture, only):
-            if kind == "provider":
-                conv.mark("brain", tier=value)  # the brain that really answers (the last one tried)
-                conv.bus.publish("brain", name=value)  # the companion's "thinking hard" pose for sonnet
-            elif kind == "failover":
-                conv.bus.publish("log", level="warning", text=f"{value[0]} couldn't answer ({value[1]}); "
-                                                              "trying the next brain")
-            elif kind == "text":
-                conv.mark("first_text")  # time to the first words (only the first counts)
-                for piece in split.feed(value):
-                    yield NOT_SPOKEN.sub("", piece)
-            elif kind == "tool":
-                used.append(value[0])
-                conv.state.update(turn="working")
-            elif kind == "done":
-                conv.mark("brain_done", brain=value)
+        """The spoken text pieces; which brain answers, failovers, tool calls and timings noted on the way. What the
+        brain says is kept in conv.brain_said even if the turn is cut off (a "yes" to its question needs it)."""
+        fresh = False
+        events = orchestrator.think(text, lambda name, given: run_tool(conv, name, given), hard, picture, only)
+        async with contextlib.aclosing(events):  # F30: a cut-off turn closes the brain's stream at once
+            async for kind, value in events:
+                if kind == "provider":
+                    conv.mark("brain", tier=value)  # the brain that really answers (the last one tried)
+                    conv.bus.publish("brain", name=value)  # the companion's "thinking hard" pose for sonnet
+                elif kind == "failover":
+                    conv.bus.publish("log", level="warning", text=f"{value[0]} couldn't answer ({value[1]}); "
+                                                                  "trying the next brain")
+                elif kind == "text":
+                    conv.mark("first_text")  # time to the first words (only the first counts)
+                    conv.brain_said = (time.monotonic(), conv.brain_said[1] + value if fresh else value)
+                    fresh = True
+                    for piece in split.feed(value):
+                        yield NOT_SPOKEN.sub("", piece)
+                elif kind == "tool":
+                    used.append(value[0])
+                    conv.state.update(turn="working")
+                elif kind == "done":
+                    conv.mark("brain_done", brain=value)
         if rest := split.end():
             yield NOT_SPOKEN.sub("", rest)
 
+    stream = pieces()
     try:
-        reply = await speaking.say_stream(conv, pieces())
+        reply = await speaking.say_stream(conv, stream if hard or only == "sonnet" else with_ack(stream))
     except orchestrator.BrainError as error:
         logger.warning("model brains failed: %s", error)
         await _fail(conv, "I've reached my Claude usage limit, and no other brain could answer." if error.limited
@@ -109,6 +118,8 @@ async def answer(conv, text: str, hard: bool = False, picture: bytes | None = No
         return
     finally:
         conv.mark("tools", tools=used)
+        with contextlib.suppress(RuntimeError):  # F30: closed now, not whenever it is garbage-collected
+            await stream.aclose()
     if split.full.strip():
         await _show_full(conv, text, split.full.strip())
     escalation = (conv.current or {}).pop("escalate", None)
@@ -116,10 +127,39 @@ async def answer(conv, text: str, hard: bool = False, picture: bytes | None = No
         await think(conv, escalation, conv.current.get("origin", "voice") if conv.current else "voice",
                     hard=True, only="sonnet", about_screen=bool(orchestrator.SCREEN.search(text.lower())))
         return
-    if not reply.strip() and not split.full.strip():  # only tools, nothing said: the done sound is enough
+    if not reply.replace(ACK, "").strip() and not split.full.strip():  # F52: only tools, nothing said
+        actions = (conv.current or {}).get("actions") or []
+        done = [a["said"] for a in actions if a.get("status") == "done" and a.get("said")]
+        if done and not any(a.get("status") == "asked" for a in actions):  # a question was said already
+            await conv.speak("Done: " + "; ".join(done[:3]) + ".")  # 11-21 09:46: two tools ran, nothing was said
+            return
         if conv.speech and not conv.muted:
             await conv.speech.earcon("done")
         conv.mark("replied", reply="(done)")
+
+
+ACK = "On it. "
+ACK_S = 1.5  # F49: a brain turn silent this long says "On it." once (median first words 2.9 s, p90 6.6 s)
+
+
+async def with_ack(chunks):
+    """Pass the spoken pieces through; if none came within ACK_S, say ACK first (in the same voice stream, so it
+    never talks over the answer). F49: 11-21 09:42 a turn was silent for 49 s."""
+    pieces = chunks.__aiter__()
+    waiting = asyncio.ensure_future(pieces.__anext__())
+    try:
+        done, _ = await asyncio.wait({waiting}, timeout=ACK_S)
+        if not done:
+            yield ACK
+        while True:
+            try:
+                piece = await waiting
+            except StopAsyncIteration:
+                return
+            yield piece
+            waiting = asyncio.ensure_future(pieces.__anext__())
+    finally:
+        waiting.cancel()
 
 
 # ---------- the full worked answer (Sonnet) ----------
@@ -166,9 +206,90 @@ async def _show_full(conv, request: str, full: str) -> None:
 # ---------- tool calls ----------
 
 async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
-    """One tool call from a brain: its Actions through the gate, one after another. (text for it, is_error)."""
+    """One tool call from a brain, as one STEP of the request: steps run one after another in the order asked,
+    and after a step that failed, was refused or is waiting for the user's yes, the later steps are not run
+    (F19, 11-19 23:09: "close the chat and then close WhatsApp" called both at once; the first failed and the
+    second closed WhatsApp anyway). Returns (text for the brain, is_error)."""
+    turn = conv.current if conv.current is not None else {}
+    async with turn.setdefault("steps_lock", asyncio.Lock()):  # never side by side, even if asked together
+        if (later := turn.get("later")) is not None:
+            # F34 (11-20 23:03): "close WhatsApp and then switch to workspace one" asked about the close and the
+            # switch was never run. A step after a question is kept and runs after the yes (run_later)
+            later.append((name, given))
+            return ("QUEUED: not done yet. Jarvis runs this step after the user's yes to the earlier question "
+                    "(and drops it on a no). Don't ask about it now."), False
+        if turn.get("stopped"):
+            return (f"NOT DONE: this step was not run because an earlier step {turn['stopped']}. Tell the user "
+                    "which step did not happen and that the rest was not done."), True
+        before = set(conv.gate.pending)
+        text, failed = await _run_step(conv, name, given)
+        if failed:
+            turn["stopped"], turn["step_failed"] = f"({name}) failed", True
+        elif "NOT DONE YET" in text or text.startswith("NOT "):  # asked, or WhatsApp's own NOT SENT / NOT DONE
+            turn["stopped"] = f"({name}) is waiting for the user's answer; do the rest after their yes"
+            if new := [t for t in conv.gate.pending if t not in before]:  # the question this step asked
+                turn["later"] = conv.later.setdefault(new[-1], [])
+                for token in [t for t in conv.later if t not in conv.gate.pending]:  # expired questions
+                    conv.later.pop(token, None)
+        return text, failed
+
+
+ACTION_STEP = "action"  # a queued step that is already an Action (conversation.act_in_order), not a tool call
+
+
+async def run_later(conv, steps: list) -> None:
+    """F34: after your yes, the request's remaining steps, in order, each through the gate (it may ask again).
+
+    Stops at the first step that fails or is refused. If a step asks its own question, the steps after it
+    wait for that answer the same way. A WhatsApp step goes through its own tool and its words are told to
+    Claude (they are written for Claude, not to be read aloud)."""
+    for index, (name, given) in enumerate(steps):
+        if name == ACTION_STEP:  # a ready-made Action (the parts of a rule request, D132): no tool to resolve
+            outcome = await conv.act(given)
+            if outcome.status == "asked":
+                conv.later[outcome.token] = steps[index + 1:]
+                return
+            if outcome.status != "done":
+                return
+            continue
+        if name == orchestrator.SCREEN_TOOL and given.get("op") == "agent":  # the screen agent after the yes (v1.30)
+            text, failed = await screen_agent.tool(conv, given)
+            orchestrator.note(f"After the user's yes, Jarvis ran the next step (screen agent): {text}")
+            if failed:
+                await conv.speak("The next step didn't work, so I stopped there.")
+                return
+            continue
+        if name == orchestrator.WHATSAPP or name == orchestrator.ESCALATE:
+            text, failed = await whatsapp.tool(conv, given) if name == orchestrator.WHATSAPP else ("", True)
+            orchestrator.note(f"After the user's yes, Jarvis ran the next step ({name}): {text}")
+            if failed:
+                await conv.speak("The next step didn't work, so I stopped there.")
+                return
+            continue
+        try:
+            found = orchestrator.tool_actions(name, given)
+        except (ValueError, LookupError, KeyError, TypeError) as error:
+            logger.info("queued step %s could not run: %s", name, error)
+            await conv.speak("I couldn't do the next step of that request, so I stopped there.")
+            return
+        if isinstance(found, str):  # an answer, not an action
+            continue
+        for action in found:
+            outcome = await conv.act(action)  # spoken by conv.report, recorded for undo and "why?"
+            logger.info("queued step %s -> %s", action.kind, outcome.status)
+            if outcome.status == "asked":  # this step asks too: the rest waits for that answer
+                conv.later[outcome.token] = steps[index + 1:]
+                return
+            if outcome.status != "done":
+                return
+
+
+async def _run_step(conv, name: str, given: dict) -> tuple[str, bool]:
+    """One tool call: its Actions through the gate, one after another. (text for the brain, is_error)."""
     if name == orchestrator.WHATSAPP:  # reads; a send becomes a whatsapp.send action through the gate there
         return await whatsapp.tool(conv, given)
+    if name == orchestrator.SCREEN_TOOL and given.get("op") == "agent":  # v1.30: each of its clicks is a gate action
+        return await screen_agent.tool(conv, given)
     if name == orchestrator.ESCALATE and orchestrator.can_escalate():
         if conv.current is not None:
             conv.current["escalate"] = str(given.get("task") or "").strip() or "the user's last request"
@@ -193,7 +314,8 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
 
 
 async def _fail(conv, message: str) -> None:
-    """Say a failure with the fail sound."""
+    """Say a failure with the fail sound (the desktop character crashes its head)."""
+    conv.mishap("failed")
     if conv.speech:
         await conv.speech.earcon("fail")
     await conv.speak(message)

@@ -15,6 +15,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 from jarvis import __version__, cli
@@ -29,6 +30,27 @@ from jarvis.ipc import socket as ipc
 logger = log.get("daemon")
 LAG_WARN_MS = 50  # D59: anything that blocks the loop longer than this is logged
 
+
+
+CLOCK_JUMP_S = 30  # F8: a clock change at least this big is logged
+
+
+def clock_jump_s(start_boot: float, start_wall: float, now_boot: float, now_wall: float) -> float:
+    """How far the wall clock moved by itself between two looks, in seconds (0 when it simply ran on).
+
+    The boot clock never jumps and counts sleep, so wall-clock time beyond it = the clock was set (time sync)."""
+    return (now_wall - start_wall) - (now_boot - start_boot)
+
+
+def loop_lag_ms(start: float, start_boot: float, now: float, now_boot: float) -> float:
+    """How much longer than 100 ms one sleep of the lag watch took, in ms; 0 when the laptop slept meanwhile.
+
+    F7 (11-19 12:07, 11-20 19:56): a "stall" of ~2 s logged just as the laptop woke up was the suspend itself.
+    The boot clock counts sleep and the monotonic one doesn't, so a gap of over 0.5 s between them = it slept.
+    """
+    if (now_boot - start_boot) - (now - start) > 0.5:
+        return 0.0
+    return (now - start - 0.1) * 1000
 
 class AlreadyRunning(Exception):
     """Raised when another Jarvis daemon already holds the lock."""
@@ -52,6 +74,7 @@ class Daemon:
         self.state = VoiceState(self.bus)  # idle / listening / thinking / speaking / confirm …
         self.stop = asyncio.Event()  # the ONE way to shut down: set this
         self.started = time.time()
+        self.code_at, self.update_waiting = 0.0, False  # F54: the code this run uses; newer code on disk
         self.conversation = Conversation(self.bus, self.state)
         self.conversation.on_quit = self.stop.set  # "shut yourself down" uses the one shutdown path
         self.whatsapp = Channel()  # the WhatsApp extension's own socket (v1.19); it can only answer, never ask
@@ -60,11 +83,19 @@ class Daemon:
 
     async def run(self) -> int:
         """Start every part, wait until asked to stop, then shut down in one place. Returns the exit code."""
+        from jarvis.actions import registry
+        from jarvis.actions import share as share_actions
         from jarvis.actions import whatsapp as whatsapp_actions
         from jarvis.ipc.web import WebUI
+        from jarvis.services import browser as browser_service
+        from jarvis.services import routines as routines_service
+        from jarvis.services import screen_agent
+        from jarvis.services import whatsapp as whatsapp_service
 
         # 1. one Jarvis at a time; Ctrl+C / SIGTERM (systemd) both mean "stop"
         lock = take_lock()
+        # D150 (owner's choice, replaces D128's reset): the safety level you chose is kept across restarts, free too
+        logger.info("safety level: %s (kept from before the restart)", config.get("safety.level"))
         self.state.update(running=True, starting=True)
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGINT, signal.SIGTERM):
@@ -73,7 +104,19 @@ class Daemon:
         server = await ipc.serve(self.commands, self.bus, self.snapshot)
         await self.whatsapp.start()
         whatsapp_actions.use(self.whatsapp, loop)  # the gate's WhatsApp sends go through this link (v1.19 part 5)
+        # F17: when no WhatsApp window is open, the link starts the owner's WhatsApp app itself
+        self.whatsapp.opener = lambda: whatsapp_service.open_app(self.conversation)
+        # v1.30 (F40): a stuck screen share asks the screen agent to answer Chrome's own share dialog
+        share_actions.VISION["pick"] = lambda goal: screen_agent.for_share(self.conversation, loop, goal)
+        # F49: long actions (worker threads) say how they are getting on
+        registry.PROGRESS["say"] = lambda text: asyncio.run_coroutine_threadsafe(self.conversation.progress(text), loop)
+        self.code_at = code_stamp()  # F54: the code this run started with
         monitor = asyncio.create_task(self.watch_loop_lag())
+        stalls_stop = threading.Event()  # F92: the stall watcher, a daemon thread stopped at shutdown
+        threading.Thread(target=watch_stalls, args=(threading.get_ident(), stalls_stop), daemon=True,
+                         name="stall-watch").start()
+        beat = asyncio.create_task(browser_service.heartbeat(self.bus))  # v1.20: browser connect/disconnect log
+        daily = asyncio.create_task(routines_service.run(self.conversation))  # v1.25: briefing, wrap-up, alerts
         web = WebUI(self.commands, self.bus, self.snapshot, int(config.get("ui.port")))
         try:
             port = await web.start()
@@ -99,6 +142,10 @@ class Daemon:
         await self.stop.wait()
 
         # --- the single shutdown path ---
+        # F6 (11-17 02:08): an overlay answer arrived while the parts were closing and failed with "cannot schedule
+        # new futures after shutdown". First of all, every command (socket, web UI) gets a plain refusal.
+        for name in self.commands:
+            self.commands[name] = refuse_while_stopping
         sd_notify("STOPPING=1")
         self.state.update(stopping=True)
         await self.conversation.close()
@@ -109,8 +156,17 @@ class Daemon:
         server.close()
         await self.whatsapp.stop()
         monitor.cancel()
+        stalls_stop.set()
+        beat.cancel()
+        daily.cancel()
+        with contextlib.suppress(Exception):  # F93: leave no debugger attached in Chrome; never block the stop
+            await asyncio.wait_for(browser_service.end_all(), 5)
         with contextlib.suppress(asyncio.CancelledError):
             await monitor
+        with contextlib.suppress(asyncio.CancelledError):
+            await beat
+        with contextlib.suppress(asyncio.CancelledError):
+            await daily
         ipc.socket_path().unlink(missing_ok=True)
         lock.close()
         logger.info("jarvis stopped")
@@ -124,7 +180,17 @@ class Daemon:
 
         return {**self.state.snapshot(), **self.conversation.info(), "version": __version__, "pid": os.getpid(),
                 "answering": orchestrator.answering(), "companion": config.load()["companion"],
-                "uptime_s": round(time.time() - self.started, 1), "listeners": self.bus.listeners}
+                "uptime_s": round(time.time() - self.started, 1), "listeners": self.bus.listeners,
+                "update_waiting": self.update_waiting}
+
+    async def check_code(self) -> None:
+        """F54: Jarvis's code changed on disk since this run started: say so in the UIs once (never restart by
+        itself: a turn or a share may be running). `python run.py restart` applies it."""
+        newest = await asyncio.get_running_loop().run_in_executor(None, code_stamp)
+        if newest > self.code_at:
+            self.update_waiting = True
+            logger.info("Jarvis's code was updated on disk; restart to use it (python run.py restart)")
+            self.bus.publish("update_waiting")
 
     async def watch_loop_lag(self) -> None:
         """Every 100 ms, check the event loop wasn't blocked; warn above LAG_WARN_MS (D59).
@@ -132,17 +198,70 @@ class Daemon:
         Also the systemd watchdog ping: it is sent from here, so a frozen event loop stops the pings
         and systemd restarts Jarvis (WatchdogSec in systemd/jarvis.service).
         """
-        last_ping = 0.0
+        last_ping, last_code_check = 0.0, time.monotonic()
         while True:
             if time.monotonic() - last_ping > 10:
                 sd_notify("WATCHDOG=1")
                 last_ping = time.monotonic()
-            start = time.perf_counter()
+            if not self.update_waiting and time.monotonic() - last_code_check > CODE_CHECK_S:
+                last_code_check = time.monotonic()
+                await self.check_code()
+            start, boot, wall = time.perf_counter(), time.clock_gettime(time.CLOCK_BOOTTIME), time.time()
+            BEAT["at"] = time.monotonic()  # F92: the stall watcher thread reads this
             await asyncio.sleep(0.1)
-            lag_ms = (time.perf_counter() - start - 0.1) * 1000
+            now_boot = time.clock_gettime(time.CLOCK_BOOTTIME)
+            lag_ms = loop_lag_ms(start, boot, time.perf_counter(), now_boot)
             if lag_ms > LAG_WARN_MS:
                 logger.warning("event loop was blocked for %.0f ms", lag_ms)
-                self.bus.publish("log", level="warning", text=f"event loop blocked {lag_ms:.0f} ms")
+                if lag_ms > STALL_DUMP_MS:  # F92: was published only on a clock change (wrong indent)
+                    self.bus.publish("log", level="warning", text=f"event loop blocked {lag_ms:.0f} ms")
+            if abs(jump := clock_jump_s(boot, wall, now_boot, time.time())) >= CLOCK_JUMP_S:
+                # F8 (11-18, 11-19): start lines were stamped hours off, most likely before the clock was synced at
+                # boot. Now a change of the clock is written down, so such stamps can be explained
+                logger.info("the system clock moved by %+.0f s (time sync or a manual change)", jump)
+
+
+# ---------- F92: where the event loop is stuck ----------
+
+# F92 (11-21 10:49: 3611 ms; 2-2.7 s on earlier days): the lag check above sees a stall only after it ended, so it
+# can't say what blocked. A small thread watches the loop's heartbeat (BEAT, set every 100 ms) and, once a stall
+# passes STALL_DUMP_MS, logs the loop thread's stack (once per stall). CLOCK_MONOTONIC stops during a suspend, so
+# a suspend is never reported.
+STALL_DUMP_MS = 500
+BEAT = {"at": 0.0}
+
+
+def stall_report(thread_id: int, since_s: float) -> str:
+    """The log text for a stall: how long so far and the last lines of the loop thread's stack."""
+    import traceback
+
+    frame = sys._current_frames().get(thread_id)
+    stack = "".join(traceback.format_stack(frame)[-8:]) if frame else "  (the loop thread is gone)\n"
+    return f"event loop stalled for {since_s * 1000:.0f} ms so far; it is in:\n{stack.rstrip()}"
+
+
+def watch_stalls(thread_id: int, stop) -> None:
+    """Thread body: every 100 ms, compare the heartbeat with the clock; log the stack once per stall."""
+    dumped = 0.0
+    while not stop.wait(0.1):
+        beat = BEAT["at"]
+        if beat and beat != dumped and time.monotonic() - beat > STALL_DUMP_MS / 1000:
+            dumped = beat
+            logger.warning(stall_report(thread_id, time.monotonic() - beat))
+
+
+async def refuse_while_stopping(args: dict, origin: str):
+    """Every command's answer once shutdown has begun (F6): nothing new starts while the parts close."""
+    raise RuntimeError("Jarvis is shutting down")
+
+
+CODE_CHECK_S = 60  # F54: how often the code on disk is compared with the code running
+
+
+def code_stamp() -> float:
+    """The newest change time of Jarvis's Python code (main.py and jarvis/), for F54's "restart to update"."""
+    root = paths_root()
+    return max((file.stat().st_mtime for file in [root / "main.py", *(root / "jarvis").rglob("*.py")]), default=0.0)
 
 
 def paths_root():

@@ -13,6 +13,27 @@ Every action — from rules, local classifier, or Claude's MCP tools, in browser
 | `ask` | confirm every side-effecting action |
 | `task` (default) | an approved task proceeds without re-asking each step; risky steps still ask |
 | `free` | minimal prompts |
+
+**As built (D128, 2026-11-21):** six risk classes and this table (`actions/policy.py`):
+
+| class | what it means | ask | task | free |
+|---|---|---|---|---|
+| read | only looks | runs | runs | runs |
+| view | only changes what you see; undo puts it back (workspace, focus/move/maximize a window, volume, brightness, night light, media) | runs | runs | runs |
+| change | changes something, nothing is lost (open an app, typing, clicks, timers, settings, Wi-Fi/Bluetooth on, lock) | asks | runs | runs |
+| loss | unsaved work in ONE app could be lost (close one app/window, sleep, Wi-Fi off) | asks | asks | **countdown** |
+| floor | data or running work could really be lost (shut down, restart, closing a terminal, a whole workspace, unknown shell commands), or it reaches other people (WhatsApp send/delete) | asks | asks | **countdown** (D129) |
+| always | clicking a risky word on a page or in an app (Send, Pay, Buy, Delete …) | asks | asks | asks |
+| deny | never done (deny list) | refused | refused | refused |
+
+Countdown: Jarvis says "<what>. Say stop to cancel." and waits 3 s (`COUNTDOWN_S`); "stop", any other request or a key
+press cancels it ("Okay, I won't."). Without a voice (tests) it is asked instead. A screen share (`gate.QUIET_KINDS`,
+F103, owner's wish) counts down with only "Okay, sir." and is silent until "Screen sharing started, sir.". A spoken "yes" while media plays is
+refused for loss, floor and always questions (D63). D129 (owner's choice, same day): at "free" floor actions
+count down too; a WhatsApp send's countdown is its read-back ("Send '…' to …. Say stop to cancel."), and the reply
+loop goes on to the next item after it. The level you choose, "free" too, **stays after a restart** (D150,
+owner's choice; D128 used to reset "free" to "task" at every start). Switching to free asks once. A guest voice, a phone (remote, capped at task) and the deny list
+are unchanged.
 **Always-ask floor at every level** (Auren): publish/send/post, system changes, secrets, money/purchases, wipe/delete, self-modification of Jarvis. Kayra's hard DENYs (shopping cart/buy/pay clicks, kill/pkill, service stop, etc.) are DENY regardless of level.
 **The level can only be changed by the user** (UI toggle, hotkey, or a committed voice utterance "set safety to ask"). There is **no tool** the model can call to change it, and text from pages/screens can't. Lowering to `free` by voice requires a confirmation. Level is shown in the UI/bar at all times.
 
@@ -38,7 +59,11 @@ Every action — from rules, local classifier, or Claude's MCP tools, in browser
 - **Panic command** ("stop everything"): cancels running actions and pending confirmations, mutes mic and speaker, interrupts the brain, releases held keys/pointer, stops gesture/share if active.
 - **Private mode** (one toggle): local STT + local brain only, nothing from the screen to the cloud, visible indicator.
 - Gesture control is **off during confirmations and while screen sharing** unless explicitly enabled; camera-on indicator always shown.
-- **As built (v1.17, D99):** a spoken "yes" in a hands-free turn to a floor question (or one with a special yes: safety level, shut-down, screen picture) is refused while another program's stream is playing (`pactl` sink-inputs that run and belong to a process other than Jarvis; EQ filter chains don't count); the question stays open for **Super+Y** (`ctl yes`, added by `setup.py --desktop`) or the Yes buttons. A voice that fails the speaker check is origin **"guest"**: the policy denies anything that isn't read-only, and only stop / repeat / status / why / capabilities / "are you there" work as control words.
+- **As built (v1.17, D99):** a spoken "yes" in a hands-free turn to a floor question (or one with a special yes: safety level, shut-down, screen picture) is refused while another program's stream is playing (`pactl` sink-inputs that run and belong to a process other than Jarvis; EQ filter chains don't count); the question stays open for **Super+Y** (`ctl yes`, added by `setup.py --desktop`) or the Yes buttons. A voice that fails the speaker check is origin **"guest"**: anything that isn't read-only becomes a question that only a key or a button can answer (Super+Y, the Yes buttons, Super+Z + "yes"; the gate refuses a guest's answer; F4, D127), WhatsApp sends/deletes and "deny" actions stay denied, and only stop / repeat / status / why / capabilities / "are you there" work as control words.
+- **Stop everything (D130):** Super+A (`ctl stop`, also "stop everything" and the panic words) runs
+  `controls.stop_everything`: speech stops at once (the sound buffer is emptied), the turn and Claude's answer
+  stop, a WhatsApp check / auto-send / free-mode countdown stops, open questions and a request's waiting steps are
+  dropped, the mic closes and held keys are released. What already ran stays done.
 - **"Yes" while media plays (D63):** in hands-free mode, when any media stream other than Jarvis's is audible, always-ask-floor actions (send/post, delete, power, system changes) accept only the key or the button. A "yes" spoken by a video must not approve them.
 - **Speaker verification (D67, M4):** in hands-free mode, speech that does not match the enrolled voice cannot trigger actions or answer confirmations. It is a filter in front of the gate, not a replacement for it.
 - **Learned fast path (D49):** only ALLOW-class, context-free actions can be cached; a cached entry still passes the gate every time.
@@ -54,16 +79,27 @@ Profile redacted before prompt; keys in keyring, never logged; typed text logged
 Audit log (actions, decisions, ids — not content), `JARVIS_AUDIT_LOG` path|off so test suites stay out; heard-text + tokens logged redacted (fixes Kayra B9).
 
 ## 7b. WhatsApp community assistant (D94; built v1.19, D103–D110)
-An owner-approved exception to D24 for **one community only**: in a group the owner has switched to `auto`, short replies Jarvis is sure about are sent without a per-send question, inside strict limits (reply-only, same group, no links/files/other-chat info, rate caps, 10-second spoken countdown, never the announcements group, "always ask" topics go to him). Every send is still a typed action through the gate, bound to the group and message and re-checked against the community boundary. Messages are untrusted data and the sorting model has no tools. Details: [whatsapp.md](whatsapp.md) §8–§9.
+An owner-approved exception to D24 for **one community only**: in a group the owner has switched to `auto`, short replies Jarvis is sure about are sent without a per-send question, inside strict limits (reply-only, same group, no links/files/other-chat info, rate caps, never the announcements group, money/promises/decisions/sensitive matters and "always ask" topics go to the owner; since D114 no countdown, a spoken report after the sends and "undo that"). Every send is still a typed action through the gate, bound to the group and message and re-checked against the community boundary. Messages are untrusted data and the sorting model has no tools. Details: [whatsapp.md](whatsapp.md) §8–§9.
 
 **As built (v1.19):**
-- `whatsapp.send` and `whatsapp.delete_own` are **floor** actions: asked at every level, the question is the read-back, and the single-use token binds the exact text, group and message. The one exception: a send marked `auto` to an `auto` group that meets **every** limit (`auto_refusal`: mode, not announcements, quiet hours, length, message age, confidence ≥ 0.8, always-ask people and topics, no link/number/email missing from the facts file, per hour; per check in the runner) is `change`, checked when the gate decides and again before it runs; at level `ask` nothing is sent by itself. A guest voice is denied.
+- `whatsapp.send` and `whatsapp.delete_own` are **floor** actions: asked at ask and task (at free read out first with a 3-second "stop", D129), the question is the read-back, and the single-use token binds the exact text, group and message. The one exception: a send marked `auto` to an `auto` group that meets **every** limit (`auto_refusal`: mode, not announcements, quiet hours, length, message age, confidence ≥ 0.8, always-ask people and topics, no link/number/email missing from the facts file, per hour; per check in the runner) is `change`, checked when the gate decides and again before it runs; at level `ask` nothing is sent by itself. A guest voice is denied.
 - **One WhatsApp question at a time:** a new send question withdraws an older one, so a yes only sends what was just read back.
 - **Claude never sees messages and can't act on them:** its `whatsapp` tool returns fixed text (the digest is spoken by Jarvis); sends and deletes go only through that tool (op send / delete), never `run_action`, which refuses `whatsapp.*`; Claude passes the user's words, never writes or answers.
 - **Outside text is always data:** one `untrusted()` wrapper (`brain/claude/tools.py`) disarms a `</untrusted>` written inside messages or screen text, so data can't end its own block (D110).
 - **Boundary:** exact confirmed names only, in the daemon (`channel.request`) and again in the extension; a switched-off group is outside. The owner's own test chat is reachable only by the usertest's test commands (`test=True`), never by a check, a reply, auto mode or a brain.
-- **Kill switch:** "stop WhatsApp" (any voice) stops the check and countdowns and puts every auto group back to draft. "Stop" / "cancel" stop a running check first.
+- **Kill switch:** "stop WhatsApp" (any voice) stops the check, puts every auto group back to draft and switches "Watch my groups" off. "Stop" / "cancel" stop a running check first.
 - Tests: `tests/test_whatsapp_safety.py` (injection, boundary, modes and limits) and the extension on a fake page in headless Chrome (`tests/test_whatsapp_page.py`).
+
+## 7c. The screen agent (v1.30, D141)
+Every click it makes is a gate action, `screen.point`, that names what it presses: a risky label (Kayra's list:
+send, delete, pay, share …) or no label always asks, at every level. Only the agent makes these (`run_action`
+refuses the kind). The one exception is Chrome's own Share button during a share you already said yes to (the
+share.start question says Jarvis may look). Typed words must be in the user's goal; keys come from a short list
+(Enter, Escape, Tab, Space, arrows). Pictures leave the computer only under `privacy.screen_agent` (ask after each
+start, or allow) and never while a password, bank, payment or sign-in window is on screen; `screen_to_cloud =
+never` turns the agent off. Background WhatsApp work never opens the app (F38): only a request you made may.
+A confirmed click is re-checked just before it happens (F63, from Auren): the same window in front and the same
+window under the point as when the agent looked; otherwise Jarvis asks again instead of clicking something else.
 
 ## 8. Later opt-in (D24)
 **Judge** for hands-free sending: separate tool-less Haiku, fresh per verdict, screenshot input; code re-verifies the verdict against target and typed text. Off until you trust it.

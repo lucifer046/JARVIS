@@ -11,9 +11,12 @@ jarvis.sock as the command "tool" (origin "claude"); the daemon turns it into ty
 runs them through the safety gate. If the daemon isn't running, the tool says so.
 """
 
+import base64
 import json
+import re
 import socket
 import sys
+from pathlib import Path
 
 from jarvis.brain.claude.tools import TOOLS
 from jarvis.core import paths
@@ -41,6 +44,25 @@ def relay(name: str, arguments: dict) -> tuple[str, bool]:
     return str(result.get("text", "")), bool(result.get("error"))
 
 
+LOOKS = "looks"  # $XDG_RUNTIME_DIR/jarvis/looks: the only folder a picture is ever read from
+_PICTURE = re.compile(r"\n\[image: (\S+look-[0-9a-f]+\.jpg)\]\s*$")
+
+
+def take_picture(text: str) -> tuple[str, str | None]:
+    """A tool result ending in "[image: <path>]" (browser look, v1.22): the text without the marker, and the
+    picture as base64. Only files in Jarvis's private looks folder are read, and each is deleted once read."""
+    found = _PICTURE.search(text)
+    if not found:
+        return text, None
+    file = Path(found.group(1))
+    folder = paths.runtime_dir() / LOOKS
+    if file.parent.resolve() != folder.resolve() or not file.is_file():
+        return text[:found.start()], None
+    picture = base64.b64encode(file.read_bytes()).decode()
+    file.unlink(missing_ok=True)
+    return text[:found.start()], picture
+
+
 def answer(request: dict) -> dict | None:
     """The JSON-RPC reply to one request, or None for a notification (no id: nothing to answer)."""
     method, rid = request.get("method"), request.get("id")
@@ -54,7 +76,11 @@ def answer(request: dict) -> dict | None:
     elif method == "tools/call":
         params = request.get("params") or {}
         text, failed = relay(str(params.get("name", "")), params.get("arguments") or {})
-        result = {"content": [{"type": "text", "text": text}], "isError": failed}
+        text, picture = take_picture(text)
+        content = [{"type": "text", "text": text}]
+        if picture:  # v1.22: browser look's annotated screenshot, as an image Claude can see
+            content.append({"type": "image", "data": picture, "mimeType": "image/jpeg"})
+        result = {"content": content, "isError": failed}
     elif method == "ping":
         result = {}
     else:

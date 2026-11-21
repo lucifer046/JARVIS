@@ -27,10 +27,21 @@ THREADS = 4  # measured fastest on the Ryzen 9 (8 threads was slower); also leav
 FIXED_PHRASES = ["Done.", "Okay.", "On it.", "Cancelled.", "Which one?", "Sorry, I didn't catch that.",
                  "Yes?", "I can't do that yet."]
 DISK_CACHE_MB = 50
-CACHE_VERSION = 3  # bump when rendering changes, so old cached clips are never reused
+CACHE_VERSION = 4  # bump when rendering changes, so old cached clips are never reused
 # Supertonic pads ~0.5 s of silence before and after every clip; we keep only a natural edge.
 KEEP_BEFORE_S, KEEP_AFTER_S, SILENCE = 0.03, 0.12, 0.01
 PEAK = 0.95  # loudest allowed sample; louder clips are scaled down, never clipped
+
+
+# ---------- language ----------
+
+def language_of(text: str) -> str:
+    """"hi" when the text has Devanagari letters (U+0900-U+097F), else "en".
+
+    Supertonic 3 speaks Hindi, but only if told: with lang="en" it read Devanagari badly.
+    Hinglish (Hindi in English letters) stays "en" on purpose: it is English letters.
+    """
+    return "hi" if any("\u0900" <= ch <= "\u097f" for ch in text) else "en"
 
 
 # ---------- the model files ----------
@@ -122,7 +133,7 @@ class Voice:
     def _render(self, text: str) -> np.ndarray:
         """Run Supertonic once (this is the 100-400 ms part)."""
         wav, _ = self.tts.synthesize(text=text, voice_style=self.style, total_steps=self.steps,
-                                     speed=self.speed, silence_duration=0.1, lang="en")
+                                     speed=self.speed, silence_duration=0.1, lang=language_of(text))
         samples = trim(np.asarray(wav, np.float32).reshape(-1), self.rate)
         peak = float(np.abs(samples).max()) if samples.size else 0.0
         if peak > PEAK:  # Supertonic sometimes overshoots full scale (seen: 1.11), which would sound distorted

@@ -25,6 +25,24 @@ and [BUILD-ORDER](overview/BUILD-ORDER.md); each step's details are in [updates/
 | Feature | What it does | Use | Step |
 |---|---|---|---|
 | **Cloud speech-to-text** | AssemblyAI streaming, connected the moment you press the key. Text arrives ~0.2 s after you stop. | Best accuracy, especially for names and an Indian English accent. | v1.6 |
+| **Two ears + referee** | Groq Whisper large-v3 also hears every turn (the whole recording, ~0.4 s); a referee picks or merges, junk Whisper invents is filtered, the mic stays open 0.3 s after the key. | Far fewer empty and wrong results; short clips like "skip" are heard. | hearing upgrade (D132) |
+| **Hindi and Hinglish** | Speak Hindi or Hinglish: Groq hears it in Roman letters; common commands ("WhatsApp kholo", "awaaz badhao", "workspace 5 pe jao aur …") are instant; Jarvis answers in English. | Talk the way you talk. | hearing upgrade (D132) |
+| **Two commands at once** | "switch to workspace 5 and open WhatsApp" runs both instantly, in order; a part that asks waits for your yes. | No brain round-trip for simple pairs. | hearing upgrade (D132) |
+| **Browser: open and read pages** | "open github.com in work profile", "google …": a new tab in your real Chrome, in the right profile (default Personal); Jarvis reads the page text or its numbered elements, with secrets stripped. | The web without touching the mouse; never in the wrong profile. | v1.20 |
+| **Browser: tabs and profiles** | "what tabs are open" (by profile), "list my browser profiles", "close the tabs you opened"; connects and disconnects are logged. | You always know which profile is which. | v1.20 |
+| **Screen sharing that never hangs** | "share my screen / the LM Studio window / this tab with sound / … instead", "stop sharing", "am I sharing?": a state machine that watches every step, answers the portal picker exactly, verifies the call shows "presenting", and reports where it got stuck within 25 s (with a trace). | Hands-free sharing in Meet, or a precise reason. | v1.21 |
+| **Browser agent (any site)** | Claude drives the page step by step: numbered elements first, a screenshot with numbered boxes when the page doesn't react; "open the first result" is instant. Budgets and a no-change detector stop loops; Send / Pay / Delete clicks ask; passwords are never typed. | Works on sites Jarvis was never taught, without getting stuck. | v1.22 |
+| **Site skills** | Searches on YouTube, Flipkart, Amazon (sorted), GitHub, Maps …; Gmail inbox / unread and today's Calendar read back; YouTube speed, seek, skip ad; call mute, camera, admit, leave. Never cart / buy / pay. | Common web tasks in one step, checked. | v1.23 |
+| **Recipes** | "Remember this as …" saves a browser task; "run recipe …" repeats it with no model, step by step, checked; a broken recipe is retired. | Your portal routines in one sentence. | v1.23 |
+| **Screen & browser page** | Profiles, Jarvis's tabs with an annotated screenshot, the last share attempt, recipes, the benchmark. | See what Jarvis is doing in the browser. | v1.23 |
+| **Long-term memory** | "Remember that …" keeps facts, preferences and dated events in a local database; newer facts replace older ones; the few that fit a request go with it to Claude; edit and delete on the Memory page. | Jarvis knows your roll number, your exam date, your likes. | v1.24 |
+| **Briefing and wrap-up** | "Good morning" briefs you (events you saved, timers, battery; Gmail and Calendar if switched on); "wrap up my day" sums it up and remembers it; both can run at set times. | Your day in a few sentences. | v1.25 |
+| **Scenes** | "Create a scene called study with …", then "study mode": several instant commands in order, each through the gate. | One sentence for your usual setup. | v1.25 |
+| **Deep research** | "Research …": Jarvis reads the top pages and writes a sourced report (Research page), in the background. | A real answer with sources, hands-free. | v1.25 |
+| **Proactive alerts and tone** | Optional warnings (battery, disk, heat); a frustrated or hurried request gets shorter, calmer answers. | Jarvis notices, without nagging. | v1.25 |
+| **"Why is my PC slow?"** | Real read-only checks, ranked, with what to do; all findings on the Tasks page. | A diagnosis, not a guess. | v1.26 |
+| **Background tasks** | Research and backups show progress on the Tasks page and can be cancelled ("cancel the research"). | Long jobs never hide or run away. | v1.26 |
+| **Backups** | Jarvis's databases copied safely every day (SQLite backup API), 7 days kept; "back up my data". | Memories and learning can't be lost. | v1.26 |
 | **Offline fallback** | NVIDIA Parakeet v3 on your CPU, loaded only when the cloud fails, unloaded after 10 idle minutes. | Jarvis still hears you with no internet. | v1.6 |
 | **Your name list** | `~/.jarvis/config/vocab.txt` (or Settings): contacts, apps, places. Names are sent to the speech engine, and misheard ones are repaired by sound ("Reka Verma IKT" → "Rekha Verma IIKT"). | Names come out right. | v1.6 |
 | **"No, I said …"** | Correct a misheard name by voice, or with "Heard wrong? Fix" in Chat. The name is remembered and sent first next time. | Jarvis gets better at your names over time. | v1.8, v1.13 |
@@ -66,6 +84,7 @@ and [BUILD-ORDER](overview/BUILD-ORDER.md); each step's details are in [updates/
 | **Read / copy the screen** | "read this", "copy the text on the screen". | Hear or grab text you can't select. | v1.11 |
 | **Click by name** | "click Save", "double click Report", "click the second Next". Risky words (send, delete, pay, submit …) always ask. | Click without the mouse. | v1.11 |
 | **Screenshots** | "take a screenshot" (screen, window or a region you drag). Saved in `~/.jarvis/data/screenshots` and copied. | Quick captures. | v1.11 |
+| **Screen agent** | When a button has no words, a search box is empty, Chrome's own share dialog is open, or a page is on a tab you opened yourself, Jarvis looks at the screen, glides the real pointer there so you see it, clicks, and checks; up to 8 steps. "Click X" tries the page, then OCR, then this. Risky clicks ask; password/bank windows are never sent; asks once after each start (setting). | "join this meet", "click on the search bar", Chrome's share chooser. | v1.30 |
 | **Sonnet sees your window** | For hard questions about the screen ("solve the question on my screen"), Jarvis asks "Send a picture of … to Claude?" and sends one picture only on your yes. | Assignments, errors, diagrams. | v1.14 |
 
 ## 6. The brains (who answers)
@@ -107,15 +126,15 @@ and [BUILD-ORDER](overview/BUILD-ORDER.md); each step's details are in [updates/
 
 | Page | What it shows | Step |
 |---|---|---|
-| **Overview** | Jarvis's state, last exchange, today's numbers, response times, open questions, hands-free / dictation chips. | v1.8 |
+| **Overview** | Jarvis's state (arc reactor), last exchange, today's numbers with small gauges (level switch, turns per hour, reply trend, cloud ring), response times, open questions and the latest actions, hands-free / dictation chips. | v1.8 |
 | **Chat** | Typed + spoken conversation in one place; fix misheard words; Sonnet's full answers. | v1.8 |
 | **Timeline** | How fast each turn was (heard, decided, first words), who answered, CSV export. | v1.8 |
 | **History** | Search every saved request, "Ask again", "Wrong", export JSON. | v1.13 |
 | **Memory** | Learned shortcuts (with progress and Remove) and corrected names. | v1.13 |
-| **Safety** | Safety level, questions waiting, undo, everything Jarvis can do with its risk, audit log. | v1.8 |
-| **Settings** | Voices (with audition), hearing, your names, brains and who can answer now, Sonnet's screen picture, push-to-talk / hands-free, API keys (write-only), your name. | v1.8–v1.16 |
+| **Safety** | Safety level, today's numbers and questions waiting, undo, everything Jarvis can do with its risk (filter by risk), audit log (one line per action, filter, pages). | v1.8 |
+| **Settings** | Voices (with audition), hearing, your names, brains and who can answer now, Sonnet's screen picture, push-to-talk / hands-free, API keys (write-only), your name, the desktop character (pick Jarvis, Owl, Panda or Penguin), light / dark look and colours; in sections (Voice, Hearing, Brain, WhatsApp, You & keys). | v1.8–v1.19 |
 
-Plus the **desktop overlay** (a plain orb, bottom-right: state colours, captions, Yes/No buttons, follow-up countdown, mic dot) and the **bar icon** (click = talk, middle = stop, right = open the web UI). The Auren-style character and bar panel come in **v1.18**. The web UI is in cream and chocolate, per your design.
+Plus the **desktop overlay** (a plain orb, bottom-right: state colours, captions, Yes/No buttons, follow-up countdown, mic dot) and the **bar icon** (click = talk, middle = stop, right = open the web UI). The Auren-style character and bar panel come in **v1.18**. The web UI is in cream and chocolate, per your design, in light and dark, and its colours follow your desktop character: Jarvis, Owl, Panda or Penguin each have their own light and dark theme (Settings → You & keys, or the moon/sun button in the top bar). After an update it reloads by itself.
 
 ## 10. Looking after itself
 
@@ -133,12 +152,13 @@ Plus the **desktop overlay** (a plain orb, bottom-right: state colours, captions
 
 | Coming | Step |
 |---|---|
-| Desktop companion: a new Jarvis character (plus Auren and Veyra) and a bar panel with quick pages, Auren-style | v1.18 |
+| Desktop companion: a new Jarvis character and a bar panel with quick pages, Auren-style | v1.18 |
+| Four characters (Jarvis, Panda, Owl, Penguin) that act out their work and crash their head on the keyboard after a mishap (D111) | v1.19 later fix |
 | WhatsApp community assistant (your core-team community) | v1.19 |
 | Browser control (Chrome profiles, pages, Meet/Zoom screen sharing, site skills for Gmail, Calendar, Docs …) | v1.20–v1.23 |
 | Long-term memory ("remember that …") and the full Memory page | v1.24 |
 | Proactive alerts, morning briefing, deep research, scenes | v1.25 |
-| Diagnostics ("why is my PC slow?"), backups, a background task manager, phone push | v1.26 |
+| Diagnostics ("why is my PC slow?"), backups, a background task manager, file tools (find, recent work, space, duplicates, organize Downloads), phone push | v1.26 |
 | Hand-gesture control (from Kayra) | v1.27 |
 | Phone access over your network | v1.28 |
 | One-command installer, first-run wizard, HUD page, auto-start service by default | v1.29 |

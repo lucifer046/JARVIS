@@ -20,12 +20,21 @@ DEFAULTS = {
     "safety": {"level": "task"},  # ask | task | free
     "voice": {"enabled": True, "name": "M1", "speed": 1.0, "steps": 4},  # steps: 2 fast, 4 normal, 8 best
     "log": {"level": "info"},  # debug | info | warning | error
-    "stt": {"engine": "auto", "final_timeout_s": 1.2},  # auto = cloud, local if the cloud fails | cloud | local
+    # stt.primary (D146): groq = Groq Whisper's text is used (Hindi/Hinglish), AssemblyAI is the backup; cloud = the
+    # old order (a confident AssemblyAI is used at once).
+    # stt.engine: auto = cloud, local if the cloud fails | cloud | local. keep_open_s: after a turn the cloud
+    # session stays open this long for the next one (no 1.2 s connect, no new-session limit; 0 = close at once)
+    # second_engine: Groq Whisper also hears every turn (D132; needs GROQ_API_KEY); second_timeout_s: how long a
+    # turn waits for it at most when AssemblyAI heard nothing (with AssemblyAI's text: 1.5 s, F85);
+    # tail_s: the mic stays open this long after the key comes up (last word not cut);
+    # trust_above: AssemblyAI confidence from which a turn acts at once without waiting for Groq
+    "stt": {"engine": "auto", "final_timeout_s": 1.2, "keep_open_s": 30, "second_engine": True,
+            "second_timeout_s": 3.0, "tail_s": 0.3, "trust_above": 0.75, "primary": "groq"},
     # ui.port: web UI on http://jarvis.localhost:<port> (a free one if busy); ui.chrome_profile: the Chrome
     # profile the "Open full web UI" button uses (D101)
     "ui": {"port": 8765, "chrome_profile": "Default"},
-    # companion (v1.18, D102): the desktop character. enabled: show it at all; character jarvis | auren |
-    # veyra | orb; bubble: the speech bubble; sleep_animation: breathe while faded/asleep (~6 % CPU);
+    # companion (v1.18, D102): the desktop character. enabled: show it at all; character jarvis | panda |
+    # owl | penguin (D111); bubble: the speech bubble; sleep_animation: breathe while faded/asleep (~6 % CPU);
     # idle_opacity: how faded it gets; fade_after_s / sleep_after_s: quiet seconds before fading / sleeping;
     # voice_follows: picking a character also picks its voice; calm: fewer, slower animations;
     # show_in_shares: screen shares and recordings see the character and bubble (off = a black box there)
@@ -36,17 +45,32 @@ DEFAULTS = {
     # persona jarvis | plain; idle_minutes: the claude processes exit after this long unused (D47);
     # providers: who answers, tried in this order when one fails (claude, groq, local; D11);
     # sonnet_effort: for hard requests (T3); groq_model / local_model / local_url: the backup brains (D96);
-    # classifier: reworded simple commands answered by the local model while it is loaded (T1a, v1.15)
+    # classifier: reworded simple commands answered by the local model while it is loaded (T1a, v1.15);
+    # sonnet: false = Sonnet is paused and Haiku does everything (hard requests, the screen agent's second look,
+    # research reports; owner's choice 2026-11-21, D148)
     "brain": {"enabled": True, "model": "haiku", "effort": "low", "persona": "jarvis", "idle_minutes": 10,
               "providers": ["claude", "groq", "local"], "sonnet_effort": "medium",
               "groq_model": "openai/gpt-oss-120b", "local_model": "google/gemma-4-e4b",
-              "local_url": "http://localhost:1234/v1", "classifier": True},
+              "local_url": "http://localhost:1234/v1", "classifier": True, "sonnet": True},
     # handsfree (v1.17): verify_voice = only your enrolled voice may act (python run.py enrol);
     # voice_accept / voice_reject: the speaker-check bands (see audio/voiceprint.py); follow_up_s: seconds
     # Jarvis keeps listening after an answer without the wake word (0 = off)
     "handsfree": {"verify_voice": True, "voice_accept": 0.55, "voice_reject": 0.40, "follow_up_s": 6},
     # privacy.screen_to_cloud: may a picture of your window go to Claude (Sonnet)? ask | always | never
-    "privacy": {"screen_to_cloud": "ask"},
+    # privacy.screen_agent (v1.30): the screen agent's pictures: ask = after each start, the first look asks you;
+    # allow = never asks (screen_to_cloud "never" still turns the agent off)
+    "privacy": {"screen_to_cloud": "ask", "screen_agent": "ask"},
+    # browser (v1.20, D16/D18): profile = the Chrome profile used when a request names none (folder or name;
+    # "Default" = Personal, the owner's choice); obu_path = the open-browser-use program (blank: Auren's copy,
+    # then PATH); heartbeat_s = how often connected profiles are checked (connect/disconnect is logged)
+    "browser": {"profile": "Default", "obu_path": "", "heartbeat_s": 20},
+    # memory (v1.24, D66): enabled = recalled memories go with each brain turn; recall = how many at most
+    "memory": {"enabled": True, "recall": 5},
+    # routines (v1.25): briefing_at / wrapup_at = "HH:MM" to say them by themselves ("" = only when asked);
+    # briefing_mail / briefing_calendar = the briefing reads Gmail's unread count / today's Calendar in Chrome;
+    # proactive = speak up about a low battery, a full disk or a hot CPU (off by default, localbrain.md §3)
+    "routines": {"briefing_at": "", "wrapup_at": "", "briefing_mail": False, "briefing_calendar": False,
+                 "proactive": False},
 }
 
 HEADER = """# Jarvis settings. Edit freely; comments are kept.

@@ -17,17 +17,44 @@ import time
 from collections import deque
 from dataclasses import asdict
 
-from jarvis.actions import builtin, desktop, registry, screen, system  # noqa: F401  (importing registers them)
+from jarvis.actions import (  # noqa: F401  (importing registers them)
+    browser,
+    browser_agent,
+    browser_recipes,
+    builtin,
+    desktop,
+    diagnose,
+    files,
+    memory,
+    registry,
+    research,
+    routines,
+    screen,
+    share,
+    system,
+    web_skills,
+)
 from jarvis.actions.gate import Gate, Outcome
 from jarvis.actions.registry import Action
 from jarvis.audio import devices, voiceprint
 from jarvis.audio.output import Speaker
 from jarvis.brain import orchestrator
+from jarvis.browser import obu
 from jarvis.core import config, log
 from jarvis.core.events import Bus, VoiceState
 from jarvis.hands import hyprland, media, timers
 from jarvis.hands import tools as hand_tools
-from jarvis.services import brain_turn, controls, dictation, history, learning, speaking, whatsapp, whatsapp_reply
+from jarvis.services import (
+    brain_turn,
+    controls,
+    dictation,
+    history,
+    learning,
+    screen_agent,
+    speaking,
+    whatsapp,
+    whatsapp_reply,
+)
 from jarvis.services.handsfree import HandsFree
 from jarvis.stt.listen import Listener
 
@@ -43,6 +70,11 @@ class Conversation:
         self.bus, self.state = bus, state
         self.gate = Gate(self._gate_event)
         self.listener = Listener(on_partial=self._partial)
+        # F1 / F84: the cloud expects your WhatsApp group names, Chrome profile names and Gmail folders
+        self.listener.extra_terms = lambda: whatsapp.group_keyterms() + browser.spoken_terms()
+        self.listener.is_answer = self._is_answer  # F50: a plain yes/no to an open question is used at once
+        self.listener.is_command = lambda text: orchestrator.decide(text).tier in ("control", "rule")  # F102
+        self.gate.on_slow = self._slow  # F49: a long action says it is still working
         self.speaker: Speaker | None = None
         self.speech = None  # jarvis.tts.streamer.Speech, once the voice model has loaded
         self.voice_loading: asyncio.Task | None = None
@@ -53,13 +85,19 @@ class Conversation:
         self.standby = False  # "go to sleep": answers when asked, never speaks on its own (timers only notify)
         self.on_quit = None  # main.py sets this to the daemon's one shutdown path ("shut yourself down")
         self.last_reply = ""  # for "say that again"
+        self.brain_said = (0.0, "")  # (when, text) of the brain's latest words, even a cut-off reply (controls.py)
         self.loop: asyncio.AbstractEventLoop | None = None
         self.current: dict | None = None  # the turn being timed (see mark() / _turn())
         self.last_heard = ""  # what the last voice turn heard, for "no, I said …"
+        self.reasked = ""  # F11: the question already re-asked once after an unclear answer (its token)
         self.dictating = False  # "start dictation": voice turns are typed, not obeyed (services/dictation.py)
         self.dictation_start = True  # the next dictated word starts a sentence (gets a capital)
         self.history: deque = deque(history.load_turns(), maxlen=history.HISTORY_SIZE)
         self.said: deque = deque(maxlen=8)  # (when, text) of recent replies: hands-free's echo ledger
+        self.later: dict[str, list] = {}  # F34: question token -> the request's steps that run after its yes
+        self.countdown_stop = asyncio.Event()  # D128: set by "stop" or a key press during a countdown
+        # D128 (services/controls.py); quiet = F103's short "Okay, sir."
+        self.gate.countdown = lambda words, quiet=False: controls.countdown(self, words, quiet)
         self.handsfree = HandsFree(self)
         self.whatsapp = None  # the WhatsApp extension's link (whatsapp/channel.py), set by the daemon (main.py)
         builtin.SETTING_HOOKS[:] = [self._setting_changed]  # one conversation per daemon
@@ -78,8 +116,10 @@ class Conversation:
             except Exception as error:
                 logger.error("audio output did not start: %s", error)
                 self.speaker = None
-        self.tasks = [asyncio.create_task(speaking.publish_levels(self)), asyncio.create_task(self._housekeeping()),
-                      asyncio.create_task(whatsapp.periodic_checks(self))]  # WhatsApp checks by themselves (if on)
+        # WhatsApp checks by themselves (if on), and auto groups watched as messages arrive (D131)
+        jobs = (speaking.publish_levels(self), self._housekeeping(), whatsapp.periodic_checks(self),
+                whatsapp.realtime_checks(self))
+        self.tasks = [asyncio.create_task(job) for job in jobs]
         self.loop.run_in_executor(None, apply_share_setting)  # the companion's share rule matches your setting
         if config.get("voice.enabled"):  # real sound devices (tests run without): follow changes and sleep (D57)
             self.loop.run_in_executor(None, devices.cleanup)  # an echo canceller left by a crash goes away
@@ -116,9 +156,21 @@ class Conversation:
 
     def begin(self, work, origin: str = "cli", kind: str = "turn") -> None:
         """Run `work` (a coroutine) as the current turn, timed from now (for the Timeline page)."""
+        asked = self.gate.latest()  # F12: a question open when the turn began (its answer may arrive meanwhile)
         self.current = {"id": f"{int(time.time() * 1000)}", "at": round(time.time(), 3), "origin": origin,
-                        "kind": kind, "start": time.perf_counter(), "marks": {}}
+                        "kind": kind, "start": time.perf_counter(), "marks": {},
+                        "question": asked.token if asked else ""}
         self.turn = asyncio.create_task(self._turn(work, self.current))
+
+    def mishap(self, kind: str) -> None:
+        """Tell the desktop character something went wrong, so it crashes its head on its keyboard (D111).
+
+        kind: "unheard" (nothing understood), "refused" (the safety gate or Jarvis said no),
+        "failed" (an action or a brain failed). Display only: nothing else depends on it.
+        """
+        # F25: the owner saw "it crashed"; every crash animation is now in the log with the request it belongs to
+        logger.info("mishap (the character crashes its head): %s, turn %r", kind, (self.current or {}).get("text", ""))
+        self.bus.publish("mishap", kind=kind)
 
     def mark(self, name: str, **facts) -> None:
         """Note when a stage of the current turn happened (ms since it began) and any facts about it."""
@@ -132,16 +184,29 @@ class Conversation:
         try:
             await work
         except asyncio.CancelledError:
-            status = "cancelled"
+            # F33 (11-20 22:52-22:58): five turns that had asked their question or done their action were saved
+            # "cancelled" because the owner's next words ("yes", a correction) cut off the speech. Only the speech
+            # was cut: the turn did its job, so it counts as done
+            done = any(a.get("status") in ("asked", "done") for a in record.get("actions") or [])
+            status = "done" if done else "cancelled"
+            record["interrupted"] = True
             raise
         finally:
+            if status == "done" and record.get("step_failed"):  # F19: a step failed, so the request did not succeed
+                status = "failed"
             self.state.update(turn=None)
             self._record(record, status)
             self.handsfree.turn_finished(record, status)  # may open the follow-up window (v1.17)
+            if obu.USED:
+                # Chrome was driven (by any action, a rule, a failed step or a tab search, F93): end Open Browser
+                # Use's turn, so its "started debugging" bar and drawn cursor don't stay on screen (owner's report
+                # 11-21); in the background, never delaying the next turn
+                asyncio.get_running_loop().run_in_executor(None, obu.end_turns)
 
     async def cancel(self, origin: str) -> str:
         """Stop the running turn (and its speech, and Claude's answer) now. A background WhatsApp check keeps
         going (a new request replaces the turn, not the check); only an explicit stop ends it (stop_all)."""
+        self.countdown_stop.set()  # D128: a countdown running now never goes ahead (it may be outside the turn)
         await orchestrator.interrupt()  # first, while the turn still holds Claude's request
         if self.turn and not self.turn.done():
             self.turn.cancel()
@@ -159,6 +224,10 @@ class Conversation:
             self.bus.publish("log", level="info", text="WhatsApp check stopped")
         said = await self.cancel(origin)
         return "cancelled" if stopped else said
+
+    async def stop_everything(self, origin: str) -> str:
+        """D130, Super+A (and "stop everything"): stop whatever Jarvis is doing, at once (controls.stop_everything)."""
+        return await controls.stop_everything(self, origin)
 
     async def talk(self, action: str, origin: str, source=None) -> str:
         """Push-to-talk: start (key down) opens the mic and interrupts Jarvis; stop (key up) runs the turn.
@@ -182,7 +251,8 @@ class Conversation:
         if not self.listener.listening:
             return "was not listening"
         from_wake = self.handsfree.command_open()  # a wake-word / follow-up command (not Super+Z)
-        self.begin(self._voice_turn(origin, from_wake), origin, "voice")
+        # F24: the turn is saved as "voice" (what you used), not the origin of the key press ("cli" from ctl)
+        self.begin(self._voice_turn(origin, from_wake), "voice", "voice")
         self.handsfree.close_tap()  # the listener has what it needs; the mic goes back to the wake word
         return "stopped listening"
 
@@ -201,31 +271,49 @@ class Conversation:
         if heard.mic.get("verdict", "ok") not in ("ok", "no audio"):
             self.bus.publish("log", level="warning", text=f"microphone: {heard.mic['verdict']}")
         if not heard.text:
+            if from_wake:  # F15: a wake word or follow-up with nothing after it ends quietly (no apology each time)
+                if self.speech:
+                    await self.speech.earcon("stop")
+                return
+            self.mishap("unheard")
             await self.speak("Sorry, I didn't catch that.")
             return
-        if self.handsfree.on and self.handsfree.is_echo(heard.text):  # Jarvis heard its own words
+        # Jarvis heard its own words: hands-free's echo ledger, and (F23) push-to-talk while it spoke on speakers
+        echo = self.handsfree.on and self.handsfree.is_echo(heard.text)
+        left = "" if echo else self.handsfree.without_echo(heard.text)
+        if not left:
             self.bus.publish("log", level="info", text="ignored my own voice (echo)")
             self.mark("decided", text=heard.text, tier="echo", action="")
             return
+        if left != heard.text:  # it began with Jarvis's words: only the owner's part is the request
+            logger.info("dropped my own words at the start: %r -> %r", heard.text, left)
+            heard.text = left
         if from_wake:
             origin = await self.handsfree.check_speaker(bytes(self.listener.audio))
-        await self.respond(heard.text, origin if origin == "guest" else "voice", unsure=heard.unsure)
+        await self.respond(heard.text, origin if origin == "guest" else "voice", unsure=heard.unsure,
+                           local=heard.engine == "local", confidence=heard.confidence)
 
     async def typed(self, text: str, origin: str) -> None:
         """A typed request (ctl ask, web chat): answered exactly like a spoken one."""
         self.state.update(mic_open=False, turn="thinking")
         await self.respond(text, origin)
 
-    async def respond(self, text: str, origin: str, unsure: bool = False) -> None:
-        """Answer a request: the orchestrator decides who handles it; control words are done here."""
+    async def respond(self, text: str, origin: str, unsure: bool = False, local: bool = False,
+                      confidence: float | None = None) -> None:
+        """Answer a request: the orchestrator decides who handles it; control words are done here.
+        local: the words came from the local speech engine (the reply loop allows for its mishearings).
+        confidence: the cloud's word confidence (F43: unsure free words are read back first, controls.py)."""
         # the WhatsApp reply loop is waiting for your answer (or you said "reply to them"): it takes the words
-        if await whatsapp_reply.handle(self, text, origin, unsure):
+        if await whatsapp_reply.handle(self, text, origin, unsure, local):
             self.mark("decided", text=text, tier="whatsapp", action="reply")
             return
         if self.dictating and origin == "voice":  # dictation: typed where the cursor is, not obeyed
             await dictation.dictate(self, text, origin)
             return
         decision = orchestrator.decide(text)
+        if origin in ("voice", "guest") and decision.tier in ("agent", "placeholder") \
+                and await self._unclear_words(text, local):
+            return
         if decision.tier in ("agent", "placeholder"):  # no rule knew it: the local classifier (T1a) may
             decision = await orchestrator.classify(decision)
         self.mark("decided", text=text, tier=decision.tier, action=decision.action, speculative=decision.speculative)
@@ -235,18 +323,50 @@ class Conversation:
             await self.control(decision.action, origin, decision.arg)
         elif decision.tier == "rule" and decision.action == "say":  # a fixed reply ("me or the computer?")
             await self.speak(decision.args["text"])
+        elif decision.tier in ("rule", "learned") and not unsure and confidence is not None \
+                and confidence < controls.CHECK_WORDS_BELOW and (words := controls.free_words(decision)):
+            await controls.check_words(self, decision, words, origin)  # F43: "I heard X, is that right?" first
+        elif decision.tier == "rule" and decision.actions and (not unsure or all(
+                registry.get(a.kind).risk == "read" for a in decision.actions)):
+            await self.act_in_order(decision.actions, origin)  # D132: "X aur Y" = the parts in order
         elif decision.tier in ("rule", "learned") and (not unsure or registry.get(decision.action).risk == "read"):
-            await self.act(Action(decision.action, decision.args, origin))  # the gate decides; questions are harmless
+            await self._act_rule(decision, origin)  # the gate decides; questions are harmless
         elif decision.tier == "classifier" and (not unsure or all(
                 registry.get(a.kind).risk == "read" for a in decision.actions)):
-            for action in decision.actions:  # one by one, each through the gate (Kayra: never concurrently)
-                await self.act(action)
+            await self.act_in_order(decision.actions, origin)  # one by one (Kayra: never concurrently)
         elif unsure:  # layer L5: low confidence -> ask instead of acting
             await self.speak(f"Did you say: {text}?")
         elif decision.tier == "agent":  # T2/T3: a model brain answers; its tool calls come back through the gate
             await brain_turn.think(self, text, origin, hard=decision.action == "sonnet")
         else:  # no model brain can answer: say why, plainly
             await self.speak(f"I can't answer that right now: {orchestrator.unavailable(decision.action == 'sonnet')}.")
+
+    async def _act_rule(self, decision, origin: str) -> None:
+        """One rule's action. "Click X" tries the page's tree, then OCR, then the screen agent (F39, v1.30)."""
+        if decision.action == "screen.click":
+            await self.report(await screen_agent.click(self, decision.args, origin))
+            return
+        await self.act(Action(decision.action, decision.args, origin))
+
+    async def _unclear_words(self, text: str, local: bool) -> bool:
+        """F11: a few spoken words that no rule knows, which must not become a brain turn. True = handled here.
+        1. A yes/no question is open and the answer is short: it was meant for the question (17:42 "I can be able
+           to" went to Claude while a send waited). Re-ask once; after that, say how to answer; never the brain.
+        2. Only the local engine heard it (the cloud gave nothing) and it is 1 to 3 words: often garbled
+           ("Uh definitely." became a request to close a window, 17:53). Ask instead of acting."""
+        words = text.split()
+        asked = self.gate.latest()
+        if asked and len(words) <= 5:  # "I can be able to": 5 words
+            if self.reasked != asked.token:
+                self.reasked = asked.token
+                await self.speak(f"Sorry, was that a yes or a no? {asked.question}")
+            else:
+                await self.speak("I'll keep the question open. Say yes or no, or use the buttons.")
+            return True
+        if local and len(words) <= 3:
+            await self.speak(f"Did you say: {text.strip()}?")
+            return True
+        return False
 
     async def run_tool(self, name: str, given: dict) -> tuple[str, bool]:
         """A tool call from Claude (via the brain's MCP server): through the gate. (text, is_error)."""
@@ -265,43 +385,25 @@ class Conversation:
         await self.report(outcome)
         return outcome
 
+    async def act_in_order(self, actions: list[Action], origin: str) -> None:
+        """Several actions from one request, one after another through the gate. When one asks a question, the
+        rest wait for your yes (F34's queue, run by brain_turn.run_later); a failure stops the rest."""
+        for index, action in enumerate(actions):
+            outcome = await self.act(Action(action.kind, action.args, origin))
+            if outcome.status == "asked":
+                self.later[outcome.token] = [(brain_turn.ACTION_STEP, Action(a.kind, a.args, origin))
+                                             for a in actions[index + 1:]]
+                return
+            if outcome.status != "done":
+                return
+
     async def answer(self, yes: bool, origin: str, token: str | None = None) -> list[Outcome]:
-        """Your yes/no to the newest (or a specific) question; runs or drops what was asked."""
-        asked = self.gate.pending.get(token) if token else self.gate.latest()
-        whatsapp_reply.answering(asked.token if asked else "")  # a second yes meanwhile is not a new reply
-        if yes and origin == "voice" and (why := self.handsfree.spoken_yes_refused(asked)):
-            await self.speak(why)  # D63: media is playing; the question stays open for the key or a button
-            return [Outcome("denied", why)]
-        outcomes = await self.gate.answer(token, yes, origin)
-        if asked and yes:
-            for action, outcome in zip(asked.actions, outcomes, strict=False):
-                learning.acted(self, action, outcome)
-        if asked:  # Claude may have asked it: tell it how it ended (your answer never passes through it)
-            orchestrator.note(f"The user said {'yes' if yes else 'no'} to \"{asked.question}\"; result: "
-                              + "; ".join(o.message for o in outcomes))
-        for outcome in outcomes:
-            await self.report(outcome)
-        if asked:  # the WhatsApp reply loop's read-back: it goes on, whether you spoke or pressed a button
-            await whatsapp_reply.after_answer(self, asked.token, yes, outcomes, origin)
-        return outcomes
+        """Your yes/no to the newest (or a specific) question; runs or drops what was asked (controls.answer)."""
+        return await controls.answer(self, yes, origin, token)
 
     async def report(self, outcome: Outcome) -> None:
-        """Say how an action ended: a question, done, or failed/refused (with an earcon)."""
-        if not outcome.message:  # nothing to say (e.g. a yes whose answer was already spoken)
-            return
-        if outcome.status == "asked":
-            if self.speech:
-                await self.speech.earcon("question")
-            await self.speak(f"{outcome.message} Say yes or no.")
-        elif outcome.status == "done":
-            if outcome.message == "Done." and self.speech and not self.muted:
-                await self.speech.earcon("done")  # tts.md §8b: a sound instead of a spoken "Done."
-            else:
-                await self.speak(outcome.message)
-        else:
-            if self.speech:
-                await self.speech.earcon("fail")
-            await self.speak(outcome.message)
+        """Say how an action ended: a question, done, or failed/refused (speaking.report)."""
+        await speaking.report(self, outcome)
 
     async def set_level(self, level: str, origin: str) -> str:
         """Change the safety level. Only you can (no action/tool does this); lowering to 'free' asks first."""
@@ -332,6 +434,31 @@ class Conversation:
         if event in ("confirm", "confirm_done"):
             latest = self.gate.latest()
             self.state.update(confirm=latest.question if latest else None)
+        if event == "confirm":  # F53: an answer is coming: have the hearing connected before the key goes down
+            with contextlib.suppress(RuntimeError):  # no running loop (a test without one): nothing to warm
+                asyncio.get_running_loop().create_task(self.listener.prewarm())
+
+    async def _slow(self, words: str) -> None:
+        """F49: an action still running after a few seconds: one short line, unless Jarvis is already speaking."""
+        if not (self.speaker and self.speaker.busy):
+            await speaking.say(self, "Working on it.")
+
+    async def progress(self, text: str) -> None:
+        """F49: a step of a long action ("Pressing share…"), said only when Jarvis isn't already speaking. In
+        hands-free mode it is only shown (bubble, captions): 11-21 11:35 the open mic heard "Clicking eDP-2 screen
+        thumbnail" as the owner's words and Claude took a screenshot (F66)."""
+        if self.handsfree.on:
+            self.bus.publish("caption", who="jarvis", text=text)
+            return
+        if not (self.speaker and self.speaker.busy):
+            await speaking.say(self, text)
+
+    def _is_answer(self, text: str) -> bool:
+        """F50: is `text` a plain yes or no while a question is open? (Then the second ear isn't waited for.)"""
+        if self.gate.latest() is None:
+            return False
+        decision = orchestrator.decide(text)
+        return decision.tier == "control" and decision.action in ("yes", "no")
 
     def status(self) -> str:
         """'Safety level task. Voice M1, text only, standby.' — how Jarvis is set right now."""
@@ -370,6 +497,8 @@ class Conversation:
             """The question earcon gets attention; then the words (also shown as a caption)."""
             why_not = await self.may_speak_unprompted()
             if why_not:
+                if not timers.NOTIFY["ok"]:  # F29: no desktop notification either: at least the overlay's caption
+                    self.bus.publish("caption", who="jarvis", text=timer.words())
                 self.bus.publish("log", level="info", text=f"timer shown, not spoken ({why_not})")
                 return
             if self.speech:

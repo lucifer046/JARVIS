@@ -87,7 +87,7 @@ In-process UI (crash/shutdown coupling), CPU-composited blur/shadows, always-rep
 
 > **As built (v1.7, D88):** minimal look on purpose, your design replaces it later. `ui/quickshell/JarvisLink.qml` (shared connection to `jarvis.sock`, reconnects every 2 s, drops older revisions), `ui/quickshell/shell.qml` (overlay: orb + bubble bottom-right, click-through except the orb, idle fade, Omarchy colours live; own `qs -p ui/quickshell` process the daemon starts when `ui.overlay = true`), `ui/quickshell/BarWidget.qml` + `manifest.json` (Omarchy bar plugin `jarvis.assistant`, runs inside the Omarchy shell; left = talk, middle = cancel, right = web UI). Installed by `python setup.py --desktop` (removed by `--undo-desktop`). Not yet: drag/resize, Yes/No buttons (v1.9), quick-settings panel (your design), no-screen-share rule (v1.21).
 >
-> **Replaced in v1.18 (D102):** the orb became the desktop companion (a Jarvis character, Auren, Veyra or the orb; drag/resize; fade/sleep) and `BarWidget.qml` became the bar panel `Panel.qml`; `ui.overlay` became `companion.enabled`. See [companion.md](companion.md) §11.
+> **Replaced in v1.18 (D102):** the orb became the desktop companion (a Jarvis character, Auren, Veyra or the orb; drag/resize; fade/sleep). **Changed by D111:** the characters are now Jarvis, Panda, Owl and Penguin, with acting and a head-crash after mishaps ([companion.md](companion.md) §12) and `BarWidget.qml` became the bar panel `Panel.qml`; `ui.overlay` became `companion.enabled`. See [companion.md](companion.md) §11.
 
 ## 8. The minimal UI — what Auren actually has today (read from `~/Documents/Auren/docs/mascot.md`, `omarchy-plugin/Panel.qml`)
 Source: **[doc]** Auren's own files. Jarvis keeps this as the "always-on, tiny" tier and does **not** grow it.
@@ -125,7 +125,7 @@ A local web app served by the daemon, opened in the default browser by `jarvis u
 | **Timeline** | per-turn stage timings (VAD → STT → tier T0/T1/T2/T3 → safety → executor → verify → TTS), confidence, which tier ran, tool calls, cost/tokens | ✅ |
 | **Safety & approvals** | pending confirmations, audit log (allow/confirm/deny with reason), per-task allowlists, policy viewer, kill switch | ✅ |
 | **Settings** | keys (stored in keyring, never shown back), STT/TTS engines, **voice audition** (all 10 voices), speed/steps/volume, brain tiers & effort, wake word & name (`assistant.name`), safety level, browser profiles, privacy (`privacy.screen_to_cloud`), earcons/verbosity, UI GPU switch | ✅ |
-| **Settings → WhatsApp** *(built v1.19)* | find your community and its groups (tick and confirm); each group's mode (Off / Read only / Drafts / Auto; no Auto for the announcements group); "Check WhatsApp by itself" (Off / 15 / 30 / 60 min, off by default); the limits for replies sent by themselves, quiet hours, messages read per group, the delete time, always-ask topics and people (checked before saving); "Sent today" (memory only); a connected chip. Changes only from this computer (`whatsapp_mode`, `whatsapp_limits`, `whatsapp_periodic`), never by a brain | ✅ |
+| **Settings → WhatsApp** *(built v1.19)* | find your community and its groups (tick and confirm); each group's mode (Off / Read only / Drafts / Auto; no Auto for the announcements group); "Watch my groups" (On / Off: a check every 5 min that replies in auto groups, off by default, D114); the limits for replies sent by themselves, quiet hours, messages read per group, the delete time, always-ask topics and people (checked before saving); "Sent today" (memory only); a connected chip. Changes only from this computer (`whatsapp_mode`, `whatsapp_limits`, `whatsapp_periodic`), never by a brain | ✅ |
 | **Memory** | *(v1.13 first version: learned shortcuts with count + Remove, corrected names; typed memories come in v1.24)* typed memories with expiry, edit/delete/clear, learned fast-path entries (list/remove), vocabulary/corrections table, notes search | ✅ |
 | **History & logs** | *(v1.13: page "History" — search all saved turns, ask again, mark wrong, export JSON; the event/audit log stays on Safety; retention in v1.26)* searchable turns, event log, replay a turn, export; retention controls | ✅ |
 | **Tasks & agents** | background task list with cancel, coding-agent sessions (Claude Code/Codex) with live output, scheduled/proactive jobs | ✅ |
@@ -141,6 +141,20 @@ A local web app served by the daemon, opened in the default browser by `jarvis u
 Command palette (`Ctrl+K`) to run any action/setting; global search; keyboard-first (same Vim keys as the bar panel); responsive (phone layout, compact rail <1100 px, never fixed-width columns in resize handlers — Kayra lesson); dark/light from the Omarchy theme; i18n-ready strings; accessibility (focus rings, reduced-motion switch, captions always available).
 
 > **As built (v1.8, D90):** `ui/web/` is a Vue 3 + Vite project (`src/App.vue` shell, `src/jarvis.js` store + connection, `src/theme.css` design tokens, `src/components/` Orb, AreaChart, Donut, Stat, Seg, Icon; `src/pages/` Home, Chat, Timeline, Safety, Settings). `python setup.py` builds it into `ui/web/dist`, which the daemon serves (`/` and `/assets`). Design: your references — warm cream sheet and cards, chocolate top bar / left rail / floating tab bar, skeuomorphic raised and inset surfaces, Inter font bundled locally, glass orb; motion: staggered rise, page glide, sliding tab pill and segmented thumbs, counting numbers, self-drawing charts, breathing/listening/thinking orb; all off under "reduce motion". The web UI no longer follows the Omarchy theme (the overlay still does).
+
+> **Light and dark, live builds (D117, 2026-11-17):** `theme.css` holds every colour as a token, with a dark "espresso" set of the same tokens (pinned by `<html data-theme>`, else the system's `prefers-color-scheme`). Settings → You & keys (System / Light / Dark) and the top bar's moon/sun button set it; it is remembered in the browser. A built page reloads itself within ~3 s of a new `npm run build` (`jarvis.js checkBuild`; not while typing). The bottom tab bar has icons + labels and drops the labels below 960 px so all tabs always fit (it never scrolls); the top bar also shows Jarvis's state and the safety level. Settings reloads by itself when a setting changes elsewhere (voice, bar panel, `ctl`).
+
+> **Level cards, pages, instrument look (D118, 2026-11-17):** cards in one row end level; long lists page with `<Pager>` (`paged()` in `jarvis.js`) and filter chips with counts. Safety: level | Today; capabilities as tiles | the audit log, one line per action. Memory: a readout strip; shortcuts | corrections + how learning works. Settings: section tabs (Voice, Hearing, Brain, WhatsApp, You & keys); WhatsApp in `SettingsWhatsApp.vue`, groups as tiles. The orb is a reactor dial (bezel, LED ring, glass lens; colour = state), the talk button a push-button in an LED ring; amber LEDs, monospace readouts, corner brackets, a dot grid and a readout line under each page.
+
+> **Motion (D119, 2026-11-17):** paged lists change through `<PageSlide>` (slide + fade in the direction you went, staggered rows, height glides); app pages and Settings sections slide from their tab's side; the pager thumb glides and its count rolls; switches use a soft spring; removals fade and the rest glide into place; "Saved" and notes pop in. Everything respects "reduce motion".
+
+> **Arc reactor (D120, 2026-11-17):** the orb is an SVG arc reactor (original design): housing with bolts, 10 copper coils with light strips, turning rings, a glowing core. Cyan when ready or speaking, mint while listening (coils fill with your voice), blue while thinking (fast spin, scanner), coral/red blink for a question/an error, dark when off; it powers up coil by coil.
+
+> **Gauges on Overview (D121):** the four number cards show a level switch, hourly turn bars, a reply-time sparkline (with a change chip vs yesterday) and a cloud/local ring.
+
+> **Dark = Graphite Reactor (D122):** near-black graphite, silver knobs, cyan accent (`--accent`, chosen options, charts), amber status lights. The light theme is unchanged.
+
+> **Character themes (D123):** `skins.css` gives each desktop character its own light and dark palette (Jarvis Lab White / Graphite Reactor, Owl Library / Night Owl, Panda Snow & Ink / Bamboo Night, Penguin Ice Floe / Polar Night). The page follows `companion.character` live and crossfades; Settings → Colours can pin one. The reactor glows in the character's colour. The character itself can be picked in Settings → You & keys (four tiles; same setting as the bar panel).
 
 ## 10. Frontend stack
 > **Revised 2026-11-16 (D85): Vue 3 + Vite**, built to static files in `ui/web/dist/` and served by the daemon; design and animations supplied by you at v1.8; UI memory budget 300–400 MB. The table below (htmx + Alpine, no build step) is superseded.
@@ -173,6 +187,15 @@ Excluded: Electron/Tauri (RAM, §7), SPA frameworks with a runtime build, any CD
 - **Mascots stay optional:** Auren/Veyra characters are QML (overlay only). The web header shows the orb; an SVG/Lottie port of a mascot is a ➕ later item, not required.
 - **Idle cost:** animations stop when state is idle and when the tab is hidden (`visibilitychange`); `prefers-reduced-motion` honoured; no continuous full-screen blur (CPU-composited in browsers) — blur is cached/static.
 - **HUD mode** (D33/D34 extension): full-screen route `/hud` showing orb + tiles from existing services; shares the same `jarvis.sock` events, no extra data collection.
+
+## 12b. Screen agent setting (v1.30)
+Settings → Brain → "Screen agent looks (pointer clicks)": **Ask after each start** (the first look after Jarvis
+starts asks you) or **Don't ask** (`privacy.screen_agent` = ask / allow, owner's choice, D141). "Picture of your
+window for Sonnet: Never" also turns the screen agent off.
+
+## 12c. Restart to update (F54)
+When Jarvis's code on disk is newer than the code running (checked every minute), the header shows **Restart to
+update**. Jarvis never restarts itself (a turn or a share may be running): `python run.py restart` does it.
 
 ## 13. Resources and failure modes
 | Item | Plan |

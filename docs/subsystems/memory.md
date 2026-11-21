@@ -15,6 +15,21 @@ Covers conversation context, long-term memory (D14), history. Proactive suggesti
 Import: one-time `jarvis import-kayra` from Kayra's `data/` (read-only).
 Privacy: nothing in memory is sent to cloud except the recalled block for the current turn; `memory off` control word.
 
+## As built (v1.24, 2026-11-21, D137)
+`jarvis/actions/memory.py` (not `services/`: the actions, the brain's recall and the web UI all need it, and only
+the actions layer can be imported by all three) keeps `~/.jarvis/data/memory.db` (SQLite + FTS5). Saving only on
+"remember …" (rule), the `memory` brain tool, or the Memory page. Types: event when a day is named (today,
+tomorrow, weekdays, "25 November", "in 3 days", "next week" → valid until that day's end), preference for likes,
+else fact. Supersede: same subject ("my roll number" before is/are) or similarity ≥ 0.85-0.88 replaces (old row
+kept with `superseded_by`); a close match (≥ 0.60 fallback / 0.75 model) asks "replace … with …?" (risk loss).
+Recall: meaning + keywords, recency and use; at most 5 lines (~300 tokens) in the brain turn's snapshot, nothing
+for T0 commands; expired events are listed as Past. Embeddings: `jarvis/core/embed.py` runs all-MiniLM-L6-v2
+(int8 ONNX, 23 MB, pinned; downloaded by `python setup.py` / `usertests/memory.py --model`) with a small WordPiece
+tokenizer; until it is on disk, hashed character 3-grams of the content words are the fallback. Settings
+`memory.enabled`, `memory.recall`. The Memory page lists, adds, edits and deletes (tabs Remembered / Past /
+Replaced). No Kayra import: Kayra's `data/conversation.json` doesn't exist on this PC. Not built yet: the daily
+summary row (comes with the evening wrap-up, v1.25), the `memory off` control word (the setting does it).
+
 ## Long-term memory model (approved 2026-11-12, D66)
 | Aspect | Rule |
 |---|---|

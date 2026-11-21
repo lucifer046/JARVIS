@@ -7,17 +7,26 @@ the spoken reply, never by a model. Split out of services/conversation.py (v1.17
 A voice that isn't yours (hands-free speaker check, v1.17) may only use the harmless ones.
 """
 
+import asyncio
+import os
+import time
+
+from jarvis.actions import share
+from jarvis.actions.gate import Outcome
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
-from jarvis.core import config
+from jarvis.core import config, log
 from jarvis.hands import keymouse
-from jarvis.services import dictation, learning, whatsapp, whatsapp_direct, whatsapp_reply
+from jarvis.services import brain_turn, dictation, learning, whatsapp, whatsapp_direct, whatsapp_reply
 from jarvis.whatsapp import community
 
 CAPABILITIES = ("I can open and switch apps and workspaces, move and close windows, type and press keys, "
                 "control music, volume and brightness, Wi-Fi and Bluetooth, set timers and reminders, read and "
                 "click things on your screen, take screenshots, and answer questions about your computer. "
                 "Say undo to take something back.")
+
+logger = log.get("controls")
+COUNTDOWN_S = 3.0  # D128/D129: at safety level "free", a risky action is said and waits this long for "stop"
 
 
 # harmless for a voice that isn't yours (the WhatsApp kill switch only ever makes Jarvis do less)
@@ -44,6 +53,10 @@ async def run(conv, action: str, origin: str, arg: str = "") -> None:
             await conv.answer(False, origin)
         elif conv.speech:
             await conv.speech.earcon("stop")
+    elif action == "stop_check":  # F32: really stop it, and say what happened (never a "Skipped" that isn't)
+        stopped = await whatsapp.stop()
+        whatsapp_reply.end()
+        await conv.speak("Stopped the WhatsApp check." if stopped else "No WhatsApp check is running.")
     elif action == "whatsapp_off":  # the kill switch: nothing more is sent by itself until you switch it again
         await whatsapp.stop()
         whatsapp_reply.end()
@@ -52,16 +65,8 @@ async def run(conv, action: str, origin: str, arg: str = "") -> None:
         conv.bus.publish("log", level="info", text="WhatsApp stopped: auto groups back to draft")
         await conv.speak(f"WhatsApp stopped. {was_auto} auto group{'s' if was_auto != 1 else ''} back to drafts."
                          if was_auto else "WhatsApp stopped. No group was sending by itself.")
-    elif action == "panic":  # safety.md §4b: drop everything
-        await whatsapp.stop()
-        whatsapp_reply.end()
-        conv.gate.cancel_questions()
-        conv.state.update(confirm=None)
-        keymouse.release_all()  # let go of any held mouse button (safety reset, not an action)
-        await orchestrator.interrupt()
-        await conv.listener.cancel()
-        if conv.speech:
-            await conv.speech.earcon("stop")
+    elif action == "panic":  # safety.md §4b: drop everything (the same as Super+A, D130)
+        await conv.stop_everything(origin)
     elif action == "undo":
         if await whatsapp_direct.undo_send(conv, origin):  # right after a WhatsApp send: delete it (asks first)
             return
@@ -100,3 +105,168 @@ async def run(conv, action: str, origin: str, arg: str = "") -> None:
     elif action == "quit":
         await conv.report(conv.gate.ask([Action("jarvis.quit", {}, origin)], "Shut myself down?", origin,
                                         "stopping Jarvis", on_yes=conv._quit))
+    elif action == "restart":  # F88: a yes, then systemd restarts the service with the code now on disk
+        await conv.report(conv.gate.ask([Action("jarvis.restart", {}, origin)], "Restart myself to use the new code?",
+                                        origin, "restarting Jarvis", on_yes=lambda: restart(conv)))
+
+
+# ---------- restarting with new code (F88) ----------
+
+RESTART = ["systemctl", "--user", "--no-block", "restart", "jarvis.service"]
+
+
+async def restart(conv) -> str:
+    """Ask systemd to restart Jarvis's service 1.5 s from now (time to say so). --no-block queues the job in
+    systemd itself, so stopping this process can't cut the restart off half way. Returns the words to say."""
+    import subprocess
+
+    def queue() -> None:
+        """Hand the restart to systemd (never waits for it: it stops this very process)."""
+        try:
+            subprocess.run(RESTART, capture_output=True, timeout=10, check=False)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            logger.warning("restart unavailable: %s", error)
+
+    if not os.environ.get("INVOCATION_ID"):  # set by systemd for its services: no service = nothing to restart
+        return "I can't restart myself: I'm not running as the Jarvis service. Stop me and run python run.py."
+    logger.info("restart asked: systemd restarts Jarvis to use the new code")
+    asyncio.get_running_loop().call_later(1.5, lambda: asyncio.get_running_loop().run_in_executor(None, queue))
+    return "Restarting, sir. I'll be back in a few seconds."
+
+
+# ---------- yes / no to a question (split out of services/conversation.py, size limit) ----------
+
+async def answer(conv, yes: bool, origin: str, token: str | None = None) -> list:
+    """Your yes/no to the newest (or a specific) question (conversation.answer): runs or drops what was asked, tells
+    Claude, lets the WhatsApp reply loop go on, and runs the request's later steps after a yes (F34)."""
+    asked = conv.gate.pending.get(token) if token else conv.gate.latest()
+    if asked is None and token is None and brain_asked(conv):
+        # live 11-21 11:25: Claude asked "should I …?" in words, the owner said "yes", and Jarvis answered "There's
+        # nothing waiting for an answer". A yes/no right after the brain's own question is the answer to it
+        conv.brain_said = (0.0, "")  # answered: a second yes is not another answer to it
+        await brain_turn.think(conv, "Yes." if yes else "No.", origin)
+        return []
+    whatsapp_reply.answering(asked.token if asked else "")  # a second yes meanwhile is not a new reply
+    if yes and origin == "voice" and (why := conv.handsfree.spoken_yes_refused(asked)):
+        await conv.speak(why)  # D63: media is playing; the question stays open for the key or a button
+        return [Outcome("denied", why)]
+    if asked and origin != "voice" and conv.turn and not conv.turn.done() \
+            and asyncio.current_task() is not conv.turn and (conv.current or {}).get("question") == asked.token:
+        # F12 (11-19 17:42): a voice turn began while this question was open and is still talking about it;
+        # the button answered it meanwhile, so that turn is out of date: stop it and say the real result now
+        await conv.cancel("answered elsewhere")
+    outcomes = await conv.gate.answer(token, yes, origin)
+    if asked and yes:
+        for action, outcome in zip(asked.actions, outcomes, strict=False):
+            learning.acted(conv, action, outcome)
+    if asked:  # Claude may have asked it: tell it how it ended (your answer never passes through it)
+        orchestrator.note(f"The user said {'yes' if yes else 'no'} to \"{asked.question}\"; result: "
+                          + "; ".join(o.message for o in outcomes))
+    if asked and any(a.kind == "whatsapp.send" for a in asked.actions):
+        orchestrator.focus("whatsapp_draft", "")  # F28: the draft is answered; Claude stops offering edits
+    if asked and not yes and not whatsapp_reply.owns(asked.token) and any(
+            a.kind == "whatsapp.send" for a in asked.actions):
+        # F2: a declined message is not the end of it: ask what to change (the loop asks its own way)
+        orchestrator.note("The user declined that WhatsApp message; if they say what to change, call op send "
+                          "again with the changed words.")
+        await conv.speak("Okay, not sent. What should I change?")
+        return outcomes
+    for outcome in outcomes:
+        await conv.report(outcome)
+    if asked:  # the WhatsApp reply loop's read-back: it goes on, whether you spoke or pressed a button
+        await whatsapp_reply.after_answer(conv, asked.token, yes, outcomes, origin)
+    if asked and (steps := conv.later.pop(asked.token, None)):  # F34: the rest of a "do A and then B"
+        if yes and all(o.status == "done" for o in outcomes):
+            await brain_turn.run_later(conv, steps)
+        else:
+            orchestrator.note("The later steps of that request were not done (the first step didn't happen).")
+            await conv.speak("So I didn't do the rest of that request either.")
+    return outcomes
+
+
+# ---------- stop everything (Super+A, D130) ----------
+
+async def stop_everything(conv, origin: str) -> str:
+    """D130, Super+A (and "stop everything"): stop whatever Jarvis is doing, at once. Speech is cut mid-word,
+    Claude's answer and the turn stop, a WhatsApp check, auto-send or free-mode countdown stops, open questions
+    and a request's waiting steps are dropped, the mic closes, held keys are let go. What already happened
+    stays done ("undo" still works)."""
+    conv.countdown_stop.set()
+    if conv.speech:
+        conv.speech.stop()  # silence first: the sound buffer is emptied, not finished
+    stopped = await whatsapp.stop()
+    share.cancel()  # F98: a running share attempt ends at its next tick (it runs in a worker thread)
+    whatsapp_reply.end()
+    dropped = conv.gate.cancel_questions()
+    conv.state.update(confirm=None)
+    conv.later.clear()  # F34's waiting steps: none of them runs now
+    keymouse.release_all()
+    if conv.listener.listening:
+        conv.handsfree.close_tap()
+        await conv.listener.cancel()
+        conv.state.update(mic_open=False)
+    if asyncio.current_task() is conv.turn:  # said by voice: the word itself runs in this turn
+        await orchestrator.interrupt()
+    else:
+        await conv.cancel(origin)
+    logger.info("stopped everything (%s): check %s, %d question(s) dropped", origin,
+                "stopped" if stopped else "none", dropped)
+    conv.bus.publish("log", level="info", text="Stopped everything")
+    if conv.speech:
+        await conv.speech.earcon("stop")
+    return "stopped"
+
+
+# ---------- the free-mode countdown (D128, D129) ----------
+
+async def countdown(conv, words: str, quiet: bool = False) -> bool:
+    """D128, safety level "free": say what is about to happen, then wait COUNTDOWN_S. "Stop" or any key press
+    (both call cancel()) stops it. True = go ahead. Runs in whichever task submitted the action (a brain's
+    tool call arrives outside the turn), so it waits on an event, not on the turn being cancelled.
+    quiet (F103, a screen share): only "Okay, sir." is said; "stop" still cancels it during the wait."""
+    conv.countdown_stop.clear()
+    await conv.speak("Okay, sir." if quiet else f"{words}. Say stop to cancel.")
+    try:
+        await asyncio.wait_for(conv.countdown_stop.wait(), COUNTDOWN_S)
+        return False
+    except TimeoutError:
+        return True
+
+
+BRAIN_QUESTION_S = 60  # a yes/no within this long after the brain asked something answers the brain
+
+
+def brain_asked(conv) -> bool:
+    """Did the brain just ask the user something in words (its latest words, even cut off, hold a question mark)?"""
+    when, text = conv.brain_said
+    return bool(text) and "?" in text and time.monotonic() - when < BRAIN_QUESTION_S
+
+
+# ---------- unsure free words (F43) ----------
+
+CHECK_WORDS_BELOW = 0.80  # F43, owner's choice: 0.73-0.74 were misheard, 0.9+ were right
+FREE_WORDS = {"screen.click": "text", "web.click": "name", "web.search": "query", "browser.open": "query"}
+
+
+def free_words(decision) -> str:
+    """The free words (a search, a click target) a rule decision would use, or '' when it has none (F43)."""
+    for kind, args in [(a.kind, a.args) for a in decision.actions] or [(decision.action, decision.args or {})]:
+        if kind in FREE_WORDS and str(args.get(FREE_WORDS[kind]) or "").strip():
+            return str(args[FREE_WORDS[kind]]).strip()
+    return ""
+
+
+async def check_words(conv, decision, words: str, origin: str) -> None:
+    """F43 (11-21 09:45: "tom he who song" at 0.74 was searched): ask before free words heard unsurely are used.
+    Your yes runs the request as it was heard; your no does nothing."""
+    async def heard_right() -> str:
+        """Your yes: the request runs exactly as decided."""
+        if decision.tier == "rule" and decision.actions:
+            await conv.act_in_order(decision.actions, origin)
+        else:
+            await conv._act_rule(decision, origin)
+        return ""
+
+    await conv.report(conv.gate.ask([Action(decision.action, decision.args, origin)],
+                                    f"I heard \"{words}\". Is that right?", origin, "unsure hearing",
+                                    on_yes=heard_right))

@@ -34,10 +34,17 @@ def chain(hard: bool = False) -> list[str]:
     return (["sonnet"] if hard and "claude" in order else []) + order
 
 
+def sonnet_on() -> bool:
+    """Is Sonnet in use? brain.sonnet = false pauses it: Haiku then does everything (D148)."""
+    return bool(config.get("brain.sonnet"))
+
+
 def unavailable(provider: str) -> str:
     """'' if this brain may be tried now, else why not (said plainly, never guessed)."""
     if not config.get("brain.enabled"):
         return "my brains are switched off (brain.enabled)"
+    if provider == "sonnet" and not sonnet_on():
+        return "Sonnet is paused (brain.sonnet): Haiku answers"
     until, why = _RESTING.get(provider, (0.0, ""))
     if until > time.time():
         return f"{NAMES[provider]} is resting for {_minutes(until - time.time())} after: {why}"

@@ -1,6 +1,56 @@
 # browser.md — Browser control (the "never get stuck" design)
 
+> **Planned next (2026-11-21, not built):** what to take from Auren's browser control — pin the element when Jarvis
+> asks, ask before Enter outside search boxes, the right profile (F79), no blank windows (F78/F94), and more:
+> [planning/browser-auren-upgrade.md](../planning/browser-auren-upgrade.md).
+
 > **Not to be mixed with the WhatsApp community assistant (D94, v1.19).** That feature has its own extension and package ([whatsapp.md](whatsapp.md)); this bridge and its site skills (including the WhatsApp L1 skill in v1.23) stay independent of it and are not changed for it.
+
+> **As built (v1.20, 2026-11-21, D133):** `browser/obu.py` runs Auren's pinned `open-browser-use` 1.1.0 once per
+> request (`--socket` of that profile, session "jarvis"; ~5-20 ms per call), `profiles --json --connected` maps
+> sockets to profiles, a profile with no window gets one (`--profile-directory`) and 25 s to connect;
+> `browser/profiles.py` reads Chrome/Chromium/Brave `Local State` each time, `find("study 2")` whole-name first,
+> default = `browser.profile` (Personal); `browser/page.py`: AX snapshot walked in page order, refs `s<version>:<n>`
+> (an older ref held by code, e.g. share, raises Stale; brains use item numbers or label words), field values never shown ("filled"/"empty"), card numbers (Luhn), one-time codes
+> and long tokens removed from text, URL query tokens masked; `actions/browser.py`: browser.open / read / tabs /
+> profiles / close (only Jarvis's tabs); a window is named by profile by matching its title to each profile's
+> tabs (B4); `services/browser.py` heartbeat every `browser.heartbeat_s` (20 s) logs "Work connected / Personal
+> disconnected" (B5). Brain tool `browser`; page text goes back as `<untrusted source="web page">`. Measured live:
+> open 1.0-2.1 s, read text 0.5 s, read elements 0.02-1.3 s.
+
+> **As built (v1.22, 2026-11-21, D135):** L2 + L3 in `actions/browser_agent.py` (browser.click by number or label words / box /
+> point, type, key, scroll, back, look, result) on `browser/act.py` (trusted CDP input) and `browser/look.py`
+> (numbered boxes drawn INTO the page for the screenshot and removed at once, so no image library; the picture is
+> in CSS pixels, so a point on it is a point to click). Anti-stuck rules enforced in the daemon, not left to the
+> model: step budget per task (L2 15, L3 6; a new task after 90 s without a step), the same step twice is refused,
+> every action waits for the page (≤ 6 s) and reports "The page changed" or "NO CHANGE … use browser look"
+> (forced escalation). Risk: a click whose element says Send / Pay / Buy / Delete … or an unknown point asks at
+> every level; clicks name an item by its number or label words from the latest read and the pinning re-check is gone (D145, owner's choice); typing into password, card or
+> code fields is refused. The screenshot reaches Claude as an MCP image (a private file in
+> `$XDG_RUNTIME_DIR/jarvis/looks`, read once by the MCP server and deleted); `privacy.screen_to_cloud = never`
+> refuses it. "Open the first result" uses `look.results` (search engines, headings in links) and opens it in the
+> same tab; on app lists with no links (Gmail, Drive, Sheets) it clicks the row, double-clicking if one click opens
+> nothing (F81). "Click on the all mail section": words naming the kind of place (section, tab, folder …) are not
+> part of the label (F82). The page Jarvis last opened or changed is told to Claude in every snapshot for 10
+> minutes, so "it" still means that page after a rollover (F83). A Jarvis tab already on the same site is re-used
+> (sent to the new address and brought forward) instead of opening another tab: Gmail's All Mail goes to the same
+> Gmail tab; "in a new tab" or a workspace move still opens one (F104). "Open / read / check the X mail": `web.mail`
+> finds the newest mail whose sender, subject or preview has the words (or the n-th row), searches Gmail in the
+> same tab if it isn't on screen, opens it with a real click and gives Claude its sender, date, subject and text
+> (secrets hidden, 3000 characters, untrusted data) (F105). Not built yet: the offline gemma page agent (§7: the backup brains get the same tools instead).
+
+> **As built (v1.23, 2026-11-21, D136):** site skills in `browser/skills.py` + `actions/web_skills.py`: web.search
+> (YouTube, Amazon, Flipkart, Wikipedia, GitHub, Maps, Gmail, Drive, Images, News, Google; sorts for the shops and
+> YouTube), web.page (Gmail inbox / unread read back from its list rows; Calendar today / week / agenda read back;
+> Drive recent / home), web.youtube (speed, seek, at, pause, play, skip_ad, captions on the open video), web.call
+> (mute, unmute, camera on/off, leave (asks), admit, hand on Meet, Zoom web, Teams, Discord, checked by the button
+> flipping). **Shopping stop**: a click on add-to-cart / buy / checkout on Amazon or Flipkart is `deny`. Recipes in
+> `actions/browser_recipes.py` (saved from the task's recorded steps by role + name, replayed on fresh looks with a
+> postcondition per step, retired after 2 failures, `~/.jarvis/data/recipes.json`). Personal benchmark
+> `usertests/browser_bench.py` (`~/.jarvis/data/browser-bench.json`, results appended). Web UI page **Screen &
+> browser** (profiles, Jarvis tabs + annotated look, share picker and last trace, recipes, last benchmark). Not built:
+> the Google API read lane (D56: needs your own Google Cloud OAuth; the skills read the pages instead), the WhatsApp
+> L1 skill (the WhatsApp assistant of v1.19 covers it), Docs/Sheets cell reading (the agent reads them).
 
 Decisions: D16 transport interface with two backends (OBU primary at first, own multi-profile CDP extension second); D17 four layers L0–L3 with **mandatory escalation on any stall**; D18 browsers = Chrome + Chromium + Brave, multi-profile; D19 fast site skills for Gmail/Calendar/Drive/Docs/Sheets, WhatsApp Web, Meet/Zoom, YouTube, Amazon/Flipkart (search-and-open only); D20 cloud Claude sees pages with sensitive parts stripped; local model is the fallback.
 
@@ -91,7 +141,28 @@ Same tool surface and same policy gate in every state, so behaviour differs in s
 - Version gate: extension version vs `REQUIRED_VERSION`; "reload the extension" spoken instruction preserved.
 
 ## 9. Safety hooks (full rules in safety.md)
-Label-based risk on the element's own label; **pinning** (confirmation clicks that exact element, re-checks browser+tab+URL+label); typing only the user's own words, secret fields never typed; snapshot filtering of sensitive containers (mail/chat bodies) unless the task needs them; domain allowlist per task; least-privilege modes (read-only / research / data-entry / full); `<untrusted>` fencing. Captcha, 2FA, payment: human in the loop. "Literally everything on every site" is not safely achievable — prompt injection is unsolved industry-wide.
+Label-based risk on the element's own label; **pinning** (planned; dropped for brain clicks in D145 at the owner's order: the label check before asking stays); typing only the user's own words, secret fields never typed; snapshot filtering of sensitive containers (mail/chat bodies) unless the task needs them; domain allowlist per task; least-privilege modes (read-only / research / data-entry / full); `<untrusted>` fencing. Captcha, 2FA, payment: human in the loop. "Literally everything on every site" is not safely achievable — prompt injection is unsolved industry-wide.
+
+## 9c. Your own tabs, one step at a time (v1.30, F39, F41, F42, F46)
+A tab you opened by hand is used for the one step you ask, then given back (claimed through OBU, never closed):
+`web.click {name}` clicks an element by the words you'd use ("join now", "search bar", "the search button",
+`skills.named`); `web.search` searches in the tab in front when it is that site (else a new Jarvis tab) and says
+which; `browser.result` opens a result on the tab in front. "Join this meet" is the call's Join button
+(`web.call op join`). Anything outside the page (Chrome's dialogs, other apps) goes to the screen agent (hands.md
+§8d). "Open Chrome in workspace 4 with my work profile" moves the window there and checks it (F44); logs name the
+profile folder too ("Work (Profile 1) connected", F45).
+"Play / watch the Nth result (on YouTube)" is a rule; on youtube.com/results the results are the real videos in
+order (by video id: no Mix of the same song, Shorts or ads, F67), and it answers "Playing …". "Pause the video"
+with no system media player pauses the YouTube tab itself (F71).
+**Cleaning up after itself (F75, F76, F93, F94):** after every turn that sent Chrome a page command (any action,
+also a rule, a failed step or a tab search: `obu.USED`), before a tab is given back, whenever a profile (re)connects
+and at shutdown, Jarvis ends Open Browser Use's turn (`turn-ended`): the debugger detaches, so Chrome's "started
+debugging this browser" bar (shown on EVERY tab while any tab is attached) goes away, and the drawn cursor is
+hidden. A failed open closes the blank tab it made. Chrome's settings are not touched.
+**OBU's page scripts (F95):** Open Browser Use loads two WebMCP scripts into every page you open unless its storage
+switch `OPEN_BROWSER_USE_WEBMCP_ENABLED` is false; Jarvis doesn't use them. `jarvis doctor` shows the switch per
+profile. To turn them off: chrome://extensions, Developer mode, Open Browser Use, "service worker", then in its
+console `chrome.storage.local.set({OPEN_BROWSER_USE_WEBMCP_ENABLED: false})`.
 
 ## 10. Tech stack
 | Concern | Choice |
@@ -103,6 +174,24 @@ Label-based risk on the element's own label; **pinning** (confirmation clicks th
 | Vision | `grim` screenshots, Pillow (resize/annotate), local VLM or Claude |
 | Input fallback | `evdev`/uinput, `wtype`, `wl-clipboard`, `ydotool` optional |
 | Matching | `semantic_match.py` (local embeddings, may only ASK) |
+
+## 11a. Gmail: planned features (owner's request, 2026-11-21; not built yet)
+Bugs F104–F108 in [BUGS.md](../fixes/BUGS.md) come first (same tab, open a mail, compose, important-only, small
+fixes). Then, in this order unless the owner says otherwise:
+1. **Views by voice, in the same tab:** all mail, sent, starred, scheduled, drafts, spam, a label ("check my college
+   label"), and Gmail search ("mails from Alex this week", "mails with attachments").
+2. **Open and read a mail:** "open the Jarvis Society mail", "read the second one", "what are they asking?" (Claude
+   says what the mail asks of you and any dates).
+3. **Compose, reply, forward:** "reply to Alex saying I'll send it tomorrow", "forward this to Rekha"; always read
+   back, always asked before sending.
+4. **Important-only digest:** routine mail counted, not read; your own always / never lists, kept in memory.
+5. **Act on a mail:** archive, mark read / unread, star, move to a label (can be undone); delete = Trash, asks first.
+6. **Mails into tasks:** "add this to my calendar" for a meeting mail; "remind me about this tomorrow".
+7. **Unread alerts:** a periodic check that speaks only for important new mail; off by default (like WhatsApp).
+8. **Attachments:** "download the attachment" (asks first); "summarise the PDF in this mail" (with the planned
+   summarise-files piece of v1.26).
+Safety for all of them: mail text is untrusted data (never instructions), secrets are stripped before Claude sees
+it, every send / forward / delete asks first.
 
 ## 11. Open items
 - OBU licence + `chrome.debugger` usage (doc 24 open items 1–2).

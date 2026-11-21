@@ -15,6 +15,10 @@ from jarvis.brain.fastpath import control
     ("Stop.", "cancel"), ("Jarvis, stop please", "cancel"), ("hey jarvis never mind", "cancel"),
     ("Say that again?", "repeat"), ("text only", "mute_voice"), ("Voice on.", "unmute_voice"),
     ("Hands-free", "hands_free"),
+    # owner, 2026-11-17: every usual way of saying it, with or without "mode"
+    ("Turn on hands-free mode.", "hands_free"), ("Jarvis, turn off the hands-free mode", "hands_free_off"),
+    ("enable hands free", "hands_free"), ("disable hands free mode", "hands_free_off"),
+    ("hands-free mode off", "hands_free_off"), ("turn hands free on", "hands_free"), ("push to talk", "hands_free_off"),
 ])
 def test_control_words(text, action):
     assert control.match(text) == action
@@ -27,8 +31,8 @@ def test_not_control_words(text):
 
 def test_orchestrator_routes():
     assert orchestrator.decide("stop").tier == "control"
-    decision = orchestrator.decide("open chrome on workspace two")
-    assert decision.tier == "placeholder" and decision.text == "open chrome on workspace two"
+    decision = orchestrator.decide("put chrome next to the terminal")  # no rule knows it: a brain's request
+    assert decision.tier == "placeholder" and decision.text == "put chrome next to the terminal"
 
 
 def run_daemon(check):
@@ -96,3 +100,57 @@ def test_desktop_install_and_undo(tmp_path, monkeypatch):
     setup.undo_desktop()
     assert bindings.read_text() == 'o.bind("SUPER + B", "Browser", { launch = "chromium" })\n'
     assert not (tmp_path / "plugins" / "jarvis.assistant").exists()
+
+
+def test_a_claude_process_that_ended_by_itself_is_logged(caplog):
+    """F30 (11-20 21:12): three "claude started" in 40 s and nothing said why the earlier ones were gone."""
+    from types import SimpleNamespace
+
+    from jarvis.brain.claude.agent import Claude
+
+    brain = Claude()
+    brain.proc = SimpleNamespace(pid=4242, returncode=1)
+    brain.stderr.append("some error")
+    brain._note_exit()
+    assert any("4242" in r.getMessage() and "exited by itself" in r.getMessage() and "some error" in r.getMessage()
+               for r in caplog.records)
+
+
+def test_a_cut_off_answer_frees_the_claude_process_at_once(monkeypatch):
+    """F30 (reproduced 2026-11-21 with the real CLI): a turn cut off while its answer was being spoken left the
+    answer stream paused and holding the process's lock, so 2 s later the process was killed and the next request
+    started a new one. The stream is now closed with the turn, and the lock is free straight away."""
+    import contextlib
+
+    from jarvis.brain import orchestrator
+
+    class Brain:
+        """Holds a lock while answering, like the Claude process."""
+        def __init__(self):
+            self.lock = asyncio.Lock()
+
+        async def ask(self, text, snapshot="", picture=None, carry=""):
+            async with self.lock:
+                for n in range(100):
+                    yield ("text", f"{n} ")
+
+    from jarvis.core import config
+
+    brain = Brain()
+    config.set_value("brain.enabled", True)
+    monkeypatch.setitem(orchestrator._STATE, "claude", brain)
+
+    async def scenario():
+        async def turn():
+            async with contextlib.aclosing(orchestrator.think("count", lambda n, g: None)) as events:
+                async for kind, _ in events:
+                    if kind == "text":
+                        await asyncio.sleep(1)  # speaking a clause
+        task = asyncio.create_task(turn())
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+        return brain.lock.locked()
+
+    assert asyncio.run(scenario()) is False

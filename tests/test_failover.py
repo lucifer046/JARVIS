@@ -311,3 +311,49 @@ def test_picture_of_the_window_only_with_permission(monkeypatch, setting, answer
     assert (sent[0]["picture"] if sent else None) == picture
     if setting == "ask" and not answer:
         assert sent == []  # your no: nothing was sent at all
+
+
+# ---------- D148: Sonnet paused, Haiku does everything ----------
+
+def test_a_paused_sonnet_is_never_tried_and_haiku_answers_hard_requests(monkeypatch):
+    config.set_value("brain.enabled", True)
+    config.set_value("brain.sonnet", False)
+    assert router.unavailable("sonnet").startswith("Sonnet is paused")
+    assert not orchestrator.sonnet_on() and not orchestrator.can_escalate()
+    asked = []
+
+    async def oneshot(system, text, model="haiku", timeout=120):
+        asked.append(model)
+        return "report"
+
+    monkeypatch.setattr(orchestrator, "oneshot", oneshot)
+    monkeypatch.setattr(router, "unavailable", lambda provider: "")
+    assert asyncio.run(orchestrator.ask_once("s", "t", model="sonnet")) == "report" and asked == ["haiku"]
+
+
+def test_a_paused_sonnet_makes_the_screen_agents_hard_look_haikus(monkeypatch):
+    config.set_value("brain.sonnet", False)
+    models = []
+
+    class Seeing:
+        async def ask(self, text, image, media, model="haiku", timeout=40):
+            models.append(model)
+            return "{}"
+
+    monkeypatch.setattr(router, "unavailable", lambda provider: "")
+    asyncio.run(orchestrator.look(Seeing(), "goal", b"png", "image/png", hard=True))
+    assert models == ["haiku"]
+
+
+def test_a_paused_sonnet_asks_for_no_picture_and_doesnt_say_let_me_think(monkeypatch):
+    config.set_value("brain.sonnet", False)
+    config.set_value("privacy.screen_to_cloud", "ask")
+    seen = []
+
+    async def answer(conv, text, hard=False, picture=None, only=None):
+        seen.append((hard, picture))
+
+    monkeypatch.setattr(brain_turn, "answer", answer)
+    monkeypatch.setattr(screen, "window_picture", lambda: (_ for _ in ()).throw(AssertionError("no picture")))
+    asyncio.run(brain_turn.think(None, "think step by step about what is on my screen", "voice", hard=True))
+    assert seen == [(False, None)]
