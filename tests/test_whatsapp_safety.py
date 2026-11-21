@@ -33,7 +33,6 @@ def fresh_state(monkeypatch):
                                        {"name": "Demo Council", "announcements": True}])
     community.set_mode(EVENTS, "auto")
     monkeypatch.setattr(community, "in_quiet_hours", lambda settings, hour, minute: False)
-    monkeypatch.setattr(whatsapp_auto, "COUNTDOWN_S", 0)
     yield
     whatsapp_reply.end()
     wa_actions.SENT.clear()
@@ -163,9 +162,9 @@ def test_every_send_and_delete_asks_and_no_brain_reaches_them_directly():
 
     for kind in ("whatsapp.send", "whatsapp.delete_own"):
         spec = registry.get(kind)
-        for level in ("ask", "task", "free"):
-            assert policy.classify(Action(kind, {"group": EVENTS, "text": "hi"}, "claude"), spec, level).decision \
-                == "CONFIRM"
+        decisions = [policy.classify(Action(kind, {"group": EVENTS, "text": "hi"}, "claude"), spec, level).decision
+                     for level in ("ask", "task", "free")]
+        assert decisions == ["CONFIRM", "CONFIRM", "COUNTDOWN"]  # D129: at free it is read out first, "stop" cancels
         with pytest.raises(ValueError):
             tools.to_actions("run_action", {"kind": kind, "args": {}})
     # a voice that isn't the owner's (hands-free guest) is refused outright, not even asked
@@ -199,6 +198,8 @@ def test_the_dry_check_sends_nothing_even_when_auto_would(monkeypatch):
                 return [{"group": EVENTS, "unread": 1, "time": ""}]
             if cmd == "read":
                 return {"group": EVENTS, "messages": [message(1, "is the hall booked?")]}
+            if cmd == "me":  # D131: only reads the account's name
+                return {"names": []}
             raise AssertionError(f"a dry check never sends: {cmd}")
 
     class Conv:
@@ -206,4 +207,17 @@ def test_the_dry_check_sends_nothing_even_when_auto_would(monkeypatch):
 
     found = asyncio.run(whatsapp.dry_check(Conv()))
     assert found["auto"] == [{"group": "group 1", "draft": "Noted, thanks", "would_send": True, "why_not": ""}]
-    assert [c for c, _ in Conv.whatsapp.asked] == ["unread", "read"] and not whatsapp_reply.active()
+    assert [c for c, _ in Conv.whatsapp.asked if c != "me"] == ["unread", "read"] and not whatsapp_reply.active()
+
+
+def test_an_auto_send_that_broke_a_limit_is_never_counted_down_at_free():
+    """D131: at safety level free a floor action only counts down (D129), but WhatsApp's own auto runner must
+    never send that way: a reply that broke a limit asks (and the runner keeps it as a draft)."""
+    from jarvis.actions import policy, registry
+    from jarvis.core import config
+
+    config.set_value("safety.level", "free")
+    spec = registry.get("whatsapp.send")
+    args = {"group": EVENTS, "text": "hi", "auto": True}  # no community set up: auto_refusal says no -> floor
+    assert policy.classify(Action("whatsapp.send", args, "whatsapp"), spec, "free").decision == "CONFIRM"
+    assert policy.classify(Action("whatsapp.send", args, "claude"), spec, "free").decision == "COUNTDOWN"

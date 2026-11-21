@@ -160,6 +160,79 @@ def test_only_the_owner_drives_the_loop_and_other_words_step_aside():
     assert whatsapp_reply.offer([{"name": EVENTS, "items": []}]) == ""  # nothing needs you: nothing offered
 
 
+def test_a_request_for_jarvis_steps_out_of_the_loop(monkeypatch):
+    """Live 2026-11-17: "open press relations group and give me the summary" was read back as a reply."""
+    polish_with(monkeypatch)
+
+    async def steps(conv, link):
+        whatsapp_reply.offer(GROUPS)
+        await whatsapp_reply.handle(conv, "yes", "voice")
+        assert not await whatsapp_reply.handle(conv, "Okay, open tech wing group and give me the summary", "voice")
+        assert not whatsapp_reply.active()  # stepped aside: the normal turn answers it
+        assert await whatsapp_reply.handle(conv, "reply to them", "voice")  # back at the same message
+        assert "Ravi: Can you review the poster?" in conv.said[-1]
+        await whatsapp_reply.handle(conv, "check it tonight", "voice")  # a reply: no command word after "check"
+        assert conv.gate.pending  # read back, asked
+        assert not await whatsapp_reply.handle(conv, "close whatsapp right now", "voice")
+        assert not conv.gate.pending  # the open read-back was withdrawn
+        assert not link.asked  # nothing was sent
+
+    run(steps)
+
+
+def test_local_mishearings_of_skip_count_only_when_the_local_engine_heard_them(monkeypatch):
+    polish_with(monkeypatch, "Escape")
+
+    async def steps(conv, link):
+        whatsapp_reply.offer(GROUPS)
+        await whatsapp_reply.handle(conv, "yes", "voice")
+        assert await whatsapp_reply.handle(conv, "Esquipa.", "voice", local=True)
+        assert conv.said[-1].startswith("Events Team, Asha:")  # skipped to the next one
+        assert await whatsapp_reply.handle(conv, "Escape", "voice")  # the cloud heard it: a real reply
+        assert conv.said[-1].startswith('Send "Escape"')
+
+    run(steps)
+
+
+def test_jarvis_suggests_its_own_reply_for_what_needs_you(monkeypatch):
+    """D114: "Sir, should I send this reply: '…'? Or if you have something to reply, please speak it." One yes
+    sends the suggestion; the owner's own words replace it."""
+    polish_with(monkeypatch, "Can't make it today, sorry!")
+    asking = needs(1, "Asha", "Can you come to the 6 pm meet?") | {"draft_reply": ""}
+    groups = [{"name": EVENTS, "items": [dict(asking, draft="Sure, see you at 6!"),
+                                         dict(needs(2, "Ravi", "Budget okay?"), draft="Looks good to me.")]}]
+
+    async def steps(conv, link):
+        whatsapp_reply.offer(groups)
+        await whatsapp_reply.handle(conv, "yes", "voice")
+        assert conv.said[-1] == ('Sir, should I send this reply: "Sure, see you at 6!"? '
+                                 "Or if you have something to reply, please speak it.")
+        assert not link.asked  # nothing leaves before the yes
+        await whatsapp_reply.handle(conv, "yes", "voice")
+        assert link.asked[-1][1]["text"] == "Sure, see you at 6!"
+        assert conv.said[-1].startswith('Sir, should I send this reply: "Looks good to me."')
+        await whatsapp_reply.handle(conv, "I can't make it today", "voice")  # own words replace the suggestion
+        assert conv.said[-1].startswith('Send "Can\'t make it today, sorry!"')
+
+    run(steps)
+
+
+def test_skip_right_after_the_loop_ended_is_not_skip_this_song(monkeypatch):
+    polish_with(monkeypatch)
+
+    async def steps(conv, link):
+        whatsapp_reply.offer([GROUPS[0]])
+        await whatsapp_reply.handle(conv, "yes", "voice")
+        await whatsapp_reply.handle(conv, "skip", "voice")  # the last one: the loop ends
+        assert conv.said[-1] == "Nothing sent. Skipped 1."
+        assert await whatsapp_reply.handle(conv, "skip", "voice")  # live 2026-11-17: became "next track"
+        assert conv.said[-1] == "That was the last one."
+        whatsapp_reply.FINISHED["at"] = 0.0
+        assert not await whatsapp_reply.handle(conv, "skip", "voice")  # long after: a normal command again
+
+    run(steps)
+
+
 def test_a_send_outside_the_community_never_leaves(monkeypatch):
     async def steps(conv, link):
         outcome = await conv.gate.submit(Action("whatsapp.send", {"group": "Family", "text": "hi"}, "voice"))
@@ -236,6 +309,41 @@ def test_undo_that_deletes_the_last_send_only_after_a_yes_and_within_your_time()
     run(steps)
 
 
+def test_that_group_means_the_chat_just_read(monkeypatch):
+    """F2 (11-17 17:49): "check group X" then "delete my last message there" must go to X with no second name;
+    Claude is told the chat in focus; a closed chat is forgotten."""
+    from datetime import datetime
+
+    monkeypatch.setattr(orchestrator, "answering", lambda: "claude")
+    sent_now = datetime.now().strftime("%H:%M, %d/%m/%Y")
+
+    async def steps(conv, link):
+        conv.whatsapp = link
+        await whatsapp_direct.open_or_close(conv, "open", "tech wing", "claude")
+        assert whatsapp_reply.focus_group() == "Tech Wing"
+        assert "WhatsApp chat in focus: Tech Wing" in orchestrator.snapshot()
+        link.newest_own = {"found": True, "id": "EEE5", "text": "see you there", "time": sent_now}
+        text, failed = await whatsapp.tool(conv, {"op": "delete"})  # no group named
+        assert not failed and link.asked[-1] == ("last_own", {"group": "Tech Wing"})
+        await whatsapp_direct.open_or_close(conv, "close", "", "claude")
+        assert whatsapp_reply.focus_group() == "" and "in focus" not in orchestrator.snapshot()
+
+    link_requests = FakeLink.request
+
+    async def request(self, cmd, args=None, timeout=0, test=False):
+        """open_group and close_chat answer like the extension; everything else as before."""
+        if cmd in ("open_group", "close_chat"):
+            self.asked.append((cmd, dict(args or {})))
+            return {"open": (args or {}).get("group")} if cmd == "open_group" else {"closed": True}
+        return await link_requests(self, cmd, args, timeout, test)
+
+    monkeypatch.setattr(FakeLink, "request", request)
+    from jarvis.core import config
+
+    config.set_value("safety.level", "free")  # opening and closing a chat would otherwise be asked first
+    run(steps)
+
+
 def test_the_polish_falls_back_to_your_own_words(monkeypatch):
     item = {"sender": "Asha", "question": "Venue?", "reason": ""}
 
@@ -255,5 +363,175 @@ def test_what_was_sent_today_is_told_and_listed(monkeypatch):
                             "status": "sent", "deleted": False, "described": ""})
     wa_actions.SENT.append({"at": time.time() - 2 * 86400, "group": EVENTS, "text": "old", "message_id": "true_0",
                             "status": "sent", "deleted": False, "described": ""})
+    wa_actions.SENT.append({"at": time.time(), "group": EVENTS, "text": "Thanks!", "message_id": "true_2",
+                            "status": "sent", "deleted": False, "described": "", "auto": True})
     text, failed = asyncio.run(whatsapp.tool(None, {"op": "sent"}))
     assert not failed and "to Events Team: \"On my way\"" in text and "old" not in text
+    assert text.startswith("Sent today (2, in 1 group; 1 by itself, 1 you approved)")  # D131: the day's summary
+    assert "\"Thanks!\" (by itself, auto mode)" in text
+
+
+def test_claude_is_told_which_draft_a_spoken_correction_changes(monkeypatch):
+    """F28 (11-20 22:46): three spelled corrections of a dictated message each went to Claude, which didn't know
+    a draft was waiting. While the send is asked, Claude's snapshot carries it and how to correct it."""
+    polish_with(monkeypatch, "Let them share this.")
+
+    async def steps(conv, link):
+        whatsapp_reply.set_focus(EVENTS)
+        await whatsapp_direct.direct(conv, {"text": "let them share this"}, [], "claude")
+        snapshot = orchestrator.snapshot()
+        assert "waits for the user's yes" in snapshot and "Let them share this." in snapshot
+        assert "<untrusted" in snapshot  # the words are data
+        orchestrator.focus("whatsapp_draft", "")
+
+    run(steps)
+
+
+def test_at_free_a_reply_is_read_out_sent_and_the_loop_goes_on(monkeypatch):
+    """D129 (owner's choice): at safety level free a send is said first (the read-back) and goes out unless "stop";
+    the loop then moves to the next item instead of waiting on a question that was never asked."""
+    from jarvis.core import config
+
+    polish_with(monkeypatch, "Yes, it's confirmed.")
+    config.set_value("safety.level", "free")
+    said = []
+
+    async def countdown(words, quiet=False):
+        said.append(words)
+        return True
+
+    async def steps(conv, link):
+        conv.gate.countdown = countdown
+        whatsapp_reply.offer(GROUPS[:1])
+        await whatsapp_reply.handle(conv, "yes", "voice")
+        await whatsapp_reply.handle(conv, "yes it is confirmed", "voice")
+        assert link.asked and link.asked[-1][1]["text"] == "Yes, it's confirmed."
+        assert "Yes, it's confirmed." in said[0] and conv.said[-1] == "Sent 1."
+
+    run(steps)
+
+
+def test_a_question_jarvis_cant_answer_is_asked_sent_and_remembered(monkeypatch):
+    """D131: "needs info" (a fact Jarvis doesn't have): the owner is asked, their answer is read back and sent, and
+    on a yes the fact goes into the facts file, so the next such question can be answered by itself."""
+    from jarvis.services import whatsapp_sort
+
+    polish_with(monkeypatch, "The meeting is at 5 pm.")
+    groups = [{"name": EVENTS, "items": [{"category": "needs_info", "message_id": "false_x_9", "sender": "Asha",
+                                          "question": "What time is tomorrow's meeting?", "reason": "",
+                                          "mentions_you": False}]}]
+
+    async def steps(conv, link):
+        whatsapp_reply.offer(groups)
+        await whatsapp_reply.handle(conv, "yes", "voice")
+        assert "asks: What time is tomorrow's meeting? I don't know that. What should I tell them?" in conv.said[-1]
+        await whatsapp_reply.handle(conv, "it's at 5 pm", "voice")
+        await whatsapp_reply.handle(conv, "yes", "voice")  # the read-back
+        assert link.asked[-1][1]["text"] == "The meeting is at 5 pm."
+        assert conv.said[-1] == "Shall I remember that for next time? Say yes or no."
+        await whatsapp_reply.handle(conv, "yes", "voice")
+        assert "I'll remember that." in conv.said
+
+    run(steps)
+    facts = whatsapp_sort.facts_file().read_text()
+    assert "- What time is tomorrow's meeting? -> The meeting is at 5 pm." in facts
+    assert oct(whatsapp_sort.facts_file().stat().st_mode & 0o777) == "0o600"
+
+
+def test_send_all_one_by_one_goes_through_them_one_by_one():
+    """F55 (11-21 10:51): "send all one by one" matched neither answer and went to Claude. Both said = one by one
+    (each reply is read back before it goes: the safe reading)."""
+    async def steps(conv, link):
+        whatsapp_reply.offer(GROUPS)
+        assert await whatsapp_reply.handle(conv, "send all one by one", "voice")
+        assert conv.said[-1].startswith("2 to go. Tech Wing, Ravi")
+
+    run(steps)
+
+
+def test_a_held_offer_never_takes_a_yes_meant_elsewhere_and_asking_for_it_says_it_first():
+    """F56 (11-21 10:49-10:51): a check finished during a call; its offer was armed although nobody heard it, so
+    the next "yes" (meant for anything) would have started the replies. Now it waits until it is said, or until
+    the owner asks for the replies, and then Jarvis says what the check found first."""
+    from jarvis.services import whatsapp_auto
+
+    async def steps(conv, link):
+        whatsapp_auto.AWAY["lines"] = []
+        whatsapp_auto.keep_for_later("Two messages need you." + whatsapp_reply.offer(GROUPS))
+        whatsapp_reply.hold()
+        assert not whatsapp_reply.active()
+        assert not await whatsapp_reply.handle(conv, "yes", "voice")  # meant for something else: not the loop's
+        assert await whatsapp_reply.handle(conv, "one by one", "voice")
+        assert conv.said[0].startswith("While you were away, on WhatsApp: Two messages need you.")
+        assert conv.said[-1].startswith("2 to go. Tech Wing, Ravi")
+
+    run(steps)
+
+
+def test_a_check_held_during_a_call_is_told_to_claude(monkeypatch):
+    """F56: Claude was told nothing about the held check ("do you mean the screen share?")."""
+    from jarvis.services import whatsapp_auto
+
+    class Busy(Conv):
+        async def may_speak_unprompted(self):
+            return "in a call"
+
+    async def work():
+        whatsapp.LAST.update(at=time.time(), groups=GROUPS)
+        return "Two messages need you."
+
+    async def no_auto(conv, groups, say):
+        return None
+
+    monkeypatch.setattr(whatsapp_auto, "run", no_auto)
+
+    async def steps(conv, link):
+        await whatsapp._in_background(Busy(), work(), periodic=True)
+
+    run(steps)
+    snapshot = orchestrator.snapshot()
+    assert "while Jarvis couldn't speak (in a call)" in snapshot and "Two messages need you." in snapshot
+    assert whatsapp_reply.STATE["stage"] == "held"
+
+
+def test_no_escape_after_a_read_back_is_a_skip_not_a_reply(monkeypatch):
+    """Live 11-21 11:27: "no, skip" heard as "no escape" was read back as a new reply "no escape"."""
+    polish_with(monkeypatch)
+
+    async def steps(conv, link):
+        whatsapp_reply.offer(GROUPS)
+        await whatsapp_reply.handle(conv, "yes", "voice")
+        await whatsapp_reply.handle(conv, "yes it is fine", "voice")  # a reply: read back, waiting for yes/no
+        assert whatsapp_reply.STATE["stage"] == "confirm"
+        assert await whatsapp_reply.handle(conv, "no escape", "voice")
+        assert not any("no escape" in line for line in conv.said)
+        assert conv.said[-1].startswith("Events Team, Asha")  # went on to the next message
+        assert not link.asked
+
+    run(steps)
+
+
+def test_watch_my_groups_switches_the_real_time_checks_too():
+    """F77 (owner's report 11-21: "I didn't turn on auto check, but it talks by itself"): real-time checks ran with
+    "Watch my groups" off, because they had their own setting with no switch in the web UI. One switch now."""
+    from types import SimpleNamespace
+
+    from jarvis.services import whatsapp_auto
+
+    conv = SimpleNamespace(whatsapp=SimpleNamespace(connected=True), listener=SimpleNamespace(listening=False),
+                           turn=None)
+    settings = {**community.load(), "quiet_hours": {"enabled": False},
+                "groups": [{"name": EVENTS, "mode": "auto"}], "realtime": {"enabled": True, "settle_s": 60}}
+    settings["periodic"] = {"enabled": False, "minutes": 5}
+    assert not whatsapp.realtime_due(conv, settings)  # the switch is off: no real-time look
+    settings["periodic"] = {"enabled": True, "minutes": 5}
+    assert whatsapp.realtime_due(conv, settings)
+
+    async def off():
+        whatsapp_auto.AWAY["lines"] = ["Two messages need you."]
+        whatsapp_reply.offer(GROUPS)
+        whatsapp_reply.hold()
+        await whatsapp.watch(False)  # off: what a check kept to say later is dropped too
+
+    asyncio.run(off())
+    assert whatsapp_auto.AWAY["lines"] == [] and not whatsapp_reply.STATE

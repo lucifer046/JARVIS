@@ -19,6 +19,7 @@ must name a confirmed group of the owner's community, and the extension gets the
 
 import asyncio
 import contextlib
+import contextvars
 import itertools
 import json
 
@@ -30,12 +31,27 @@ logger = log.get("whatsapp")
 # the extension's whole command list (whatsapp.md §6), and which of them name a group
 COMMANDS = {"health", "probe", "list_communities", "list_groups", "unread", "read", "send", "react", "poll",
             "delete_own", "allow", "probe_send", "reload",
-            "last_own", "clear_box"}  # probe / probe_send: structure (no text); reload:
+            "last_own", "clear_box", "open_group", "close_chat", "fresh", "me"}  # probe / probe_send: structure (no
+# text); fresh: unread among the rows on screen, no scrolling (real-time checks); me: the owner's WhatsApp name; reload:
 # the extension re-reads its files from disk after an update (it only reloads itself; nothing on the page)
-GROUP_COMMANDS = {"read", "send", "react", "poll", "delete_own", "probe_send", "last_own", "clear_box"}
+GROUP_COMMANDS = {"read", "send", "react", "poll", "delete_own", "probe_send", "last_own", "clear_box", "open_group"}
+# close_chat names no group: the extension closes the open chat only when it is one of the allowed groups
 TEST_ONLY = {"clear_box"}  # never for a community group: only the owner's test chat (the usertest)
 TIMEOUT_S = 20  # a read scrolls back through up to 100 messages: give the page time
 MAX_LINE = 4 * 1024 * 1024  # 70-100 messages of text fit easily; a bigger line is refused
+OPEN_WAIT_S = 30  # after launching the WhatsApp app: Chrome start + page load + chat list (F17)
+# F86 (11-21 12:46): the extension connected at 12:46:05.9, the next step ran 1.8 s later and failed "WhatsApp
+# changed its page": the chat list wasn't drawn yet. For this long after a connect, that answer means "still
+# loading" and the command is tried again each second (the check runs before anything is done, so it is safe).
+LOADING_S = 20
+# what the extension says while the app is still starting; worth another try until OPEN_WAIT_S is up
+STARTING = ("isn't open in this chrome profile", "logged out", "changed its page", "didn't answer",
+            "receiving end")
+
+
+# F38 (11-21 09:43-09:50): a background check found no WhatsApp page and opened the app, seconds after the owner
+# closed it. Work nobody asked for runs with this set to True: it never opens the app (it skips the round instead).
+BACKGROUND: contextvars.ContextVar[bool] = contextvars.ContextVar("whatsapp_background", default=False)
 
 
 class Unavailable(Exception):
@@ -51,6 +67,8 @@ class Channel:
         self.writer: asyncio.StreamWriter | None = None
         self.pending: dict[str, asyncio.Future] = {}
         self.hello: dict = {}  # what the extension said about itself (its version)
+        self.connected_at = 0.0  # loop time of the latest connect (F86: a young page may still be loading)
+        self.opener = None  # async function the daemon sets: launches the WhatsApp app, returns "" or a reason (F17)
         self._ids = itertools.count(1)
 
     @staticmethod
@@ -81,10 +99,14 @@ class Channel:
 
     # ---------- asking the extension ----------
 
-    async def request(self, cmd: str, args: dict | None = None, timeout: float = TIMEOUT_S, test: bool = False):
+    async def request(self, cmd: str, args: dict | None = None, timeout: float = TIMEOUT_S, test: bool = False,
+                      open_if_needed: bool = True):
         """Send one command and wait for its result. Raises community.Outside before anything leaves when a
-        group isn't inside, Unavailable when the extension isn't there, RuntimeError when it failed.
-        test=True (the usertest's test commands only): the group must be exactly the owner's test chat."""
+        group isn't inside, Unavailable when the extension isn't there and the app couldn't be opened (F17: the
+        channel starts the owner's WhatsApp app first), RuntimeError when it failed.
+        test=True (the usertest's test commands only): the group must be exactly the owner's test chat.
+        open_if_needed=False (and inside background work, BACKGROUND): never start the app; Unavailable instead
+        (F38)."""
         args = dict(args or {})
         # 1. only the known commands, and only inside the community (the first of two boundary checks)
         if cmd not in COMMANDS:
@@ -99,9 +121,63 @@ class Channel:
         wanted = community.key(str(args.get("community", "")))
         if cmd == "list_groups" and wanted != community.key(settings["community"]):
             raise community.Outside("that isn't your chosen community")
-        if not self.connected:
-            raise Unavailable("WhatsApp isn't connected: open WhatsApp in Chrome (Profile 1) with the Jarvis extension")
-        # 2. send it, wait for the reply with the same id
+        # 2. send it; when WhatsApp isn't open, start the owner's WhatsApp app and try again (F17)
+        if self.connected:
+            try:
+                return await self._send(cmd, args, timeout)
+            except RuntimeError as error:  # the extension is there but no WhatsApp window is open
+                if "changed its page" in str(error).lower() and self._loading():
+                    return await self._send_when_loaded(cmd, args, timeout)  # F86
+                if "isn't open" not in str(error).lower():
+                    raise
+        # 3. only a request the owner made may open the app (F38): background work skips this round
+        if not open_if_needed or BACKGROUND.get():
+            raise Unavailable("WhatsApp isn't open (not opened for background work)")
+        return await self._open_then_send(cmd, args, timeout)
+
+    def _loading(self) -> bool:
+        """Did the extension connect less than LOADING_S ago (so WhatsApp may still be drawing its chat list)?"""
+        return asyncio.get_running_loop().time() - self.connected_at < LOADING_S
+
+    async def _send_when_loaded(self, cmd: str, args: dict, timeout: float):
+        """F86: try the command once a second until the page is drawn or LOADING_S after the connect is up; then
+        one plain failure that says WhatsApp is still loading. The extension refuses before doing anything while
+        the page isn't ready, so a retry can never send or delete twice."""
+        logger.info("WhatsApp is still loading; %s waits for the chat list", cmd)
+        while self._loading() and self.connected:
+            await asyncio.sleep(1)
+            try:
+                return await self._send(cmd, args, timeout)
+            except RuntimeError as error:
+                if "changed its page" not in str(error).lower():
+                    raise
+        raise RuntimeError("WhatsApp is still loading; ask me again in a moment")
+
+    async def _open_then_send(self, cmd: str, args: dict, timeout: float):
+        """Launch the WhatsApp app, then send once it is ready. Nothing was done before this point (the extension
+        found no page, or isn't connected), so trying again can never send or delete twice."""
+        # 1. launch it (through the safety gate); no opener or a refusal = tell the owner why
+        reason = await self.opener() if self.opener else "no way to open it"
+        if reason:
+            raise Unavailable(f"WhatsApp isn't open and I couldn't open it: {reason}")
+        # 2. wait for Chrome to start, the extension to connect and the chat list to load
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + OPEN_WAIT_S
+        last = "WhatsApp didn't open in time"
+        while loop.time() < deadline:
+            if self.connected:
+                try:
+                    return await self._send(cmd, args, timeout)
+                except RuntimeError as error:
+                    last = str(error)
+                    if not any(word in last.lower() for word in STARTING):
+                        raise  # a real failure, not "still starting"
+            await asyncio.sleep(1)
+        # 3. out of time: "logged out" here means the QR code is waiting
+        raise Unavailable(f"WhatsApp is open but not ready: {last}")
+
+    async def _send(self, cmd: str, args: dict, timeout: float):
+        """One command to the connected extension and its reply (the same id comes back)."""
         rid = f"w{next(self._ids)}"
         future = asyncio.get_running_loop().create_future()
         self.pending[rid] = future
@@ -137,6 +213,7 @@ class Channel:
         if self.writer:
             self.writer.close()
         self.writer = writer
+        self.connected_at = asyncio.get_running_loop().time()
         logger.info("WhatsApp extension connected")
         try:
             while line := await reader.readline():

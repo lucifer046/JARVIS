@@ -6,6 +6,7 @@
     community.confirm(name, groups)                      # saves it, every group starting in `read`
     community.send_rule(settings, group)                 # "never" | "ask" | "auto"
     community.check_target(settings, group)              # raises Outside for anything not confirmed
+    community.find_groups(settings, "press relations and alumni group")   # picking a group by voice
 
 Everything personal (the community name, its groups, people) lives only in whatsapp.toml (0600), never
 in the repo or the logs (whatsapp.md §5): logs name a group by its number, `label()` ("group 3").
@@ -13,6 +14,7 @@ The boundary is checked here by the daemon, and again by the extension (whatsapp
 inside only if its name is exactly one of the confirmed group names.
 """
 
+import difflib
 import re
 import unicodedata
 
@@ -26,7 +28,12 @@ DEFAULTS = {
     "community": "",                # the name as the owner typed or picked it ("" = not set up yet)
     "groups": [],                   # [{name, mode, announcements}] confirmed by the owner
     "context_messages": 70,         # unread + earlier messages read per group, at most this many
-    "periodic": {"enabled": False, "minutes": 30},  # on request only during the beta
+    "day_start_hour": 6,            # F9 (D125): a check before this hour also reads yesterday's messages
+    "summary_keep": 3,              # F10 (D125): saved summaries per group; the oldest drops out
+    # "watch my groups": check by itself every `minutes` and reply in auto groups (the owner's switch, D114)
+    "periodic": {"enabled": False, "minutes": 5},
+    # D131: auto groups are watched as messages arrive; a group is checked once it has been quiet settle_s
+    "realtime": {"enabled": True, "settle_s": 60},
     "limits": {
         "max_chars": 300,           # auto replies: text only, this short
         "max_age_hours": 6,         # only to messages this recent
@@ -160,13 +167,77 @@ def find_group(settings: dict, name: str) -> dict:
     raise Outside("that chat isn't one of your community's groups")
 
 
+# ---------- picking a group by voice ----------
+
+# words said around a group's name that are never part of telling groups apart ("open the X group")
+NAME_FILLER = {"and", "the", "a", "of", "group", "groups", "chat", "whatsapp", "open", "in", "on", "my", "our"}
+NEAR_MISS = 0.75  # difflib ratio for a misheard word ("code" ~ "core" = 0.75; "dream" ~ "core" = 0.44)
+
+
+def name_words(name: str) -> list[str]:
+    """The words that tell a group apart: folded (no fancy font), "&" and punctuation as spaces, filler and
+    pure numbers (the "2026-27" ending) dropped, a plural "s" taken off ("Relations" -> "relation")."""
+    found = []
+    for word in re.split(r"[^\w]+|_", fold(name)):
+        if not word or word in NAME_FILLER or word.isdigit():
+            continue
+        found.append(word[:-1] if len(word) > 3 and word.endswith("s") else word)
+    return found
+
+
+def _fits(said: str, words: list[str], near: bool) -> bool:
+    """Does one spoken word fit one of a group's words: the same, the start of it ("tech" -> "technical"), or,
+    with `near`, a close spelling (a misheard word)."""
+    if said in words or (len(said) >= 3 and any(w.startswith(said) for w in words)):
+        return True
+    return near and any(difflib.SequenceMatcher(None, said, w).ratio() >= NEAR_MISS for w in words)
+
+
 def find_groups(settings: dict, spoken: str) -> list[str]:
-    """Confirmed groups (not off) whose name contains the spoken words ("creative core" -> "Creative Core Team •
-    2026-27"). An exact match wins. Used to pick a group by voice; the boundary itself is check_target()."""
+    """Confirmed groups (not off) that the spoken words name. Used to pick a group by voice; the boundary itself
+    is check_target(). In order, the first that finds anything wins:
+      1. exact (same key: font, spacing and punctuation don't matter)
+      2. every spoken word is in the name, any order, filler ignored ("press relations and alumni group"
+         -> "Press Relations & Alumni Core Team • 2026-27"); or the old way, the key inside the name's key
+      3. the same, but a misheard word may stand for a close one ("alumni code team" -> "… Core Team")
+      4. one spoken word fits nothing, but at least two others do, and only ONE group is like that (F1: "all
+         personal coordinators" -> "All Zonal Coordinators"; the speech engine swapped a whole word)
+    The caller takes exactly one match and asks "which one?" for several: never a guess between two."""
     wanted = key(spoken)
     names = [g["name"] for g in settings["groups"] if g["mode"] != "off"]
+    if not wanted:
+        return []
     exact = [n for n in names if key(n) == wanted]
-    return exact or [n for n in names if wanted and wanted in key(n)]
+    if exact:
+        return exact
+    said = name_words(spoken)
+    for near in (False, True):
+        found = [n for n in names if (not near and wanted in key(n))
+                 or (said and all(_fits(w, name_words(n), near) for w in said))]
+        if found:
+            return found
+    # 4. one word off: kept to a single group, so two look-alike groups are still asked about, never guessed
+    if len(said) >= 3:
+        found = [n for n in names if sum(_fits(w, name_words(n), True) for w in said) == len(said) - 1]
+        if len(found) == 1:
+            return found
+    return []
+
+
+def not_found(settings: dict, spoken: str) -> str:
+    """What to say when no group fits: "None of your community's groups is called X. Did you mean A or B?"
+    with the two closest names (by how well each spoken word fits), so the owner hears what was understood."""
+    said = name_words(spoken)
+    scored = []
+    for group in settings["groups"]:
+        words = name_words(group["name"])
+        if group["mode"] == "off" or not said or not words:
+            continue
+        score = sum(max(difflib.SequenceMatcher(None, w, n).ratio() for n in words) for w in said) / len(said)
+        scored.append((score, spoken_name(group["name"])))
+    close = [name for score, name in sorted(scored, reverse=True)[:2] if score >= 0.5]
+    sentence = f"None of your community's groups is called {spoken}."
+    return sentence + (f" Did you mean {' or '.join(close)}?" if close else "")
 
 
 def check_test(settings: dict, name: str) -> None:
@@ -233,6 +304,14 @@ def set_limits(changes: dict) -> dict:
             if isinstance(value, bool) or not isinstance(value, int) or not 50 <= value <= 100:
                 raise ValueError("context_messages must be a number from 50 to 100")
             settings[name] = value
+        elif name == "day_start_hour":
+            if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 12:
+                raise ValueError("day_start_hour must be a number from 0 to 12")
+            settings[name] = value
+        elif name == "summary_keep":
+            if isinstance(value, bool) or not isinstance(value, int) or not 2 <= value <= 5:
+                raise ValueError("summary_keep must be a number from 2 to 5")
+            settings[name] = value
         else:
             raise ValueError(f"unknown limit {name!r}")
     settings["limits"] = limits
@@ -254,11 +333,11 @@ def _names(value, what: str, most: int) -> list[str]:
     return found
 
 
-PERIODIC_MINUTES = (15, 30, 60)  # the choices in Settings (D103 #9: 30 suggested)
+PERIODIC_MINUTES = (5, 15, 30, 60)  # allowed intervals; the Settings switch uses 5 (D114)
 
 
 def set_periodic(enabled: bool, minutes: int) -> dict:
-    """The owner's switch for checks by themselves (web UI): on/off and every 15, 30 or 60 minutes."""
+    """The owner's switch for checks by themselves (web UI's "Watch my groups"): on/off and the interval."""
     if minutes not in PERIODIC_MINUTES:
         raise ValueError(f"minutes must be one of {', '.join(map(str, PERIODIC_MINUTES))}")
     settings = load()
@@ -268,8 +347,10 @@ def set_periodic(enabled: bool, minutes: int) -> dict:
 
 
 def all_to_draft() -> dict:
-    """The kill switch ("stop WhatsApp", whatsapp.md §8): every auto group goes back to draft."""
+    """The kill switch ("stop WhatsApp", whatsapp.md §8): every auto group goes back to draft, and watching
+    the groups by itself is switched off (D114)."""
     settings = load()
+    settings["periodic"]["enabled"] = False
     for group in settings["groups"]:
         if group["mode"] == "auto":
             group["mode"] = "draft"

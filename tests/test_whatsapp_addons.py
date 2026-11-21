@@ -137,7 +137,33 @@ def test_checks_by_themselves_are_off_by_default_and_respect_every_condition(mon
     monkeypatch.setattr(community, "in_quiet_hours", lambda settings, hour, minute: True)
     assert not whatsapp.periodic_due(conv)  # quiet hours
     with pytest.raises(ValueError):
-        community.set_periodic(True, 5)
+        community.set_periodic(True, 7)
+
+
+def test_the_watch_switch_starts_at_once_and_stops_its_check(monkeypatch):
+    """D114: switching "Watch my groups" on starts a check within the minute (not after a whole interval);
+    switching it off stops a check it started; "stop WhatsApp" switches it off too."""
+    monkeypatch.setattr(community, "in_quiet_hours", lambda settings, hour, minute: False)
+    whatsapp.LAST.clear()
+    whatsapp.PERIODIC["at"] = time.time()  # a check just ran
+    community.set_periodic(True, 5)
+    assert not whatsapp.periodic_due(Free())
+
+    async def steps():
+        await whatsapp.watch(True)
+        assert whatsapp.periodic_due(Free())  # due now, though one ran a moment ago
+        stopped = []
+
+        async def stop():
+            stopped.append(True)
+            return True
+        monkeypatch.setattr(whatsapp, "stop", stop)
+        whatsapp.RUNNING["periodic"] = True
+        await whatsapp.watch(False)
+        assert stopped
+    asyncio.run(steps())
+    community.all_to_draft()
+    assert not community.load()["periodic"]["enabled"]
 
 
 def test_a_check_nobody_asked_for_is_quiet_when_nothing_is_new():
@@ -162,7 +188,110 @@ def test_a_check_nobody_asked_for_is_quiet_when_nothing_is_new():
 # ---------- v1.10's reminder day words (fixed in v1.19) ----------
 
 def test_a_due_time_days_away_is_said_with_its_day():
-    now = time.time()
-    assert timers.describe_due(now + 26 * 3600).endswith("tomorrow")
-    assert time.strftime("%A", time.localtime(now + 74 * 3600)) in timers.describe_due(now + 74 * 3600)
-    assert "tomorrow" not in timers.describe_due(now + 74 * 3600)  # it said "tomorrow" for any later day
+    # F18: counted from today's noon, so the test gives the same answer at any hour (26 h from 22:45 is NOT tomorrow)
+    today = time.localtime()
+    noon = time.mktime((today.tm_year, today.tm_mon, today.tm_mday, 12, 0, 0, 0, 0, -1))
+    assert timers.describe_due(noon + 24 * 3600).endswith("tomorrow")
+    assert time.strftime("%A", time.localtime(noon + 74 * 3600)) in timers.describe_due(noon + 74 * 3600)
+    assert "tomorrow" not in timers.describe_due(noon + 74 * 3600)  # it said "tomorrow" for any later day
+
+
+def test_skip_the_deadlines_goes_on_to_what_still_needs_you(monkeypatch):
+    """F21 (11-20 20:37): "no just skip the deadlines and tell me what's next in the group" went to Claude and the
+    item that needed the owner was never said. The reminders are dropped and the loop goes on."""
+    added = []
+    monkeypatch.setattr(timers, "add", lambda due, text: added.append((due, text)))
+    due = time.time() + 3 * 3600
+    groups = [{"name": "Tech Wing", "items": [item(1, "needs_you", question="Can you review the poster?"),
+                                              item(2, "fyi", deadline_what="submit the budget", deadline_due=due)]}]
+
+    async def steps(conv, link):
+        whatsapp_reply.offer(groups)
+        assert await whatsapp_reply.handle(conv, "no just skip the deadlines and tell me what's next in the group",
+                                           "voice")
+        assert conv.said[-2] == "Okay, no reminders." and "Can you review the poster?" in conv.said[-1]
+        assert await whatsapp_reply.handle(conv, "skip", "voice")
+        assert not added and "Skipped 2." in conv.said[-1]
+
+    run(steps)
+
+
+def test_yes_remind_me_and_a_misheard_skip_stay_in_the_loop(monkeypatch):
+    """F31 (11-20 23:00): "and yes tell me the deadline" went to Claude, which said "still running". F22 (20:37):
+    a local "The skip" after the loop stepped aside was asked about instead of skipping."""
+    added = []
+    monkeypatch.setattr(timers, "add", lambda due, text: added.append((due, text)))
+    due = time.time() + 3 * 3600
+    deadline = item(2, "fyi", deadline_what="submit the budget", deadline_due=due)
+    groups = [{"name": "Tech Wing", "items": [item(1, "needs_you", question="Can you review the poster?"), deadline]}]
+
+    async def steps(conv, link):
+        whatsapp_reply.offer(groups)
+        assert await whatsapp_reply.handle(conv, "and yes tell me the deadline", "voice")
+        assert "Can you review the poster?" in conv.said[-1]
+        assert not await whatsapp_reply.handle(conv, "open tech wing group and give me the summary", "voice")
+        assert await whatsapp_reply.handle(conv, "The skip.", "voice", local=True)  # back in the loop: skipped
+        assert "Shall I remind you" in conv.said[-1]
+        assert await whatsapp_reply.handle(conv, "yeah remind me", "voice")
+        assert added and "Set 1 reminder." in conv.said[-1]
+
+    run(steps)
+
+
+# ---------- real-time checks of auto groups (D131) ----------
+
+def test_auto_groups_are_checked_once_their_news_has_been_quiet_a_minute():
+    """D131: the top rows are looked at every 30 s; a group in auto mode whose unread count stopped changing for
+    settle_s (60 s) is due once; a busy chat keeps waiting; other modes are never checked this way."""
+    from jarvis.services import whatsapp_auto
+
+    community.confirm("Demo Council", [{"name": EVENTS}, {"name": "Tech Wing"}])
+    community.set_mode(EVENTS, "auto")
+    community.set_mode("Tech Wing", "draft")
+    settings = community.load()
+    whatsapp_auto.WATCH["seen"].clear()
+    whatsapp_auto.WATCH["since"].clear()
+    rows = [{"group": EVENTS, "unread": 2}, {"group": "Tech Wing", "unread": 4}]
+    assert whatsapp_auto.due_groups(rows, settings, 1000.0) == {}  # just arrived
+    assert whatsapp_auto.due_groups([{"group": EVENTS, "unread": 3}], settings, 1040.0) == {}  # still busy
+    assert whatsapp_auto.due_groups([{"group": EVENTS, "unread": 3}], settings, 1099.0) == {}
+    assert whatsapp_auto.due_groups([{"group": EVENTS, "unread": 3}], settings, 1101.0) == {EVENTS: 3}
+    assert whatsapp_auto.due_groups([{"group": EVENTS, "unread": 3}], settings, 1200.0) == {}  # checked once
+
+
+def test_what_was_found_while_away_is_said_once_later():
+    """D131: a check during standby or a call keeps its words; they are said once, when Jarvis may speak."""
+    from jarvis.services import whatsapp_auto
+
+    whatsapp_auto.AWAY["lines"] = []
+    whatsapp_auto.keep_for_later("1 new message in Events Team. Sam, Asha tagged you in Events Team: Venue?")
+    said = whatsapp_auto.away_text()
+    assert said.startswith("While you were away, on WhatsApp: 1 new message") and whatsapp_auto.away_text() == ""
+
+
+def test_a_realtime_check_uses_the_counts_it_has_and_never_scans_the_list(monkeypatch):
+    """D131: a real-time check already knows which group has news; it never scrolls the whole chat list."""
+    community.confirm("Demo Council", [{"name": EVENTS}])
+    community.set_mode(EVENTS, "auto")
+
+    async def haiku(system, text):
+        return '{"summary": "", "items": []}'
+
+    monkeypatch.setattr(orchestrator, "ask_once", haiku)
+
+    class Link:
+        connected, asked = True, []
+
+        async def request(self, cmd, args=None, timeout=0, test=False):
+            self.asked.append(cmd)
+            if cmd == "read":  # nothing to sort, so no brain is asked
+                return {"group": EVENTS, "messages": [], "after_found": True}
+            if cmd == "me":
+                return {"names": []}
+            raise AssertionError(f"a real-time check never asks {cmd}")
+
+    class Conv:
+        whatsapp = Link()
+
+    asyncio.run(whatsapp.check(Conv(), counts=[{"group": EVENTS, "unread": 1}]))
+    assert "unread" not in Conv.whatsapp.asked and "read" in Conv.whatsapp.asked

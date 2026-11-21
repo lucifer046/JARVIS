@@ -26,13 +26,17 @@ MAX_COMPOSED = 300  # a written reply is short: one or two lines
 # "something witty", "you decide", "make a joke", "kuch funny bhejo". Only a WHOLE request counts: a reply that
 # merely contains the words ("something went wrong", "it's up to you, Ravi") stays the owner's words.
 _KIND = r"(funny|fun|witty|nice|good|smart|cool|relevant|suitable|appropriate|sweet|light|friendly|humou?rous|mazedaar)"
-_VERB = r"(send|reply|write|say|answer|post|bhejo|bhej do|likho)(\s+(with|back|them|it))*"
+_VERB = (r"(send|reply|write|say|answer|post|frame|draft|compose|make|type|bhejo|bhej do|likho)"
+         r"(\s+(with|back|them|it|up))*")
+# "frame something AND SEND IT by yourself" (live 2026-11-17: these words were read back as the reply itself)
+_SEND = r"(\s+and\s+(send|post|reply)(\s+(it|that))?)?"
 _YOURS = (r"(according to you|as you like|you like|you think|from your side|yourself|on your own|by yourself"
           r"|bhejo|bhej do)")
 _ASKS = re.compile(
-    rf"^({_VERB}\s+)?(something|anything|kuch|kuchh)(\s+{_KIND})?(\s+{_YOURS})?$"
+    rf"^({_VERB}\s+)?(something|anything|kuch|kuchh|a reply|a message)(\s+{_KIND})?{_SEND}(\s+{_YOURS})?$"
     rf"|^({_VERB}\s+)?(it\s+)?{_YOURS}$"
-    r"|^(you decide|you choose|your choice|your call|up to you|make a joke|crack a joke|tell a joke|make it funny)$")
+    r"|^(you decide|you choose|your choice|your call|up to you|make a joke|crack a joke|tell a joke|make it funny"
+    r"|you handle it|handle it|you reply|you answer|you write it)$")
 _FUNNY = re.compile(r"\b(funny|fun|joke|joking|witty|humou?r|humorous|mazak|mazaak|majak|hilarious|lol|roast)\b", re.I)
 
 POLISH_SYSTEM = """You tidy a WhatsApp message that the user dictated by voice, before it is sent in a group.

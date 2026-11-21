@@ -33,6 +33,7 @@ logger = log.get("whatsapp")
 # "undo that" / "delete my last message" works only this soon after a send: the owner's setting `undo_minutes`
 # (default 10, D106; WhatsApp itself allows about 2 days)
 SEND_TIMEOUT_S = 60  # open the group, find the message to quote, type, send, wait for the tick
+OPEN_ALLOWANCE_S = 35  # extra wait when the channel has to start the WhatsApp app first (F17)
 MAX_TEXT = 2000  # a dictated reply may run to a few paragraphs; anything longer is a mistake
 AUTO_CONFIDENCE = 0.8  # below this, the sorter wasn't sure enough to answer for the owner
 _LINK: dict = {}  # {"channel": the extension's Channel, "loop": the daemon's event loop}; set by use()
@@ -49,10 +50,11 @@ def _ask(cmd: str, args: dict, timeout: float, test: bool = False):
     """One request to the extension from the gate's worker thread (waits for its answer). test: the owner's
     test chat (the channel then allows exactly that chat and nothing else)."""
     channel = _LINK.get("channel")
-    if channel is None or not channel.connected:
-        raise Unavailable("WhatsApp isn't connected: open WhatsApp in Chrome (Profile 1)")
+    if channel is None:
+        raise Unavailable("WhatsApp isn't set up")
+    # not connected? the channel opens the WhatsApp app itself (F17) before it gives up
     future = asyncio.run_coroutine_threadsafe(channel.request(cmd, args, timeout=timeout, test=test), _LINK["loop"])
-    return future.result(timeout + 5)
+    return future.result(timeout + OPEN_ALLOWANCE_S + 5)
 
 
 def tidy(text: str) -> str:
@@ -290,6 +292,38 @@ register(Spec(
           "own": "optional: true = the owner's newest message found in the chat (then message_time is checked)",
           "message_time": "optional: its WhatsApp time"},
     example={"group": "Example group", "message": "true_example", "text": "Hello"},  # not the last send: refused
+))
+
+
+# ---------- opening and closing a group (the owner's "open X group", "close this chat", D116) ----------
+
+def _open(args: dict) -> str:
+    """Open one community group in WhatsApp (exact confirmed name; the extension checks it again)."""
+    group = str(args.get("group", ""))
+    community.check_target(community.load(), group)  # a confirmed group, not switched off
+    _ask("open_group", {"group": group}, 20)
+    return f"Opened {community.spoken_name(group)}."
+
+
+def _close(args: dict) -> str:
+    """Close the chat that is open in WhatsApp; the extension does it only for a community group."""
+    reply = _ask("close_chat", {}, 10)
+    if not reply.get("closed"):
+        return "No chat is open in WhatsApp."
+    return f"Closed {community.spoken_name(str(reply.get('group', '')))}."
+
+
+register(Spec(
+    kind="whatsapp.open", title="Open a WhatsApp group", risk="change",
+    run=_open, describe=lambda a: f"open {community.spoken_name(str(a.get('group', '')))} in WhatsApp",
+    args={"group": "the confirmed group's exact name"},
+    example={"group": "Example group"},  # not a confirmed group: refused before anything is opened
+))
+
+register(Spec(
+    kind="whatsapp.close", title="Close the open WhatsApp chat", risk="change",
+    run=_close, describe=lambda a: "close the open WhatsApp chat",
+    args={}, example={},
 ))
 
 
