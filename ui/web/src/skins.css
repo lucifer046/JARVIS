@@ -1,0 +1,117 @@
+/* Character themes (D123): the web UI takes the colours of the desktop character, in light and dark.
+   theme.css holds the base tokens (cream light, "Graphite Reactor" dark); each block here changes only what
+   makes its character itself. jarvis.js sets <html data-skin="jarvis|owl|panda|penguin"> (your character, or the
+   theme you pinned in Settings) and <html data-theme="light|dark"> (always the look you see, never empty), so
+   a light block is [data-theme="light"] and a dark block [data-theme="dark"]. Every skin also sets --reactor,
+   the colour the arc reactor glows in when it is ready or speaking.
+
+     jarvis   light "Lab White"    porcelain, gunmetal bars, cyan, brass lights   dark = theme.css (Graphite Reactor)
+     owl      light "Library"      the cream + chocolate base, purple accent       dark "Night Owl"   cocoa, purple, brass
+     panda    light "Snow & Ink"   paper white, ink black, green, pink lights      dark "Bamboo Night" charcoal, green, pink
+     penguin  light "Ice Floe"     icy blue-white, navy bars, orange               dark "Polar Night"  navy, orange, ice */
+
+/* ---------- Jarvis: navy, brass, cyan ---------- */
+:root[data-skin="jarvis"][data-theme="light"] {
+  --page-glow: #ffffff; --page-a: #e9edf0; --page-b: #dde3e8;
+  --sheet-a: #f2f5f7; --sheet-b: #e8edf0;
+  --cream-2: #f8fafb; --card-a: #fbfcfd; --card-b: #f1f4f6; --cream-3: #e1e6ea;
+  --cream-edge: rgba(255, 255, 255, 0.9); --btn-a: #ffffff; --btn-b: #e8edf0;
+  --bar-a: #252b31; --bar-b: #171b1f; --well: #0b0e11; --on-choc: #e8eef2; --on-choc-2: #93a0aa;
+  --knob-a: #f4f7f9; --knob-b: #c3ccd3; --knob-ink: #1a2026;
+  --strong-a: #2bbfe8; --strong-b: #0e8fbf; --strong-ink: #ffffff; --strong-ink-2: #d4f3ff;
+  --ink: #1b2228; --ink-2: #5b6873; --ink-3: #8f9ba5; --line: rgba(30, 50, 70, 0.09); --focus: #0e8fbf;
+  --accent: #0aa5cc; --mint-soft: #d8f3fb;
+  --led: #d9951f; --led-glow: rgba(217, 149, 31, 0.45); --led-off: rgba(30, 50, 70, 0.14);
+  --metal-a: #f3f5f7; --metal-b: #9aa6b0; --dot: rgba(30, 50, 70, 0.07);
+  --shade: 20, 35, 50; --edge-glow: rgba(127, 227, 255, 0.18);
+  --reactor: #4fd8ff; --reactor-glow: rgba(79, 216, 255, 0.55);
+}
+/* Jarvis dark is the base dark in theme.css (Graphite Reactor) */
+
+/* ---------- Owl: warm brown, cream, amber eyes, brass glasses, purple ---------- */
+:root[data-skin="owl"][data-theme="light"] {
+  /* the cream + chocolate base, with purple where it used to be coral */
+  --accent: #7c5cd6; --mint-soft: rgba(124, 92, 214, 0.14); --focus: #7c5cd6;
+  --led: #e39a1f; --led-glow: rgba(227, 154, 31, 0.45);
+  --reactor: #a98bff; --reactor-glow: rgba(169, 139, 255, 0.55);
+}
+:root[data-skin="owl"][data-theme="dark"] {
+  --page-glow: #1f1530; --page-a: #120d0b; --page-b: #0c0908;
+  --sheet-a: #191311; --sheet-b: #140f0d;
+  --cream-2: #241b17; --card-a: #241c18; --card-b: #1d1613; --cream-3: #0a0706;
+  --cream-edge: rgba(255, 225, 200, 0.06); --btn-a: #2e241f; --btn-b: #231b17;
+  --bar-a: #2a201b; --bar-b: #1c1512; --well: #090605; --on-choc: #f1e7dc; --on-choc-2: #a8978a;
+  --knob-a: #f0dcb0; --knob-b: #c9a46a; --knob-ink: #2a1a0e; /* brass, like its glasses */
+  --strong-a: #b79cff; --strong-b: #7c5cd6; --strong-ink: #ffffff; --strong-ink-2: #e6dcff;
+  --ink: #f1e7dc; --ink-2: #b5a395; --ink-3: #7e6e62; --line: rgba(255, 225, 200, 0.07); --focus: #b79cff;
+  --accent: #b79cff; --mint-soft: rgba(183, 156, 255, 0.12);
+  --led: #f5a623; --led-glow: rgba(245, 166, 35, 0.5); --led-off: rgba(255, 225, 200, 0.08);
+  --metal-a: #c9a46a; --metal-b: #4a3524; --dot: rgba(255, 220, 190, 0.045);
+  --edge-glow: rgba(183, 156, 255, 0.16);
+  --reactor: #b79cff; --reactor-glow: rgba(183, 156, 255, 0.6);
+}
+
+/* ---------- Panda: black and white, bamboo green, pink cheeks ---------- */
+:root[data-skin="panda"][data-theme="light"] {
+  --page-glow: #ffffff; --page-a: #efefec; --page-b: #e4e4e0;
+  --sheet-a: #f7f7f5; --sheet-b: #efefec;
+  --cream-2: #fcfcfb; --card-a: #ffffff; --card-b: #f5f5f2; --cream-3: #e6e6e2;
+  --cream-edge: rgba(255, 255, 255, 0.95); --btn-a: #ffffff; --btn-b: #ececea;
+  --bar-a: #262626; --bar-b: #141414; --well: #050505; --on-choc: #f2f2f0; --on-choc-2: #9a9a96;
+  --knob-a: #ffffff; --knob-b: #d6d6d0; --knob-ink: #141414;
+  --strong-a: #3a3a3a; --strong-b: #141414; --strong-ink: #ffffff; --strong-ink-2: #bdbdb8; /* ink black */
+  --ink: #161616; --ink-2: #5e5e5a; --ink-3: #96968f; --line: rgba(0, 0, 0, 0.08); --focus: #3f9a4a;
+  --accent: #3f9a4a; --mint-soft: #e3f4e2;
+  --led: #e8817a; --led-glow: rgba(232, 129, 122, 0.45); --led-off: rgba(0, 0, 0, 0.12); /* pink, its cheeks */
+  --metal-a: #fafafa; --metal-b: #a9a9a3; --dot: rgba(0, 0, 0, 0.06);
+  --shade: 20, 20, 20; --edge-glow: rgba(255, 255, 255, 0.14);
+  --reactor: #8fd694; --reactor-glow: rgba(143, 214, 148, 0.55);
+}
+:root[data-skin="panda"][data-theme="dark"] {
+  --page-glow: #121a14; --page-a: #0b0c0b; --page-b: #080908;
+  --sheet-a: #121412; --sheet-b: #0f110f;
+  --cream-2: #1b1e1b; --card-a: #1b1e1b; --card-b: #151715; --cream-3: #060706;
+  --cream-edge: rgba(230, 255, 230, 0.06); --btn-a: #252925; --btn-b: #1a1d1a;
+  --bar-a: #1c1f1c; --bar-b: #121412; --well: #050605; --on-choc: #ecefe9; --on-choc-2: #919a8f;
+  --knob-a: #f7f5ef; --knob-b: #c9c6bc; --knob-ink: #151515;
+  --strong-a: #a8e6ac; --strong-b: #5fbf6b; --strong-ink: #08200c; --strong-ink-2: #2f6b38;
+  --ink: #ecefe9; --ink-2: #a0a99d; --ink-3: #6b7369; --line: rgba(220, 255, 220, 0.07); --focus: #8fd694;
+  --accent: #8fd694; --mint-soft: rgba(143, 214, 148, 0.12);
+  --led: #f4a6a0; --led-glow: rgba(244, 166, 160, 0.5); --led-off: rgba(230, 255, 230, 0.08);
+  --metal-a: #d9d7cf; --metal-b: #2b2d2b; --dot: rgba(220, 255, 220, 0.045);
+  --edge-glow: rgba(143, 214, 148, 0.14);
+  --reactor: #8fd694; --reactor-glow: rgba(143, 214, 148, 0.6);
+}
+
+/* ---------- Penguin: navy, white belly, orange beak, red scarf ---------- */
+:root[data-skin="penguin"][data-theme="light"] {
+  --page-glow: #ffffff; --page-a: #e6eef6; --page-b: #d9e4ef;
+  --sheet-a: #eef4fa; --sheet-b: #e5edf5;
+  --cream-2: #f7fafd; --card-a: #fafcfe; --card-b: #eff4f9; --cream-3: #dde6ef;
+  --cream-edge: rgba(255, 255, 255, 0.9); --btn-a: #ffffff; --btn-b: #e6edf4;
+  --bar-a: #1d2a45; --bar-b: #121c33; --well: #070d1b; --on-choc: #edf2f8; --on-choc-2: #93a3bb;
+  --knob-a: #ffffff; --knob-b: #ccd7e3; --knob-ink: #121c33;
+  --strong-a: #ff9f43; --strong-b: #e8761c; --strong-ink: #ffffff; --strong-ink-2: #ffe2c4;
+  --ink: #142036; --ink-2: #56657c; --ink-3: #8e9bb0; --line: rgba(20, 40, 80, 0.09); --focus: #e8761c;
+  --accent: #e8761c; --mint-soft: #ffe9d4;
+  --led: #ff8f2e; --led-glow: rgba(255, 143, 46, 0.45); --led-off: rgba(20, 40, 80, 0.13);
+  --metal-a: #f5f8fb; --metal-b: #9fb0c4; --dot: rgba(20, 40, 80, 0.06);
+  --shade: 20, 35, 70; --edge-glow: rgba(255, 255, 255, 0.14);
+  --reactor: #ffa14d; --reactor-glow: rgba(255, 159, 67, 0.55);
+}
+:root[data-skin="penguin"][data-theme="dark"] {
+  --page-glow: #0f1a30; --page-a: #070b14; --page-b: #05080f;
+  --sheet-a: #0d1322; --sheet-b: #0a101c;
+  --cream-2: #152035; --card-a: #141e33; --card-b: #101829; --cream-3: #04070d;
+  --cream-edge: rgba(200, 225, 255, 0.06); --btn-a: #1c2840; --btn-b: #141e33;
+  --bar-a: #17213a; --bar-b: #0f172b; --well: #03060c; --on-choc: #e9f0f8; --on-choc-2: #8b9ab0;
+  --knob-a: #f7f9fc; --knob-b: #c4cfdc; --knob-ink: #0d1526; /* ice white, its belly */
+  --strong-a: #ffb76b; --strong-b: #ff8a2a; --strong-ink: #261100; --strong-ink-2: #6b3a10;
+  --ink: #e9f0f8; --ink-2: #9daabc; --ink-3: #66748a; --line: rgba(180, 210, 255, 0.08); --focus: #ff9f43;
+  --accent: #ff9f43; --mint-soft: rgba(255, 159, 67, 0.11);
+  --led: #ff9f43; --led-glow: rgba(255, 159, 67, 0.5); --led-off: rgba(200, 225, 255, 0.08);
+  --red: #e0483e; /* the scarf */
+  --metal-a: #c4cfdc; --metal-b: #1f2a40; --dot: rgba(180, 210, 255, 0.05);
+  --edge-glow: rgba(255, 159, 67, 0.14);
+  --reactor: #ffa14d; --reactor-glow: rgba(255, 159, 67, 0.6);
+}

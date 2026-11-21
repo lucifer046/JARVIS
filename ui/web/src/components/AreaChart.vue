@@ -1,7 +1,7 @@
 <!-- AreaChart: smooth lines over a soft area fill, drawn in when shown, with a hover read-out.
      series = [{ name, color, values: [numbers], fill: true|false }], labels = [x labels], unit = "ms". -->
 <script setup>
-import { computed, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 
 const props = defineProps({
   series: { type: Array, default: () => [] },
@@ -9,7 +9,17 @@ const props = defineProps({
   unit: { type: String, default: "" },
   height: { type: Number, default: 220 },
 });
-const W = 600, PAD = { l: 38, r: 10, t: 12, b: 24 };
+const PAD = { l: 38, r: 10, t: 12, b: 24 };
+// The drawing is as wide as its box in real pixels (measured), so lines, dots and labels are never
+// stretched. Before the first measure it uses 600, the old fixed width.
+const box = ref(null);
+const W = ref(600);
+let watcher = null;
+onMounted(() => {
+  watcher = new ResizeObserver(([entry]) => { if (entry.contentRect.width) W.value = Math.round(entry.contentRect.width); });
+  watcher.observe(box.value);
+});
+onUnmounted(() => watcher?.disconnect());
 // SVG ids must be unique on the page and contain no spaces ("first words" broke the fill: it went black)
 const uid = `chart${Math.random().toString(36).slice(2, 8)}`;
 const hover = ref(-1);
@@ -21,7 +31,7 @@ const top = computed(() => {
   const step = Math.pow(10, Math.floor(Math.log10(max)));
   return Math.ceil(max / step) * step;
 });
-const x = (i) => PAD.l + (count.value <= 1 ? 0 : (i * (W - PAD.l - PAD.r)) / (count.value - 1));
+const x = (i) => PAD.l + (count.value <= 1 ? 0 : (i * (W.value - PAD.l - PAD.r)) / (count.value - 1));
 const y = (v) => PAD.t + (1 - v / top.value) * (props.height - PAD.t - PAD.b);
 
 function smooth(points) {
@@ -49,22 +59,25 @@ const paths = computed(() => props.series.map((s, i) => {
 const grid = computed(() => [0, 0.25, 0.5, 0.75, 1].map((f) => ({ v: Math.round(top.value * f), y: y(top.value * f) })));
 const key = computed(() => props.series.map((s) => s.values.join(",")).join("|")); // redraw when data changes
 
+// the tooltip follows the cursor but stays inside the card at both ends
+const tipLeft = computed(() => Math.min(Math.max(x(hover.value), 80), W.value - 80));
+
 function move(event) {
   // Which point is under the mouse (nearest x)?
-  const box = event.currentTarget.getBoundingClientRect();
-  const px = ((event.clientX - box.left) / box.width) * W;
-  hover.value = Math.max(0, Math.min(count.value - 1, Math.round(((px - PAD.l) / (W - PAD.l - PAD.r)) * (count.value - 1))));
+  const px = event.clientX - event.currentTarget.getBoundingClientRect().left; // 1 unit = 1 px now
+  hover.value = Math.max(0, Math.min(count.value - 1, Math.round(((px - PAD.l) / (W.value - PAD.l - PAD.r)) * (count.value - 1))));
 }
 </script>
 
 <template>
-  <div class="chart">
-    <svg :viewBox="`0 0 ${W} ${height}`" preserveAspectRatio="none" :style="{ height: height + 'px' }"
+  <div class="chart" ref="box">
+    <svg :viewBox="`0 0 ${W} ${height}`" :style="{ height: height + 'px' }"
          @mousemove="move" @mouseleave="hover = -1" role="img" :aria-label="series.map((s) => s.name).join(', ')">
       <defs>
         <linearGradient v-for="s in paths" :key="s.fillId" :id="s.fillId" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" :stop-color="s.color" stop-opacity="0.32" />
-          <stop offset="100%" :stop-color="s.color" stop-opacity="0.02" />
+          <!-- colours as style, not attributes: only style understands theme tokens like var(--coral) -->
+          <stop offset="0%" :style="{ stopColor: s.color, stopOpacity: 0.32 }" />
+          <stop offset="100%" :style="{ stopColor: s.color, stopOpacity: 0.02 }" />
         </linearGradient>
       </defs>
       <g class="grid">
@@ -73,15 +86,15 @@ function move(event) {
       </g>
       <g :key="key">
         <path v-for="s in paths.filter((p) => p.fill)" :key="'a' + s.name" class="area" :d="s.area" :fill="`url(#${s.fillId})`" />
-        <path v-for="s in paths" :key="'l' + s.name" class="line" :d="s.line" :stroke="s.color" pathLength="1" />
+        <path v-for="s in paths" :key="'l' + s.name" class="line" :d="s.line" :style="{ stroke: s.color }" pathLength="1" />
       </g>
       <g v-if="hover >= 0">
         <line class="cursor" :x1="x(hover)" :x2="x(hover)" :y1="PAD.t" :y2="height - PAD.b" />
         <circle v-for="s in series" :key="'c' + s.name" :cx="x(hover)" :cy="y(s.values[hover] ?? 0)" r="4.5"
-                :fill="s.color" stroke="#fff" stroke-width="2" />
+                :style="{ fill: s.color }" class="dot" />
       </g>
     </svg>
-    <div class="tip card" v-if="hover >= 0" :style="{ left: `${(x(hover) / W) * 100}%` }">
+    <div class="tip card" v-if="hover >= 0" :style="{ left: `${tipLeft}px` }">
       <div class="faint">{{ labels[hover] }}</div>
       <div v-for="s in series" :key="s.name"><i :style="{ background: s.color }"></i>{{ s.name }}
         <b>{{ s.values[hover] ?? "–" }}{{ unit }}</b></div>
@@ -92,12 +105,13 @@ function move(event) {
 <style scoped>
 .chart { position: relative; }
 svg { width: 100%; display: block; overflow: visible; }
-.grid line { stroke: rgba(80, 55, 35, 0.08); }
+.grid line { stroke: var(--line); }
 .grid text { font-size: 10px; fill: var(--ink-3); }
 .line { fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1;
         vector-effect: non-scaling-stroke; animation: draw 1.1s var(--ease) forwards; }
 .area { opacity: 0; animation: fade 0.9s var(--ease) 0.35s forwards; }
-.cursor { stroke: rgba(60, 40, 30, 0.25); stroke-dasharray: 3 3; }
+.cursor { stroke: var(--ink-3); stroke-dasharray: 3 3; }
+.dot { stroke: var(--card-a); stroke-width: 2; }
 .tip { position: absolute; top: 6px; transform: translateX(-50%); padding: 8px 12px; font-size: 12px;
        pointer-events: none; white-space: nowrap; display: grid; gap: 3px; }
 .tip i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }

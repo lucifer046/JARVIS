@@ -30,7 +30,7 @@ const arcs = computed(() => {
     <div class="ring">
       <svg viewBox="0 0 100 100">
         <circle cx="50" cy="50" r="42" class="track" />
-        <circle v-for="a in arcs" :key="a.label" cx="50" cy="50" r="42" class="seg" :stroke="a.color"
+        <circle v-for="a in arcs" :key="a.label" cx="50" cy="50" r="42" class="seg" :style="{ stroke: a.color }"
                 :stroke-dasharray="grown ? a.dash : '0 264'" :transform="`rotate(${a.rotate} 50 50)`" />
       </svg>
       <div class="middle"><div class="faint small">{{ caption }}</div><div class="big">{{ title }}</div></div>

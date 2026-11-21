@@ -1,5 +1,6 @@
 <!-- Stat: a small card with an icon, a label, a big number that counts up, and a change chip.
-     <Stat icon="clock" label="Median reply" :value="820" unit="ms" :delta="-12" good="down" /> -->
+     <Stat icon="clock" label="Median reply" :value="820" unit="ms" :delta="-12" good="down" />
+     Anything put inside it (a small gauge, D121) fills the space between the number and the note. -->
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import Icon from "./Icon.vue";
@@ -39,6 +40,7 @@ const chip = computed(() => {
   <div class="card hover stat">
     <div class="head"><span class="icon-chip"><Icon :name="icon" :size="16" /></span><span class="label">{{ label }}</span></div>
     <div class="big">{{ text }}<span class="unit">{{ unit }}</span></div>
+    <div v-if="$slots.default" class="viz"><slot /></div>
     <div class="foot">
       <span v-if="chip" class="chip" :class="chip.cls">{{ chip.text }}</span>
       <span class="faint">{{ note }}</span>
@@ -51,4 +53,6 @@ const chip = computed(() => {
 .head { display: flex; align-items: center; gap: 10px; }
 .unit { font-size: 15px; font-weight: 500; color: var(--ink-2); margin-left: 3px; }
 .foot { display: flex; align-items: center; gap: 8px; font-size: 12px; margin-top: auto; }
+/* the gauge takes the free height of the card, so a stretched card is filled, not empty */
+.viz { flex: 1; min-height: 44px; display: flex; align-items: flex-end; }
 </style>

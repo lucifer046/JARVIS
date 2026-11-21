@@ -90,20 +90,36 @@ def test_websocket_events(capsys):
 
 
 def test_built_ui_is_served_with_its_assets(capsys):
-    """The Vue build (ui/web/dist) is served at / and /assets; without a build, / explains how to make one."""
+    """The Vue build (ui/web/dist) is served at / and /assets; without a build, / explains how to make one.
+
+    / must never be cached: an open page finds a new build by fetching / again (D117, jarvis.js checkBuild).
+    """
     async def check(base):
         async with session() as s:
             async with s.get(f"{base}/") as r:
-                page = await r.text()
+                page, cache = await r.text(), r.headers.get("Cache-Control")
             if not web.DIST.joinpath("index.html").exists():
-                return page, None
+                return page, cache, None
             asset = next((web.DIST / "assets").glob("index-*.js")).name
             async with s.get(f"{base}/assets/{asset}") as r:
-                return page, (r.status, r.headers.get("Content-Security-Policy"))
+                return page, cache, (r.status, r.headers.get("Content-Security-Policy"))
 
-    page, asset = run_with_web(check)
+    page, cache, asset = run_with_web(check)
+    assert cache == "no-store"
     if asset is None:
         assert "isn't built yet" in page
     else:
         assert '<div id="app">' in page and asset[0] == 200 and "script-src 'self'" in asset[1]
 
+
+
+def test_no_vue_file_has_a_static_style_attribute():
+    """F37: the CSP (style-src 'self') refuses inline style attributes inside Vue's static HTML; use classes,
+    data attributes or :style bindings instead."""
+    import re
+    from pathlib import Path
+
+    folder = Path(__file__).resolve().parents[1] / "ui" / "web" / "src"
+    offenders = [f"{file.name}: {m.group(0)}" for file in folder.rglob("*.vue")
+                 for m in re.finditer(r'(?<![:\w-])style="[^"]*"', file.read_text(encoding="utf-8"))]
+    assert offenders == []
