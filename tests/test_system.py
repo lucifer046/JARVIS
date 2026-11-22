@@ -129,3 +129,146 @@ def test_the_status_report_is_short_and_plain():
                                         ("cancel the research", "task.cancel")])
 def test_system_rules(said, kind):
     assert rules.match(said)[0] == kind
+
+
+# ---------- part 3: system admin, security check, notes, phone, dry run (D152) ----------
+
+def fake_programs(monkeypatch, answers: dict):
+    """tools.EXEC answering by words in the command (the longest key that fits): {"checkupdates": (code, stdout)};
+    records the calls."""
+    calls = []
+
+    def run(args, timeout, stdin):
+        calls.append(args)
+        key = next((k for k in sorted(answers, key=len, reverse=True) if k in " ".join(args)), None)
+        code, out = answers.get(key, (127, ""))
+        return type("R", (), {"returncode": code, "stdout": out, "stderr": "" if code == 0 else out})()
+    monkeypatch.setattr(tools, "EXEC", run)
+    return calls
+
+
+def test_waiting_updates_are_counted_and_the_kernel_is_named(monkeypatch):
+    from jarvis.actions import sysadmin  # noqa: F401  (registers the kinds)
+    fake_programs(monkeypatch, {"checkupdates": (0, "linux 6.1 -> 6.2\nfirefox 1 -> 2\n"),
+                                "yay -Qua": (0, "voisu-bin 1 -> 2\n")})
+    said = registry.get("sys.updates").run({})
+    assert said.startswith("3 updates are waiting (1 from the AUR): linux, firefox, voisu-bin") and "restart" in said
+    fake_programs(monkeypatch, {"checkupdates": (2, ""), "yay -Qua": (1, "")})  # exit 2 = nothing to update
+    assert registry.get("sys.updates").run({}) == "Your system is up to date."
+
+
+def test_root_work_opens_a_terminal_where_you_type_the_password(monkeypatch):
+    """Jarvis never runs sudo itself; the package name is an argument, never part of the script."""
+    from jarvis.actions import policy, sysadmin  # noqa: F401
+    from jarvis.actions.registry import Action
+    calls = fake_programs(monkeypatch, {"xdg-terminal-exec": (0, "")})
+    monkeypatch.setattr(tools, "have", lambda program: program != "omarchy-update")
+    registry.get("sys.install").run({"name": "htop"})
+    assert calls[-1][:3] == ["xdg-terminal-exec", "bash", "-c"] and calls[-1][-4:] == ["sudo", "pacman", "-S",
+                                                                                        "--", "htop"][-4:]
+    with pytest.raises(ValueError):
+        registry.get("sys.install").run({"name": "htop; rm -rf ~"})
+    spec = registry.get("sys.update")
+    assert policy.classify(Action("sys.update", {}, "voice"), spec, "task").decision == "CONFIRM"
+
+
+def test_docker_and_git_are_read_and_said_plainly(monkeypatch, tmp_path):
+    from jarvis.actions import sysadmin
+    fake_programs(monkeypatch, {"docker ps": (0, "db\tpostgres:16\trunning\tUp 3 hours\nold\tnode\texited\tExited\n"),
+                                "status --porcelain": (0, "# branch.head main\n# branch.ab +2 -0\n1 .M N... a\n? x\n"),
+                                "log -1": (0, "Fix the parser (2 hours ago)")})
+    assert registry.get("docker.status").run({}) == "1 running: db (postgres:16, Up 3 hours). 1 stopped: old."
+    with pytest.raises(LookupError):
+        registry.get("docker.stop").run({"name": "nothing"})
+    (tmp_path / "Documents/parser/.git").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert sysadmin.repos() == [tmp_path / "Documents/parser"]
+    assert registry.get("git.status").run({}) == ("parser on main: 2 files changed, 2 commits not pushed. "
+                                                  "Last commit: Fix the parser (2 hours ago).")
+
+
+def test_the_security_check_ranks_findings_and_names_what_it_couldnt_check(monkeypatch):
+    from jarvis.actions import sysadmin
+
+    def broken():
+        raise tools.Unavailable("journalctl isn't installed")
+    broken.__name__ = "check_logins"
+    monkeypatch.setattr(sysadmin, "SECURITY_CHECKS", [lambda: [(40, "a port is open", "close it")],
+                                                      lambda: [(70, "No firewall is running", "turn on ufw")],
+                                                      broken])
+    said = registry.get("system.security").run({})
+    assert said.startswith("2 things to look at, the most important first: No firewall is running")
+    assert "couldn't check: logins" in said and said.endswith("I haven't changed anything.")
+
+
+def test_only_services_open_to_the_network_count_as_open_ports(monkeypatch):
+    from jarvis.actions import sysadmin
+    fake_programs(monkeypatch, {"ss": (0, "tcp LISTEN 0 4096 0.0.0.0:22 0.0.0.0:*\n"
+                                          "tcp LISTEN 0 4096 127.0.0.1:8765 0.0.0.0:*\n"
+                                          "udp UNCONN 0 0 [fe80::1]%wlp3s0:546 [::]:*\n"
+                                          "udp UNCONN 0 0 192.168.1.5:48889 0.0.0.0:*\n")})
+    assert sysadmin.check_ports()[0][1] == "1 port is open to your network (tcp 22)"
+
+
+def test_notes_are_searched_but_code_projects_are_not_notes(monkeypatch, tmp_path):
+    from jarvis.actions import files, notes  # noqa: F401
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "Documents/Study").mkdir(parents=True)
+    (tmp_path / "Documents/Study/linear algebra.md").write_text("# Eigenvalues\nAn eigenvalue scales a vector.")
+    (tmp_path / "Documents/app/.git").mkdir(parents=True)
+    (tmp_path / "Documents/app/README.md").write_text("eigenvalue library")
+    said = registry.get("notes.search").run({"query": "eigenvalue"})
+    assert said.startswith("1 notes:\n1. Documents/Study/linear algebra.md: # Eigenvalues / An eigenvalue scales")
+    assert files.LAST_FOUND == [tmp_path / "Documents/Study/linear algebra.md"]  # "open the first file"
+
+
+def test_phone_push_needs_your_topic_and_sends_to_ntfy(monkeypatch):
+    from jarvis.actions import notes
+    from jarvis.core import config
+    with pytest.raises(RuntimeError, match="unavailable"):
+        registry.get("phone.push").run({"text": "hi"})
+    monkeypatch.setattr(config, "secret", lambda name: "my-secret-topic" if name == "NTFY_TOPIC" else None)
+    sent = []
+
+    class Answer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n):
+            return b"{}"
+    monkeypatch.setattr(notes.urllib.request, "urlopen", lambda request, timeout: sent.append(request) or Answer())
+    assert registry.get("phone.push").run({"text": "Laundry is done", "title": "Reminder"}) == "Sent to your phone."
+    assert sent[0].full_url == "https://ntfy.sh/my-secret-topic" and sent[0].data == b"Laundry is done"
+
+
+def test_dry_run_describes_changes_but_still_reads():
+    """v1.26 plan dry-run: a change is only described with what the policy would say; a read still runs."""
+    import asyncio
+
+    from jarvis.actions.gate import Gate
+    from jarvis.actions.registry import Action
+    from jarvis.core import config
+
+    gate = Gate()
+    gate.dry_run = True
+    done = asyncio.run(gate.submit(Action("jarvis.setting", {"key": "voice.speed", "value": 1.5}, "voice")))
+    assert done.status == "done" and done.message.startswith("DRY RUN, nothing done:")
+    assert config.get("voice.speed") == 1.0
+    read = asyncio.run(gate.submit(Action("files.recent", {"days": 1}, "voice")))
+    assert not read.message.startswith("DRY RUN")
+    from jarvis.brain.fastpath import control
+    assert control.match("dry run on") == "dry_run_on" and control.match("preview mode off") == "dry_run_off"
+
+
+@pytest.mark.parametrize("said, kind", [("check for updates", "sys.updates"), ("update my system", "sys.update"),
+                                        ("is htop installed", "sys.packages"), ("docker status", "docker.status"),
+                                        ("did i push my parser project", "git.status"),
+                                        ("run a security check", "system.security"),
+                                        ("search my notes for eigenvalues", "notes.search"),
+                                        ("send buy milk to my phone", "phone.push"),
+                                        ("reboot my laptop", "power.action")])  # F115
+def test_admin_rules(said, kind):
+    assert rules.match(said)[0] == kind

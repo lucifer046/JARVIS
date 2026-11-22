@@ -10,6 +10,14 @@ dependencies = [
     "tomlkit>=0.13",
 ]
 
+[project.optional-dependencies]
+# v1.27 hand gestures (D153): only installed by `python setup.py --gesture`. mediapipe stays below 1.0: every 1.x
+# was killed while building the hand model on Kayra's machine (archive/kayra-gesture/README.md)
+gesture = [
+    "opencv-python>=4.9",
+    "mediapipe>=0.10.14,<1.0",
+]
+
 [project.scripts]
 jarvis = "jarvis.cli:main"
 

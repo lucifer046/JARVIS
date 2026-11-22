@@ -28,6 +28,7 @@ The sorting instructions, the JSON parsing and the digest are in services/whatsa
 
 import asyncio
 import contextlib
+import re
 import time
 from datetime import datetime, timedelta
 
@@ -35,6 +36,8 @@ from jarvis.actions import whatsapp as wa_actions
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.core import log
+from jarvis.hands import hyprland
+from jarvis.hands import tools as hand_tools
 from jarvis.services import whatsapp_auto, whatsapp_direct, whatsapp_notes, whatsapp_reply, whatsapp_sort
 from jarvis.services.whatsapp_sort import (  # noqa: F401  (sorting and the digest; kept reachable as whatsapp.X)
     SPOKEN_ITEMS,
@@ -164,15 +167,19 @@ async def check(conv, save: bool = True, counts: list[dict] | None = None) -> st
     save=False (a dry check): no summaries are saved (F10). counts: the unread counts to use instead of scanning
     the whole chat list (a real-time check already knows them, D131)."""
     settings = _ready(conv)
+    partial = False
     if counts is None:
-        counts = await conv.whatsapp.request("unread", timeout=150)
+        found = await conv.whatsapp.request("unread", timeout=150)
+        counts, partial = found["groups"], bool(found.get("partial"))
     allowed = {g["name"] for g in settings["groups"] if g["mode"] != "off"}
     fresh = [c for c in counts if c["group"] in allowed and c["unread"] > 0]
     if len(fresh) == 1:  # F2: one group with news: "that group" means it now
         whatsapp_reply.set_focus(fresh[0]["group"])
+    # F130: WhatsApp on a hidden workspace can't draw more of its chat list, so only the most recent chats were seen
+    only_recent = " (WhatsApp is on another workspace, so I only checked your most recent chats.)" if partial else ""
     if not fresh:
         LAST.update(at=time.time(), groups=[])
-        return "Nothing new in your WhatsApp groups."
+        return "Nothing new in your WhatsApp groups." + only_recent
     # reading goes one group at a time (one WhatsApp page); each group's sorting starts as soon as it is
     # read, while the next one is being read (the first live check took ~100 s one after another)
     sorting = []
@@ -186,7 +193,7 @@ async def check(conv, save: bool = True, counts: list[dict] | None = None) -> st
         for task in sorting:  # stopped (or a read failed): no sorting goes on in the background
             task.cancel()
     LAST.update(at=time.time(), groups=groups)
-    return digest(groups)
+    return digest(groups) + only_recent
 
 
 async def summary(conv, spoken: str) -> str:
@@ -198,7 +205,9 @@ async def summary(conv, spoken: str) -> str:
     if len(matches) > 1:
         return "Which one: " + ", ".join(spoken_name(n) for n in matches) + "?"
     name = matches[0]
-    counts = {c["group"]: c["unread"] for c in await conv.whatsapp.request("unread", timeout=150)}
+    # F130: only this group's row (it used to scan every chat: 80 s with WhatsApp on a hidden workspace)
+    found = await conv.whatsapp.request("unread", {"only": [name]}, timeout=30)
+    counts = {c["group"]: c["unread"] for c in found["groups"]}
     whatsapp_reply.set_focus(name)  # F2: "delete my last message there" now means this group
     messages, notes = await read_new(conv, settings, name, counts.get(name, 0))
     if not messages and notes:  # F10: nothing after the newest summary: answer from it, nothing to sort
@@ -237,8 +246,8 @@ async def tool(conv, given: dict) -> tuple[str, bool]:
         stopped = await stop()
         whatsapp_reply.end()
         return ("done: stopped the WhatsApp check." if stopped else "No WhatsApp check was running."), False
-    if op not in ("check", "summary", "refresh", "send", "delete", "open", "close"):
-        return f"unknown op {op!r}: use check, summary, refresh, sent, stop, send, delete, open or close", True
+    if op not in ("check", "summary", "refresh", "send", "delete", "open", "close", "links"):
+        return f"unknown op {op!r}: use check, summary, refresh, sent, stop, send, delete, open, close or links", True
     try:
         _ready(conv)  # say at once what is missing, instead of after a wait
     except (LookupError, Unavailable) as error:
@@ -247,6 +256,8 @@ async def tool(conv, given: dict) -> tuple[str, bool]:
         return await whatsapp_direct.direct(conv, given, LAST.get("groups") or [], orchestrator.answering() or "claude")
     if op == "delete":  # Jarvis's own last send (in that group): the daemon finds it, the gate asks
         return await whatsapp_direct.delete_last(conv, given, orchestrator.answering() or "claude")
+    if op == "links":  # F112: the links shared in a group today, so Claude can open one with the browser tool
+        return await links(conv, str(given.get("group") or ""))
     if op in ("open", "close"):  # D116: navigation inside the community only, through the gate
         return await whatsapp_direct.open_or_close(conv, op, str(given.get("group") or ""),
                                                    orchestrator.answering() or "claude")
@@ -266,6 +277,35 @@ async def tool(conv, given: dict) -> tuple[str, bool]:
             "the user in a few words that you're checking. Say nothing about the messages."), False
 
 
+LINK = re.compile(r"https?://[^\s<>\"')\]]+")  # an address written in a message's text
+LINKS_SHOWN = 10
+
+
+async def links(conv, spoken: str) -> tuple[str, bool]:
+    """F112 (11-21 20:33: "open the Canva link from that group in Chrome" was impossible): the links in one group's
+    messages of today, newest first, with who sent them, as untrusted data. Opening one is a separate browser
+    action through the gate. The group is the one named, else the chat just used ("that group")."""
+    settings = community.load()
+    matches = community.find_groups(settings, spoken) if spoken else [g for g in [whatsapp_reply.focus_group()] if g]
+    if len(matches) != 1:
+        return ("NOT DONE: ask the user which group: " + ", ".join(spoken_name(n) for n in matches) if matches
+                else f"NOT DONE: tell the user: {community.not_found(settings, spoken or 'that')}"), True
+    if running():
+        return "A WhatsApp check is running; tell the user to ask again in a moment.", True
+    community.check_target(settings, matches[0])
+    read = await read_group(conv, settings, matches[0], unread=0)
+    found = []
+    for message in reversed(read.get("messages") or []):  # the extension reads oldest first
+        who = "you" if message.get("from_me") else (message.get("sender") or "someone")
+        for url in dict.fromkeys([*(message.get("links") or []), *LINK.findall(message.get("text") or "")]):
+            found.append(f"{who} ({message.get('time') or 'today'}): {url}")
+    whatsapp_reply.set_focus(matches[0])
+    if not found:
+        return f"No links were shared in {spoken_name(matches[0])} today.", False
+    return (orchestrator.untrusted("\n".join(found[:LINKS_SHOWN]), "whatsapp") + "\nNewest first. To open one, use "
+            "the browser tool, op open, with its url (only when the user asks)."), False
+
+
 def group_keyterms() -> list[str]:
     """The confirmed groups' names as they are spoken ("All Zonal Coordinators"), for the cloud speech
     engine's keyterms (F1: "regional" was heard as "personal"). Empty when nothing is set up."""
@@ -273,9 +313,22 @@ def group_keyterms() -> list[str]:
     return [spoken_name(g["name"]) for g in settings["groups"] if g["mode"] != "off"]
 
 
+def whatsapp_window_open() -> bool:
+    """Is the WhatsApp web app's window open anywhere (any workspace, minimized too)? False without Hyprland."""
+    try:
+        return any("web.whatsapp.com" in w.app.lower() for w in hyprland.windows(hidden=True))
+    except (hand_tools.Unavailable, RuntimeError, OSError):
+        return False
+
+
 async def open_app(conv) -> str:
-    """Start (or bring forward) the owner's WhatsApp web app so the extension has a page to work in (F17).
-    Goes through the safety gate like any app.open. Returns "" when it is open, else why it is not."""
+    """Start the owner's WhatsApp web app so the extension has a page to work in (F17). Goes through the safety gate
+    like any app.open. Returns "" when it is open, else why it is not.
+    F131 (11-23 01:10): right after Jarvis restarts, the extension needs 15-25 s to connect again; a check in that gap
+    called app.open, which brings an open app forward, and the owner was switched to WhatsApp's workspace. When the
+    window is already open nothing is opened or focused: the channel just waits for the extension."""
+    if await asyncio.to_thread(whatsapp_window_open):
+        return ""
     outcome = await conv.gate.submit(Action("app.open", {"name": "WhatsApp"}, "whatsapp"))
     return "" if outcome.status == "done" else outcome.message
 

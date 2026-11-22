@@ -78,6 +78,9 @@ class Gate:
         # F49 (11-21 10:49: 26 s of silence after "yes" to a share): an action still running after SLOW_S says so
         # once (set by the conversation; nothing in tests)
         self.on_slow: Callable[[str], Awaitable[None]] | None = None
+        # v1.26 plan dry-run ("dry run on"): only "read" actions run; everything else is described with what the
+        # policy would say, and nothing changes. Kept in memory only, so every start is a normal one (like "free")
+        self.dry_run = False
 
     # ---------- submit ----------
 
@@ -93,6 +96,12 @@ class Gate:
             return self._finish(action, "DENY", verdict.reason,
                                 Outcome("denied", f"I won't do that: {verdict.reason}.", kind=action.kind))
         words = spec.describe(action.args)  # only the first letter is raised: "Close "Claude"?" keeps its capitals
+        risk = spec.risk_of(action.args) if spec.risk_of else spec.risk
+        if self.dry_run and risk != "read":  # a preview: say what would happen, change nothing
+            self._audit(action, "DRY_RUN", verdict.reason, "not run")
+            would = {"ALLOW": "would run", "COUNTDOWN": "would count down, then run",
+                     "CONFIRM": "would ask you first"}[verdict.decision]
+            return Outcome("done", f"DRY RUN, nothing done: {words} ({risk}; {would}).", kind=action.kind)
         if verdict.decision == "COUNTDOWN" and self.countdown is not None:
             self._audit(action, "COUNTDOWN", verdict.reason, "said")
             if not await self.countdown(f"{words[:1].upper()}{words[1:]}", action.kind in QUIET_KINDS):

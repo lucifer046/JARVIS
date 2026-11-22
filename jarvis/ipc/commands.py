@@ -26,9 +26,10 @@ from jarvis.tts.supertonic import VOICES
 from jarvis.whatsapp.channel import Channel
 
 # the panel's on/off switches -> the control words that turn them (on, off); services/controls.py
-SWITCHES = {"text_only": ("mute_voice", "unmute_voice"), "standby": ("standby", "wake")}
+SWITCHES = {"text_only": ("mute_voice", "unmute_voice"), "standby": ("standby", "wake"),
+            "gestures": ("gesture_on", "gesture_off")}  # v1.27: the companion panel's Gestures button
 # API keys the web UI may set (write-only: their values are never sent back to any client)
-SECRET_NAMES = ("ASSEMBLYAI_API_KEY", "GROQ_API_KEY", "ANTHROPIC_API_KEY")
+SECRET_NAMES = ("ASSEMBLYAI_API_KEY", "GROQ_API_KEY", "ANTHROPIC_API_KEY", "NTFY_TOPIC")  # NTFY_TOPIC: v1.26
 
 logger = log.get("commands")
 
@@ -279,7 +280,7 @@ class Commands(WhatsAppCommands):
         return "fresh conversation"
 
     async def cmd_switch(self, args: dict, origin: str) -> str:
-        """name=text_only|standby on=true|false the panel's switches; the same as saying "text only" / "go to sleep" """
+        """name=text_only|standby|gestures on=true|false the panel's switches; the same as saying "text only" … """
         name, on = str(args.get("name", "")), args.get("on") in (True, "true", "on", 1)
         words = SWITCHES.get(name)
         if not words:

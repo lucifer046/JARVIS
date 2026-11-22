@@ -193,12 +193,32 @@ def _fits(said: str, words: list[str], near: bool) -> bool:
     return near and any(difflib.SequenceMatcher(None, said, w).ratio() >= NEAR_MISS for w in words)
 
 
+def _unjoin(said: list[str], words: list[str]) -> list[str]:
+    """A spoken word that stands for several of the name's words becomes those words, so it is matched like the name
+    is written: two words run together (F111, 11-21 20:33: "teamhead" = "team" + "head"), or initials (F132, 11-23
+    01:22: "PR Team" found nothing; "pr" = "public" + "relation"). Initials are 2-4 letters, the first letters of
+    that many words in a row, and only for a word that isn't one of the name's own words."""
+    out = []
+    for word in said:
+        pair = next(((a, b) for a, b in zip(words, words[1:], strict=False) if word == a + b), None)
+        if pair:
+            out += list(pair)
+            continue
+        run = []
+        if 2 <= len(word) <= 4 and word.isalpha() and word not in words:
+            run = next((words[i:i + len(word)] for i in range(len(words) - len(word) + 1)
+                        if "".join(w[0] for w in words[i:i + len(word)]) == word), [])
+        out += run or [word]
+    return out
+
+
 def find_groups(settings: dict, spoken: str) -> list[str]:
     """Confirmed groups (not off) that the spoken words name. Used to pick a group by voice; the boundary itself
     is check_target(). In order, the first that finds anything wins:
       1. exact (same key: font, spacing and punctuation don't matter)
       2. every spoken word is in the name, any order, filler ignored ("press relations and alumni group"
-         -> "Press Relations & Alumni Core Team • 2026-27"); or the old way, the key inside the name's key
+         -> "Press Relations & Alumni Core Team • 2026-27"); or the old way, the key inside the name's key;
+         a word run together from two of the name's words counts as both ("teamheads" -> "Team Heads", F111)
       3. the same, but a misheard word may stand for a close one ("alumni code team" -> "… Core Team")
       4. one spoken word fits nothing, but at least two others do, and only ONE group is like that (F1: "all
          personal coordinators" -> "All Zonal Coordinators"; the speech engine swapped a whole word)
@@ -211,17 +231,16 @@ def find_groups(settings: dict, spoken: str) -> list[str]:
     if exact:
         return exact
     said = name_words(spoken)
+    heard = {n: _unjoin(said, name_words(n)) for n in names}  # F111: joined words split the way each name has them
     for near in (False, True):
         found = [n for n in names if (not near and wanted in key(n))
-                 or (said and all(_fits(w, name_words(n), near) for w in said))]
+                 or (said and all(_fits(w, name_words(n), near) for w in heard[n]))]
         if found:
             return found
     # 4. one word off: kept to a single group, so two look-alike groups are still asked about, never guessed
-    if len(said) >= 3:
-        found = [n for n in names if sum(_fits(w, name_words(n), True) for w in said) == len(said) - 1]
-        if len(found) == 1:
-            return found
-    return []
+    found = [n for n in names if len(heard[n]) >= 3
+             and sum(_fits(w, name_words(n), True) for w in heard[n]) == len(heard[n]) - 1]
+    return found if len(found) == 1 else []
 
 
 def not_found(settings: dict, spoken: str) -> str:

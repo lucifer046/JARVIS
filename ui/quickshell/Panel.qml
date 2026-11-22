@@ -98,7 +98,8 @@ Panel {
       case "speaking": return "Speaking"
       case "error": return "Error: " + jarvis.reason
     }
-    return jarvis.standby ? "Standing by" : jarvis.handsFree ? "Ready · hands-free" : "Ready"
+    return (jarvis.standby ? "Standing by" : jarvis.handsFree ? "Ready · hands-free" : "Ready")
+           + (jarvis.cameraOn ? " · camera on" : "")   // v1.27: the gesture camera is never on unseen
   }
   readonly property string hintText: !alive ? (serviceActive ? "Loading the voice" : "Click Jarvis or Turn on to start")
                                    : mood === "listening" ? "Super+Z again to send"
@@ -208,6 +209,8 @@ Panel {
       run: () => turnOn(!jarvisOn) },
     { label: "Hands-free", icon: "󰍬", tip: "Listen for \"Jarvis\" (the mic stays open)", on: jarvis.handsFree, enabled: alive,
       run: () => jarvis.send("handsfree", { on: !jarvis.handsFree }) },
+    { label: "Gestures", icon: "󰄀", tip: "Hand gestures: the camera moves the pointer (its light shows when it is on)",
+      on: jarvis.cameraOn, enabled: alive, run: () => jarvis.send("switch", { name: "gestures", on: !jarvis.cameraOn }) },
     { label: "Text only", icon: jarvis.muted ? "󰖁" : "󰕾", tip: "Answers in the bubble only, no voice", on: jarvis.muted, enabled: alive,
       run: () => jarvis.send("switch", { name: "text_only", on: !jarvis.muted }) },
     { label: "Standby", icon: "󰒲", tip: "Answers when asked, never speaks on its own", on: jarvis.standby, enabled: alive,

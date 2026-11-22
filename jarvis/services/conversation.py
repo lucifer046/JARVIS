@@ -24,13 +24,16 @@ from jarvis.actions import (  # noqa: F401  (importing registers them)
     builtin,
     desktop,
     diagnose,
+    file_edit,
     files,
     memory,
+    notes,
     registry,
     research,
     routines,
     screen,
     share,
+    sysadmin,
     system,
     web_skills,
 )
@@ -55,6 +58,7 @@ from jarvis.services import (
     whatsapp,
     whatsapp_reply,
 )
+from jarvis.services.gesture import host as gesture_host
 from jarvis.services.handsfree import HandsFree
 from jarvis.stt.listen import Listener
 
@@ -147,6 +151,7 @@ class Conversation:
     def info(self) -> dict:
         """What the UIs show next to the state: muted, safety level, open questions."""
         return {"muted": self.muted, "standby": self.standby, "dictating": self.dictating,
+                "camera": gesture_host.camera_on(),  # v1.27: the camera indicator
                 "hands_free": self.handsfree.on, "hands_free_output": self.handsfree.output,
                 "voice_enrolled": voiceprint.enrolled(),
                 "safety_level": config.get("safety.level"),
@@ -434,6 +439,7 @@ class Conversation:
         if event in ("confirm", "confirm_done"):
             latest = self.gate.latest()
             self.state.update(confirm=latest.question if latest else None)
+            gesture_host.hold(latest is not None)  # v1.27: no hand clicks while a question is open
         if event == "confirm":  # F53: an answer is coming: have the hearing connected before the key goes down
             with contextlib.suppress(RuntimeError):  # no running loop (a test without one): nothing to warm
                 asyncio.get_running_loop().create_task(self.listener.prewarm())
@@ -441,7 +447,7 @@ class Conversation:
     async def _slow(self, words: str) -> None:
         """F49: an action still running after a few seconds: one short line, unless Jarvis is already speaking."""
         if not (self.speaker and self.speaker.busy):
-            await speaking.say(self, "Working on it.")
+            await speaking.say(self, "Working on it.", progress=True)
 
     async def progress(self, text: str) -> None:
         """F49: a step of a long action ("Pressing share…"), said only when Jarvis isn't already speaking. In
@@ -451,7 +457,7 @@ class Conversation:
             self.bus.publish("caption", who="jarvis", text=text)
             return
         if not (self.speaker and self.speaker.busy):
-            await speaking.say(self, text)
+            await speaking.say(self, text, progress=True)
 
     def _is_answer(self, text: str) -> bool:
         """F50: is `text` a plain yes or no while a question is open? (Then the second ear isn't waited for.)"""
@@ -462,7 +468,8 @@ class Conversation:
 
     def status(self) -> str:
         """'Safety level task. Voice M1, text only, standby.' — how Jarvis is set right now."""
-        extras = [f"Voice {config.get('voice.name')}"] + ["text only"] * self.muted + ["standby"] * self.standby
+        extras = [f"Voice {config.get('voice.name')}"] + ["text only"] * self.muted + ["standby"] * self.standby \
+            + ["dry run on"] * self.gate.dry_run
         return f"Safety level {config.get('safety.level')}. {', '.join(extras)}."
 
     async def _quit(self) -> str:

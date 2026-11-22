@@ -26,7 +26,7 @@ and [BUILD-ORDER](overview/BUILD-ORDER.md); each step's details are in [updates/
 |---|---|---|---|
 | **Cloud speech-to-text** | AssemblyAI streaming, connected the moment you press the key. Text arrives ~0.2 s after you stop. | Best accuracy, especially for names and an Indian English accent. | v1.6 |
 | **Two ears + referee** | Groq Whisper large-v3 also hears every turn (the whole recording, ~0.4 s); a referee picks or merges, junk Whisper invents is filtered, the mic stays open 0.3 s after the key. | Far fewer empty and wrong results; short clips like "skip" are heard. | hearing upgrade (D132) |
-| **Hindi and Hinglish** | Speak Hindi or Hinglish: Groq hears it in Roman letters; common commands ("WhatsApp kholo", "awaaz badhao", "workspace 5 pe jao aur …") are instant; Jarvis answers in English. | Talk the way you talk. | hearing upgrade (D132) |
+| **Hindi and Hinglish** | Speak Hindi or Hinglish: Groq hears it in Roman letters, and its Hindi always wins over the English-only engine; a Hindi turn also gets its words in Hindi script, so song names are right; common commands ("WhatsApp kholo", "awaaz badhao", "workspace 5 pe jao aur …") are instant; Jarvis answers in English. | Talk the way you talk. | hearing upgrade (D132), F123–F125, F129 |
 | **Two commands at once** | "switch to workspace 5 and open WhatsApp" runs both instantly, in order; a part that asks waits for your yes. | No brain round-trip for simple pairs. | hearing upgrade (D132) |
 | **Browser: open and read pages** | "open github.com in work profile", "google …": a new tab in your real Chrome, in the right profile (default Personal); Jarvis reads the page text or its numbered elements, with secrets stripped. | The web without touching the mouse; never in the wrong profile. | v1.20 |
 | **Browser: tabs and profiles** | "what tabs are open" (by profile), "list my browser profiles", "close the tabs you opened"; connects and disconnects are logged. | You always know which profile is which. | v1.20 |
@@ -43,6 +43,13 @@ and [BUILD-ORDER](overview/BUILD-ORDER.md); each step's details are in [updates/
 | **"Why is my PC slow?"** | Real read-only checks, ranked, with what to do; all findings on the Tasks page. | A diagnosis, not a guess. | v1.26 |
 | **Background tasks** | Research and backups show progress on the Tasks page and can be cancelled ("cancel the research"). | Long jobs never hide or run away. | v1.26 |
 | **Backups** | Jarvis's databases copied safely every day (SQLite backup API), 7 days kept; "back up my data". | Memories and learning can't be lost. | v1.26 |
+| **File changes** | Trash, move, rename, create, convert (LibreOffice, ImageMagick, ffmpeg) and summarize files; asks first, undo puts them back. | Tidy files by voice without fear. | v1.26 |
+| **System admin** | Waiting updates, packages, Docker, git projects with unsaved work; updates and installs open a terminal for your password. | Keep the laptop in shape by asking. | v1.26 |
+| **Security check** | Firewall, open ports, SSH, failed logins, updates, encryption, screen lock: the worst first, nothing changed. | Know where you stand. | v1.26 |
+| **Notes and phone** | "Search my notes for …" in your Markdown / text notes; "send … to my phone" through ntfy. | Your notes and your phone, by voice. | v1.26 |
+| **Dry run** | "Dry run on": Jarvis says what each request would do and changes nothing. | Try a request safely. | v1.26 |
+| **Gmail compose and sorting** | "Write a mail to …" fills Gmail's compose window and reads it back; sending always asks. Routine mail (meeting records, newsletters) is only counted; "never / always tell me about …". | Mail by voice, and only the mail that matters. | v1.26 fixes |
+| **Hand gestures** | Kayra's camera gesture control: point, pinch to click, scroll, fist to pause; off by default; a camera indicator. | Control the pointer without touching the mouse. | v1.27 |
 | **Offline fallback** | NVIDIA Parakeet v3 on your CPU, loaded only when the cloud fails, unloaded after 10 idle minutes. | Jarvis still hears you with no internet. | v1.6 |
 | **Your name list** | `~/.jarvis/config/vocab.txt` (or Settings): contacts, apps, places. Names are sent to the speech engine, and misheard ones are repaired by sound ("Reka Verma IKT" → "Rekha Verma IIKT"). | Names come out right. | v1.6 |
 | **"No, I said …"** | Correct a misheard name by voice, or with "Heard wrong? Fix" in Chat. The name is remembered and sent first next time. | Jarvis gets better at your names over time. | v1.8, v1.13 |
@@ -58,6 +65,7 @@ and [BUILD-ORDER](overview/BUILD-ORDER.md); each step's details are in [updates/
 | **Voice by voice** | "speak faster / slower / normal speed", "use a female voice", "voice F2". Undo works. | Change how it sounds without settings. | v1.11 |
 | **Earcons** | Short sounds for listening, done, failed, question, stop. | "Done." isn't spoken after every volume change. | v1.5, v1.10 |
 | **Repeat** | "say that again". | You missed it. | v1.7 |
+| **Hindi words in Hindi** | In an English reply, Hindi song names and quoted Hindi messages are spoken by the Hindi voice (same model) and shown in English letters. | Bollywood songs and Hindi chats sound right. | F120, F126 (D156, D157) |
 
 ## 4. Controlling your desktop (instant rules, under 1 ms)
 
@@ -81,7 +89,8 @@ and [BUILD-ORDER](overview/BUILD-ORDER.md); each step's details are in [updates/
 | Feature | What it does | Use | Step |
 |---|---|---|---|
 | **What's on my screen** | Reads the window in front (OCR, on your laptop) and says what it is. | Quick summary of a window. | v1.11 |
-| **Read / copy the screen** | "read this", "copy the text on the screen". | Hear or grab text you can't select. | v1.11 |
+| **Read / copy the screen** | "read this", "copy the text on the screen". When Claude reads the screen it gets all the text in reading order (a side panel stays one block). | Hear or grab text you can't select. | v1.11, F122 |
+| **Read a call's chat** | "read the chat box of this meet": every message from the page itself, whole, with sender and time. | Meet / Zoom chat without OCR cut-offs. | F122 |
 | **Click by name** | "click Save", "double click Report", "click the second Next". Risky words (send, delete, pay, submit …) always ask. | Click without the mouse. | v1.11 |
 | **Screenshots** | "take a screenshot" (screen, window or a region you drag). Saved in `~/.jarvis/data/screenshots` and copied. | Quick captures. | v1.11 |
 | **Screen agent** | When a button has no words, a search box is empty, Chrome's own share dialog is open, or a page is on a tab you opened yourself, Jarvis looks at the screen, glides the real pointer there so you see it, clicks, and checks; up to 8 steps. "Click X" tries the page, then OCR, then this. Risky clicks ask; password/bank windows are never sent; asks once after each start (setting). | "join this meet", "click on the search bar", Chrome's share chooser. | v1.30 |
@@ -152,14 +161,7 @@ Plus the **desktop overlay** (a plain orb, bottom-right: state colours, captions
 
 | Coming | Step |
 |---|---|
-| Desktop companion: a new Jarvis character and a bar panel with quick pages, Auren-style | v1.18 |
-| Four characters (Jarvis, Panda, Owl, Penguin) that act out their work and crash their head on the keyboard after a mishap (D111) | v1.19 later fix |
-| WhatsApp community assistant (your core-team community) | v1.19 |
-| Browser control (Chrome profiles, pages, Meet/Zoom screen sharing, site skills for Gmail, Calendar, Docs …) | v1.20–v1.23 |
-| Long-term memory ("remember that …") and the full Memory page | v1.24 |
-| Proactive alerts, morning briefing, deep research, scenes | v1.25 |
-| Diagnostics ("why is my PC slow?"), backups, a background task manager, file tools (find, recent work, space, duplicates, organize Downloads), phone push | v1.26 |
-| Hand-gesture control (from Kayra) | v1.27 |
+| The rest of v1.26: study tools, one inbox, local-model control, KDE Connect | v1.26 (later) |
 | Phone access over your network | v1.28 |
 | One-command installer, first-run wizard, HUD page, auto-start service by default | v1.29 |
 

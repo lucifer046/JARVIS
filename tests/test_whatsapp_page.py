@@ -92,8 +92,12 @@ def test_health_unread_and_read_on_the_fake_page(tmp_path):
     async def steps(page):
         health = (await page.ask("health"))["result"]
         assert health["ok"] and health["state"] == "ready"
-        unread = (await page.ask("unread"))["result"]
-        assert {u["group"] for u in unread} == {"Events Team", "Tech Wing"}  # "Family" is outside: never reported
+        found = (await page.ask("unread"))["result"]
+        assert {u["group"] for u in found["groups"]} == {"Events Team", "Tech Wing"}  # "Family": never reported
+        assert found["partial"] is False  # the page is drawn: the whole list was scanned
+        # F130: one group's row only, from the rows already drawn; a group outside is never looked up
+        assert [u["group"] for u in (await page.ask("unread", only=["Tech Wing"]))["result"]["groups"]] == ["Tech Wing"]
+        assert (await page.ask("unread", only=["Family"]))["result"]["groups"] != []  # outside: falls back to all
         read = (await page.ask("read", group="Events Team", count=70))["result"]
         texts = [(m["from_me"], m["text"]) for m in read["messages"]]
         assert texts[-1] == (True, "I'll check the venue")  # yours: by its tick label (ids have no "true_" now)

@@ -28,6 +28,7 @@ from jarvis.core import config, log, paths
 from jarvis.hands import screen
 from jarvis.hands import tools as hand_tools
 from jarvis.services import learning, screen_agent, speaking, whatsapp
+from jarvis.stt import whisper
 
 logger = log.get("brain")
 NOT_SPOKEN = re.compile(r"[*#`]+")  # markdown marks a brain might still write: never read aloud
@@ -42,6 +43,10 @@ async def think(conv, text: str, origin: str, hard: bool = False, only: str | No
     only: one brain and no other (an escalation goes to Sonnet only). about_screen: None = decide from
     the words; an escalation passes what YOUR words said, since Haiku's task text may not mention it.
     """
+    if hindi := await whisper.hindi_heard():  # F129: the real Hindi words (song names), not Whisper's English guess
+        orchestrator.note("The user spoke Hindi. The same words in Hindi script (use them for Hindi names such as "
+                          "songs and films: search them in English letters, quote them in Devanagari): "
+                          + orchestrator.untrusted(hindi, "speech"))
     about_screen = orchestrator.wants_screen(text) if about_screen is None else about_screen
     hard = hard and orchestrator.sonnet_on()  # D148: Sonnet paused -> Haiku, with no "picture for Sonnet" question
     setting = str(config.get("privacy.screen_to_cloud"))
@@ -199,7 +204,7 @@ async def _show_full(conv, request: str, full: str) -> None:
     """Save the full answer (~/.jarvis/data/answers, private) and show it on the Chat page."""
     file = paths.folder("data") / "answers" / time.strftime("answer-%Y%m%d-%H%M%S.md")
     paths.write_text_atomic(file, f"# {request}\n\n{full}\n")
-    conv.bus.publish("answer", text=full, file=str(file))
+    conv.bus.publish("answer", text=speaking.shown(full), file=str(file))  # F120: English letters on screen
     await conv.speak("The full answer is on the Chat page.")
 
 

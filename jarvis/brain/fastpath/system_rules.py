@@ -1,10 +1,12 @@
-"""T0 rules for the system services (v1.26): diagnosis, status, backups, background tasks and your files.
+"""T0 rules for the system services (v1.26): diagnosis, status, backups, tasks, your files, system admin, notes.
 Split out of rules.py (its size limit); same contract: a WHOLE normalised request -> (action kind, args), or None,
 in well under a millisecond, never guessing.
 
     match("why is my laptop so slow")              -> ("system.diagnose", {})
     match("find my resume pdf")                    -> ("files.find", {"name": "resume", "type": "pdf"})
     match("organize my downloads")                 -> ("files.organize", {"where": "downloads"})
+    match("check for updates")                     -> ("sys.updates", {})
+    match("search my notes for linear algebra")    -> ("notes.search", {"query": "linear algebra"})
 
 File rules need a file word ("file", "pdf", "photos" …), so "open spotify" or "find the bug" never become file
 actions. `t` is the normalised text (control.normalise).
@@ -92,6 +94,38 @@ def _files(t: str):
     return None
 
 
+def _admin(t: str):
+    """System admin, the security check, notes and the phone (v1.26 part 3, D152)."""
+    if re.fullmatch(r"(?:check for|are there any|any) (?:system )?updates|(?:is|is my) (?:system|computer|laptop) "
+                    r"up to date|how many updates (?:are there|are waiting|do i have)", t):
+        return "sys.updates", {}
+    if re.fullmatch(r"update (?:my |the )?(?:system|computer|laptop|packages|pc)|(?:run|start) (?:the )?(?:system )?"
+                    r"update", t):
+        return "sys.update", {}
+    if found := re.fullmatch(r"is ([a-z0-9][a-z0-9._+-]*) installed", t):
+        return "sys.packages", {"name": found.group(1)}
+    if found := re.fullmatch(r"install (?:the )?(?:package )?([a-z0-9][a-z0-9._+-]*)(?: package)?", t):
+        return "sys.install", {"name": found.group(1)}
+    if re.fullmatch(r"(?:what|which) (?:docker )?containers are running|docker status|(?:show|list) (?:my )?(?:docker "
+                    r")?containers", t):
+        return "docker.status", {}
+    if re.fullmatch(r"(?:which|what) (?:of my )?projects have (?:uncommitted|unsaved|unpushed) (?:changes|work)|"
+                    r"did i (?:commit|push) (?:everything|my projects)|git status", t):
+        return "git.status", {}
+    if found := re.fullmatch(r"(?:git status (?:of|for)|did i push|did i commit) (?:my |the )?(.+?)(?: project)?", t):
+        return "git.status", {"name": found.group(1)}
+    if re.fullmatch(r"(?:run a |do a )?security (?:check|scan|audit)|(?:check|scan) (?:my )?(?:system |computer |"
+                    r"laptop )?(?:security|for security problems)|is my (?:computer|laptop|system) secure", t):
+        return "system.security", {}
+    if found := re.fullmatch(r"(?:search|look in|check) my notes (?:for|about) (.+)|what do my notes say about (.+)|"
+                             r"find (.+) in my notes", t):
+        return "notes.search", {"query": next(g for g in found.groups() if g)}
+    if found := re.fullmatch(r"(?:send|push) (?:this )?to my phone (.+)|(?:notify|remind) my phone(?: that)? (.+)|"
+                             r"send (.+) to my phone", t):
+        return "phone.push", {"text": next(g for g in found.groups() if g)}
+    return None
+
+
 def match(t: str):
-    """(kind, args) for a system-service or file request, or None."""
-    return _services(t) or _files(t)
+    """(kind, args) for a system-service, file, admin or notes request, or None."""
+    return _services(t) or _files(t) or _admin(t)

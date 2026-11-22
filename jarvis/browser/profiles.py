@@ -3,6 +3,8 @@
     every()                 -> [Profile(browser="chrome", directory="Default", name="Personal", obu=True), …]
     find("work")            -> the Chrome profile named "Work"
     find("study 2")         -> "Study 2" (not "Study": the whole name wins over a part)
+    debugger_silenced()     -> is --silent-debugger-extension-api in ~/.config/chrome-flags.conf? (F119, D155)
+    debugger_extensions(p)  -> ["Open Browser Use", …]: extensions in a profile that may use Chrome's debugger
     default()               -> the browser.profile setting ("Default" = Personal, the owner's choice 2026-11-21)
 
 Profiles are read from each browser's own `Local State` file every time (nothing about them is stored in the
@@ -116,3 +118,33 @@ def names(profiles: list[Profile]) -> str:
     """"Personal, Work or Study" for a question (Kayra B4: windows are named by profile)."""
     labels = [p.name for p in profiles]
     return labels[0] if len(labels) == 1 else ", ".join(labels[:-1]) + " or " + labels[-1]
+
+
+# ---------- Chrome's debugger bar (F119, D155) ----------
+
+SILENT_FLAG = "--silent-debugger-extension-api"  # Chrome's switch: no "started debugging this browser" bar
+
+
+def debugger_silenced() -> bool:
+    """Is Chrome told (in ~/.config/chrome-flags.conf, read by the google-chrome launcher) not to show the debugger
+    bar? A commented-out line doesn't count."""
+    flags = config_home() / "chrome-flags.conf"
+    text = flags.read_text(encoding="utf-8") if flags.exists() else ""
+    return any(line.strip().split("=")[0] == SILENT_FLAG for line in text.splitlines())
+
+
+def debugger_extensions(profile: Profile) -> list[str]:
+    """Names of the extensions in this profile whose manifest asks for the `debugger` permission. With the flag on,
+    Chrome no longer warns when any of these attaches, so doctor lists them for the owner to look over."""
+    names = []
+    for manifest in sorted((config_home() / FOLDERS[profile.browser] / profile.directory / "Extensions")
+                           .glob("*/*/manifest.json")):
+        try:
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if "debugger" in (data.get("permissions") or []):
+            name = str(data.get("name") or manifest.parent.parent.name)
+            # "__MSG_appName__": the real name is in the extension's locale files; its id says enough
+            names.append(manifest.parent.parent.name if name.startswith("__MSG_") else name)
+    return sorted(set(names))

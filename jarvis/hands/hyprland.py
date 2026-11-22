@@ -249,9 +249,11 @@ def move_to_workspace(window: Window, name: str) -> None:
              f"movetoworkspacesilent {name},{window.selector}")
 
 
-def move_cursor(x: int, y: int) -> None:
-    """Put the mouse pointer at screen position x, y (layout pixels)."""
-    dispatch(f"hl.dsp.cursor.move({{ x = {int(x)}, y = {int(y)} }})", f"movecursor {int(x)} {int(y)}")
+def move_cursor(x: float, y: float) -> None:
+    """Put the mouse pointer at screen position x, y (layout pixels). The Lua form takes fractions (half pixels on a
+    2x screen: the gesture glide, D154); the old form only whole pixels."""
+    dispatch(f"hl.dsp.cursor.move({{ x = {round(float(x), 2):g}, y = {round(float(y), 2):g} }})",
+             f"movecursor {int(x)} {int(y)}")
 
 
 def cursor_pos() -> tuple[int, int] | None:

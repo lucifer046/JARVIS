@@ -14,7 +14,7 @@ Shopping is search, sort and open only: a click on add-to-cart / buy / checkout 
 """
 
 import re
-from urllib.parse import quote_plus
+from urllib.parse import quote, quote_plus
 
 from jarvis.browser import obu, page
 
@@ -42,8 +42,10 @@ SORT = {  # site -> sort word -> extra query
 }
 GMAIL, CALENDAR, DRIVE = ("https://mail.google.com/mail/u/0/", "https://calendar.google.com/calendar/r/",
                           "https://drive.google.com/drive/")
+GMAIL_VIEWS = ("sent", "starred", "drafts", "scheduled", "spam", "trash", "important", "snoozed", "all")
 PAGES = {  # site -> a page by name (no search words)
-    "gmail": {"inbox": GMAIL + "#inbox", "unread": GMAIL + "#search/is%3Aunread"},
+    "gmail": {"inbox": GMAIL + "#inbox", "unread": GMAIL + "#search/is%3Aunread",
+              **{view: GMAIL + "#" + view for view in GMAIL_VIEWS}},  # F108: every Gmail view, not only the inbox
     "calendar": {"today": CALENDAR + "day", "week": CALENDAR + "week", "agenda": CALENDAR + "agenda"},
     "drive": {"recent": DRIVE + "recent", "home": DRIVE + "my-drive"},
 }
@@ -64,7 +66,9 @@ def search_url(site: str, query: str, sort: str = "") -> str:
 
 
 def page_url(site: str, name: str) -> str:
-    """A named page of a site (gmail inbox, calendar today …). ValueError if unknown."""
+    """A named page of a site (gmail inbox, gmail label college, calendar today …). ValueError if unknown."""
+    if site.lower() == "gmail" and name.lower().startswith("label "):  # F108: a Gmail label by its name
+        return GMAIL + "#label/" + quote_plus(name[6:].strip())
     try:
         return PAGES[site.lower()][name.lower()]
     except KeyError:
@@ -94,7 +98,8 @@ GMAIL_ROWS = """(() => """ + GMAIL_VISIBLE + """.slice(0, 15).map(r => {
   const text = s => (r.querySelector(s) || {}).innerText || '';
   return {from: who ? (who.getAttribute('name') || who.innerText) : text('.yX'), subject: text('.bog'),
           snippet: text('.y2').replace(/^\\s*-\\s*/, ''), when: text('td.xW span, td.xW'),
-          unread: r.classList.contains('zE')};
+          unread: r.classList.contains('zE'),
+          important: !!r.querySelector('[aria-label^="Important because"]')};
 }))()"""
 
 
@@ -104,14 +109,57 @@ def gmail_rows(profile: str, tab: int) -> list[dict]:
     return [{k: page.clean_text(str(v)).strip() if isinstance(v, str) else v for k, v in row.items()} for row in rows]
 
 
-def gmail_summary(rows: list[dict], limit: int = 8) -> str:
-    """'3 unread. From Rekha: Lab report due (2:15 pm) …' for speaking or for Claude."""
+# F107: mail that is counted, not read out (meeting records, invitations answered, newsletters, no-reply senders).
+# (?!\w) ends a word instead of \b, because "accepted:" and "re:" end in a colon
+ROUTINE = re.compile(r"\b(no-?reply|do-?not-?reply|notifications?@|newsletter|digest|unsubscribe|promotion|"
+                     r"meeting records?|recording is ready|notes from|accepted:|declined:|invitation:|updated "
+                     r"invitation|has accepted|webinar|sale)(?!\w)", re.I)
+ROUTINE_SENDERS = re.compile(r"^(google meet|google calendar|google|linkedin|youtube|medium|quora|naukri|"
+                             r"swiggy|zomato|amazon|flipkart)\b", re.I)
+# F107: words that put a mail first (a deadline, money, a reply to you)
+URGENT = re.compile(r"\b(deadline|due|urgent|asap|today|tomorrow|exam|submit|interview|offer letter|payment|"
+                    r"invoice|fee|fees|refund|salary|re:)(?!\w)", re.I)
+
+
+def mail_rank(row: dict, never: list[str] = (), always: list[str] = ()) -> int:
+    """How much a mail matters (F107): 2 = say it first, 1 = say it, 0 = only count it.
+
+    never / always: words the owner gave by voice ("never tell me about Meet records", "always tell me mails from
+    Coding Club"); a word list matches when every word is in the sender, subject or preview.
+    """
+    seen = " ".join(str(row.get(k, "")) for k in ("from", "subject", "snippet")).lower()
+
+    def fits(rule: str) -> bool:
+        return all(word in seen for word in re.findall(r"\w+", rule.lower()))
+    if any(fits(rule) for rule in always):
+        return 2
+    if any(fits(rule) for rule in never):
+        return 0
+    if ROUTINE.search(seen) or ROUTINE_SENDERS.search(str(row.get("from", ""))):
+        return 0
+    return 2 if row.get("important") or URGENT.search(seen) else 1
+
+
+def gmail_summary(rows: list[dict], limit: int = 8, never: list[str] = (), always: list[str] = ()) -> str:
+    """'2 unread of the 6 shown. From Rekha: Lab report due (2:15 pm) … Plus 4 routine mails.' for Claude.
+
+    F107: the mails that matter come first (always-words, Gmail's important mark, deadline and money words, then
+    people); routine mail (meeting records, newsletters, no-reply senders, never-words) is only counted.
+    """
     if not rows:
         return "No mail in that list (or Gmail hasn't drawn it yet)."
     unread = sum(1 for r in rows if r.get("unread"))
+    ranked = [(mail_rank(r, never, always), n, r) for n, r in enumerate(rows)]
+    told = sorted((x for x in ranked if x[0] > 0), key=lambda x: (-x[0], x[1]))  # most important, then newest
     lines = [f"{'• ' if r.get('unread') else ''}{r.get('from', '')}: {r.get('subject', '')} ({r.get('when', '')})"
-             f" — {r.get('snippet', '')[:80]}" for r in rows[:limit]]
-    return f"{unread} unread of the {len(rows)} shown.\n" + "\n".join(lines)
+             f" — {r.get('snippet', '')[:80]}" for _rank, _n, r in told[:limit]]
+    routine = len(ranked) - len(told)
+    tail = f"\nPlus {routine} routine mail(s) (meeting records, newsletters, notifications): not worth reading out." \
+        if routine else ""
+    if not told:
+        return f"{unread} unread of the {len(rows)} shown, all routine (meeting records, newsletters, notifications)."
+    return f"{unread} unread of the {len(rows)} shown. The ones that matter, most important first:\n" + \
+        "\n".join(lines) + tail
 
 
 def gmail_match(rows: list[dict], words: str) -> list[int]:
@@ -168,6 +216,50 @@ def mail_text(mail: dict) -> str:
             f"Subject: {clean.get('subject', '')}{more}\n\n{body[:MAIL_LIMIT]}{cut}")
 
 
+# ---------- Gmail compose (F106) ----------
+
+def compose_url(to: str = "", subject: str = "", body: str = "") -> str:
+    """Gmail's own compose window, already filled in (Gmail saves it as a draft by itself; nothing is sent)."""
+    fields = {"to": to, "su": subject, "body": body}
+    return GMAIL + "?view=cm&fs=1&tf=1" + "".join(f"&{k}={quote(v, safe='')}" for k, v in fields.items() if v)
+
+
+# The compose window as Gmail shows it: the recipients (chips carry the address), the subject and the body text.
+# null while no compose window is drawn.
+GMAIL_DRAFT = """(() => {
+  const subject = [...document.querySelectorAll('input[name=subjectbox]')].find(e => e.offsetParent !== null);
+  if (!subject) return null;
+  const form = subject.closest('form') || document;
+  const chips = [...form.querySelectorAll('[data-hovercard-id]')].map(c => c.getAttribute('data-hovercard-id'));
+  const typed = [...form.querySelectorAll('input[name=to], input[aria-label*="ecipient"]')].map(i => i.value);
+  const body = document.querySelector('div[aria-label="Message Body"], div[role=textbox][g_editable]');
+  return {to: [...chips, ...typed].filter(Boolean).join(', '), subject: subject.value,
+          body: body ? body.innerText : ''};
+})()"""
+# A point on the Send button of the open compose window, for a real click (Gmail ignores a click from a script)
+GMAIL_SEND_POINT = """(() => {
+  const b = [...document.querySelectorAll('div[role=button][data-tooltip^="Send"], '
+    + 'div[role=button][aria-label^="Send"]')].find(e => e.offsetParent !== null);
+  if (!b) return null;
+  const c = b.getBoundingClientRect();
+  return [c.left + c.width / 2, c.top + c.height / 2];
+})()"""
+
+
+def gmail_draft(profile: str, tab: int) -> dict | None:
+    """The open compose window's to, subject and body (secrets stripped), or None while there is none."""
+    found = obu.evaluate(profile, tab, GMAIL_DRAFT)
+    if not isinstance(found, dict):
+        return None
+    return {k: page.clean_text(str(v)).strip() for k, v in found.items()}
+
+
+def gmail_send_point(profile: str, tab: int) -> tuple[float, float] | None:
+    """Where to click Send in the open compose window, or None when there is no Send button."""
+    point = obu.evaluate(profile, tab, GMAIL_SEND_POINT)
+    return (float(point[0]), float(point[1])) if isinstance(point, list) and len(point) == 2 else None
+
+
 # ---------- YouTube ----------
 
 VIDEO = "(() => {{ const v = document.querySelector('video'); if (!v) return null; {body} }})()"
@@ -218,6 +310,7 @@ CALL_BUTTONS = {  # op -> the accessible names that do it on any of the four sit
     "admit": r"^(admit|admit all|let in)",
     "hand": r"^(raise hand|lower hand)",
     "join": r"^(join now|ask to join|join|switch here)$",  # F39: Meet's green button (or "ask to join" when locked)
+    "end_all": r"^(end (the )?call for everyone|end meeting for all|end for everyone)",  # F114: the host's choice
 }
 
 
@@ -227,6 +320,44 @@ def call_control(snap: page.Snapshot, op: str) -> str | None:
     for ref, label in snap.labels.items():
         role, _, name = label.partition(" ")
         if role in ("button", "menuitem", "switch") and pattern.search(name.strip('"')):
+            return ref
+    return None
+
+
+# ---------- the call's chat (F122) ----------
+
+# The button that opens the chat panel (Meet: "Chat with everyone"; Zoom/Teams: "Chat"); never "chat" in a longer name
+CHAT_BUTTON = r"^(chat with everyone|open chat|show chat|chat|meeting chat)$"
+CHAT_CHARS = 6000  # the newest end of a long chat; plenty for "read the chat box"
+
+# Reads the chat panel's text from the page (exact words, no OCR). Meet marks each message with data-message-id:
+# the smallest block holding all of them is the chat (sender names and times included). Elsewhere, the element
+# labelled as the chat. null when no chat panel is open.
+CHAT_SCRIPT = r"""(() => {
+  const msgs = [...document.querySelectorAll('[data-message-id]')];
+  let box = msgs.length ? msgs[0] : null;
+  while (box && msgs.length > 1 && !box.contains(msgs[msgs.length - 1])) box = box.parentElement;
+  if (!box) box = [...document.querySelectorAll('[aria-label]')].find(e =>
+      /^(in-call messages|chat messages|chat|meeting chat)$/i.test(e.getAttribute('aria-label').trim())
+      && e.innerText.trim());
+  return box ? box.innerText : null;
+})()"""
+
+
+def chat_text(raw: str | None) -> str:
+    """The chat panel's text tidied: blank lines and the panel's own hints dropped, the newest CHAT_CHARS kept."""
+    hints = {"send a message", "send message", "continuous chat is off", "pin message"}
+    lines = [" ".join(line.split()) for line in str(raw or "").splitlines()]
+    text = "\n".join(line for line in lines if line and line.lower() not in hints)
+    return text[-CHAT_CHARS:]
+
+
+def chat_button(snap: page.Snapshot) -> str | None:
+    """The ref of the button that opens the call's chat panel, or None."""
+    pattern = re.compile(CHAT_BUTTON, re.I)
+    for ref, label in snap.labels.items():
+        role, _, name = label.partition(" ")
+        if role in ("button", "tab", "switch") and pattern.search(name.strip('"')):
             return ref
     return None
 

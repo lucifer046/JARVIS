@@ -163,6 +163,14 @@ def doctor_checks() -> list[tuple[str, str, str]]:
         off = profiles.webmcp_off(profile)
         add(off, f"OBU page scripts off ({profile.name})",
             "off" if off else "on: Open Browser Use runs code in every tab you open (see browser.md, F95)", WARN)
+    # F119 (D155): Chrome's debugger bar flashes on every Jarvis page command unless this switch is set; with it,
+    # Chrome warns for no extension at all, so the ones that can use the debugger are listed for the owner
+    silenced = profiles.debugger_silenced()
+    users = sorted({name for p in profiles.every() if p.browser == "chrome"
+                    for name in profiles.debugger_extensions(p)})
+    add(silenced, "Chrome debugger bar hidden",
+        f"on; extensions that can use the debugger: {', '.join(users) or 'none'}" if silenced
+        else f"off: add {profiles.SILENT_FLAG} to ~/.config/chrome-flags.conf and restart Chrome (F119)", WARN)
     from jarvis.browser import share  # v1.21: the screen-share picker helper
 
     add(share.picker_status() == "installed", "screen-share picker helper",

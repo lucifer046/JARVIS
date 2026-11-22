@@ -101,6 +101,19 @@ never` turns the agent off. Background WhatsApp work never opens the app (F38): 
 A confirmed click is re-checked just before it happens (F63, from Auren): the same window in front and the same
 window under the point as when the agent looked; otherwise Jarvis asks again instead of clicking something else.
 
+## 7d. Root work, dry run, mail and the hand (v1.26 D152, v1.27 D153)
+- **Root:** Jarvis never runs sudo. Updating, installing and removing packages open a terminal (`floor`: asks)
+  showing the command; you type the password there. The package name is checked and passed as an argument, never
+  pasted into a shell script.
+- **Dry run:** "dry run on" makes the gate answer every non-read action with what it would do and what the policy
+  would say ("would ask you first"), and run nothing. It lives in memory only: every start is a normal one.
+- **Mail:** composing fills Gmail's window and sends nothing; `web.mail_send` is `always` (asks at every level, free
+  too) and refuses a draft addressed to anyone other than the address you agreed to (F106).
+- **File and note text** read for the brain (files.summarize, notes.search) is wrapped `<untrusted>` like web pages.
+- **Hand gestures:** pointer clicks at 30 Hz can't pass the gate, so the hand moves nothing while a question is open
+  (a pinch could press "Yes" on the web page) and while a screen share runs (unless `gesture.during_share`). The
+  camera is off unless you turn it on; the panel shows "camera on" and a notification says so.
+
 ## 8. Later opt-in (D24)
 **Judge** for hands-free sending: separate tool-less Haiku, fresh per verdict, screenshot input; code re-verifies the verdict against target and typed text. Off until you trust it.
 

@@ -18,6 +18,7 @@ from jarvis.brain import orchestrator
 from jarvis.core import config, log
 from jarvis.hands import keymouse
 from jarvis.services import brain_turn, dictation, learning, whatsapp, whatsapp_direct, whatsapp_reply
+from jarvis.services.gesture import host as gesture_host
 from jarvis.whatsapp import community
 
 CAPABILITIES = ("I can open and switch apps and workspaces, move and close windows, type and press keys, "
@@ -81,6 +82,13 @@ async def run(conv, action: str, origin: str, arg: str = "") -> None:
         await conv.speak("Okay.")
     elif action.startswith("safety_"):
         await conv.set_level(action.removeprefix("safety_"), origin)
+    elif action in ("gesture_on", "gesture_off"):  # v1.27: the camera and MediaPipe start in a worker thread
+        await conv.speak(await asyncio.to_thread(gesture_host.switch, action == "gesture_on", conv.bus.publish))
+    elif action in ("dry_run_on", "dry_run_off"):  # v1.26: a preview of what requests would do
+        conv.gate.dry_run = action == "dry_run_on"
+        conv.bus.publish("setting", key="safety.dry_run", value=conv.gate.dry_run)
+        await conv.speak("Dry run on: I'll only tell you what I would do, and change nothing." if conv.gate.dry_run
+                         else "Dry run off: I'll act again.")
     elif action == "correct":
         await conv.speak(learning.correct(conv, conv.last_heard, arg, origin))
     elif action == "why":

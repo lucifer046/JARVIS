@@ -13,9 +13,12 @@ services/whatsapp_reply.py (the reply loop), which this file uses for the loop's
 """
 
 
+import asyncio
+
 from jarvis.actions import whatsapp as wa_actions
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
+from jarvis.hands import keymouse
 from jarvis.services import whatsapp_compose, whatsapp_reply
 from jarvis.whatsapp import community
 from jarvis.whatsapp.community import spoken_name
@@ -57,10 +60,17 @@ def _target(given: dict, groups: list[dict]) -> tuple[str, dict | None] | str:
 
 async def direct(conv, given: dict, groups: list[dict], origin: str) -> tuple[str, bool]:
     """Send in the owner's own words (from Claude's tool): find where it goes, tidy it, and let the gate ask.
-    Returns (text for Claude, is_error)."""
-    text = whatsapp_reply.reply_words(str(given.get("text") or ""))
-    style = str(given.get("style") or "")
-    if style not in ("funny", "contextual"):
+    from_clipboard=true sends the text on the owner's clipboard as it is (F121). Returns (text for Claude,
+    is_error)."""
+    clipped = ""
+    if given.get("from_clipboard"):
+        # F121: read the clipboard now, so the gate's read-back shows (and its yes is bound to) this exact text
+        clipped = (await asyncio.to_thread(keymouse.clipboard)).strip()
+        if not clipped:
+            return "NOT SENT: tell the user: your clipboard has no text (an image can't be sent yet).", True
+    text = clipped or whatsapp_reply.reply_words(str(given.get("text") or ""))
+    style = "" if clipped else str(given.get("style") or "")
+    if not clipped and style not in ("funny", "contextual"):
         style = whatsapp_compose.style_asked(text)  # "send something funny to X" reached here as words
     if not text and not style:
         return "error: what should the message say?", True
@@ -77,6 +87,8 @@ async def direct(conv, given: dict, groups: list[dict], origin: str) -> tuple[st
             polished = await whatsapp_compose.compose(item, style, text, context, group)
         except LookupError as error:
             return f"NOT SENT: tell the user: {error}.", True
+    elif clipped:
+        polished = clipped  # the owner's own copied text goes as it is: never re-worded
     else:
         polished = await whatsapp_compose.polish(item, text)
     action = (whatsapp_reply.action(item, polished, origin) if item

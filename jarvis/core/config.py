@@ -71,6 +71,15 @@ DEFAULTS = {
     # proactive = speak up about a low battery, a full disk or a hot CPU (off by default, localbrain.md §3)
     "routines": {"briefing_at": "", "wrapup_at": "", "briefing_mail": False, "briefing_calendar": False,
                  "proactive": False},
+    # notes (v1.26): folder = where your notes are ("" = every .md / .txt / .org file in Documents and ~/Notes)
+    "notes": {"folder": ""},
+    # phone (v1.26): ntfy_server for phone notifications; the topic itself is a key (NTFY_TOPIC), like a password
+    "phone": {"ntfy_server": "https://ntfy.sh"},
+    # gesture (v1.27, D153): hand gesture control, OFF unless you say "turn on hand gestures". enabled = start it
+    # with Jarvis; camera_index = which camera (0 = the first). Any of Kayra's GESTURE_* settings can be added here
+    # in lowercase without the prefix (click_threshold, sensitivity, cursor_max_speed …), and the glide's (D154):
+    # motion glide | kayra, pointer_mode absolute | relative, spring_hz, band_px … (docs/subsystems/gesture.md)
+    "gesture": {"enabled": False, "camera_index": 0},
 }
 
 HEADER = """# Jarvis settings. Edit freely; comments are kept.

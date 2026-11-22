@@ -14,7 +14,8 @@
 //
 // Works while WhatsApp is in the background: waits are re-checked whenever the page changes (a
 // MutationObserver, which Chrome keeps running for hidden windows), not on animation frames (Chrome pauses
-// those for a window you can't see; that froze the first group search).
+// those for a window you can't see; that froze the first group search). Scrolling a list still needs WhatsApp to
+// be drawn (F130): a hidden window gets no frames, so unread() then reads only the rows already drawn.
 
 /* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, send, deleteOwn, probeSend, lastOwn, clearChatBox, whoAmI,
    mentionsOf */
@@ -57,10 +58,10 @@ async function handle({ cmd, args, allowed }) {
   // 3. the command
   switch (cmd) {
     case "health": return health();
-    case "probe": return probe(allowed);
+    case "probe": return Object.assign(probe(allowed), { frames_per_s: await framesPerSecond() });
     case "list_communities": return listCommunities();
     case "list_groups": return listGroups(String(args.community || ""));
-    case "unread": return unread(allowed);
+    case "unread": return unread(allowed, Array.isArray(args.only) ? args.only.map(String) : []);
     case "fresh": return fresh(allowed);
     case "me": return { names: whoAmI().names };  // D131: the owner's WhatsApp name, read from the account
     case "read": return read(String(args.group), Math.min(MAX_MESSAGES, Number(args.count) || 70),
@@ -175,7 +176,7 @@ function inCommunity(chat, wanted) {
 
 async function scanChats() {
   // Every chat in the list. The list only draws the rows on screen, so scroll through it top to bottom,
-  // collecting rows by name, then put the scroll back where it was.
+  // collecting rows by name, then put the scroll back where it was. Needs WhatsApp to be drawn (F130: unread()).
   const scroller = $(SELECTORS.chatListScroller);
   if (!scroller) throw new Error("WhatsApp changed its page: the chat list isn't there");
   const before = scroller.scrollTop;
@@ -225,11 +226,34 @@ async function listGroups(community) {
   return { groups, scanned: chats.length };
 }
 
-async function unread(allowed) {
-  // Unread counts and last-message times, for the allowed groups only (others are never reported).
+async function unread(allowed, only) {
+  // Unread counts and last-message times, for the allowed groups only (others are never reported): {groups,
+  // partial}. only = [one group]: just that group's row ("what's new in X" needs no scan of every chat).
+  // F130 (11-22 23:57): on a hidden workspace Chrome gives WhatsApp no frames (measured: 0 a second), so scrolling
+  // draws no new rows: the scan of the whole list ran out its wait 53 times (80 s) and still saw only the 20 rows
+  // drawn at the top. So when WhatsApp can't draw, only those rows are read (the most recent chats, where new
+  // messages land) and partial = true says so.
   const inside = new Set((allowed && allowed.groups) || []);
-  return (await scanChats()).filter((chat) => inside.has(chat.name))
+  const wanted = (only || []).filter((name) => inside.has(name));
+  const shape = (chats) => chats.filter((chat) => inside.has(chat.name))
     .map((chat) => ({ group: chat.name, unread: chat.unread, time: chat.time }));
+  if (wanted.length) {
+    const drawn = $$(SELECTORS.chatRow).map(rowInfo).filter((chat) => wanted.includes(chat.name));
+    return { groups: shape(drawn.length ? drawn : await searchFor(wanted[0])), partial: false };
+  }
+  if ((await framesPerSecond(250)) > 0) return { groups: shape(await scanChats()), partial: false };
+  return { groups: shape($$(SELECTORS.chatRow).map(rowInfo)), partial: true };
+}
+
+async function searchFor(name) {
+  // One chat's row found with the search box ([] when WhatsApp doesn't find it); the box is emptied afterwards.
+  try {
+    typeInSearch(name);
+    const row = await until(() => findRow(name), 3000);
+    return row ? [rowInfo(row)] : [];
+  } finally {
+    typeInSearch("");
+  }
 }
 
 function fresh(allowed) {
@@ -391,6 +415,9 @@ function parseMessage(element, me) {
     type: hasImage ? "image" : body || header ? "text" : "other",
     mentions: tags.mentions,
     mentions_me: tags.mentions_me,
+    // F112: the addresses of the links in the message's own text (a Canva or Drive link the owner wants opened);
+    // the link's real href, not its shown words, which WhatsApp may shorten
+    links: textEl ? [...textEl.querySelectorAll("a[href]")].map((a) => a.href).filter((h) => /^https?:/.test(h)) : [],
   };
 }
 
@@ -546,6 +573,18 @@ function rowsCheck(community) {
     if (wanted && key(info.name) === wanted) counts.namedLikeCommunity++;
   }
   return counts;
+}
+
+function framesPerSecond(ms = 1000) {
+  // How many animation frames Chrome gives the page in `ms` (60 a second when it is drawn; 0 when the window is on
+  // a hidden workspace). Tells whether WhatsApp can redraw on scrolling right now (F130); the probe shows it too.
+  return new Promise((resolve) => {
+    let frames = 0;
+    let done = false;
+    const counting = () => { if (done) return; frames += 1; requestAnimationFrame(counting); };
+    requestAnimationFrame(counting);
+    setTimeout(() => { done = true; resolve(frames); }, ms);
+  });
 }
 
 function probe(allowed) {

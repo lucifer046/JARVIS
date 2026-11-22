@@ -674,3 +674,4 @@ def test_restart_yourself_asks_then_systemd_restarts_jarvis_but_never_mid_reques
     assert busy.startswith("busy")
     monkeypatch.delenv("INVOCATION_ID")
     assert "not running as the Jarvis service" in asyncio.run(controls.restart(None))
+

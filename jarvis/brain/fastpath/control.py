@@ -48,6 +48,19 @@ PHRASES = {
     "safety_ask": ["set safety to ask", "safety ask", "safety level ask", "ask mode", "ask before everything"],
     "safety_task": ["set safety to task", "safety task", "safety level task", "task mode", "normal safety"],
     "safety_free": ["set safety to free", "safety free", "safety level free", "free mode"],
+    # v1.26 plan dry-run: actions are only described ("would ask you first"), nothing changes until "dry run off"
+    "dry_run_on": ["dry run on", "dry run mode", "start dry run", "turn on dry run", "preview mode",
+                   "preview mode on", "just tell me what you would do"],
+    "dry_run_off": ["dry run off", "stop dry run", "turn off dry run", "end dry run", "preview mode off",
+                    "exit dry run"],
+    # v1.27 hand gestures (Kayra rule: control words, never the classifier). Not "camera on / off": in a call
+    # those mean your video (web.call)
+    "gesture_on": ["turn on hand gestures", "hand gestures on", "gestures on", "turn on gestures",
+                   "turn on gesture control", "gesture control on", "enable gestures", "start gesture control",
+                   "enable hand gestures", "start hand gestures"],
+    "gesture_off": ["turn off hand gestures", "hand gestures off", "gestures off", "turn off gestures",
+                    "turn off gesture control", "gesture control off", "disable gestures", "stop gesture control",
+                    "stop gestures", "stop hand gestures", "turn off the gesture camera", "gesture camera off"],
     # presence and Jarvis itself (v1.11). "go to sleep" is Jarvis; the computer needs "put the computer to sleep"
     "standby": ["standby", "stand by", "go to standby", "go to sleep", "take a break", "sleep mode", "go quiet"],
     "wake": ["wake up", "i'm back", "im back", "you can talk again", "come back", "end standby"],
@@ -85,9 +98,22 @@ def normalise(text: str) -> str:
 _CORRECTION = re.compile(r"^(?:no\s+)?(?:i\s+said|i\s+meant)\s+(.+)$")  # "no, I said Rekha" (stt.md L4)
 
 
+# F110 (11-21 23:37: "turn on hand gesture" went to Claude, which said there is no such thing): any short request
+# about gestures with an on or off word, in any order ("hand gesture on", "start the gesture mode", "disable hand
+# gesture control"). Short (at most 7 words), so a sentence that only mentions gestures is not a switch.
+_GESTURE = re.compile(r"\b(?:hand )?gestures?(?: control| mode| camera)?\b")
+_GESTURE_ON = re.compile(r"\b(?:on|start|enable|activate|use)\b")
+_GESTURE_OFF = re.compile(r"\b(?:off|stop|disable|deactivate|end|exit|close)\b")
+
+
 def match(text: str) -> str | None:
     """The control action for this request ("cancel", "repeat" …), or None if it isn't a control word."""
-    return _LOOKUP.get(normalise(text)) or ("correct" if correction(text) else None)
+    tidy = normalise(text)
+    found = _LOOKUP.get(tidy) or ("correct" if correction(text) else None)
+    if found is None and _GESTURE.search(tidy) and len(tidy.split()) <= 7:
+        off, on = bool(_GESTURE_OFF.search(tidy)), bool(_GESTURE_ON.search(tidy))
+        found = "gesture_off" if off else "gesture_on" if on else None  # both words: off, the safe side
+    return found
 
 
 def correction(text: str) -> str:

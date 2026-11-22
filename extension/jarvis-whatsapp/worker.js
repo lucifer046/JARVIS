@@ -99,7 +99,10 @@ async function ask(tabId, request) {
   } catch (error) {
     if (!/Receiving end does not exist/i.test(String(error && error.message))) throw error;
   }
-  await chrome.scripting.executeScript({ target: { tabId }, files: ["selectors.js", "content.js", "sending.js"] });
+  // the same files, in the same order, as manifest.json's content_scripts (F130: people.js was missing here, so
+  // after a reload "whoAmI is not defined" broke every check until WhatsApp itself was reloaded)
+  const files = chrome.runtime.getManifest().content_scripts[0].js;
+  await chrome.scripting.executeScript({ target: { tabId }, files });
   const answer = await chrome.tabs.sendMessage(tabId, request);
   if (!answer) throw new Error("the WhatsApp page didn't answer");
   return answer;

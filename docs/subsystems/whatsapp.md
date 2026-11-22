@@ -398,6 +398,21 @@ everyone"), and a way to send messages. So:
 - **Replies Jarvis writes** (D108): "send something funny", "you decide" (or Claude's op send with `style`):
   Haiku writes one reply from the group's recent messages, funny or contextual, by the rules in
   `services/whatsapp_compose.py`; read back, sent only on yes.
+- **Groups by their initials** (F132, 2026-11-23): "PR team" finds Press Relations Core Team; initials are 2-4
+  letters standing for that many words of the name in a row. Initials that fit two groups get "which one?".
+- **Never pulled to the front** (F131, 2026-11-23): when the extension isn't connected (e.g. just after Jarvis
+  restarts) and the WhatsApp window is already open, Jarvis waits for the extension (up to 45 s) instead of
+  "opening" WhatsApp, which would bring it forward and switch your workspace. Only a closed WhatsApp is started.
+- **WhatsApp on another workspace** (F130, 2026-11-23): Chrome gives a hidden window no frames, so WhatsApp can't
+  draw more of a scrolled list. "What's new in X" reads only that group's row (no scan of every chat); a full check
+  reads only the chat rows already drawn (the most recent chats) and says so. With WhatsApp in view the whole list
+  is scanned as before. A group with more new messages than are drawn is read only as far as is drawn while hidden.
+- **Hindi chats read in Hindi** (F128, 2026-11-22): the summary is English, but a Hindi or Hinglish message's key
+  words are quoted as said, in Devanagari, so the Hindi voice reads them; the screen shows them in English letters.
+- **Your clipboard** (F121, 2026-11-22): "send / paste what's on my clipboard to <group>" = op send with
+  `from_clipboard`. The clipboard is read when the send is built, sent as it is (never re-worded), and the read-back
+  shows exactly that text, so the yes is bound to it. An empty clipboard or an image is said ("no text"); sending
+  images isn't possible yet (the extension sends text only).
 - **Part 7** (2026-11-17, D109): learning from corrections (`services/whatsapp_learn.py`), deadlines offered as
   reminders in the reply loop (`timer.set`, asked), and checks by themselves (`periodic_checks` in
   `services/whatsapp.py`, the WhatsApp card's switch, off by default). Sending and deleting in your own words
