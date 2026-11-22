@@ -28,7 +28,7 @@ The sentence is parsed once. Names are never guessed (apps resolve from XDG desk
 | Screenshots | full/region/window | `grim` (+ `slurp`) |
 | Timers / reminders / notifications | set, list, cancel | `omarchy-reminder`, `omarchy-notification-send`, notification log child process (reaped by handle) |
 | System info | battery, RAM, disk, CPU, IP, GPU | sysfs/`/proc` (battery from sysfs, no subprocess on hot paths), `psutil`; answered deterministically in ~1 ms |
-| Files | find / open / recent / space / duplicates / organize Downloads (built, v1.26 `actions/files.py`, D151); create / delete / move / rename later | stdlib + `xdg-open`; home folder only, never hidden or tool folders; walks bounded (300 k entries, 6 s); organize asks (`loss`) and can be undone; delete/move/rename will CONFIRM, trash not rm, and Claude may propose them (D151 changes the old "model may never propose") |
+| Files | find / open / recent / space / duplicates / organize Downloads (v1.26 `actions/files.py`, D151); trash / move / rename / create / convert / summarize (v1.26 `actions/file_edit.py`, D152) | stdlib + `xdg-open`; home folder only, never hidden or tool folders; walks bounded (300 k entries, 6 s); organize asks (`loss`) and can be undone; trash (the desktop Trash, never rm) asks at ask and task, move / rename / create / convert ask at "ask"; each can be undone; Claude may propose them (D151) |
 | Power | shutdown/restart/lock/sleep | CONFIRM; **power-target boundary** (Kayra): "shutdown" for Jarvis ≠ for the computer |
 | Voice settings | voice gender/speed, safety level, mode | local control layer |
 | Undo | pop last action | Kayra undo stack |
@@ -100,6 +100,11 @@ Actions: `actions/desktop.py` (families A, B), `actions/system.py` (C–G) and `
   the words ("the Meet tab" when that tab is in front of its browser window). None or several matches are said;
   a tab behind others needs the browser part (v1.20).
 - **Screen reading (F35):** every layer named `jarvis-…` (overlay, input, speech bubble) is left out of the OCR.
+- **Reading for a brain (F122):** an instant "read this" rule speaks at most 80 words. When a brain asks
+  (`screen.read full=true`), it gets up to 1500 words, read with Tesseract's page mode (`--psm 3`) in its own
+  reading order, so a side panel comes out as one block instead of being mixed with the rest of the window.
+  Clicking by text still uses the sparse mode (`--psm 11`), which finds lone buttons best. A call's chat is read
+  from the page instead (`web.call_chat`, browser.md).
 
 ## 8d. The screen agent (v1.30, D140, D141)
 When the page's accessibility tree and OCR can't find a thing (an icon, an empty search box, Chrome's own share

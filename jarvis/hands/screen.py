@@ -87,8 +87,12 @@ def _prepare(ppm: Path, pgm: Path) -> None:
 
 # ---------- reading ----------
 
-def read_window() -> tuple[list[Word], str]:
-    """OCR the focused window: (words, window title). Pictures are deleted straight after."""
+def read_window(paragraphs: bool = False) -> tuple[list[Word], str]:
+    """OCR the focused window: (words, window title). Pictures are deleted straight after.
+    paragraphs=True (F122) reads the page as columns and paragraphs (Tesseract's page mode, --psm 3) and keeps
+    Tesseract's reading order, so a side panel (a call's chat) comes out as one block instead of its lines being
+    mixed with the rest of the window. The default (--psm 11, sparse text) finds lone buttons and labels best,
+    which is what clicking by text needs."""
     x, y, w, h, title = _area()
     folder = paths.folder("cache") / "screen"
     folder.mkdir(exist_ok=True)
@@ -97,7 +101,8 @@ def read_window() -> tuple[list[Word], str]:
     try:
         _grab(x, y, w, h, ppm)
         _prepare(ppm, pgm)
-        tsv = tools.read(["tesseract", str(pgm), "stdout", "--psm", "11", "-l", "eng", "tsv"], timeout=OCR_TIMEOUT_S)
+        tsv = tools.read(["tesseract", str(pgm), "stdout", "--psm", "3" if paragraphs else "11", "-l", "eng", "tsv"],
+                         timeout=OCR_TIMEOUT_S)
     finally:
         ppm.unlink(missing_ok=True)
         pgm.unlink(missing_ok=True)
@@ -138,12 +143,14 @@ def _overlay_boxes() -> list[tuple[int, int, int, int]]:
             if str(layer.get("namespace", "")).startswith(OWN_LAYER) and layer.get("namespace") not in SEE_THROUGH]
 
 
-def lines(words: list[Word]) -> list[str]:
-    """The words as lines of text, top to bottom."""
+def lines(words: list[Word], reading_order: bool = False) -> list[str]:
+    """The words as lines of text, top to bottom; reading_order=True keeps Tesseract's own order (block by block,
+    for read_window(paragraphs=True)) instead of sorting the whole window by height."""
     grouped: dict[tuple, list[Word]] = {}
     for word in words:
         grouped.setdefault(word.line, []).append(word)
-    ordered = sorted(grouped.values(), key=lambda line: (round(min(w.y for w in line) / 8), min(w.x for w in line)))
+    ordered = list(grouped.values()) if reading_order else \
+        sorted(grouped.values(), key=lambda line: (round(min(w.y for w in line) / 8), min(w.x for w in line)))
     return [" ".join(w.text for w in sorted(line, key=lambda w: w.x)) for line in ordered]
 
 

@@ -39,7 +39,7 @@ GROUP_COMMANDS = {"read", "send", "react", "poll", "delete_own", "probe_send", "
 TEST_ONLY = {"clear_box"}  # never for a community group: only the owner's test chat (the usertest)
 TIMEOUT_S = 20  # a read scrolls back through up to 100 messages: give the page time
 MAX_LINE = 4 * 1024 * 1024  # 70-100 messages of text fit easily; a bigger line is refused
-OPEN_WAIT_S = 30  # after launching the WhatsApp app: Chrome start + page load + chat list (F17)
+OPEN_WAIT_S = 45  # Chrome start + page load + chat list (F17); F131: after a Jarvis restart the extension took 26 s
 # F86 (11-21 12:46): the extension connected at 12:46:05.9, the next step ran 1.8 s later and failed "WhatsApp
 # changed its page": the chat list wasn't drawn yet. For this long after a connect, that answer means "still
 # loading" and the command is tried again each second (the check runs before anything is done, so it is safe).

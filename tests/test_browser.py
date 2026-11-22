@@ -285,6 +285,25 @@ def test_the_doctor_reads_whether_obus_page_scripts_are_switched_off(tmp_path):
     assert profiles.webmcp_off(personal) is False  # switched on again later
 
 
+def test_the_doctor_reads_the_silent_debugger_flag_and_lists_debugger_extensions(tmp_path):
+    """F119 (D155): Chrome's debugger bar is hidden only by --silent-debugger-extension-api in chrome-flags.conf (a
+    commented line doesn't count); the extensions that may use the debugger are listed for the owner."""
+    chrome_profiles(tmp_path)
+    flags = tmp_path / "config" / "chrome-flags.conf"
+    flags.write_text("# --silent-debugger-extension-api\n--ozone-platform=wayland\n", encoding="utf-8")
+    assert profiles.debugger_silenced() is False
+    flags.write_text("--ozone-platform=wayland\n--silent-debugger-extension-api\n", encoding="utf-8")
+    assert profiles.debugger_silenced() is True
+    personal = next(p for p in profiles.every() if p.directory == "Default")
+    extensions = tmp_path / "config" / "google-chrome" / "Default" / "Extensions"
+    for ext, name, permissions in (("aaa", "Open Browser Use", ["debugger", "tabs"]), ("bbb", "Dark Reader", ["tabs"]),
+                                   ("ccc", "__MSG_name__", ["debugger"])):
+        (extensions / ext / "1.0").mkdir(parents=True)
+        (extensions / ext / "1.0" / "manifest.json").write_text(
+            json.dumps({"name": name, "permissions": permissions}), encoding="utf-8")
+    assert profiles.debugger_extensions(personal) == ["Open Browser Use", "ccc"]
+
+
 def test_a_jarvis_tab_already_on_the_site_is_reused_instead_of_a_new_tab(chrome):
     """F104 (11-21 20:58): "check out all mail" opened a second Gmail tab. The Gmail tab Jarvis has goes to All Mail;
     another site still gets its own tab; new_tab=true (the owner asked for one) always opens one."""
@@ -515,6 +534,26 @@ def test_a_failed_open_leaves_no_empty_tab_behind(chrome, monkeypatch):
     with pytest.raises(obu.Unavailable, match="went away"):
         registry.get("browser.open").run({"url": "example.com"})
     assert [t["id"] for t in chrome.tabs["Default"]] == [50]
+
+
+def test_a_stray_blank_tab_outside_the_jarvis_group_is_taken_instead_of_opening_another(chrome, monkeypatch):
+    """F118 (11-22 01:51): createTab gave no id and its about:blank tab never joined the Jarvis group, so F94's
+    cleanup missed it and the retry opened a second tab. That new blank tab is claimed and loaded instead; a blank
+    tab the owner already had is never touched."""
+    real, opened = chrome.__call__, []
+    chrome.user["Default"].append({"id": 7, "title": "", "url": "about:blank"})  # the owner's own blank tab
+
+    def blank_outside_the_group(args, timeout):
+        if "open-tab" in args:
+            opened.append(1)
+            chrome.user["Default"].append({"id": 99, "title": "", "url": "about:blank"})
+            return 1, json.dumps({"error": {"message": "createTab response did not include numeric tab id"}}), ""
+        return real(args, timeout)
+
+    monkeypatch.setattr(obu, "RUN", blank_outside_the_group)
+    assert obu.open_tab("Default", "https://mail.google.com") == 99 and len(opened) == 1
+    claimed = [c for c in chrome.calls if c[1] in ("claim-tab", "navigate")]
+    assert [c[1] for c in claimed] == ["claim-tab", "navigate"] and all("99" in c for c in claimed)
 
 
 def test_a_dead_socket_is_rescanned_and_the_command_tried_again(chrome, monkeypatch):

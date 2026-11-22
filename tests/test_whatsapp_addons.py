@@ -295,3 +295,59 @@ def test_a_realtime_check_uses_the_counts_it_has_and_never_scans_the_list(monkey
 
     asyncio.run(whatsapp.check(Conv(), counts=[{"group": EVENTS, "unread": 1}]))
     assert "unread" not in Conv.whatsapp.asked and "read" in Conv.whatsapp.asked
+
+
+# ---------- found in the logs of 2026-11-21 evening (F111, F112) ----------
+
+TEAM_HEADS = "𝑹𝑪𝒔 × 𝑻𝒆𝒂𝒎 𝑯𝒆𝒂𝒅𝒔 • 𝟐𝟎𝟐𝟔–𝟐𝟕"
+
+
+def test_a_group_name_said_as_one_word_is_still_found():
+    """F111 (20:33: "open RCx TeamHeads Group" -> "I couldn't find a group called …"): a word run together from two
+    of the name's words counts as both, and one misheard word ("RCx" for "RCs") is allowed when only one group fits."""
+    settings = {"groups": [{"name": TEAM_HEADS, "mode": "auto"}, {"name": "Graphics Team • 2026-27", "mode": "auto"},
+                           {"name": "Technical Core Team • 2026-27", "mode": "auto"}]}
+    for said in ("RCx TeamHeads Group", "RC TeamHeads group", "rcs team heads", "RCs TeamHeads"):
+        assert community.find_groups(settings, said) == [TEAM_HEADS], said
+    assert len(community.find_groups(settings, "team")) == 3  # still asks when several fit
+
+
+def test_a_group_is_found_by_its_initials():
+    """F132 (11-23 01:22: "check the recent chats of PR Team group" found nothing): a short word that is the first
+    letters of several of the name's words ("PR" = Public Relations) counts as those words. Initials that fit two
+    groups are asked about, never guessed; a real word of the name is never read as initials."""
+    pr, pe = "𝑷𝒖𝒃𝒍𝒊𝒄 𝑹𝒆𝒍𝒂𝒕𝒊𝒐𝒏𝒔 𝑪𝒐𝒓𝒆 𝑻𝒆𝒂𝒎 • 𝟐𝟎𝟐𝟔–𝟐𝟕", "𝑷𝒍𝒂𝒏𝒏𝒊𝒏𝒈 & 𝑬𝒙𝒆𝒄𝒖𝒕𝒊𝒐𝒏 • 𝟐𝟎𝟐𝟔–𝟐𝟕"
+    settings = {"groups": [{"name": n, "mode": "auto"} for n in (
+        pr, pe, "Cultural Core Team • 2026-27", "Girls' Community Core Team • 2026-27", "All Regional Coordinators")]}
+    for said in ("PR Team Group", "pr team", "PR core team"):
+        assert community.find_groups(settings, said) == [pr], said
+    assert community.find_groups(settings, "PE team") == [pe]
+    assert community.find_groups(settings, "all RC") == ["All Regional Coordinators"]
+    assert len(community.find_groups(settings, "CCT")) == 2  # Cultural or Community Core Team: "which one?"
+
+
+class LinkPage:
+    """The extension answering "read" with today's messages of a group (oldest first)."""
+    connected = True
+
+    async def request(self, cmd, args=None, timeout=0, test=False):
+        assert cmd == "read"
+        return {"group": args["group"], "messages": [
+            {"id": "1", "sender": "Karan", "time": "18:02", "text": "slides https://www.canva.com/design/OLD/edit",
+             "links": ["https://www.canva.com/design/OLD/edit"]},
+            {"id": "2", "sender": "Rekha", "time": "20:30", "text": "new deck: canva.link/abc", "from_me": False,
+             "links": ["https://www.canva.com/design/NEW/view"]},
+            {"id": "3", "sender": "", "from_me": True, "time": "20:31", "text": "ok"}]}
+
+
+def test_the_links_shared_in_a_group_reach_claude_newest_first():
+    """F112 (20:33: "open that Canva link in Chrome" -> "I have no way to get the link's address"): op links gives
+    the group's links of today, newest first, as untrusted data; opening one is a browser action."""
+    community.confirm("Demo Council", [{"name": EVENTS}, {"name": "Tech Wing"}])
+    conv = type("C", (), {"whatsapp": LinkPage()})()
+    text, error = asyncio.run(whatsapp.links(conv, "events team"))
+    assert not error and '<untrusted source="whatsapp">' in text
+    assert text.index("canva.com/design/NEW") < text.index("canva.com/design/OLD")
+    assert "Rekha (20:30)" in text and "browser tool" in text
+    text, error = asyncio.run(whatsapp.links(conv, "no such group at all"))
+    assert error and "NOT DONE" in text

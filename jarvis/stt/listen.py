@@ -44,6 +44,9 @@ RETRY_WAIT_S = 0.6  # F5: after "Too many concurrent sessions", wait this long a
 SPEECH_PEAK_DB = -30  # quieter than this all the way through = nobody spoke (room noise only)
 GRACE_S = 0.25  # D132: after Groq answers, the cloud gets this much longer to show a word before it is skipped
 SECOND_WAIT_S = 1.5  # F85: with the cloud's text in hand, Groq is waited for at most this long after release
+# F124 (11-21 20:39): "Maths ka to khun se rishta rahata hi hai" (9.8 s, cloud 0.72) came from Groq at 1.6 s and was
+# dropped for the cloud's "send a maths". When the cloud is unsure (Hindi it can't hear scores low), wait longer
+UNSURE_WAIT_S, UNSURE_BELOW = 3.0, 0.8
 #   (131 turns on 11-21: median 0.46 s, 99 % within 0.87 s, one over 1.5 s; a hang used to cost the full 3 s)
 SHORT_CLIP_S = 3.0  # F16: up to this long, the local model is loaded while the cloud answers (just in case)
 PRELOAD_AFTER_S = 0.7  # F57: … but only when the cloud still has no text this long after release (a load holds the
@@ -401,7 +404,8 @@ class Listener:
         slow = False
         try:
             if cloud_text:  # F85: the cloud has words, so a slow Groq is not waited for past SECOND_WAIT_S
-                left = max(0.2, SECOND_WAIT_S - (start - self.released))
+                budget = UNSURE_WAIT_S if confidence is None or confidence < UNSURE_BELOW else SECOND_WAIT_S
+                left = max(0.2, budget - (start - self.released))
                 answer = await asyncio.wait_for(asyncio.shield(second), left)
             else:  # nothing else heard words: Groq gets its full stt.second_timeout_s
                 answer = await second

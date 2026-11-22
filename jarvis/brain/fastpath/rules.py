@@ -124,7 +124,8 @@ def _workspace(t: str, last: dict | None):
     return None
 
 
-COMPUTER = r"(?:the )?(?:computer|pc|laptop|system|machine)"
+# F115 (11-21 19:06): "reboot my laptop" went to Claude (8.6 s): "my" and "this" count like "the"
+COMPUTER = r"(?:the |my |this )?(?:computer|pc|laptop|system|machine)"
 
 
 def _power(t: str):

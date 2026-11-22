@@ -91,6 +91,7 @@ class Daemon:
         from jarvis.services import routines as routines_service
         from jarvis.services import screen_agent
         from jarvis.services import whatsapp as whatsapp_service
+        from jarvis.services.gesture import host as gesture_host
 
         # 1. one Jarvis at a time; Ctrl+C / SIGTERM (systemd) both mean "stop"
         lock = take_lock()
@@ -125,6 +126,9 @@ class Daemon:
             web, port = None, None
         # 3. ears, voice, safety gate (the voice model loads in the background)
         self.conversation.start()
+        if config.get("gesture.enabled"):  # v1.27: off unless you chose it; the camera starts in a worker thread
+            gestures = asyncio.create_task(asyncio.to_thread(gesture_host.switch, True, self.bus.publish))
+            gestures.add_done_callback(lambda task: logger.info("gestures at start: %s", task.result()))
         # 4. the desktop companion: its own small Quickshell process that reconnects by itself (D102). It
         #    remembers its place and size in ~/.jarvis/data/companion.json (QML can't ask core/paths.py).
         overlay = None
@@ -149,6 +153,8 @@ class Daemon:
         sd_notify("STOPPING=1")
         self.state.update(stopping=True)
         await self.conversation.close()
+        if gesture_host.running():  # v1.27: the camera is released (its light goes out) before Jarvis exits
+            await asyncio.to_thread(gesture_host.switch, False, self.bus.publish)
         if web:
             await web.stop()
         if overlay and overlay.poll() is None:

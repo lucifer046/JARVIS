@@ -74,7 +74,7 @@ class WhatsAppCommands:
         return {"community": settings["community"], "groups": settings["groups"]}
 
     async def cmd_whatsapp_unread(self, args: dict, origin: str) -> list:
-        """unread messages in each confirmed group"""
+        """unread messages in each confirmed group: {groups, partial} (partial: WhatsApp was hidden, F130)"""
         return await self.whatsapp.request("unread", timeout=SCAN_TIMEOUT_S)
 
     async def cmd_whatsapp_read(self, args: dict, origin: str) -> dict:

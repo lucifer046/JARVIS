@@ -311,6 +311,9 @@ def test_in_youtube_search_uses_the_youtube_tab_in_front(monkeypatch):
     assert said == "Searched YouTube for tum hi ho in the tab in front."
     said = registry.get("web.search").run({"site": "wikipedia", "query": "hyprland"})  # another site: a new tab
     assert opened and said == "Searched Wikipedia for hyprland in a new tab."
+    went.clear()  # F127 (owner): a Hindi song is typed in English letters, never in Devanagari
+    said = registry.get("web.search").run({"site": "youtube", "query": "तू शायर है मैं तेरी शायरी"})
+    assert went[-1][1].endswith("search_query=tu+shayar+hai+main+teri+shayri")
 
 
 # ---------- unsure words (F43) ----------

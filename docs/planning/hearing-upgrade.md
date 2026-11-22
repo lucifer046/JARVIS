@@ -44,7 +44,7 @@ language support both improve (measure before / after, see "Done when").
    of the common commands (kholo / khol do = open, band karo = close, pe jao / pe switch karo = go to workspace,
    chalao / bajao = play, roko = stop, awaaz badhao / kam karo = volume up / down, Hindi numbers ek..das). Anything
    else goes to Claude as it was said.
-6. **"Always answer in English"** in Claude's instructions (`brain/claude/agent.py`); the TTS voice is English.
+6. *(Replaced by D156, 2026-11-22: Hindi replies are in Devanagari and spoken by the Hindi voice; the screen shows English letters.)* **"Always answer in English"** in Claude's instructions (`brain/claude/agent.py`); the TTS voice is English.
 7. **0.3 s tail after key release** so the last word isn't cut (part of the earlier hearing fixes).
 8. **Measurement**: log both engines' text, confidence and timing per turn (no audio is kept unless the owner opts
    in later); a usertest that runs a set of the owner's recorded phrases through both engines.

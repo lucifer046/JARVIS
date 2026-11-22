@@ -14,27 +14,51 @@ import time
 
 from jarvis.brain import orchestrator
 from jarvis.core import config
+from jarvis.stt import whisper
+from jarvis.stt.whisper import roman
 
 
-async def say(conv, text: str) -> None:
-    """Speak one reply (or only show it when muted). Captions and 'speaking' follow each clause."""
-    conv.last_reply = text
-    conv.said.append((time.monotonic(), text))  # the echo ledger (hands-free)
-    conv.mark("replied", reply=text)
+def shown(text: str) -> str:
+    """What the screen shows of Jarvis's words: English letters always (F120, D156). A Hindi reply is spoken in
+    Devanagari by the Hindi voice but captioned in Hinglish ("ठीक है" -> "theek hai"); other text is unchanged."""
+    return roman(text) if any("\u0900" <= ch <= "\u097f" for ch in text) else text
+
+
+def _learn_hindi() -> None:
+    """F126: give the voice the Hindi words the user said lately (whisper.HEARD), so a reply quoting a Hindi song
+    name in English letters is still spoken in Hindi. A dict copy: nothing slow on the voice path."""
+    from jarvis.tts import hindi  # the voice's own module (loaded with the voice)
+
+    hindi.LEARNED.clear()
+    hindi.LEARNED.update(whisper.HEARD)
+
+
+async def say(conv, text: str, progress: bool = False) -> None:
+    """Speak one reply (or only show it when muted). Captions and 'speaking' follow each clause.
+
+    progress: a progress line ("Working on it.", "Pressing share…"): it is never kept as the turn's reply or as the
+    words "say that again" repeats (F108: a cut-off answer left "Working on it." as the saved reply).
+    """
+    conv.said.append((time.monotonic(), text))  # the echo ledger (hands-free): progress lines are heard too
+    if not progress:
+        conv.last_reply = text
+        conv.mark("replied", reply=shown(text))
     if conv.voice_loading and not conv.voice_loading.done():
         await conv.voice_loading  # the first sentence after start-up waits for the model
     if not conv.speech or conv.muted:  # no sound / text only: still show it and walk the states
         conv.state.update(turn="speaking")
         conv.mark("first_words")
-        conv.bus.publish("caption", who="jarvis", text=text)
+        conv.bus.publish("caption", who="jarvis", text=shown(text))
         await asyncio.sleep(0.5)
         return
+
+    _learn_hindi()
 
     def on_clause(clause: str, index: int) -> None:
         """As each clause starts playing: 'speaking' (only now, when you can hear it) + its caption."""
         conv.state.update(turn="speaking")
         conv.mark("first_words")  # only the first clause counts (setdefault)
-        conv.bus.publish("caption", who="jarvis", text=clause, part=index)
+        conv.bus.publish("caption", who="jarvis", text=shown(clause), part=index)
 
     await conv.speech.say(text, on_clause)
 
@@ -44,9 +68,11 @@ async def say_stream(conv, chunks) -> str:
     said: list[str] = []
 
     async def keep():
-        """Pass the chunks through, keeping a copy of everything said."""
+        """Pass the chunks through, keeping a copy of everything said. The turn's reply is updated as the words
+        arrive, so an answer cut off by your next words is still saved (F108)."""
         async for chunk in chunks:
             said.append(chunk)
+            conv.mark("replied", reply=shown("".join(said).strip()))
             yield chunk
 
     if conv.voice_loading and not conv.voice_loading.done():
@@ -59,17 +85,19 @@ async def say_stream(conv, chunks) -> str:
             await conv.speak(text)
         return text
 
+    _learn_hindi()
+
     def on_clause(clause: str, index: int) -> None:
         """As each clause starts playing: 'speaking' (only now, when you can hear it) + its caption."""
         conv.state.update(turn="speaking")
         conv.mark("first_words")
-        conv.bus.publish("caption", who="jarvis", text=clause, part=index)
+        conv.bus.publish("caption", who="jarvis", text=shown(clause), part=index)
 
     await conv.speech.say_stream(keep(), on_clause)
     text = "".join(said).strip()
     conv.last_reply = text
     conv.said.append((time.monotonic(), text))  # the echo ledger (hands-free)
-    conv.mark("replied", reply=text)
+    conv.mark("replied", reply=shown(text))
     return text
 
 

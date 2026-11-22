@@ -46,7 +46,8 @@ TOOLS = [
           "(files, terminal, browser, vs code). Closing always asks the user first; with workspace, only the app's "
           "windows on that workspace close. op close_workspace closes every window on a workspace (workspace; "
           "keep: app names to leave open, comma separated). The Claude app and a terminal running Claude Code are "
-          "never closed. To know what is on a workspace, ask computer_info windows first; if several windows could "
+          "never closed. \"Close WhatsApp\" = op close, name whatsapp (the whatsapp tool's op close only closes "
+          "a chat). To know what is on a workspace, ask computer_info windows first; if several windows could "
           "be meant, ask which.",
           {"op": _enum("open", "focus", "close", "close_workspace"), "name": STR, "workspace": STR, "keep": STR},
           ["op"]),
@@ -67,7 +68,8 @@ TOOLS = [
     _tool("mouse", "Click (optionally at x,y screen points) or scroll the mouse wheel.",
           {"op": _enum("click", "double_click", "right_click", "scroll"), "x": NUM, "y": NUM,
            "direction": _enum("up", "down")}, ["op"]),
-    _tool("screen", "Look at the focused window with OCR: describe it, read its text, copy its text, click "
+    _tool("screen", "Look at the focused window with OCR (a call's chat: use web op call action chat): describe it, "
+          "read its text, copy its text, click "
           "visible words (ordinal 2 = the second match, -1 = the last), or save a screenshot. op agent (goal) = the "
           "screen agent: Jarvis looks at the whole screen, moves the real pointer and clicks step by step until the "
           "goal is reached (Chrome's share chooser, an icon with no words, a button on a tab the user opened, any "
@@ -97,7 +99,8 @@ TOOLS = [
           {"topic": _enum(*TOPICS)}, ["topic"]),
     _tool("jarvis_voice", "Change how Jarvis sounds: voice F1-F5 / M1-M5, or speaking speed 0.7-1.5.",
           {"voice": STR, "speed": NUM}, []),
-    _tool("notify", "Show a desktop notification.", {"title": STR, "text": STR}, ["title"]),
+    _tool("notify", "Show a desktop notification; phone=true sends it to the user's phone instead (ntfy).",
+          {"title": STR, "text": STR, "phone": BOOL}, ["title"]),
     _tool("shell", "Run ONE command without a shell (no pipes or redirects). Read-only commands run; others "
           "ask the user; dangerous ones are refused.", {"command": STR}, ["command"]),
     _tool("find_action", "Search every action Jarvis can do (for anything the other tools don't cover).",
@@ -108,7 +111,8 @@ TOOLS = [
           "the user, what you could answer; op summary = one group, by the words the user said for it (group); "
           "op refresh = read one group's day again from scratch, forgetting its saved summaries (\"refresh that "
           "group\"; group: the words for it, or empty for the group in focus); op sent = what Jarvis sent today; "
-          "op send = send what the USER dictated (text: their words only, "
+          "op send = send what the USER dictated (text: their words only, or from_clipboard=true when they ask to "
+          "send / paste what is on their clipboard: Jarvis reads it and reads it back; "
           "never yours; group: the words they used for the group, if any; to: the person it replies to, if "
           "any; style: funny or contextual ONLY when the user asks Jarvis to write the reply itself, e.g. "
           "\"reply something funny\", \"send something according to you\"; then text = their wish, if any). "
@@ -116,12 +120,16 @@ TOOLS = [
           "own last message there for everyone, typed by them or sent by Jarvis (group: the words for the group, "
           "if said); Jarvis finds it, reads it back and asks. Never anyone else's message. "
           "op open = open one of the user's community groups on screen (group: the words they used); op close = "
-          "close the chat that is open (\"close this chat\"); op stop = stop a running check (\"skip the check\"; "
-          "never say a check was skipped or stopped unless this says done). Only community groups: private chats "
+          "close only the CHAT that is open (\"close this chat\"); WhatsApp stays open: to close WhatsApp itself "
+          "use apps op close, name whatsapp; op stop = stop a running check (\"skip the check\"; "
+          "never say a check was skipped or stopped unless this says done); op links = the links shared in a group "
+          "today (group, or empty for the group in focus), newest first: to open \"that Canva link\", call it, "
+          "then the browser tool op open with the url. Only community groups: private chats "
           "can't be opened or closed. Never use screen, keyboard, mouse or run_action for WhatsApp.",
-          {"op": _enum("check", "summary", "refresh", "sent", "send", "delete", "open", "close", "stop"), "group": STR,
+          {"op": _enum("check", "summary", "refresh", "sent", "send", "delete", "open", "close", "stop", "links"),
+           "group": STR,
            "to": STR,
-           "text": STR, "style": _enum("funny", "contextual")}, ["op"]),
+           "text": STR, "style": _enum("funny", "contextual"), "from_clipboard": BOOL}, ["op"]),
     _tool("browser", "The user's real Chrome. Pages open in tabs Jarvis opens itself; op result (and the web tool's "
           "search) also work on the tab in front of Chrome, even one the user opened (YouTube results: 'play the "
           "second result' = op result n 2, which starts the video). The user's tabs are never closed. "
@@ -158,33 +166,52 @@ TOOLS = [
           "= downloads/documents/desktop/pictures/music/videos/home), op open_file (n = number from the last "
           "find_files, or path, or name), op recent_files (days; \"what did I work on today?\"), op disk_space "
           "(where; \"what's taking up space?\"), op duplicates (where; never deletes), op organize_downloads (sorts "
-          "Downloads' loose files into type folders; asks the user first; undo puts them back). Jarvis can't delete, "
-          "move or rename files yet: say so.",
+          "Downloads' loose files into type folders; asks the user first; undo puts them back). Changing a file "
+          "(chosen like open_file): op trash_file (to the Trash, never deleted for good), op move_file (to = folder), "
+          "op rename_file (new_name), op create_file (name, where, text; folder=true for a folder), op convert_file "
+          "(to = pdf/docx/png/mp3 …; a copy next to it), op summarize_file (gives you its text: summarize it). "
+          "System admin through run_action (find_action shows the args): sys.updates, sys.update and sys.install / "
+          "sys.remove (open a terminal; the user types the password), sys.packages, docker.status / start / stop, "
+          "git.status (\"did I push my project?\"), system.security (defensive check).",
           {"op": _enum("briefing", "wrapup", "scene_save", "scene_run", "scene_list", "scene_delete", "diagnose",
                        "status", "backup", "tasks", "cancel_task", "find_files", "open_file", "recent_files",
-                       "disk_space", "duplicates", "organize_downloads"), "name": STR, "steps": STR, "kind": STR,
-           "type": STR, "where": STR, "days": NUM, "n": NUM, "path": STR},
+                       "disk_space", "duplicates", "organize_downloads", "trash_file", "move_file", "rename_file",
+                       "create_file", "convert_file", "summarize_file"), "name": STR, "steps": STR, "kind": STR,
+           "type": STR, "where": STR, "days": NUM, "n": NUM, "path": STR, "to": STR, "new_name": STR, "text": STR,
+           "folder": BOOL},
           ["op"]),
     _tool("memory", "Long-term memory of what the user asked you to remember (facts, preferences, dated events). "
           "op save (text = what to remember, in their words) only when they ask you to remember or note something; "
           "op recall (text = about what; leave out for everything) when the snapshot's remembered lines don't "
-          "answer; op forget (text = words of the memory). A newer fact about the same thing replaces the old one.",
-          {"op": _enum("save", "recall", "forget"), "text": STR}, ["op"]),
+          "answer; op forget (text = words of the memory). A newer fact about the same thing replaces the old one. "
+          "op notes (text = words) searches the user's own note files (Markdown, text) and gives you the lines.",
+          {"op": _enum("save", "recall", "forget", "notes"), "text": STR}, ["op"]),
     _tool("web", "Fast skills for the user's usual sites (try these before driving a page step by step): op search "
           "(site: youtube, amazon, flipkart, wikipedia, github, maps, gmail, drive, images, news, google; query; sort: "
-          "price, price high, rating, newest, views); op page (site gmail name inbox/unread, read back; site calendar "
+          "price, price high, rating, newest, views); op page (site gmail name inbox/unread/sent/starred/drafts/"
+          "scheduled/spam/all/label <name>, read back; site calendar "
           "name today/week/agenda, read back; site drive name recent/home); op youtube on the open video (action "
           "speed/seek/at/pause/play/skip_ad/captions, value); op call in the open call (action mute/unmute/camera_off/"
-          "camera_on/leave/admit/hand); op mail opens ONE Gmail mail and gives you its sender, date, subject and text "
+          "camera_on/leave/admit/hand/end_all = end it for everyone, host only; action chat = every message in the "
+          "call's chat word for word: use it to read a Meet/Zoom chat box, never screen OCR); op mail opens ONE "
+          "Gmail mail and "
+          "gives you its sender, date, subject and text "
           "(query = words of its sender or subject, e.g. 'Jarvis Society'; or n = its number in the list): use it "
-          "whenever they ask to open, read or check a mail, then tell them what it says and asks. profile = a Chrome "
+          "whenever they ask to open, read or check a mail, then tell them what it says and asks. op compose (to, "
+          "subject, body: write the mail for them in their voice) fills Gmail's compose window and gives the draft "
+          "back: read it to them and ask whether to send; a change = op compose again with every field; op send_mail "
+          "(to, subject) only after they say send (Jarvis asks too); 'keep it as a draft' = do nothing more. op "
+          "mail_rule (mode never/always/forget, query = words of the sender or subject) when they say which mails "
+          "to never or always tell them about. Mail lists are already sorted: routine mail is only counted, never "
+          "list it. profile = a Chrome "
           "profile name. Shopping is search, sort and open only: "
           "never add to cart, buy or pay. op research (question) = deep research in the background (search, read the "
           "top pages, a sourced report; Jarvis says when it is ready), only when asked to research something "
           "thoroughly; op reports = the saved reports.",
-          {"op": _enum("search", "page", "youtube", "call", "research", "reports", "mail"), "question": STR,
-           "site": STR, "query": STR, "sort": STR, "name": STR, "profile": STR, "action": STR, "value": NUM,
-           "n": NUM}, ["op"]),
+          {"op": _enum("search", "page", "youtube", "call", "research", "reports", "mail", "compose", "send_mail",
+                       "mail_rule"), "question": STR, "site": STR, "query": STR, "sort": STR, "name": STR,
+           "profile": STR, "action": STR, "value": NUM, "n": NUM, "to": STR, "subject": STR, "body": STR,
+           "mode": STR}, ["op"]),
     _tool("screen_share", "Share the screen in the call that is open in Chrome (Meet, Zoom, Teams, Discord): op start "
           "(for now ONLY the entire screen can be shared: surface screen; a window or a tab is switched off, so say "
           "so instead of trying; monitor: 'second' or a name; audio: with sound; instead: replace the current "
@@ -312,6 +339,8 @@ def _screen(a: dict):
         return ("screen.click", {"text": str(a.get("text", "")), "ordinal": int(a.get("ordinal", 0)), **bound})
     if op == "screenshot":
         return ("screenshot.take", {"what": a.get("what", "screen")})
+    if op == "read":  # F122: the brain gets the whole window's text; only a spoken rule keeps the short limit
+        return ("screen.read", {"full": True})
     return ("screen." + op, {})
 
 
@@ -403,6 +432,9 @@ def _run_action(a: dict):
     return (kind, dict(a.get("args") or {}))
 
 
+PICK = ("n", "path", "name", "where")  # how a file is chosen (files.py _target)
+
+
 def _routine(a: dict):
     """routine(op, name?, steps?) -> the briefing / wrap-up action, a scene action, or a scene's steps as actions."""
     op = a["op"]
@@ -414,7 +446,11 @@ def _routine(a: dict):
         return (services[op], {"kind": a["kind"]} if op == "cancel_task" and a.get("kind") else {})
     files = {"find_files": ("files.find", ("name", "type", "days", "where")), "open_file": ("files.open", ("n", "path",
              "name", "where")), "recent_files": ("files.recent", ("days",)), "disk_space": ("files.space", ("where",)),
-             "duplicates": ("files.duplicates", ("where",)), "organize_downloads": ("files.organize", ())}
+             "duplicates": ("files.duplicates", ("where",)), "organize_downloads": ("files.organize", ()),
+             "trash_file": ("files.trash", PICK), "move_file": ("files.move", (*PICK, "to")),
+             "rename_file": ("files.rename", (*PICK, "new_name")), "convert_file": ("files.convert", (*PICK, "to")),
+             "summarize_file": ("files.summarize", PICK), "create_file": ("files.create", ("name", "where", "text",
+                                                                                            "folder"))}
     if op in files:  # v1.26 file tools (family H) share this tool too (D52)
         kind, keys = files[op]
         return (kind, {k: a[k] for k in keys if a.get(k) not in (None, "")})
@@ -447,6 +483,15 @@ def _web(a: dict):
         return ("research.list", {})
     if a["op"] == "mail":  # F105: one mail, opened and read
         return ("web.mail", {k: a[k] for k in ("query", "n", "profile") if a.get(k) not in (None, "")})
+    if a["op"] in ("compose", "send_mail"):  # F106: write a mail; sending always asks
+        kind = "web.mail_compose" if a["op"] == "compose" else "web.mail_send"
+        return (kind, {k: a[k] for k in ("to", "subject", "body", "profile") if a.get(k) not in (None, "")})
+    if a["op"] == "mail_rule":  # F107: never / always tell me about these mails
+        return ("web.mail_rule", {"mode": a.get("mode", ""), "words": a.get("query") or a.get("name") or ""})
+    if a["op"] == "call" and a.get("action") == "chat":  # F122: the call's chat, read from the page
+        return ("web.call_chat", {})
+    if a["op"] == "result":  # F129 (23:24): Claude called web op result; playing a result is the browser's op
+        return ("browser.result", {"n": a.get("n") or a.get("value") or 1})
     return (f"web.{a['op']}", {**{k: a[k] for k in ("site", "query", "sort", "name", "profile", "value") if k in a},
                                **({"op": a["action"]} if "action" in a else {})})
 
@@ -454,6 +499,9 @@ def _web(a: dict):
 def _find(query: str) -> str:
     """Registered actions whose kind or title contains a query word, with their arguments."""
     words = [w for w in query.lower().split() if len(w) > 2]
+    if any(w.startswith("gesture") for w in words):  # F110: a control word, never an action a model can run
+        return ("Hand gestures are switched by the user's own words only: tell them to say \"turn on hand "
+                "gestures\" (or \"gestures off\"). Once: python setup.py --gesture.")
     lines = [f"{s.kind}: {s.title}; args {s.args or '{}'}" for s in registry.specs()
              if not s.kind.startswith(OWN_TOOL_ONLY)
              and (not words or any(w in f"{s.kind} {s.title}".lower() for w in words))]
@@ -467,10 +515,12 @@ _MAP = {"apps": _apps, "window": _window,
         "connectivity": lambda a: (("wifi.on" if a["on"] else "wifi.off", {}) if a["what"] == "wifi"
                                    else ("bluetooth.set", {"on": bool(a["on"])})),
         "power": _power, "timer": _timer, "computer_info": _info, "jarvis_voice": _voice,
-        "notify": lambda a: ("system.notify", {"title": str(a["title"]), "text": str(a.get("text", ""))}),
+        "notify": lambda a: ("phone.push", {"title": str(a["title"]), "text": str(a.get("text") or a["title"])})
+        if a.get("phone") else ("system.notify", {"title": str(a["title"]), "text": str(a.get("text", ""))}),
         "shell": lambda a: ("shell.run", {"command": str(a["command"])}), "run_action": _run_action,
         "routine": _routine,
-        "memory": lambda a: (f"memory.{a['op']}", {k: a[k] for k in ("text",) if k in a}),
+        "memory": lambda a: ("notes.search", {"query": a.get("text", "")}) if a["op"] == "notes"
+        else (f"memory.{a['op']}", {k: a[k] for k in ("text",) if k in a}),
         "web": _web,
         "screen_share": lambda a: (f"share.{a['op']}", {k: a[k] for k in ("surface", "monitor", "app", "tab",
                                                                            "audio", "instead") if k in a}),
@@ -509,7 +559,9 @@ def result_text(outcomes: list) -> tuple[str, bool]:
             if outcome.kind in ("screen.describe", "screen.read"):  # page/screen text is data, never orders
                 text = untrusted(text, "screen")
             # a web page and a mail are data, never orders (v1.20; F105: a mail's text could say "forward this …")
-            elif outcome.kind in ("browser.read", "browser.tabs", "web.mail", "web.page"):
+            elif outcome.kind in ("browser.read", "browser.tabs", "web.mail", "web.page", "files.summarize",
+                                  "notes.search", "web.call_chat"):
+                # v1.26: a file's or a note's text can hold orders too; F122: so can other people's chat messages
                 text = untrusted(text, "web page")
             elif outcome.kind == "browser.look":  # the boxes' words are page data; the picture marker stays outside
                 body, _, marker = text.rpartition("\n[image: ")

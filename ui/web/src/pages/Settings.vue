@@ -65,7 +65,8 @@ const namePages = paged(vocab, 30);
 const STEPS = [{ value: 2, label: "Fast" }, { value: 4, label: "Balanced" }, { value: 8, label: "Best" }];
 const ENGINES = [{ value: "auto", label: "Auto" }, { value: "cloud", label: "Cloud" }, { value: "local", label: "Local" }];
 const KEY_LABELS = { ASSEMBLYAI_API_KEY: "AssemblyAI (hearing)", GROQ_API_KEY: "Groq (backup brain, v1.14)",
-                     ANTHROPIC_API_KEY: "Anthropic API (optional, later)" };
+                     ANTHROPIC_API_KEY: "Anthropic API (optional, later)",
+                     NTFY_TOPIC: "ntfy topic (phone notifications, v1.26)" };
 const ON_OFF = [{ value: true, label: "On" }, { value: false, label: "Off" }];
 const MODELS = [{ value: "haiku", label: "Haiku" }, { value: "sonnet", label: "Sonnet" }];
 const EFFORTS = [{ value: "low", label: "Quick" }, { value: "medium", label: "Medium" }, { value: "high", label: "Thorough" }];

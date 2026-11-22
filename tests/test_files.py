@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from jarvis.actions import files, registry
+from jarvis.actions import file_edit, files, registry  # noqa: F401  (importing registers them)
 from jarvis.brain.claude import tools as claude_tools
 from jarvis.brain.fastpath import rules
 from jarvis.hands import tools
@@ -164,3 +164,94 @@ def test_claude_reaches_the_file_tools_through_the_routine_tool():
     assert [(a.kind, a.args) for a in actions] == [("files.find", {"name": "resume", "type": "pdf"})]
     actions = claude_tools.to_actions("routine", {"op": "organize_downloads"})
     assert [(a.kind, a.args) for a in actions] == [("files.organize", {})]
+
+
+# ---------- part 2: change, read and convert files (D152) ----------
+
+def run_with_undo(kind, args):
+    """Run an action the way the gate does (snapshot first) and give back the undo for it."""
+    spec = registry.get(kind)
+    saved = spec.snapshot(args)
+    result = spec.run(args)
+    return result, lambda: spec.undo(args, saved)
+
+
+def test_trash_moves_to_the_desktop_trash_with_a_restore_note_and_undo_brings_it_back(home):
+    report = make(home / "Documents/old report.pdf")
+    result, undo = run_with_undo("files.trash", {"path": "Documents/old report.pdf"})
+    trashed = home / ".local/share/Trash/files/old report.pdf"
+    assert result == "Moved old report.pdf to the trash." and trashed.exists() and not report.exists()
+    info = (home / ".local/share/Trash/info/old report.pdf.trashinfo").read_text()
+    assert "Path=" in info and "old%20report.pdf" in info  # the file manager can restore it too
+    undo()
+    assert report.exists() and not trashed.exists()
+    with pytest.raises(PermissionError):
+        registry.get("files.trash").run({"path": "Downloads"})  # never a whole main folder
+    with pytest.raises(PermissionError):
+        registry.get("files.trash").run({"path": ".config"})  # never a hidden one
+
+
+def test_move_and_rename_never_overwrite_and_undo_puts_them_back(home):
+    make(home / "Downloads/notes.txt", "new")
+    make(home / "Documents/notes.txt", "old")
+    result, undo = run_with_undo("files.move", {"path": "Downloads/notes.txt", "to": "documents"})
+    assert result == "Moved notes.txt to Documents." and (home / "Documents/notes (2).txt").read_text() == "new"
+    undo()
+    assert (home / "Downloads/notes.txt").exists()
+    result, undo = run_with_undo("files.rename", {"path": "Downloads/notes.txt", "new_name": "lecture 5"})
+    assert result == "Renamed notes.txt to lecture 5.txt." and (home / "Downloads/lecture 5.txt").exists()
+    with pytest.raises(FileExistsError):
+        registry.get("files.rename").run({"path": "Downloads/lecture 5.txt", "new_name": "lecture 5.txt"})
+    undo()
+    assert (home / "Downloads/notes.txt").exists()
+
+
+def test_create_makes_a_folder_or_a_file_and_undo_only_removes_it_while_unchanged(home):
+    result, undo = run_with_undo("files.create", {"name": "Semester 5", "folder": True})
+    assert result == "Made the folder Documents/Semester 5." and (home / "Documents/Semester 5").is_dir()
+    undo()
+    assert not (home / "Documents/Semester 5").exists()
+    _, undo = run_with_undo("files.create", {"name": "todo.txt", "where": "documents",
+                                             "text": "buy milk"})
+    (home / "Documents/todo.txt").write_text("buy milk and eggs")  # you changed it since: undo leaves it
+    undo()
+    assert (home / "Documents/todo.txt").exists()
+
+
+def test_summarize_reads_text_and_word_files(home):
+    import zipfile
+    make(home / "Documents/plan.md", "# Plan\n\nFinish the lab report by Friday.")
+    assert "Finish the lab report by Friday." in registry.get("files.summarize").run({"path": "Documents/plan.md"})
+    with zipfile.ZipFile(home / "Documents/letter.docx", "w") as archive:
+        archive.writestr("word/document.xml", "<w:p><w:t>Dear Sir,</w:t></w:p><w:p><w:t>I resign.</w:t></w:p>")
+    assert "Dear Sir,\nI resign." in registry.get("files.summarize").run({"path": "Documents/letter.docx"})
+    from jarvis.actions.gate import Outcome
+    wrapped, _ = claude_tools.result_text([Outcome("done", "x", kind="files.summarize")])
+    assert "<untrusted" in wrapped  # a file's text is data, never orders
+
+
+def test_convert_runs_the_right_program_and_never_touches_the_original(home, monkeypatch):
+    photo = make(home / "Pictures/cat.png", "png")
+    commands = []
+
+    def fake(args, timeout, stdin):
+        commands.append(args)
+        (home / "Pictures/cat.jpg").write_text("jpg")  # the program made the new file
+        return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+    monkeypatch.setattr(tools, "EXEC", fake)
+    result, undo = run_with_undo("files.convert", {"path": "Pictures/cat.png", "to": "jpg"})
+    assert result == "Made cat.jpg next to cat.png." and commands[0][0] == "magick" and photo.exists()
+    undo()
+    assert not (home / "Pictures/cat.jpg").exists() and photo.exists()
+    with pytest.raises(ValueError, match="can't turn"):
+        registry.get("files.convert").run({"path": "Pictures/cat.png", "to": "mp3"})
+
+
+def test_claude_changes_files_through_the_routine_tool():
+    def kinds(given):
+        return [(a.kind, a.args) for a in claude_tools.to_actions("routine", given)]
+    assert kinds({"op": "trash_file", "n": 2}) == [("files.trash", {"n": 2})]
+    assert kinds({"op": "rename_file", "name": "resume", "new_name": "CV"}) == [
+        ("files.rename", {"name": "resume", "new_name": "CV"})]
+    assert kinds({"op": "convert_file", "path": "a.docx", "to": "pdf"}) == [("files.convert", {"path": "a.docx",
+                                                                                               "to": "pdf"})]

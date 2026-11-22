@@ -30,9 +30,10 @@ Steps come from [BUILD-ORDER.md](../../docs/overview/BUILD-ORDER.md). When a ste
 | [v1.23](v1.23.md) | Site skills and recipes | M5 | **done** (benchmark 8/8 live; Google API lane needs your OAuth; your live try pending) | 2026-11-21 |
 | [v1.24](v1.24.md) | Long-term memory | M6 | **done** (memory model downloads with `python setup.py`; your live try pending) | 2026-11-21 |
 | [v1.25](v1.25.md) | Proactive, research, scenes | M6 | **done** (research's report writing not tried live: it uses your Claude plan; your live try pending) | 2026-11-21 |
-| [v1.26](v1.26.md) | System services | M6 | **partly done**: diagnosis, background tasks + Tasks page, backups, status report, file tools part 1 (D151); the rest still to do (see the log) | 2026-11-21 |
+| [v1.26](v1.26.md) | System services | M6 | **done except study tools, one inbox, local-model control, KDE Connect**: diagnosis, tasks, backups, status (D139); file tools (D151); file changes, sysadmin, security check, dry run, notes, phone push (D152); Gmail bugs F106–F108 and F109 fixed first | 2026-11-21 |
 | [v1.30](v1.30.md) | Screen agent: see, move the pointer, click (built before v1.27–v1.29, D140) | M7 | **done** in code and tests (bugs F38–F59 fixed, several found in live tests; Jarvis restarted on it 11:04; your live try pending: Meet join, share through Chrome's dialog, YouTube search, the faster hearing) | 2026-11-21 |
-| v1.27 | Hand gesture | M6 | not started | — |
+| [v1.27](v1.27.md) | Hand gesture | M6 | **done** (Kayra's suites pass on Jarvis's copy; your live camera try pending) | 2026-11-21 |
+| gesture accuracy | Gesture accuracy upgrade: camera input, palm fit + Kalman, 3D pinch, optional GPU model ([plan](../../docs/planning/gesture-accuracy.md)) | M6 | **planned**, before v1.28 | — |
 | v1.28 | Phone and LAN access (D71) | M7 | not started | — |
 | v1.29 | Ship it | M7 | not started | — |
 

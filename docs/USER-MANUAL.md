@@ -95,8 +95,11 @@ Whisper). Groq's text is used (it hears Hindi, song names too, written in Roman 
 backup when Groq hears nothing or fails (`stt.primary: cloud` in config brings back the old AssemblyAI-first
 order). Common Hinglish commands are instant ("WhatsApp kholo",
 "Chrome band karo", "awaaz badhao", "workspace 5 pe jao aur wahan WhatsApp open karo"); everything else goes to
-Claude as you said it. Jarvis always answers in English, and text you dictate (a WhatsApp reply) is sent
-exactly as spoken.
+Claude as you said it. When Groq hears Hindi, its words always win over AssemblyAI (which knows only English), and
+Jarvis also gets the same words in Hindi script, so song and film names are right. Jarvis answers in English, but the
+Hindi words it quotes (a song name, a WhatsApp message) are spoken by the Hindi voice and shown in English letters
+("Here is your song tu shayar hai main teri shayri"); searches are typed in English letters. Text you dictate (a
+WhatsApp reply) is sent exactly as spoken.
 
 **Tips for best hearing:**
 - Speak normally, right after pressing the key. Short pauses are fine; the key ends the turn, not silence.
@@ -180,7 +183,17 @@ handle them.
   tab, not a new one.
 - on the open YouTube video: "play at 1.5x speed", "skip forward 10 seconds", "go back 30 seconds", "skip the ad"
 - in the open call: "mute me", "unmute me", "turn off my camera", "admit them", "raise my hand", "leave the call"
-  *(asks)*
+  *(asks)*, "end the call for everyone" *(asks; only works when you are the host)*
+- "read the chat box of this meet": Jarvis reads every message in the call's chat from the page itself (sender,
+  time, whole text), opening the chat panel if it is closed. Other windows: "read my screen" gives Claude all the
+  window's text in reading order, so a side panel isn't cut off or mixed up.
+- from WhatsApp: "open the Canva link from the RCs Team Heads group in Chrome": Jarvis reads the links shared in that
+  group today (newest first) and opens the one you mean.
+- "send what's on my clipboard to the PR team group": Jarvis reads your clipboard and reads it back word for word
+  before sending (text only; images can't be sent yet). Groups can be named by their initials ("PR team" = Public
+  Relations Core Team); initials that fit two groups get "which one?".
+- WhatsApp may stay on another workspace: Jarvis never pulls it to the front. "What's new in X" reads just that
+  group; a full check reads your most recent chats and says so (a hidden window can't scroll its list).
 - Shopping is search, sort and open only: Jarvis never adds to cart, buys or pays.
 - **Recipes**: after doing something on a site, say "remember this as attendance"; later "run recipe attendance"
   repeats it without asking Claude. "What recipes do I have?" lists them.
@@ -217,7 +230,44 @@ handle them.
 - "organize my downloads" → loose files go into Documents/, Images/, Videos/, Audio/, Archives/, Installers/ inside
   Downloads. It asks first (a short countdown at "free"); unfinished downloads, files from the last 2 minutes,
   folders and unknown types stay; nothing is deleted or overwritten; "undo" puts every file back.
-- Not yet: delete, move, rename or create files (a later part of v1.26).
+- "move the second file to the trash", "move my resume to documents", "rename the budget file to budget 2026",
+  "make a folder called Semester 5", "convert my report to pdf", "summarize the lab plan" (Claude does these; the
+  file is chosen like "open"). Trash is the desktop's Trash, never deleted for good; nothing is overwritten (a
+  taken name gets " (2)"); every change asks at safety level "ask" (trash also at "task"); "undo" puts it back.
+  Convert uses LibreOffice (documents), ImageMagick (pictures) or ffmpeg (sound and video), and makes a copy.
+
+**System admin** (Jarvis never types your password: anything that needs root opens a terminal where you type it)
+- "check for updates" / "is my system up to date" → how many updates wait (pacman and the AUR) and if the kernel is
+  one; "update my system" → opens Omarchy's updater in a terminal *(asks)*.
+- "is htop installed", "install htop" *(asks; a terminal opens)*; Claude can also count packages or remove one.
+- "docker status" / "what containers are running"; Claude can start or stop one *(stopping asks)*.
+- "git status", "which projects have uncommitted changes", "did I push my parser project".
+- "run a security check" → firewall, ports open to your network, SSH server, failed logins, waiting updates, disk
+  encryption, screen lock, Jarvis's own key file; the worst first. Nothing is changed.
+
+**Notes and your phone**
+- "search my notes for eigenvalues" / "what do my notes say about the exam" → your .md / .txt / .org notes in
+  Documents and ~/Notes (code projects are skipped; set `notes.folder` to choose a folder); then "open the first
+  file".
+- "send buy milk to my phone" → a notification through the ntfy app. Once: install ntfy on the phone, subscribe to a
+  topic name only you know, and put that name in Settings → keys → "ntfy topic".
+
+**Dry run** (a preview of what Jarvis would do)
+- "dry run on" (or "preview mode", "just tell me what you would do"): from now on Jarvis only says what each request
+  would do and whether it would ask, and changes nothing (looking things up still works). "dry run off" to act
+  again. Every start of Jarvis is a normal one.
+
+**Hand gestures** (v1.27, off unless you turn them on; once: `python setup.py --gesture`)
+- "turn on hand gestures" → the camera (its light shows it, and a notification says so) follows your hand: point to
+  move the pointer, pinch to click, pinch with the middle finger for a right click, two fingers up or down to
+  scroll, make a fist to pause. "gestures off" turns them and the camera off. The companion panel has a
+  "Gestures" button and says "camera on" while it is.
+- While Jarvis is asking you something, or while you share your screen, the hand moves nothing.
+- The pointer follows your palm (not the fingertip) and glides at your screen's refresh rate, so it stays still
+  when your hand is still and doesn't jump when you pinch. Calmer or snappier: `spring_hz` in `[gesture]` (18;
+  lower = silkier). Trackpad style: `pointer_mode = "relative"` (make a fist to lift, like picking up a mouse).
+  Kayra's original motion: `motion = "kayra"`.
+- Check it: `python usertests/gesture.py` (what is installed), `--live 15` (camera on for 15 s, pointer not moved).
 
 **Screen sharing** (in the call open in Chrome: Meet, Zoom web, Teams, Discord)
 - "share my screen", "share my second screen", "share my screen with sound", "share my whole screen instead",

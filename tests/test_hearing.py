@@ -290,11 +290,13 @@ def test_the_second_part_waits_for_the_yes_to_the_first(monkeypatch):
     assert asyncio.run(scenario()) == [] and ran == ["test.f34ask", "test.f34go"]
 
 
-def test_claude_is_told_to_always_answer_in_english():
+def test_claude_answers_in_english_but_quotes_hindi_in_devanagari():
+    """F126 (owner, 11-22: "it can give me the output in English"): replies stay English; a quoted Hindi song name
+    or message is written in Devanagari so the Hindi voice says it; tool arguments get English letters."""
     from jarvis.brain.claude import agent
 
     prompt = agent.system_prompt()
-    assert "Always answer in English" in prompt and "exactly as spoken" in prompt
+    assert "Always answer in English" in prompt and "Devanagari" in prompt and "English letters" in prompt
 
 
 def test_an_empty_cloud_stops_waiting_once_groq_has_the_words():
@@ -369,6 +371,14 @@ def test_devanagari_is_written_the_way_hinglish_is_typed():
     assert whisper.roman("play तुम ही हो") == "play tum hi ho"
 
 
+def test_the_unspoken_a_inside_a_hindi_word_is_dropped():
+    """F125 (11-22 22:47): "कितनी" came out "kitani". Hindi doesn't say the "a" between a vowel and a consonant
+    with its own vowel, so song names and captions are spelled the way people type them."""
+    assert whisper.roman("बैटरी कितनी है") == "baitri kitni hai"
+    assert whisper.roman("तू शायर है मैं तेरी शायरी") == "tu shayar hai main teri shayri"
+    assert whisper.roman("करना समझ रिश्ता कहानी") == "karna samajh rishta kahani"  # first syllable and last kept
+
+
 def test_hindi_groq_writes_in_devanagari_reaches_jarvis_in_roman_letters(monkeypatch):
     """Live check 11-21: "तुम ही हो गाना चलाओ" came back from Groq in Devanagari (language Hindi) and was passed
     on as it was; only the Urdu retry was converted."""
@@ -391,6 +401,20 @@ def test_a_hanging_groq_is_not_waited_for_when_the_cloud_has_words(monkeypatch):
     assert heard.timings["final_after_release"] < 1000 and time.perf_counter() - started < 1.8
 
 
+def test_groq_is_waited_for_longer_when_the_cloud_is_unsure(monkeypatch):
+    """F124 (11-21 20:39): the cloud's "in rc team group send a maths" (0.72) won because Groq's full Hindi sentence
+    came 1.6 s after release. An unsure cloud gives Groq UNSURE_WAIT_S; a confident one still only SECOND_WAIT_S."""
+    monkeypatch.setattr(listen, "SECOND_WAIT_S", 0.2)
+    monkeypatch.setattr(listen, "UNSURE_WAIT_S", 1.0)
+    groq = {"text": "In RC team group send maths ka to khun se rishta rehta hi hai", "language": "Hindi"}
+    heard, _ = two_ear_turn(monkeypatch, fake_cloud("in rc team group send a maths", confidence=0.72), groq,
+                            groq_delay=0.5)
+    assert heard.engine == "groq" and "rishta" in heard.text
+    heard, _ = two_ear_turn(monkeypatch, fake_cloud("open whatsapp", confidence=0.9), {"text": "open whatsapp now"},
+                            groq_delay=0.5)
+    assert heard.engine == "cloud"
+
+
 def test_a_slow_groq_is_still_waited_for_when_the_cloud_heard_nothing(monkeypatch):
     monkeypatch.setattr(listen, "SECOND_WAIT_S", 0.2)
     heard, _ = two_ear_turn(monkeypatch, fake_cloud(""), {"text": "skip"}, groq_delay=0.5)
@@ -408,3 +432,53 @@ def test_groq_first_keeps_the_cloud_when_only_its_words_are_a_known_command():
     pick = whisper.choose_groq_first("tom he who song", 0.7,
                                      {"text": "play tum hi ho song", "language": "English"}, known)
     assert pick.engine == "groq"  # neither is a known command: Groq first, as before
+
+
+def test_hindi_heard_by_groq_wins_even_over_a_known_command():
+    """F123 (11-22 22:47): "battery kitni hai?" -> the cloud's "battery" (a rule) won. When Groq says the speech was
+    Hindi, the English-only cloud can't have heard it right: Groq's words are used."""
+    pick = whisper.choose_groq_first("battery", 0.83, {"text": "battery kitni hai?", "language": "Hindi"},
+                                     lambda text: text == "battery")
+    assert (pick.text, pick.engine) == ("battery kitni hai?", "groq")
+
+
+def test_a_hindi_turn_also_gets_its_words_in_hindi_script_for_names(monkeypatch):
+    """F129 (11-22 23:24): Groq, asked for Roman letters, wrote the song "tu hi aashiqui" as "To He Is Aashiq's".
+    For a Hindi turn the same recording is asked again as Hindi in the background: its Devanagari reaches the brain
+    (hindi_heard) and the voice (HEARD); the turn's own text is unchanged and doesn't wait for it."""
+    monkeypatch.setattr(whisper, "HEARD", {})
+    asked = []
+
+    async def ask(pcm, key, said, timeout, language=""):
+        asked.append(language)
+        if language == "hi":
+            return {"text": "यूट्यूब म्यूज़िक पर तू ही आशिक़ी गाना चलाओ", "language": "hindi"}
+        return {"text": "Play To He Is Aashiq's Song On Youtube Music", "language": "urdu"}
+
+    monkeypatch.setattr(whisper, "_ask", ask)
+
+    async def turn():
+        got = await whisper.transcribe(b"\0" * 32000, "key")
+        return got, await whisper.hindi_heard(), await whisper.hindi_heard()
+
+    got, hindi, again = asyncio.run(turn())
+    assert got["text"] == "Play To He Is Aashiq's Song On Youtube Music" and asked == ["", "hi"]
+    assert "तू ही आशिक़ी" in hindi and again == ""  # taken once
+    assert whisper.HEARD["tu"] == "तू"
+
+
+def test_an_english_turn_asks_nothing_more(monkeypatch):
+    """F129: only a turn Groq labels Hindi / Urdu gets the second (Hindi-script) request."""
+    asked = []
+
+    async def ask(pcm, key, said, timeout, language=""):
+        asked.append(language)
+        return {"text": "open youtube", "language": "english"}
+
+    monkeypatch.setattr(whisper, "_ask", ask)
+
+    async def turn():
+        await whisper.transcribe(b"\0" * 32000, "key")
+        return await whisper.hindi_heard()
+
+    assert asyncio.run(turn()) == "" and asked == [""]

@@ -25,8 +25,10 @@ class FakeLink:
 
     async def request(self, cmd, args=None, timeout=0, test=False):
         self.asked.append((cmd, dict(args or {})))
-        if cmd == "unread":
-            return [{"group": g, "unread": n, "time": ""} for g, n in self.unread.items()]
+        if cmd == "unread":  # F130: {groups, partial}; only = one group's row
+            only = (args or {}).get("only")
+            return {"groups": [{"group": g, "unread": n, "time": ""} for g, n in self.unread.items()
+                               if not only or g in only], "partial": False}
         if cmd == "read":
             return {"group": args["group"], "messages": self.messages[args["group"]][-args["count"]:]}
         if cmd == "me":  # D131: the account's name (none in these tests)
@@ -550,3 +552,84 @@ def test_a_tag_to_the_owner_whatsapp_name_is_for_the_owner():
     said = whatsapp_sort.digest([{"name": "Tech Wing", "new": 1, "sorted": True, "items": [item]}])
     assert f"{config.user_name()}, Mia tagged you in Tech Wing: When is the list due?" in said
     whatsapp_sort.ME["names"].clear()
+
+
+def test_hindi_messages_are_quoted_as_said_so_they_are_read_out_in_hindi():
+    """F128 (owner, 11-22): when a check finds Hindi chats, Jarvis should say those Hindi words in Hindi. The sorting
+    model keeps the summary in English but quotes Hindi messages as said, in Devanagari (spoken by the Hindi voice,
+    shown in English letters); the caption of such a summary is English letters."""
+    from jarvis.services import speaking, whatsapp_sort
+
+    prompt = whatsapp_sort.system_prompt(community.load())
+    assert "don't translate its key words" in prompt and "Devanagari" in prompt
+    assert speaking.shown('Karan says "ये तो एकदम vibe है".') == 'Karan says "ye to ekdam vibe hai".'
+
+
+
+def test_one_groups_news_asks_only_for_that_groups_row(monkeypatch):
+    """F130 (11-22 23:57): "check the Graphics Team group" scanned every chat for one unread count: 77 s with
+    WhatsApp on a hidden workspace. A one-group summary now asks the extension for that group's row only."""
+    from jarvis.brain import orchestrator
+    from jarvis.services import whatsapp
+
+    setup_groups()
+    events = "𝘌𝘷𝘦𝘯𝘵𝘴 𝘛𝘦𝘢𝘮 • 2026-27"
+    link = FakeLink({events: 1, "Tech Wing": 3}, {events: [message(1, "hello")]})
+
+    async def haiku(system, text):
+        return '{"summary": "A hello.", "items": []}'
+
+    monkeypatch.setattr(orchestrator, "ask_once", haiku)
+
+    class Conv:
+        whatsapp = link
+
+    asyncio.run(whatsapp.summary(Conv(), "events team"))
+    assert ("unread", {"only": [events]}) in link.asked
+
+
+def test_a_check_with_whatsapp_hidden_says_only_recent_chats_were_seen(monkeypatch):
+    """F130: with WhatsApp on a hidden workspace the extension reads only the chat rows already drawn (Chrome gives a
+    hidden window no frames, so the list can't scroll) and says partial; the digest tells the owner."""
+    from jarvis.services import whatsapp
+
+    setup_groups()
+    link = FakeLink({}, {})
+    real = link.request
+
+    async def hidden(cmd, args=None, timeout=0, test=False):
+        found = await real(cmd, args, timeout, test)
+        return {**found, "partial": True} if cmd == "unread" else found
+
+    link.request = hidden
+
+    class Conv:
+        whatsapp = link
+
+    said = asyncio.run(whatsapp.check(Conv()))
+    assert said.startswith("Nothing new") and "only checked your most recent chats" in said
+
+
+def test_an_open_whatsapp_window_is_never_brought_forward(monkeypatch):
+    """F131 (11-23 01:10): a check right after Jarvis restarted (extension not connected yet) called app.open, which
+    brings an open app forward: the owner was switched to WhatsApp's workspace. With the window open anywhere, nothing
+    is opened or focused (the channel then waits for the extension); with no window, the app is started as before."""
+    from jarvis.hands import hyprland
+    from jarvis.services import whatsapp
+
+    submitted = []
+
+    class Gate:
+        async def submit(self, action):
+            submitted.append(action.kind)
+            return type("Outcome", (), {"status": "done", "message": ""})()
+
+    class Conv:
+        gate = Gate()
+
+    clients = [{"address": "0xa", "class": "chrome-web.whatsapp.com__-Profile_1", "title": "WhatsApp",
+                "workspace": {"name": "5"}, "mapped": True}]
+    monkeypatch.setattr(hyprland, "SEND", lambda command: json.dumps(clients) if command == "j/clients" else None)
+    assert asyncio.run(whatsapp.open_app(Conv())) == "" and submitted == []
+    clients.clear()
+    assert asyncio.run(whatsapp.open_app(Conv())) == "" and submitted == ["app.open"]

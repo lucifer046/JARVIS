@@ -2,6 +2,349 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER 2026-11-22
+
+### F116 — The hand-gesture pointer wobbles · fixed 2026-11-22
+- **Seen:** the owner: "my mouse cursor is wobbling"; asked for better smoothness with no wobble.
+- **Cause (from the code, then measured):** the pointer followed the index fingertip (the noisiest landmark, and it
+  moves when pinching), moved only at the camera's 30 frames a second on a 120 Hz screen (the webcam can't do more),
+  a hard 2 px dead-zone turned slow moves into stop-then-jump, and frames were timed by processing, not capture.
+- **What changed:** D154, `services/gesture/motion.py` (Glide): palm anchor, capture times, 2-D One Euro, a soft
+  dead-zone, and a 120 Hz glide thread with a critically damped spring; tuned on `usertests/gesture_bench.py`.
+  Rest jitter 3.1 -> 0.6 px, wobble 2.9 -> 0.7, overshoot 5.5 -> 2.3 px (simulated hands). Kayra's motion stays as
+  `motion = "kayra"`. Also found: a pointer disabled during a question would not catch up afterwards (fixed in the
+  glide before release). Tests: 9 new in test_gesture.py. **Not yet felt live** (needs the camera and you).
+
+### F117 — "Close WhatsApp and open my mail …" closed only the open chat, not WhatsApp · fixed 2026-11-22
+- **Seen:** 2026-11-22 01:51:39 "Close WhatsApp and open my mail on my work profile and check out if there is
+  something." -> agent; 01:51:41 `ALLOW whatsapp.close (claude)` / `RAN whatsapp.close done: ok`. The chat closed;
+  the WhatsApp window stayed open.
+- **Cause (from the code):** Claude picked the `whatsapp` tool's `op close`, which is `whatsapp.close` = "Close the
+  open WhatsApp chat" (`actions/whatsapp.py:324`). Closing the app is `apps op close name=whatsapp` -> `app.close`.
+  The `whatsapp` tool's text (`brain/claude/tools.py`) says "op close = close the chat that is open" without saying
+  WhatsApp stays open, and ends with "Never use screen, keyboard, mouse or run_action for WhatsApp", which reads as
+  "for anything WhatsApp, use this tool". The hint "For a web app installed as an app (WhatsApp), use apps" is only
+  in the `browser` tool's text.
+- **Planned fix:** `whatsapp` tool: "op close = close only the open CHAT; WhatsApp stays open. To close WhatsApp
+  itself ('close WhatsApp', 'quit WhatsApp') use apps op close, name whatsapp." Same pointer in the `apps` tool.
+- **Files:** `jarvis/brain/claude/tools.py`.
+- **Test:** the tool texts keep that wording; `usertests/brain.py` line for "close WhatsApp and open …".
+- **What changed:** the `whatsapp` tool says op close closes only the CHAT and that closing WhatsApp itself is
+  `apps op close name whatsapp`; the `apps` tool says "Close WhatsApp" = op close, name whatsapp. Test:
+  `test_claude_is_told_whatsapps_op_close_closes_only_the_chat` (test_whatsapp_safety). **Not tried live.**
+
+### F118 — An empty `about:blank` tab is left next to Jarvis's Gmail tab (F94 seen again) · fixed 2026-11-22
+- **Seen:** 2026-11-22 01:51:43 (same request as F117): `web.page` -> "Chrome gave no tab id for the new tab in
+  Profile 1; trying once more". The retry opened Gmail; the first try's `about:blank` tab stayed. Checked live
+  (read only, `obu.user_tabs('Profile 1')`): tab 1087559686 `about:blank` with NO tab group (opened 01:51:43), tab
+  1087559699 Gmail in group `jarvis`.
+- **Cause (from OBU's code):** `createTab` (`background.js:348`) makes an `about:blank` tab, then puts it in the
+  session group, then the CLI navigates. When a step fails, the reply has no id and the tab may never have joined
+  the group. F94's cleanup in `obu.open_tab` (`browser/obu.py:205`) looks only at `session_tabs` (the jarvis group),
+  so it never sees that tab.
+- **Planned fix:** in `open_tab`, note every tab id (`user_tabs`) before the first try. When a try gives no tab id,
+  look for a NEW `about:blank` tab not in that list; if found, `claim-tab --tab-id` it into the session and
+  `navigate` it to the url instead of opening another tab. Only an `about:blank` tab that appeared during this call
+  is touched, never the owner's tabs. Retry only when no such tab is found.
+- **Files:** `jarvis/browser/obu.py`.
+- **Test:** a fake OBU where `open-tab` answers with no id and `user-tabs` shows a new ungrouped `about:blank`: it is
+  claimed and navigated, no second tab is opened.
+- **What changed:** `obu.open_tab` notes every tab of the profile (`user_tabs`) before opening. When createTab gives
+  no id and an `about:blank` tab appeared during the call, that tab is claimed into the session and sent to the url
+  instead of opening a second one; tabs that were there before (the owner's blank tabs too) are never touched.
+  Test: `test_a_stray_blank_tab_outside_the_jarvis_group_is_taken_instead_of_opening_another` (test_browser).
+
+### F119 — Chrome's "started debugging this browser" bar flashes on every Jarvis browser command · fixed 2026-11-22
+- **Seen:** the owner, 2026-11-22: the debugging bar pops up every time the extension starts using the browser, on
+  screen, every time; the owner finds it irritating.
+- **Cause:** Chrome itself draws the bar whenever an extension attaches its debugger, and no extension can hide it.
+  OBU attaches on every page command (`background.js:550` `chrome.debugger.attach`), opening a page included (the url
+  is loaded with `Page.navigate`). F75/F76/F93 only detach at the end of the turn (`turn-ended`), so the bar no
+  longer stays but appears and disappears with every command.
+- **Planned fix:** Chrome's own switch `--silent-debugger-extension-api` in `~/.config/chrome-flags.conf` (the
+  `google-chrome-stable` launcher reads it; Jarvis launches Chrome through it), then quit Chrome fully and start it
+  again. This reverses F75's "no Chrome setting is changed": record a D-number in decisions.md. Cost: Chrome no
+  longer warns when ANY extension uses the debugger, so `jarvis doctor` should show whether the flag is on and list
+  every installed extension with the `debugger` permission. The flag is the owner's machine setting: add it only
+  with the owner's OK.
+- **Files:** `~/.config/chrome-flags.conf` (owner), `jarvis/cli.py` / doctor checks, `docs/overview/decisions.md`.
+- **Test:** doctor reads the flag from the flags file and lists debugger extensions (fake profile folder); live: open
+  the mail, no bar.
+- **What changed (D155):** `jarvis doctor` has a check "Chrome debugger bar hidden": off (WARN) until
+  `--silent-debugger-extension-api` is a line in `~/.config/chrome-flags.conf`; when on, it lists every extension
+  whose manifest asks for `debugger`. **The flag itself is left to the owner** (it silences the warning for every
+  extension): add the line, quit Chrome fully, start it again. Test:
+  `test_the_doctor_reads_the_silent_debugger_flag_and_lists_debugger_extensions` (test_browser).
+
+### F120 — Hindi replies are spoken by the English voice; the owner wants Hindi speech with English-letter captions · fixed 2026-11-22
+- **Seen:** the owner, 2026-11-22: when the reply text is Hindi, speaking "crashes" (breaks up), often. The log has no
+  TTS error, no traceback and not one Devanagari line, so it is not a crash of the model: it is wrong input.
+- **Cause (from the code):** Supertonic 3 speaks Hindi, and `tts/supertonic.language_of` picks `lang="hi"` only when
+  the text has Devanagari letters. But speech-to-text turns Hindi into Hinglish in English letters (`stt/whisper.roman`,
+  D146: "तुम ही हो" -> "tum hi ho"), so the brain answers in Hinglish too ("theek hai, WhatsApp khol diya"). That has
+  no Devanagari, so it goes to the English voice, which reads "khol diya" as English words: garbled speech. Also the
+  language is chosen per whole clause: one Devanagari letter makes the English words in it Hindi too.
+- **What the owner wants:** (1) Hindi replies are SPOKEN in Hindi (the Hindi voice); (2) the text typed live on the
+  screen (the captions, `services/speaking.py` publishes `caption` at lines 34, 42, 73, and the `answer` text) stays
+  in English letters (Hinglish), never Devanagari; (3) no extra wait and no extra resources on the voice path: all
+  conversion runs in the background, clause by clause, while the previous clause is playing.
+  *Owner to confirm:* "English" on screen = English letters (Hinglish, "theek hai"), not a translation into English.
+- **Planned fix (keep Supertonic 3: lightest that speaks both with one voice, ~66M on the CPU; no new model):**
+  1. The brain's voice replies write Hindi words in Devanagari and English words (app names, "WhatsApp", "mail") in
+     English letters (one line in the Claude / Groq / LM Studio system prompts). One reply stream, no second call.
+  2. Captions and the `answer` text go through `whisper.roman` (Devanagari -> Hinglish) before they are published,
+     so the screen always shows English letters. `roman` is a plain table lookup (well under 1 ms a clause).
+  3. The streamer picks the language per piece, not per clause: a clause is split into Devanagari runs (`hi`) and
+     English runs (`en`), each rendered in the synth worker thread (D59) and joined, so "Done. अब mail खोल रहा हूँ"
+     says "mail" in English. Rendering stays one clause ahead of playback, as now.
+  4. Fallback when a reply still arrives in Hinglish (a rule's fixed reply, a learned answer): a small new
+     Hinglish -> Devanagari word table, next to the existing Hindi word list in `brain/fastpath/hinglish.py`,
+     turns known Hinglish words into Devanagari for speech only;
+     unknown words stay English. Never guessed for ambiguous words ("main", "kar" only next to other Hindi words).
+  5. The fixed phrases and the disk cache keep working: the cache key is the spoken text, so the Hindi form is
+     cached on its own; `CACHE_VERSION` bumped.
+- **Files:** `jarvis/tts/streamer.py`, `jarvis/tts/supertonic.py`, `jarvis/services/speaking.py`,
+  `jarvis/brain/claude/` and `jarvis/brain/chat_api.py` prompts, `jarvis/brain/fastpath/hinglish.py`; D-number in
+  `docs/overview/decisions.md`; `docs/subsystems/tts.md`.
+- **Test:** a reply "ठीक है, WhatsApp खोल दिया" is published as "theek hai, WhatsApp khol diya" and synthesised as
+  a `hi` piece plus an `en` piece ("WhatsApp"); a Hinglish rule reply is spoken with `lang="hi"`; first-audio time
+  unchanged (record it, AGENTS.md §6). Live: `python usertests/tts.py` with a Hindi line.
+- **What changed (D156):** (1) the brain's prompt (`brain/claude/agent.py`, shared by Groq / LM Studio) answers Hindi in
+  Devanagari with English words in English letters (replaces "always answer in English"); (2) new `tts/hindi.py`:
+  `for_speech` turns known Hinglish words into Devanagari for the voice only, `pieces` cuts a clause into Hindi /
+  English parts; `Voice._render` renders each part in its language and joins them (40 ms gap); `language_of` is
+  gone; `CACHE_VERSION` 5; (3) `speaking.shown` romanises every caption, the saved reply and the Chat page answer.
+  **Timing (measured, steps 4):** English clause ~200 ms (unchanged); mixed Hindi/English clause ~560 ms (one
+  Supertonic call per part, ~180 ms fixed cost each) against ~280 ms in one call; only the first clause of a mixed
+  reply starts later, the rest render while the one before plays. Tests: 4 new in test_tts.py, the prompt test in
+  test_hearing.py. **Not heard live:** `python usertests/tts.py` with a Hindi line.
+
+### F121 — "Paste the text on my clipboard into <group> and send it" opens the group and sends nothing · fixed 2026-11-22
+- **Seen:** 2026-11-22 20:10:14 "JARVIS OPEN MY WHATSAPP AND PASTE THE TEXT PICTURES ON MY CLIPBOARD INTO CULTURAL
+  CORE TEAM ROOP AND SEND IT" (STT: "text present" -> "TEXT PICTURES", "group" -> "ROOP") -> agent;
+  `whatsapp.open` ran, no send. Reply: "I can't send pictures from your clipboard … I can only send typed text.
+  You'll need to paste and send them yourself." 32 s.
+- **Cause (from the code):** (1) no brain tool reads the clipboard: `keymouse.clipboard()` (`hands/keymouse.py:140`)
+  exists but only `clipboard.copy` / `screen copy_text` (writes) are exposed; (2) the `whatsapp` tool's op send says
+  "text: their words only, never yours" (`brain/claude/tools.py:112`), so clipboard text has no allowed path;
+  (3) screen/keyboard for WhatsApp are forbidden by design, so Ctrl+V isn't a fallback; (4) `whatsapp.send`
+  (`actions/whatsapp.py:202`) is text only: an image on the clipboard can't be sent; (5) no fast-path rule for
+  "send / paste my clipboard to <group>", so it always waits for Claude.
+- **Planned fix:** `whatsapp.send` takes `from_clipboard: true`: the text is read with `keymouse.clipboard()` when
+  the action is built (before the read-back), so the confirmation / countdown reads the real text and the yes token
+  is bound to it; empty clipboard or an image -> "your clipboard has no text" (say unavailable, never guess). The
+  `whatsapp` tool gets `from_clipboard` and its text says "the user's words, or their clipboard when they say so".
+  A fast-path rule in `fastpath/rules.py` for "send/paste (the text on) my clipboard (in|to|into) <group>" (and
+  "… and send it"), with "roop/grup" tolerated as "group". Images on the clipboard: out of scope here (needs an
+  extension change); say so clearly.
+- **Files:** `jarvis/actions/whatsapp.py`, `jarvis/brain/claude/tools.py`, `jarvis/brain/fastpath/rules.py`,
+  `docs/subsystems/safety.md` (the read-back covers clipboard text).
+- **Test:** with a fake clipboard "Meet at 6", "send my clipboard to Example group" builds a `whatsapp.send` whose
+  read-back says "Meet at 6"; empty clipboard -> refused with "no text"; the clipboard changing after the read-back
+  doesn't change what is sent. Live: `python usertests/whatsapp.py` on the test chat.
+- **What changed:** Claude's `whatsapp` op send takes `from_clipboard`; `whatsapp_direct.direct` reads the clipboard
+  when the send is built, sends it unchanged (no polish), so the read-back and its yes carry exactly that text. An
+  empty clipboard or an image: "your clipboard has no text (an image can't be sent yet)". No fast-path rule: WhatsApp
+  sends stay a Claude-only feature by design (services/whatsapp.py). Images: still not possible (extension sends text
+  only). Tests: `test_the_text_on_the_clipboard_is_sent_as_it_is`, `test_an_empty_clipboard_is_said_and_nothing_is_sent`
+  (test_whatsapp_reply). **Not tried live.**
+
+### F122 — "Read the Meet chat box" reads half of it and says the rest is cut off · fixed 2026-11-22
+- **Seen:** 2026-11-22 19:50:08 "check out my chat box … just read it out" -> `screen.read` (1.2 s) -> "The text
+  is cut off and partly jumbled". 19:52:06 "read … both of the paragraphs" -> `screen.copy_text` + `screen.read`
+  -> again "the text is still cut off"; the second paragraph stopped mid-sentence.
+- **Cause (from the code):** (1) `screen.read` hard-stops at `SPOKEN_WORDS = 80` (`actions/screen.py:22`) and adds
+  "… and more."; Claude gets only those 80 words, and they are words of the WHOLE Chrome window (tabs, Meet buttons,
+  names, then the chat), so the chat itself gets maybe 50 of them. (2) Tesseract runs with `--psm 11` (sparse
+  text, `hands/screen.py:100`), which breaks a chat panel's wrapped lines apart; `lines()` re-sorts by y then x, so
+  lines of the video area and the chat side panel interleave -> "jumbled". (3) `screen.copy_text` puts all the text
+  on the clipboard but only returns "Copied N lines."; Claude can't read the clipboard (F121), so the retry gained
+  nothing. (4) The Meet tab is Chrome: the chat is real page text, but `browser op read` reads only tabs Jarvis
+  opened (`actions/browser.py:203`) and `web.call` has no chat op, so OCR was the only route.
+- **Planned fix (best first):** a `web.call` op `chat` that reads the Meet chat panel's messages from the page
+  (sender, time, full text; opens the panel if closed) through the extension, as untrusted data: exact text, no
+  OCR. Then for every other app: `screen.read` returns the full text to Claude (keep the 80-word limit only for
+  what is spoken when no brain is involved), a `what=region`/`focus` option or column split so a side panel is read
+  as one block (group words by Tesseract's `block_num` before sorting, and try `--psm 3`/`4` for paragraphs), and
+  the `screen` tool text: "for a Meet/Zoom chat use web op call chat, not OCR".
+- **Files:** `jarvis/browser/skills.py` + `jarvis/actions/web_skills.py` (chat op), `jarvis/actions/screen.py`,
+  `jarvis/hands/screen.py`, `jarvis/brain/claude/tools.py`.
+- **Test:** `web.call chat` on a saved Meet chat page returns both messages whole; `screen.read` of a 300-word
+  window gives Claude all 300 words; `lines()` with a two-column fixture keeps the right column's paragraph
+  together. Live: in a Meet, "read the chat box" reads every message.
+- **What changed:** (1) new `web.call_chat` (risk view): reads the call's chat panel text from the page
+  (`skills.CHAT_SCRIPT`: Meet's `data-message-id` messages, or the element labelled as the chat), opening the panel
+  with its "Chat with everyone" button when closed; the brain gets it as untrusted data (`web op call action chat`).
+  (2) `screen.read full=true` (what the screen tool now asks): up to 1500 words, one line per line, read with
+  `--psm 3` in Tesseract's reading order so a side panel stays one block; the spoken rule keeps 80 words. (3) The
+  screen tool text points a call's chat to the web tool. Tests: 3 in test_web_skills.py, 3 in test_screen.py.
+  **Not tried live** (needs a Meet with a chat; Meet's page layout can change: if the chat isn't found, the error
+  says so and screen OCR still works).
+
+### F123 — A Hindi question loses to the English-only engine when its one word is a command · fixed 2026-11-22
+- **Seen:** 2026-11-22 22:47:08 "battery kitni hai?": Groq heard "batari kitani hai?" (language Hindi), AssemblyAI
+  heard "battery"; the referee took "battery" ("only the cloud's words are a known command").
+- **Cause:** `whisper.choose_groq_first` checked "is only the cloud's text a rule" before looking at Groq's language.
+- **What changed:** when Groq says the speech was Hindi, Groq wins (AssemblyAI knows only English). Test:
+  `test_hindi_heard_by_groq_wins_even_over_a_known_command` (test_hearing).
+
+### F124 — A slow Groq drops a Hindi sentence for the cloud's broken English · fixed 2026-11-22
+- **Seen:** 2026-11-21 20:39:35 "In RCs TeamHeads group send Maths ka to khun se rishta rehta hi hai" (9.8 s): Groq
+  answered after 1.5 s, so the cloud's "in rc team group send a maths" (0.72) was used and Jarvis asked what to send.
+- **Cause:** with the cloud's text in hand Groq was waited for 1.5 s at most (F85), however unsure the cloud was.
+- **What changed:** `stt/listen.py`: 3 s when the cloud's confidence is below 0.8 (Hindi it can't hear scores low),
+  1.5 s otherwise. Test: `test_groq_is_waited_for_longer_when_the_cloud_is_unsure` (test_hearing).
+
+### F125 — Hindi in English letters is misspelled ("kitani", "batari") · fixed 2026-11-22
+- **Seen:** 22:47:08 Groq's "बैटरी कितनी है" became "batari kitani hai"; the owner: song names typed wrong.
+- **Cause:** `whisper.roman` dropped only a word's last unspoken "a", not the one inside a word.
+- **What changed:** `roman` drops the "a" between a vowel and a consonant with its own vowel ("kitni", "karna",
+  "tu shayar hai main teri shayri"); the first syllable keeps it. Test:
+  `test_the_unspoken_a_inside_a_hindi_word_is_dropped` (test_hearing).
+
+### F126 — Hindi song names are said in an English accent; replies needn't be Hindi · fixed 2026-11-22
+- **Seen:** the owner, 2026-11-22: replies in English are fine, but a Hindi song name ("तू शायर है मैं तेरी
+  शायरी", "Saiyaara") must be spoken in Hindi and written in English letters.
+- **Cause:** D156 made the brain answer in Hindi; the voice knew only common Hindi words, not song names.
+- **What changed (D157):** the brain answers in English and writes the Hindi words it quotes in Devanagari (tool
+  arguments in English letters); `tts/hindi.py` also knows words common in song names and the Hindi words the user
+  just said (`whisper.HEARD`, filled from Groq's Devanagari, memory only); a single 4+ letter song/heard word is
+  spoken in Hindi. Tests: 2 in test_tts.py, the prompt test in test_hearing.py. **Not heard live.**
+
+### F127 — A Hindi song could be searched in Devanagari · fixed 2026-11-22
+- **Seen:** the owner wants searches typed in English letters ("Tu Shayar Hai Main Teri Shayari").
+- **What changed:** `web.search` romanises the query (`whisper.roman`). Test: in
+  `test_in_youtube_search_uses_the_youtube_tab_in_front` (test_screen_agent).
+
+### F128 — WhatsApp summaries translate Hindi messages, so they are never read out in Hindi · fixed 2026-11-22
+- **Seen:** the owner: when a check finds Hindi chats, say those Hindi words in Hindi.
+- **Cause:** the sorting prompt asked for summaries "in short, plain English" only.
+- **What changed:** the summary stays English but quotes a Hindi or Hinglish message's key words as said, in
+  Devanagari (Hindi voice; English letters on screen). Test:
+  `test_hindi_messages_are_quoted_as_said_so_they_are_read_out_in_hindi` (test_whatsapp_flows). **Not tried live.**
+
+### F129 — A Hindi song name is heard as English words, so it is said in an English accent · fixed 2026-11-22
+- **Seen:** 2026-11-22 23:24:11 "play tu hi aashiqui song on YouTube Music": Groq (language Urdu) wrote "Play To He
+  Is Aashiq's Song …"; AssemblyAI "play tuhi ashiki song …". F123 made Groq win; Claude searched and quoted "To He
+  Is Aashiq's Song", plain English, so the voice could only say it in English. Also: Claude called `web op result`
+  -> "unknown action web.result".
+- **Cause:** asked for Roman letters (the prompt's example), Whisper turns Hindi names into English look-alikes. The
+  transcript merge (`whisper.merge`) never worked: its model `llama-3.1-8b-instant` is gone from Groq (404).
+- **What changed:** a Hindi / Urdu turn also asks Groq for the same recording as Hindi, in the background
+  (`whisper.HINDI_TASK`); before Claude answers, `brain_turn.think` waits up to 1.2 s for it and gives Claude the
+  Devanagari as a note ("use it for song names; search in English letters; quote in Devanagari"); its words also go
+  to the voice (`whisper.HEARD`). Merge model -> `openai/gpt-oss-20b`, and a refused merge is logged. A merge of
+  Hindi turns with AssemblyAI was tried on 5 real turns and dropped (it threw away Hindi words 3 times). `web op
+  result` -> `browser.result`. The log now says which parts were spoken in Hindi ("spoken in parts: hi:… | en:…").
+  Tests: 2 in test_hearing.py, 1 in test_web_skills.py. **Not tried live.**
+
+### F130 — A WhatsApp check on a hidden workspace stalls until the owner looks at WhatsApp · fixed 2026-11-23
+- **Seen:** 2026-11-22 23:57:57 "check the latest update in Graphics Team group" with WhatsApp on a workspace the
+  owner wasn't on: `check finished (1 groups, 77 s)`, ending the moment the owner switched to it. At 23:54:43 the same
+  check took 12 s: `app.open` had brought WhatsApp to the front first.
+- **Cause (measured 2026-11-23, WhatsApp hidden on workspace 5):** Chrome gives a window on a hidden workspace no
+  animation frames (0 a second, with or without Hyprland's `render_unfocused`, at 15 or 60 fps), so WhatsApp draws
+  no new chat rows when the list is scrolled. Every check first scanned the whole chat list for unread counts: the
+  list is 28,793 px for a 679 px view, so 53 steps, and all 53 waits (1.5 s each) ran out = 80 s, seeing only the 20
+  rows drawn at the top. A one-group check did the same full scan for one count. Tried and dropped: keeping the
+  window drawn (`render_unfocused`), firing the scroll event by hand, the Unread filter (140 chats), one search per
+  group (27 s, 5 of 11 found).
+- **What changed:** extension `unread` (manifest 0.1.41) answers `{groups, partial}`: with `only` (one group) it
+  reads that group's row from the drawn rows, or with one search; otherwise it scans the list when the page gets
+  frames, and when it gets none (hidden) it reads only the drawn rows (the most recent chats) and says `partial`.
+  `services/whatsapp.py`: a one-group summary asks `only`; a partial check says "WhatsApp is on another workspace,
+  so I only checked your most recent chats." The probe reports `frames_per_s`. Also found: after an extension
+  reload the worker re-injected its scripts without `people.js` ("whoAmI is not defined" until WhatsApp was
+  reloaded); it now injects exactly manifest.json's list. **Live, WhatsApp hidden:** Graphics Team check 82 s ->
+  2.1 s; full dry check 80 s -> 0.26 s. Tests: 2 in test_whatsapp_flows.py, the page test in test_whatsapp_page.py.
+- **Still limited while hidden:** a group with more new messages than WhatsApp has drawn can't scroll up for the
+  older ones either (the read stops after one 2.5 s wait and sorts what is drawn).
+
+### F131 — A WhatsApp check right after a Jarvis restart switches the owner to WhatsApp's workspace · fixed 2026-11-23
+- **Seen:** 2026-11-23 01:10:00 "check out the last messages in Advisory Board" 10 s after Jarvis restarted
+  (01:09:50): `RAN app.open (whatsapp)` at 01:10:01, the owner was switched to workspace 5; the extension connected
+  at 01:10:16. Same at 00:55:21 after the 00:55:06 restart.
+- **Cause:** after a restart the extension needs 15-25 s to connect again. A request in that gap went to
+  `channel._open_then_send`, whose opener (`services/whatsapp.open_app`) always ran `app.open`, and opening an app
+  that is already running means focusing it (`hands/apps.open_app`), which switches workspace.
+- **What changed:** `open_app` does nothing when the WhatsApp window is already open on any workspace
+  (`whatsapp_window_open`); the channel then just waits for the extension, now up to 45 s (`OPEN_WAIT_S`, was 30).
+  Without a window the app is started as before. Test: `test_an_open_whatsapp_window_is_never_brought_forward`.
+  **Live:** restart, then a Graphics Team check 4 s later: workspace stayed 2, no `app.open`, answered in 9.2 s.
+
+### F132 — "PR Team group" doesn't find Public Relations Core Team · fixed 2026-11-23
+- **Seen:** 2026-11-23 01:22:46 "Check out the recent chats of PR Team Group" -> `check finished (0 groups, 0 s)`;
+  the owner had to say "Public Relation Core Team" (01:23:06), which worked.
+- **Cause:** `community.find_groups` knew whole words, word starts, run-together words (F111) and misheard words,
+  but not initials: "pr" fits no word of "Public Relations Core Team".
+- **What changed:** `community._unjoin`: a spoken word of 2-4 letters that is the first letters of that many of the
+  name's words in a row (and isn't one of its words) counts as those words ("PR" = public relation). Initials that
+  fit two groups still get "which one?". Checked on the real groups: "PR team", "PR core team" -> Public Relations,
+  "PE team" -> Planning & Execution, "all RC" -> All Regional Coordinators, "CCT" -> asks. Test:
+  `test_a_group_is_found_by_its_initials` (test_whatsapp_addons).
+
+## FOUND IN THE LOGS 2026-11-22 (jarvis.log, turns.jsonl of 11-21; WhatsApp, the call, gestures)
+
+Read: every WARNING / ERROR of 11-21 (no ERROR, no traceback, no crash in the journal; the event-loop stalls over
+100 ms were all during share attempts before F92's fix), every turn of 11-21 that failed or went to Claude for a
+plain command, and the first turn after the v1.27 restart.
+
+### F110 — "Turn on hand gesture" went to Claude, which said there is no gesture control · fixed 2026-11-22
+- **Seen:** 23:37:53 right after the restart into v1.27: "Turn on hand gesture" -> agent; Claude called find_action
+  twice and said "I couldn't find a hand gesture control on this system". Gestures never started.
+- **Cause:** the control words were fixed phrases, all with "gestures" (plural) or "hand gestures on"; and Claude
+  can't switch gestures (a control word on purpose), and find_action found nothing to tell it so.
+- **What changed:** `control.match`: any short request (at most 7 words) with "gesture(s)" and an on or off word is
+  the switch, off winning when both appear; find_action answers a gesture query with "tell them to say 'turn on
+  hand gestures'". Test: `test_any_short_gesture_request_with_on_or_off_is_the_switch` (test_gesture).
+
+### F111 — "Open RCx TeamHeads Group" didn't find RCs × Team Heads · fixed 2026-11-22
+- **Seen:** 20:33:13 "I couldn't find a group called 'RCx TeamHeads Group'. Did you mean 'RCs × Team Heads'?"; the
+  owner had to say the name again.
+- **Cause:** "TeamHeads" was heard as ONE word, which fits neither "team" nor "head"; and "RCx" vs "RCs" is one
+  misheard word, allowed only when at least 3 words are said.
+- **What changed:** `community._unjoin`: a spoken word that is two of a name's words run together counts as both,
+  so the request has 3 words and the one-misheard-word rule finds the only group that fits. Test:
+  `test_a_group_name_said_as_one_word_is_still_found` (test_whatsapp_addons).
+
+### F112 — "Open that Canva link in Chrome" from a WhatsApp group was impossible · fixed 2026-11-22
+- **Seen:** 20:33:55 / 20:34:37: Claude tried a screen click (denied: WhatsApp is in front, by design) and said "I
+  have no way to get the link's address".
+- **Cause:** nothing gave Claude the links of a group's messages.
+- **What changed:** the extension reads each message's link addresses (`links`, real hrefs; manifest 0.1.39); the
+  `whatsapp` tool has op links (group, or the group in focus): today's links, newest first, with sender and time,
+  as untrusted data; Claude opens one with the browser tool (through the gate). Without the reloaded extension the
+  addresses written in the text are still found. Test: `test_the_links_shared_in_a_group_reach_claude_newest_first`.
+
+### F113 — "Turn off my camera" in Meet: "the call didn't change" · fixed 2026-11-22
+- **Seen:** 17:20:49 web.call camera_off failed right after joining.
+- **Cause (likely):** the button was looked at once, 0.6 s after the click; just after joining Meet can take longer
+  to redraw (or ignore the first click).
+- **What changed:** the new button name is waited for (up to 2.5 s); on Meet, if the click changed nothing, Ctrl+E /
+  Ctrl+D is pressed once and checked again. Test: `test_a_slow_camera_button_is_waited_for_…` (test_web_skills).
+  **Not tried live.**
+
+### F114 — "End the call for everyone" couldn't be done · fixed 2026-11-22
+- **Seen:** 17:21:48 "the call can't 'end for everyone'"; the owner had only left.
+- **What changed:** web.call op end_all (risk `loss`: asks): press leave, then the host's "End the call for
+  everyone"; when there is none, "only the host has it". Rule "end the call for everyone". Test:
+  `test_end_the_call_for_everyone_leaves_then_ends_it_and_asks_first`. **Not tried live.**
+
+### F115 — "Reboot my laptop" took 8.6 s through Claude · fixed 2026-11-22
+- **Seen:** 19:06:35; "reboot the computer" was a rule, "my laptop" wasn't.
+- **What changed:** the power rules accept "my" and "this" ("shut down my laptop", "put my laptop to sleep"). Test:
+  `test_admin_rules` (test_system).
+
+## FOUND BY THE TEST SUITE 2026-11-21 (during v1.26 / v1.27)
+
+### F109 — A WhatsApp test fails every night between 23:00 and 08:00 · fixed 2026-11-21
+- **Seen:** 23:17 full `uv run pytest`: `test_watch_my_groups_switches_the_real_time_checks_too` failed
+  (`realtime_due` False); it passes in the daytime.
+- **Cause:** the test turned quiet hours off with a `quiet_hours` key that the code never reads; quiet hours are
+  `limits.quiet_from` / `quiet_to` (`whatsapp/community.py in_quiet_hours`). Jarvis itself was right; the test wasn't.
+- **What changed:** the test sets `quiet_from` = `quiet_to` ("never quiet"), so it passes at any hour. Test: the same
+  test, run at 23:17.
+
 ## GMAIL — FOUND 2026-11-21 EVENING (owner's order: at the top; F104 first, the rest later)
 
 From the turns of 12:51–12:56 and 20:57–21:00 (`jarvis.log`, `data/turns.jsonl`) and the owner's report. The mail
@@ -56,7 +399,14 @@ features asked for at the same time are listed in [browser.md §11a](../subsyste
 - **Test:** a fake Gmail list with a "Jarvis Society" row: "open the Jarvis Society mail" opens it in the same tab
   and reads back its sender, subject and body.
 
-### F106 — "Compose a mail" fails: there is no compose skill · open
+### F106 — "Compose a mail" fails: there is no compose skill · fixed 2026-11-21
+- **What changed:** `web.mail_compose` opens Gmail's own compose window filled in by URL (`skills.compose_url`), in
+  the Jarvis Gmail tab, and reads the draft back ("NOT sent"); `web.mail_send` (risk `always`: asks at every level,
+  free too) checks the draft is still open and goes to the agreed address, clicks Send for real and checks the window
+  closed. A change = compose again with every field; "keep it as a draft" sends nothing. Claude: `web` ops compose,
+  send_mail. Tests: `test_a_mail_is_composed_and_read_back_but_never_sent_by_itself`,
+  `test_sending_asks_at_every_level_and_checks_the_recipient` (test_web_skills). **Not tried live** (Gmail's
+  compose selectors are from its current page and may need a touch-up on your first try).
 - **Seen:** 20:59:20 "Compose mail, I am going to resign" -> `browser.click` failed ("I haven't read a page yet:
   read it first"): Claude clicked Compose on the new tab (F104) before reading it. Nothing was drafted.
 - **Cause:** composing is left to step-by-step clicks; there is no skill.
@@ -67,7 +417,14 @@ features asked for at the same time are listed in [browser.md §11a](../subsyste
 - **Test:** "write a mail to x@example.com saying …" -> the compose window holds those words; nothing is sent
   without a yes; a no keeps the draft.
 
-### F107 — Every mail is read out, the unimportant ones too (Meet records, newsletters) · open
+### F107 — Every mail is read out, the unimportant ones too (Meet records, newsletters) · fixed 2026-11-21
+- **What changed:** `skills.mail_rank` / `gmail_summary` sort before Claude sees the list: routine mail (meeting
+  records, invitation answers, newsletters, digests, no-reply and notification senders, shops) is only counted ("Plus
+  4 routine mails"); your always-words, Gmail's important mark, deadline / money words and replies come first, then
+  people. Tunable by voice through `web.mail_rule` (never / always / forget), kept in `~/.jarvis/data/mail_rules.json`
+  (a small file, not the memory database: it is a setting, not a fact). Tests:
+  `test_routine_mail_is_counted_and_the_mails_that_matter_come_first`,
+  `test_never_and_always_words_change_what_is_read_out` (test_web_skills).
 - **Seen:** 12:54:19 and 20:58:45: the answer led with "a batch of Google Meet meeting-record notifications". Owner:
   "Google Meet records are not necessary to tell; only the prioritised mails".
 - **Cause:** `skills.gmail_summary` hands Claude the first 15 rows as they are; nothing sorts them.
@@ -78,7 +435,13 @@ features asked for at the same time are listed in [browser.md §11a](../subsyste
 - **Files:** `jarvis/browser/skills.py`, `jarvis/actions/web_skills.py`, `jarvis/actions/memory.py`.
 - **Test:** a list with 3 Meet records, a newsletter and 2 mails from people: the summary names the 2 and counts 4.
 
-### F108 — Small Gmail findings: lost reply in the history, an 11 s check, no "scheduled" view · open
+### F108 — Small Gmail findings: lost reply in the history, an 11 s check, no "scheduled" view · fixed 2026-11-21
+- **What changed:** (1) the real cause: the answer was cut off by your next words before `say_stream` recorded it,
+  so the earlier "Working on it." stayed. Now progress lines are never the turn's reply (`speaking.say(progress=
+  True)`) and the streamed answer is recorded as it arrives. (2) fixed by F104 (same tab). (3) every Gmail view
+  (sent, starred, drafts, scheduled, spam, trash, important, snoozed, all) and `label <name>` in `PAGES`, plus the
+  rule "check my scheduled mails". Tests: `test_the_saved_reply_is_the_brains_words_never_a_progress_line`
+  (test_conversation), `test_every_gmail_view_and_label_has_a_page_and_a_rule` (test_web_skills).
 - **Seen:** (1) 20:58 the saved reply for the inbox check is only "Working on it." (`turns.jsonl`): the slow-action
   line replaced the real answer in the turn record. (2) That check took 11 s (`web.page` 20:58:08.9 -> 20:58:20.1),
   mostly a new tab and waiting for the list. (3) Only "inbox" and "unread" are known Gmail pages
@@ -546,6 +909,7 @@ Owner's report 2026-11-20 night: "when I give two tasks at the same time it does
 ### F75 — "Open Browser Use started debugging this browser" stays on screen for good · fixed 2026-11-21
 - **What changed:** Jarvis now ends Open Browser Use's turn (`obu.end_turn`, the extension's own `turn-ended`) at the end of every Jarvis turn that drove Chrome (browser / web / share actions, in the background) and before giving a tab back. That detaches Chrome's debugger from Jarvis's tabs, which is what removes the bar (the extension's code says so); the next command attaches again by itself. No Chrome setting is changed (a flag that silences the bar would hide a security warning). Tests: `test_a_turn_that_used_the_browser_ends_open_browser_uses_turn` (test_conversation).
 - **Seen:** owner's screenshot and report 2026-11-21 ("it always shows when I share any tab or anything"). Cause: Jarvis attached for each step and never ended the turn, and a tab given back was detached only at the very end of a share.
+- **Seen again:** 2026-11-22: the bar no longer stays, but it flashes on every command (attach, then detach at the end of the turn). See F119.
 
 ### F76 — Open Browser Use's drawn cursor stays on the Meet page after a share · fixed 2026-11-21
 - **What changed:** `browser/share.release` ends the turn while the tab is still Jarvis's, then gives it back: the extension's `turnEnded` sends "hide the cursor" to the session's tabs, while `finalize-tabs` (what releasing did alone) detaches but leaves the last cursor painted on the page. Test: `test_giving_a_tab_back_ends_the_turn_first_so_the_drawn_cursor_is_hidden` (test_share). **Not checked live yet** (Chrome wasn't running when it was built).
@@ -623,6 +987,7 @@ Owner's report 2026-11-20 night: "when I give two tasks at the same time it does
 - **Planned fix:** when `open_tab`, `navigate` or `wait_ready` fails after a tab was made, close that tab (`finalize-tabs` with no keep) and say what failed; after a launch by `ensure()` that ends in failure, leave no empty window we opened (only ours, never the owner's own windows).
 - **Files:** `jarvis/browser/obu.py`, `jarvis/actions/browser.py`.
 - **Test:** a fake where `open-tab` makes a tab and the navigate fails: the tab is closed and the failure is spoken.
+- **Seen again:** 2026-11-22 01:51:43: a no-id try left an `about:blank` tab outside the jarvis group, which this cleanup can't see. See F118.
 
 ### F95 — Open Browser Use itself: missing tab id, no window check, and extension code in every tab · fixed 2026-11-21 (Jarvis side; upstream issue needs the owner's OK)
 - **What changed:** `jarvis doctor` now shows, per profile, whether OBU's page scripts are switched off (`profiles.webmcp_off` reads the extension's own storage files; WARN while on). Live: both profiles report "on" (the default). The popup has no switch: to turn them off, open chrome://extensions, Developer mode, Open Browser Use, "service worker", and run `chrome.storage.local.set({OPEN_BROWSER_USE_WEBMCP_ENABLED: false})` in its console (Jarvis does not use WebMCP). Retry/cleanup on Jarvis's side is F78/F94. Nothing was posted upstream. Test: `test_the_doctor_reads_whether_obus_page_scripts_are_switched_off` (test_browser).
