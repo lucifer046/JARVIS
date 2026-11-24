@@ -61,15 +61,23 @@ def error(subsystem: str, message: str, **_kwargs) -> None:
 
 # ---------- kayra.core.config ----------
 
+# Jarvis's own defaults where they differ from Kayra's (gesture accuracy upgrade, D164). Measured live 2026-11-24:
+# 1280x720 cost 58 % of one core against 30 % at 640x480, with the same frame rate and the hand seen as often, so the
+# size stays Kayra's 640x480. MJPG is asked for (the measured 30 % was with it; 1280x720 runs at 30 fps only in MJPG,
+# for anyone who sets camera_width = 1280 and camera_height = 720 in [gesture]). A value in [gesture] or the
+# environment still wins.
+JARVIS_DEFAULTS = {"GESTURE_CAMERA_FOURCC": "MJPG"}
+
+
 def env(name: str, default=None):
     """A GESTURE_* setting from [gesture] in config.toml ("GESTURE_CAMERA_INDEX" -> gesture.camera_index), else the
-    real environment, else the default. Blank means unset, as in Kayra."""
+    real environment, else Jarvis's own default (JARVIS_DEFAULTS), else Kayra's default. Blank means unset."""
     key = name.lower().removeprefix("gesture_")
     value = (config.load().get("gesture") or {}).get(key)
     if value is None or str(value).strip() == "":
         value = os.environ.get(name)
     if value is None or str(value).strip() == "":
-        return default
+        return JARVIS_DEFAULTS.get(name, default)
     return value
 
 
@@ -145,6 +153,11 @@ class JarvisInjector:
     """Moves the pointer through Hyprland (absolute, layout pixels) and clicks / scrolls through Jarvis's own uinput
     mouse (hands/keymouse.py: the standard library, no evdev). Same methods as Kayra's LinuxInjector.
 
+    The hand's area is the whole desktop: every monitor, side by side as Hyprland lays them out (a v1.27 known issue
+    was a pointer stuck on the monitor focused when gestures started). A point between monitors of different sizes
+    is put on the nearest monitor. The layout is read when gestures turn on: after plugging in a monitor, turn
+    gestures off and on again.
+
     v1.27 safety rule: while Jarvis shares your screen the hand moves nothing (people in the call would see a
     pointer wandering and could watch an accidental click), unless gesture.during_share is true."""
 
@@ -153,36 +166,50 @@ class JarvisInjector:
     def __init__(self):
         # read once: config.load() parses a file, far too slow for 30 moves a second
         self._during_share = env_bool("GESTURE_DURING_SHARE", False)
-        self._origin, self._size = (0, 0), (1920, 1080)
         self.refresh_hz, self.pixel_step = 120.0, 1.0  # for the glide (motion.py): ticks a second, one pixel
-        try:  # the focused monitor in LOGICAL pixels, the space movecursor uses (Kayra's _layout_size)
-            monitor = next((m for m in hyprland.ask("monitors") if m.get("focused")), None)
+        try:
+            monitors = [m for m in hyprland.ask("monitors") if not m.get("disabled")]
         except (tools.Unavailable, RuntimeError):
-            monitor = None
-        if monitor:
-            scale = float(monitor.get("scale") or 1.0) or 1.0
-            self.refresh_hz = float(monitor.get("refreshRate") or 120.0)
-            self.pixel_step = 1.0 / scale  # one physical pixel: half a layout pixel on a 2x screen
-            width, height = round(int(monitor["width"]) / scale), round(int(monitor["height"]) / scale)
-            if int(monitor.get("transform") or 0) % 2:  # turned 90 or 270 degrees
-                width, height = height, width
-            self._origin, self._size = (int(monitor.get("x") or 0), int(monitor.get("y") or 0)), (width, height)
+            monitors = []
+        self._rects = [_layout_rect(m) for m in monitors] or [(0, 0, 1920, 1080)]  # (x, y, width, height)
+        focused = next((m for m in monitors if m.get("focused")), monitors[0] if monitors else None)
+        if focused:
+            self.refresh_hz = float(focused.get("refreshRate") or 120.0)
+        if monitors:  # one physical pixel on the sharpest monitor: half a layout pixel on a 2x screen
+            self.pixel_step = min(1.0 / (float(m.get("scale") or 1.0) or 1.0) for m in monitors)
+        # the box around every monitor: the hand's area, in layout pixels
+        left, top = min(r[0] for r in self._rects), min(r[1] for r in self._rects)
+        right, bottom = max(r[0] + r[2] for r in self._rects), max(r[1] + r[3] for r in self._rects)
+        self._origin, self._size = (left, top), (right - left, bottom - top)
 
     def screen_size(self) -> tuple[int, int]:
-        """The focused monitor's size in layout pixels."""
+        """The desktop's size in layout pixels (the box around every monitor)."""
         return self._size
+
+    def _on_a_monitor(self, x: float, y: float) -> tuple[float, float]:
+        """The point itself when a monitor shows it, else the nearest point on the nearest monitor (monitors of
+        different sizes leave empty corners in the box, where Hyprland can't put the pointer)."""
+        best, best_gap = (x, y), None
+        for left, top, width, height in self._rects:
+            px, py = min(max(x, left), left + width - 1), min(max(y, top), top + height - 1)
+            gap = (px - x) ** 2 + (py - y) ** 2
+            if gap == 0:
+                return x, y
+            if best_gap is None or gap < best_gap:
+                best, best_gap = (px, py), gap
+        return best
 
     def _sharing(self) -> bool:
         """Is a screen share running (and the hand not allowed to act during one)?"""
         return share.STATE["sharing"] is not None and not self._during_share
 
     def move(self, x: float, y: float) -> None:
-        """Put the pointer at x, y on the focused monitor (fractions allowed: the glide sends physical pixels)."""
+        """Put the pointer at x, y of the desktop (fractions allowed: the glide sends physical pixels)."""
         if not self._sharing():
-            hyprland.move_cursor(self._origin[0] + x, self._origin[1] + y)
+            hyprland.move_cursor(*self._on_a_monitor(self._origin[0] + x, self._origin[1] + y))
 
     def position(self) -> tuple[int, int]:
-        """Where the pointer is on the focused monitor; LookupError when Hyprland can't say."""
+        """Where the pointer is on the desktop; LookupError when Hyprland can't say."""
         found = hyprland.cursor_pos()
         if found is None:
             raise LookupError("the pointer position is unknown")
@@ -202,6 +229,16 @@ class JarvisInjector:
     def release_buttons(self) -> None:
         """Let go of anything held (gesture off mid-pinch must never leave a button down)."""
         keymouse.release_all()
+
+
+def _layout_rect(monitor: dict) -> tuple[int, int, int, int]:
+    """A Hyprland monitor as (x, y, width, height) in LOGICAL pixels, the space movecursor uses (Kayra's
+    _layout_size): its pixel size divided by its scale, turned when the monitor is rotated 90 or 270 degrees."""
+    scale = float(monitor.get("scale") or 1.0) or 1.0
+    width, height = round(int(monitor["width"]) / scale), round(int(monitor["height"]) / scale)
+    if int(monitor.get("transform") or 0) % 2:
+        width, height = height, width
+    return int(monitor.get("x") or 0), int(monitor.get("y") or 0), width, height
 
 
 def pointer_injector():
@@ -232,6 +269,42 @@ def camera_on() -> bool:
     return bool(controller is not None and controller.camera_enabled())
 
 
+# ---------- the camera's exposure (gesture accuracy upgrade, D164) ----------
+
+EXPOSURE = {"device": None}  # the camera whose exposure Jarvis fixed, so gestures off can give it back
+
+
+def set_exposure() -> str:
+    """gesture.exposure = a number (in 100 microsecond steps, e.g. 80 = 8 ms): a fixed, short exposure while gestures
+    are on, so a moving hand isn't blurred when the room is dim and the camera's auto exposure lengthens. "auto" (the
+    default) leaves the camera alone. Returns what was done, for the log. Never raises: the camera still works."""
+    value = str(env("GESTURE_EXPOSURE", "auto") or "auto").strip().lower()
+    if value in ("", "auto"):
+        return "exposure: auto"
+    try:
+        steps = min(max(int(float(value)), 50), 10000)  # the webcam's own range (v4l2-ctl --list-ctrls)
+    except ValueError:
+        return f"exposure: {value!r} isn't a number, left on auto"
+    device = f"/dev/video{env_int('GESTURE_CAMERA_INDEX', 0, 0, 16)}"
+    try:  # auto_exposure 1 = manual on UVC webcams; exposure_time_absolute is in 100 microsecond steps
+        tools.change(["v4l2-ctl", "-d", device, "-c", "auto_exposure=1", "-c", f"exposure_time_absolute={steps}"])
+    except (tools.Unavailable, RuntimeError) as failure:
+        return f"exposure not fixed: {failure}"
+    EXPOSURE["device"] = device
+    return f"exposure: fixed at {steps / 10:g} ms"
+
+
+def restore_exposure() -> None:
+    """Give the camera its automatic exposure back (gestures off). Does nothing if Jarvis never changed it."""
+    device, EXPOSURE["device"] = EXPOSURE["device"], None
+    if device is None:
+        return
+    try:  # 3 = aperture priority, the webcam's own default
+        tools.change(["v4l2-ctl", "-d", device, "-c", "auto_exposure=3"])
+    except (tools.Unavailable, RuntimeError) as failure:
+        logger.info("camera exposure not restored: %s", failure)
+
+
 def switch(on: bool, publish) -> str:
     """Turn hand gesture control (and its camera) on or off; returns what to say. Blocking (the camera and MediaPipe
     take ~1 s to start): call it in a worker thread. publish(event, **data) is the event bus: the "camera" setting
@@ -251,6 +324,7 @@ def switch(on: bool, publish) -> str:
             return f"Hand gestures didn't start: {detail}."
         if HELD["on"]:
             controller.pointer.disable()
+        logger.info(set_exposure())
         publish("setting", key="camera", value=True)
         _notify("Camera on for hand gestures", "Say \"gestures off\" to turn it off.")
         return "Hand gestures on. Point to move, pinch to click, make a fist to pause. Say gestures off to stop."
@@ -258,6 +332,7 @@ def switch(on: bool, publish) -> str:
     if controller is not None:
         controller.set_gesture(False, reason="voice")
         controller.set_camera(False)  # gesture off also releases the camera: no light left on
+    restore_exposure()
     publish("setting", key="camera", value=False)
     return "Hand gestures off, and the camera is off."
 

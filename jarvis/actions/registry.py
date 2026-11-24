@@ -75,6 +75,12 @@ def specs() -> list[Spec]:
     return [_SPECS[kind] for kind in sorted(_SPECS)]
 
 
+def known_actions() -> list[dict]:
+    """Every registered action, for UIs and `ctl actions`: kind, title, risk, arguments, undo."""
+    return [{"kind": s.kind, "title": s.title, "risk": s.risk, "args": s.args, "can_undo": s.undo is not None}
+            for s in specs()]
+
+
 # ---------- progress while a long action runs (F49) ----------
 
 PROGRESS: dict = {"say": None}  # the daemon sets it (main.py): text -> said; actions run in worker threads

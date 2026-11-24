@@ -6,7 +6,8 @@
 
 Plain functions on the Conversation (services/conversation.py), split out in v1.14 to keep that file
 under the size limit. When the voice is muted ("text only") or there is no sound card, the words are
-still shown as captions and the states still change, so the UIs behave the same.
+still shown as captions and the states still change, so the UIs behave the same. The audio goes through
+conv.outputs (audio/network.py), which sends it to the PC speaker, a paired phone, or both (v1.28).
 """
 
 import asyncio
@@ -33,6 +34,13 @@ def _learn_hindi() -> None:
     hindi.LEARNED.update(whisper.HEARD)
 
 
+def quiet(conv) -> bool:
+    """True when nothing would hear the words: no voice yet, or text only on the PC with no phone listening
+    (v1.28: "text only" mutes the PC, but a phone that asked for the reply still hears it)."""
+    conv.outputs.pc_muted = conv.muted
+    return not conv.speech or conv.outputs.silent()
+
+
 async def say(conv, text: str, progress: bool = False) -> None:
     """Speak one reply (or only show it when muted). Captions and 'speaking' follow each clause.
 
@@ -45,7 +53,7 @@ async def say(conv, text: str, progress: bool = False) -> None:
         conv.mark("replied", reply=shown(text))
     if conv.voice_loading and not conv.voice_loading.done():
         await conv.voice_loading  # the first sentence after start-up waits for the model
-    if not conv.speech or conv.muted:  # no sound / text only: still show it and walk the states
+    if quiet(conv):  # no sound / text only: still show it and walk the states
         conv.state.update(turn="speaking")
         conv.mark("first_words")
         conv.bus.publish("caption", who="jarvis", text=shown(text))
@@ -77,7 +85,7 @@ async def say_stream(conv, chunks) -> str:
 
     if conv.voice_loading and not conv.voice_loading.done():
         await conv.voice_loading  # the first answer after start-up waits for the voice model
-    if not conv.speech or conv.muted:  # text only: show the whole reply once it is complete
+    if quiet(conv):  # text only: show the whole reply once it is complete
         async for _ in keep():
             pass
         text = "".join(said).strip()
@@ -124,7 +132,8 @@ async def load_voice(conv) -> None:
     loop = asyncio.get_running_loop()
     voice = await loop.run_in_executor(None, lambda: Voice(
         str(config.get("voice.name")), int(config.get("voice.steps")), float(config.get("voice.speed"))))
-    conv.speech = Speech(voice, conv.speaker)
+    conv.outputs.pc = conv.speaker  # v1.28: Speech plays through the router (PC, phone or both)
+    conv.speech = Speech(voice, conv.outputs)
     await loop.run_in_executor(conv.speech.worker, voice.prewarm)  # same thread as all synthesis
     conv.bus.publish("log", level="info", text=f"voice ready ({voice.name}, loaded in {voice.load_ms:.0f} ms)")
 

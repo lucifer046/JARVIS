@@ -24,8 +24,12 @@ Pipeline (Kayra's; the cursor part is Jarvis's glide since D154, below): camera 
 One Euro filter + dead-zone + outlier gate → hysteresis FSM → one action per frame → pointer. One thread while the
 camera is on; it never touches voice state; it only emits `gesture_state`, which Jarvis publishes as `gesture`.
 
-The pointer is Hyprland's `move_cursor` (absolute, layout pixels of the focused monitor, half pixels on a 2x screen)
-and Jarvis's own uinput mouse for clicks and the wheel (`hands/keymouse.py`, standard library: no evdev).
+The pointer is Hyprland's `move_cursor` (absolute layout pixels, half pixels on a 2x screen) and Jarvis's own uinput
+mouse for clicks and the wheel (`hands/keymouse.py`, standard library: no evdev). The hand's area is the box around
+**every monitor** as Hyprland lays them out (D162; it was the monitor focused when gestures started); a point in an
+empty corner between monitors of different sizes goes to the nearest monitor. The layout is read when gestures turn
+on: after plugging in a monitor, turn gestures off and on. Switches: the voice words, the companion panel's
+Gestures button, and the web UI's hand button on the left rail (all the `switch` command).
 
 ## The cursor's motion: Glide (D154)
 Kayra's stabiliser moved the pointer 30 times a second from the fingertip; the owner saw it wobble. `motion.py`
@@ -47,14 +51,47 @@ glide thread, at the monitor's refresh rate: critically damped spring tracking t
   (pause), move the hand back, open it, to "lift" the finger.
 
 Glide settings, in `[gesture]`: `motion` (glide | kayra), `pointer_mode` (absolute | relative), `smooth_cutoff`
-(0.7 Hz: lower = calmer, slower), `smooth_beta` (8), `band_px` (2.5), `spring_hz` (18: lower = silkier, higher =
-snappier), `refresh_hz` (0 = the monitor's), `slow_gain` / `fast_gain` (relative mode: 0.45 / 1.6).
+(0.9 Hz since D164: lower = calmer, slower), `smooth_beta` (8), `band_px` (5), `spring_hz` (12: lower = silkier,
+higher = snappier), `refresh_hz` (0 = the monitor's), `slow_gain` / `fast_gain` (relative mode: 0.45 / 1.6).
 
-Next (planned, before v1.28): [gesture-accuracy.md](../planning/gesture-accuracy.md): better camera input, a
-least-squares palm fit + Kalman filter, 3D pinch, and only if needed an optional GPU hand model.
+## The accuracy upgrade (D164, 2026-11-24; plan: [gesture-accuracy.md](../planning/gesture-accuracy.md))
+- **Camera:** 640x480 (Kayra's size) in MJPG. 1280x720 was tried and measured live: 58 % of one core against 30 % at
+  640x480, with the same frame rate (19.8 fps at night) and the hand seen as often, so it is not the default; set
+  `camera_width = 1280` and `camera_height = 720` to use it (MJPG gives it 30 fps on this webcam). An optional fixed
+  exposure (`exposure` = 100 microsecond steps, e.g. 150) is set through `v4l2-ctl` while gestures are on and given
+  back when they go off; default `auto` (no change). MediaPipe's current pip build (Tasks API) has one full hand
+  model, so `model_complexity` changes nothing any more.
+- **Palm centre:** the pointer follows the mean of the wrist and the four knuckles (`features.palm_centre`). A
+  least-squares rigid fit of the palm puts its centre exactly there, so no SVD is needed; independent per-point noise
+  shrinks by sqrt(5) instead of 1/0.6. Simulated hands: rest jitter 0.58 -> 0.50 px, still-hand pointer events 3.4 ->
+  2.3 a second, the rest unchanged. Whole-hand shake isn't helped by any averaging, so the real gain shows only on
+  your recordings.
+- **Tuned on your hand** (2026-11-24, `usertests/gesture.py --record still / pan`): the glide's numbers were tuned on
+  your recorded hand and the simulated hands together: `smooth_cutoff` 0.7 -> 0.9, `band_px` 2.5 -> 5, `spring_hz`
+  18 -> 12. On your recording against D154: rest jitter 2.05 -> 1.52 px (-26 %), pan wobble 0.70 -> 0.46 (-34 %), lag
+  89 -> 93 ms. Simulated hands: rest jitter 0.58 -> 0.42 px, still-hand pointer events 3.4 -> 1.4 a second, a little
+  more settling after a quick flick (0.14 -> 0.20 s). The plan's 2x target is not reached: your real jitter is
+  mostly the whole hand moving together, which no averaging removes.
+- **Kalman filter: tried and removed.** Tuned on both, every setting either jittered badly on the simulated hands or
+  lost to One Euro on the combined score: a fixed filter can't be calm at rest and quick on a move; One Euro adapts.
+- **A hand leaving the picture never clicks:** on your pan recording, lowering the hand out of the picture curled the
+  fingers into a pinch and clicked twice. A palm outside the pointer's box (plus 3 % of the frame) can't click now
+  (`Glide.can_click`, asked by the controller).
+- **What your live runs showed:** 19.8 frames a second at either size (at 3:30 am the auto exposure lengthens:
+  try `exposure = 150` for 30); detection ~8-9 ms a frame; CPU while running 30 % of one core at 640x480.
+- **3-D pinch:** the click distances come from MediaPipe's world landmarks (`pinch_3d`, on): turned 45 degrees, an
+  open-ish hand's flat thumb-index distance shrinks by ~0.7 and could click by itself; in 3-D it doesn't change.
+- **Your hand's numbers:** `python usertests/gesture.py --live 4 --record still` (hold still) and `--record pan`
+  (move slowly sideways) save the hand's points (no picture) to `~/.jarvis/data/gesture-recordings/`;
+  `python usertests/gesture_bench.py --recording <file>` replays them through every motion. `--live` also prints the
+  CPU use (% of one core).
+- Not built: the optional GPU hand model (step 4). It would make each frame's landmarks more precise, but your
+  recording's noise is mostly the hand moving, so it is not recommended now.
 
 ## Settings
-`[gesture]` in config.toml: `enabled`, `camera_index`, `during_share` (default false), and any of Kayra's ~45
+`[gesture]` in config.toml: `enabled`, `camera_index`, `during_share` (default false); D164's `camera_width` /
+`camera_height` (640 / 480), `camera_fourcc` (MJPG), `exposure` (auto), `aim` (palm | anchor), `pinch_3d` (true);
+and any of Kayra's ~45
 GESTURE_* settings in lowercase without the prefix, e.g. `click_threshold`, `sensitivity`, `cursor_max_speed`,
 `scroll_gain`, `diagnostics` (the full list and their ranges: `config.py`, `ENV_KEYS`). Blank or missing = Kayra's
 default, clamped to Kayra's limits.

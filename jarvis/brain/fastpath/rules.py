@@ -32,6 +32,7 @@ from datetime import datetime, timedelta
 
 from jarvis.brain.fastpath import system_rules, web_rules
 from jarvis.brain.fastpath.control import normalise
+from jarvis.brain.fastpath.control import original as _original
 from jarvis.core import config
 from jarvis.hands import apps, hyprland, keymouse, media, tools
 
@@ -144,6 +145,27 @@ def _power(t: str):
                              r"saver) (?:mode|profile|power profile)", t):
         return "power.profile", {"name": found.group(1)}
     return None
+
+
+# F134 (11-23 01:57): "close all the apps on all my workspaces and then shut down" went to Claude, which closed one
+# workspace at a time (a countdown each) and then counted down again for the shutdown. One instant action instead.
+# "close all the apps", "close everything", then up to 8 words that end in "workspace(s)", "open" or "running"
+# ("… which are open on my each and every workspace", "… and whatever running on my all the workspaces")
+_EVERY = (r"close (?:all (?:of )?(?:the |my )?(?:apps|applications|windows|programs|things)|all|everything|every "
+          r"(?:app|window|program))(?: (?:[\w']+ ){0,8}?(?:workspaces?|open|running))?")
+_EXCEPT = r"(?: (?:except|but|apart from|other than)(?: for)? (.+?))?"
+_THEN = rf"(?: (?:and|then|and then) (shut ?down|turn off|power off|switch off|restart|reboot)(?: {COMPUTER})?)?"
+
+
+def _close_all(t: str):
+    """'close everything (except X) (and shut down / restart)': one windows.close_all, one read-back (F134)."""
+    found = re.fullmatch(rf"{_EVERY}{_EXCEPT}{_THEN}", t)
+    if not found:
+        return None
+    keep = [name.strip() for name in re.split(r",| and ", found.group(1) or "") if name.strip()]
+    verb = found.group(2) or ""
+    then = "restart" if verb in ("restart", "reboot") else "shutdown" if verb else ""
+    return "windows.close_all", {"keep": keep, "then": then}
 
 
 SPEEDS = (0.7, 1.5)  # slowest and fastest speech speed a voice command may set
@@ -259,13 +281,6 @@ def _when(word: str, words: str) -> float | None:
         return round(time.time() + seconds) if seconds else None
     moment = clock_time(("tomorrow at " if word.startswith("tomorrow") else "") + words)
     return round(moment) if moment else None
-
-
-def _original(original: str, lowered: str) -> str:
-    """The same words as `lowered`, but with your original capitals ('call Mom'), found in the original."""
-    pattern = r"\W+".join(re.escape(word) for word in lowered.split())
-    found = re.search(pattern, original, re.I)
-    return found.group(0) if found else lowered
 
 
 QUESTIONS = {
@@ -460,9 +475,10 @@ def match(text: str, last: dict | None = None) -> tuple[str, dict] | None:
         return None
     try:  # rule order IS the priority (see the module docstring)
         # web rules before the screen ones (F41): "click on the first result" is the page's result, not OCR words
-        return (_workspace(t, last) or _power(t) or _assistant(t) or _media(t) or _timers(t, text) or _question(t)
-                or web_rules.match(t, text) or _screen(t, text) or _input(t, text) or _memory(t, text)
-                or _routines(t, text) or system_rules.match(t)
+        # F134: "close everything …" first, before _apps would take "close all" as an app named "all"
+        return (_close_all(t) or _workspace(t, last) or _power(t) or _assistant(t) or _media(t) or _timers(t, text)
+                or _question(t) or web_rules.match(t, text) or _screen(t, text) or _input(t, text) or _memory(t, text)
+                or _routines(t, text) or system_rules.match(t, text)
                 or _apps(t, last))
     except tools.Unavailable:  # e.g. Hyprland not reachable while resolving "this window": not a rule then
         return None

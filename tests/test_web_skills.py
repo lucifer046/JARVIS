@@ -255,6 +255,8 @@ class FakeGmailCompose:
         monkeypatch.setattr(obu, "front", lambda p, t: None)
         monkeypatch.setattr(skills, "gmail_draft", lambda p, t: self.draft)
         monkeypatch.setattr(skills, "gmail_send_point", lambda p, t: (500.0, 600.0) if self.draft else None)
+        monkeypatch.setattr(skills, "gmail_discard_point", lambda p, t: (520.0, 640.0) if self.draft else None)
+        web_skills._LAST_DRAFT.clear()
         monkeypatch.setattr(look, "click_point", self.click)
         monkeypatch.setattr(web_skills.time, "sleep", lambda s: None)
 
@@ -268,7 +270,7 @@ class FakeGmailCompose:
 
     def click(self, p, t, x, y):
         self.clicks.append((x, y))
-        self.draft = None  # Gmail closes the window once the mail is sent
+        self.draft = None  # Gmail closes the window once the mail is sent (or the draft is discarded)
 
 
 def test_a_mail_is_composed_and_read_back_but_never_sent_by_itself(monkeypatch):
@@ -281,6 +283,20 @@ def test_a_mail_is_composed_and_read_back_but_never_sent_by_itself(monkeypatch):
     assert gmail.clicks == []
     assert skills.compose_url("a@b.c", "Hi there") == ("https://mail.google.com/mail/u/0/?view=cm&fs=1&tf=1"
                                                        "&to=a%40b.c&su=Hi%20there")
+
+
+def test_a_changed_draft_replaces_jarviss_own_older_draft_but_never_yours(monkeypatch):
+    """v1.26 known issue: composing again to change a draft left the older draft in Gmail's Drafts. Now Jarvis's own
+    older draft is discarded first (one real click on its bin), but a draft you changed by hand is left alone."""
+    gmail = FakeGmailCompose(monkeypatch)
+    compose = registry.get("web.mail_compose")
+    compose.run({"to": "boss@example.com", "subject": "Leave", "body": "Monday off."})
+    text = compose.run({"to": "boss@example.com", "subject": "Leave", "body": "Monday and Tuesday off."})
+    assert gmail.clicks == [(520.0, 640.0)] and "replaces the earlier draft" in text
+    assert "Monday and Tuesday off." in text
+    gmail.draft = {**gmail.draft, "body": "I typed this myself."}  # you edited the open draft
+    text = compose.run({"to": "boss@example.com", "subject": "Leave", "body": "Friday off."})
+    assert gmail.clicks == [(520.0, 640.0)] and "replaces" not in text
 
 
 def test_sending_asks_at_every_level_and_checks_the_recipient(monkeypatch):

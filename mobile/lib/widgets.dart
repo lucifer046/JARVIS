@@ -1,0 +1,337 @@
+/// The web UI's building blocks for the phone (v1.33, D168): physical surfaces, lights, chips and the rise-in
+/// motion. The controls (buttons, the segmented control, the tab bar) are in controls.dart.
+///
+/// The web's surfaces (theme.css) are lit from above: a thin light edge along the top, a soft tinted shadow below,
+/// and wells that are sunk in. Flutter has no inset shadow, so [Surface] paints them itself ([_EdgePainter]).
+///   Surface(kind: Kind.card, child: …)     a card; Kind.choc a dark bar; Kind.knob a light round button …
+///   Brackets(child: card)                   the amber corner brackets of a page's panels
+/// Made light for a mid-range phone (F151, F152): one short shadow per surface, no clipping or blur when painting,
+/// the sheet's fill and dots as one repeated tile.
+library;
+
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'theme.dart';
+
+// ---------- surfaces ----------
+
+/// The web's surface classes: .sheet, .card, .btn, .choc (bars), .strong (the one emphasised control), .knob, .inset.
+enum Kind { sheet, card, btn, choc, strong, knob, well }
+
+/// A rounded surface of one [Kind]: its gradient, the outer shadow and the lit edge, as in theme.css.
+///
+/// F152, measured on the phone (Mali-G57 MC2, full redraw): the lit edges as clipped bands cost 4.6 ms a frame
+/// and two shadows per surface 3.6 ms. Now each surface draws: its fill, ONE shadow, and ONE thin gradient outline
+/// for the edges (light along the top, dark along the bottom), with no clipping; a well adds one gradient fill for
+/// its sunk-in top. The sheet's colour and dots are one repeated tile, one draw.
+class Surface extends StatelessWidget {
+  const Surface({super.key, required this.kind, this.child, this.radius, this.padding, this.width, this.height,
+      this.dots = false, this.fill});
+  final Kind kind;
+  final Color? fill; // a flat colour instead of the kind's gradient (the dark well of the ask pill)
+  final Widget? child;
+  final double? radius; // default: the kind's own (sheet 30, card 22, the rest round)
+  final EdgeInsetsGeometry? padding;
+  final double? width, height;
+  final bool dots; // the faint dot grid of the sheet (the sheet's fill is then the dot tile itself)
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final r = radius ?? switch (kind) { Kind.sheet => rSheet, Kind.card => rCard, Kind.well => 16.0, _ => 999.0 };
+    final (top, bottom) = switch (kind) {
+      Kind.sheet => (look.sheetA, look.sheetB),
+      Kind.card => (look.cardA, look.cardB),
+      Kind.btn => (look.btnA, look.btnB),
+      Kind.choc => (look.barA, look.barB),
+      Kind.strong => (look.strongA, look.strongB),
+      Kind.knob => (look.knobA, look.knobB),
+      Kind.well => (look.cream3, look.cream3),
+    };
+    final (lit, dark) = _edges(look);
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(r),
+        // with dots, the tile below paints the fill (its colour is the middle of the sheet's two)
+        gradient: dots ? null : LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+            colors: [fill ?? top, fill ?? bottom]),
+        boxShadow: _outer(look),
+      ),
+      child: CustomPaint(
+        painter: dots ? _DotsPainter(Color.lerp(top, bottom, 0.5)!, look.dot, r,
+            MediaQuery.devicePixelRatioOf(context)) : null,
+        foregroundPainter: _EdgePainter(lit, dark, r,
+            sunk: kind == Kind.well ? look.shadow(0.16, 0.7) : null, depth: look.dark ? 8 : 7),
+        child: Padding(padding: padding ?? EdgeInsets.zero, child: child),
+      ),
+    );
+  }
+
+  /// The one shadow underneath: theme.css's --shadow-card, --shadow-choc, --shadow-knob, --shadow-sheet as a single
+  /// short shadow each (a soft shadow is costly per pixel on a phone's GPU, F151/F152).
+  List<BoxShadow> _outer(Look look) => switch (kind) {
+        Kind.card || Kind.btn => [
+            BoxShadow(offset: const Offset(0, 4), blurRadius: 10, spreadRadius: -3, color: look.shadow(0.32, 0.7)),
+          ],
+        Kind.choc || Kind.strong => [
+            BoxShadow(offset: const Offset(0, 6), blurRadius: 14, spreadRadius: -6, color: look.shadow(0.55, 0.8)),
+          ],
+        Kind.knob => [
+            BoxShadow(offset: const Offset(0, 2), blurRadius: 5, color: Colors.black.withValues(alpha: look.dark ? 0.45 : 0.28)),
+          ],
+        Kind.sheet => [
+            BoxShadow(offset: const Offset(0, 8), blurRadius: 18, spreadRadius: -10, color: look.shadow(0.38, 0.8)),
+          ],
+        Kind.well => const [],
+      };
+
+  /// The lit top edge and the darker bottom edge (the `inset` 1 px parts of the same CSS shadows); null = none.
+  (Color?, Color?) _edges(Look look) => switch (kind) {
+        Kind.card || Kind.btn => (look.creamEdge, look.dark ? null : look.shade.withValues(alpha: 0.06)),
+        Kind.sheet => (look.creamEdge, null),
+        Kind.choc || Kind.strong => (look.edgeGlow, Colors.black.withValues(alpha: look.dark ? 0.6 : 0.45)),
+        Kind.knob => (Colors.white.withValues(alpha: look.dark ? 0.8 : 0.7), null),
+        Kind.well => (null, look.creamEdge),
+      };
+}
+
+/// The surface's edges in one stroke: a 1 px outline whose gradient is the lit colour at the top, fading out by
+/// the corners, and the dark colour at the bottom; for a well, first a short fade from its top edge inwards (its
+/// sunk-in shadow). No clipping, no blur: one or two plain draws (F152).
+class _EdgePainter extends CustomPainter {
+  _EdgePainter(this.lit, this.dark, this.radius, {this.sunk, this.depth = 7});
+  final Color? lit, dark, sunk;
+  final double radius, depth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shape = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius));
+    final h = size.height;
+    if (sunk != null) {
+      // the well's sunk-in top: its own shape, filled with a fade from the shade to nothing, depth px deep
+      canvas.drawRRect(shape, Paint()
+        ..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+            colors: [sunk!, sunk!.withValues(alpha: 0)], stops: [0, (depth / h).clamp(0.0, 1.0)])
+            .createShader(Offset.zero & size));
+    }
+    if (lit == null && dark == null) return;
+    // the edge band: strong right at the edge, gone a few px in (round ends: the light follows the curve a little)
+    final band = (6 / h).clamp(0.0, 0.5);
+    final clear = const Color(0x00000000);
+    canvas.drawRRect(shape.deflate(0.5), Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+          colors: [lit ?? clear, (lit ?? clear).withValues(alpha: 0), (dark ?? clear).withValues(alpha: 0), dark ?? clear],
+          stops: [0, band, 1 - band, 1]).createShader(Offset.zero & size));
+  }
+
+  @override
+  bool shouldRepaint(_EdgePainter old) =>
+      old.lit != lit || old.dark != dark || old.sunk != sunk || old.radius != radius || old.depth != depth;
+}
+
+/// The sheet's fill and its faint dot grid, like the screen of an instrument (22 px apart), in one draw: one 22 px
+/// tile (the sheet's colour with one dot) made once and repeated by the GPU.
+class _DotsPainter extends CustomPainter {
+  _DotsPainter(this.fill, this.dot, this.radius, this.dpr);
+  final Color fill, dot;
+  final double radius, dpr;
+
+  static final _tiles = <(int, int, double), ui.Image>{};
+
+  static ui.Image _tile(Color fill, Color dot, double dpr) {
+    if (_tiles.length > 8) _tiles.clear(); // a few looks at most; never grows
+    return _tiles.putIfAbsent((fill.toARGB32(), dot.toARGB32(), dpr), () {
+      final px = (22 * dpr).round();
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder)
+        ..drawRect(Rect.fromLTWH(0, 0, px.toDouble(), px.toDouble()), Paint()..color = fill)
+        ..drawCircle(Offset(px / 2, px / 2), 1.2 * dpr, Paint()..color = dot);
+      return recorder.endRecording().toImageSync(px, px);
+    });
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = Float64List(16)..[0] = 1 / dpr..[5] = 1 / dpr..[10] = 1..[15] = 1;
+    canvas.drawRRect(RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)), Paint()
+      ..shader = ImageShader(_tile(fill, dot, dpr), TileMode.repeated, TileMode.repeated, scale));
+  }
+
+  @override
+  bool shouldRepaint(_DotsPainter old) => old.fill != fill || old.dot != dot || old.dpr != dpr;
+}
+
+/// The small amber corner brackets on a page's panels (top left and bottom right), like a framed display.
+class Brackets extends StatelessWidget {
+  const Brackets({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomPaint(foregroundPainter: _BracketPainter(Look.of(context).led.withValues(alpha: 0.55)), child: child);
+}
+
+class _BracketPainter extends CustomPainter {
+  _BracketPainter(this.colour);
+  final Color colour;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = colour
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    // 10 px arms, 9 px in from the corner, a 4 px rounded bend
+    canvas.drawPath(Path()..moveTo(9, 19)..lineTo(9, 13)..arcToPoint(const Offset(13, 9), radius: const Radius.circular(4))
+        ..lineTo(19, 9), paint);
+    final w = size.width, h = size.height;
+    canvas.drawPath(Path()..moveTo(w - 9, h - 19)..lineTo(w - 9, h - 13)
+        ..arcToPoint(Offset(w - 13, h - 9), radius: const Radius.circular(4))..lineTo(w - 19, h - 9), paint);
+  }
+
+  @override
+  bool shouldRepaint(_BracketPainter old) => old.colour != colour;
+}
+
+// ---------- lights, chips, text ----------
+
+/// A status light: a small lit dot. [blink] for something waiting (a question); [colour] null = the amber LED.
+class Led extends StatefulWidget {
+  const Led({super.key, this.colour, this.glow, this.off = false, this.blink = false, this.size = 7});
+  final Color? colour, glow;
+  final bool off, blink;
+  final double size;
+
+  @override
+  State<Led> createState() => _LedState();
+}
+
+class _LedState extends State<Led> {
+  Timer? _blink;
+  bool _dim = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _follow();
+  }
+
+  @override
+  void didUpdateWidget(Led old) {
+    super.didUpdateWidget(old);
+    _follow();
+  }
+
+  /// Blink only when asked, when animations are allowed and while shown: a timer flips the light every 550 ms
+  /// (F152: a fading animation would ask for a frame on every screen refresh for as long as a question waits).
+  void _follow() {
+    final on = widget.blink && !MediaQuery.disableAnimationsOf(context) && TickerMode.valuesOf(context).enabled;
+    if (on && _blink == null) {
+      _blink = Timer.periodic(const Duration(milliseconds: 550), (_) => setState(() => _dim = !_dim));
+    } else if (!on && _blink != null) {
+      _blink!.cancel();
+      _blink = null;
+      _dim = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _blink?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final colour = widget.off ? look.ledOff : widget.colour ?? look.led;
+    final glow = widget.off ? Colors.transparent : widget.glow ?? widget.colour ?? look.ledGlow;
+    final dot = Container(
+      width: widget.size,
+      height: widget.size,
+      decoration: BoxDecoration(shape: BoxShape.circle, color: colour, boxShadow: [BoxShadow(color: glow, blurRadius: 6)]),
+    );
+    if (!widget.blink) return dot;
+    // a blinking light repaints only itself, never the card it sits on
+    return RepaintBoundary(child: Opacity(opacity: _dim ? 0.3 : 1, child: dot));
+  }
+}
+
+/// A small sunk-in chip with an optional light: "● Wi-Fi", "Haiku", "level task".
+class InfoChip extends StatelessWidget {
+  const InfoChip(this.text, {super.key, this.led = false});
+  final String text;
+  final bool led;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Surface(
+      kind: Kind.well,
+      radius: 999,
+      height: 26,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (led) ...[const Led(), const SizedBox(width: 6)],
+        Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: look.ink2, height: 1)),
+      ]),
+    );
+  }
+}
+
+/// Small monospace text, the web's readouts ("21:32", "app.open · 340 ms").
+TextStyle monoStyle(Look look, {double size = 11, Color? colour}) =>
+    TextStyle(fontFamily: mono, fontSize: size, color: colour ?? look.ink3, letterSpacing: 0.2, height: 1.3);
+
+// ---------- motion ----------
+
+/// Rises in when it first appears: a short fade and lift, [index] steps of 40 ms (theme.css .rise). Used only when
+/// the app opens, never on a page switch (F151).
+class Rise extends StatefulWidget {
+  const Rise({super.key, required this.child, this.index = 0});
+  final Widget child;
+  final int index;
+
+  @override
+  State<Rise> createState() => _RiseState();
+}
+
+class _RiseState extends State<Rise> with SingleTickerProviderStateMixin {
+  late final _in = AnimationController(vsync: this, duration: slow);
+  late final _t = CurvedAnimation(parent: _in, curve: ease);
+  Timer? _wait;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_in.isAnimating || _in.isCompleted || _wait != null) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _in.value = 1; // no motion: just there
+    } else {
+      _wait = Timer(Duration(milliseconds: 40 * widget.index), _in.forward);
+    }
+  }
+
+  @override
+  void dispose() {
+    _wait?.cancel();
+    _t.dispose();
+    _in.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+        opacity: _t,
+        child: SlideTransition(position: Tween(begin: const Offset(0, 0.04), end: Offset.zero).animate(_t),
+            child: widget.child),
+      );
+}

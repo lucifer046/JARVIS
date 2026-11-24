@@ -9,6 +9,10 @@
                                                  fps, whether your hand was seen and which gestures were recognised;
                                                  your real pointer does not move
   python usertests/gesture.py --live 15 --move   the same, but the pointer really follows your hand
+  python usertests/gesture.py --live 4 --record still   ALSO saves your hand's points (palm centre, D154 anchor, pinch;
+                                                 no picture) to ~/.jarvis/data/gesture-recordings/still.jsonl, for
+                                                 usertests/gesture_bench.py --recording (hold still, or pan slowly
+                                                 for one called "pan")
 
 The camera is only on during --live (its light shows it). Gesture control is off by default in Jarvis: say "turn on
 hand gestures" (or "camera off" to stop it).
@@ -24,6 +28,7 @@ setup.ensure_venv()
 
 import argparse  # noqa: E402
 import importlib.util  # noqa: E402
+import json  # noqa: E402
 import os  # noqa: E402
 import subprocess  # noqa: E402
 import time  # noqa: E402
@@ -92,20 +97,40 @@ def kayra_tests(report: Report) -> None:
             report.fail(f"{name} did not pass")
 
 
-def live(report: Report, seconds: float, move: bool) -> None:
-    """The real camera for `seconds`, with a recording pointer unless move=True."""
+def recorded(controller, rows: list) -> None:
+    """Wrap the detector so each seen hand adds a row (time, palm centre, D154 anchor, pinch, scale) to `rows`.
+    Only these numbers are kept: no picture, nothing else about the room."""
+    detect = controller.detector.detect
+
+    def detect_and_keep(rgb, aspect):
+        """The detector's answer, noted on the way out."""
+        found = detect(rgb, aspect)
+        if found is not None and found.valid:
+            rows.append({"t": round(time.monotonic(), 4), "palm": found.palm, "anchor": found.anchor,
+                         "pinch": round(found.index_pinch, 4), "scale": round(found.hand_scale, 5)})
+        return found
+    controller.detector.detect = detect_and_keep
+
+
+def live(report: Report, seconds: float, move: bool, record: Path | None = None) -> None:
+    """The real camera for `seconds`, with a recording pointer unless move=True; record = save the hand's points."""
     from jarvis.services.gesture import GestureConfig, GestureController, PointerController, RecordingInjector
 
     recorder = None if move else RecordingInjector()
     controller = GestureController(config=GestureConfig.from_env(),
                                    pointer=PointerController(injector=recorder) if recorder else None)
     states: dict[str, int] = {}
+    rows: list = []
+    if record:
+        recorded(controller, rows)
     try:
         ok, detail = controller.set_gesture(True, reason="usertest")
         report.details.append(f"gesture on: {ok} ({detail})")
         if not ok:
             report.fail(detail)
             return
+        # measured from here, once the camera and MediaPipe are up: their start-up (~1 s of CPU) isn't the running cost
+        cpu_start, wall_start = sum(os.times()[:2]), time.monotonic()
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             status = controller.status()
@@ -115,10 +140,29 @@ def live(report: Report, seconds: float, move: bool) -> None:
         report.details.append(f"telemetry: {controller.telemetry()}")
     finally:
         controller.shutdown()
+    # D164's budget: under ~25 % of one core with gestures on (this process: camera, decoding, MediaPipe, glide).
+    # A line of its own: the report's timings are milliseconds (the first live run printed "82.00 ms" for 82 %)
+    if ok:
+        cpu = (sum(os.times()[:2]) - cpu_start) / max(time.monotonic() - wall_start, 1e-6) * 100
+        report.details.append(f"CPU while running: {cpu:.0f} % of one core (start-up not counted)")
+    if record:
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        report.details.append(f"saved {len(rows)} hand frames to {record}")
     report.details.append("seen (tenths of a second): " + ", ".join(f"{k} {v}" for k, v in states.items()))
     if recorder:
         report.details.append(f"recorded: {len(recorder.moves())} moves, {recorder.left_clicks()} left clicks, "
                               f"{recorder.right_clicks()} right clicks, {len(recorder.wheel_deltas())} scrolls")
+
+
+def use_real_models(folder: str | None, real_models: Path) -> None:
+    """Let the throw-away Jarvis folder see your real models folder (read only: a link, nothing is copied).
+    Found live 2026-11-24: --live said "hand_landmarker.task is missing" because the throw-away folder had no models."""
+    if folder is None or not real_models.is_dir():
+        return  # --real-data, or no models downloaded yet (the requirements check says so)
+    link = Path(folder) / "models"
+    if not link.exists():
+        link.symlink_to(real_models, target_is_directory=True)
 
 
 def main() -> int:
@@ -127,13 +171,21 @@ def main() -> int:
     parser.add_argument("--kayra-tests", action="store_true", help="run Kayra's own tests on Jarvis's copy")
     parser.add_argument("--live", type=float, default=0, metavar="SECONDS", help="camera on for this long")
     parser.add_argument("--move", action="store_true", help="with --live: really move the pointer")
+    parser.add_argument("--record", metavar="NAME", help="with --live: save the hand's points as NAME.jsonl")
     args = parser.parse_args()
+    from jarvis.core import paths
+
+    # decided before the throw-away Jarvis folder: recordings belong in your real ~/.jarvis/data, and the hand model
+    # is the one `python setup.py --gesture` put in your real ~/.jarvis/models
+    record = paths.folder("data") / "gesture-recordings" / f"{args.record}.jsonl" if args.record else None
+    real_models = paths.folder("models")
     report = Report("Hand gesture control", requires="--live: a camera, OpenCV and MediaPipe")
-    with temp_home():
+    with temp_home() as folder:
+        use_real_models(folder, real_models)
         if args.kayra_tests:
             kayra_tests(report)
         elif args.live:
-            live(report, args.live, args.move)
+            live(report, args.live, args.move, record)
         else:
             requirements(report)
     report.should_see = ("every requirement ok; Kayra's suites all PASS; live: a steady fps, your hand seen, and "

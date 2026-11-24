@@ -29,12 +29,25 @@ def temp_jarvis_home(tmp_path, monkeypatch):
 
     learned._CACHE = None  # the learned-sentence cache belongs to the previous test's data folder
     from jarvis.brain import orchestrator
+    from jarvis.ipc import devices
     from jarvis.services import whatsapp_reply, whatsapp_sort
 
+    # F146: the phone's firewall check reads ufw's files; tests see an empty folder (no ufw), never this PC's
+    monkeypatch.setattr(devices, "UFW", tmp_path / "ufw")
+    monkeypatch.setattr(devices, "UFW_DEFAULTS", tmp_path / "ufw-defaults")
     whatsapp_reply.FOCUS.clear()  # F2: the chat in focus is module state; it never leaks between tests
     whatsapp_sort.ME.clear()  # D131: the owner's WhatsApp names (memory only) start unknown in every test
     whatsapp_sort.ME["names"] = set()
     orchestrator._STATE["focus"].clear()
+    # F126's Hindi words heard lately are module state: one test's words must never reach another's voice (the
+    # v1.28 phone voice tests speak through services/speaking.py, which copies them into the voice's list)
+    import sys
+
+    from jarvis.stt import whisper
+
+    whisper.HEARD.clear()
+    if "jarvis.tts.hindi" in sys.modules:  # only if a test loaded the voice's module (it is not light)
+        sys.modules["jarvis.tts.hindi"].LEARNED.clear()
     return home
 
 
@@ -66,6 +79,12 @@ def no_desktop(monkeypatch):
     monkeypatch.setattr(obu, "LAUNCH", lambda args: None)
     obu._SCAN.update(at=0.0, rows=[])
     monkeypatch.setattr(keymouse, "_mouse", no_mouse)
+    from jarvis.actions import inbox
+
+    def no_watcher(args, **kwargs):
+        """The notification watcher (dbus-monitor) is a desktop program: never started by a test."""
+        raise tools.Unavailable("tests never watch desktop notifications")
+    monkeypatch.setattr(inbox, "LAUNCH", no_watcher)
     yield
     timers.stop()  # a test that started timers must not leave countdown threads behind
     # a Conversation registers these hooks; one left over would point at a finished test's event loop
@@ -85,3 +104,13 @@ def no_desktop(monkeypatch):
     from jarvis.core import tasks
 
     tasks._TASKS.clear()  # background tasks are module state (v1.26)
+    tasks.ON_FINISH.clear()  # and the phone listener's alert hook (v1.28)
+    from jarvis.ipc import devices
+
+    devices.REVOKED.clear()  # v1.28: a phone server's hook would point at a finished test's event loop
+    devices._STATE.update(code="", until=0.0, nonces={})
+    devices.DeviceCommands.PHONE["server"] = None
+    from jarvis.services import controls
+
+    controls.PHONE.update(switch=None, forget=None)
+    tasks._STATE["file"] = None  # and the list is read again from the next test's data folder

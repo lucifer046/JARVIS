@@ -68,6 +68,22 @@ def test_the_pointer_moves_through_hyprland_and_clicks_through_jarvis_uinput(mon
     assert done == [("move", 100, 200), ("click", "right"), ("click", "left"), ("scroll", "down", 2)]
 
 
+def test_the_hand_reaches_every_monitor_and_never_lands_between_them(monkeypatch):
+    """v1.27 known issue: with several monitors the pointer stayed on the monitor focused when gestures started.
+    Now the hand's area is the box around every monitor: a 2x laptop (1440x900 logical) with a 1920x1080 monitor
+    to its right; a point in the empty corner under the laptop goes to the nearest monitor."""
+    done = []
+    monkeypatch.setattr(host.hyprland, "ask", lambda what: [
+        {"focused": True, "width": 2880, "height": 1800, "scale": 2.0, "x": 0, "y": 0, "refreshRate": 120.0},
+        {"focused": False, "width": 1920, "height": 1080, "scale": 1.0, "x": 1440, "y": 0, "refreshRate": 60.0}])
+    monkeypatch.setattr(host.hyprland, "move_cursor", lambda x, y: done.append((x, y)))
+    injector = host.JarvisInjector()
+    assert injector.screen_size() == (3360, 1080) and injector.pixel_step == 0.5 and injector.refresh_hz == 120.0
+    injector.move(2000, 500)  # on the second monitor
+    injector.move(700, 1000)  # below the laptop's screen: nothing shows that point
+    assert done == [(2000, 500), (700, 899)]
+
+
 def test_the_hand_moves_nothing_while_the_screen_is_shared(monkeypatch):
     """v1.27 rule: people in the call would see the pointer wander (gesture.during_share turns it back on)."""
     injector, done = fake_injector(monkeypatch)
@@ -283,3 +299,174 @@ def test_the_camera_gives_each_frame_its_capture_time():
     stamp = camera.frame_time(seq)
     camera._publish("frame two")
     assert stamp is not None and camera.frame_time(seq) is None  # a replaced frame has no time any more
+
+
+# ---------- the gesture accuracy upgrade (D164) ----------
+
+def test_the_camera_stays_640x480_in_mjpg_unless_you_chose_otherwise():
+    """Measured live (D164): 1280x720 doubled the CPU (58 % vs 30 % of a core) for the same frame rate, so the size
+    stays Kayra's 640x480; MJPG is asked for. A size set in [gesture] still wins (720p needs MJPG for 30 fps)."""
+    from jarvis.core import paths
+
+    assert host.env("GESTURE_CAMERA_WIDTH", 640) == 640 and host.env("GESTURE_CAMERA_FOURCC", "") == "MJPG"
+    paths.ensure()
+    paths.config_file().write_text("[gesture]\ncamera_width = 1280\n")
+    assert int(host.env("GESTURE_CAMERA_WIDTH", 640)) == 1280
+
+
+def test_a_fixed_exposure_is_set_with_gestures_and_given_back_after(monkeypatch):
+    """gesture.exposure = 80 sets a manual 8 ms exposure through v4l2-ctl and gestures off restores auto; "auto"
+    (the default) changes nothing."""
+    from types import SimpleNamespace
+
+    from jarvis.core import paths
+    from jarvis.hands import tools
+
+    ran = []
+    monkeypatch.setattr(tools, "EXEC", lambda args, timeout, stdin: ran.append(args) or SimpleNamespace(
+        returncode=0, stdout="", stderr=""))
+    assert host.set_exposure() == "exposure: auto" and ran == []
+    paths.ensure()
+    paths.config_file().write_text("[gesture]\nexposure = 80\n")
+    assert host.set_exposure() == "exposure: fixed at 8 ms"
+    host.restore_exposure()
+    host.restore_exposure()  # a second call does nothing
+    assert ran == [["v4l2-ctl", "-d", "/dev/video0", "-c", "auto_exposure=1", "-c", "exposure_time_absolute=80"],
+                   ["v4l2-ctl", "-d", "/dev/video0", "-c", "auto_exposure=3"]]
+
+
+def test_the_palm_centre_is_the_mean_of_the_palm_and_still_while_pinching():
+    from jarvis.services.gesture.features import INDEX_TIP, PALM_POINTS, THUMB_TIP, FeatureExtractor
+
+    hand = [(0.5 + 0.01 * (n % 5), 0.6 - 0.02 * n) for n in range(21)]
+    pinched = list(hand)
+    pinched[INDEX_TIP] = pinched[THUMB_TIP]
+    open_hand, closed = FeatureExtractor().extract(hand, 0.75), FeatureExtractor().extract(pinched, 0.75)
+    mean = (sum(hand[i][0] for i in PALM_POINTS) / 5, sum(hand[i][1] for i in PALM_POINTS) / 5)
+    assert open_hand.palm == pytest.approx(mean) and open_hand.palm == closed.palm
+
+
+def test_the_d164_glide_is_stiller_than_d154_on_simulated_hands():
+    """D164's defaults (palm centre; cutoff, band and spring tuned on the owner's recorded hand AND these simulated
+    hands): a still hand is stiller and moves less often, and the price stays small (a little more overshoot and
+    settling time after a quick flick)."""
+    sys.path.insert(0, str(ROOT))
+    from usertests import gesture_bench as bench
+
+    old, new = bench.score("glide", seeds=range(3)), bench.score("palm", seeds=range(3))
+    assert new["rest jitter px"] < old["rest jitter px"] and new["moves/s at rest"] < old["moves/s at rest"] / 1.5
+    assert new["pan wobble"] < old["pan wobble"] and new["pan lag ms"] < old["pan lag ms"] + 5
+    assert new["overshoot px"] < 3 and new["settle ms"] < 250
+
+
+def test_a_hand_leaving_the_picture_never_clicks():
+    """Found on the owner's recording (D164): lowering the hand out of the picture curled the fingers into a pinch and
+    clicked twice. A palm outside the pointer's box (plus a small margin) can't click; inside it can."""
+    from types import SimpleNamespace
+
+    engine, _pointer = glide()
+    assert engine.can_click(SimpleNamespace(palm=(0.5, 0.5), anchor=(0.5, 0.5)))
+    assert not engine.can_click(SimpleNamespace(palm=(0.45, 0.83), anchor=(0.45, 0.83)))  # the recording's clicks
+    assert not engine.can_click(SimpleNamespace(palm=(0.05, 0.5), anchor=(0.05, 0.5)))
+
+
+def _turned_hand(open_gap: float, degrees: float):
+    """A right hand in metres (palm facing the camera), the thumb and index tips open_gap x the palm length apart,
+    turned `degrees` about the vertical axis: (2-D landmarks in frame fractions, 3-D world landmarks)."""
+    import math
+
+    from jarvis.services.gesture.features import INDEX_TIP, MIDDLE_TIP, THUMB_TIP
+
+    palm = 0.09  # wrist to the middle knuckle
+    world = [(0.0, 0.0, 0.0)] * 21
+    base = {0: (0.0, 0.0), 1: (-0.03, -0.02), 2: (-0.045, -0.04), 3: (-0.055, -0.06), 5: (-0.02, -0.085),
+            6: (-0.02, -0.11), 7: (-0.02, -0.12), 9: (0.0, -palm), 10: (0.0, -0.12), 11: (0.0, -0.15),
+            13: (0.02, -0.083), 14: (0.02, -0.11), 15: (0.02, -0.13), 16: (0.02, -0.15), 17: (0.038, -0.075),
+            18: (0.038, -0.095), 19: (0.038, -0.11), 20: (0.038, -0.125)}
+    world = [(*base.get(n, (0.0, -0.1)), 0.0) for n in range(21)]
+    world[THUMB_TIP] = (-0.06, -0.08, 0.0)
+    world[INDEX_TIP] = (-0.06 + open_gap * palm, -0.08, 0.0)
+    world[MIDDLE_TIP] = (0.0, -0.17, 0.0)
+    a = math.radians(degrees)
+    turned = [(x * math.cos(a) - z * math.sin(a), y, x * math.sin(a) + z * math.cos(a)) for x, y, z in world]
+    return [(0.5 + 3 * x, 0.7 + 3 * y) for x, y, _z in turned], turned
+
+
+def test_a_pinch_is_measured_in_3d_so_a_turned_hand_neither_clicks_nor_misses():
+    """D164: turned 45 degrees, an open-ish hand's FLAT thumb-index distance shrinks by ~0.7 and crosses the pinch
+    threshold (a click nobody made); in 3-D it stays the same. A real pinch stays a pinch either way."""
+    from jarvis.services.gesture.config import GestureConfig
+    from jarvis.services.gesture.features import FeatureExtractor
+
+    enter = GestureConfig().pinch_enter
+    flat, world = _turned_hand(0.45, 45)
+    assert FeatureExtractor().extract(flat, 1.0).index_pinch < enter  # 2-D alone: a false click
+    assert FeatureExtractor().extract(flat, 1.0, world=world).index_pinch == pytest.approx(0.45, abs=0.01)
+    flat, world = _turned_hand(0.12, 45)
+    assert FeatureExtractor().extract(flat, 1.0, world=world).index_pinch < enter
+
+
+def test_the_detector_hands_the_world_landmarks_on_and_pinch_3d_can_be_turned_off(monkeypatch):
+    from types import SimpleNamespace
+
+    from jarvis.core import paths
+    from jarvis.services.gesture.config import GestureConfig
+    from jarvis.services.gesture.detector import HandDetector
+
+    flat, world = _turned_hand(0.45, 45)
+    point = [SimpleNamespace(x=x, y=y) for x, y in flat]
+    point3 = [SimpleNamespace(x=x, y=y, z=z) for x, y, z in world]
+    results = SimpleNamespace(multi_hand_landmarks=[SimpleNamespace(landmark=point)], multi_handedness=None,
+                              multi_hand_world_landmarks=[SimpleNamespace(landmark=point3)])
+    rgb = SimpleNamespace(flags=SimpleNamespace(writeable=True))
+
+    def detected():
+        detector = HandDetector(GestureConfig())
+        detector._hands = SimpleNamespace(process=lambda frame: results)
+        return detector.detect(rgb, 1.0)
+
+    assert detected().index_pinch == pytest.approx(0.45, abs=0.01)
+    paths.ensure()
+    paths.config_file().write_text("[gesture]\npinch_3d = false\n")
+    assert detected().index_pinch < 0.34
+
+
+def test_a_recorded_hand_replays_through_every_motion(tmp_path):
+    """usertests/gesture_bench.py --recording: a still recording gives the raw and pointer jitter per motion; the
+    palm centre (less noisy in this made-up recording) comes out stiller than D154's anchor."""
+    import random
+
+    sys.path.insert(0, str(ROOT))
+    from usertests import gesture_bench as bench
+
+    rng, rows = random.Random(3), []
+    for n in range(120):
+        shake = (rng.gauss(0, 0.001), rng.gauss(0, 0.001))
+        rows.append({"t": n / 30, "scale": 0.15, "pinch": 0.8,
+                     "palm": (0.5 + shake[0] + rng.gauss(0, 0.0006), 0.55 + shake[1] + rng.gauss(0, 0.0006)),
+                     "anchor": (0.5 + shake[0] + rng.gauss(0, 0.0012), 0.52 + shake[1] + rng.gauss(0, 0.0012))})
+    old, new = bench.replay(rows, "glide"), bench.replay(rows, "palm")
+    assert new["raw jitter (frame %)"] < old["raw jitter (frame %)"]
+    assert new["rest jitter px"] <= old["rest jitter px"] and "pan wobble" not in new
+
+
+
+def test_the_usertest_sees_your_real_hand_model(tmp_path):
+    """Found live 2026-11-24: `usertests/gesture.py --live` said the hand model was missing, because it runs in a
+    throw-away Jarvis folder. The real models folder is now linked in (nothing copied); no models = nothing linked."""
+    sys.path.insert(0, str(ROOT))
+    from usertests.gesture import use_real_models
+
+    real = tmp_path / "real-models"
+    real.mkdir()
+    (real / "hand_landmarker.task").write_text("model")
+    throwaway = tmp_path / "throwaway"
+    throwaway.mkdir()
+    use_real_models(str(throwaway), real)
+    use_real_models(str(throwaway), real)  # a second call changes nothing
+    assert (throwaway / "models" / "hand_landmarker.task").read_text() == "model"
+    use_real_models(None, real)  # --real-data: nothing to link
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    use_real_models(str(empty), tmp_path / "missing")
+    assert not (empty / "models").exists()

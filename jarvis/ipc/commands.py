@@ -11,16 +11,17 @@ import json
 import os
 from collections.abc import Callable
 
-from jarvis.actions import diagnose, memory, research
+from jarvis.actions import diagnose, memory, registry, research
 from jarvis.actions import gate as gate_module
 from jarvis.actions.policy import LEVELS
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.core import config, log, paths, tasks
+from jarvis.ipc.devices import DeviceCommands
 from jarvis.ipc.whatsapp_commands import WhatsAppCommands
 from jarvis.services import browser as browser_service
 from jarvis.services import controls, history, learning, speaking
-from jarvis.services.conversation import Conversation, known_actions
+from jarvis.services.conversation import Conversation
 from jarvis.stt import repair
 from jarvis.tts.supertonic import VOICES
 from jarvis.whatsapp.channel import Channel
@@ -34,7 +35,7 @@ SECRET_NAMES = ("ASSEMBLYAI_API_KEY", "GROQ_API_KEY", "ANTHROPIC_API_KEY", "NTFY
 logger = log.get("commands")
 
 
-class Commands(WhatsAppCommands):
+class Commands(WhatsAppCommands, DeviceCommands):
     """The command table: name -> handler. Built by the daemon, served by ipc/socket.py and ipc/web.py."""
 
     def __init__(self, conversation: Conversation, snapshot: Callable[[], dict], stop: asyncio.Event,
@@ -163,7 +164,7 @@ class Commands(WhatsAppCommands):
 
     async def cmd_actions(self, args: dict, origin: str) -> list:
         """list every action Jarvis can do, with its risk class"""
-        return known_actions()
+        return registry.known_actions()
 
     async def cmd_audit(self, args: dict, origin: str) -> list:
         """count=… the last entries of the audit log (what was allowed, asked, refused, run)"""

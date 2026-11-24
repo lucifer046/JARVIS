@@ -28,6 +28,7 @@ and [BUILD-ORDER](overview/BUILD-ORDER.md); each step's details are in [updates/
 | **Two ears + referee** | Groq Whisper large-v3 also hears every turn (the whole recording, ~0.4 s); a referee picks or merges, junk Whisper invents is filtered, the mic stays open 0.3 s after the key. | Far fewer empty and wrong results; short clips like "skip" are heard. | hearing upgrade (D132) |
 | **Hindi and Hinglish** | Speak Hindi or Hinglish: Groq hears it in Roman letters, and its Hindi always wins over the English-only engine; a Hindi turn also gets its words in Hindi script, so song names are right; common commands ("WhatsApp kholo", "awaaz badhao", "workspace 5 pe jao aur …") are instant; Jarvis answers in English. | Talk the way you talk. | hearing upgrade (D132), F123–F125, F129 |
 | **Two commands at once** | "switch to workspace 5 and open WhatsApp" runs both instantly, in order; a part that asks waits for your yes. | No brain round-trip for simple pairs. | hearing upgrade (D132) |
+| **WhatsApp: edit and tag** | "Edit my last message, it's Rahul not Hush" changes it in place with WhatsApp's own Edit (read back, asked, within 15 minutes); "tag Rahul and say …" / "tag everyone" makes real @mentions picked from the group's members list (@all where the group has it, else the words "@all"). | Fix a typo without a "message deleted" line; tag people like you do on the phone. | F141, F142 (2026-11-23) |
 | **Browser: open and read pages** | "open github.com in work profile", "google …": a new tab in your real Chrome, in the right profile (default Personal); Jarvis reads the page text or its numbered elements, with secrets stripped. | The web without touching the mouse; never in the wrong profile. | v1.20 |
 | **Browser: tabs and profiles** | "what tabs are open" (by profile), "list my browser profiles", "close the tabs you opened"; connects and disconnects are logged. | You always know which profile is which. | v1.20 |
 | **Screen sharing that never hangs** | "share my screen / the LM Studio window / this tab with sound / … instead", "stop sharing", "am I sharing?": a state machine that watches every step, answers the portal picker exactly, verifies the call shows "presenting", and reports where it got stuck within 25 s (with a trace). | Hands-free sharing in Meet, or a precise reason. | v1.21 |
@@ -41,13 +42,19 @@ and [BUILD-ORDER](overview/BUILD-ORDER.md); each step's details are in [updates/
 | **Deep research** | "Research …": Jarvis reads the top pages and writes a sourced report (Research page), in the background. | A real answer with sources, hands-free. | v1.25 |
 | **Proactive alerts and tone** | Optional warnings (battery, disk, heat); a frustrated or hurried request gets shorter, calmer answers. | Jarvis notices, without nagging. | v1.25 |
 | **"Why is my PC slow?"** | Real read-only checks, ranked, with what to do; all findings on the Tasks page. | A diagnosis, not a guess. | v1.26 |
-| **Background tasks** | Research and backups show progress on the Tasks page and can be cancelled ("cancel the research"). | Long jobs never hide or run away. | v1.26 |
+| **Background tasks** | Research and backups show progress on the Tasks page and can be cancelled ("cancel the research"); the list survives a restart. | Long jobs never hide or run away. | v1.26 |
 | **Backups** | Jarvis's databases copied safely every day (SQLite backup API), 7 days kept; "back up my data". | Memories and learning can't be lost. | v1.26 |
 | **File changes** | Trash, move, rename, create, convert (LibreOffice, ImageMagick, ffmpeg) and summarize files; asks first, undo puts them back. | Tidy files by voice without fear. | v1.26 |
 | **System admin** | Waiting updates, packages, Docker, git projects with unsaved work; updates and installs open a terminal for your password. | Keep the laptop in shape by asking. | v1.26 |
 | **Security check** | Firewall, open ports, SSH, failed logins, updates, encryption, screen lock: the worst first, nothing changed. | Know where you stand. | v1.26 |
 | **Notes and phone** | "Search my notes for …" in your Markdown / text notes; "send … to my phone" through ntfy. | Your notes and your phone, by voice. | v1.26 |
+| **Phone access (PC side)** | A paired Android phone reaches Jarvis over HTTPS on your Wi-Fi and Tailscale (never the internet): the same voice and typed requests, the reply on the phone / PC / both, live events, files, the screen, title-only alerts; risky requests need your fingerprint. Devices page and `python run.py phone …`. | Use Jarvis from anywhere, safely. | v1.28 (D163, D165) |
+| **Jarvis on your phone (app, part 1)** | The Android app in `mobile/`: pair by QR, talk (hold the button) or type, see Jarvis's state and reply live, hear the reply on the phone / PC / both, and approve risky requests with your fingerprint. Works on Wi-Fi and, with Tailscale, on mobile data. | Jarvis in your pocket. | v1.31 (D166) |
+| **The phone app's look and icon** | The app looks like the web UI: the full arc reactor, lit cards, amber lights, your desktop character's colours in light or dark (following the phone), a Chat page with your recent conversation, and its own arc-reactor icon (also as an Android 13+ themed icon). | The phone feels like part of Jarvis, not a plain Android form. | v1.33 (D168) |
 | **Dry run** | "Dry run on": Jarvis says what each request would do and changes nothing. | Try a request safely. | v1.26 |
+| **One inbox** | "Who messaged me": WhatsApp, Gmail and other apps' senders in one line; reads only, never opens an app, never keeps message text. | One question instead of checking five apps. | v1.26 part 4 |
+| **Study tools** | "My DBMS exam is on 3 December" (reminded the day before), "what's due this week", "quiz me on this pdf" (one question at a time, scored). | Deadlines and revision by voice. | v1.26 part 4 |
+| **Local model control** | "Which local model is loaded", "load qwen model", "unload the local model", "how fast is my local model" (LM Studio). | Free the GPU or switch models without opening LM Studio. | v1.26 part 4 |
 | **Gmail compose and sorting** | "Write a mail to …" fills Gmail's compose window and reads it back; sending always asks. Routine mail (meeting records, newsletters) is only counted; "never / always tell me about …". | Mail by voice, and only the mail that matters. | v1.26 fixes |
 | **Hand gestures** | Kayra's camera gesture control: point, pinch to click, scroll, fist to pause; off by default; a camera indicator. | Control the pointer without touching the mouse. | v1.27 |
 | **Offline fallback** | NVIDIA Parakeet v3 on your CPU, loaded only when the cloud fails, unloaded after 10 idle minutes. | Jarvis still hears you with no internet. | v1.6 |
@@ -73,6 +80,7 @@ and [BUILD-ORDER](overview/BUILD-ORDER.md); each step's details are in [updates/
 |---|---|---|
 | **Apps** | "open Chrome", "switch to Files", "close Obsidian" (asks first). Only exact installed apps: never a guess. | v1.10 |
 | **Windows** | "close this window" (asks), "minimize", "maximize this", "fullscreen", "float", "pin", "what windows are open". | v1.10 |
+| **Close everything** | "close everything (except X) and shut down / restart": one question, every workspace at once; never shuts down while an app asks to save; the Claude app is only hidden. | F133, F134 |
 | **Workspaces** | "workspace 3", "go to an empty workspace", "move this to workspace 2". | v1.10 |
 | **Follow-ups** | "open Spotify" … "close it": "it" means what Jarvis just acted on (2 minutes); "this" is the window in front. | v1.13 |
 | **Media** | "play", "pause", "next song", "previous", "what's playing". | v1.10 |
@@ -162,7 +170,7 @@ Plus the **desktop overlay** (a plain orb, bottom-right: state colours, captions
 | Coming | Step |
 |---|---|
 | The rest of v1.26: study tools, one inbox, local-model control, KDE Connect | v1.26 (later) |
-| Phone access over your network | v1.28 |
+| The Android app, part 2 (screen, files, quick buttons, alerts with the app closed, Share to Jarvis, widget) | v1.32 |
 | One-command installer, first-run wizard, HUD page, auto-start service by default | v1.29 |
 
 Smaller gaps inside built areas (from the update logs): reading notifications ("what did I miss?"), window layouts, Bluetooth connect by device name, per-app volume, screen recording, "same for the other one", Markdown rendering of Sonnet's full answers.

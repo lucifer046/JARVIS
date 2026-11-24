@@ -246,6 +246,12 @@ GMAIL_SEND_POINT = """(() => {
 })()"""
 
 
+# A point on the "Discard draft" (bin) button of the open compose window: a changed draft replaces Jarvis's own older
+# one instead of leaving it in Drafts (v1.26 known issue)
+GMAIL_DISCARD_POINT = GMAIL_SEND_POINT.replace('data-tooltip^="Send"', 'data-tooltip^="Discard draft"').replace(
+    'aria-label^="Send"', 'aria-label^="Discard draft"')
+
+
 def gmail_draft(profile: str, tab: int) -> dict | None:
     """The open compose window's to, subject and body (secrets stripped), or None while there is none."""
     found = obu.evaluate(profile, tab, GMAIL_DRAFT)
@@ -256,8 +262,17 @@ def gmail_draft(profile: str, tab: int) -> dict | None:
 
 def gmail_send_point(profile: str, tab: int) -> tuple[float, float] | None:
     """Where to click Send in the open compose window, or None when there is no Send button."""
-    point = obu.evaluate(profile, tab, GMAIL_SEND_POINT)
-    return (float(point[0]), float(point[1])) if isinstance(point, list) and len(point) == 2 else None
+    return _point(obu.evaluate(profile, tab, GMAIL_SEND_POINT))
+
+
+def gmail_discard_point(profile: str, tab: int) -> tuple[float, float] | None:
+    """Where to click "Discard draft" in the open compose window, or None when there is no such button."""
+    return _point(obu.evaluate(profile, tab, GMAIL_DISCARD_POINT))
+
+
+def _point(found) -> tuple[float, float] | None:
+    """An [x, y] answer from the page as a point, or None for anything else."""
+    return (float(found[0]), float(found[1])) if isinstance(found, list) and len(found) == 2 else None
 
 
 # ---------- YouTube ----------

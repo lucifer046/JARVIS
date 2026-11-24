@@ -1,6 +1,10 @@
 # Gesture accuracy upgrade: steadier landmarks, a palm fit, 3D pinch, an optional GPU model (planned)
 
-Status: **planned** (owner's request 2026-11-22), to be built **before v1.28** (phone and LAN access). Not
+Status: **steps 1-3 built and tuned on the owner's recorded hand, 2026-11-24 (D164)**: camera input (MJPG; 720p measured at double the CPU, so 640x480 stays), palm centre,
+re-tuned glide (the Kalman filter was tried and removed), 3-D pinch, no clicks from a hand leaving the picture. Step 4
+(GPU model) is not recommended now: the real jitter is mostly the hand itself. Results in
+[gesture.md](../subsystems/gesture.md) and [updates/v1/gesture-accuracy.md](../../updates/v1/gesture-accuracy.md).
+Originally: **planned** (owner's request 2026-11-22), to be built **before v1.28** (phone and LAN access). Not
 numbered, so the later steps keep their numbers (like the hearing upgrade). Builds on the glide (D154,
 [gesture.md](../subsystems/gesture.md)).
 

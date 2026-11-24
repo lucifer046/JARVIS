@@ -2,8 +2,11 @@
 
     whatsapp.send        send a text to a confirmed group, as a quoted reply when reply_to is given
     whatsapp.delete_own  "delete for everyone" on Jarvis's last send, only within 2 minutes (D103 §15 #7)
+    whatsapp.edit        WhatsApp's own Edit on the owner's last message, within 15 minutes (F141)
 
-Importing this module registers them. Both are `floor`: they ask at every safety level, so the gate's
+A send may @mention people first (`tags`, F142): the extension picks each one from WhatsApp's own members list.
+
+Importing this module registers them. All three are `floor`: they ask at every safety level, so the gate's
 question IS the read-back ("Send 'Yes, 5 pm works' to Events Team, replying to Asha?"), and the single-use
 yes token is bound to that exact text, group and message (safety.md §3).
 
@@ -63,17 +66,22 @@ def tidy(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
-def deliver(group: str, text: str, reply_to: str = "", test: bool = False) -> dict:
+def deliver(group: str, text: str, reply_to: str = "", test: bool = False, tags: list | None = None) -> dict:
     """Have the extension send it and check its postcondition (D21: only a message shown as yours counts).
     Returns {"id", "status": sent | pending | unconfirmed, "checked", "detail"}. Once Send was pressed the
     extension never answers with an error: "unconfirmed" = it may have gone out (never "failed": that invites a
-    second, duplicate send). Used by whatsapp.send and the usertest's test send."""
-    reply = _ask("send", {"group": group, "text": text, "reply_to": reply_to}, SEND_TIMEOUT_S, test) or {}
+    second, duplicate send). Used by whatsapp.send and the usertest's test send. tags: people to @mention first
+    (F142); "text" in the answer is then the whole message as shown ("@Rahul Kumar make the reel")."""
+    request = {"group": group, "text": text, "reply_to": reply_to}
+    if tags:
+        request["tags"] = list(tags)
+    reply = _ask("send", request, SEND_TIMEOUT_S, test) or {}
     message_id = str(reply.get("id", ""))
     status = str(reply.get("status", "sent"))
     if not message_id:
         status = "unconfirmed"  # no message found after Send: it can't count as sent, and may still have gone out
-    return {"id": message_id, "status": status,
+    return {"id": message_id, "status": status, "text": str(reply.get("text") or text),
+            "plain_tags": [str(t) for t in reply.get("plain_tags") or []],
             "checked": bool(reply.get("checked", True)), "detail": str(reply.get("detail", ""))}
 
 
@@ -94,7 +102,9 @@ def said_after(reply: dict, where: str) -> str:
 def _describe_send(args: dict) -> str:
     """The read-back: the exact text, where it goes and what it answers."""
     to = f" replying to {args['sender']}" if args.get("sender") else ""
-    return f"send \"{args.get('text', '')}\" to {community.spoken_name(str(args.get('group', '')))}{to}"
+    tags = [str(t) for t in args.get("tags") or []]
+    tagging = f", tagging {', '.join('everyone' if t.lower() == 'all' else t for t in tags)}" if tags else ""
+    return f"send \"{args.get('text', '')}\" to {community.spoken_name(str(args.get('group', '')))}{to}{tagging}"
 
 
 def _send(args: dict) -> str:
@@ -112,15 +122,28 @@ def _send(args: dict) -> str:
     if args.get("auto") and (why := auto_refusal(args)):  # checked again just before it runs
         raise PermissionError(f"not sent by itself: {why}")
     # 2. send through the extension and check its postcondition
-    reply = deliver(group, text, str(args.get("reply_to") or ""))
+    reply = deliver(group, text, str(args.get("reply_to") or ""), tags=_tags(args))
     # "described" is what the gate remembers as the newest change that can't be undone: "undo that" compares it.
     # A send that may have gone out is listed too (as "unconfirmed"), so you can see it in "Sent today".
-    SENT.append({"at": time.time(), "group": group, "text": text, "message_id": reply["id"], "status": reply["status"],
-                 "deleted": False, "described": _describe_send(args), "auto": bool(args.get("auto"))})
-    logger.info("whatsapp %s: sent %d characters (%s%s)%s", community.label(settings, group), len(text),
+    # the text as shown (with its @mentions), so a later delete or edit finds the message by its words
+    SENT.append({"at": time.time(), "group": group, "text": reply["text"], "message_id": reply["id"],
+                 "status": reply["status"], "deleted": False, "described": _describe_send(args),
+                 "auto": bool(args.get("auto"))})
+    tags = _tags(args)
+    tagged = [t for t in tags if t not in reply["plain_tags"]]
+    logger.info("whatsapp %s: sent %d characters (%s%s)%s%s", community.label(settings, group), len(text),
                 reply["status"], "" if reply["checked"] else ", text unchecked",
-                f": {reply['detail']}" if reply["detail"] else "")
-    return said_after(reply, community.spoken_name(group))
+                f": {reply['detail']}" if reply["detail"] else "",
+                f"; {len(tagged)} mention(s) picked from WhatsApp's list" if tags else "")
+    said = said_after(reply, community.spoken_name(group))
+    if "all" in reply["plain_tags"]:  # F144: say it, never pass plain words off as a real @all
+        said += " This group has no @all for you, so \"@all\" went as plain words (it notifies no one)."
+    return said
+
+
+def _tags(args: dict) -> list[str]:
+    """The people to @mention (F142), at most 10, never empty strings; [] for none."""
+    return [str(t).strip().lstrip("@") for t in (args.get("tags") or []) if str(t).strip().lstrip("@")][:10]
 
 
 # ---------- auto mode: the limits (whatsapp.md §8, the owner's answers §15 #4) ----------
@@ -204,6 +227,7 @@ register(Spec(
     args={"group": "the confirmed group's exact name", "text": "what to send",
           "reply_to": "optional: the id of the message answered",
           "sender": "optional: who wrote it (for the question)",
+          "tags": "optional: names to @mention first, or \"all\" (F142)",
           "auto": "optional: sent by auto mode (then message_time, message_text, confidence are checked)"},
     example={"group": "Example group", "text": "Hello"},  # not a confirmed group: refused before anything leaves
 ))
@@ -295,6 +319,66 @@ register(Spec(
 ))
 
 
+# ---------- whatsapp.edit (F141) ----------
+
+EDIT_MINUTES = 15  # WhatsApp's own limit: after about 15 minutes it no longer offers Edit
+
+
+def edit_too_old(when: str) -> str:
+    """Why one of the owner's messages (by its WhatsApp time) can't be edited any more, or "" when it can."""
+    age = message_age_hours(when)
+    if age is None:
+        return "I can't read when that message was sent, so I won't edit it"
+    if age * 60 > EDIT_MINUTES:
+        return (f"that message is more than {EDIT_MINUTES} minutes old, and WhatsApp no longer lets it be edited. "
+                "I can delete it for everyone and send the corrected one, if you want")
+    return ""
+
+
+def _describe_edit(args: dict) -> str:
+    """The read-back: the old words, the new words, where."""
+    group = community.spoken_name(str(args.get("group", "")))
+    return f"change your message in {group} from \"{args.get('text', '')}\" to \"{args.get('new', '')}\""
+
+
+def _edit_to(args: dict, old: str, new: str) -> None:
+    """Have the extension change the message's words from `old` to `new`; SENT follows the change."""
+    _ask("edit_own", {"group": str(args["group"]), "message": str(args.get("message", "")), "text": old, "new": new},
+         SEND_TIMEOUT_S)
+    for sent in SENT:
+        if sent["message_id"] == args.get("message"):
+            sent["text"] = new
+
+
+def _edit(args: dict) -> str:
+    """Edit one of the owner's own messages in place, with WhatsApp's own Edit (checked again after the yes):
+    the message must be theirs AND say the words read back; only within WhatsApp's edit time."""
+    new = tidy(args.get("new", ""))
+    if not new:
+        raise ValueError("there's nothing to change it to")
+    if len(new) > MAX_TEXT:
+        raise ValueError(f"that's longer than {MAX_TEXT} characters")
+    if why := edit_too_old(str(args.get("message_time", ""))):
+        raise PermissionError(why)
+    community.check_target(community.load(), str(args.get("group", "")))  # a confirmed group, not switched off
+    _edit_to(args, str(args.get("text", "")), new)
+    logger.info("whatsapp %s: edited your last message", community.label(community.load(), str(args["group"])))
+    return "Edited it."
+
+
+register(Spec(
+    kind="whatsapp.edit", title="Edit my last WhatsApp message", risk="floor",
+    run=_edit, describe=_describe_edit,
+    # undo = edit it back to the old words (only while WhatsApp still allows edits)
+    snapshot=lambda a: str(a.get("text", "")),
+    undo=lambda a, old: _edit_to(a, tidy(a.get("new", "")), old),
+    args={"group": "the confirmed group's exact name", "message": "its id", "text": "its words now (checked)",
+          "new": "the words it should say", "message_time": "its WhatsApp time (edits only within 15 minutes)"},
+    example={"group": "Example group", "message": "true_example", "text": "Hello", "new": "Hi",
+             "message_time": ""},  # not a confirmed group and no time: refused before anything leaves
+))
+
+
 # ---------- opening and closing a group (the owner's "open X group", "close this chat", D116) ----------
 
 def _open(args: dict) -> str:
@@ -347,6 +431,16 @@ def test_send(text: str) -> str:
     logger.info("whatsapp test chat: sent %d characters (%s%s)%s", len(tidy(text)), reply["status"],
                 "" if reply["checked"] else ", text unchecked", f": {reply['detail']}" if reply["detail"] else "")
     return said_after(reply, "your test chat")
+
+
+def test_edit(new: str) -> str:
+    """Edit the last test send in place (after the owner's yes), within WhatsApp's 15 minutes (F141)."""
+    if not TEST or time.time() - TEST["at"] > EDIT_MINUTES * 60:
+        raise TimeoutError(f"no test send in the last {EDIT_MINUTES} minutes")
+    _ask("edit_own", {"group": community.load()["test_chat"], "message": TEST["message_id"], "text": TEST["text"],
+                      "new": tidy(new)}, SEND_TIMEOUT_S, True)
+    TEST["text"] = tidy(new)
+    return "Edited it."
 
 
 def test_delete() -> str:

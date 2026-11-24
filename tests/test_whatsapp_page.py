@@ -191,9 +191,25 @@ def test_an_invisible_popup_layer_does_not_stop_close_chat(tmp_path):
         closed = await page.ask("close_chat")
         assert closed.get("result") == {"closed": True, "group": "Events Team"}, closed
         await page.ask("open_group", group="Events Team")
-        await page.evaluate("fakeDeleteDialog(); true")  # a real window is open: Escape would close it instead
+        await page.evaluate("fakeStuckWindow(); true")  # a window with no Cancel: Escape would close it instead
         answer = await page.ask("close_chat")
-        assert "window is open" in answer.get("error", ""), answer
+        assert "window is open (its buttons: Got it)" in answer.get("error", ""), answer
+        assert await page.evaluate("openName") == "Events Team"
+        assert await page.evaluate("window.escapes") == 1  # only the first close pressed it
+
+    run_page(tmp_path, steps)
+
+
+def test_a_window_left_by_a_delete_is_cancelled_before_the_chat_closes(tmp_path):
+    """F137 (11-23 15:53): "close the chat" refused because a delete's window was still on the page. A window with
+    its own Cancel button is cancelled (nothing chosen in it), then the chat closes."""
+    async def steps(page):
+        await page.ask("open_group", group="Events Team")
+        await page.evaluate("fakeDeleteDialog(); true")
+        closed = await page.ask("close_chat")
+        assert closed.get("result") == {"closed": True, "group": "Events Team"}, closed
+        assert await page.evaluate("!document.querySelector('#dialog')")
+        assert await page.evaluate("CHATS['Events Team'].messages.filter(m => m.deleted).length") == 0
 
     run_page(tmp_path, steps)
 
@@ -238,7 +254,8 @@ def test_a_dry_run_types_checks_and_clears_without_sending(tmp_path):
     async def steps(page):
         before = await page.evaluate("CHATS['Events Team'].messages.length")
         dry = (await page.ask("send", group="Events Team", text="line one\nline two", dry=True))["result"]
-        assert dry == {"dry": True, "lines": 2, "sendButton": True, "emptied": True}
+        assert dry == {"dry": True, "lines": 2, "sendButton": True, "emptied": True, "typed": "line one\nline two",
+                       "plain_tags": []}
         assert await page.evaluate("CHATS['Events Team'].messages.length") == before
 
     run_page(tmp_path, steps)
@@ -268,6 +285,114 @@ def test_never_someone_elses_message_nor_one_with_other_words(tmp_path):
         answer = await page.ask("delete_own", group="Events Team", message="A3", text="something else")
         assert "can't find your message" in answer["error"]  # yours, but not the words read back
         assert await page.evaluate("CHATS['Events Team'].messages.filter(m => m.deleted).length") == 0
+
+    run_page(tmp_path, steps)
+
+
+def test_a_menu_that_didnt_open_is_tried_again_on_the_redrawn_message(tmp_path):
+    """F136 (11-23 15:51): "I couldn't open the message's menu" for a message sent 25 s earlier; the same delete
+    worked 37 s later. WhatsApp had drawn the bubble again; the message is found again and its menu opened."""
+    async def steps(page):
+        sent = (await page.ask("send", group="Events Team", text="oops"))["result"]
+        await page.evaluate("window.redrawOnce = true; true")
+        done = await page.ask("delete_own", group="Events Team", message=sent["id"], text="oops")
+        assert done.get("result") == {"id": sent["id"], "deleted": True}, done
+        assert await page.evaluate("window.redrawOnce") is False  # the first try really failed
+
+    run_page(tmp_path, steps)
+
+
+# ---------- editing (F141) and tagging (F142) ----------
+
+def test_edit_your_own_message_in_place(tmp_path):
+    """F141 (11-23 15:51): "edit the last message, it's Rahul not Hush" deleted it and sent a new one. Now
+    WhatsApp's own Edit changes the words of that same message; never someone else's, never other words."""
+    async def steps(page):
+        sent = (await page.ask("send", group="Events Team", text="Hush, make the reel"))["result"]
+        done = await page.ask("edit_own", group="Events Team", message=sent["id"], text="Hush, make the reel",
+                              new="Rahul, make the reel")
+        assert done.get("result") == {"id": sent["id"], "edited": True, "text": "Rahul, make the reel"}, done
+        last = json.loads(await page.evaluate("JSON.stringify(CHATS['Events Team'].messages.at(-1))"))
+        assert last["id"] == sent["id"] and last["text"] == "Rahul, make the reel" and last["edited"]
+        assert await page.evaluate("CHATS['Events Team'].messages.filter(m => m.deleted).length") == 0
+        assert await page.evaluate("!document.querySelector('#edit')") and await page.evaluate("window.escapes") == 0
+        answer = await page.ask("edit_own", group="Events Team", message="A1",
+                                text="Can I share the screenshot of the chat?", new="hacked")
+        assert "can't find your message" in answer["error"]  # Asha's message: never edited
+
+    run_page(tmp_path, steps)
+
+
+def test_an_old_message_has_no_edit_and_nothing_changes(tmp_path):
+    """F141: WhatsApp offers Edit only for about 15 minutes; then Jarvis says so and changes nothing."""
+    async def steps(page):
+        await page.evaluate("CHATS['Events Team'].messages.at(-1).old = true; true")
+        answer = await page.ask("edit_own", group="Events Team", message="A3", text="I'll check the venue",
+                                new="I'll check the hall")
+        assert "no Edit" in answer["error"] and "15 minutes" in answer["error"]
+        assert await page.evaluate("CHATS['Events Team'].messages.at(-1).text") == "I'll check the venue"
+
+    run_page(tmp_path, steps)
+
+
+def test_a_tag_picks_the_person_from_whatsapps_list(tmp_path):
+    """F142: "tag Rahul and say …" makes a real mention of Rahul Kumar (picked from WhatsApp's own members list,
+    not Rahulika), then the words; the send is checked with the mention included."""
+    async def steps(page):
+        sent = (await page.ask("send", group="Events Team", text="make the reel", tags=["Rahul"]))["result"]
+        assert sent["status"] == "sent" and sent["checked"], sent
+        assert sent["text"] == "@Rahul Kumar make the reel"
+        shown = await page.evaluate("CHATS['Events Team'].messages.at(-1).text")
+        assert shown.replace(" ", " ") == "@Rahul Kumar make the reel"
+
+    run_page(tmp_path, steps)
+
+
+def test_tag_all_uses_whatsapps_all_or_plain_words(tmp_path):
+    """F142, F144 (11-23 17:28: "@all" was typed but WhatsApp's @all row was never clicked): "tag everyone" CLICKS
+    WhatsApp's @all row (a row with no role or title, outside the chat, "@all" + "Notify everyone …") where the
+    group has it, else the plain words "@all" stay, and the answer says so (plain_tags)."""
+    async def steps(page):
+        first = (await page.ask("send", group="Events Team", text="meet at 5", tags=["all"]))["result"]
+        assert first["checked"] and first["text"] == "@all meet at 5" and first["plain_tags"] == [], first
+        assert await page.evaluate("CHATS['Events Team'].messages.at(-1).mentions") == ["all"]  # a real @all
+        second = (await page.ask("send", group="Tech Wing", text="build at 6", tags=["all"]))["result"]
+        assert second["checked"] and second["text"] == "@all build at 6" and second["plain_tags"] == ["all"], second
+        assert await page.evaluate("CHATS['Tech Wing'].messages.at(-1).mentions") == []
+
+    run_page(tmp_path, steps)
+
+
+def test_no_list_or_a_click_that_does_not_take_sends_nothing(tmp_path):
+    """F144: when WhatsApp shows no people list after "@", or the click on @all doesn't take, nothing is sent and
+    the box is emptied (never a silent "@all" as words in a group that has @all)."""
+    async def steps(page):
+        before = await page.evaluate("CHATS['Events Team'].messages.length")
+        await page.evaluate("window.noMentionList = true; true")
+        none = await page.ask("send", group="Events Team", text="meet at 5", tags=["all"])
+        assert "didn't show its list of people" in none.get("error", ""), none
+        await page.evaluate("window.noMentionList = false; window.clicksIgnored = true; true")
+        ignored = await page.ask("send", group="Events Team", text="meet at 5", tags=["all"])
+        assert "didn't take" in ignored.get("error", ""), ignored
+        assert await page.evaluate("CHATS['Events Team'].messages.length") == before
+        assert await page.evaluate("document.querySelector(\"[data-testid='conversation-compose-box-input']\")"
+                                   ".textContent.trim()") == ""
+
+    run_page(tmp_path, steps)
+
+
+def test_a_tag_that_fits_nobody_or_two_people_sends_nothing(tmp_path):
+    """F142: never a guess. Nobody of that name, or two people (Ravi Mehta, Ravi Shah): nothing is sent, the box
+    is emptied, and the names are given to ask about."""
+    async def steps(page):
+        before = await page.evaluate("CHATS['Events Team'].messages.length")
+        nobody = await page.ask("send", group="Events Team", text="hi", tags=["Zoya"])
+        assert "can't find anyone called \"Zoya\"" in nobody["error"]
+        two = await page.ask("send", group="Events Team", text="hi", tags=["Ravi"])
+        assert "Ravi Mehta, Ravi Shah" in two["error"]
+        assert await page.evaluate("CHATS['Events Team'].messages.length") == before
+        assert await page.evaluate("document.querySelector(\"[data-testid='conversation-compose-box-input']\")"
+                                   ".textContent.trim()") == ""
 
     run_page(tmp_path, steps)
 

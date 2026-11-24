@@ -50,7 +50,7 @@ import sys
 import threading
 import time
 
-from jarvis.services.gesture.host import Subsystem, debug, error, info, success, warning
+from jarvis.services.gesture.host import Subsystem, debug, env, error, info, success, warning
 
 
 class CameraStatus:
@@ -362,6 +362,10 @@ class CameraSource:
                 cap.release()
                 return False, f"camera {cfg.camera_index} could not be opened"
 
+            # Jarvis (D164): ask for the pixel format FIRST; on this webcam 1280x720 runs at 30 fps only in MJPG
+            fourcc = str(env("GESTURE_CAMERA_FOURCC", "") or "").strip().upper()
+            if len(fourcc) == 4 and hasattr(cv2, "CAP_PROP_FOURCC") and hasattr(cv2, "VideoWriter_fourcc"):
+                cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*fourcc))  # (Kayra's test fake has neither)
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, cfg.camera_width)
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg.camera_height)
             cap.set(cv2.CAP_PROP_FPS, cfg.target_fps)

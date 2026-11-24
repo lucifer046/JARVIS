@@ -37,6 +37,12 @@ const PATHS = {
   history: ["M4.5 12a7.5 7.5 0 1 0 2.2-5.3", "M4.5 4.5v3.5H8", "M12 8.5V12l2.5 2"],
   memory: ["M12 5.5v13", "M12 5.5a3 3 0 0 0-5 1.8 3 3 0 0 0-2 4.4 3 3 0 0 0 2 4.6 3 3 0 0 0 5 2.2",
     "M12 5.5a3 3 0 0 1 5 1.8 3 3 0 0 1 2 4.4 3 3 0 0 1-2 4.6 3 3 0 0 1-5 2.2"],
+  // a phone (the Devices page, v1.28): its body and the home bar
+  phone: ["M8.5 3h7a1.5 1.5 0 0 1 1.5 1.5v15a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 19.5v-15A1.5 1.5 0 0 1 8.5 3z",
+    "M10.5 18h3"],
+  // an open hand (the gesture switch): four fingers, a thumb and the palm
+  hand: ["M8 12V6.5a1.5 1.5 0 0 1 3 0V11", "M11 10.5V5a1.5 1.5 0 0 1 3 0v6", "M14 10.5V6.5a1.5 1.5 0 0 1 3 0V14",
+    "M8 12.5V10a1.5 1.5 0 0 0-3 0v4.5a6.5 6.5 0 0 0 6.5 6.5h.5a5 5 0 0 0 5-5v-2"],
 };
 </script>
 

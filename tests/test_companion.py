@@ -77,6 +77,7 @@ def test_snapshot_has_the_companion_settings_and_set_publishes_them(capsys):
             async with s.get(f"{base}/api/status") as r:
                 snap = (await r.json())["result"]
             assert snap["companion"]["character"] == "jarvis" and snap["answering"] is None
+            assert snap["camera"] is False  # the web rail's Gestures button reads this (v1.27 known issue)
             async with s.post(f"{base}/api/set", json={"key": "companion.character", "value": "owl"},
                               headers=HEADERS) as r:
                 assert (await r.json())["result"] == {"companion.character": "owl"}
@@ -86,9 +87,37 @@ def test_snapshot_has_the_companion_settings_and_set_publishes_them(capsys):
                 assert (await r.json())["result"] == "fresh conversation"
             async with s.post(f"{base}/api/switch", json={"name": "bogus", "on": True}, headers=HEADERS) as r:
                 assert r.status == 400
+            # the web rail's Gestures button: the same switch as the panel (off: no camera is ever started here)
+            async with s.post(f"{base}/api/switch", json={"name": "gestures", "on": False}, headers=HEADERS) as r:
+                assert (await r.json())["result"] == "off"
 
     run_with_web(check)
     assert config.get("companion.character") == "owl"
+
+
+def test_companion_size_is_a_live_setting_with_the_same_three_sizes_everywhere(capsys):
+    """Bug F148 (D167): the size is companion.size (small | medium | large), not a scroll-wheel factor saved
+    in companion.json; the snapshot carries it, so the overlay follows a change at once."""
+    async def check(base):
+        async with session() as s:
+            await login(s, base)
+            async with s.get(f"{base}/api/status") as r:
+                assert (await r.json())["result"]["companion"]["size"] == "medium"
+            async with s.post(f"{base}/api/set", json={"key": "companion.size", "value": "small"},
+                              headers=HEADERS) as r:
+                assert (await r.json())["result"] == {"companion.size": "small"}
+
+    run_with_web(check)
+    assert config.get("companion.size") == "small"
+    shell = (UI / "shell.qml").read_text()
+    # the overlay maps every size to a unit, medium (4) smaller than the old fixed 6, and has no wheel resize
+    assert "({ small: 3, medium: 4, large: 6 })[prefs.size]" in shell
+    assert "onWheel" not in shell and "place.size" not in shell
+    # the bar panel and the web UI's Settings offer the same three sizes
+    panel = (UI / "Panel.qml").read_text()
+    settings = (UI.parents[0] / "web" / "src" / "pages" / "Settings.vue").read_text()
+    for size in ("small", "medium", "large"):
+        assert f'value: "{size}"' in panel and f'value: "{size}"' in settings
 
 
 def test_a_running_action_is_published_before_it_finishes():
@@ -214,14 +243,12 @@ def test_the_share_rule_is_switchable_and_reads_the_setting():
 
 def test_turning_show_in_shares_on_switches_the_rule_off(monkeypatch):
     from jarvis.hands import hyprland
-    from jarvis.services import conversation
-
     sent = []
     monkeypatch.setattr(hyprland, "SEND", lambda command: sent.append(command) or "ok")
     config.set_value("companion.show_in_shares", True)
-    conversation.apply_share_setting()
+    hyprland.apply_share_setting()
     config.set_value("companion.show_in_shares", False)
-    conversation.apply_share_setting()
+    hyprland.apply_share_setting()
     assert sent == ["eval if JARVIS_NO_SHARE then JARVIS_NO_SHARE:set_enabled(false) end",
                     "eval if JARVIS_NO_SHARE then JARVIS_NO_SHARE:set_enabled(true) end"]
 

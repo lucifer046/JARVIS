@@ -9,6 +9,8 @@
                                                      brain to summarize; marked untrusted (a file can hold orders)
     files.convert    {path | n | name, to}           a new file next to it: documents via LibreOffice, pictures via
                                                      ImageMagick, sound and video via ffmpeg; undo removes it
+    files.receive    {temp, name}                    a file a paired phone sent (v1.28): from Jarvis's cache into
+                                                     ~/Downloads/From phone/; undo takes it back out
 
 The file is chosen exactly like files.open (files.py `_target`): a path under home, the n-th of the last find, or
 the one file a name finds. Only visible files under your home folder; nothing is ever overwritten (a taken name
@@ -16,6 +18,7 @@ gets " (2)"). Every change asks first at safety level "ask"; trash asks at every
 """
 
 import re
+import shutil
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -23,6 +26,7 @@ from urllib.parse import quote
 
 from jarvis.actions import files
 from jarvis.actions.registry import Spec, register
+from jarvis.core import paths
 from jarvis.hands import tools
 
 READ_LIMIT = 6000  # characters of a document given to the brain
@@ -158,6 +162,31 @@ def _uncreate(_args: dict, done: dict) -> None:
         target.unlink()
 
 
+# ---------- receive: a file sent from a paired phone (v1.28, D163) ----------
+
+def uploads_dir() -> Path:
+    """Where the phone listener keeps an upload until this action takes it (~/.jarvis/cache/uploads)."""
+    folder = paths.folder("cache") / "uploads"
+    folder.mkdir(exist_ok=True)
+    return folder
+
+
+def _receive(args: dict) -> str:
+    """Move an upload from the cache into ~/Downloads/From phone/ under a free name (never overwrites)."""
+    temp, name = str(args.get("temp") or ""), Path(str(args.get("name") or "")).name  # only the last part
+    if not temp or not name:
+        raise ValueError("nothing to receive")
+    source = Path(temp)
+    if source.resolve().parent != uploads_dir().resolve() or not source.is_file():
+        raise PermissionError("only a file a phone just sent can be received")
+    folder = files.home() / "Downloads" / "From phone"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = _free(folder / (name.lstrip(".") or "from-phone"))  # never a hidden file
+    shutil.move(source, target)  # the cache and Downloads may be on different disks
+    _DONE.update(source=source, target=target)
+    return f"Saved {target.name} in Downloads, From phone."
+
+
 # ---------- summarize: read a document's text ----------
 
 TEXT_ENDINGS = {".txt", ".md", ".csv", ".json", ".py", ".js", ".ts", ".html", ".css", ".tex", ".log", ".yaml",
@@ -276,3 +305,8 @@ register(Spec(kind="files.convert", title="Convert a file (pdf, docx, png, mp3 â
               describe=lambda a: f"convert {_which(a)} to {a.get('to', '')}", snapshot=_record, undo=_unconvert,
               args={**WHICH, "to": "the new type: pdf, docx, txt, png, jpg, mp3, mp4 â€¦"},
               example={**NO_FILE, "to": "pdf"}))
+# "change": a new file in your Downloads, nothing overwritten; undo moves it back to the cache
+register(Spec(kind="files.receive", title="Save a file sent from my phone", risk="change", run=_receive,
+              describe=lambda a: f"save {Path(str(a.get('name', ''))).name or 'a file'} from your phone in Downloads",
+              snapshot=_record, undo=_move_back, args={"temp": "the upload in Jarvis's cache", "name": "its name"},
+              example={"temp": "", "name": ""}))  # stops at "nothing to receive": nothing moves

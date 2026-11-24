@@ -29,6 +29,28 @@ def test_only_the_last_twenty_finished_tasks_are_kept():
     assert len([t for t in tasks.listing() if t["status"] == "done"]) <= tasks.KEEP_FINISHED
 
 
+def test_the_task_list_survives_a_restart_and_a_cut_off_task_is_interrupted():
+    """Known issue from v1.26 (fixed 2026-11-24, v1.26 part 4): a restart forgot the Tasks list. Now it is saved in
+    data/tasks.json; a task still running when Jarvis stopped comes back as "interrupted", and new ids go on."""
+    done = tasks.start("Backup of Jarvis's data", kind="backup")
+    done.finish("done")
+    cut = tasks.start("Research: earbuds", kind="research")
+    cut.note("reading page 2 of 6")
+    tasks._STATE["file"] = None  # what a restart does: the next call reads tasks.json again
+    rows = {row["title"]: row for row in tasks.listing()}
+    assert rows["Backup of Jarvis's data"]["status"] == "done"
+    assert rows["Research: earbuds"]["status"] == "interrupted"
+    assert rows["Research: earbuds"]["progress"] == "stopped when Jarvis restarted"
+    assert tasks.start("next").id > cut.id and not tasks.cancel(cut.id)
+    assert (paths.folder("data") / "tasks.json").stat().st_mode & 0o777 == 0o600
+
+
+def test_a_broken_task_file_starts_an_empty_list():
+    (paths.folder("data") / "tasks.json").write_text("{not json")
+    tasks._STATE["file"] = None
+    assert tasks.listing() == []
+
+
 def test_the_task_actions_say_whats_running_and_stop_it():
     task = tasks.start("Backup of Jarvis's data", kind="backup")
     assert "Backup of Jarvis's data" in registry.get("task.list").run({})

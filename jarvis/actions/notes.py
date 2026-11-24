@@ -98,10 +98,16 @@ def _search(args: dict) -> str:
 # ---------- phone push (ntfy) ----------
 
 def _push(args: dict) -> str:
-    """POST the text to <server>/<topic>; the ntfy app shows it as a notification."""
+    """The phone.push action: POST the text to <server>/<topic>; the ntfy app shows it as a notification."""
     text = str(args.get("text") or "").strip()
     if not text:
         raise ValueError("what should I send to your phone?")
+    send_push(text, str(args.get("title") or "Jarvis"))
+    return "Sent to your phone."
+
+
+def send_push(text: str, title: str) -> None:
+    """Send one ntfy notification (also the phone listener's title-only alerts, v1.28). Raises when it can't."""
     topic = config.secret("NTFY_TOPIC")
     if not topic:
         raise RuntimeError("phone notifications are unavailable: set your ntfy topic (key NTFY_TOPIC) in Settings")
@@ -109,11 +115,10 @@ def _push(args: dict) -> str:
     if not server.startswith("https://") and not server.startswith("http://localhost"):
         raise ValueError("the ntfy server must be an https:// address")
     request = urllib.request.Request(f"{server}/{topic}", data=text[:4000].encode("utf-8"), method="POST",
-                                     headers={"Title": str(args.get("title") or "Jarvis")[:120].encode(
-                                         "ascii", "replace").decode(), "Tags": "robot"})
+                                     headers={"Title": title[:120].encode("ascii", "replace").decode(),
+                                              "Tags": "robot"})
     with urllib.request.urlopen(request, timeout=PUSH_S) as answer:  # an HTTP error raises (said as failed)
         answer.read(200)
-    return "Sent to your phone."
 
 
 # ---------- registration ----------

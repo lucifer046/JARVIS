@@ -4,9 +4,9 @@ import qs.Ui
 
 // The bar panel's Character page (Panel.qml): Jarvis, Panda, Owl and Penguin as live previews
 // (click = pick; with "voice follows character" it also switches voice and says hello), then the
-// [companion] settings and the overlay's place and size.
+// [companion] settings (size included) and the overlay's place.
 // Rows for the keyboard (Panel.qml pageRows): 0 characters, 1 bubble, 2 sleep animation, 3 voice follows,
-// 4 calm, 5 show in screen shares, 6 fade slider, 7 size slider, 8 Show/Hide · Reset place · Poke.
+// 4 calm, 5 show in screen shares, 6 fade slider, 7 size (small, medium, large), 8 Show/Hide · Reset place · Poke.
 Column {
   id: page
   property var p                    // the panel (Panel.qml)
@@ -156,18 +156,15 @@ Column {
     onReleased: function(v) { p.set("companion.idle_opacity", Number(p.round(v, 0.05).toFixed(2))) }
     onHovered: p.hover(6)
   }
-  SliderRow {
-    id: sizeRow
+  Choice {          // companion.size (D167): the character changes size at once
     width: parent.width
-    bar: p.bar
-    label: "Size"
-    valueText: sizeRow.liveValue.toFixed(1) + "×"
-    minimum: p.sliders.size.min; maximum: p.sliders.size.max; step: p.sliders.size.step
-    value: p.place.size
+    title: "SIZE"
+    options: p.sizes
+    value: String(p.prefs.size || "medium")
     foreground: p.fg; fontFamily: p.font
-    hasCursor: p.has(7)
-    onReleased: function(v) { p.overlay(["size", p.round(v, 0.1).toFixed(2)]) }
-    onHovered: p.hover(7)
+    cursorIndex: p.has(7) ? p.cursorCol : -1
+    onPicked: function(v) { p.set("companion.size", v) }
+    onHoveredIndex: function(i) { p.hover(7, i) }
   }
   Choice {
     width: parent.width

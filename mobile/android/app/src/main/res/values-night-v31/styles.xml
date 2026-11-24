@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ start screen in dark mode (v1.33, D168; "night" outranks "v31", so the same again): the system shows the app icon on this colour, the graphite of the
+     icon itself, then the app's first frame. NormalTheme is what shows behind Flutter while it starts. -->
+<resources>
+    <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowSplashScreenBackground">@color/jarvis_page</item>
+        <item name="android:windowBackground">@color/jarvis_page</item>
+    </style>
+    <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">@color/jarvis_page</item>
+    </style>
+</resources>

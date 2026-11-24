@@ -22,6 +22,7 @@ import contextlib
 import re
 import time
 
+from jarvis.actions import registry
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.core import config, log, paths
@@ -223,7 +224,10 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
             later.append((name, given))
             return ("QUEUED: not done yet. Jarvis runs this step after the user's yes to the earlier question "
                     "(and drops it on a no). Don't ask about it now."), False
-        if turn.get("stopped"):
+        # F138 (11-23 15:53): "close the chat and switch to workspace 1": the close failed and the switch was
+        # skipped. A failed step still stops later changes, but a view-only step (a workspace switch, a focus)
+        # changes nothing and needs nothing from the failed one, so it runs
+        if turn.get("stopped") and not (turn.get("step_failed") and _view_only(name, given)):
             return (f"NOT DONE: this step was not run because an earlier step {turn['stopped']}. Tell the user "
                     "which step did not happen and that the rest was not done."), True
         before = set(conv.gate.pending)
@@ -237,6 +241,24 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
                 for token in [t for t in conv.later if t not in conv.gate.pending]:  # expired questions
                     conv.later.pop(token, None)
         return text, failed
+
+
+def _view_only(name: str, given: dict) -> bool:
+    """F138: does this tool call only move the view (every action's risk class is "view": a workspace switch,
+    focusing a window)? Such a step may still run after an earlier step failed."""
+    if name in (orchestrator.WHATSAPP, orchestrator.SCREEN_TOOL, orchestrator.ESCALATE):
+        return False
+    try:
+        found = orchestrator.tool_actions(name, given)
+    except (ValueError, LookupError, KeyError, TypeError):
+        return False
+    if isinstance(found, str) or not found:
+        return False
+    for action in found:
+        spec = registry.get(action.kind)
+        if (spec.risk_of(action.args) if spec.risk_of else spec.risk) != "view":
+            return False
+    return True
 
 
 ACTION_STEP = "action"  # a queued step that is already an Action (conversation.act_in_order), not a tool call

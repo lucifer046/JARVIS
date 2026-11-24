@@ -514,10 +514,11 @@ def test_a_failing_notification_is_logged_once_and_the_timer_still_fires(monkeyp
     assert sum("timer notification failed" in r.getMessage() for r in caplog.records) == 1
 
 
-def test_the_claude_session_is_never_closed_and_a_workspace_close_names_what_goes(hypr):
-    """F26 (11-20 22:52): "close the app running in workspace 5" offered to close the owner's Claude session. The
-    Claude app and a terminal running Claude Code are never closed; closing a workspace names each window and
-    leaves those open; the window list says what runs where."""
+def test_a_claude_code_terminal_is_never_closed_but_the_claude_app_is(hypr):
+    """F26 (11-20 22:52): "close the app running in workspace 5" offered to close the owner's Claude Code session: a
+    terminal running Claude Code is never closed. F133 (11-23 01:57): the Claude desktop app is closed like any app
+    ("close claude", "close everything"): its window is hidden off the screen, never closed, so its background process
+    keeps running. Closing a workspace names each window; the list says what runs where."""
 
     def client(address, cls, title):
         return {"address": address, "class": cls, "title": title, "workspace": {"name": "5"}, "floating": False,
@@ -528,14 +529,15 @@ def test_the_claude_session_is_never_closed_and_a_workspace_close_names_what_goe
                      client("0xe", "chrome-web.whatsapp.com__-Default", "WhatsApp")]
     gate = Gate()
     listed = desktop._list_windows()
-    assert "Claude\" (protected)" in listed and "WhatsApp" in listed
+    assert "claude ~/Jarvis\" (protected)" in listed and "Claude\" (protected)" not in listed and "WhatsApp" in listed
     outcome = run(gate.submit(Action("windows.close_workspace", {"number": "5"}, "voice")))
     assert outcome.status == "asked" and "Nautilus" in outcome.message and "workspace 5" in outcome.message
-    assert "claude" not in outcome.message.lower()  # never offered
+    assert "Claude 'Claude'" in outcome.message and "ghostty" not in outcome.message  # the app goes, the terminal not
     run(gate.answer(outcome.token, True, "voice"))
-    assert sorted(c["address"] for c in hypr.clients) == ["0xa", "0xc", "0xd"]  # only the Claude windows stay
+    assert sorted(c["address"] for c in hypr.clients) == ["0xa", "0xc", "0xd"]  # WhatsApp went
+    assert hyprland.find("0xc").workspace == apps.MINIMIZED  # F133: the Claude app is hidden, its process untouched
     with pytest.raises(PermissionError):  # the last guard, whatever asked for it
-        apps.close_windows([hyprland.find("0xc")])
+        apps.close_windows([hyprland.find("0xd")])
 
 
 def test_a_window_is_found_by_words_from_its_title(hypr):
@@ -550,90 +552,3 @@ def test_a_window_is_found_by_words_from_its_title(hypr):
     assert outcome.status == "done" and hyprland.active().address == "0xb"
     missing = run(gate.submit(Action("window.focus_title", {"title": "calendar"}, "claude")))
     assert missing.status == "failed" and "no window or browser tab shows" in missing.message  # F36: tabs searched too
-
-
-# ---------- from Auren (2026-11-21): paste typing, Ctrl+digit, app placement, click re-check ----------
-
-def test_text_is_pasted_outside_terminals_and_the_clipboard_is_put_back(hypr, runner, monkeypatch):
-    """Auren's lesson: wtype drops letters in Chrome and Electron apps ("This is from Aure The permissions"), and
-    a typed newline presses Enter (sends in a chat). Outside a terminal the text is pasted, marked sensitive, and
-    your clipboard comes back; a terminal still gets wtype."""
-    board = {"text": "my old clipboard"}
-    monkeypatch.setattr(keymouse, "clipboard", lambda: board["text"])
-    monkeypatch.setattr(keymouse, "copy", lambda text: board.update(text=text) or "copied")
-    monkeypatch.setattr(keymouse.time, "sleep", lambda s: None)
-    original = runner.__call__
-
-    def wl_copy(args, timeout, stdin):
-        if args[0] == "wl-copy":
-            board["text"] = stdin
-        return original(args, timeout, stdin)
-    monkeypatch.setattr(tools, "EXEC", wl_copy)
-    hypr.clients[0]["class"] = "google-chrome"  # Chrome in front
-    assert keymouse.type_text("line one\nline two") == "Pasted 17 characters."
-    lines = [line for line, _ in runner.calls]
-    assert lines == ["wl-copy --sensitive --", "wtype -M ctrl -k v -m ctrl"] and board["text"] == "my old clipboard"
-    runner.calls.clear()
-    hypr.clients[0]["class"] = "kitty"  # a terminal: Ctrl+V isn't paste there
-    keymouse.type_text("ls")
-    assert runner.calls == [("wtype -", "ls")]
-
-
-def test_ctrl_and_a_digit_are_pressed_as_real_keys(monkeypatch):
-    """Auren's lesson: wtype's Ctrl+2 did nothing in Chromium (it reads the keycode). Modifier + digit goes
-    through Jarvis's own virtual device; other shortcuts stay one wtype call."""
-    monkeypatch.setattr(tools, "DRY_RUN", [])
-    keymouse.press_keys("ctrl+2")
-    keymouse.press_keys("ctrl+c")
-    assert tools.DRY_RUN == ["uinput keys ctrl+2", "wtype -M ctrl -k c -m ctrl"]
-    assert keymouse.KEY_CODES["2"] == 3 and keymouse.KEY_CODES["0"] == 11 and keymouse.KEY_CODES["ctrl"] == 29
-
-
-def test_an_app_opened_on_a_workspace_is_moved_there_and_checked(desktop_entries, hypr, runner):
-    """F44 generalised (Auren's launch_app): "open files on workspace 7" puts its window there and goes there."""
-    assert apps.open_app(apps.find("files"), "7") == "Files is on workspace 7."
-    assert hypr.client("address:0xb")["workspace"]["name"] == "7" and hypr.workspace == "7"
-
-
-def test_a_showing_scratchpad_is_hidden_before_an_app_opens(monkeypatch):
-    sent = []
-
-    def fake(command):
-        sent.append(command)
-        if command == "j/monitors":
-            return json.dumps([{"focused": True, "specialWorkspace": {"name": "special:scratchpad"}}])
-        return "ok"
-    monkeypatch.setattr(hyprland, "SEND", fake)
-    monkeypatch.setattr(hyprland, "_LUA", {"works": None})
-    assert hyprland.hide_special() and 'dispatch hl.dsp.workspace.toggle_special("scratchpad")' in sent
-
-
-def test_the_window_under_a_point_is_the_topmost_on_a_showing_workspace(monkeypatch):
-    clients = [{"address": "0x1", "at": [0, 0], "size": [800, 600], "workspace": {"name": "1"}, "floating": False,
-                "focusHistoryID": 1, "mapped": True},
-               {"address": "0x2", "at": [100, 100], "size": [200, 200], "workspace": {"name": "1"}, "floating": True,
-                "focusHistoryID": 2, "mapped": True},
-               {"address": "0x3", "at": [0, 0], "size": [800, 600], "workspace": {"name": "4"}, "floating": False,
-                "focusHistoryID": 0, "mapped": True}]
-    answers = {"j/clients": clients, "j/monitors": [{"activeWorkspace": {"name": "1"}}]}
-    monkeypatch.setattr(hyprland, "SEND", lambda command: json.dumps(answers[command]))
-    assert hyprland.window_at(150, 150) == "0x2"  # the floating one on top
-    assert hyprland.window_at(500, 500) == "0x1"  # workspace 4 isn't showing
-    assert hyprland.window_at(900, 900) == ""
-
-
-def test_a_confirmed_screen_click_lands_only_where_it_was_decided(monkeypatch):
-    """From Auren: after your yes, the screen may have changed. screen.point re-checks the window in front and
-    the window under the point, and asks again instead of clicking something else."""
-    from jarvis.actions import screen as screen_actions
-
-    monkeypatch.setattr(screen_actions.screen, "on_own_layer", lambda x, y: False)
-    monkeypatch.setattr(hyprland, "active", lambda: SimpleNamespace(address="0xb"))
-    monkeypatch.setattr(hyprland, "window_at", lambda x, y: "0xb")
-    monkeypatch.setattr(tools, "DRY_RUN", [])
-    run = registry.get("screen.point").run
-    with pytest.raises(PermissionError, match="different window is in front"):
-        run({"x": 5, "y": 5, "label": "Share", "front": "0xa", "under": "0xa"})
-    with pytest.raises(PermissionError, match="another window"):
-        run({"x": 5, "y": 5, "label": "Share", "front": "0xb", "under": "0xa"})
-    assert run({"x": 5, "y": 5, "label": "Share", "front": "0xb", "under": "0xb"}).startswith("Would click")

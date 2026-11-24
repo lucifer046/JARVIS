@@ -1,7 +1,12 @@
-"""Gesture pointer benchmark (D154): Kayra's 30 Hz stabiliser against Jarvis's glide, on simulated hands.
+"""Gesture pointer benchmark (D154, D164): Kayra's 30 Hz stabiliser, the D154 glide and the D164 glide (the palm
+centre, settings tuned on the owner's recorded hand too), on simulated hands or on your own recording.
 
-  python usertests/gesture_bench.py              the comparison table (both motions, the same hands, 5 seeds)
+  python usertests/gesture_bench.py              the comparison table (every motion, the same hands, 5 seeds)
   python usertests/gesture_bench.py --tune       search the glide's settings for the best score (a minute)
+  python usertests/gesture_bench.py --recording ~/.jarvis/data/gesture-recordings/still.jsonl
+                                                 replays YOUR recorded hand (usertests/gesture.py --record) through
+                                                 every motion: a still recording gives the real rest jitter, a
+                                                 slow pan the real wobble and lag
 
 No camera and no real pointer: a simulated hand is "seen" 30 times a second with MediaPipe-like noise (a whole-
 hand shake, per-landmark noise that is larger at the fingertip than at the knuckles, a 9 Hz tremor), the camera's
@@ -33,6 +38,7 @@ FPS = 30.0
 # MediaPipe-like noise, in frame widths (Kayra measured 1.5-3 px RMS at the fingertip in a 640 px frame)
 SHAKE, TIP_NOISE, KNUCKLE_NOISE, TREMOR = 0.0010, 0.0030, 0.0014, 0.0006
 ANCHOR_SPREAD = math.sqrt(0.45 ** 2 + 0.35 ** 2 + 0.20 ** 2)  # the palm anchor averages three knuckle-like points
+PALM_SPREAD = 1 / math.sqrt(5)  # D164: the palm centre is the plain mean of five palm points
 TIP_ABOVE = 0.12  # the fingertip sits this far above the palm in the frame
 
 
@@ -91,11 +97,22 @@ def to_screen(x: float, y: float, region: tuple) -> tuple[float, float]:
 
 # ---------- one run ----------
 
+def motion(kind: str):
+    """The glide settings of a named motion: "glide" = D154 exactly (knuckle anchor, its tuned numbers), "palm" =
+    today's defaults (D164: the palm centre, tuned on the owner's recorded hand and these simulated hands)."""
+    from jarvis.services.gesture.motion import GlideSettings
+
+    base = GlideSettings()
+    if kind == "glide":
+        return replace(base, aim="anchor", min_cutoff=0.7, band_px=2.5, spring_hz=18.0)
+    return base
+
+
 def run(kind: str, scenario: str, settings=None, seed: int = 0) -> dict:
-    """Simulate one scenario with Kayra's stabiliser (kind "kayra") or the glide; return the metrics."""
+    """Simulate one scenario with Kayra's stabiliser (kind "kayra") or a glide motion; return the metrics."""
     from jarvis.services.gesture.config import GestureConfig
     from jarvis.services.gesture.filters import PointerStabilizer
-    from jarvis.services.gesture.motion import Glide, GlideSettings
+    from jarvis.services.gesture.motion import Glide
 
     rng = random.Random(seed)
     duration, palm, stop_at = hand_path(scenario)
@@ -105,8 +122,9 @@ def run(kind: str, scenario: str, settings=None, seed: int = 0) -> dict:
         engine, region = PointerStabilizer(config, pointer.screen_size()), (config.region_x, config.region_top,
                                                                              config.region_bottom)
     else:
-        s = settings or GlideSettings()
+        s = settings or motion(kind)
         engine, region = Glide(config, pointer, s, threaded=False), (s.region_x, s.region_top, s.region_bottom)
+        spread = ANCHOR_SPREAD if s.aim == "anchor" else PALM_SPREAD
     phase = rng.uniform(0, 2 * math.pi)
     # 1. the camera's frames: captured on a jittery 30 Hz clock, ready after the detector's delay
     frames, k = [], 0
@@ -119,9 +137,9 @@ def run(kind: str, scenario: str, settings=None, seed: int = 0) -> dict:
             point = (px + shake[0] + tremor + rng.gauss(0, TIP_NOISE), py - TIP_ABOVE + shake[1]
                      + rng.gauss(0, TIP_NOISE))
             stamp = captured + rng.uniform(0.0, 0.012)
-        else:  # the palm anchor, stamped with the capture time
-            point = (px + shake[0] + tremor + rng.gauss(0, KNUCKLE_NOISE * ANCHOR_SPREAD),
-                     py + shake[1] + rng.gauss(0, KNUCKLE_NOISE * ANCHOR_SPREAD))
+        else:  # the palm anchor or the palm centre, stamped with the capture time
+            point = (px + shake[0] + tremor + rng.gauss(0, KNUCKLE_NOISE * spread),
+                     py + shake[1] + rng.gauss(0, KNUCKLE_NOISE * spread))
             stamp = captured
         frames.append((ready, stamp, point))
         k += 1
@@ -195,9 +213,7 @@ def cost(m: dict) -> float:
 
 def tune() -> None:
     """Grid search over the glide's main settings; prints the best few."""
-    from jarvis.services.gesture.motion import GlideSettings
-
-    base, results = GlideSettings(), []
+    base, results = motion("glide"), []
     for cutoff, beta, d_cut, band, spring, cap, gate in itertools.product(
             (0.7, 0.9, 1.2), (5.0, 8.0, 12.0), (3.0, 4.0, 6.0), (2.0, 2.5, 3.0), (11.0, 14.0, 18.0), (2.0, 3.0, 4.0),
             ((0.04, 0.12), (0.03, 0.09), (0.05, 0.16))):
@@ -212,18 +228,80 @@ def tune() -> None:
               + "  ".join(f"{k} {v:.2f}" for k, v in m.items()))
 
 
+KINDS = (("kayra", "Kayra 30 Hz"), ("glide", "Glide D154"), ("palm", "Glide D164"))
+
+
+# ---------- your recorded hand (D164) ----------
+
+def replay(rows: list, kind: str) -> dict:
+    """Feed a recording through one glide motion on a 120 Hz screen. A still hand: rest jitter and moves a second;
+    a moving one: pan wobble and the lag behind a smoothed copy of the same path (no true path exists)."""
+
+    from jarvis.services.gesture.config import GestureConfig
+    from jarvis.services.gesture.motion import Glide
+
+    s = motion(kind)
+    pointer, start = SimPointer(), rows[0]["t"]
+    engine = Glide(GestureConfig(), pointer, s, threaded=False)
+    key = "anchor" if s.aim == "anchor" else "palm"
+    times, out, i, tick = [], [], 0, 0
+    while (now := tick / REFRESH) < rows[-1]["t"] - start:
+        while i < len(rows) and rows[i]["t"] - start <= now:
+            engine.update(rows[i]["t"] - start, *rows[i][key], rows[i]["scale"])
+            i += 1
+        engine.tick(now)
+        times.append(now)
+        out.append(pointer.at)
+        tick += 1
+    raw = [r[key] for r in rows]
+    spread = max(max(p[0] for p in raw) - min(p[0] for p in raw), max(p[1] for p in raw) - min(p[1] for p in raw))
+    held = [p for t, p in zip(times, out, strict=True) if t >= 0.6]
+    result = {}
+    if spread < 0.03:  # a still hand: how much the point itself jitters, before any filter (frame widths, %)
+        result["raw jitter (frame %)"] = 100 * math.sqrt(statistics.pvariance([p[0] for p in raw])
+                                                         + statistics.pvariance([p[1] for p in raw]))
+        mx, my = statistics.fmean(p[0] for p in held), statistics.fmean(p[1] for p in held)
+        result["rest jitter px"] = math.sqrt(statistics.fmean((p[0] - mx) ** 2 + (p[1] - my) ** 2 for p in held))
+        result["moves/s at rest"] = sum(1 for a, b in itertools.pairwise(held) if a != b) / max(times[-1] - 0.6, 1e-6)
+        return result
+    steps = [b[0] - a[0] for a, b in itertools.pairwise(held)]
+    result["pan wobble"] = statistics.pstdev(steps) / max(abs(statistics.fmean(steps)), 1e-9)
+    return result
+
+
+def show_recording(path: str) -> None:
+    """The replay table of one recording, every glide motion side by side."""
+    import json
+
+    rows = [json.loads(line) for line in Path(path).expanduser().read_text().splitlines() if line.strip()]
+    if len(rows) < 30:
+        print(f"only {len(rows)} hand frames in {path}: record at least 2 s with your hand in view")
+        return
+    kinds = KINDS[1:]  # Kayra's stabiliser follows the fingertip, which the recording doesn't hold
+    results = {kind: replay(rows, kind) for kind, _label in kinds}
+    print(f"{len(rows)} frames over {rows[-1]['t'] - rows[0]['t']:.1f} s")
+    print(f"{'':22}" + "".join(f"{label:>14}" for _kind, label in kinds))
+    for name in results[kinds[0][0]]:
+        print(f"{name:22}" + "".join(f"{results[kind][name]:14.3f}" for kind, _label in kinds))
+
+
 def main() -> int:
-    """The comparison table, or --tune."""
+    """The comparison table, --tune, or --recording."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--tune", action="store_true", help="search the glide's settings")
-    if parser.parse_args().tune:
+    parser.add_argument("--tune", action="store_true", help="search the D154 glide's settings")
+    parser.add_argument("--recording", metavar="FILE", help="replay a recorded hand (usertests/gesture.py --record)")
+    args = parser.parse_args()
+    if args.recording:
+        show_recording(args.recording)
+        return 0
+    if args.tune:
         tune()
         return 0
-    old, new = score("kayra"), score("glide")
-    print(f"{'':18}{'Kayra (30 Hz)':>15}{'Glide':>12}")
-    for name in old:
-        print(f"{name:18}{old[name]:15.2f}{new[name]:12.2f}")
-    print(f"{'score (lower=better)':18}{cost(old):13.2f}{cost(new):12.2f}")
+    scores = {kind: score(kind) for kind, _label in KINDS}
+    print(f"{'':20}" + "".join(f"{label:>14}" for _kind, label in KINDS))
+    for name in scores["kayra"]:
+        print(f"{name:20}" + "".join(f"{scores[kind][name]:14.2f}" for kind, _label in KINDS))
+    print(f"{'score (lower=better)':20}" + "".join(f"{cost(scores[kind]):14.2f}" for kind, _label in KINDS))
     return 0
 
 

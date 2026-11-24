@@ -95,7 +95,7 @@ Source: **[doc]** Auren's own files. Jarvis keeps this as the "always-on, tiny" 
 ### 8.1 Overlay mascot (`mascot/shell.qml`, `mascots/common/MascotBase.qml`)
 - A small character floats over the desktop: **Auren** (cobalt hover-bot, gold LED eyes) or **Veyra** (lavender fox spirit). Layer-shell overlay surface, on every workspace, never takes keyboard focus, not in the window list; **click-through everywhere except the body** (input mask) and the Yes/No buttons.
 - **States → pose → bubble:** starting ("Waking up…") · idle (hovers, blinks, fades after 12 s, sleeps after 4 min) · listening (rings grow with voice; bubble = live transcript; "Press Super+A to send") · thinking (what you said) · working (typing pose; phrase like "Opening WhatsApp"; pointer pose when using the mouse) · speaking (mouth = equaliser; bubble = caption) · waiting for yes/no (head tilt, "?", **Yes**/**No** buttons) · error (X eyes) · off (grey, "click to start"). After a reply it smiles.
-- **Interaction:** drag to move (place remembered), click = talk / click again = send / click while busy = stop, right-click = poke, scroll = resize, hover = wake + hint. Remote control: `qs … ipc call -- mascot toggle|show|hide|poke|reset|state|size`.
+- **Interaction:** drag to move (place remembered), click = talk / click again = send / click while busy = stop, right-click = stop, hover = wake + hint; the size is the setting `companion.size` (small / medium / large, D167). Remote control: `qs … ipc call companion toggle|show|hide|poke|reset|state`.
 - **Inputs:** daemon state file (state, live transcript, activity, caption, yes/no question) + a ~20 Hz loudness feed. Bubble colours follow the Omarchy theme (`~/.local/state/omarchy/current/theme/colors.toml`).
 - **Preferences** (`mascot.json`): `mascot`, `idleOpacity` 0.45, `fadeAfter` 12 s, `sleepAfter` 240 s, `bubble`, `sleepAnimation`, `matchVoice`.
 - **Measured (Auren, 2026-10-10):** ~104 MB private as its own Quickshell instance (bare Quickshell window ≈78 MB, mascot itself ≈25 MB); CPU ≈1 % awake-idle, ≈0.6 % faded, ≈6 % with the smooth sleep animation. Auren notes that moving it **into the Omarchy shell process** would save the ≈78 MB.
@@ -173,6 +173,14 @@ Command palette (`Ctrl+K`) to run any action/setting; global search; keyboard-fi
 Excluded: Electron/Tauri (RAM, §7), SPA frameworks with a runtime build, any CDN at runtime (all assets vendored; works offline).
 
 ## 11. Protocol, auth and security (D71, D73)
+> **As built for phones (v1.28, D163, D165):** the loopback web UI is unchanged; phones get their **own** HTTPS
+> listener (`jarvis/ipc/phone.py`, `phone.port` 8766) bound only to the LAN and Tailscale IPs while `phone.enabled`
+> is on (off by default; there is no `ui.remote`). Pairing: the **Devices** page or `python run.py phone pair` shows a
+> QR (addresses, port, certificate fingerprint, a one-time code valid **120 s**, one try); the phone pins the
+> self-signed certificate's SHA-256; both screens show a 6-digit check and the PC confirms. Each phone has a device
+> token (stored hashed) and an approval key (in the Android Keystore behind the fingerprint): a phone's yes to a
+> question counts only with that signature (`POST /api/answer`). Phones may send only the commands in `PHONE_OK`;
+> origin `remote:<device-id>`. Files, screen and voice frames: [phone-control.md](../planning/phone-control.md).
 - **Single source of truth stays the daemon.** The Web UI contains no business logic: it renders state by **revision number** (drops older revisions) and sends the same commands as `jarvis-ctl` (`talk`, `cancel`, `answer yes|no <token>`, `set …`, `ask <text>`). The latched-pre-boot-read bug (Kayra) is avoided by "subscribe, then re-read".
 - **Bind:** `127.0.0.1` by default. LAN/phone access is an explicit toggle (`ui.remote = off|lan|tailscale`), off until paired.
 - **Auth:** every request needs a **per-device token**. Loopback: token placed in a `0600` file opened by `jarvis ui` (URL fragment, never logged). Remote: **QR pairing** (one-time code, 60 s) → device token stored hashed; per-device **revoke**; idle expiry; optional PIN for floor actions.

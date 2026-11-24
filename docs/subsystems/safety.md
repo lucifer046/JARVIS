@@ -55,7 +55,13 @@ are unchanged.
 | Misheard names | targets of 1–2 chars / stop words are never names → ask; low STT confidence on a target → "Did you mean X?" (stt.md L5) |
 
 ## 4b. Origin-aware policy, panic, private mode (added D33–D35)
-- Every action carries an **origin** (`voice`, `text`, `ui`, later `remote:<device>`); the policy table can differ per origin (future remote is capped: no `free`, floor actions need PC-side confirmation — [remote-control-future](../future/remote-control-future.md) §5). Confirmations are redeemable only from the origin that asked or an authenticated one.
+- **As built for phones (v1.28, D163):** a paired phone's requests carry `remote:<device-id>`; "free" counts as
+  "task" for them, so `loss`, `floor` and `always` actions always ask (never a spoken countdown). A phone may say
+  **no** to any question, but its **yes** counts only with the owner's fingerprint signature (HMAC with the approval
+  key, 2-minute window, each nonce once, bound to the question's words; `Gate.answer(..., signed=True)`); a spoken
+  "yes" on the phone is never signed. Every `phone.*` setting is protected like `safety.level`, and phone access is
+  switched only at the PC ("turn off phone access", the Devices page).
+- Every action carries an **origin** (`voice`, `text`, `ui`, `remote:<device>`); the policy table can differ per origin (future remote is capped: no `free`, floor actions need PC-side confirmation — [remote-control-future](../future/remote-control-future.md) §5). Confirmations are redeemable only from the origin that asked or an authenticated one.
 - **Panic command** ("stop everything"): cancels running actions and pending confirmations, mutes mic and speaker, interrupts the brain, releases held keys/pointer, stops gesture/share if active.
 - **Private mode** (one toggle): local STT + local brain only, nothing from the screen to the cloud, visible indicator.
 - Gesture control is **off during confirmations and while screen sharing** unless explicitly enabled; camera-on indicator always shown.

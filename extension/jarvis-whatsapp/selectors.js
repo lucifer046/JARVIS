@@ -45,6 +45,9 @@ const SELECTORS = {
   // one menu item, found by WhatsApp's own ids and icons first (the same in every language)
   menuReply: "[data-testid='mi-msg-reply'], [data-icon='reply'], [data-icon='reply-refreshed']",
   menuDelete: "[data-testid='mi-msg-delete'], [data-icon='delete'], [data-icon='delete-refreshed']",
+  // F141: only its test id (an "edit" icon also appears outside menus); else found by its words or icon in the menu.
+  // NOT yet checked on the real page: confirm with `python usertests/whatsapp.py --test-probe`
+  menuEdit: "[data-testid='mi-msg-edit']",
   dialog: "[role='dialog'], [role='alertdialog'], [data-animate-modal-popup='true']",
   deleteForEveryone: "[data-testid='popup-controls-delete-for-everyone'], [data-testid='delete-for-everyone']",
   messageSent: "[data-icon='msg-check'], [data-icon='msg-dblcheck'], [data-icon='msg-dblcheck-ack']",
@@ -63,6 +66,7 @@ const NEEDED_IN_CHAT = ["chat", "chatTitle", "messages", "composer"];
 const MENU_WORDS = {
   menuReply: ["reply", "जवाब दें"],
   menuDelete: ["delete", "हटाएं", "डिलीट करें"],
+  menuEdit: ["edit", "एडिट करें", "संपादित करें", "बदलें"],
   deleteForEveryone: ["delete for everyone", "सभी के लिए हटाएं", "सभी के लिए डिलीट करें"],
   deleteButton: ["delete", "हटाएं", "डिलीट करें"],
   cancel: ["cancel", "रद्द करें"],

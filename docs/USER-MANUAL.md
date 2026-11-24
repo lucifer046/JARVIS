@@ -117,6 +117,10 @@ handle them.
 **Apps and windows**
 - "open Chrome", "launch Files", "switch to Obsidian", "close Chrome" *(asks)*
 - "close this window" *(asks)*, "minimize", "maximize this", "fullscreen", "float this", "pin this"
+- "close everything", "close all the apps on all my workspaces and then shut down", "close everything except Spotify
+  and restart" *(one question for the whole plan)*: every window on every workspace closes at once; if an app is
+  still asking you to save, Jarvis tells you and does **not** shut down. "Close claude" takes the Claude app off your
+  screen; its background process keeps running.
 - "what windows are open"
 - after Jarvis opens or moves something: "close it", "move it to workspace 3"
 
@@ -192,6 +196,13 @@ handle them.
 - "send what's on my clipboard to the PR team group": Jarvis reads your clipboard and reads it back word for word
   before sending (text only; images can't be sent yet). Groups can be named by their initials ("PR team" = Public
   Relations Core Team); initials that fit two groups get "which one?".
+- "edit my last message, it's Rahul not Hush": Jarvis changes that message in place with WhatsApp's own Edit (it
+  reads back the old and new words and asks first). WhatsApp allows edits for about 15 minutes; after that Jarvis
+  says so and offers to delete and re-send, only if you say yes.
+- "tag Rahul and say make the reel today" / "tag everyone and say …": Jarvis @mentions Rahul, picked from the
+  group's members list (two people called Ravi get "which one?"); "everyone" uses WhatsApp's @all where your group
+  has it, otherwise it simply writes "@all" before the message.
+- If Jarvis isn't sure what it heard, it asks "Did you say: …?"; a "yes" then does it, a "no" drops it.
 - WhatsApp may stay on another workspace: Jarvis never pulls it to the front. "What's new in X" reads just that
   group; a full check reads your most recent chats and says so (a hidden window can't scroll its list).
 - Shopping is search, sort and open only: Jarvis never adds to cart, buys or pays.
@@ -252,6 +263,60 @@ handle them.
 - "send buy milk to my phone" → a notification through the ntfy app. Once: install ntfy on the phone, subscribe to a
   topic name only you know, and put that name in Settings → keys → "ntfy topic".
 
+**Phone access** (v1.28 the PC side, v1.31 the Android app)
+- Off by default. Turn it on on the **Devices** page, with `python run.py phone on`, or by saying "turn on phone
+  access". Jarvis then listens for paired phones only on this PC's Wi-Fi and Tailscale addresses (port 8766), never
+  on the internet. For mobile data or another Wi-Fi, Tailscale must be running on the PC and the phone, signed in
+  to the same account: install the Tailscale app on the phone, sign in, and keep it on (Android shows a key icon).
+  Without it the phone connects only on the home Wi-Fi; the Devices page and `phone list` say so (F149).
+- If the PC's firewall (ufw) is on, it must let phones in once; the Devices page and `python run.py phone list`
+  show the two `sudo ufw allow …` commands when it blocks them (F146).
+- Pair: Devices page → "Pair a phone" (or `python run.py phone pair`), scan the QR with the app within 2 minutes,
+  check that both screens show the same 6 digits, then confirm on the PC.
+- From the phone you can say or type anything you would at the PC; the reply plays on the phone, the PC or both.
+  Anything risky asks on the phone and needs your fingerprint (a spoken "yes" on the phone is not enough).
+- "turn off phone access" stops it at once; "forget my phone" removes every paired phone; the Devices page removes
+  one. `python run.py phone list` shows them.
+- With the app closed, the phone gets short alerts through ntfy ("Jarvis needs your yes", "Reminder", "Task
+  finished"): titles only, never the message itself. Needs the ntfy topic in Settings → keys.
+- Install the app: plug the phone in by USB with USB debugging on, then `python usertests/phone_app.py --install`
+  (or copy `mobile/build/app/outputs/flutter-apk/app-release.apk` to the phone and open it). Needs Android 11+ and a
+  fingerprint set up.
+- In the app, on Home: the whole bar at the bottom is the mic: hold it and talk, or tap once, talk, tap again;
+  its edge lights up with your voice. While Jarvis talks or works, a round Stop appears at its left. On Chat: type
+  in "Ask Jarvis anything…" and press the arrow (it becomes Stop while Jarvis is busy), or use the round mic knob
+  beside it. Pick where the reply plays (Phone / PC / Both) on Home. A question shows as a card (and the
+  bell gets a red dot): No at once, Yes with your fingerprint. Going to the home screen while talking drops what
+  you were saying (nothing runs).
+- The app looks like the web UI and takes your desktop character's colours (change the character on the PC and the
+  phone follows). Light or dark follows the phone; to pin one, tap your initial (top left) → Look. The same menu
+  shows the PC's addresses and has "Forget this PC". The Chat tab shows your recent conversation, spoken turns
+  marked "spoken": swipe left and right between Home and Chat, Back on Chat returns to Home, pull Chat down at the
+  top to reload it, hold a message to copy it, and "Latest" jumps back to the newest. What you type shows at once;
+  the phone buzzes briefly when your request is done and more strongly when it failed.
+- Feels slow on the phone? With it plugged in by USB and the app open: `python usertests/phone_frames.py
+  --seconds 30` while you use it shows how evenly it draws and its CPU use.
+- Check it without the app: `python usertests/phone.py --pair`, then `python usertests/phone.py --risky`.
+
+**One inbox** (v1.26 part 4; it only reads, and never opens an app)
+- "who messaged me" / "any new messages" / "did anyone message me" → one line: WhatsApp's unread chats (when
+  WhatsApp is already open), Gmail's unread count (from an open Gmail tab), and who wrote on Telegram, Slack,
+  Discord, Signal, Teams … in the last 6 hours (from their desktop notifications while Jarvis runs: only the app and
+  the sender are kept, never the message).
+
+**Study** (v1.26 part 4)
+- "my DBMS exam is on 3 December" / "add a deadline physics lab report on Friday" → saved (it is a dated memory, so
+  the morning briefing mentions it), and Jarvis reminds you the day before at 6 PM (`study.remind_hour`).
+- "what's due this week" / "what's due this month" / "my deadlines"; "remove the deadline for DBMS exam".
+- "quiz me on this pdf" (the PDF or document open in front) or "quiz me on my operating systems notes" → Jarvis asks
+  one question at a time, checks your answer and keeps score; say "stop" to end. Text, Markdown, PDF, Word and
+  OpenDocument files.
+
+**Local model** (v1.26 part 4; LM Studio)
+- "which local model is loaded", "load qwen model" / "switch the local model to gemma" (the other model is unloaded
+  first), "unload the local model", "how fast is my local model". Jarvis's local backup brain uses Gemma: while
+  another model is loaded it is off, and Jarvis says so.
+
 **Dry run** (a preview of what Jarvis would do)
 - "dry run on" (or "preview mode", "just tell me what you would do"): from now on Jarvis only says what each request
   would do and whether it would ask, and changes nothing (looking things up still works). "dry run off" to act
@@ -261,7 +326,8 @@ handle them.
 - "turn on hand gestures" → the camera (its light shows it, and a notification says so) follows your hand: point to
   move the pointer, pinch to click, pinch with the middle finger for a right click, two fingers up or down to
   scroll, make a fist to pause. "gestures off" turns them and the camera off. The companion panel has a
-  "Gestures" button and says "camera on" while it is.
+  "Gestures" button and says "camera on" while it is; the web UI has a hand button on its left rail (lit while
+  the camera is on). With several monitors the hand reaches all of them.
 - While Jarvis is asking you something, or while you share your screen, the hand moves nothing.
 - The pointer follows your palm (not the fingertip) and glides at your screen's refresh rate, so it stays still
   when your hand is still and doesn't jump when you pinch. Calmer or snappier: `spring_hz` in `[gesture]` (18;
@@ -338,7 +404,8 @@ Every action goes through **one safety gate**, whoever suggested it (a rule, the
 
 **Always asks, at every level (free too):** clicking risky words on a page or in an app (Send, Delete, Pay,
 Buy …), sending a picture of your screen to Claude. A voice Jarvis doesn't recognise always needs a key press.
-**Never done:** deleting system files, killing processes, sudo, buying, closing your Claude session.
+**Never done:** deleting system files, killing processes, sudo, buying, closing a terminal running Claude Code.
+(The Claude desktop app closes like any app when you ask: "close claude".)
 
 **WhatsApp in auto mode:** groups set to *auto* are watched as messages arrive (Settings → WhatsApp; the
 chat list is only looked at, never scrolled). About a minute after a group goes quiet, Jarvis replies by
@@ -468,7 +535,7 @@ light and dark. Pick a character in the bar panel, or in the web UI's Settings �
 whatever the character, choose it in Settings → You & keys → Colours. You never need to refresh: data updates live, and after an
 update the page reloads itself within a few seconds (not while you are typing).
 
-**The character** (bottom-right; drag it to any corner, scroll to resize: place and size are remembered).
+**The character** (bottom-right; drag it to any corner: the place is remembered. Its size is Small, Medium or Large: pick it in the web UI's Settings → You & keys → Desktop character, or on the bar panel's Character page; it changes at once).
 It shows what Jarvis is doing: listening (rings from its chest light), thinking (the ring spins; violet
 with sparks when Sonnet thinks it through), working (types on a hologram keyboard, or holds a pointer),
 dictating (writes on a pad), speaking (its mouth moves; shut in text-only), a question (head tilt, "?",
@@ -515,6 +582,7 @@ Change settings in the web UI, by voice (voice, speed, safety level), or with
 | `ui.port`, `ui.chrome_profile` | 8765, Default | web UI port; the Chrome profile its app window opens in |
 | `companion.enabled`, `companion.character` | true, jarvis | show the desktop character; which one: jarvis, panda, owl, penguin (an old auren, veyra or orb shows Jarvis) |
 | `companion.bubble`, `sleep_animation`, `calm`, `voice_follows` | true, false, false, true | the bubble; breathing while asleep (~6 % CPU); calm animations; picking a character also picks its voice |
+| `companion.size` | medium | how big the character is: small, medium or large (changes at once) |
 | `companion.show_in_shares` | false | screen shares and recordings see the character and bubble (off: a black box there) |
 | `companion.idle_opacity`, `fade_after_s`, `sleep_after_s` | 0.45, 12, 240 | how faded it gets, and after how many quiet seconds it fades and sleeps |
 

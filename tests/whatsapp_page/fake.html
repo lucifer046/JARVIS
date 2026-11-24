@@ -3,7 +3,7 @@
      uses, built the way the real page was seen live (2026-11-16/17): test ids, rows, a contenteditable box,
      own messages marked by their tick label ("Delivered"), icons written as words, the message menu, the
      "select messages" toolbar and the "Delete for everyone" dialog. Made-up names only. No network.
-     tests/test_whatsapp_page.py loads the extension's real files into it (selectors.js, people.js, content.js, sending.js). -->
+     tests/test_whatsapp_page.py loads the extension's real files into it (selectors.js, people.js, content.js, sending.js, editing.js, probe.js). -->
 <html>
 <head>
 <meta charset="utf-8">
@@ -17,6 +17,8 @@
 <script src="../../extension/jarvis-whatsapp/people.js"></script>
 <script src="../../extension/jarvis-whatsapp/content.js"></script>
 <script src="../../extension/jarvis-whatsapp/sending.js"></script>
+<script src="../../extension/jarvis-whatsapp/editing.js"></script>
+<script src="../../extension/jarvis-whatsapp/probe.js"></script>
 </head>
 <body>
 <div data-testid="wa-web-main-screen">
@@ -75,7 +77,12 @@ function fakeBubble(m) {
   el.innerHTML = `<div class="msg"${header}>${quote}<span data-testid="selectable-text">${m.text.replace(/\n/g, "<br>")}</span>
       <div data-testid="msg-meta"><span>10:01</span>${tick}</div>
       ${selectMode && m.selected ? `<div role="checkbox" aria-checked="true"></div>` : ""}</div>`;
-  el.addEventListener("contextmenu", (e) => { e.preventDefault(); fakeMenu(m); });
+  el.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    // F136: a just-sent bubble is drawn again by WhatsApp; the element right-clicked is then gone, no menu opens
+    if (window.redrawOnce) { window.redrawOnce = false; fakeDraw(); return; }
+    fakeMenu(m);
+  });
   return el;
 }
 
@@ -113,7 +120,9 @@ function fakeSend() {
   const box = q("[data-testid='conversation-compose-box-input']");
   const text = box.innerText.replace(/\n$/, "");
   if (!text.trim()) return;
-  const m = { id: "3EB0" + (counter++), own: true, text, pending: true, quote: quoting && quoting.text };
+  const m = { id: "3EB0" + (counter++), own: true, text, pending: true, quote: quoting && quoting.text,
+              // the real mentions (chips made by clicking a row of the list), not "@" words typed as text
+              mentions: Array.from(box.querySelectorAll(".mention")).map((e) => e.dataset.mention) };
   CHATS[openName].messages.push(m);
   quoting = null;
   fakeDraw();
@@ -131,13 +140,80 @@ function fakeMenu(m) {
   const el = document.createElement("div");
   el.setAttribute("role", "application");
   el.id = "menu";
-  el.innerHTML = ["Message info", "Reply", "Copy", "Forward", "Delete"].map((w) => `<li role="menuitem">${w}</li>`).join("");
+  const items = ["Message info", "Reply", "Copy", "Forward"].concat(m.own && !m.old ? ["Edit"] : [], ["Delete"]);
+  el.innerHTML = items.map((w) => `<li role="menuitem">${w}</li>`).join("");
   el.querySelectorAll("li").forEach((li) => li.addEventListener("click", () => {
     fakeCloseMenu();
     if (li.textContent === "Reply") { quoting = m; fakeDraw(); }
+    if (li.textContent === "Edit") fakeEditDialog(m);
     if (li.textContent === "Delete") { selectMode = true; m.selected = true; fakeDraw(); }
   }));
   document.body.appendChild(el);
+}
+
+function fakeEditDialog(m) {
+  // WhatsApp's "Edit message" window: the old words in an editable box, a tick to save, a close button.
+  const el = document.createElement("div");
+  el.setAttribute("role", "dialog");
+  el.id = "edit";
+  el.innerHTML = `<div contenteditable="true" data-lexical-editor="true">${m.text}</div>
+      <button aria-label="Close" id="edit-close"><span>wds-ic-close</span></button>
+      <button aria-label="Save edit" id="edit-save"><span>wds-ic-checkmark</span></button>`;
+  q("#edit-save", el).onclick = () => {
+    m.text = q("[contenteditable]", el).innerText.replace(/\n$/, "");
+    m.edited = true;
+    el.remove();
+    fakeDraw();
+  };
+  q("#edit-close", el).onclick = () => el.remove();
+  document.body.appendChild(el);
+}
+
+function fakeStuckWindow() {
+  // A window with no Cancel button (only "Got it"): Jarvis must name it, never press Escape.
+  const el = document.createElement("div");
+  el.setAttribute("role", "dialog");
+  el.innerHTML = `<button>Got it</button>`;
+  document.body.appendChild(el);
+}
+
+// ---------- @mentions: the members list WhatsApp shows after "@" in the box ----------
+const MEMBERS = { "Events Team": ["Rahul Kumar", "Rahulika Rao", "Asha Singh", "Ravi Mehta", "Ravi Shah"],
+                  "Tech Wing": ["Mia Chen"] };
+const EVERYONE_ROW = { "Events Team": true };  // the owner is an admin there: WhatsApp offers @all
+
+function fakeMentionList() {
+  // Show the matching members (and "Everyone" where @all exists) while the box ends with "@word".
+  const old = q("#mentions");
+  if (old) old.remove();
+  const box = q("[data-testid='conversation-compose-box-input']");
+  const found = box && /@([^\s@]*)$/.exec(box.textContent);
+  if (!found) return;
+  if (window.noMentionList) return;  // F144 test: WhatsApp shows no list at all
+  const typed = found[1].toLowerCase();
+  const names = MEMBERS[openName].filter((n) => n.toLowerCase().split(" ").some((w) => w.startsWith(typed)));
+  if (EVERYONE_ROW[openName] && "everyone all".split(" ").some((w) => w.startsWith(typed))) names.unshift("@all");
+  if (!names.length) return;
+  // F144: like WhatsApp's own list as far as known: drawn at the page's top level (outside the open chat), rows with
+  // no role and no title, only tabindex, each with a second line (the @all row: "Notify everyone in this group")
+  const list = document.createElement("div");
+  list.id = "mentions";
+  list.innerHTML = names.map((n) => `<div tabindex="-1" class="fake-row"><div><span dir="auto">${n}</span></div>
+      <div><span>${n === "@all" ? "Notify everyone in this group" : "~" + n.split(" ")[0]}</span></div></div>`).join("");
+  list.querySelectorAll(".fake-row").forEach((row) => row.addEventListener("click", () => {
+    if (window.clicksIgnored) return;  // F144 test: a click WhatsApp doesn't take
+    // the typed "@word" becomes a mention chip, and the cursor goes after it
+    const name = row.querySelector("span").textContent.replace(/^@/, "");
+    box.innerHTML = box.innerHTML.replace(/@[^\s@]*$/, "") +
+      `<span class="mention" data-mention="${name}">@${name}</span>&nbsp;`;
+    const range = document.createRange();
+    range.selectNodeContents(box);
+    range.collapse(false);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    list.remove();
+  }));
+  document.body.appendChild(list);
 }
 
 function fakeCloseMenu() { const el = q("#menu"); if (el) el.remove(); }
@@ -165,6 +241,9 @@ q("input").addEventListener("input", (e) => {
   });
 });
 document.addEventListener("click", (e) => { if (!e.target.closest("#menu")) fakeCloseMenu(); }, true);
+document.addEventListener("input", (e) => {
+  if (e.target.closest && e.target.closest("footer")) fakeMentionList();
+});
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { window.escapes++; openName = ""; fakeDraw(); }  // what the real page does: the chat closes
 });
