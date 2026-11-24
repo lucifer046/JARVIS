@@ -16,7 +16,7 @@ import qs.Ui
 //                             (On turns Jarvis itself on or off: the systemd user service "jarvis")
 //                  Character  Jarvis / Panda / Owl / Penguin, bubble, sleep animation, calm, show in
 //                             screen shares, fade, size
-//                  Voice      the 10 voices (click = sample), speed, quality
+//                  Voice      the 10 voices (click = sample), speed
 //                  Listening  push-to-talk / hands-free, voice enrolment, follow-up seconds, speech engine
 //                  Brain      model, effort, manner, window pictures, safety level, who can answer, today
 //                  Open       the full web UI (a Chrome app window), History, Memory, Settings
@@ -182,7 +182,8 @@ Panel {
   }
   function round(v, step) { return Math.round(v / step) * step }
   readonly property var sliders: ({
-    speed: { key: "voice.speed", min: 0.8, max: 1.4, step: 0.05, value: () => Number(root.conf("voice.speed", 1)) },
+    speed: { key: "voice.speed", min: 0.8, max: 1.25, step: 0.05,  // D178: Phonon's range
+      value: () => Number(root.conf("voice.speed", 1)) },
     opacity: { key: "companion.idle_opacity", min: 0.15, max: 1.0, step: 0.05, value: () => Number(root.prefs.idle_opacity) }
   })
   function nudge(name, dx) {          // keyboard: one step left or right
@@ -225,10 +226,6 @@ Panel {
   // companion.size (D167): the same three sizes as the web UI's Settings
   readonly property var sizes: [{ value: "small", label: "Small" }, { value: "medium", label: "Medium", tip: "The default" },
                                 { value: "large", label: "Large" }]
-  readonly property var qualities: [
-    { value: "2", label: "Fast", tip: "2 steps: least CPU" }, { value: "4", label: "Balanced", tip: "4 steps (the default)" },
-    { value: "8", label: "Best", tip: "8 steps: smoother, more CPU" }
-  ]
   readonly property var listenModes: [
     { value: "ptt", label: "Push-to-talk", icon: "󰌌", tip: "Super+Z to talk, again to send" },
     { value: "hf", label: "Hands-free", icon: "󰍬", tip: "Say \"Jarvis\" or \"Hey Jarvis\"; the mic stays open" }
@@ -293,8 +290,7 @@ Panel {
     if (page === 2) return [
       { n: voices.length, act: c => { set("voice.name", voices[c]); jarvis.send("audition", { voice: voices[c] }) } },
       { n: 1, act: () => jarvis.send("audition", { voice: jarvis.voice }) },
-      { n: 1, adjust: dx => nudge("speed", dx) },
-      { n: qualities.length, act: c => set("voice.steps", Number(qualities[c].value)) }]
+      { n: 1, adjust: dx => nudge("speed", dx) }]
     if (page === 3) return [
       { n: 2, act: c => jarvis.send("handsfree", { on: c === 1 }) },
       { n: 1, act: () => enrol() },

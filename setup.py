@@ -2,7 +2,7 @@
 
   python setup.py              do everything (safe to run again: only missing things are done)
                                includes building the web UI (needs Node.js/npm; skipped with a note if missing)
-  python setup.py --no-models  skip the model download (~900 MB)
+  python setup.py --no-models  skip the model download (~100 MB)
   python setup.py --service    also install Jarvis as a systemd user service (not started automatically)
   python setup.py --desktop    add the Super+Z talk and Super+Y "yes" keys (Hyprland) and the Jarvis bar widget
   python setup.py --undo-desktop   remove both again

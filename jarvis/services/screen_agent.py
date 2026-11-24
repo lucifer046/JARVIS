@@ -45,7 +45,10 @@ KEYS = {"enter", "escape", "tab", "space", "up", "down", "left", "right"}  # the
 LAST: dict = {"clicks": 0, "steps": []}  # the last task's clicks and steps with reasons (the share trace shows them)
 ALLOWED: dict = {"yes": False}  # your yes to screen looks, for this run of Jarvis only (never saved)
 NOT_FOUND = ("can't see", "nothing called", "not drawn", "only see", "can't find", "isn't the window in front",
-             "can't reach", "can't tell which tab")  # a failed click that another way might still do
+             "can't reach", "can't tell which tab",
+             # F159 (11-24 22:53): the tab in front was a Chrome page (new tab, settings) that OBU can't claim; the
+             # "Restore pages?" button is Chrome's own, so OCR or the screen agent must still try
+             "cannot be claimed")  # a failed click that another way might still do
 
 SYSTEM = """You drive a computer for its owner by looking at screenshots. Each time you get one screenshot of
 the screen and a goal. Answer with ONE next step as a single JSON object and nothing else:

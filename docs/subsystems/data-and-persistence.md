@@ -19,7 +19,7 @@ Like Claude Code (`~/.claude/`) and most apps, Jarvis keeps **all your personal 
 ├─ logs/      jarvis.log, audit.jsonl (every action), timing logs
 ├─ backups/   automatic backups of config + data (10 kept)
 ├─ cache/     rebuildable: phrase cache, temporary screenshots, notes index — safe to delete
-└─ models/    downloaded models (Supertonic, Parakeet, wake word, embeddings) — re-downloadable
+└─ models/    downloaded models (Phonon voice, wake word, voiceprint, embeddings) — re-downloadable
 ```
 | Folder | Delete the project → | Back it up? |
 |---|---|---|

@@ -105,10 +105,14 @@ def test_the_full_screen_input_layer_does_not_hide_the_words(monkeypatch):
 # ---------- clicking by text, through the gate ----------
 
 def test_risky_words_always_ask():
+    """Risky words ask at "task"; at "free" (D174) they only count down, except a click that spends money."""
     spec = registry.get("screen.click")
     decide = lambda text, level: policy.classify(Action("screen.click", {"text": text}, "voice"), spec, level)  # noqa: E731
-    assert decide("Send", "free").decision == "CONFIRM"
-    assert decide("Delete forever", "free").decision == "CONFIRM"
+    assert decide("Send", "task").decision == "CONFIRM"
+    assert decide("Send", "free").decision == "COUNTDOWN"
+    assert decide("Delete forever", "free").decision == "COUNTDOWN"
+    assert decide("Pay now", "free").decision == "CONFIRM"  # money asks at every level
+    assert decide("Place order", "free").decision == "CONFIRM"
     assert decide("Next", "task").decision == "ALLOW"
     assert decide("Sender info", "task").decision == "ALLOW"  # whole words: "Sender" isn't "Send"
 

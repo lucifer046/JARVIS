@@ -89,7 +89,7 @@ class WhatsAppCommands:
         """[group=…] forget the saved WhatsApp summaries of one group, or of every chat (F10)"""
         from jarvis.services import whatsapp_notes
 
-        if origin not in gate_module.LOCAL_ORIGINS:  # like the limits: only you, on this computer
+        if origin not in gate_module.LOCAL_ORIGINS:  # at this computer only (D175: not even signed on the phone)
             raise PermissionError("WhatsApp summaries can only be forgotten on this computer")
         group = str(args.get("group") or "")
         if group:
@@ -115,7 +115,7 @@ class WhatsAppCommands:
 
     async def cmd_whatsapp_mode(self, args: dict, origin: str) -> dict:
         """group=… mode=off|read|draft|auto one group's mode (yours to change: the web UI; never a brain)"""
-        if origin not in gate_module.LOCAL_ORIGINS:  # like the safety level: only you, on this computer
+        if not gate_module.by_owner(origin):  # like the safety level: only you (here, or signed on your phone)
             raise PermissionError("a WhatsApp group's mode can only be changed on this computer")
         name, mode = str(args.get("group", "")), str(args.get("mode", ""))
         group = community.find_group(community.load(), name)
@@ -130,7 +130,7 @@ class WhatsAppCommands:
         """enabled=true|false minutes=5|15|30|60 watch my groups: check and reply by itself (yours only; default off)"""
         from jarvis.services import whatsapp
 
-        if origin not in gate_module.LOCAL_ORIGINS:  # like the modes: only you, on this computer
+        if not gate_module.by_owner(origin):  # like the modes: only you (here, or signed on your phone)
             raise PermissionError("WhatsApp's periodic checks can only be switched on this computer")
         settings = community.set_periodic(args.get("enabled") in (True, "true", 1, "on"), int(args.get("minutes", 5)))
         await whatsapp.watch(settings["periodic"]["enabled"])  # on: starts within the minute; off: stops now
@@ -139,7 +139,7 @@ class WhatsAppCommands:
 
     async def cmd_whatsapp_limits(self, args: dict, origin: str) -> dict:
         """limits={…} change auto mode's limits, always-ask topics and people, messages read per group (yours only)"""
-        if origin not in gate_module.LOCAL_ORIGINS:  # like the modes: only you, on this computer
+        if not gate_module.by_owner(origin):  # like the modes: only you (here, or signed on your phone)
             raise PermissionError("WhatsApp limits can only be changed on this computer")
         settings = community.set_limits(dict(args.get("limits") or {}))
         logger.info("WhatsApp limits changed (from %s)", origin)  # never the topics or people themselves
@@ -153,7 +153,7 @@ class WhatsAppCommands:
         (F142); reload = the extension re-reads its files after an update"""
         from jarvis.actions import whatsapp as whatsapp_actions
 
-        if origin not in gate_module.LOCAL_ORIGINS:
+        if origin not in gate_module.LOCAL_ORIGINS:  # at this computer only (D175: not even signed on the phone)
             raise PermissionError("WhatsApp tests can only be run on this computer")
         op, settings = str(args.get("op", "")), community.load()
         if op == "chat":  # set the test chat: never one of the community's groups (those are never for tests)

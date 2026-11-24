@@ -15,23 +15,13 @@ import time
 
 from jarvis.brain import orchestrator
 from jarvis.core import config
-from jarvis.stt import whisper
 from jarvis.stt.whisper import roman
 
 
 def shown(text: str) -> str:
-    """What the screen shows of Jarvis's words: English letters always (F120, D156). A Hindi reply is spoken in
-    Devanagari by the Hindi voice but captioned in Hinglish ("ठीक है" -> "theek hai"); other text is unchanged."""
+    """Jarvis's words in English letters ("ठीक है" -> "theek hai"; other text unchanged). Used for the screen
+    (F120, D156) and, since D178, for the voice too: Phonon speaks English only, so Devanagari would be nonsense."""
     return roman(text) if any("\u0900" <= ch <= "\u097f" for ch in text) else text
-
-
-def _learn_hindi() -> None:
-    """F126: give the voice the Hindi words the user said lately (whisper.HEARD), so a reply quoting a Hindi song
-    name in English letters is still spoken in Hindi. A dict copy: nothing slow on the voice path."""
-    from jarvis.tts import hindi  # the voice's own module (loaded with the voice)
-
-    hindi.LEARNED.clear()
-    hindi.LEARNED.update(whisper.HEARD)
 
 
 def quiet(conv) -> bool:
@@ -60,15 +50,13 @@ async def say(conv, text: str, progress: bool = False) -> None:
         await asyncio.sleep(0.5)
         return
 
-    _learn_hindi()
-
     def on_clause(clause: str, index: int) -> None:
         """As each clause starts playing: 'speaking' (only now, when you can hear it) + its caption."""
         conv.state.update(turn="speaking")
         conv.mark("first_words")  # only the first clause counts (setdefault)
-        conv.bus.publish("caption", who="jarvis", text=shown(clause), part=index)
+        conv.bus.publish("caption", who="jarvis", text=clause, part=index)
 
-    await conv.speech.say(text, on_clause)
+    await conv.speech.say(shown(text), on_clause)  # D178: the voice gets English letters
 
 
 async def say_stream(conv, chunks) -> str:
@@ -81,7 +69,7 @@ async def say_stream(conv, chunks) -> str:
         async for chunk in chunks:
             said.append(chunk)
             conv.mark("replied", reply=shown("".join(said).strip()))
-            yield chunk
+            yield shown(chunk)  # D178: the voice gets English letters
 
     if conv.voice_loading and not conv.voice_loading.done():
         await conv.voice_loading  # the first answer after start-up waits for the voice model
@@ -93,13 +81,11 @@ async def say_stream(conv, chunks) -> str:
             await conv.speak(text)
         return text
 
-    _learn_hindi()
-
     def on_clause(clause: str, index: int) -> None:
         """As each clause starts playing: 'speaking' (only now, when you can hear it) + its caption."""
         conv.state.update(turn="speaking")
         conv.mark("first_words")
-        conv.bus.publish("caption", who="jarvis", text=shown(clause), part=index)
+        conv.bus.publish("caption", who="jarvis", text=clause, part=index)
 
     await conv.speech.say_stream(keep(), on_clause)
     text = "".join(said).strip()
@@ -125,13 +111,13 @@ async def audition(conv, name: str) -> None:
 
 
 async def load_voice(conv) -> None:
-    """Load Supertonic in a worker thread, render the fixed phrases, announce it."""
+    """Load the voice (Phonon, D178) in a worker thread, render the fixed phrases, announce it."""
+    from jarvis.tts.phonon import Voice
     from jarvis.tts.streamer import Speech  # here: the voice model's libraries load only when needed
-    from jarvis.tts.supertonic import Voice
 
     loop = asyncio.get_running_loop()
-    voice = await loop.run_in_executor(None, lambda: Voice(
-        str(config.get("voice.name")), int(config.get("voice.steps")), float(config.get("voice.speed"))))
+    voice = await loop.run_in_executor(None, lambda: Voice(str(config.get("voice.name")),
+                                                           float(config.get("voice.speed"))))
     conv.outputs.pc = conv.speaker  # v1.28: Speech plays through the router (PC, phone or both)
     conv.speech = Speech(voice, conv.outputs)
     await loop.run_in_executor(conv.speech.worker, voice.prewarm)  # same thread as all synthesis
@@ -160,6 +146,8 @@ async def report(conv, outcome) -> None:
             await conv.speech.earcon("question")
         if outcome.key_only:  # F4: hands-free didn't recognise the voice; a key or a button must answer
             await conv.speak(f"I didn't recognise your voice. {outcome.message} Press Super Y or click Yes.")
+        elif outcome.fingerprint:  # D174: a phone at "free": no question, the phone's fingerprint prompt is open
+            await conv.speak("Touch the fingerprint sensor.")
         else:
             await conv.speak(f"{outcome.message} Say yes or no.")
     elif outcome.status == "done":

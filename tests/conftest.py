@@ -39,15 +39,6 @@ def temp_jarvis_home(tmp_path, monkeypatch):
     whatsapp_sort.ME.clear()  # D131: the owner's WhatsApp names (memory only) start unknown in every test
     whatsapp_sort.ME["names"] = set()
     orchestrator._STATE["focus"].clear()
-    # F126's Hindi words heard lately are module state: one test's words must never reach another's voice (the
-    # v1.28 phone voice tests speak through services/speaking.py, which copies them into the voice's list)
-    import sys
-
-    from jarvis.stt import whisper
-
-    whisper.HEARD.clear()
-    if "jarvis.tts.hindi" in sys.modules:  # only if a test loaded the voice's module (it is not light)
-        sys.modules["jarvis.tts.hindi"].LEARNED.clear()
     return home
 
 

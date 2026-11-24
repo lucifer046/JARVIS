@@ -7,7 +7,7 @@ import Icon from "../components/Icon.vue";
 import PageSlide from "../components/PageSlide.vue";
 import Pager from "../components/Pager.vue";
 import Seg from "../components/Seg.vue";
-import { api, counted, jarvis, mergeAudit, paged, refreshAudit, when } from "../jarvis.js";
+import { actionTitle, api, counted, jarvis, mergeAudit, paged, refreshAudit, when } from "../jarvis.js";
 
 const LEVELS = [{ value: "ask", label: "Ask" }, { value: "task", label: "Task" }, { value: "free", label: "Free" }];
 const EXPLAIN = {
@@ -65,12 +65,12 @@ const today = computed(() => {
 
 <template>
   <div class="page">
-    <div class="head rise"><div><h1>Safety</h1><p class="muted">One gate checks everything Jarvis does. You decide how often it asks.</p></div>
+    <div class="head"><div><h1>Safety</h1><p class="muted">One gate checks everything Jarvis does. You decide how often it asks.</p></div>
       <button class="btn dark" @click="undo"><Icon name="undo" :size="16" />Undo last</button></div>
     <Transition name="pop"><p v-if="note" class="card note">{{ note }}</p></Transition>
 
     <div class="row2">
-      <section class="card mint rise" data-i="1">
+      <section class="card mint">
         <h2>Safety level</h2>
         <Seg v-model="level" :options="LEVELS" />
         <Transition name="page" mode="out-in"><p class="explain" :key="jarvis.safetyLevel">{{ EXPLAIN[jarvis.safetyLevel] }}</p></Transition>
@@ -78,7 +78,7 @@ const today = computed(() => {
       </section>
 
       <!-- today: the numbers, then any question waiting (it used to be an empty card most of the time) -->
-      <section class="card panel rise" data-i="2">
+      <section class="card panel">
         <h2>Today</h2>
         <div class="meters">
           <div class="meter inset"><span class="big">{{ today.ran }}</span><span class="label">ran</span></div>
@@ -97,7 +97,7 @@ const today = computed(() => {
     </div>
 
     <div class="row2">
-      <section class="card panel rise" data-i="3">
+      <section class="card panel">
         <div class="between"><h2>What Jarvis can do</h2><Seg v-model="risk" :options="RISKS" /></div>
         <PageSlide :p="actionPages" :k="risk"><div class="tiles">
           <div v-for="a in actionPages.shown" :key="a.kind" class="tile inset">
@@ -109,13 +109,13 @@ const today = computed(() => {
         <Pager :p="actionPages" />
       </section>
 
-      <section class="card panel rise" data-i="4">
+      <section class="card panel">
         <div class="between"><h2>Audit log</h2><Seg v-model="show" :options="SHOWS" /></div>
         <PageSlide :p="stepPages" :k="show"><TransitionGroup name="list" tag="div" class="audit">
           <div v-for="(e, i) in stepPages.shown" :key="e.at + e.decision + i" class="entry" :title="e.reason">
             <span class="mono faint">{{ when(e.at) }}</span>
             <span class="chip" :class="chip(e)">{{ e.decision === "RAN" ? (e.result === "failed" ? "FAILED" : "RAN") : e.decision }}</span>
-            <span class="mono kind">{{ e.kind }}<span v-if="e.asked" class="faint"> · after your yes</span></span>
+            <span class="kind" :title="e.kind">{{ actionTitle(e.kind) }}<span v-if="e.asked" class="faint"> · after your yes</span></span>
             <span class="faint small">{{ e.origin }}</span>
           </div>
         </TransitionGroup></PageSlide>

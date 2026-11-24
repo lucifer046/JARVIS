@@ -145,13 +145,12 @@ def owns(token: str) -> bool:
 
 # ---------- the owner's words ----------
 
-async def handle(conv, text: str, origin: str, unsure: bool = False, local: bool = False) -> bool:
-    """Words while the loop is waiting (or "reply to them"). True when the loop took them.
-    local: the local speech engine heard them (its mishearings of "skip" count as skip)."""
+async def handle(conv, text: str, origin: str, unsure: bool = False) -> bool:
+    """Words while the loop is waiting (or "reply to them"). True when the loop took them."""
     if origin == "guest":  # only the owner's own voice answers in their name
         return False
     said = phrases.words(text)
-    if phrases.skip_like(said, local):
+    if phrases.skip_like(said):
         said = "skip"
     control = orchestrator.decide(text)
     is_control = control.tier == "control"

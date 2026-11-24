@@ -2,6 +2,15 @@
 
 Decisions: D6 Supertonic 3 only (speed + very low resource use, English output only), D7 CPU by default / GPU opt-in, D8 user-selectable male or female voice.
 
+> **Now (D178, 2026-11-25): the voice is Phonon 31M, not Supertonic 3.** `jarvis/tts/phonon.py` (ptts, q8 GGUF 65 MB +
+> 10 voice files in `~/.jarvis/models/phonon-31m-en`, pinned revisions, 4 threads, 24 kHz). The 10 slots stay (F1
+> Imogen, F2 Maeve, F3 Pippa, F4 Hadley, F5 Harper, M1 Edwin, M2 Toby, M3 Hugh, M4 Miles, M5 Preston); speed 0.8-1.25
+> through `duration_delta`; no quality setting; English only (Devanagari is given to it in English letters). Measured:
+> RAM ~210 MB (Supertonic 490 MB), a clause in 0.2-0.9 s, ~6 % of real time. Clause streaming, the phrase cache and the
+> disk cache below work as before. Sections below that describe Supertonic, its steps or the Hindi voice are history.
+> **Trial:** Phonon is on trial until ~2026-11-30; how to judge it and the exact steps back to Supertonic 3 (with the
+> fixes for its word-to-word voice changes) are in [voice-trial.md](../planning/voice-trial.md).
+
 > **As built (v1.5, D86):** `jarvis/audio/output.py` (one `sounddevice` stream kept open, 20 ms blocks, stop = empty the queue; earcons generated as tones), `jarvis/tts/supertonic.py` (model in `~/.jarvis/models/supertonic-3`, copied from Auren or downloaded at the pinned revision; 4 ONNX threads; ~0.5 s padding trimmed; peaks above 0.95 scaled down; fixed phrases in memory, everything else in a 50 MB disk cache), `jarvis/tts/streamer.py` (clauses ≤ 14 words, next clause rendered while the current plays). Measured: first clause audible in ~0.2–0.3 s, stop → silence 6–15 ms, daemon 509 MB with the model loaded. Settings: `voice.enabled`, `voice.name`, `voice.steps` (4), `voice.speed`.
 
 ## 1. Why Supertonic 3 (and what it costs you)

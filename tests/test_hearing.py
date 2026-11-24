@@ -152,8 +152,6 @@ def two_ear_turn(monkeypatch, cloud, groq=None, groq_error=None, tiny=whisper.TI
 
     async def scenario():
         listener = listen.Listener(source_factory=FakeSource)
-        listener.local.decode = lambda pcm: "local text"
-        listener.local.load = lambda: None
         listener.extra_terms = lambda: ["Rekha"]
         await listener.start()
         await asyncio.sleep(0.05)
@@ -170,7 +168,7 @@ def hearing_log() -> list[dict]:
     return [json.loads(line) for line in file.read_text().splitlines()] if file.exists() else []
 
 
-def test_when_the_cloud_hears_nothing_groq_answers_instead_of_the_local_engine(monkeypatch):
+def test_when_the_cloud_hears_nothing_groq_answers(monkeypatch):
     heard, calls = two_ear_turn(monkeypatch, fake_cloud(""), {"text": "skip"})
     assert (heard.text, heard.engine) == ("skip", "groq")
     assert calls[0][:2] == ["Rekha", "Steering Board"]  # the window/question words first, then vocab.txt
@@ -197,15 +195,16 @@ def test_when_groq_fails_the_cloud_answer_stays(monkeypatch):
     assert heard.text == "open whatsapp" and heard.engine == "cloud"
 
 
-def test_when_both_fail_the_local_engine_still_answers(monkeypatch):
+def test_when_both_fail_nothing_is_heard(monkeypatch):
+    """D176: no local engine behind the two cloud ears: both down = a turn that heard nothing, said in the note."""
     heard, _ = two_ear_turn(monkeypatch, fake_cloud("", fail=True), groq_error=ConnectionError("down"))
-    assert heard.text == "local text" and heard.engine == "local"
+    assert heard.text == "" and heard.engine == "" and "cloud failed" in heard.note
 
 
 def test_the_second_ear_can_be_switched_off(monkeypatch):
     config.set_value("stt.second_engine", False)
     heard, calls = two_ear_turn(monkeypatch, fake_cloud(""), {"text": "skip"})
-    assert calls == [] and heard.engine == "local"
+    assert calls == [] and heard.text == "" and heard.engine == ""
 
 
 def test_hearing_settings_have_defaults():
@@ -445,8 +444,8 @@ def test_hindi_heard_by_groq_wins_even_over_a_known_command():
 def test_a_hindi_turn_also_gets_its_words_in_hindi_script_for_names(monkeypatch):
     """F129 (11-22 23:24): Groq, asked for Roman letters, wrote the song "tu hi aashiqui" as "To He Is Aashiq's".
     For a Hindi turn the same recording is asked again as Hindi in the background: its Devanagari reaches the brain
-    (hindi_heard) and the voice (HEARD); the turn's own text is unchanged and doesn't wait for it."""
-    monkeypatch.setattr(whisper, "HEARD", {})
+    (hindi_heard); the turn's own text is unchanged and doesn't wait for it. (The voice no longer takes these
+    words: Phonon speaks English only, D178.)"""
     asked = []
 
     async def ask(pcm, key, said, timeout, language=""):
@@ -464,7 +463,6 @@ def test_a_hindi_turn_also_gets_its_words_in_hindi_script_for_names(monkeypatch)
     got, hindi, again = asyncio.run(turn())
     assert got["text"] == "Play To He Is Aashiq's Song On Youtube Music" and asked == ["", "hi"]
     assert "तू ही आशिक़ी" in hindi and again == ""  # taken once
-    assert whisper.HEARD["tu"] == "तू"
 
 
 def test_an_english_turn_asks_nothing_more(monkeypatch):

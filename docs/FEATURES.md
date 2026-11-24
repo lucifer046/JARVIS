@@ -13,7 +13,7 @@ and [BUILD-ORDER](overview/BUILD-ORDER.md); each step's details are in [updates/
 | Feature | What it does | Use | Step |
 |---|---|---|---|
 | **Push-to-talk (Super+Z)** | Press Super+Z, speak, press Super+Z again. The mic is open only between the two presses. | The most accurate and private way to talk: no wake word, no false triggers. | v1.6–v1.7 |
-| **Hands-free ("Jarvis, …")** | Say "hands free" once; then "Jarvis, …" or "Hey Jarvis, …" starts a command, which ends by itself when you stop talking (0.7 s of silence). | Talk without touching the keyboard. The wake word is listened for **on your laptop**; nothing leaves it before you say "Jarvis". | v1.16 |
+| **Hands-free ("Jarvis, …")** *(paused for now, D176)* | Say "hands free" once; then "Jarvis, …" or "Hey Jarvis, …" starts a command, which ends by itself when you stop talking (0.7 s of silence). | Talk without touching the keyboard. The wake word is listened for **on your laptop**; nothing leaves it before you say "Jarvis". | v1.16 |
 | **Interrupt Jarvis (barge-in)** | While Jarvis is talking: "stop" or "Jarvis" (hands-free), or Super+Z, or the Stop button. | Cut off a long answer. It only silences; it never does anything else. | v1.7, v1.16 |
 | **Follow-up window** | After a hands-free answer, keep talking for 6 s without "Jarvis". | Natural back-and-forth ("…and turn it up"). | v1.17 |
 | **Typed requests** | Type in the web UI's top bar or Chat page, or `python run.py ctl ask …`. | When you can't talk (a meeting, a library). Answered exactly like speech. | v1.3, v1.8 |
@@ -57,7 +57,7 @@ and [BUILD-ORDER](overview/BUILD-ORDER.md); each step's details are in [updates/
 | **Local model control** | "Which local model is loaded", "load qwen model", "unload the local model", "how fast is my local model" (LM Studio). | Free the GPU or switch models without opening LM Studio. | v1.26 part 4 |
 | **Gmail compose and sorting** | "Write a mail to …" fills Gmail's compose window and reads it back; sending always asks. Routine mail (meeting records, newsletters) is only counted; "never / always tell me about …". | Mail by voice, and only the mail that matters. | v1.26 fixes |
 | **Hand gestures** | Kayra's camera gesture control: point, pinch to click, scroll, fist to pause; off by default; a camera indicator. | Control the pointer without touching the mouse. | v1.27 |
-| **Offline fallback** | NVIDIA Parakeet v3 on your CPU, loaded only when the cloud fails, unloaded after 10 idle minutes. | Jarvis still hears you with no internet. | v1.6 |
+| ~~Offline fallback~~ | Removed (D176, 2026-11-25): the local Parakeet model heard badly; AssemblyAI + Groq hear every turn. | — | v1.6, removed |
 | **Your name list** | `~/.jarvis/config/vocab.txt` (or Settings): contacts, apps, places. Names are sent to the speech engine, and misheard ones are repaired by sound ("Reka Verma IKT" → "Rekha Verma IIKT"). | Names come out right. | v1.6 |
 | **"No, I said …"** | Correct a misheard name by voice, or with "Heard wrong? Fix" in Chat. The name is remembered and sent first next time. | Jarvis gets better at your names over time. | v1.8, v1.13 |
 | **Unsure hearing** | If the speech engine wasn't confident, Jarvis asks "Did you say …?" before acting. | No action from a misheard sentence. | v1.6 |
@@ -68,7 +68,7 @@ and [BUILD-ORDER](overview/BUILD-ORDER.md); each step's details are in [updates/
 
 | Feature | What it does | Use | Step |
 |---|---|---|---|
-| **Local voice (Supertonic)** | 10 voices (F1–F5, M1–M5), on your CPU, no cloud. A short reply starts in ~0.6 s; long answers are spoken while still being written. | A fast, private voice. | v1.5, v1.12 |
+| **Local voice (Phonon, D178)** | 10 voices (F1–F5, M1–M5: Imogen, Maeve, Pippa, Hadley, Harper, Edwin, Toby, Hugh, Miles, Preston), on your CPU, no cloud. English only. A short reply starts in ~0.6 s; long answers are spoken while still being written. | A fast, private voice. | v1.5, v1.12 |
 | **Voice by voice** | "speak faster / slower / normal speed", "use a female voice", "voice F2". Undo works. | Change how it sounds without settings. | v1.11 |
 | **Earcons** | Short sounds for listening, done, failed, question, stop. | "Done." isn't spoken after every volume change. | v1.5, v1.10 |
 | **Repeat** | "say that again". | You missed it. | v1.7 |

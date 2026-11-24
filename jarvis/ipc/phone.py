@@ -7,13 +7,16 @@
 A second aiohttp server inside the daemon, HTTPS with the self-signed certificate the phone pins (ipc/devices.py).
 It never binds 0.0.0.0 or a public address: only this PC's LAN IP and its Tailscale IP (re-checked every minute).
 Every request needs "Authorization: Bearer <device token>", except POST /api/pair (the one-time code from the QR).
-Each phone request runs with origin "remote:<device id>", so the ONE gate and its policy apply (no "free" level,
-risky actions ask, and a yes from the phone needs the owner's fingerprint signature: POST /api/answer).
+Each phone request runs with origin "remote:<device id>", so the ONE gate and its policy apply (risky actions ask,
+or at "free" wait for the fingerprint, D174; a yes from the phone needs the owner's fingerprint signature: POST
+/api/answer). Changes only the owner may make (safety level, WhatsApp modes, watching, limits) come signed the same
+way through POST /api/signed and run with origin "signed:<device id>" (D175).
 
 Routes:
   POST /api/pair        {code, name, model} -> {device_id, token, approval_key, check}
   GET  /api/hello       the snapshot, both addresses, the quick buttons
   POST /api/answer      {token, yes, nonce, at, signature} a question card's answer (a yes must be signed)
+  POST /api/signed      {payload, nonce, at, signature} an owner-only change, fingerprint-signed (SIGNED_OK, D175)
   POST /api/<command>   the same commands as the web UI, from an allowlist (PHONE_OK)
   GET  /ws              live events (the web UI's), plus voice: see `on_text` / `on_binary`
   files and the screen: ipc/phone_files.py
@@ -29,7 +32,7 @@ from dataclasses import dataclass, field
 
 from aiohttp import WSMsgType, web
 
-from jarvis.actions import notes, policy
+from jarvis.actions import gate, notes, policy
 from jarvis.audio.handsfree import Tap
 from jarvis.audio.network import PhoneSink
 from jarvis.core import config, log, tasks
@@ -44,7 +47,12 @@ logger = log.get("phone")
 # settings, and plain yes/no (a phone answers only through /api/answer, where a yes needs the fingerprint).
 PHONE_OK = {"ping", "status", "ask", "say", "stop", "cancel", "do", "undo", "actions", "history", "turns", "tasks",
             "task_cancel", "settings", "set", "today", "ram", "brains", "earcon", "fresh", "switch", "wrong",
-            "audition", "memories", "research_list", "research_get", "diagnosis", "whatsapp_unread"}
+            "audition", "memories", "research_list", "research_get", "diagnosis", "whatsapp_unread",
+            # v1.32 part 1 (D175): the phone's Settings screen
+            "settings_schema", "vocab", "handsfree", "whatsapp", "whatsapp_sent", "whatsapp_check"}
+# D175: changes the PC keeps for the owner alone; from a phone only through POST /api/signed, with a fingerprint
+# signature over exactly that command and its arguments (run with origin "signed:<device id>", gate.by_owner)
+SIGNED_OK = {"level", "whatsapp_mode", "whatsapp_periodic", "whatsapp_limits"}
 RATE_PER_MIN = 120  # requests a minute per phone; more get 429 (a stuck or stolen app can't flood Jarvis)
 MIC_CHUNK = 1600  # bytes = 50 ms of 16 kHz 16-bit mono: the chunk size the Listener expects
 ANSWER_WAIT_S = 1.0  # how long /api/answer waits for the result before replying (the rest comes as events)
@@ -96,7 +104,8 @@ class PhoneServer:
         """The routes behind one login check (also used by the tests, without TLS)."""
         app = web.Application(middlewares=[self.guard], client_max_size=phone_files.UPLOAD_MAX)
         app.add_routes([web.post("/api/pair", self.pair), web.get("/api/hello", self.hello),
-                        web.post("/api/answer", self.answer), *phone_files.routes(self),
+                        web.post("/api/answer", self.answer), web.post("/api/signed", self.signed),
+                        *phone_files.routes(self),
                         web.post("/api/{command}", self.command), web.get("/ws", self.websocket)])
         if self.revoked not in devices.REVOKED:
             devices.REVOKED.append(self.revoked)
@@ -273,10 +282,34 @@ class PhoneServer:
         if name == "set" and policy.protected(args.get("key")):
             return web.json_response({"ok": False, "error": f"{args.get('key')} can only be changed at the PC"},
                                      status=403)
+        return await self.run(name, args or {}, device, f"remote:{device.id}")
+
+    async def signed(self, request: web.Request) -> web.Response:
+        """POST /api/signed (D175): a change only the owner may make (the safety level, WhatsApp's modes, watching
+        and limits), signed on the phone with the fingerprint. Body: {payload, nonce, at, signature}; payload is the
+        JSON text {"command": …, "args": {…}} that was signed, so the signature covers exactly this change, once."""
+        body, device = await read_json(request), request[DEVICE]
+        payload = str(body.get("payload", ""))
+        if not devices.verify_approval(device, "signed", payload, str(body.get("nonce", "")), body.get("at"),
+                                       str(body.get("signature", ""))):
+            logger.warning("phone %s sent a change with a bad or used signature", device.id)
+            return web.json_response({"ok": False, "error": "the fingerprint signature didn't match"}, status=403)
+        try:
+            change = json.loads(payload)
+            name, args = str(change["command"]), dict(change.get("args") or {})
+        except (ValueError, KeyError, TypeError):
+            return web.json_response({"ok": False, "error": "a signed change needs a command and its args"},
+                                     status=400)
+        if name not in SIGNED_OK or name not in self.handlers:
+            return web.json_response({"ok": False, "error": f"{name!r} can only be done at the PC"}, status=403)
+        return await self.run(name, args, device, f"{gate.SIGNED}{device.id}")
+
+    async def run(self, name: str, args: dict, device, origin: str) -> web.Response:
+        """Run one allowed command for this phone (its reply plays where the phone asked) and answer in JSON."""
         link, before = self.link_of(device.id), self.conv.turn
         claim = self.claim(link)
         try:
-            result = await self.handlers[name](args or {}, f"remote:{device.id}")
+            result = await self.handlers[name](args, origin)
         except Exception as error:  # a bad command must never take the daemon down
             self.release(link, claim)
             return web.json_response({"ok": False, "error": str(error)}, status=400)

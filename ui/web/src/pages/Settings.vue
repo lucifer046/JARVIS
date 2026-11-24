@@ -1,5 +1,5 @@
 <!-- Settings, in sections with a tab strip (D118; it was one very long page):
-       Voice: audition all 10 voices, speed, quality, out loud / text only
+       Voice: audition all 10 voices, speed, out loud / text only
        Hearing: speech engine, push-to-talk or hands-free | the names Jarvis must hear right
        Brain: model brains, model, effort, manner, the screen picture (v1.12), screen agent looks (v1.30) | who can answer now (v1.14)
        WhatsApp: SettingsWhatsApp.vue (v1.19)
@@ -20,7 +20,7 @@ import SettingsWhatsApp from "./SettingsWhatsApp.vue";
 const sectionTurn = ref("turn-on");
 const SECTIONS = [{ value: "voice", label: "Voice" }, { value: "hearing", label: "Hearing" }, { value: "brain", label: "Brain" },
                   { value: "whatsapp", label: "WhatsApp" }, { value: "you", label: "You & keys" }];
-const data = reactive({ settings: {}, voices: [], secrets: {}, vocab: [], brains: [] });
+const data = reactive({ settings: {}, voices: [], voice_names: {}, secrets: {}, vocab: [], brains: [] });
 const keyInput = reactive({});
 const newName = ref("");
 const saved = ref("");
@@ -45,6 +45,8 @@ async function set(key, value) {
 }
 function flash(text) { saved.value = text; setTimeout(() => (saved.value = ""), 1800); }
 const audition = (voice) => api("audition", { voice }).catch(() => {});
+// "F2" -> "Female 2" (the 10 voice slots: F1-F5 female, M1-M5 male; each is a Phonon voice, D178)
+const voiceName = (v) => `${v.startsWith("F") ? "Female" : "Male"} ${v.slice(1)}`;
 async function saveKey(name) {
   await api("set_secret", { name, value: keyInput[name] || "" }).catch(() => {});
   keyInput[name] = "";
@@ -62,8 +64,6 @@ function addName() {
 const vocab = computed(() => data.vocab);
 const namePages = paged(vocab, 30);
 
-const STEPS = [{ value: 2, label: "Fast" }, { value: 4, label: "Balanced" }, { value: 8, label: "Best" }];
-const ENGINES = [{ value: "auto", label: "Auto" }, { value: "cloud", label: "Cloud" }, { value: "local", label: "Local" }];
 const KEY_LABELS = { ASSEMBLYAI_API_KEY: "AssemblyAI (hearing)", GROQ_API_KEY: "Groq (backup brain, v1.14)",
                      ANTHROPIC_API_KEY: "Anthropic API (optional, later)",
                      NTFY_TOPIC: "ntfy topic (phone notifications, v1.26)" };
@@ -104,7 +104,7 @@ async function handsFree(on) {
 
 <template>
   <div class="page">
-    <div class="head rise">
+    <div class="head">
       <div><h1>Settings</h1><p class="muted">Saved in ~/.jarvis/config — they survive reinstalling Jarvis.</p></div>
       <div class="tools"><Transition name="pop"><span v-if="saved" class="chip up">{{ saved }}</span></Transition>
         <Seg v-model="ui.settingsTab" :options="SECTIONS" /></div>
@@ -115,18 +115,18 @@ async function handsFree(on) {
       <section v-if="ui.settingsTab === 'voice'" key="voice" class="card">
         <h2>Voice</h2>
         <div class="voices">
-          <div v-for="(v, i) in data.voices" :key="v" class="voice card hover" :class="{ on: v === (data.settings.voice?.name) }"
-               :style="{ '--i': i }" @click="set('voice.name', v)">
-            <div class="vname mono">{{ v }}</div><div class="faint small">{{ v.startsWith("F") ? "female" : "male" }}</div>
+          <!-- F162 (D2): "F1" alone said nothing; the tile says what it is and whether it is in use -->
+          <div v-for="v in data.voices" :key="v" class="voice card hover" :class="{ on: v === (data.settings.voice?.name) }"
+               @click="set('voice.name', v)">
+            <div class="vname">{{ data.voice_names[v] || voiceName(v) }}</div>
+            <div class="faint small">{{ voiceName(v) }} · {{ v === data.settings.voice?.name ? "in use" : "press ▶ to hear" }}</div>
             <button class="play" @click.stop="audition(v)" :aria-label="`Hear ${v}`"><Icon name="play" :size="14" /></button>
           </div>
         </div>
         <div class="controls">
           <label class="ctl"><span class="label">Speed <span class="mono">{{ Number(data.settings.voice?.speed ?? 1).toFixed(2) }}×</span></span>
-            <input type="range" min="0.8" max="1.4" step="0.05" :value="data.settings.voice?.speed ?? 1"
+            <input type="range" min="0.8" max="1.25" step="0.05" :value="data.settings.voice?.speed ?? 1"
                    @change="set('voice.speed', Number($event.target.value))" /></label>
-          <div class="ctl"><span class="label">Quality</span>
-            <Seg :model-value="data.settings.voice?.steps ?? 4" :options="STEPS" @update:model-value="(v) => set('voice.steps', v)" /></div>
           <div class="ctl"><span class="label">Speak replies</span>
             <Seg :model-value="jarvis.muted ? 'off' : 'on'" :options="[{ value: 'on', label: 'Out loud' }, { value: 'off', label: 'Text only' }]"
                  @update:model-value="(v) => api('ask', { text: v === 'off' ? 'text only' : 'voice on' })" /></div>
@@ -137,13 +137,10 @@ async function handsFree(on) {
       <div v-else-if="ui.settingsTab === 'hearing'" key="hearing" class="row2">
         <section class="card panel">
           <h2>Hearing</h2>
-          <div class="ctl"><span class="label">Speech engine</span>
-            <Seg :model-value="data.settings.stt?.engine ?? 'auto'" :options="ENGINES" @update:model-value="(v) => set('stt.engine', v)" /></div>
-          <p class="faint small">Auto = cloud (best for names), local Parakeet if the cloud fails. Local = never leaves this PC.</p>
+          <p class="faint small">Groq Whisper and AssemblyAI hear you in the cloud. There is no local speech engine (D176).</p>
           <div class="ctl gap"><span class="label">How you start talking</span>
             <Seg :model-value="jarvis.handsFree" :options="LISTEN" @update:model-value="handsFree" /></div>
-          <p class="faint small">Hands-free keeps the mic open and listens on this PC for “Jarvis” or “Hey Jarvis”; nothing
-            leaves the PC before that. On the speakers it turns on echo cancelling while it runs. Super+Z always works.</p>
+          <p class="faint small">Hands-free is paused for now (D176): a better way to listen is being chosen. Use Super+Z.</p>
           <Transition name="list"><p v-if="listenNote" class="small">{{ listenNote }}</p></Transition>
         </section>
         <section class="card panel">
@@ -257,17 +254,18 @@ async function handsFree(on) {
 .page { display: grid; gap: 18px; }
 .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
 .tools { display: flex; align-items: center; gap: 12px; max-width: 100%; }
-.voices { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 12px; margin-bottom: 18px; }
-.voice { cursor: pointer; padding: 14px; display: grid; gap: 2px; position: relative; animation: rise 0.6s var(--ease) both;
-         animation-delay: calc(var(--i) * 40ms); }
+.voices { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.voice { cursor: pointer; padding: 14px 52px 14px 14px; display: grid; gap: 2px; position: relative; }
 .voice.on { background: linear-gradient(180deg, var(--strong-a), var(--strong-b)); color: var(--strong-ink); box-shadow: var(--shadow-choc); }
 .voice.on .faint { color: var(--strong-ink-2); }
-.vname { font-size: 20px; font-weight: 600; }
+.vname { font-size: 16px; font-weight: 600; }
 .play { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%;
         border: 0; cursor: pointer; display: grid; place-items: center; color: var(--ink);
         background: linear-gradient(180deg, var(--btn-a), var(--btn-b)); box-shadow: var(--shadow-card); transition: transform var(--fast) var(--ease); }
 .play:active { transform: translateY(-50%) scale(0.9); }
-.controls { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-end; }
+/* labels on one line (F162: "Speed" sat lower than "Quality") */
+.controls { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+.ctl input[type="range"] { margin: 16px 0; } /* its 8 px track in the middle of a 40 px switch's height */
 .ctl { display: grid; gap: 8px; margin-bottom: 8px; justify-items: start; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: stretch; } /* paired cards end level */
 .stack { display: grid; gap: 18px; }

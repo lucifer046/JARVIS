@@ -17,10 +17,10 @@ empty, unsure or tiny one waits for Groq and the referee picks or merges. Hindi 
 The mic stays open after the key comes up only while you are still speaking (F48: at most `stt.tail_s`, 0.3 s), so
 the last word isn't cut and a finished sentence isn't kept waiting.
 
-Fallback, in order: cloud (+ Groq) -> local Parakeet. The cloud is skipped or abandoned when there is no key,
-it refuses or drops the connection, or it doesn't answer in time; the local engine then decodes
-the whole recording (kept in memory for exactly this). Then names are repaired (repair.py) and a
-low-confidence result is flagged `unsure`, so the turn can ask "Did you say …?" instead of acting.
+Cloud only (D176): the local Parakeet fallback was removed (owner's choice 2026-11-25: it heard badly). When
+AssemblyAI has no key, refuses, drops or is too slow, Groq's text is used; when both hear nothing, the turn
+heard nothing. Then names are repaired (repair.py) and a low-confidence result is flagged `unsure`, so the
+turn can ask "Did you say …?" instead of acting.
 """
 
 import asyncio
@@ -35,7 +35,6 @@ from jarvis.audio.capture import Mic, health
 from jarvis.core import config, log, paths
 from jarvis.stt import repair, whisper
 from jarvis.stt.cloud import CloudSession
-from jarvis.stt.local import Parakeet, model_dir
 
 logger = log.get("stt")
 UNSURE_BELOW = 0.55  # average cloud word confidence under this = "did you say …?" (layer L5)
@@ -48,9 +47,6 @@ SECOND_WAIT_S = 1.5  # F85: with the cloud's text in hand, Groq is waited for at
 # dropped for the cloud's "send a maths". When the cloud is unsure (Hindi it can't hear scores low), wait longer
 UNSURE_WAIT_S, UNSURE_BELOW = 3.0, 0.8
 #   (131 turns on 11-21: median 0.46 s, 99 % within 0.87 s, one over 1.5 s; a hang used to cost the full 3 s)
-SHORT_CLIP_S = 3.0  # F16: up to this long, the local model is loaded while the cloud answers (just in case)
-PRELOAD_AFTER_S = 0.7  # F57: … but only when the cloud still has no text this long after release (a load holds the
-#   CPU and blocked the event loop 3.6 s on 11-21 10:49, while the cloud had answered "yes" in 0.54 s)
 QUIET_TAIL_S = 0.25  # F48: the last 0.25 s before the key came up already quiet = you had finished: no tail
 QUIET_GAP_S = 0.15  # F48: otherwise the tail ends at the first 0.15 s of quiet (at most stt.tail_s)
 
@@ -59,13 +55,13 @@ QUIET_GAP_S = 0.15  # F48: otherwise the tail ends at the first 0.15 s of quiet 
 class Heard:
     """What one turn heard, and how: everything the log, the UI and the turn logic need."""
     text: str = ""
-    engine: str = ""  # "cloud", "local", or "" if nothing was heard
-    confidence: float | None = None  # cloud only; Parakeet gives none
+    engine: str = ""  # "cloud", "groq", "merged", "both", or "" if nothing was heard
+    confidence: float | None = None  # AssemblyAI only; Groq gives none
     unsure: bool = False
     repaired: list = field(default_factory=list)  # [(heard, name), …]
     raw: str = ""  # the text before repair
     audio_s: float = 0.0
-    timings: dict = field(default_factory=dict)  # ms: mic_open, cloud_connect, final_after_release, local_decode
+    timings: dict = field(default_factory=dict)  # ms: mic_open, cloud_connect, final_after_release, second_wait
     mic: dict = field(default_factory=dict)  # mic health verdict
     note: str = ""  # why a fallback happened, if it did
     cloud: str = ""  # what AssemblyAI alone heard (before the referee), for the measurement
@@ -84,13 +80,10 @@ def _quiet(pcm: bytes | bytearray) -> bool:
 class Listener:
     """Runs push-to-talk turns. One at a time; a new start() while listening is ignored."""
 
-    def __init__(self, on_partial: Callable[[str], None] | None = None, source_factory: Callable = Mic,
-                 engine: str | None = None):
-        """on_partial(text) gets the live transcript; source_factory makes the audio source;
-        engine (auto | cloud | local) overrides the stt.engine setting (usertests use this)."""
-        self.on_partial, self.engine = on_partial, engine
+    def __init__(self, on_partial: Callable[[str], None] | None = None, source_factory: Callable = Mic):
+        """on_partial(text) gets the live transcript; source_factory makes the audio source."""
+        self.on_partial = on_partial
         self.source_factory = source_factory
-        self.local = Parakeet()
         self.source = None
         self.session: CloudSession | None = None
         self.connecting: asyncio.Task | None = None
@@ -115,7 +108,7 @@ class Listener:
         return self.source is not None
 
     async def start(self, source=None) -> None:
-        """Key down: open the mic now, and (unless local-only) connect to the cloud in parallel.
+        """Key down: open the mic now, and (with a key) connect to the cloud in parallel.
 
         source: an already-open audio source to read instead of opening the mic (hands-free's Tap).
         """
@@ -124,8 +117,8 @@ class Listener:
         self.audio = bytearray()
         self.started = time.perf_counter()
         self.session, self.connecting = None, None
-        engine, key = self.engine or str(config.get("stt.engine")), config.secret("ASSEMBLYAI_API_KEY")
-        if engine != "local" and key:
+        key = config.secret("ASSEMBLYAI_API_KEY")
+        if key:
             keyterms = repair.keyterms(extra=self._extra())
             self.session = self._take_warm(keyterms)
             if self.session is None and self.prewarm_session is not None:  # F53: still opening: this turn takes it
@@ -137,8 +130,6 @@ class Listener:
             else:
                 self.session = CloudSession(key, keyterms, on_partial=self.on_partial)
                 self.connecting = asyncio.create_task(self._connect())
-        elif engine == "local":  # local-only: load the model now so key release decodes at once
-            asyncio.get_running_loop().run_in_executor(None, self.local.load)
         source = source or self.source_factory()
         try:
             if isinstance(source, Mic):  # opening the device blocks ~70 ms: do it off the event loop (D59)
@@ -176,9 +167,9 @@ class Listener:
     async def prewarm(self) -> None:
         """F53: open the cloud session now because an answer is expected (Jarvis just asked a question), so a short
         "yes" doesn't wait ~1.2 s for the connection. Never a second session (F5): nothing happens while listening,
-        while a session is kept or opening, or for local-only / keyless hearing."""
-        engine, key = self.engine or str(config.get("stt.engine")), config.secret("ASSEMBLYAI_API_KEY")
-        if self.listening or (self.warm and self.warm.alive) or self.prewarm_session or engine == "local" or not key:
+        while a session is kept or opening, or without a key."""
+        key = config.secret("ASSEMBLYAI_API_KEY")
+        if self.listening or (self.warm and self.warm.alive) or self.prewarm_session or not key:
             return
         session = self.prewarm_session = CloudSession(key, repair.keyterms(extra=self._extra()),
                                                       on_partial=self.on_partial)
@@ -231,7 +222,7 @@ class Listener:
 
         F5 (11-17 02:07): AssemblyAI refused with "Too many concurrent sessions" because the old session was still
         closing in the background. So: wait (briefly) for every closing session first, and on that refusal wait a
-        moment and try once more before the caller falls back to the local engine."""
+        moment and try once more before the turn goes on Groq's text alone."""
         if self.closing:
             await asyncio.wait(list(self.closing), timeout=CLOSE_WAIT_S)
         try:
@@ -254,7 +245,7 @@ class Listener:
             self.session.feed(chunk)
 
     async def stop(self) -> Heard:
-        """Key up: close the mic, get the final text (cloud, else local), repair names, log what was heard."""
+        """Key up: close the mic, get the final text (AssemblyAI and Groq), repair names, log what was heard."""
         if not self.listening:
             return Heard(note="was not listening")
         self.released = released = time.perf_counter()
@@ -270,13 +261,6 @@ class Listener:
         self.source = None
         words: list[dict] | None = None
         loud_enough = (heard.mic.get("peak_db") or -99) > SPEECH_PEAK_DB  # quieter all through = nobody spoke
-
-        # F16 (11-19, 11-20: 9 times): on short clips the cloud often returns nothing and the local model then had
-        # to load first (2.7-3.3 s). Loading starts now, while the cloud is still answering
-        # (only when the model is on disk: a load ahead of need must never start a 487 MB download)
-        if self.connecting and loud_enough and heard.audio_s <= SHORT_CLIP_S and not self.local.loaded \
-                and (model_dir() / "tokens.txt").exists():
-            asyncio.create_task(self._preload_if_late(heard))  # F57: only if the cloud is late
 
         # 1. the cloud, if it was asked for and is (or becomes) connected in time
         if self.connecting:
@@ -296,10 +280,10 @@ class Listener:
                 if result["text"]:
                     heard.text, heard.engine, heard.confidence = result["text"], "cloud", result["confidence"]
                     words = result["words"]
-            except Exception as error:  # no network, refused, dropped, too slow: fall back to local
-                heard.note = f"cloud failed ({type(error).__name__}: {error}); used local"
+            except Exception as error:  # no network, refused, dropped, too slow: Groq's text (if any) is used
+                heard.note = f"cloud failed ({type(error).__name__}: {error})"
                 # F16: the type too (a TimeoutError has no text, and the log line was blank, 11-19 17:06)
-                logger.warning("cloud speech failed, using local: %s: %s", type(error).__name__, error)
+                logger.warning("cloud speech failed: %s: %s", type(error).__name__, error)
                 self.connecting.cancel()
                 if self.session:
                     await self.session.close()
@@ -308,20 +292,7 @@ class Listener:
         if second:
             words = await self._referee(heard, second, words)
 
-        # 2. the local engine: when local-only, when the cloud failed, or when the cloud heard nothing
-        #    although there was sound (a silent recording isn't worth loading the 1 GB model for)
-        cloud_answered = bool(self.connecting or second) and not heard.note
-        if not heard.text and len(self.audio) > 3200 and (not cloud_answered or loud_enough):
-            if cloud_answered:
-                heard.note = "cloud returned nothing; tried local"
-            start = time.perf_counter()
-            text = await asyncio.get_running_loop().run_in_executor(None, self.local.decode, bytes(self.audio))
-            heard.timings["local_decode"] = round((time.perf_counter() - start) * 1000, 1)
-            heard.timings.setdefault("final_after_release", round((time.perf_counter() - released) * 1000, 1))
-            if text:
-                heard.text, heard.engine = text, "local"
-
-        # 3. names and confidence (layers L4 + L5)
+        # 2. names and confidence (layers L4 + L5)
         heard.raw = heard.text
         if heard.text:
             unsure_words = None if words is None or heard.engine != "cloud" else {
@@ -354,18 +325,11 @@ class Listener:
                 break
         return round((time.perf_counter() - start) * 1000, 1)
 
-    async def _preload_if_late(self, heard: Heard) -> None:
-        """F57: load the local model only when the cloud still has no text PRELOAD_AFTER_S after release."""
-        await asyncio.sleep(PRELOAD_AFTER_S)
-        if not heard.text and not self.local.loaded:
-            await asyncio.get_running_loop().run_in_executor(None, self.local.load)
-
     def _ask_second(self, heard: Heard) -> asyncio.Task | None:
-        """Start Groq Whisper on the whole recording, unless local-only, switched off, keyless or silent."""
-        engine = self.engine or str(config.get("stt.engine"))
+        """Start Groq Whisper on the whole recording, unless switched off, keyless or silent."""
         key = config.secret("GROQ_API_KEY")
         loud = (heard.mic.get("peak_db") or -99) > SPEECH_PEAK_DB
-        if engine == "local" or not config.get("stt.second_engine") or not key or not loud \
+        if not config.get("stt.second_engine") or not key or not loud \
                 or len(self.audio) < 9600:  # under 0.3 s: too short for Whisper to say anything useful
             return None
         hints = self._extra() + repair.vocabulary()  # the open question and window names first, then vocab.txt
@@ -409,7 +373,7 @@ class Listener:
                 answer = await asyncio.wait_for(asyncio.shield(second), left)
             else:  # nothing else heard words: Groq gets its full stt.second_timeout_s
                 answer = await second
-        except Exception as error:  # no network, refused, too slow: the cloud's answer (or the local engine) stays
+        except Exception as error:  # no network, refused, too slow: the cloud's answer stays
             slow = not second.done()  # our own wait ran out; Groq is still working (its answer is logged later)
             if slow:
                 logger.warning("Groq Whisper slow: no answer %.1f s after release; the cloud's text is used",
@@ -427,7 +391,7 @@ class Listener:
             pick.text = merged or pick.text
         heard.referee = pick.reason
         if pick.engine and pick.engine != "cloud" and pick.text != cloud_text:
-            heard.text, heard.engine, heard.note = pick.text, pick.engine, heard.note.replace("; used local", "")
+            heard.text, heard.engine, heard.note = pick.text, pick.engine, heard.note
         elif pick.engine == "both":
             heard.engine = "both"
         heard.timings["final_after_release"] = round((time.perf_counter() - self.released) * 1000, 1)

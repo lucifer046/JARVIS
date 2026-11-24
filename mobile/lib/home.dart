@@ -21,6 +21,7 @@ import 'controls.dart';
 import 'frame.dart';
 import 'pages.dart';
 import 'pc.dart';
+import 'settings.dart';
 import 'signer.dart';
 import 'state.dart';
 import 'theme.dart';
@@ -41,6 +42,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   static const _pageNames = ['home', 'chat'];
   final jarvis = JarvisState();
+  late final settings = SettingsData(link.post); // v1.32 (D175): the Settings screens' data, kept while the app runs
   final mic = Mic();
   final player = Player();
   final micLevel = ValueNotifier<double>(0); // your loudness while the knob is down
@@ -65,6 +67,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _subs.add(link.events.listen(jarvis.handle));
     _subs.add(link.events.listen(_buzz));
+    _subs.add(link.events.listen(_fingerprintAsk));
+    _subs.add(link.events.listen(settings.onEvent)); // a setting changed on the PC shows on an open Settings screen
     _subs.add(link.audio.listen((pcm) => pcm.isEmpty ? player.stop() : player.play(pcm)));
     link.addListener(_linkChanged);
     jarvis.addListener(() => looks.setCharacter(jarvis.character)); // the colours follow the PC's character
@@ -212,6 +216,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await _try(() => link.post('cancel'));
   }
 
+  /// v1.32 (D175): open Settings over the app (back returns here).
+  void _openSettings() => Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => SettingsPage(data: settings, link: link, onForget: widget.onForget)));
+
+  /// D174: at the "free" safety level the PC asks no question of this phone; it sends a "confirm" marked
+  /// fingerprint, and the fingerprint prompt opens at once (it names the action). A touch signs the yes; closing
+  /// the prompt leaves the question on Home, where Yes or No still answer it.
+  void _fingerprintAsk(Map<String, dynamic> e) {
+    if (e['event'] != 'confirm' || e['fingerprint'] != true) return;
+    if (e['origin'] != 'remote:${link.info.deviceId}') return; // only for what this phone asked
+    _answer(Question(e['token'] as String, e['question'] as String), true);
+  }
+
   /// Yes needs the fingerprint: the Keystore key signs exactly this question. No needs nothing.
   Future<void> _answer(Question q, bool yes) async {
     await _try(() async {
@@ -268,8 +285,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   listenable: jarvis,
                   builder: (context, _) => TopBar(
                     state: online ? jarvis.state : 'off', initial: jarvis.userName, via: via,
-                    waiting: jarvis.questions.isNotEmpty, onMenu: () => showMenuSheet(context, link, widget.onForget),
-                    onBell: () => _go('home')),
+                    waiting: jarvis.questions.isNotEmpty,
+                    onMenu: () => showMenuSheet(context, link, widget.onForget, onSettings: _openSettings),
+                    onSettings: _openSettings, onBell: () => _go('home')),
                 ))),
                 const SizedBox(height: 8),
                 Expanded(child: Rise(index: 1, child: RepaintBoundary(child: Surface(kind: Kind.sheet, dots: true,

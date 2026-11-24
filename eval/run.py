@@ -1,6 +1,6 @@
 """Eval harness (v1.2): record your voice, compare engines, measure this machine.
 
-  uv run python -m eval.run fetch            download the models (~505 MB) into ~/.jarvis/models
+  uv run python -m eval.run fetch            download the models (~60 MB) into ~/.jarvis/models
   uv run python -m eval.run record           record the utterances in eval/utterances.txt
   uv run python -m eval.run stt              speech-to-text bake-off on your recordings
   uv run python -m eval.run vad | wake | tts | machine
@@ -29,8 +29,7 @@ from . import engines
 
 UTTERANCES = Path(__file__).with_name("utterances.txt")
 RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
-MODELS = {  # name -> (url, size note)
-    "parakeet": (f"{RELEASES}/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2", "487 MB"),
+MODELS = {  # name -> (url, size note). Parakeet (local speech-to-text, 487 MB) was removed in D176
     "silero": (f"{RELEASES}/asr-models/silero_vad.onnx", "0.6 MB"),
     "ten": (f"{RELEASES}/asr-models/ten-vad.onnx", "0.3 MB"),
     "kws": (f"{RELEASES}/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2", "17 MB"),
@@ -125,7 +124,7 @@ def save(kind: str, data: dict, summary: str) -> None:
 # ---------- commands ----------
 
 def cmd_fetch(args) -> None:
-    """Download the speech models that are missing; Supertonic is copied from Auren when it is there."""
+    """Download the speech models that are missing (the voice and memory models through their own code)."""
     for name, (url, size) in MODELS.items():
         target = model_path(name)
         if target.exists():
@@ -140,10 +139,10 @@ def cmd_fetch(args) -> None:
             download.unlink()
         else:
             shutil.move(download, target)
-    # the voice model: same code the daemon uses (copies Auren's copy, or downloads the pinned revision)
-    from jarvis.tts.supertonic import ensure_model
+    # the voice model (Phonon, D178): same code the daemon uses (downloads the pinned revisions, ~66 MB)
+    from jarvis.tts.phonon import ensure_model
 
-    print(f"[have] supertonic {ensure_model(lambda text: print(f'[get ] {text}'))}")
+    print(f"[have] phonon    {ensure_model(lambda text: print(f'[get ] {text}'))}")
     # the memory model (v1.24, D66): 23 MB, pinned; memory works without it (a simpler fallback) until it is here
     from jarvis.core import embed
 
@@ -186,7 +185,7 @@ def cmd_stt(args) -> None:
         clips = clips[: args.limit]
     if not clips:
         sys.exit("no recordings yet: run `record` first")
-    # 2. the engines: cloud without and with keyterms (all names in the list), and local Parakeet
+    # 2. the engines: cloud without and with keyterms (all names in the list)
     keyterms = sorted({n for u in load_utterances() for n in u["names"]})
     runners, notes = {}, []
     key = config.secret("ASSEMBLYAI_API_KEY")
@@ -195,10 +194,6 @@ def cmd_stt(args) -> None:
         runners["assemblyai+keyterms"] = lambda p: engines.assemblyai(p, key, keyterms, args.aai_model)
     elif "aai" in args.engines:
         notes.append("AssemblyAI skipped: no ASSEMBLYAI_API_KEY (keyring or ~/.jarvis/config/secrets.env)")
-    if "parakeet" in args.engines:
-        parakeet = engines.Parakeet(model_path("parakeet"))
-        notes.append(f"Parakeet load time: {parakeet.load_ms} ms")
-        runners["parakeet-v3 (cpu)"] = parakeet
     # 3. every clip through every engine, each result scored the same way
     rows = []
     for item, path in clips:
@@ -272,31 +267,29 @@ def cmd_wake(args) -> None:
 
 
 def cmd_tts(args) -> None:
-    """Time Supertonic 3 on this CPU for short and long sentences."""
-    folder = paths.folder("models") / "supertonic-3"
+    """Time Jarvis's voice (Phonon, D178) on this CPU for short and long sentences."""
     sentences = ["Done.", "Opening Chrome on workspace two.",
                  "You have three unread emails, the latest one is from Rekha about the project deadline."]
-    result = engines.supertonic_timing(folder, sentences, args.voice, [2, 4, 8])
-    rows = [[r["steps"], r["text"][:40], r["synth_ms"], r["audio_s"], r["rtf"]] for r in result["rows"]]
-    summary = (f"## TTS: Supertonic 3 on CPU (voice {result['voice']})\n\nmodel load {result['load_ms']} ms, "
+    result = engines.phonon_timing(sentences, args.voice, [0.8, 1.0, 1.25])
+    rows = [[r["speed"], r["text"][:40], r["synth_ms"], r["audio_s"], r["rtf"]] for r in result["rows"]]
+    summary = (f"## TTS: Phonon 31M on CPU (voice {result['voice']})\n\nmodel load {result['load_ms']} ms, "
                f"peak RAM {result['peak_rss_mb']} MB\n\n"
-               + table(rows, ["steps", "sentence", "synth ms (= first audio)", "audio s", "RTF"]))
+               + table(rows, ["speed", "sentence", "synth ms (= first audio)", "audio s", "RTF"]))
     save("tts", result, summary)
 
 
 def cmd_synth(args) -> None:
     """Make fake recordings with the TTS voice (condition 'synthetic'), to check the harness end to end."""
     import numpy as np
-    from supertonic import TTS
 
-    tts = TTS(model="supertonic-3", model_dir=paths.folder("models") / "supertonic-3", auto_download=False)
-    style = tts.get_voice_style(voice_name=args.voice)
-    rate = int(getattr(tts, "sample_rate", 44100))
+    from jarvis.tts.phonon import Voice
+
+    tts = Voice(args.voice, 1.0)  # Jarvis's own voice (Phonon, D178)
+    rate = tts.rate
     folder = eval_dir("recordings", "synthetic")
     items = [u for u in load_utterances() if u["category"] != "noise"][: args.count]
     for item in items:
-        wav, _ = tts.synthesize(text=item["text"], voice_style=style, total_steps=4, speed=1.0, lang="en")
-        audio = np.asarray(wav, dtype=np.float32).reshape(-1)
+        audio = tts._render(item["text"])
         audio = np.interp(np.arange(0, len(audio), rate / 16000), np.arange(len(audio)), audio)  # -> 16 kHz
         audio = np.concatenate([np.zeros(4000), audio, np.zeros(4000)])  # 0.25 s silence each side
         with wave.open(str(folder / f"{item['id']}.wav"), "wb") as f:
@@ -372,7 +365,7 @@ def main() -> None:
     p.add_argument("--only", help="comma-separated ids")
     p.add_argument("--redo", action="store_true", help="record again even if a file exists")
     p = sub.add_parser("stt")
-    p.add_argument("--engines", default="aai,parakeet")
+    p.add_argument("--engines", default="aai")
     p.add_argument("--aai-model", default="universal-streaming-english")
     p.add_argument("--limit", type=int, help="only the first N clips (quick check)")
     sub.add_parser("vad")

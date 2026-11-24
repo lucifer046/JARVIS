@@ -86,11 +86,11 @@ onUnmounted(() => { clearInterval(ticker); clearInterval(refresher); });
 
 <template>
   <div class="page">
-    <div class="head rise"><div><h1>Devices</h1>
+    <div class="head"><div><h1>Devices</h1>
       <p class="muted">Control Jarvis from your Android phone, at home and anywhere through Tailscale.</p></div></div>
     <p v-if="error" class="chip down err" role="alert">{{ error }}</p>
     <div class="cols">
-      <section class="card panel rise" data-i="1">
+      <section class="card panel">
         <div class="between"><h2>Phone access</h2><Seg v-model="access" :options="ACCESS" /></div>
         <p class="small muted">
           Off by default. When on, Jarvis listens for paired phones only on this PC's Wi-Fi and Tailscale addresses
@@ -138,7 +138,7 @@ onUnmounted(() => { clearInterval(ticker); clearInterval(refresher); });
           </div>
         </div>
       </section>
-      <section class="card panel rise" data-i="2">
+      <section class="card panel">
         <h2>Paired phones</h2>
         <div class="rows">
           <div v-for="d in info.devices" :key="d.id" class="row">

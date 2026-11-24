@@ -294,3 +294,12 @@ def test_dry_run_describes_changes_but_still_reads():
                                         ("reboot my laptop", "power.action")])  # F115
 def test_admin_rules(said, kind):
     assert rules.match(said)[0] == kind
+
+
+def test_python_programs_are_named_by_what_they_run():
+    """F162 (11-24): the Tasks page's busiest programs read "python 10.4% · python 7.4%"."""
+    assert diagnose.program_name("python3", "/usr/bin/python3\0/home/me/Jarvis/run.py\0") == "Jarvis"
+    assert diagnose.program_name("python", "python\0-m\0http.server\0") == "python -m http.server"
+    assert diagnose.program_name("python3", "python3\0/opt/tools/sync.py\0--fast\0") == "python sync.py"
+    assert diagnose.program_name("python3", "") == "python3"  # cmdline unreadable (another user's process)
+    assert diagnose.program_name("chrome", "chrome\0--type=renderer\0") == "chrome"

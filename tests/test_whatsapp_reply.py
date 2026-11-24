@@ -182,15 +182,17 @@ def test_a_request_for_jarvis_steps_out_of_the_loop(monkeypatch):
     run(steps)
 
 
-def test_local_mishearings_of_skip_count_only_when_the_local_engine_heard_them(monkeypatch):
+def test_skip_words_skip_and_a_lone_escape_is_a_real_reply(monkeypatch):
+    """F22: "The skip." skips. The local engine's mishearings ("Esquipa") went with it (D176), so "Escape"
+    alone is a real reply."""
     polish_with(monkeypatch, "Escape")
 
     async def steps(conv, link):
         whatsapp_reply.offer(GROUPS)
         await whatsapp_reply.handle(conv, "yes", "voice")
-        assert await whatsapp_reply.handle(conv, "Esquipa.", "voice", local=True)
+        assert await whatsapp_reply.handle(conv, "The skip.", "voice")
         assert conv.said[-1].startswith("Events Team, Asha:")  # skipped to the next one
-        assert await whatsapp_reply.handle(conv, "Escape", "voice")  # the cloud heard it: a real reply
+        assert await whatsapp_reply.handle(conv, "Escape", "voice")  # a real reply
         assert conv.said[-1].startswith('Send "Escape"')
 
     run(steps)

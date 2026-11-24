@@ -326,6 +326,9 @@ CALL_BUTTONS = {  # op -> the accessible names that do it on any of the four sit
     "hand": r"^(raise hand|lower hand)",
     "join": r"^(join now|ask to join|join|switch here)$",  # F39: Meet's green button (or "ask to join" when locked)
     "end_all": r"^(end (the )?call for everyone|end meeting for all|end for everyone)",  # F114: the host's choice
+    # F168: the host's other choice after Leave ("Just leave the call"), and the signs that the call is left
+    "leave_only": r"^(just leave( the call)?|leave (the )?call only|just leave the meeting)",
+    "left": r"^(rejoin|return to home screen|join again)",
 }
 
 

@@ -37,6 +37,7 @@ Steps come from [BUILD-ORDER.md](../../docs/overview/BUILD-ORDER.md). When a ste
 | [v1.28](v1.28.md) | Phone access, PC side (D163, D165) | M7 | **done** (proven with a fake phone over the real listener; the app is v1.31 / v1.32) | 2026-11-24 |
 | [v1.31](v1.31.md) | Phone app, part 1 (D166) | M7 | **done**: on your phone over Wi-Fi, pairing, voice and the fingerprint yes work (F146, F147 fixed on the way); mobile data via Tailscale not yet tried | 2026-11-24 |
 | [v1.33](v1.33.md) | Phone app redesign and app icon (D168, built before v1.32; [plan](../../docs/planning/phone-app-redesign.md)) | M7 | **done** (the web's look in all 8 character looks, the full reactor, Chat page, arc-reactor icon; installed on your phone; then F150 pill overshoot and F151 lag fixed (D169), arm64 APK 36 MB; then F152 mid-slide freezes and F153 detail faults fixed (D170, D172: drawing measured on your phone, 19.9 -> 2.4 ms a frame, 122 fps), Home dock one talk bar (D171); your feel-test pending) | 2026-11-24 |
+| [v1.32](v1.32.md) | Phone app, part 2 | M7 | **part 1 done** (Settings on the phone, D175; installed; your look at it pending); the rest of v1.32 to do; D176: local speech engine removed, hands-free paused; D178: Phonon replaces Supertonic as the voice | 2026-11-25 |
 | v1.29 | Ship it | M7 | not started | — |
 
 v1 is complete when v1.29 is done. Then v2 starts.

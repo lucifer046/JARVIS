@@ -300,15 +300,17 @@ def test_a_changed_draft_replaces_jarviss_own_older_draft_but_never_yours(monkey
 
 
 def test_sending_asks_at_every_level_and_checks_the_recipient(monkeypatch):
-    """F106: web.mail_send is risk "always" (asks even at "free"); it refuses a draft to someone else, and a sent
-    mail is checked by its window closing."""
+    """F106: web.mail_send is risk "always" (asks at "task"; at "free" it counts down, D174); it refuses a draft to
+    someone else, and a sent mail is checked by its window closing."""
     from jarvis.actions import policy
     from jarvis.actions.registry import Action
 
     gmail = FakeGmailCompose(monkeypatch)
     spec = registry.get("web.mail_send")
-    assert policy.classify(Action("web.mail_send", {"to": "boss@example.com"}, "claude"), spec, "free").decision \
+    assert policy.classify(Action("web.mail_send", {"to": "boss@example.com"}, "claude"), spec, "task").decision \
         == "CONFIRM"
+    assert policy.classify(Action("web.mail_send", {"to": "boss@example.com"}, "claude"), spec, "free").decision \
+        == "COUNTDOWN"
     with pytest.raises(LookupError, match="compose it first"):
         spec.run({"to": "boss@example.com"})
     registry.get("web.mail_compose").run({"to": "boss@example.com", "body": "Hi"})
@@ -352,6 +354,8 @@ def fake_call(monkeypatch, pages):
                                                                                    params["type"])) or {})
     monkeypatch.setattr(web_skills.time, "sleep", lambda s: None)
     monkeypatch.setattr(web_skills, "CHANGE_S", 0)
+    monkeypatch.setattr(web_skills, "LEAVE_S", 0.2)
+    monkeypatch.setattr(act, "hover_page", lambda p, t: done.append(("hover",)))
     return done
 
 
@@ -372,15 +376,29 @@ def test_end_the_call_for_everyone_leaves_then_ends_it_and_asks_first(monkeypatc
     from jarvis.actions import policy
     from jarvis.actions.registry import Action
 
-    done = fake_call(monkeypatch, [["Leave call"], ["Just leave the call", "End the call for everyone"]])
+    done = fake_call(monkeypatch, [["Leave call"], ["Just leave the call", "End the call for everyone"], ["Rejoin"]])
     assert registry.get("web.call").run({"op": "end_all"}) == "Ended the call for everyone."
-    assert done == [("click", "0"), ("click", "1")]
+    assert done == [("hover",), ("click", "0"), ("click", "1")]
     spec = registry.get("web.call")
     assert policy.classify(Action("web.call", {"op": "end_all"}, "voice"), spec, "task").decision == "CONFIRM"
-    fake_call(monkeypatch, [["Leave call"], ["Rejoin"]])  # not the host: no such button
-    with pytest.raises(LookupError, match="only the host"):
-        registry.get("web.call").run({"op": "end_all"})
+    fake_call(monkeypatch, [["Leave call"], ["Rejoin"]])  # not the host: no such choice, leaving is all it can do
+    assert "Only the host can end it" in registry.get("web.call").run({"op": "end_all"})
     assert rules.match("end the call for everyone") == ("web.call", {"op": "end_all"})
+
+
+def test_leaving_as_the_host_answers_meets_choice_and_checks_the_call_is_gone(monkeypatch):
+    """F168 (11-25 00:47): "end this meet" pressed Leave, Meet asked the host "Just leave the call / End the call
+    for everyone", and Jarvis said "Left the call" without choosing. Now the choice is pressed and leaving checked."""
+    done = fake_call(monkeypatch, [["Leave call"], ["Leave call", "Just leave the call", "End the call for everyone"],
+                                   ["Return to home screen"]])
+    assert registry.get("web.call").run({"op": "leave"}) == "Left the call."
+    assert done == [("hover",), ("click", "0"), ("click", "1")]  # Leave, then "Just leave the call"
+    fake_call(monkeypatch, [["Leave call"]])  # the click did nothing: the call is still on
+    with pytest.raises(RuntimeError, match="still on"):
+        registry.get("web.call").run({"op": "leave"})
+    for words in ("end this meet", "end the meeting", "end my call", "end the meet for everyone"):
+        assert rules.match(words) == ("web.call", {"op": "end_all"}), words
+    assert rules.match("leave this meet") == ("web.call", {"op": "leave"})
 
 
 MEET_CHAT = ("Arjun Mehta\n7:47 PM\nHe received the 2012 Ho-Am Prize in Science. Please welcome Professor "

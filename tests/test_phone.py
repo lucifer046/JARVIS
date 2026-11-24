@@ -215,16 +215,17 @@ def test_phone_voice_and_typed_turns_carry_the_phone_origin(monkeypatch):
 
     seen, saved = asyncio.run(scenario())
     assert seen == ["remote:abc", "remote:abc"] and saved == "remote:abc"
-    spec = registry.get("app.close")  # a "loss" action from the phone at level "free" asks, never counts down
+    spec = registry.get("app.close")  # D174: a "loss" action from the phone at "free": the fingerprint, no countdown
     verdict = policy.classify(Action("app.close", {"app": "x"}, "remote:abc"), spec, "free")
-    assert verdict.decision == "CONFIRM"
+    assert verdict.decision == "FINGERPRINT"
+    assert policy.classify(Action("app.close", {"app": "x"}, "remote:abc"), spec, "task").decision == "CONFIRM"
 
 
 # ---------- Task 3: where the reply plays ----------
 
 class FakeSpeaker:
     """Stands in for audio/output.py's Speaker: remembers what it played; finishes at once."""
-    rate = 44100
+    rate = 24000  # the voice's own rate (Phonon, D178)
 
     def __init__(self):
         self.played, self.busy = [], False
@@ -242,7 +243,8 @@ class FakeSpeaker:
 def test_phone_pcm_is_24k_int16():
     from jarvis.audio.network import to_phone_pcm
 
-    assert len(to_phone_pcm(np.zeros(44100, np.float32))) == 48000
+    assert len(to_phone_pcm(np.zeros(24000, np.float32))) == 48000  # D178: the voice is 24 kHz already
+    assert len(to_phone_pcm(np.zeros(44100, np.float32), 44100)) == 48000  # another rate is still resampled
     loud = np.frombuffer(to_phone_pcm(np.full(441, 2.0, np.float32)), "<i2")
     assert loud.max() == 32767
 
@@ -254,7 +256,7 @@ def test_the_router_plays_where_it_is_told():
         pc, frames = FakeSpeaker(), []
         outputs = Outputs(pc)
         outputs.phone = PhoneSink(frames.append)
-        samples = np.zeros(4410, np.float32)  # 0.1 s
+        samples = np.zeros(2400, np.float32)  # 0.1 s at 24 kHz
         results = {}
         for target in ("pc", "phone", "both"):
             pc.played.clear()
@@ -423,3 +425,41 @@ def test_a_brains_actions_in_a_phone_turn_are_the_phones():
     assert pending[pc.token].origin == "claude"  # not a phone turn: unchanged (no countdown hook here, so it asks)
     audit = (paths.folder("logs") / "audit.jsonl").read_text()
     assert '"kind": "share.start", "origin": "remote:abc"' in audit
+
+
+# ---------- D174: "free" asks no questions (F166) ----------
+
+def test_free_asks_only_for_your_files_and_money_and_a_phone_uses_its_fingerprint():
+    """F166 (2026-11-24, the owner: "for free mode it shouldn't ask me questions"): at "free" the PC counts down
+    instead of asking, a phone gets a fingerprint prompt instead of a question, and only deleting or moving files
+    or spending money still asks yes or no."""
+    def decide(kind, args, origin, level="free"):
+        return policy.classify(Action(kind, args, origin), registry.get(kind), level).decision
+
+    share = {"surface": "screen"}
+    assert decide("share.start", share, "claude") == "COUNTDOWN"  # was a question at "free" from the phone
+    assert decide("share.start", share, "remote:abc") == "FINGERPRINT"
+    assert decide("share.start", share, "remote:abc", "task") == "CONFIRM"  # "task" still asks
+    assert decide("screen.click", {"text": "Send"}, "remote:abc") == "FINGERPRINT"
+    for origin in ("voice", "claude", "remote:abc"):  # your files: a real question at every level and origin
+        assert decide("files.trash", {"paths": ["/tmp/x"]}, origin) == "CONFIRM", origin
+        assert decide("files.move", {"paths": ["/tmp/x"], "to": "/tmp/y"}, origin) == "CONFIRM", origin
+        assert decide("screen.click", {"text": "Pay now"}, origin) == "CONFIRM", origin  # money
+    assert decide("files.rename", {"path": "/tmp/x", "name": "y"}, "voice") == "ALLOW"  # renaming isn't moving
+    assert policy.money_words(Action("screen.click", {"text": "Checkout"}, "voice"))
+    assert not policy.money_words(Action("screen.click", {"text": "Payload viewer"}, "voice"))  # whole words only
+
+
+def test_a_fingerprint_ask_tells_the_phone_and_asks_no_question(monkeypatch):
+    """D174: the gate publishes the "confirm" with fingerprint=True (the app opens its prompt by itself), the
+    spoken line is "Touch the fingerprint sensor." and a yes still has to be signed."""
+    from jarvis.actions.gate import Gate
+
+    monkeypatch.setattr(policy, "classify", lambda action, spec, level: policy.Verdict("FINGERPRINT", "test"))
+    events = []
+    gate = Gate(publish=lambda event, **data: events.append((event, data)))
+    outcome = asyncio.run(gate.submit(Action("app.close", {"app": "x"}, "remote:abc")))
+    assert outcome.status == "asked" and outcome.fingerprint
+    assert events[-1][0] == "confirm" and events[-1][1]["fingerprint"] is True
+    unsigned = asyncio.run(gate.answer(outcome.token, True, "remote:abc", signed=False))
+    assert unsigned[0].status == "denied"  # the fingerprint is still required

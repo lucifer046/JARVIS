@@ -640,10 +640,12 @@ dev = [
     { name = "ruff" },
 ]
 eval = [
+    { name = "huggingface-hub" },
     { name = "numpy" },
+    { name = "onnxruntime" },
+    { name = "ptts" },
     { name = "sentencepiece" },
     { name = "sherpa-onnx" },
-    { name = "supertonic" },
     { name = "websockets" },
 ]
 
@@ -663,10 +665,12 @@ dev = [
     { name = "ruff", specifier = ">=0.8" },
 ]
 eval = [
+    { name = "huggingface-hub", specifier = ">=2.4.0" },
     { name = "numpy", specifier = ">=2.5.4" },
+    { name = "onnxruntime", specifier = ">=1.32.0" },
+    { name = "ptts", specifier = ">=0.7.1" },
     { name = "sentencepiece", specifier = ">=0.2.3" },
     { name = "sherpa-onnx", specifier = ">=2.0.1" },
-    { name = "supertonic", specifier = ">=1.3.1" },
     { name = "websockets", specifier = ">=17.4" },
 ]
 
@@ -1273,6 +1277,25 @@ wheels = [
 ]
 
 [[package]]
+name = "ptts"
+version = "0.7.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/79/a2/c7ca963f669efa99c23be1425af9bf64144fef75d724e315e295715d499a/ptts-0.7.1.tar.gz", hash = "sha256:79fddcc13d74e33fb94ad4fedbb30e45ce2d3ba0c2cf7dd4898d46c399e4bf81", size = 325511, upload-time = "2026-11-13T15:23:28.778Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ff/41/6afb9d4521efd55c8af01feebca052c99ed30bb43c9d186788c6f74aab27/ptts-0.7.1-cp39-abi3-macosx_10_12_x86_64.whl", hash = "sha256:24889bd3949e5e4052c9e2668efb98f10edacea60193ffb2dbda354d96829169", size = 6946466, upload-time = "2026-11-13T15:23:14.976Z" },
+    { url = "https://files.pythonhosted.org/packages/f0/e1/45c7c3f3a914e90791bdc95332f74ebba039c230cceda4ed35656db19d9a/ptts-0.7.1-cp39-abi3-macosx_11_0_arm64.whl", hash = "sha256:97bebb4eb58835bec018861dc83d935832e8edba0ca2d2dd12d6f7dfa2442067", size = 6874603, upload-time = "2026-11-13T15:23:16.631Z" },
+    { url = "https://files.pythonhosted.org/packages/f6/6b/53805f746925ef5f5ea6fc29718bcf0084a193d055ea3e3569e97c0627b9/ptts-0.7.1-cp39-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:d6012027be3bc3a6a30b7db829a6a95b94b7ce010c4e3ea338d1c68690150a37", size = 6847687, upload-time = "2026-11-13T15:23:18.023Z" },
+    { url = "https://files.pythonhosted.org/packages/26/b7/4437d249f4c132b00f95307270635791345021468c2ef390abcfd4feb1ca/ptts-0.7.1-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:285a92ed714701b0517721dae615a99bfa08de63b37d2e86df3c4ee7222467a8", size = 7516635, upload-time = "2026-11-13T15:23:19.868Z" },
+    { url = "https://files.pythonhosted.org/packages/9f/6a/b87b2c9d38b4f8223f38abfbdd70d1c681b2c17af960181aa81e9cd903d5/ptts-0.7.1-cp39-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:9eaa7c837d3cf8096d6a9d46a3710346f8b81327c7ebefe6d0f7a627464cc888", size = 7023669, upload-time = "2026-11-13T15:23:22.019Z" },
+    { url = "https://files.pythonhosted.org/packages/4d/62/b30f6754f5de950084eeb2118c5d0bed2f3779cef08b482f168682ac1487/ptts-0.7.1-cp39-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:9e09bb7ce7c36377f51cdd7bd03922c1dc57cfcafd3b35856b1cae7443a5424a", size = 7545415, upload-time = "2026-11-13T15:23:23.464Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/a6/f21feda3f29c7a30734fe4161f23234f3de82fdee04adbc51142f887783b/ptts-0.7.1-cp39-abi3-win_amd64.whl", hash = "sha256:43cfa7e4268bbbaff1344a737286eebd596dd795176c1402a0f57b0d4a794c3c", size = 6900834, upload-time = "2026-11-13T15:23:25.316Z" },
+    { url = "https://files.pythonhosted.org/packages/84/5a/62a28fc206d438ea2d7ed0ec27fa3f77a1cc74557a95050171921aa6303c/ptts-0.7.1-cp39-abi3-win_arm64.whl", hash = "sha256:f531edc15a20c23bcc16c18288e64e9018b225383cd3d146405a797bc60ce60a", size = 6608077, upload-time = "2026-11-13T15:23:27.41Z" },
+]
+
+[[package]]
 name = "pycparser"
 version = "3.12"
 source = { registry = "https://pypi.org/simple" }
@@ -1497,42 +1520,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/c5/6f/6292145099f72a153a710245f46ae43e5fb6c77bec1b6086cb76c12dc280/sounddevice-0.5.6-py3-none-win32.whl", hash = "sha256:b36b807eb02abd257198bf84b2af05e4fea199a9d2f0019014169c7136d45e9c", size = 1009627, upload-time = "2026-08-17T07:55:00.401Z" },
     { url = "https://files.pythonhosted.org/packages/8d/3e/cbc593c31a5f0d817b3fe97e64aa8461bd0f55cb07b67ce1b776296ae336/sounddevice-0.5.6-py3-none-win_amd64.whl", hash = "sha256:7f4162f514f007b0bf25a3ccfed3f1705bc2ec311888a90232729eec4f57a4f4", size = 1009630, upload-time = "2026-08-17T07:55:02.088Z" },
     { url = "https://files.pythonhosted.org/packages/60/a4/b0c21c9f215a6fd9606b8f8748c21212dc098e5d5a2d93068c50edcf19b4/sounddevice-0.5.6-py3-none-win_arm64.whl", hash = "sha256:c8ae19173e5f27f8c12d4b5eee2dbfe542cee125d591e663e0fb4dfb75246d45", size = 1009630, upload-time = "2026-08-17T07:55:03.689Z" },
-]
-
-[[package]]
-name = "soundfile"
-version = "0.14.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "cffi" },
-    { name = "numpy" },
-    { name = "typing-extensions" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/d2/db/949331952a6fb1c5b12e9de80fd08747966c2039d1a61db4764fbd3981c2/soundfile-0.14.0.tar.gz", hash = "sha256:ba1c1a2d618bca5c406647c83b89f07cc8810fa506a50622a6993ba130c1de11", size = 47842, upload-time = "2026-06-06T08:58:47.869Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/b1/d1/5e338af9ca6ed0786cd5bb03f6d60de1c325728c1189014f3b59aae7403c/soundfile-0.14.0-py2.py3-none-any.whl", hash = "sha256:8ba81ae3a89fd5ab3bef8a8eb481fbbe794e806309675a89b4df48b8d31908a8", size = 26799, upload-time = "2026-06-06T08:58:33.269Z" },
-    { url = "https://files.pythonhosted.org/packages/7e/72/c6b21e58d3113596e7e8de0a08d6f1d95173492cfbca0a4db14148cbba2a/soundfile-0.14.0-py2.py3-none-macosx_10_9_x86_64.whl", hash = "sha256:19be05428da76ed61a4cad29b8e4bcf43a3e5c100089d2ec81dc961eed1b0dd4", size = 1144568, upload-time = "2026-06-06T08:58:35.231Z" },
-    { url = "https://files.pythonhosted.org/packages/63/7a/dfdd6f8c748988427119f75eb860a3cedd858d1aea1fe28f39ad8559ef22/soundfile-0.14.0-py2.py3-none-macosx_11_0_arm64.whl", hash = "sha256:d828d35a059626da52f1415b5faee610aeab393319cb3fc4a9aef47b619fc14c", size = 1103726, upload-time = "2026-06-06T08:58:37.948Z" },
-    { url = "https://files.pythonhosted.org/packages/4a/f8/fc39fad6f879633461d27394cd1ddaf1f769ffa0597dca35872f51b16461/soundfile-0.14.0-py2.py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:e85724a90bc99a6e8062c0b4ddf725f53b2a3b70afd4da875e9d2cfc4e92f377", size = 1238050, upload-time = "2026-06-06T08:58:39.932Z" },
-    { url = "https://files.pythonhosted.org/packages/7b/a2/70fd4432b924684c372df8b0a45708c36c057ef3596c9eb53e0a806b980b/soundfile-0.14.0-py2.py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:1e38bac1853412871318e82a1ba69a8be677619b56025bbfcccdb41b6cafe82d", size = 1315963, upload-time = "2026-06-06T08:58:41.716Z" },
-    { url = "https://files.pythonhosted.org/packages/d9/34/c9e80783d83eab739a9531fdee03675d53e0bf1b2ccb4bb3af5844675046/soundfile-0.14.0-py2.py3-none-win32.whl", hash = "sha256:0a6ae43c50c71b4e020cc55382925cb89451c1ed1a0c3d0f5d802da269226849", size = 902199, upload-time = "2026-06-06T08:58:43.289Z" },
-    { url = "https://files.pythonhosted.org/packages/ed/97/b39c18ac1df45e755ca22b8b00e872929da5d107998a207a5e4ac831bfda/soundfile-0.14.0-py2.py3-none-win_amd64.whl", hash = "sha256:299491d3499460fb1b74bb4bd78b57ffc2d243a5fafa7b6ec1b264875c78453e", size = 1021480, upload-time = "2026-06-06T08:58:45.016Z" },
-    { url = "https://files.pythonhosted.org/packages/f4/83/55c65e61cf457805ce2ec157c1c6ae17715d0851aa2374422de0538838ca/soundfile-0.14.0-py2.py3-none-win_arm64.whl", hash = "sha256:e090704718e124e7c844695236f1fce8d18a5e761eaf7c82dfcd124620805f98", size = 888858, upload-time = "2026-06-06T08:58:46.593Z" },
-]
-
-[[package]]
-name = "supertonic"
-version = "1.3.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "huggingface-hub" },
-    { name = "numpy" },
-    { name = "onnxruntime" },
-    { name = "soundfile" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/e9/fe/1431393433d0c0570b54b8bd1307502fa0231238ed2cd9506c3e2799a12a/supertonic-1.3.1.tar.gz", hash = "sha256:4367e8f61afea618dac948f6bee55fed4721ad66ca2d3fc90771a2a66740731e", size = 54853, upload-time = "2026-05-18T09:50:39.759Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/8f/9f/d3c0367115b378d09a3866502609841c283fbd48c5b8f58902a03f81b752/supertonic-1.3.1-py3-none-any.whl", hash = "sha256:0079c9d4166008b8a6eeae95f20c092148786b7232192dd3dd9f358960c6c077", size = 51871, upload-time = "2026-05-18T09:50:38.376Z" },
 ]
 
 [[package]]

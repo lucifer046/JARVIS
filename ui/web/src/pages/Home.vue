@@ -1,5 +1,5 @@
 <!-- Overview: Jarvis right now (orb, state, last exchange), quick numbers about today, response
-     times, open questions with the latest actions, and the latest conversation. Cards rise in one after another.
+     times, open questions with the latest actions, and the latest conversation.
      Layout (12 columns): status 4 + numbers 8 / chart 8 + questions 4 / conversation 12. -->
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from "vue";
@@ -7,7 +7,7 @@ import AreaChart from "../components/AreaChart.vue";
 import Icon from "../components/Icon.vue";
 import Orb from "../components/Orb.vue";
 import Stat from "../components/Stat.vue";
-import { STATE_WORDS, api, clock, greeting, jarvis, median, mergeAudit } from "../jarvis.js";
+import { STATE_WORDS, actionTitle, api, clock, greeting, jarvis, median, mergeAudit } from "../jarvis.js";
 
 const emit = defineEmits(["go"]);
 const today = new Date().toDateString();
@@ -72,12 +72,12 @@ const RING = 2 * Math.PI * 15; // the cloud ring's length (r = 15)
 
 <template>
   <div class="page">
-    <h1 class="rise">{{ greeting() }}, {{ jarvis.userName || "there" }}</h1>
-    <p class="muted rise" data-i="1">{{ new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }) }}</p>
+    <h1>{{ greeting() }}, {{ jarvis.userName || "there" }}</h1>
+    <p class="muted">{{ new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }) }}</p>
 
     <div class="grid">
       <!-- Jarvis now -->
-      <section class="card status rise" data-i="2">
+      <section class="card status">
         <div class="row between"><span class="label">Jarvis</span><span class="chip" :class="jarvis.live ? 'up' : 'down'">{{ jarvis.live ? "Live" : "Offline" }}</span></div>
         <div class="now">
           <!-- the reactor sits in a sunken metal socket -->
@@ -96,13 +96,13 @@ const RING = 2 * Math.PI * 15; // the cloud ring's length (r = 15)
           <div class="small faint">Jarvis</div><div class="clip">{{ lastTurn.reply || "…" }}</div>
         </div>
         <div class="row gap">
-          <button class="btn dark" @click="api('talk', { action: 'toggle' })"><Icon name="mic" :size="16" />Talk</button>
-          <button class="btn" @click="emit('go', 'chat')"><Icon name="chat" :size="16" />Chat</button>
+          <!-- F162: no Talk here; the tab bar's talk button is the one talk button of the app -->
+          <button class="btn" @click="emit('go', 'chat')"><Icon name="chat" :size="16" />Open chat</button>
         </div>
       </section>
 
       <!-- today in numbers -->
-      <section class="card quad rise" data-i="3">
+      <section class="card quad">
         <!-- laid out exactly like the Stat cards beside it: icon + title on one line, the value, a note at the bottom -->
         <div class="card mint hover level" @click="emit('go', 'safety')">
           <div class="level-head"><span class="icon-chip"><Icon name="shield" :size="16" /></span><span class="label">Safety level</span></div>
@@ -145,7 +145,7 @@ const RING = 2 * Math.PI * 15; // the cloud ring's length (r = 15)
       </section>
 
       <!-- response times. Class "speed", not "chart": a scoped class also lands on the AreaChart root and squeezed it -->
-      <section class="card speed rise" data-i="4">
+      <section class="card speed">
         <div class="row between"><h2>Response time</h2><button class="btn small" @click="emit('go', 'timeline')">Timeline</button></div>
         <AreaChart v-if="recent.length" :height="230" unit=" ms"
                    :labels="recent.map((t) => clock(t.at))"
@@ -154,7 +154,7 @@ const RING = 2 * Math.PI * 15; // the cloud ring's length (r = 15)
       </section>
 
       <!-- questions -->
-      <section class="card questions rise" data-i="5">
+      <section class="card questions">
         <h2>Waiting for you</h2>
         <TransitionGroup name="list" tag="div" class="stack">
           <div v-for="q in jarvis.questions" :key="q.token" class="question inset">
@@ -169,13 +169,13 @@ const RING = 2 * Math.PI * 15; // the cloud ring's length (r = 15)
           <span class="mono faint small">{{ clock(e.at) }}</span>
           <span class="chip" :class="{ up: e.decision === 'RAN' || e.decision === 'CONFIRMED' || e.decision === 'UNDO',
                                        down: e.decision === 'DENY' || e.decision === 'DECLINED', warn: e.decision === 'CONFIRM' }">{{ e.decision }}</span>
-          <span class="mono kind">{{ e.kind }}</span>
+          <span class="kind" :title="e.kind">{{ actionTitle(e.kind) }}</span>
         </div>
         <p v-if="!latestActions.length" class="faint small">Nothing done yet.</p>
       </section>
 
       <!-- conversation -->
-      <section class="card convo rise" data-i="6">
+      <section class="card convo">
         <div class="row between"><h2>Recent conversation</h2><button class="btn small" @click="emit('go', 'chat')">Open chat</button></div>
         <TransitionGroup name="list" tag="div" class="stack">
           <div v-for="m in jarvis.messages.slice(-5)" :key="m.id" class="line" :class="m.who">

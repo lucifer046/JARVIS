@@ -169,7 +169,7 @@ def _close_all(t: str):
 
 
 SPEEDS = (0.7, 1.5)  # slowest and fastest speech speed a voice command may set
-VOICES = [f"{gender}{n}" for gender in "FM" for n in range(1, 6)]  # same names as tts/supertonic.py
+VOICES = [f"{gender}{n}" for gender in "FM" for n in range(1, 6)]  # same names as tts/phonon.py
 
 
 def _assistant(t: str):

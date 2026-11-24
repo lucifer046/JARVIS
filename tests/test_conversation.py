@@ -154,7 +154,7 @@ def test_a_declined_whatsapp_message_asks_what_to_change():
 
 def test_unclear_short_words_never_reach_the_brain(monkeypatch):
     """F11: with a question open, "I can be able to" is re-asked once (then told how to answer), never sent to
-    the brain, and the question stays open; a 2-word local-only result asks "did you say" instead of acting."""
+    the brain, and the question stays open. (Its local-engine case went with that engine, D176.)"""
     from jarvis.actions.registry import Action
     from jarvis.services import brain_turn
 
@@ -167,20 +167,18 @@ def test_unclear_short_words_never_reach_the_brain(monkeypatch):
     async def scenario():
         conv = quiet_conversation()
         conv.gate.ask([Action("shell.run", {"command": "true"}, "voice")], "Run true?", "voice")
-        await conv.respond("I can be able to", "voice", local=True)
-        await conv.respond("I can be able to", "voice", local=True)
+        await conv.respond("I can be able to", "voice")
+        await conv.respond("I can be able to", "voice")
         open_after = bool(conv.gate.pending)
         conv.gate.pending.clear()
-        await conv.respond("Uh definitely.", "voice", local=True)
         await conv.respond("Uh definitely.", "ui")  # typed: always means what it says
         return conv.said_text, open_after
 
     said, open_after = asyncio.run(scenario())
-    assert said[:3] == ["Sorry, was that a yes or a no? Run true?",
-                        "I'll keep the question open. Say yes or no, or use the buttons.",
-                        "Did you say: Uh definitely.?"]
+    assert said[:2] == ["Sorry, was that a yes or a no? Run true?",
+                        "I'll keep the question open. Say yes or no, or use the buttons."]
     assert open_after and thought == []  # nothing spoken went to the brain
-    assert said[3].startswith("I can't answer that right now")  # typed: answered as usual (brains are off in tests)
+    assert said[2].startswith("I can't answer that right now")  # typed: answered as usual (brains are off in tests)
 
 
 def test_a_screen_answer_stops_a_voice_turn_that_began_during_the_question():

@@ -32,6 +32,13 @@ QUIET_KINDS = ("share.start",)  # F103: a share takes ~10 s and the owner wants 
 SLOW_S = 2.5  # F49: an action still running after this long says "Working on it" once
 UNDO_MAX_AGE_S = 300  # … from the last 5 minutes (older ones are no longer what you mean by "undo")
 LOCAL_ORIGINS = {"voice", "text", "ui", "cli", "overlay"}  # all on this PC: any of them may answer a question
+SIGNED = "signed:"  # D175: a phone's change signed with the owner's fingerprint for exactly that command (ipc/phone.py)
+
+
+def by_owner(origin: str) -> bool:
+    """Is this the owner in person: at the PC, or on a paired phone with a fingerprint signature for this very
+    change (D175)? Settings only the owner may change (WhatsApp modes, watching, limits …) check this."""
+    return origin in LOCAL_ORIGINS or origin.startswith(SIGNED)
 # F147: the origins of actions a brain (and the share helper it starts) makes for the request being answered. During
 # a phone's turn they are relabelled with the phone's origin, so the phone's rules apply to them too
 BRAIN_ORIGINS = {"claude", "sonnet", "groq", "local", "share"}
@@ -52,6 +59,7 @@ class Outcome:
     token: str = ""  # set when status == "asked"
     kind: str = ""
     key_only: bool = False  # F4: an "asked" question that only a key or a button can answer (unrecognised voice)
+    fingerprint: bool = False  # D174: asked of a phone at "free": answered by the fingerprint, no yes-or-no question
 
 
 @dataclass
@@ -111,6 +119,7 @@ class Gate:
         if self.dry_run and risk != "read":  # a preview: say what would happen, change nothing
             self._audit(action, "DRY_RUN", verdict.reason, "not run")
             would = {"ALLOW": "would run", "COUNTDOWN": "would count down, then run",
+                     "FINGERPRINT": "would wait for your fingerprint",
                      "CONFIRM": "would ask you first"}[verdict.decision]
             return Outcome("done", f"DRY RUN, nothing done: {words} ({risk}; {would}).", kind=action.kind)
         if verdict.decision == "COUNTDOWN" and self.countdown is not None:
@@ -119,25 +128,31 @@ class Gate:
                 self._audit(action, "CANCELLED", "user said stop during the countdown", "not run")
                 return Outcome("failed", "Okay, I won't.", kind=action.kind)  # not a mishap: the owner's choice
             return await self._run(action)
+        if verdict.decision == "FINGERPRINT":  # D174: a phone at "free": its fingerprint is the go-ahead
+            return self.ask([action], f"{words[:1].upper()}{words[1:]}?", action.origin, verdict.reason,
+                            fingerprint=True)
         if verdict.decision in ("CONFIRM", "COUNTDOWN"):
             return self.ask([action], f"{words[:1].upper()}{words[1:]}?", action.origin, verdict.reason)
         self._audit(action, "ALLOW", verdict.reason, "running")
         return await self._run(action)
 
     def ask(self, actions: list[Action], question: str, origin: str, reason: str = "",
-            on_yes: Callable[[], Awaitable[str]] | None = None) -> Outcome:
+            on_yes: Callable[[], Awaitable[str]] | None = None, fingerprint: bool = False) -> Outcome:
         """Hold actions until the user answers. Returns an 'asked' Outcome carrying the token.
 
         on_yes: instead of running `actions`, call this on "yes" (used for the safety level, which is
         deliberately NOT a registered action, so no model can ever submit it).
+        fingerprint (D174): a phone at "free": its app opens the fingerprint prompt at once (the "confirm" event
+        says so); the yes still has to be signed, exactly as for any phone question.
         """
         token = secrets.token_urlsafe(6)
         pending = Pending(token, actions, question, origin, time.time() + TOKEN_TTL_S, _fingerprint(actions), on_yes)
         self.pending[token] = pending
         for action in actions:
             self._audit(action, "CONFIRM", reason, f"asked {token}")
-        self.publish("confirm", token=token, question=question, origin=origin, expires_in=TOKEN_TTL_S)
-        return Outcome("asked", question, token, actions[0].kind, key_only=origin == "guest")
+        self.publish("confirm", token=token, question=question, origin=origin, expires_in=TOKEN_TTL_S,
+                     fingerprint=fingerprint)
+        return Outcome("asked", question, token, actions[0].kind, key_only=origin == "guest", fingerprint=fingerprint)
 
     # ---------- the user's answer ----------
 

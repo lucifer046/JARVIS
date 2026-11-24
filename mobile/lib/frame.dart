@@ -73,10 +73,11 @@ class _Knob extends StatelessWidget {
 /// The dark bar at the top: your initial (opens the menu), Jarvis's state with a small reactor, the bell.
 class TopBar extends StatelessWidget {
   const TopBar({super.key, required this.state, required this.initial, required this.via, required this.waiting,
-      required this.onMenu, required this.onBell});
+      required this.onMenu, required this.onBell, this.onSettings});
   final String state, initial, via;
   final bool waiting; // a question waits: the bell gets its red dot
   final VoidCallback onMenu, onBell;
+  final VoidCallback? onSettings; // v1.32 (D175): the gear opens Settings
 
   @override
   Widget build(BuildContext context) {
@@ -96,6 +97,10 @@ class TopBar extends StatelessWidget {
         // how the phone reaches the PC: said here only (F153: it was also a chip and in the readout)
         Text(via, style: monoStyle(look, colour: look.onChoc2)),
         const SizedBox(width: 6),
+        if (onSettings != null) ...[
+          _Knob(label: 'Settings', onTap: onSettings!, child: Icon(Icons.settings_outlined, size: 20, color: look.knobInk)),
+          const SizedBox(width: 6),
+        ],
         _Knob(label: waiting ? 'A question is waiting' : 'Questions', onTap: onBell, child: Stack(
           clipBehavior: Clip.none,
           children: [
@@ -384,18 +389,20 @@ class _RingPainter extends CustomPainter {
 // ---------- the menu ----------
 
 /// The menu under your initial: light or dark, which PC this is, and "Forget this PC".
-Future<void> showMenuSheet(BuildContext context, PcLink link, Future<void> Function() onForget) =>
+Future<void> showMenuSheet(BuildContext context, PcLink link, Future<void> Function() onForget,
+        {VoidCallback? onSettings}) =>
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       barrierColor: Colors.black.withValues(alpha: 0.45),
-      builder: (sheet) => _MenuSheet(link: link, onForget: onForget),
+      builder: (sheet) => _MenuSheet(link: link, onForget: onForget, onSettings: onSettings),
     );
 
 class _MenuSheet extends StatelessWidget {
-  const _MenuSheet({required this.link, required this.onForget});
+  const _MenuSheet({required this.link, required this.onForget, this.onSettings});
   final PcLink link;
   final Future<void> Function() onForget;
+  final VoidCallback? onSettings; // v1.32 (D175): "Settings" in the menu too
 
   Future<void> _forget(BuildContext context) async {
     final look = Look.of(context);
@@ -458,6 +465,13 @@ class _MenuSheet extends StatelessWidget {
                     '(${looks.character[0].toUpperCase()}${looks.character.substring(1)}).',
                     style: TextStyle(fontSize: 12, color: look.ink3)),
                 const SizedBox(height: 18),
+                if (onSettings != null) ...[
+                  PressButton(label: 'Settings', icon: Icons.settings_outlined, strong: true, onTap: () {
+                    Navigator.pop(context);
+                    onSettings!();
+                  }),
+                  const SizedBox(height: 10),
+                ],
                 PressButton(label: 'Forget this PC', icon: Icons.link_off_rounded, onTap: () => _forget(context)),
               ],
             ),

@@ -27,7 +27,7 @@ Contents:
 tests (304 passing), and the machine check (`python run.py doctor`) passes all 29 checks. What already
 works day to day:
 
-- talking by Super+Z (or hands-free), with good hearing of names and a local fallback offline;
+- talking by Super+Z (or hands-free), with good hearing of names (AssemblyAI + Groq; no offline hearing since D176);
 - apps, windows, workspaces, media, volume, brightness, Wi-Fi, Bluetooth, power, timers and reminders,
   questions about your PC, keys and typing, reading and clicking the screen, screenshots, dictation;
 - questions, chat and multi-step requests through Claude (your own plan), Sonnet for hard ones;
@@ -85,8 +85,8 @@ Claude's answer and the request stop, a WhatsApp check or auto-reply stops, a fr
 cancelled, open yes/no questions are dropped, and the mic closes. What already happened stays done (say
 "undo" where that works). Saying "stop everything" does the same. (Auren's talk key moved to Super+Shift+A.)
 
-**Hands-free:** say "hands free" (once). Then start each request with **"Jarvis"** or **"Hey Jarvis"**.
-See [section 8](#8-hands-free-mode).
+**Hands-free:** paused for now (D176): "hands free" answers "Hands-free is paused for now". When it is back:
+say "hands free" (once), then start each request with **"Jarvis"** or **"Hey Jarvis"**. See [section 8](#8-hands-free-mode).
 
 **Typing:** type in the web UI's top bar or Chat page, or run `python run.py ctl ask "volume 40"`.
 
@@ -173,7 +173,9 @@ handle them.
 - Ask Claude "read that page to me" or "what does this page say" for the page Jarvis opened.
 - On the tab in front, even one you opened yourself: "click on join now", "click on the search bar", "click on the
   search button and search lofi beats", "in YouTube search tum hi ho", "join this meet" (v1.30).
-- "open Chrome in workspace 4 with my work profile" (the window is moved there).
+- "open Chrome in workspace 4 with my work profile" (the window is moved there; a plain window, no Google tab).
+- A request cut off after "and" ("close Chrome and…") is kept: Jarvis asks "And then?" and joins your next words
+  to it ("…shut down my laptop"), so both run in order.
 - "open the first result", "click the third link", "open the last result" (instant); anything else on a page
   ("sign in with Google", "add the second one to the cart", "fill the search with my roll number") goes to Claude,
   which reads the page, clicks and types one step at a time, and looks at a screenshot when the page doesn't react.
@@ -239,7 +241,7 @@ handle them.
 - "find duplicate files (in downloads)" → files with the same content and how much space they waste. Nothing is
   deleted.
 - "organize my downloads" → loose files go into Documents/, Images/, Videos/, Audio/, Archives/, Installers/ inside
-  Downloads. It asks first (a short countdown at "free"); unfinished downloads, files from the last 2 minutes,
+  Downloads. It asks first, at every level; unfinished downloads, files from the last 2 minutes,
   folders and unknown types stay; nothing is deleted or overwritten; "undo" puts every file back.
 - "move the second file to the trash", "move my resume to documents", "rename the budget file to budget 2026",
   "make a folder called Semester 5", "convert my report to pdf", "summarize the lab plan" (Claude does these; the
@@ -288,6 +290,11 @@ handle them.
   beside it. Pick where the reply plays (Phone / PC / Both) on Home. A question shows as a card (and the
   bell gets a red dot): No at once, Yes with your fingerprint. Going to the home screen while talking drops what
   you were saying (nothing runs).
+- **Settings on the phone** (v1.32 part 1): the gear in the top bar (or Settings in the menu). Voice, Hearing (with
+  the names Jarvis must hear right), Brain, WhatsApp, Safety, Routines, Look, Advanced (every other setting, with a
+  help line) and This phone. A change is saved at once; a change made on the PC shows on the phone at once. The
+  safety level, WhatsApp group modes, watching and limits ask for your fingerprint first (the PC refuses them
+  without it). API keys and phone access are changed at the PC only.
 - The app looks like the web UI and takes your desktop character's colours (change the character on the PC and the
   phone follows). Light or dark follows the phone; to pin one, tap your initial (top left) → Look. The same menu
   shows the PC's addresses and has "Forget this PC". The Chat tab shows your recent conversation, spoken turns
@@ -396,14 +403,17 @@ Every action goes through **one safety gate**, whoever suggested it (a rule, the
 - **ask**: every change asks first. Questions about your PC, switching windows or workspaces, volume and
   brightness never ask.
 - **task** *(default)*: ordinary changes just happen. Closing an app or window, sleep and Wi-Fi off ask.
-- **free**: almost nothing asks. Closing apps and windows, sleep, Wi-Fi off, shut down / restart, closing a
-  terminal or a workspace, unknown shell commands, and sending or deleting WhatsApp messages are **said
-  first** ("Closing VS Code. Say stop to cancel.", or the message read back) and happen after 3 seconds unless
-  you say stop or press Super+Z. Switching to free asks first; the level you choose (free too) **stays after a
-  restart**.
+- **free**: nothing asks yes or no (D174). Closing apps and windows, sleep, Wi-Fi off, shut down / restart, a
+  screen share, closing a terminal or a workspace, unknown shell commands, sending or deleting messages and
+  clicking Send / Delete / Post are **said first** ("Closing VS Code. Say stop to cancel.", or the message read
+  back) and happen after 3 seconds unless you say stop or press Super+Z. **From the phone** there is no
+  countdown and no question: the fingerprint prompt opens by itself, and a touch does it. Switching to free asks
+  first; the level you choose (free too) **stays after a restart**.
 
-**Always asks, at every level (free too):** clicking risky words on a page or in an app (Send, Delete, Pay,
-Buy …), sending a picture of your screen to Claude. A voice Jarvis doesn't recognise always needs a key press.
+**Always asks, at every level (free too):** deleting or moving your files (trash, organize, move), and clicking
+something that spends money (Pay, Buy, Order, Checkout …). Also asked, as their own settings: sending a picture of
+your screen to Claude, and "Did you say …?" when Jarvis wasn't sure it heard you. A voice Jarvis doesn't recognise
+always needs a key press.
 **Never done:** deleting system files, killing processes, sudo, buying, closing a terminal running Claude Code.
 (The Claude desktop app closes like any app when you ask: "close claude".)
 
@@ -454,6 +464,9 @@ Ask **"why did you do that?"** any time to hear which brain answered and why.
 ---
 
 ## 8. Hands-free mode
+
+> **Paused for now (D176, 2026-11-25).** Asking for hands-free says it is paused; use Super+Z or the phone's talk
+> button. The rest of this section describes how it works when it is back.
 
 **Turn on:** say "hands free" (or Settings → *How you start talking*, the ear button on the web UI's
 left rail, or `python run.py ctl handsfree on`). **Turn off:** "push to talk".
@@ -554,7 +567,7 @@ on your own screen it always stays.
 | (every page) | the footer: Turn on / Turn off, Restart, Web UI, Log |
 | Character | Jarvis, Panda, Owl or Penguin (switches live; with "voice follows character" it also changes voice and says hello); bubble, sleep animation, calm animations, show in screen shares, fade, size, show/hide, reset place |
 | Voice | the 10 voices (click = hear it), speed, quality |
-| Listening | push-to-talk or hands-free, enrol your voice, follow-up seconds, speech engine |
+| Listening | push-to-talk or hands-free (paused), enrol your voice, follow-up seconds, whose words win |
 | Brain | model, effort, manner, window pictures, safety level, who can answer now, today's numbers |
 | Open | the full web UI, or straight to History, Memory or Settings |
 
@@ -567,9 +580,8 @@ Change settings in the web UI, by voice (voice, speed, safety level), or with
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `voice.name` / `speed` / `steps` | M1 / 1.0 / 4 | voice F1–F5, M1–M5; speed 0.7–1.5; quality 2 fast, 4 balanced, 8 best |
+| `voice.name` / `speed` | M1 / 1.0 | voice F1–F5 (Imogen, Maeve, Pippa, Hadley, Harper), M1–M5 (Edwin, Toby, Hugh, Miles, Preston); speed 0.8–1.25 (D178: Phonon) |
 | `safety.level` | task | ask / task / free |
-| `stt.engine` | auto | auto (cloud, local if it fails) / cloud / local |
 | `stt.keep_open_s` | 30 | seconds the cloud connection stays open after you speak, so the next answer starts at once (0 = close at once; no audio is sent while it waits) |
 | `brain.enabled` | true | any AI brain at all |
 | `brain.model` / `effort` / `persona` | haiku / low / jarvis | Claude's model, effort, manner (jarvis / plain) |

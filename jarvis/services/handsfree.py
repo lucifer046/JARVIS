@@ -30,6 +30,9 @@ v1.17 (hands-free safety and comfort, D99):
 
 Also here, because it is the same plumbing: following default-device changes, and closing the mic and
 speaker before the laptop sleeps and reopening them after it wakes (D57), in either mode.
+
+PAUSED (D176, owner's choice 2026-11-25): hands-free can't be turned on for now; the owner is choosing a better
+way to listen. All the code stays; start() only says it is paused. Set PAUSED = False to bring it back.
 """
 
 import asyncio
@@ -48,6 +51,7 @@ from jarvis.core import config, log
 logger = log.get("handsfree")
 ECHO_WINDOW_S = 15  # a command matching what Jarvis said this recently may be its own voice
 ECHO_OVERLAP = 0.6  # this share of the command's words in a recent reply = an echo
+PAUSED = True  # D176: hands-free is paused; start() refuses, nothing local listens
 WAKE_QUIET_S = 1.0  # F15: the wake word is ignored while Jarvis speaks and this long after
 ECHO_MIN_WORDS = 4  # push-to-talk (F23): shorter texts are never taken as an echo
 ECHO_PTT_SHARE = 0.8  # push-to-talk: this share of the words, in Jarvis's order, = its own voice
@@ -88,6 +92,8 @@ class HandsFree:
         """start() without the lock (device changes restart while holding it)."""
         if self.on:
             return "Hands-free is already on."
+        if PAUSED:  # D176: nothing opens the mic or loads the wake-word models while paused
+            return "Hands-free is paused for now. Use Super Z to talk."
         if why := models_missing():
             return f"I can't go hands-free: {why}."
         run = asyncio.get_running_loop().run_in_executor
