@@ -1,13 +1,14 @@
 """Voice-out check (v1.5): hear Jarvis speak through its real speech path, and see how fast it is.
 
   python usertests/tts.py                                  speak a test reply clause by clause, with timings
-  python usertests/tts.py --text "Opening Chrome" --voice F2 --steps 4 --speed 1.1
+  python usertests/tts.py --text "Opening Chrome" --voice F2 --speed 1.1
   python usertests/tts.py --stop-after 800                 stop a long reply after 800 ms: how fast is silence?
   python usertests/tts.py --all-voices                     hear all 10 voices (F1-F5, M1-M5) to pick yours
   python usertests/tts.py --earcons                        hear the 5 short sounds (done, fail, question, listen, stop)
   python usertests/tts.py --save hello.wav                 also keep the audio
 
 Uses the same code the daemon uses (jarvis/tts, jarvis/audio). Defaults come from your config.
+The voice is Phonon 31M (D178); --all-voices also says which Phonon voice each slot is.
 """
 
 import sys
@@ -27,8 +28,8 @@ import numpy as np  # noqa: E402
 
 from jarvis.audio.output import EARCONS, Speaker  # noqa: E402
 from jarvis.core import config  # noqa: E402
+from jarvis.tts.phonon import FIXED_PHRASES, VOICE_NAMES, VOICES, Voice  # noqa: E402
 from jarvis.tts.streamer import Speech, clauses  # noqa: E402
-from jarvis.tts.supertonic import FIXED_PHRASES, VOICES, Voice  # noqa: E402
 from usertests.harness import Report  # noqa: E402
 
 LONG = ("Opening Chrome on workspace two, then I will read your latest email from Rekha, "
@@ -37,20 +38,19 @@ LONG = ("Opening Chrome on workspace two, then I will read your latest email fro
 
 async def check(args) -> Report:
     """Load the voice, then run whichever test was asked for, measuring each step."""
-    report = Report("Speak through Jarvis's real voice path", requires="Supertonic model, speakers")
+    report = Report("Speak through Jarvis's real voice path", requires="Phonon voice model, speakers")
     name = args.voice or str(config.get("voice.name"))
-    steps = args.steps or int(config.get("voice.steps"))
     speed = args.speed or float(config.get("voice.speed"))
 
     # 1. load the model and render the fixed phrases (the daemon does both at start-up)
     with report.timer("load voice model (+ warm-up)"):
-        voice = Voice(name, steps, speed)
+        voice = Voice(name, speed)
     with report.timer(f"pre-render {len(FIXED_PHRASES)} fixed phrases"):
         voice.prewarm()
     speaker = Speaker()
     speaker.start()
     speech = Speech(voice, speaker)
-    report.details.append(f"voice {name}, steps {steps}, speed {speed}, device latency "
+    report.details.append(f"voice {name} ({VOICE_NAMES[name][0]}), speed {speed}, device latency "
                           f"{speaker.stream.latency * 1000:.0f} ms")
     try:
         if args.earcons:
@@ -62,6 +62,7 @@ async def check(args) -> Report:
             for each in VOICES:
                 voice.configure(name=each)
                 start = time.perf_counter()
+                report.details.append(f"{each} = {VOICE_NAMES[each][0]}")
                 await speech.say(f"Hi, I am voice {each[0]} {each[1]}.",
                                  lambda c, i, s=start, e=each: report.timings.__setitem__(
                                      f"{e}: first audio", round((time.perf_counter() - s) * 1000, 1)))
@@ -111,7 +112,6 @@ if __name__ == "__main__":
     parser.add_argument("--text", default="Hello, I am Jarvis. Opening Chrome on workspace two, and then reading "
                                           "your latest email.")
     parser.add_argument("--voice", choices=VOICES, help="default: voice.name from your config")
-    parser.add_argument("--steps", type=int, help="2 fast, 4 normal (default), 8 best")
     parser.add_argument("--speed", type=float)
     parser.add_argument("--stop-after", type=int, metavar="MS", help="start a long reply and stop it after MS")
     parser.add_argument("--all-voices", action="store_true")

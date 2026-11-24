@@ -98,6 +98,7 @@ class Conversation:
         self.last_reply = ""  # for "say that again"
         self.brain_said = (0.0, "")  # (when, text) of the brain's latest words, even a cut-off reply (controls.py)
         self.unsure_heard = (0.0, "")  # F143: (when, words) Jarvis asked "Did you say …?" about; a yes runs them
+        self.cut_off = (0.0, "", "")  # F154: (when, words, origin) of a request that ended on "and" (controls.py)
         self.loop: asyncio.AbstractEventLoop | None = None
         self.current: dict | None = None  # the turn being timed (see mark() / _turn())
         self.last_heard = ""  # what the last voice turn heard, for "no, I said …"
@@ -308,28 +309,29 @@ class Conversation:
             origin = await self.handsfree.check_speaker(bytes(self.listener.audio))
         keep = origin == "guest" or origin.startswith("remote:")  # a guest or a phone keeps its origin (v1.28)
         await self.respond(heard.text, origin if keep else "voice", unsure=heard.unsure,
-                           local=heard.engine == "local", confidence=heard.confidence)
+                           confidence=heard.confidence)
 
     async def typed(self, text: str, origin: str) -> None:
         """A typed request (ctl ask, web chat): answered exactly like a spoken one."""
         self.state.update(mic_open=False, turn="thinking")
         await self.respond(text, origin)
 
-    async def respond(self, text: str, origin: str, unsure: bool = False, local: bool = False,
+    async def respond(self, text: str, origin: str, unsure: bool = False,
                       confidence: float | None = None) -> None:
         """Answer a request: the orchestrator decides who handles it; control words are done here.
-        local: the words came from the local speech engine (the reply loop allows for its mishearings).
         confidence: the cloud's word confidence (F43: unsure free words are read back first, controls.py)."""
         # the WhatsApp reply loop is waiting for your answer (or you said "reply to them"): it takes the words
-        if await whatsapp_reply.handle(self, text, origin, unsure, local):
+        if await whatsapp_reply.handle(self, text, origin, unsure):
             self.mark("decided", text=text, tier="whatsapp", action="reply")
             return
         if self.dictating and origin == "voice":  # dictation: typed where the cursor is, not obeyed
             await dictation.dictate(self, text, origin)
             return
+        if (text := await controls.join_cut_off(self, text, origin)) is None:  # F154: "close chrome and" + …
+            return
         decision = orchestrator.decide(text)
         if origin in ("voice", "guest") and decision.tier in ("agent", "placeholder") \
-                and await self._unclear_words(text, local):
+                and await self._unclear_words(text):
             return
         if decision.tier in ("agent", "placeholder"):  # no rule knew it: the local classifier (T1a) may
             decision = await orchestrator.classify(decision)
@@ -367,12 +369,11 @@ class Conversation:
             return
         await self.act(Action(decision.action, decision.args, origin))
 
-    async def _unclear_words(self, text: str, local: bool) -> bool:
+    async def _unclear_words(self, text: str) -> bool:
         """F11: a few spoken words that no rule knows, which must not become a brain turn. True = handled here.
-        1. A yes/no question is open and the answer is short: it was meant for the question (17:42 "I can be able
-           to" went to Claude while a send waited). Re-ask once; after that, say how to answer; never the brain.
-        2. Only the local engine heard it (the cloud gave nothing) and it is 1 to 3 words: often garbled
-           ("Uh definitely." became a request to close a window, 17:53). Ask instead of acting."""
+        A yes/no question is open and the answer is short: it was meant for the question (17:42 "I can be able
+        to" went to Claude while a send waited). Re-ask once; after that, say how to answer; never the brain.
+        (Its second case, short words heard only by the local engine, went with that engine: D176.)"""
         words = text.split()
         asked = self.gate.latest()
         if asked and len(words) <= 5:  # "I can be able to": 5 words
@@ -381,9 +382,6 @@ class Conversation:
                 await self.speak(f"Sorry, was that a yes or a no? {asked.question}")
             else:
                 await self.speak("I'll keep the question open. Say yes or no, or use the buttons.")
-            return True
-        if local and len(words) <= 3:
-            await self.ask_heard(text.strip())
             return True
         return False
 
@@ -440,7 +438,8 @@ class Conversation:
             logger.info("safety level set to %s by %s", level, origin)
             return f"Safety level is now {level}."
 
-        if level == "free" and config.get("safety.level") != "free":
+        # D175: a fingerprint-signed change from the phone was already approved by the owner's finger: no question
+        if level == "free" and config.get("safety.level") != "free" and not origin.startswith("signed:"):
             await self.report(self.gate.ask([Action("jarvis.safety_level", {"level": "free"}, origin)],
                                             "Switch to free mode, with the fewest questions?", origin,
                                             "lowering the safety level", on_yes=apply))
@@ -584,10 +583,9 @@ class Conversation:
         await speaking.say(self, text)
 
     async def _housekeeping(self) -> None:
-        """Once a minute: unload the idle local speech model (D43) and expire old questions."""
+        """Once a minute: let an idle Claude process exit and expire old questions."""
         while True:
             await asyncio.sleep(60)
-            self.listener.local.unload_if_idle()
             await orchestrator.housekeeping()  # an idle Claude process exits (D47)
             if not self.gate.latest():
                 self.state.update(confirm=None)

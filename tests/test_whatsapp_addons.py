@@ -230,7 +230,7 @@ def test_yes_remind_me_and_a_misheard_skip_stay_in_the_loop(monkeypatch):
         assert await whatsapp_reply.handle(conv, "and yes tell me the deadline", "voice")
         assert "Can you review the poster?" in conv.said[-1]
         assert not await whatsapp_reply.handle(conv, "open tech wing group and give me the summary", "voice")
-        assert await whatsapp_reply.handle(conv, "The skip.", "voice", local=True)  # back in the loop: skipped
+        assert await whatsapp_reply.handle(conv, "The skip.", "voice")  # back in the loop: skipped
         assert "Shall I remind you" in conv.said[-1]
         assert await whatsapp_reply.handle(conv, "yeah remind me", "voice")
         assert added and "Set 1 reminder." in conv.said[-1]

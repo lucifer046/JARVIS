@@ -588,3 +588,14 @@ def test_the_speech_engine_expects_profile_names_and_gmail_folders(tmp_path):
     terms = actions.spoken_terms()
     assert "Work profile" in terms and "Personal profile" in terms and "All Mail" in terms
     assert "Study profile" not in terms  # no Open Browser Use there: Jarvis can't open it anyway
+
+
+def test_claiming_an_owners_tab_names_the_group_jarvis_first(chrome):
+    """F158 (11-24 23:05): a share right after a restart claimed the Meet tab before any Jarvis tab was opened, so
+    the extension titled the group with its default "Task - OBU"."""
+    from jarvis.browser import share
+
+    chrome.connected.add("Default")
+    share.claim("Default", 42)
+    commands = [args[1:4] for args in chrome.calls if args[1] in ("name-session", "claim-tab")]
+    assert commands == [["name-session", "--name", "jarvis"], ["claim-tab", "--tab-id", "42"]]

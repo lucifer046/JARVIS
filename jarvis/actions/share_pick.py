@@ -199,6 +199,20 @@ def tab_point(words: list, title: str) -> tuple[int, int] | None:
     return None
 
 
+# the words Chrome's box is made of: only these are written to the trace (never names or chat from the call page)
+BOX_VOCABULARY = {"choose", "what", "to", "share", "cancel", "entire", "screen", "window", "chrome", "tab", "also",
+                  "audio", "system"}
+
+
+def box_words(words: list) -> str:
+    """' (read: share@812,604 cancel@702,604 …)' for the trace when Share wasn't found, or ''.
+    F161 (11-24): every entire-screen share needed the screen agent; this shows what OCR did read of the box,
+    so the local press can be fitted to Chrome's real layout. Positions are screen points."""
+    seen = [f"{screen._clean(w.text)}@{round(w.x)},{round(w.y)}" for w in words
+            if screen._clean(w.text) in BOX_VOCABULARY]
+    return f" (read: {' '.join(seen[:30])})" if seen else " (read: none of the box's words)"
+
+
 def answer_box(target: Target) -> str:
     """Read the focused window (the call's) and press what Chrome's box needs: the tab for a tab share, then
     Share. Returns what was done, for the trace. Clicks only words read in a Chrome window that has the focus."""
@@ -217,6 +231,6 @@ def answer_box(target: Target) -> str:
         words, _title = screen.read_window()
     point = share_point(words)
     if point is None:
-        return "Chrome's box: " + (", ".join(done) + "; " if done else "") + "no Share button seen"
+        return "Chrome's box: " + (", ".join(done) + "; " if done else "") + "no Share button seen" + box_words(words)
     keymouse.click("left", *point)
     return "Chrome's box: " + ", ".join([*done, "pressed Share"])

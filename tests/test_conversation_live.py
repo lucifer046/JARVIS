@@ -96,8 +96,7 @@ def test_share_on_this_meet_is_a_rule_and_an_empty_search_opens_google():
     from jarvis.brain.fastpath import rules
 
     assert rules.match("share my entire screen on this meet") == ("share.start", {"surface": "screen"})
-    assert rules.match("open chrome on my work profile") == ("browser.open", {"url": "https://www.google.com",
-                                                                              "profile": "work"})
+    assert rules.match("open chrome on my work profile") == ("browser.open", {"profile": "work"})  # F155: no url
     assert browser._describe_open({"query": "", "profile": "work"}) == "open Chrome in the work profile"
 
 
@@ -235,3 +234,30 @@ def test_did_you_say_then_yes_runs_the_request():
     assert said[0] == said[3] == "Did you say: open anti-gravity ide?"
     assert said[1].startswith("I can't answer that right now")  # the words ran (no brain in tests)
     assert said[2] == "There's nothing waiting for an answer." and said[4] == "Okay, I won't."
+
+
+def test_a_request_cut_off_after_and_is_joined_to_the_next_one(monkeypatch):
+    """F154 (11-24 17:08): the phone sent "close chrome and", Claude asked "and what?" and did nothing, and the next
+    turn "shut down my laptop" shut down with Chrome open. Now the two turns become one request, run in order."""
+    from jarvis.hands import apps
+
+    ran = []
+    chrome = apps.App("google-chrome", "Google Chrome", "google-chrome-stable", {"google-chrome"})
+    monkeypatch.setattr(apps, "find", lambda name: chrome if name.lower() in ("chrome", "google chrome") else None)
+
+    async def act_in_order(conv, actions, origin):
+        ran.append([(a.kind, a.args) for a in actions])
+    monkeypatch.setattr(type(quiet_conversation()), "act_in_order", act_in_order)
+
+    async def scenario():
+        conv = quiet_conversation()
+        await conv.respond("close chrome and", "remote:abc")
+        said = list(conv.said_text)
+        await conv.respond("Shut down my laptop.", "remote:abc")
+        await conv.respond("close chrome and", "voice")
+        await conv.respond("stop", "voice")  # a control word drops the kept part instead of joining it
+        return said, conv.cut_off
+    said, left = asyncio.run(scenario())
+    assert said == ["And then?"]
+    assert ran == [[("app.close", {"name": "Google Chrome"}), ("power.action", {"op": "shutdown"})]]
+    assert left == (0.0, "", "")

@@ -36,6 +36,24 @@ PRESENTING = re.compile(r"\b(you are presenting|you're presenting|stop presentin
                         r"you are sharing|you're sharing)\b", re.I)
 # Older Meet shows a menu after "Present now": pick the item for the surface
 MENU_ITEMS = {"screen": r"(your )?entire screen", "window": r"a window", "tab": r"a tab"}
+# F157 (11-24 22:54): after a restart Chrome restored the Meet tab on its "Ready to join?" page, so there was no share
+# button; Jarvis only said "are you in the call?" and logged nothing about what the page showed
+LOBBY_BUTTON = re.compile(r"^(join now|ask to join|rejoin|switch here|join)$", re.I)
+
+
+def no_button_reason(labels: dict[str, str]) -> tuple[str, str]:
+    """When the call page has no share button: (what to tell the owner, what to write in the share trace).
+    labels: page.Snapshot.labels ('button "Join now"' …). The join screen gets its own plain answer; otherwise
+    the trace lists the buttons seen, so the next failure shows what Meet drew instead. The call's own controls
+    come last in page order (F160, 23:03: the first 12 were all video tiles), so the last ones are always kept."""
+    buttons = [name.strip('"') for role, _, name in (label.partition(" ") for label in labels.values())
+               if role == "button"]
+    if any(LOBBY_BUTTON.match(name) for name in buttons):
+        return ("You're not in the call yet: the Meet page is waiting for you to join. Say \"join the meet\", "
+                "then ask me to share again.", "the page is the call's join screen (not in the call yet)")
+    shown = buttons if len(buttons) <= 24 else [*buttons[:4], "…", *buttons[-20:]]
+    return ("I can't find the share button on the call page (are you in the call?)",
+            f"no share button in the page; {len(buttons)} buttons seen: {', '.join(shown) or 'none'}")
 
 
 # ---------- the call tab ----------
@@ -53,7 +71,11 @@ def call_tabs() -> list[tuple[str, int, str, str]]:
 
 
 def claim(profile: str, tab: int) -> None:
-    """Let Jarvis act on your call tab (OBU groups it under "jarvis" until it is released)."""
+    """Let Jarvis act on your tab (OBU groups it under "jarvis" until it is released). Every claim of an owner's
+    tab (share, page clicks, the browser agent) comes through here."""
+    # F158 (11-24 23:05): a claim before Jarvis had opened a tab itself made a group titled "Task - OBU" (the
+    # extension's default); the session is named first, as open_tab does
+    obu.call(profile, ["name-session", "--name", obu.SESSION])
     obu.call(profile, ["claim-tab", "--tab-id", str(tab)])
 
 

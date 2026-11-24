@@ -290,7 +290,37 @@ export function clock(seconds) {
 // who answered a turn -> its colour (theme tokens, so the colours suit light and dark)
 export const TIER_COLOURS = { control: "var(--amber)", action: "var(--coral)", placeholder: "var(--ink-2)",
                               local: "var(--mint)", claude: "var(--blue)", sonnet: "var(--blue-deep)", groq: "var(--violet)",
-                              rule: "var(--green)", learned: "var(--mint)", agent: "var(--taupe)", dictation: "var(--taupe)" };
+                              rule: "var(--green)", learned: "var(--mint)", agent: "var(--taupe)", dictation: "var(--taupe)",
+                              classifier: "var(--mint)", whatsapp: "var(--green)" };
+
+// ---------- internal names in plain words (F162: "remote:15a3940b", "share.status", "agent" were shown as is) ----------
+// who answered a turn (turns.jsonl "tier"); "agent" = a brain was meant to answer but Jarvis asked "Did you say …?"
+export const TIER_WORDS = { control: "Control word", rule: "Instant rule", learned: "Learned shortcut",
+                            classifier: "Local model", local: "Local model", claude: "Claude", sonnet: "Claude (deep)",
+                            groq: "Groq", agent: "Asked you first", placeholder: "No brain", whatsapp: "WhatsApp",
+                            echo: "Own voice", action: "Action", dictation: "Dictation", other: "Not heard" };
+export const tierName = (tier) => TIER_WORDS[tier || "other"] || tier;
+
+// the gate's own titles for action kinds ("share.status" -> its title), and the paired phones' names; both are
+// asked for once, the first time a page needs them
+const words = reactive({ titles: {}, phones: {} });
+let wordsAsked = false;
+function askWords() {
+  if (wordsAsked || !jarvis.loggedIn) return;
+  wordsAsked = true;
+  api("actions").then((list) => list.forEach((a) => (words.titles[a.kind] = a.title))).catch(() => (wordsAsked = false));
+  api("devices").then((info) => (info.devices || []).forEach((d) => (words.phones[d.id] = d.name))).catch(() => {});
+}
+export function actionTitle(kind) {
+  askWords();
+  return words.titles[kind] || kind;
+}
+export function originName(origin) {
+  // "voice" -> "Spoken", "remote:15a3940b" -> the phone's name, anything typed -> "Typed"
+  askWords();
+  if (String(origin).startsWith("remote:")) return words.phones[origin.slice(7)] || "Phone";
+  return origin === "voice" ? "Spoken" : origin === "guest" ? "A guest's voice" : "Typed";
+}
 
 export function when(seconds) {
   // Unix seconds -> "14:05" today, else "16 Nov 14:05" (History and Memory list older things).
@@ -321,15 +351,13 @@ export function paged(list, size) {
   // Split a list (a ref or computed) into pages of `size` rows, for <Pager>. Use p.shown in the v-for.
   // The page is kept in range when the list shrinks (a filter changed, a row was removed).
   const page = ref(1);
-  const dir = ref(1); // 1 = went forward, -1 = back: <PageSlide> slides the new page in from that side
-  watch(page, (now, before) => (dir.value = now >= before ? 1 : -1));
   const pages = computed(() => Math.max(1, Math.ceil(unref(list).length / size)));
   const shown = computed(() => {
     const at = Math.min(page.value, pages.value);
     return unref(list).slice((at - 1) * size, at * size);
   });
   watch(pages, (count) => { if (page.value > count) page.value = count; });
-  return reactive({ page, pages, shown, size, dir, total: computed(() => unref(list).length) });
+  return reactive({ page, pages, shown, size, total: computed(() => unref(list).length) });
 }
 
 export function counted(options, list, field) {

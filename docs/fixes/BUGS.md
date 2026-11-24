@@ -2,6 +2,255 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER 2026-11-25 (F166 logged in updates/v1/v1.33.md, F167 and F168 in v1.32.md)
+
+### F168 — "End this meet" said "Left the call", but nothing was pressed · fixed 2026-11-25
+- **Seen:** 00:47:28 "End this meet." -> Claude -> `web.call op leave` -> `RAN web.call done: ok`, reply "I've left
+  the Meet call". The owner: the call didn't end, not for them and not for everyone; Meet's two choices (just leave
+  / end for everyone) were never pressed.
+- **Found:** (1) `actions/web_skills.py _call`: for "leave" Jarvis pressed Leave, waited 0.6 s and said "Left the
+  call" without any check. As the host, Leave only opens Meet's choice box ("Just leave the call" / "End the call
+  for everyone"), so nothing happened. (2) "end this meet" was no rule ("end the call" was, as leave), so Claude
+  picked plain leave. (3) Meet's bar may be hidden while the mouse is still (as F160).
+- **What changed:** the pointer is moved over the call first (`act.hover_page`); after Leave, `_hang_up` presses
+  "Just leave the call" (leave) or "End the call for everyone" (end_all) and the action is done only when the
+  Leave button is gone or Rejoin / "Return to home screen" shows, else it fails ("the call is still on"). A
+  guest's end_all leaves and says "only the host can end it for everyone" (it used to fail). The rules: "end
+  this / the / my meet, meeting or call" = end_all; "leave the meet" = leave. Claude's tool text says the same.
+  Files: `actions/web_skills.py`, `browser/skills.py`, `brain/fastpath/web_rules.py`, `brain/claude/schemas.py`.
+- **Test:** `test_web_skills.py` "leaving as the host answers Meet's choice and checks the call is gone"; the
+  end-for-everyone test updated (a guest leaves with a note).
+
+### F167 — Phone Settings: ragged voice tiles and other detail faults · fixed 2026-11-25
+- **Seen:** the owner's look at the Voice screen on the phone: "the alignments and arrangement is literally so bad".
+  A screenshot from the phone (adb) and renders of all nine screens at the phone's width (light and dark, the
+  real Inter font) found the rest.
+- **Found and changed (logged in updates/v1/v1.32.md):** (1) the 10 voices wrapped into rows of different widths:
+  now two equal columns, Female and Male, one 52 px tile per voice with a play button, the voice in use ticked;
+  (2) the speed slider had 12 tick dots and the value in the label: now a plain track, the value on the right,
+  "Slower / Faster" under it; (3) "Fingerprint cancelled" stayed on screen for good and followed you to the next
+  screen: notes now clear after 2 s (6 s for an error) and when a section opens; (4) numbers and times were
+  full-width boxes under a big gap: now a small field on the label's line (Routines, WhatsApp limits, Advanced);
+  (5) Advanced labels were lowercase ("idle minutes") with help repeating them ("speed / speed"): capitalised, the
+  repeat dropped, a protected switch reads On / Off; (6) "1 groups" and "1.0×" in the list; (7) the Announcements
+  hint repeated its name; (8) an empty word list left a gap above its field; (9) the voice hint used "▶", which
+  Inter doesn't have. Files: `mobile/lib/settings.dart`, `settings_pages.dart`, `settings_more.dart`.
+- **Test:** `settings_test.dart` updated (10 voices, 3 groups, the new labels); `python usertests/phone_app.py
+  --build --install`: analyze clean, 33 app tests pass, installed. Checked on renders of every screen.
+
+### F166 — At "free" Jarvis still asked yes or no, on the phone and on the PC · fixed 2026-11-25
+- **Seen:** the owner: on "free", "turn on my screen share" from the phone asked "Share the screen in a call? Say
+  yes or no"; message sends and other things asked too, also on the PC. "For free mode it shouldn't ask me
+  questions … only for deleting or moving files." The audit log: `CONFIRM share.start (remote:…)`,
+  `CONFIRM whatsapp.send … always asks`, `CONFIRM app.close (remote:…)`.
+- **Found:** `actions/policy.py`: a phone's "free" counted as "task" (D163), so every `loss` / `floor` action from
+  the phone asked; and `always` actions (sends, risky clicks) asked at every level, "free" too (D24). File moves
+  (`files.move`, risk `change`) did not ask at all.
+- **What changed (D174):** at "free" `always` actions count down like the others, except a click that spends money;
+  `files.trash`, `files.organize` and `files.move` ask at every level. From a phone at "free", what would count down
+  is a FINGERPRINT: the gate publishes `confirm` with `fingerprint: true`, Jarvis says only "Touch the fingerprint
+  sensor.", and the app (`mobile/lib/home.dart _fingerprintAsk`) opens the fingerprint prompt by itself for its own
+  requests; the signed yes runs the action (an unsigned yes is still refused). Files: `actions/policy.py`,
+  `actions/gate.py`, `services/speaking.py`, `brain/claude/tools.py`, `mobile/lib/home.dart`.
+- **Test:** `test_phone.py` "free asks only for your files and money and a phone uses its fingerprint", "a
+  fingerprint ask tells the phone and asks no question"; the policy table, risky words and mail tests updated for
+  D174. `python usertests/phone_app.py`: analyze clean, 25 app tests pass. The app's auto prompt has no widget test
+  (it needs the Android fingerprint channel); the APK is not rebuilt or installed yet.
+
+## FROM THE OWNER AND THE LOGS 2026-11-24 evening (logged in updates/v1/v1.33.md)
+
+### F165 — The rail jumped a little, stopped, then opened · fixed 2026-11-25
+- **Seen:** the owner: on hover the rail moves a tiny bit, freezes, then opens all the way.
+- **Found (measured frame by frame on the built UI):** a 4 px right padding on the names switched on without a
+  transition, so the rail went 56 -> 60 px on the first frame; then the ease-in-out curve barely moved for ~70 ms
+  (still 60 px at 56 ms). And with the names' widths staggered, the rail (as wide as its longest name, the last
+  one) jumped 13 px in one frame at ~220 ms.
+- **What changed:** no padding jump (the padding is gone); the names widen together on an ease-out curve that
+  starts moving at once, cubic-bezier(0.2, 0.8, 0.2, 1) over 380 ms, so the rail grows in one motion; only the
+  names' fade-in and small slide run as a wave, 25 ms apart. Closing: 220 ms. File: `ui/web/src/App.vue`.
+- **Test (measured):** closed 56 px, then 77, 96, 115, 128, 137 … 167 px by ~400 ms, every frame larger than the
+  last, no jump and no pause. The test browser starts any transition ~40-50 ms after the change (a plain
+  test fade did the same), so that first moment is not the rail's.
+
+### F164 — The tab bar's pill sat 3 px above its tab; the rail now opened far too slowly · fixed 2026-11-24
+- **Seen:** the owner after F163: the active tab's pill and its focus ring don't line up, the pill is above its
+  words; the rail's opening is "literally too slow".
+- **Found:** (1) the pill was pinned at `top: 6px; height: 38px`, but the bar is as tall as the 44 px talk button,
+  so the 38 px tabs are centred 3 px lower (measured: pill top 752 px, tab top 755 px); F163's text trimming was
+  right, the pill was not. (2) F163 put the rail on the shared 520 ms timing with 35 ms steps: about 0.7 s.
+- **What changed:** `App.vue placePill()` sets the pill's top and height from the active tab as well (not only
+  left and width). The rail has its own shorter timing: 320 ms per name, 18 ms apart (about 0.4 s in all).
+- **Test (measured on the built UI):** pill and tab tops both 755 px, both 38 px high; the rail's names are full
+  width by ~450 ms (150 ms earlier than with F163's 0.7 s, about twice as long as the first, instant-looking try).
+
+### F163 — Dock words sat lower than their icons; slides felt instant; page changes lost their glide · fixed 2026-11-24
+- **Seen:** the owner after F162: in the tab bar each word sits slightly below its icon; the rail opens so fast it
+  looks instant; the pill switches instantly; page changes lost the motion they had. "Sync everything, slightly
+  slower, fluid and premium."
+- **Found:** (1) Inter's line box has more room below the letters than above, so flex centring put the words'
+  middle below the icon's; (2) F162 set the pills to 240 ms with a curve that covers 60 % of the way in the first
+  100 ms (measured: 785 -> 412 px at 100 ms); (3) the rail showed its names with `display`, which cannot animate,
+  and a first fix that grew `max-width` to 160 px reached the names' widths after ~150 ms; (4) F162 made a page
+  change a 150 ms fade.
+- **What changed (D173 amended):** one shared timing in `theme.css`: `--glide` 520 ms, `--glide-ease`
+  cubic-bezier(0.4, 0, 0.2, 1) (a gentle start, a long soft stop, never past the target); `--slide` uses it for the
+  tab pill, segmented thumbs and the pager. A page change: the old page fades in 160 ms, the new one glides 28 px in
+  from its tab's side on `--glide` (lands with the pill). `PageSlide` cross-fades on it. The rail's names grow to
+  their own width (`interpolate-size: allow-keywords`, width 0 -> auto) and fade in, 35 ms apart top to bottom (a
+  wave); closing is quicker. Tab and rail labels use `text-box: trim-both cap alphabetic`, so words and icons share
+  one centre line. Files: `ui/web/src/theme.css`, `App.vue`, `components/PageSlide.vue`.
+- **Test (measured in a browser on the built UI):** icon and word centres equal (774.0 / 774.0 px); the pill
+  785 -> 725 -> 428 -> 265 -> 188 -> 167 px at 0/100/200/300/400/600 ms (target 167); the new page fades in by
+  600 ms while sliding 98 -> 124 px; the rail's names widen in a wave and are full width by ~650 ms.
+
+### F162 — Web UI: over-animated, springy pills, unclear dock and rail, and detail faults · fixed 2026-11-24
+- **Seen:** the owner's screenshots of the dock and the rail: icons say nothing; every card pops up; the pills are
+  elastic (the phone app was fixed for this in F150). An audit with screenshots of every page (1300 px and 1100 px
+  wide) found the rest below.
+- **Found and changed (D173), files under `ui/web/src/`:**
+  - A1 pills overshoot: `--spring` (about 10-15 % past the button) in the tab bar, `.seg`, `Pager`. Now `--slide`,
+    240 ms ease-out that stops on the button; `--spring` removed.
+  - A2 cards pop: 48 `rise` cards with a stagger, rows arriving one after another, pages sliding sideways. Now
+    none; a page change is a 150 ms fade, `PageSlide` a cross-fade.
+  - A3 bounces: list rows and notes sprang in; cards, tiles, buttons and pager keys lifted on hover; the chart drew
+    itself in over 1.1 s. Now fades only; no lifts (a button's press-in stays).
+  - A4 the bell dot pulsed forever while a question was open: now 3 pulses.
+  - B1 the tab bar dropped every label below 1360 px (the names fit from about 1240 px). Now the open page keeps its
+    name in the pill; the others show their name at once on hover.
+  - B2 Research used the same "T" as the rail's Text only; Memory and Tasks icons unclear. New icons: page with
+    magnifier, bookmark, checklist, crossed speech bubble.
+  - B3 the rail: 8 bare icons, switches never showed whether they were on. Now three groups, switches lit while
+    on, all names shown while the rail is hovered or focused; the pencil (a copy of the top bar's box) is gone.
+  - B4 four talk buttons (tab bar, rail, Overview, Chat): only the tab bar's is left.
+  - B5 cards showed half-hidden around the floating tab bar: a fade under it.
+  - C1 Chat opened at the oldest message (scrollTop 0 of 4244 px): it now opens at the newest.
+  - C2 raw names: "remote:15a3940b", "share.status", "agent". Now the phone's name, the gate's action titles and
+    brain names in words (`jarvis.js` `originName`, `actionTitle`, `tierName`).
+  - C3 the page jumped sideways between long and short pages (the scrollbar came and went): `scrollbar-gutter`.
+  - C4 charts had no times along the bottom and no unit: now 5 time labels and "ms". (The audit also said the curve
+    invented bumps; wrong: the smoothing already never passes a real value.)
+  - C5 Settings: "Speed" sat lower than "Quality" and "Speak replies": labels now on one line.
+  - C6 no favicon (a 404 on every load): an arc-reactor `favicon.svg`.
+  - D1 corner brackets on some cards only: removed everywhere. D2 voice tiles "F1".."M5": now "Female 1" … with
+    "In use" / "Press ▶ to hear" (no descriptions: nobody has compared the voices yet, tts.md). D3 Tasks listed
+    "python · python" and a 3-day-old check as current: Python programs are named by what they run
+    (`actions/diagnose.py program_name`, "Jarvis" for Jarvis), and a check older than a day says so. D4 Memory's
+    bars now read "2 of 3 times". D5 the readout strip under each page is 12 px in the second ink (was 11 px,
+    faintest). D6 Timeline's last tile says "vs earlier turns" like the others.
+  - Also found while checking: the "Restart to update" button wrapped into a three-line circle; now one line.
+- **Test:** `test_system.py` "python programs are named by what they run"; the UI was rebuilt (`npm run build`) and
+  checked on screenshots at 1300 px and 1100 px (Overview with the rail hovered, Chat scrolled to the newest,
+  narrow tab bar with "Chat" in its pill). Not tried on the owner's own screen yet.
+
+### F158 — Jarvis's tab group in Chrome is titled "Task - OBU" instead of "jarvis" · fixed 2026-11-24
+- **Seen:** the owner's screenshot 23:05: the Meet tab sits in a group "Task - OBU".
+- **Found:** `browser/share.py claim()` sends `claim-tab` without `name-session` first. After a restart the OBU
+  session has no title yet, so the extension uses its default `DEFAULT_SESSION_GROUP_TITLE = "Task - OBU"`. Only
+  `obu.open_tab` names the session ("jarvis"), so the name is right only after Jarvis has opened a tab itself.
+- **Planned fix:** one `obu.claim(directory, tab)` that sends `name-session --name jarvis` before `claim-tab`;
+  `share.claim` and the stray-tab claim in `obu.open_tab` both use it.
+- **What changed:** `browser/share.py claim()` (every claim of an owner's tab: share, page clicks, the browser
+  agent) sends `name-session --name jarvis` before `claim-tab`; `obu.open_tab` already named it first.
+- **Test:** `test_browser.py` "claiming an owner's tab names the group jarvis first".
+
+### F159 — "Click on the Restore button" never tried OCR or the screen agent · fixed 2026-11-24
+- **Seen:** 22:53:27 `RAN web.click failed: browser: Chrome internal tab 1087564297 cannot be claimed`, then the turn
+  ended. Chrome's "Restore pages?" bubble is Chrome's own UI, not part of any page.
+- **Found:** `services/screen_agent.py click()` moves to the next way (OCR, then the screen agent) only when the
+  failure text is in `NOT_FOUND`; "cannot be claimed" isn't, so the chain stopped at the first way.
+- **Planned fix:** skip the page way when the tab in front is a Chrome internal page (`chrome://…`, the new-tab
+  page), and add "cannot be claimed" to `NOT_FOUND`, so OCR or the screen agent clicks Chrome's own buttons.
+- **What changed:** "cannot be claimed" is in `NOT_FOUND` (`services/screen_agent.py`): that failure now hands over
+  to OCR, then the screen agent, like "nothing called X". Checking the tab's address first was not needed.
+- **Test:** `test_screen_agent.py` "a chrome page that can't be claimed hands over to OCR".
+
+### F160 — Meet's share button missing or the first press lost while Meet hides its bottom bar · fixed 2026-11-24
+- **Seen:** 23:03:23 in the call (other people's tiles and a presentation listed), `no share button in the page`;
+  40 s later the same request found "Share screen". 13:05 and 23:04: the first press opened nothing; only a second
+  press (after a 6-9 s screen-agent look) opened the picker.
+- **Likely cause:** Meet hides its bottom control bar when the mouse is still, most of all while someone presents.
+  Hidden, the bar is left out of the accessibility tree (no button), or the first click only shows it again.
+- **Planned fix:** before looking for the button, move the pointer over the call page through CDP
+  (`Input.dispatchMouseEvent mouseMoved`, the real pointer stays put), wait ~0.5 s, then look and press; keep the
+  second press as the fallback. Write every button name to the trace file (the log line keeps the first 12).
+- **What changed:** `browser/act.py hover_page()` moves Chrome's pointer to the page's middle and near its bottom
+  (CDP `mouseMoved`; the real pointer stays put). `actions/share.py` calls it (`World.wake`) before looking for
+  Share, once a second while waiting for it, and before the second press; then waits `WAKE_S` (0.4 s). A missing
+  button's trace keeps the first 4 and the last 20 buttons (the call's own controls come last in page order).
+  The cause is still "likely": the next live share shows whether the bar was the reason.
+- **Test:** `test_share.py` "meet's hidden bottom bar is woken before share is looked for", "the trace keeps the
+  call's own buttons at the end".
+
+### F161 — Jarvis's own step never presses Share in Chrome's box for an entire-screen share · fixed 2026-11-24 (the wait; see below)
+- **Seen:** every successful share today (13:05, 17:00, 23:04): `Chrome's box: no Share button seen` twice, then the
+  screen agent clicked "Entire screen thumbnail" and then Share (about 10-15 s and two model calls each time).
+- **Found:** `actions/share_pick.py answer_box()` picks the item first only for a tab share; for a screen share it
+  looks for Share straight away. Chrome's box keeps Share greyed until the screen preview is clicked, and OCR does
+  not read the greyed word.
+- **Planned fix:** for a screen or window share, click the box's single preview first (found by OCR words "Entire
+  screen" / the preview's area; to be measured on one real screenshot), then read again and press Share, as the tab
+  share already does.
+- **What changed:** the planned preview click was not built: there is no picture of Chrome's real box, and a
+  guessed click would land on the owner's live call. Instead (1) after OCR misses Share twice, the screen agent is
+  called at once instead of after `STUCK_S` (about 4-5 s saved per share); (2) a missed box writes the box's own
+  words and their positions to the trace (`share_pick.box_words`: only words like share, cancel, entire, screen,
+  window; never names or chat from the call). After the next real share, that trace gives the layout for a press
+  with no model. Files: `actions/share.py`, `actions/share_pick.py`.
+- **Test:** `test_share.py` "two unread boxes call the screen agent at once"; `test_share_pick.py` "a missed box
+  writes only the box's own words to the trace" (the OCR-only box tests moved there from test_share.py, size limit).
+
+### F157 — "Turn on my screen share" failed twice with only "are you in the call?" · fixed 2026-11-24
+- **Seen:** 22:54:26 and 22:55:24 `share PRESS: no share button in the page`, then `failed: I can't find the share
+  button on the call page (are you in the call?)`. The Meet tab (Profile 1) was found and brought forward each time.
+  At 22:53 the owner had asked Jarvis to click Chrome's "Restore" button after the 17:08 shutdown.
+- **Found:** a Meet tab that Chrome restores after a restart comes back on Meet's "Ready to join?" page, where there
+  is no share button. The trace recorded nothing about what the page did show, so the log could not prove it, and
+  the spoken answer did not say what to do. (Most likely cause; the page itself could not be read afterwards
+  without taking over the live tab.)
+- **What changed:** when the share button is missing, `browser/share.py no_button_reason` looks at the page's
+  buttons: on the join screen ("Join now", "Ask to join", "Rejoin", "Switch here") Jarvis says "You're not in the
+  call yet … say 'join the meet', then ask me to share again"; otherwise the trace lists the first 12 buttons
+  seen, so the next failure shows what Meet drew instead. Files: `browser/share.py`, `actions/share.py`.
+- **Test:** `test_share.py` "on meet's join screen it says join first"; "no share button ends at once" now checks
+  the buttons in the trace.
+
+### F156 — Groq's mishearing beat the cloud's right words on a long request · deferred 2026-11-24
+- **Seen:** 22:21:28 the cloud heard "open chrome on work profile and open claude desktop on workspace 2"; Groq
+  heard "… open Claw Desktop on Workspace tool." and the referee kept Groq's (`Groq first (english)`). Claude
+  then said there is no app called "Claw Desktop", so Claude Desktop never opened.
+- **Found:** `stt/whisper.py choose_groq_first` keeps Groq's English text unless only the cloud's words are a known
+  rule. This request is not one rule ("open X on workspace N" goes to Claude), so nothing tipped it to the cloud.
+  Also "claude desktop" is not an app name to `apps.find` (the app is called "Claude"; its program is
+  `claude-desktop`).
+- **Why deferred:** changing who wins between the two ears affects every long request and needs measuring on
+  `data/hearing.jsonl` first, not one turn. Quick help now: add "Claude Desktop" to `~/.jarvis/config/vocab.txt`
+  so Groq is given the word.
+
+### F155 — "Open Chrome with my work profile" also opened a Google tab · fixed 2026-11-24
+- **Seen:** 22:21:59 `browser.open` with `url https://www.google.com`; the owner: "why is it opening Google if I
+  am not saying to open Google?". 22:21:28 Claude did the same ("open google.com in the Work profile").
+- **Found:** the rule for "open Chrome (in X profile / on workspace N)" filled in `url=https://www.google.com`
+  (F59's fix for an empty search), and `browser.open` always opens a tab, so Chrome showed its own window and a
+  Google tab on top. Claude's tool text did not say how to open a plain window.
+- **What changed:** the rule gives no url; `browser.open` with no url and no query opens just a new Chrome window
+  in that profile (`obu.launch`, Chrome's own new-tab page), waits for it to appear, and moves it to the asked
+  workspace (F44). The Claude tool text says "open Chrome" = op open with no url and no query.
+  Files: `brain/fastpath/web_rules.py`, `actions/browser.py`, `browser/obu.py`, `brain/claude/schemas.py`.
+- **Test:** `test_screen_agent.py` "open chrome with no site opens only a window, never a google tab";
+  `test_conversation_live.py` / `test_screen_agent.py` rule checks updated.
+
+### F154 — "Close Chrome, then shut down" shut down without closing Chrome · fixed 2026-11-24
+- **Seen:** 17:08:19 the phone sent only "close chrome and" (the turn ended mid-sentence). Claude replied "Close
+  Chrome and what, sir? Shall I also shut down or restart?" and did nothing. 17:08:30 "Shut down my laptop." came
+  as a new turn, was confirmed, and shut down with Chrome still open.
+- **Found:** said in one turn, "close chrome and shut down my laptop" already runs both in order (D132). A turn
+  that ends on "and" was sent to Claude on its own, and its first half was lost.
+- **What changed:** a request that ends on "and" / "then" / "and then" / "after that" / "aur" / "phir" is kept,
+  Jarvis says "And then?", and the next request from the same origin within 30 s is joined to it, so the two turns
+  become one request ("close chrome and shut down my laptop") run in order. A control word ("stop", "no") drops
+  the kept part instead. Files: `services/controls.py` (`join_cut_off`), `services/conversation.py`.
+- **Test:** `test_conversation_live.py` "a request cut off after and is joined to the next one".
+
 ## FROM THE OWNER 2026-11-24, after trying v1.33 (logged in updates/v1/v1.33.md)
 
 ### F153 — Small detail faults in the phone app's look · fixed 2026-11-24

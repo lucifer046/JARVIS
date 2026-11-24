@@ -9,6 +9,7 @@ A voice that isn't yours (hands-free speaker check, v1.17) may only use the harm
 
 import asyncio
 import os
+import re
 import time
 
 from jarvis.actions import share
@@ -321,3 +322,31 @@ async def check_words(conv, decision, words: str, origin: str) -> None:
     await conv.report(conv.gate.ask([Action(decision.action, decision.args, origin)],
                                     f"I heard \"{words}\". Is that right?", origin, "unsure hearing",
                                     on_yes=heard_right))
+
+
+# ---------- a request cut off after "and" (F154) ----------
+
+CUT_OFF_S = 30.0  # the next request within this long finishes the cut-off one
+# "close chrome and" / "… and then" / "… aur" (Hindi): the request stops on a joining word
+_DANGLING = re.compile(r"[\s,]+(?:and then|and|then|after that|aur|phir)[\s.,!?]*$", re.I)
+
+
+async def join_cut_off(conv, text: str, origin: str) -> str | None:
+    """F154 (11-24 17:08): the phone sent "close chrome and" (the owner's thumb came up mid-sentence). Claude asked
+    "Close Chrome and what?" and did nothing, so the next turn, "shut down my laptop", shut down with Chrome still
+    open. Now a request that ends on "and" / "then" is kept, Jarvis asks "And then?", and the next request (same
+    origin, within CUT_OFF_S) is joined to it: "close chrome and shut down my laptop", which the rules run in
+    order. A control word ("stop", "no", "cancel") is never joined: it drops the kept part.
+    Returns the text to answer now, or None when the words were only kept."""
+    at, start, who = conv.cut_off
+    conv.cut_off = (0.0, "", "")
+    if start and who == origin and time.monotonic() - at < CUT_OFF_S \
+            and orchestrator.decide(text).tier != "control":
+        text = f"{start} and {text}"
+    kept = _DANGLING.sub("", text).strip()
+    if kept != text.strip() and len(kept.split()) >= 2:  # "and" alone is no request; "close chrome and" is
+        conv.cut_off = (time.monotonic(), kept, origin)
+        logger.info("request cut off after a joining word: %r kept for the next turn", kept)
+        await conv.speak("And then?")
+        return None
+    return text

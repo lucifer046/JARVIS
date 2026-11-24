@@ -1,10 +1,10 @@
 <!-- Chat: the conversation as bubbles — typed and spoken turns together. Spoken turns show how they
      were heard; "Fix" teaches Jarvis the right word (the name joins your vocabulary). -->
 <script setup>
-import { nextTick, ref, watch } from "vue";
+import { nextTick, onMounted, ref, watch } from "vue";
 import Icon from "../components/Icon.vue";
 import Orb from "../components/Orb.vue";
-import { api, clock, jarvis } from "../jarvis.js";
+import { api, clock, jarvis, originName } from "../jarvis.js";
 
 const text = ref("");
 const list = ref(null);
@@ -36,17 +36,17 @@ async function saveFix(m) {
   if (fixed) m.text = fixed;
   fixing.value = null;
 }
-// keep the newest message in view
-watch(() => jarvis.messages.length, async () => {
-  await nextTick();
-  list.value?.scrollTo({ top: list.value.scrollHeight, behavior: "smooth" });
-});
+// keep the newest message in view: at once when the page opens (F162: it opened at the oldest message, the newest
+// 4000 px down), with a glide when a new one arrives
+const toNewest = (behavior) => list.value?.scrollTo({ top: list.value.scrollHeight, behavior });
+onMounted(async () => { await nextTick(); toNewest("instant"); });
+watch(() => jarvis.messages.length, async () => { await nextTick(); toNewest("smooth"); });
 </script>
 
 <template>
   <div class="page">
-    <div class="head rise"><h1>Chat</h1><span class="muted">Typed and spoken, in one place</span></div>
-    <div class="card thread rise" data-i="1" ref="list">
+    <div class="head"><h1>Chat</h1><span class="muted">Typed and spoken, in one place</span></div>
+    <div class="card thread" ref="list">
       <TransitionGroup name="list" tag="div" class="stack">
         <div v-for="m in jarvis.messages" :key="m.id" class="msg" :class="m.who">
           <div class="bubble" :class="[m.who === 'you' ? 'strong' : 'card', { full: m.full }]">
@@ -58,7 +58,8 @@ watch(() => jarvis.messages.length, async () => {
             <template v-else>{{ m.text }}</template>
           </div>
           <div class="meta faint">
-            <span v-if="m.who === 'you'"><Icon :name="m.origin === 'voice' ? 'mic' : 'pencil'" :size="12" /> {{ m.origin }}</span>
+            <span v-if="m.who === 'you'"><Icon :name="m.origin === 'voice' ? 'mic' : String(m.origin).startsWith('remote:') ? 'phone' : 'pencil'"
+              :size="12" /> {{ originName(m.origin) }}</span>
             <span v-if="m.repaired && m.repaired.length">· names fixed: {{ m.repaired.map((r) => r[1]).join(", ") }}</span>
             <span>{{ m.who === "you" ? "· " : "" }}{{ clock(m.at / 1000) }}</span>
             <button v-if="m.heard && fixing !== m.id" class="fix" @click="startFix(m)">Heard wrong? Fix</button>
@@ -70,10 +71,10 @@ watch(() => jarvis.messages.length, async () => {
         <Orb :status="jarvis.status" :size="88" /><p>Say something with Super+Z, or type below.</p>
       </div>
     </div>
-    <form class="composer card rise" data-i="2" @submit.prevent="send">
+    <form class="composer card" @submit.prevent="send">
       <input class="field grow" v-model="text" placeholder="Type to Jarvis…" aria-label="Message" />
       <button class="btn dark" type="submit"><Icon name="chat" :size="16" />Send</button>
-      <button class="btn" type="button" @click="api('talk', { action: 'toggle' })"><Icon name="mic" :size="16" />Talk</button>
+      <!-- F162: no Talk here; the tab bar's talk button is the one talk button of the app -->
     </form>
   </div>
 </template>

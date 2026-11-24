@@ -150,7 +150,8 @@ A tab you opened by hand is used for the one step you ask, then given back (clai
 `skills.named`); `web.search` searches in the tab in front when it is that site (else a new Jarvis tab) and says
 which; `browser.result` opens a result on the tab in front. "Join this meet" is the call's Join button
 (`web.call op join`). Anything outside the page (Chrome's dialogs, other apps) goes to the screen agent (hands.md
-§8d). "Open Chrome in workspace 4 with my work profile" moves the window there and checks it (F44); logs name the
+§8d). "Open Chrome (with my work profile)" with no site named opens a plain Chrome window in that profile, never a
+Google tab (F155). "Open Chrome in workspace 4 with my work profile" moves the window there and checks it (F44); logs name the
 profile folder too ("Work (Profile 1) connected", F45).
 "Play / watch the Nth result (on YouTube)" is a rule; on youtube.com/results the results are the real videos in
 order (by video id: no Mix of the same song, Shorts or ads, F67), and it answers "Playing …". "Pause the video"

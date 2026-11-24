@@ -18,6 +18,7 @@ Each checks its result (the page loaded, the video answered, the call's button c
 the brain can still do the same thing step by step (L2/L3).
 """
 
+import contextlib
 import json
 import re
 import time
@@ -322,6 +323,7 @@ SAID = {"mute": "Muted.", "unmute": "Unmuted.", "camera_off": "Camera off.", "ca
         "leave": "Left the call.", "admit": "Let them in.", "hand": "Done.", "join": "Joining the call.",
         "end_all": "Ended the call for everyone."}
 CHANGE_S = 2.5  # F113: how long a toggled button may take to show its new name (one look after 0.6 s missed it)
+LEAVE_S = 5.0  # F168: how long leaving (and the host's choice box) may take before it counts as not done
 # F113: Meet's own shortcuts (Ctrl+D microphone, Ctrl+E camera), tried once when a click didn't change the button
 MEET_KEYS = {"mute": ("d", "KeyD", 68), "unmute": ("d", "KeyD", 68), "camera_off": ("e", "KeyE", 69),
              "camera_on": ("e", "KeyE", 69)}
@@ -354,7 +356,8 @@ def _meet_key(profile: str, tab: int, op: str) -> None:
 def _call(args: dict) -> str:
     """Press a call control by its accessible name, then check the call's button changed (the postcondition).
     F113: the change is waited for (up to CHANGE_S) and, on Meet, the keyboard shortcut is tried once.
-    F114: end_all = leave, then Meet's "End the call for everyone" (only the host has it)."""
+    F114: end_all = leave, then Meet's "End the call for everyone" (only the host has it). F168: leaving is
+    checked (_hang_up)."""
     op = str(args.get("op") or "")
     if op not in skills.CALL_BUTTONS and op != "end_all":
         raise ValueError(f"the call can't {op!r} (it can {', '.join(skills.CALL_BUTTONS)}, end_all)")
@@ -363,6 +366,8 @@ def _call(args: dict) -> str:
         raise LookupError("I don't see a call open in Chrome")
     profile, tab, site = calls[0][0], calls[0][1], calls[0][3]
     with _OnTab(profile, tab):
+        with contextlib.suppress(obu.Unavailable):  # F168 (as F160): Meet hides its bar while the mouse is still
+            act.hover_page(profile, tab)
         snap = _snap(profile, tab)
         button = skills.call_control(snap, "leave" if op == "end_all" else op)
         if not button:
@@ -370,13 +375,9 @@ def _call(args: dict) -> str:
                 return f"Already {SAID[op].lower().rstrip('.')}."
             raise LookupError(f"I can't find the call's button to {op.replace('_', ' ')}")
         act.click(*page.resolve(button))
-        if op == "end_all":
-            ender = _shows(profile, tab, "end_all", CHANGE_S)
-            if not ender:
-                raise LookupError("I pressed leave, but there was no \"End the call for everyone\": only the host has "
-                                  "it")
-            act.click(*page.resolve(ender))
-        elif op in DONE_SIGN:  # the button now offers the opposite: that's how we know it worked
+        if op in ("leave", "end_all"):
+            return _hang_up(profile, tab, op)
+        if op in DONE_SIGN:  # the button now offers the opposite: that's how we know it worked
             if not _shows(profile, tab, DONE_SIGN[op], CHANGE_S):
                 if site != "meet" or op not in MEET_KEYS:
                     raise RuntimeError("the call didn't change (its button is the same)")
@@ -386,6 +387,27 @@ def _call(args: dict) -> str:
         else:
             time.sleep(0.6)  # let the page react before the tab is given back
     return SAID[op]
+
+
+def _hang_up(profile: str, tab: int, op: str) -> str:
+    """After pressing Leave: answer the host's choice box, then check the call is really left.
+    F168 (11-25 00:47 "end this meet" -> "Left the call", but nothing happened): as the host, Meet first asks "Just
+    leave the call" or "End the call for everyone", and Jarvis stopped there. Now leave picks "Just leave the call",
+    end_all picks "End the call for everyone"; a guest gets no box (Leave leaves at once). It is done only when the
+    Leave button is gone or Rejoin shows."""
+    end, chose = time.monotonic() + LEAVE_S, False
+    while time.monotonic() < end:
+        snap = _snap(profile, tab)
+        choice = None if chose else skills.call_control(snap, "end_all" if op == "end_all" else "leave_only")
+        if choice:
+            act.click(*page.resolve(choice))
+            chose = True
+        elif skills.call_control(snap, "left") or not skills.call_control(snap, "leave"):
+            if op == "end_all" and not chose:  # a guest: leaving was all it could do
+                return "Left the call. Only the host can end it for everyone, so it goes on for the others."
+            return SAID[op]
+        time.sleep(0.3)
+    raise RuntimeError("I pressed Leave, but the call is still on")
 
 
 # ---------- web.click: an element by name on the tab in front (F39, F41, F46) ----------

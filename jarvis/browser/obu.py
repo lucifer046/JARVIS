@@ -152,6 +152,15 @@ def call(directory: str, args: list[str], timeout: float = 15.0) -> dict | list:
     return command([*args, "--session-id", SESSION, "--socket", socket_of(directory)], timeout)
 
 
+def launch(directory: str, browser: str = "chrome") -> None:
+    """Open a new window of that profile on the browser's own new-tab page (no address is given, so no extra
+    tab: F155). Chrome starts when it isn't running. Raises Unavailable when the browser isn't installed."""
+    program = shutil.which(BROWSERS.get(browser, browser))
+    if not program:
+        raise Unavailable(f"{browser} isn't installed")
+    LAUNCH([program, f"--profile-directory={directory}"])  # F45: only the asked profile is ever launched
+
+
 def ensure(directory: str, browser: str = "chrome", wait_s: float = CONNECT_WAIT_S) -> None:
     """Make sure a profile is connected: if not, open a window in it and wait for its extension.
     Raises Unavailable with the reason (no extension in that profile, or it never connected)."""
@@ -164,12 +173,9 @@ def ensure(directory: str, browser: str = "chrome", wait_s: float = CONNECT_WAIT
     if not known:
         raise Unavailable(f"Open Browser Use isn't installed in that profile ({directory}); add it from "
                           f"{STORE_URL}")
-    program = shutil.which(BROWSERS.get(browser, browser))
-    if not program:
-        raise Unavailable(f"{browser} isn't installed")
     asked = known[0].get("displayName") or directory
     logger.info("opening a %s window in profile %s (%s) so its extension connects", browser, directory, asked)
-    LAUNCH([program, f"--profile-directory={directory}"])  # F45: only the asked profile is ever launched
+    launch(directory, browser)
     end = time.monotonic() + wait_s
     while time.monotonic() < end:
         time.sleep(0.5)

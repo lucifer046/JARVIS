@@ -18,17 +18,18 @@ DEFAULTS = {
     "assistant": {"name": "Jarvis"},
     "user": {"name": ""},  # how Jarvis greets you; blank = your login name
     "safety": {"level": "task"},  # ask | task | free
-    "voice": {"enabled": True, "name": "M1", "speed": 1.0, "steps": 4},  # steps: 2 fast, 4 normal, 8 best
+    # voice (D178, Phonon): name F1-F5 / M1-M5 (tts/phonon.py VOICE_NAMES); speed 0.8-1.25
+    "voice": {"enabled": True, "name": "M1", "speed": 1.0},
     "log": {"level": "info"},  # debug | info | warning | error
     # stt.primary (D146): groq = Groq Whisper's text is used (Hindi/Hinglish), AssemblyAI is the backup; cloud = the
     # old order (a confident AssemblyAI is used at once).
-    # stt.engine: auto = cloud, local if the cloud fails | cloud | local. keep_open_s: after a turn the cloud
-    # session stays open this long for the next one (no 1.2 s connect, no new-session limit; 0 = close at once)
+    # D176: no local speech engine any more (stt.engine is gone). keep_open_s: after a turn the cloud session
+    # stays open this long for the next one (no 1.2 s connect, no new-session limit; 0 = close at once)
     # second_engine: Groq Whisper also hears every turn (D132; needs GROQ_API_KEY); second_timeout_s: how long a
     # turn waits for it at most when AssemblyAI heard nothing (with AssemblyAI's text: 1.5 s, F85);
     # tail_s: the mic stays open this long after the key comes up (last word not cut);
     # trust_above: AssemblyAI confidence from which a turn acts at once without waiting for Groq
-    "stt": {"engine": "auto", "final_timeout_s": 1.2, "keep_open_s": 30, "second_engine": True,
+    "stt": {"final_timeout_s": 1.2, "keep_open_s": 30, "second_engine": True,
             "second_timeout_s": 3.0, "tail_s": 0.3, "trust_above": 0.75, "primary": "groq"},
     # ui.port: web UI on http://jarvis.localhost:<port> (a free one if busy); ui.chrome_profile: the Chrome
     # profile the "Open full web UI" button uses (D101)

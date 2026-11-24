@@ -223,6 +223,28 @@ def test_a_click_tries_the_page_then_ocr_then_the_screen_agent(monkeypatch):
     assert tried == ["web.click", "screen.click", 'click the "join now"']
 
 
+def test_a_chrome_page_that_cant_be_claimed_hands_over_to_ocr(monkeypatch):
+    """F159 (11-24 22:53): "click on the Restore button" stopped at "Chrome internal tab … cannot be claimed";
+    Chrome's "Restore pages?" bubble is Chrome's own, so OCR (here it finds the word) must still try."""
+    tried = []
+
+    async def submit(action):
+        tried.append(action.kind)
+        if action.kind == "web.click":
+            return Outcome("failed", "browser: Chrome internal tab 1087564297 cannot be claimed", kind=action.kind)
+        return Outcome("done", 'Clicked "Restore".', kind=action.kind)
+
+    monkeypatch.setattr(screen_agent, "_browser_in_front", lambda: True)
+    monkeypatch.setattr(screen_agent, "blocked", lambda: True)  # no look process in this test
+
+    async def scenario():
+        conv = quiet_conversation()
+        conv.gate.submit = submit
+        return await screen_agent.click(conv, {"text": "restore"}, "voice")
+
+    assert asyncio.run(scenario()).status == "done" and tried == ["web.click", "screen.click"]
+
+
 def test_a_click_that_asks_or_is_refused_ends_there(monkeypatch):
     async def submit(action):
         return Outcome("asked", 'Click "Send"?', "tok", action.kind)
@@ -345,7 +367,7 @@ def test_a_search_heard_unsurely_is_checked_first_and_a_sure_one_runs(monkeypatc
 def test_open_chrome_in_workspace_4_moves_its_window_there(monkeypatch):
     """F44 (11-21 09:46): the window stayed where Chrome put it."""
     assert rules.match("open chrome in workspace 4 with my work profile") == \
-        ("browser.open", {"url": "https://www.google.com", "profile": "work", "workspace": "4"})
+        ("browser.open", {"profile": "work", "workspace": "4"})  # F155: a plain window, no Google tab
     where = {"ws": "1"}
     window = lambda: Window("0xc", "google-chrome", "Google - Google Chrome", where["ws"], False, 0, False, 0)  # noqa: E731
     monkeypatch.setattr(hyprland, "windows", lambda hidden=False: [window()])
@@ -358,6 +380,35 @@ def test_open_chrome_in_workspace_4_moves_its_window_there(monkeypatch):
     where["ws"] = "1"
     with pytest.raises(RuntimeError, match="didn't move"):
         browser._place("Google", "4")
+
+
+def test_open_chrome_with_no_site_opens_only_a_window_never_a_google_tab(monkeypatch):
+    """F155 (11-24 22:21): "open Chrome with my work profile" opened the window and a Google tab on top of it."""
+    launched, tabs, moved = [], [], []
+    shown = [Window("0xa", "google-chrome", "Old", "1", False, 0, False, 1)]
+    class Work:  # a stand-in for the Work profile
+        directory, browser, label, name = "Profile 1", "chrome", "Work", "Work"
+
+    def launch(directory, kind="chrome"):
+        launched.append(directory)
+        address = f"0x{len(shown) + 10:x}"  # a new window each time
+        shown.insert(0, Window(address, "google-chrome", "New Tab - Google Chrome", "1", False, 0, False, 0))
+    monkeypatch.setattr(browser, "profile_for", lambda words: Work)
+    monkeypatch.setattr(obu, "launch", launch)
+    monkeypatch.setattr(obu, "open_tab", lambda directory, url: tabs.append(url))
+    monkeypatch.setattr(hyprland, "windows", lambda hidden=False: list(shown))
+    monkeypatch.setattr(hyprland, "move_to_workspace", lambda w, ws: moved.append((w.address, ws)))
+    monkeypatch.setattr(hyprland, "go_to_workspace", lambda ws: None)
+
+    assert browser._open({"profile": "work"}) == "Opened Chrome in Work."
+    assert browser._open({"profile": "work", "workspace": "4"}) == "Opened Chrome in Work on workspace 4."
+    assert launched == ["Profile 1", "Profile 1"] and tabs == []  # no tab, so no google.com
+    assert moved == [("0xc", "4")] and browser._opened({"profile": "work"}, None)
+
+    monkeypatch.setattr(obu, "launch", lambda directory, kind="chrome": None)  # Chrome never shows a window
+    monkeypatch.setattr(browser.time, "sleep", lambda s: None)
+    with pytest.raises(RuntimeError, match="didn't open a window"):
+        browser._open({"profile": "work"})
 
 
 def test_screen_point_is_a_registered_gate_action_that_names_what_it_clicks():

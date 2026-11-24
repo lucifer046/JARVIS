@@ -17,7 +17,7 @@ Omarchy · Arch · Hyprland · Wayland · PipeWire — Python 3.13 / 3.14
 
 | | |
 |---|---|
-| **Talk or just say "Jarvis"** | Push-to-talk (Super+Z) or hands-free with a wake word. Two speech engines hear every turn (AssemblyAI + Groq Whisper); English, Hindi and Hinglish all work; Jarvis answers in English and says Hindi song names and Hindi messages in its Hindi voice. After `python run.py enrol`, only your voice can make it change things. |
+| **Talk or just say "Jarvis"** | Push-to-talk (Super+Z); hands-free with a wake word is paused for now (D176). Two speech engines hear every turn (AssemblyAI + Groq Whisper); English, Hindi and Hinglish all work; Jarvis answers in English and says Hindi song names and Hindi messages in its Hindi voice. After `python run.py enrol`, only your voice can make it change things. |
 | **Controls your desktop** | Apps, windows, workspaces, keys, mouse, media, volume, brightness, Wi-Fi, Bluetooth, power, timers. It can also read the screen with OCR and click what it finds, and when words aren't enough its screen agent looks at the screen and moves the real pointer (v1.30). |
 | **Fast for known commands** | Instant rules and a local classifier answer simple requests in about half a second, with no cloud call. |
 | **Smart for hard ones** | Claude Haiku (through your own `claude -p`), Sonnet for hard requests, and Groq or a local LM Studio model as backups when Claude is unavailable. |
@@ -35,8 +35,8 @@ Full list of features: [FEATURES](docs/FEATURES.md). How to use it: [USER-MANUAL
 
 ```
  mic ─▶ speech-to-text ─▶ brain ─▶ safety gate ─▶ hands ─▶ verify ─▶ voice
-        cloud, local       │         every action   desktop          Supertonic
-        fallback           │         goes here      or browser
+        AssemblyAI +       │         every action   desktop          Phonon
+        Groq (cloud)       │         goes here      or browser
                            ├─ instant rules          (fast path)
                            ├─ local classifier       (LM Studio)
                            ├─ Claude Haiku           (claude -p)
@@ -57,7 +57,7 @@ Jarvis is built from two earlier projects: Auren's accurate hearing, cloud brain
 Needs Python 3.13 or 3.14 on Linux. `uv` is used if installed (faster), otherwise `venv` + `pip`.
 
 ```bash
-python setup.py             # once: .venv + libraries + ~/.jarvis + speech models (~900 MB)
+python setup.py             # once: .venv + libraries + ~/.jarvis + speech models (~100 MB)
 python setup.py --desktop   # once: Super+Z/Y, Super+Shift+J, the bar panel (undo: --undo-desktop)
 python setup.py --gesture   # optional: hand gestures (OpenCV + MediaPipe); then say "turn on hand gestures"
 python run.py               # start Jarvis (sets itself up first if needed)

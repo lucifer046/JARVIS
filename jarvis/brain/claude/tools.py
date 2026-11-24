@@ -348,7 +348,13 @@ def result_text(outcomes: list) -> tuple[str, bool]:
     """The tool result Claude reads: (text, is_error). Screen text is marked untrusted (brain.md §2)."""
     lines, failed = [], False
     for outcome in outcomes:
-        if outcome.status == "asked":
+        if outcome.status == "asked" and outcome.fingerprint:
+            # D174: a phone at "free": no question; the phone's fingerprint prompt is already open
+            lines.append("NOT DONE YET - waiting for the owner's fingerprint on the phone (its prompt is open). If "
+                         "the request has more steps after this one, call their tools now, in order: Jarvis keeps "
+                         "them and runs them after the fingerprint. Ask no question; say only \"Touch the "
+                         "fingerprint sensor.\" and stop.")
+        elif outcome.status == "asked":
             # F4: an unrecognised voice's question is answered by a key or a button, not a spoken yes
             ending = "I didn't recognise your voice: press Super Y or click Yes." if outcome.key_only \
                 else "Say yes or no."

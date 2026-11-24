@@ -2,6 +2,10 @@
 
 Decisions this doc implements: D2 (push-to-talk + hands-free), D3 (accuracy first), D4 (cloud primary, local fallback), D5 (English, Indian accent).
 
+> **Now (D176, 2026-11-25):** the local Parakeet engine is removed (no local fallback; AssemblyAI + Groq Whisper
+> only, both down = nothing heard) and hands-free is paused (`services/handsfree.py` `PAUSED`). Where this doc
+> describes the local fallback or hands-free as running, that is history.
+
 > **As built (v1.6, D87):** `jarvis/audio/capture.py` (mic + WAV stand-in + mic health), `jarvis/stt/cloud.py` (AssemblyAI v3 session: open at key-down, ForceEndpoint at key-up, kept open 30 s for the next turn, then a clean close, D113), `jarvis/stt/local.py` (Parakeet, lazy load ~2 s / ~1 GB, unload after 10 min idle), `jarvis/stt/repair.py` (`~/.jarvis/config/vocab.txt` → keyterms; sound-alike repair with Kayra's rules), `jarvis/stt/listen.py` (one push-to-talk turn, cloud → local fallback, `Heard` with engine/confidence/repairs/timings, logged every turn). Measured on recordings: final text **~0.18 s after key release** (cloud), 0.14 s (local, model loaded); mic opens in ~100 ms. Settings: `stt.engine` (auto | cloud | local), `stt.final_timeout_s`, `stt.keep_open_s`.
 
 ## 1. Why Kayra mishears (root causes, from your own docs)
@@ -81,8 +85,8 @@ PipeWire mic ──► capture (sounddevice / pw-record, 16k mono, 20–50 ms fr
   text, Groq gets the full `stt.second_timeout_s` (3 s).
 - **Empty cloud no longer costs 1.8 s:** once Groq has words, the cloud gets 0.25 s more (`GRACE_S`) to show any
   word, then `CloudSession.finish(enough=…)` stops waiting.
-- Only a cloud-only answer can be "unsure" (Groq gives no word confidence). If both ears fail, the local
-  Parakeet engine answers as before. `stt.second_engine: false` turns the second ear off.
+- Only a cloud-only answer can be "unsure" (Groq gives no word confidence). If both ears fail, the turn heard
+  nothing (D176: the local Parakeet engine is gone). `stt.second_engine: false` turns the second ear off.
 - **Measurement:** one line per turn in `~/.jarvis/data/hearing.jsonl` (AssemblyAI's text and confidence,
   Groq's text, language and time, what was chosen and why; no audio). `usertests/stt.py --record` records the
   phrase set in your voice; `--phrases` runs it through both ears and counts empty / wrong results.

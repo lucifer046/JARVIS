@@ -1,7 +1,7 @@
 """What the owner's spoken answers mean to the WhatsApp reply loop (split out of services/whatsapp_reply.py).
 
     said = words("Let's skip.")          # -> "skip": lowercase, no polite words around it
-    skip_like("the skip", local=True)    # -> True (F22: how "skip" was misheard)
+    skip_like("let me skip")             # -> True (a short answer with "skip" in it)
     reply_words("reply that we start at 5")   # -> "we start at 5"
 
 Exact word lists (SKIP, END, SEND_ALL, ONE_BY_ONE) and patterns found anywhere in a longer answer
@@ -19,8 +19,8 @@ FOCUS_S = 600  # F2: the chat you worked on is "that group" for 10 minutes
 FOCUS: dict = {}  # {"group", "at"}: the chat last read, opened, sent to or deleted in (see set_focus)
 
 SKIP = {"skip", "skip it", "skip this", "skip this one", "next", "next one", "pass"}
-# how the LOCAL engine (Parakeet) heard "skip" when the cloud failed (log 2026-11-17 02:07): counted as skip only
-# when the local engine heard them, so a cloud-heard "escape" can still be a real reply (owner's choice)
+# how "skip" was misheard (the old local engine on 11-17; the cloud's "no escape" on 11-21). Now used only after a
+# leading "no" ("no escape" = "no, skip"): alone, "escape" can be a real reply (owner's choice)
 LOCAL_SKIP = {"escape", "es que", "esquipa", "it's good", "its good", "it's it's", "its its"}
 END = {"later", "leave it", "leave it for later", "stop", "cancel", "that's all", "thats all", "enough", "done",
        "leave the rest", "not now"}
@@ -51,13 +51,10 @@ YES_REMIND = re.compile(r"\b(remind me|set (a |the )?reminders?|(yes|yeah|sure|o
 FILLER = re.compile(r"^((let'?s|lets|please|okay|ok|just|then|so|no|nah)[,.]?\s+)+|(\s+(it|please|then|for now))+$")
 
 
-def skip_like(said: str, local: bool) -> bool:
-    """Does this mean "skip"? F22 (11-20 20:37): the local engine heard "skip" as "The skip" and "Es que", and both
-    were asked about ("Did you say: The skip?"). A short answer with "skip" in it counts, and so does a local
-    mishearing that starts with "sk" or is on the LOCAL_SKIP list."""
-    if said in SKIP or (len(said.split()) <= 3 and re.search(r"\bskip", said)):
-        return True
-    return local and (said in LOCAL_SKIP or said.startswith("sk") or said.removeprefix("the ") in LOCAL_SKIP)
+def skip_like(said: str) -> bool:
+    """Does this mean "skip"? F22 (11-20 20:37): "The skip" was asked about ("Did you say: The skip?").
+    A short answer with "skip" in it counts. (The local engine's own mishearings were dropped with it, D176.)"""
+    return said in SKIP or (len(said.split()) <= 3 and re.search(r"\bskip", said) is not None)
 
 
 def words(text: str) -> str:

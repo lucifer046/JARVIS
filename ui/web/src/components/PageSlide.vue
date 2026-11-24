@@ -1,6 +1,6 @@
-<!-- PageSlide: shows one page of a paged list and moves smoothly to the next (D119).
-     The old page slides out and fades while the new one slides in from the side you are going (‹ or ›), its rows
-     arriving one after another (theme.css .pageset), and the box eases to the new page's height instead of jumping.
+<!-- PageSlide: shows one page of a paged list and changes to the next smoothly (D119).
+     The old page fades out while the new one fades in, and the box eases to the new page's height instead of
+     jumping. F162 (2026-11-24): no sideways slide, blur or rows arriving one after another any more.
      Use: <PageSlide :p="pages" :k="filter"><div class="rows"> rows of pages.shown </div></PageSlide>
        p: the object from paged(); k: anything else that changes the list (a filter), so a new filter slides too.
      The slot should be one wrapper element (it keeps the list's own grid or row style). -->
@@ -22,24 +22,20 @@ onUnmounted(() => watcher?.disconnect());
 <template>
   <div class="slides" :style="{ height }">
     <div ref="inner" class="inner">
-      <Transition :name="p.dir < 0 ? 'flip-back' : 'flip-on'">
-        <div :key="`${p.page}|${k}`" class="pageset"><slot /></div>
+      <Transition name="swap">
+        <div :key="`${p.page}|${k}`"><slot /></div>
       </Transition>
     </div>
   </div>
 </template>
 
 <style scoped>
-/* clip the sideways slide, but leave room for the rows' shadows */
-.slides { position: relative; overflow: clip; overflow-clip-margin: 10px; transition: height 420ms var(--ease); }
+/* clip while the two pages overlap, but leave room for the rows' shadows */
+.slides { position: relative; overflow: clip; overflow-clip-margin: 10px; transition: height var(--slide); }
 .inner { position: relative; }
-/* both pages are on screen at once: the leaving one lies on top of the arriving one, out of the flow,
+/* both pages are on screen for a moment: the leaving one lies on top of the arriving one, out of the flow,
    so the height follows the new page only */
-.flip-on-leave-active, .flip-back-leave-active { position: absolute; top: 0; left: 0; width: 100%;
-  transition: opacity 220ms ease-out, transform 320ms var(--ease), filter 220ms ease-out; }
-.flip-on-enter-active, .flip-back-enter-active { transition: opacity 420ms var(--ease), transform 520ms var(--ease); }
-.flip-on-enter-from { opacity: 0; transform: translateX(36px); }
-.flip-on-leave-to { opacity: 0; transform: translateX(-28px) scale(0.985); filter: blur(2px); }
-.flip-back-enter-from { opacity: 0; transform: translateX(-36px); }
-.flip-back-leave-to { opacity: 0; transform: translateX(28px) scale(0.985); filter: blur(2px); }
+.swap-leave-active { position: absolute; top: 0; left: 0; width: 100%; transition: opacity 160ms ease-in; }
+.swap-enter-active { transition: opacity var(--glide) var(--glide-ease); } /* F163: the app's shared timing */
+.swap-enter-from, .swap-leave-to { opacity: 0; }
 </style>

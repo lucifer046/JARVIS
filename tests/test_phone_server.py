@@ -421,3 +421,76 @@ def test_audio_cancel_drops_a_half_said_command_and_keeps_the_connection(monkeyp
 
     got, target, turn, live = run_phone(check, plain=True)
     assert got["cancelled"] and "origin" not in got and target == "pc" and turn is None and len(live) == 1
+
+
+# ---------- v1.32 part 1 (D175): settings from the phone, owner-only changes signed ----------
+
+def test_a_signed_change_runs_once_for_exactly_what_was_signed():
+    """The safety level and WhatsApp's own-only settings come through POST /api/signed: the signature covers the
+    exact payload, works once, and runs the command with origin "signed:<id>"."""
+    import json
+
+    seen = []
+
+    async def handler(args, origin):
+        seen.append((args, origin))
+        return "ok"
+
+    handlers = {name: handler for name in ("level", "whatsapp_mode", "set_secret", "whatsapp_forget")}
+
+    async def check(client, server, conv):
+        got = pair()
+        key, token, at = got["approval_key"], got["token"], int(time.time())
+
+        async def send(payload, nonce, signed_payload=None):
+            signature = sign(key, "signed", signed_payload or payload, nonce, at)
+            r = await client.post("/api/signed", headers=auth(token),
+                                  json={"payload": payload, "nonce": nonce, "at": at, "signature": signature})
+            return r.status
+
+        free = json.dumps({"command": "level", "args": {"level": "free"}})
+        task = json.dumps({"command": "level", "args": {"level": "task"}})
+        return [await send(free, "n1"),  # good
+                await send(free, "n1"),  # the same nonce again
+                await send(free, "n2", signed_payload=task),  # signed "task", sent "free"
+                await send(json.dumps({"command": "set_secret", "args": {}}), "n3"),  # not owner-only: PC only
+                await send(json.dumps({"command": "whatsapp_forget", "args": {}}), "n4"),  # PC only
+                (await client.post("/api/whatsapp_mode", headers=auth(token), json={})).status], got["device_id"]
+
+    codes, device = run_phone(check, handlers)
+    assert codes == [200, 403, 403, 403, 403, 403]
+    assert seen == [({"level": "free"}, f"signed:{device}")]
+
+
+def test_a_signed_free_is_not_asked_again_and_whatsapp_owner_checks_accept_it():
+    """The fingerprint was the approval: set_level from "signed:<id>" applies at once; a plain phone origin still
+    can't change a WhatsApp group's mode."""
+    from jarvis.actions import gate
+
+    async def scenario():
+        conv = quiet_conversation()
+        said = await conv.set_level("free", "signed:abc")
+        return said, config.get("safety.level")
+
+    said, level = asyncio.run(scenario())
+    assert said == "Safety level is now free." and level == "free"
+    assert gate.by_owner("signed:abc") and gate.by_owner("ui") and not gate.by_owner("remote:abc")
+
+
+def test_the_settings_screen_may_read_its_parts_but_not_change_protected_keys():
+    async def handler(args, origin):
+        return "ok"
+
+    names = ("settings_schema", "vocab", "handsfree", "whatsapp", "whatsapp_sent", "whatsapp_check", "set")
+    handlers = {name: handler for name in names}
+
+    async def check(client, server, conv):
+        token = pair()["token"]
+        codes = [(await client.post(f"/api/{name}", headers=auth(token), json={})).status for name in names[:-1]]
+        codes.append((await client.post("/api/set", headers=auth(token),
+                                        json={"key": "phone.enabled", "value": False})).status)
+        codes.append((await client.post("/api/set", headers=auth(token),
+                                        json={"key": "safety.level", "value": "free"})).status)
+        return codes
+
+    assert run_phone(check, handlers) == [200] * 6 + [403, 403]
