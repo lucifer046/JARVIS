@@ -160,7 +160,7 @@ def test_a_switched_off_group_is_outside_too():
 def test_every_send_and_delete_asks_and_no_brain_reaches_them_directly():
     from jarvis.actions import policy, registry
 
-    for kind in ("whatsapp.send", "whatsapp.delete_own"):
+    for kind in ("whatsapp.send", "whatsapp.delete_own", "whatsapp.edit"):
         spec = registry.get(kind)
         decisions = [policy.classify(Action(kind, {"group": EVENTS, "text": "hi"}, "claude"), spec, level).decision
                      for level in ("ask", "task", "free")]
@@ -195,7 +195,7 @@ def test_the_dry_check_sends_nothing_even_when_auto_would(monkeypatch):
         async def request(self, cmd, args=None, timeout=0, test=False):
             self.asked.append((cmd, dict(args or {})))
             if cmd == "unread":
-                return [{"group": EVENTS, "unread": 1, "time": ""}]
+                return {"groups": [{"group": EVENTS, "unread": 1, "time": ""}], "partial": False}
             if cmd == "read":
                 return {"group": EVENTS, "messages": [message(1, "is the hall booked?")]}
             if cmd == "me":  # D131: only reads the account's name
@@ -221,3 +221,25 @@ def test_an_auto_send_that_broke_a_limit_is_never_counted_down_at_free():
     args = {"group": EVENTS, "text": "hi", "auto": True}  # no community set up: auto_refusal says no -> floor
     assert policy.classify(Action("whatsapp.send", args, "whatsapp"), spec, "free").decision == "CONFIRM"
     assert policy.classify(Action("whatsapp.send", args, "claude"), spec, "free").decision == "COUNTDOWN"
+
+
+def test_claude_is_told_whatsapps_op_close_closes_only_the_chat():
+    """F117 (11-22 01:51): "Close WhatsApp and open my mail" closed only the open chat. Both the whatsapp and the apps
+    tool now say op close of whatsapp is the chat, and closing WhatsApp itself is apps op close."""
+    texts = {tool["name"]: tool["description"] for tool in tools.TOOLS}
+    assert "close only the CHAT" in texts["whatsapp"] and "apps op close, name whatsapp" in texts["whatsapp"]
+    assert "Close WhatsApp\" = op close, name whatsapp" in texts["apps"]
+    whatsapp_tool = next(tool for tool in tools.TOOLS if tool["name"] == "whatsapp")
+    assert "from_clipboard" in json.dumps(whatsapp_tool)  # F121
+
+
+def test_claude_is_told_to_edit_in_place_to_tag_and_not_to_offer_closing_whatsapp():
+    """F135 (11-23 15:51): "edit the last message" became delete + send. F138: after the chat close failed, Claude
+    offered to close WhatsApp itself. F142: tags go in `tag`, not in the text."""
+    whatsapp_tool = next(tool for tool in tools.TOOLS if tool["name"] == "whatsapp")
+    text = whatsapp_tool["description"]
+    assert "edit" in whatsapp_tool["inputSchema"]["properties"]["op"]["enum"]
+    assert {"tag", "old", "new"} <= set(whatsapp_tool["inputSchema"]["properties"])
+    assert "NEVER done as delete + send" in text and "never put the @names in text" in text
+    assert "never offer to close WhatsApp unless asked" in text
+

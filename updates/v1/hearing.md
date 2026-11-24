@@ -103,3 +103,5 @@ Synthetic speech is not your voice: the numbers that decide "is it better?" come
 - 2026-11-21 — fixed in [v1.30](v1.30.md) — F43: free words heard below 0.80 are read back before use.
 - 2026-11-21 — fixed in [v1.30](v1.30.md) — F96: Groq first, AssemblyAI second (D146); one Devanagari converter; read-back filter narrowed.
 - 2026-11-21 — fixed in [v1.30](v1.30.md) — F85: a slow Groq is waited for at most 1.5 s when AssemblyAI has text.
+- 2026-11-22: F123 (Hindi from Groq wins), F124 (longer wait when the cloud is unsure), F125 (spelling) — see [v1.27](v1.27.md).
+- 2026-11-22: F129 (Hindi names from a Hindi-script transcript; merge model fixed) — see [v1.27](v1.27.md).

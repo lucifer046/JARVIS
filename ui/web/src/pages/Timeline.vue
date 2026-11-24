@@ -10,7 +10,7 @@ import PageSlide from "../components/PageSlide.vue";
 import Pager from "../components/Pager.vue";
 import Seg from "../components/Seg.vue";
 import Stat from "../components/Stat.vue";
-import { TIER_COLOURS, clock, jarvis, median, paged } from "../jarvis.js";
+import { TIER_COLOURS, clock, jarvis, median, paged, tierName } from "../jarvis.js";
 
 const range = ref(20);
 const RANGES = [{ value: 10, label: "Last 10" }, { value: 20, label: "Last 20" }, { value: 200, label: "All" }];
@@ -26,11 +26,11 @@ const heard = computed(() => stat(turns.value, "heard"));
 const first = computed(() => stat(turns.value, "first_words"));
 const total = computed(() => stat(turns.value, "total"));
 const tiers = computed(() => {
-  // Who answered each turn: control word, action, placeholder (the brain arrives in v1.12) …
+  // Who answered each turn, in words (TIER_WORDS): control word, instant rule, Claude …
   const counts = {};
   for (const t of turns.value) counts[t.tier || "other"] = (counts[t.tier || "other"] || 0) + 1;
   return Object.entries(counts).sort((a, b) => b[1] - a[1])
-    .map(([label, value]) => ({ label, value, color: TIER_COLOURS[label] || "var(--taupe)" }));
+    .map(([tier, value]) => ({ label: tierName(tier), value, color: TIER_COLOURS[tier] || "var(--taupe)" }));
 });
 const newestFirst = computed(() => [...turns.value].reverse());
 const turnPages = paged(newestFirst, 10);
@@ -54,24 +54,24 @@ function exportCsv() {
 
 <template>
   <div class="page">
-    <div class="head rise">
+    <div class="head">
       <div><h1>Timeline</h1><p class="muted">How fast Jarvis hears you, decides, and starts answering.</p></div>
       <div class="tools"><Seg v-model="range" :options="RANGES" />
         <button class="btn dark" @click="exportCsv" :disabled="!turns.length"><Icon name="download" :size="16" />Export CSV</button></div>
     </div>
 
     <div class="stats">
-      <Stat class="rise" data-i="1" icon="chat" label="Turns" :value="turns.length" :note="`of ${jarvis.turns.length} saved`" />
-      <Stat class="rise" data-i="2" icon="ear" label="Heard after release" :value="heard" unit="ms"
+      <Stat icon="chat" label="Turns" :value="turns.length" :note="`of ${jarvis.turns.length} saved`" />
+      <Stat icon="ear" label="Heard after release" :value="heard" unit="ms"
             :delta="change(heard, stat(earlier, 'heard'))" good="down" note="vs earlier turns" />
-      <Stat class="rise" data-i="3" icon="wave" label="First words" :value="first" unit="ms"
+      <Stat icon="wave" label="First words" :value="first" unit="ms"
             :delta="change(first, stat(earlier, 'first_words'))" good="down" note="vs earlier turns" />
-      <Stat class="rise" data-i="4" icon="clock" label="Whole turn" :value="total" unit="ms"
-            :delta="change(total, stat(earlier, 'total'))" good="down" note="median" />
+      <Stat icon="clock" label="Whole turn" :value="total" unit="ms"
+            :delta="change(total, stat(earlier, 'total'))" good="down" note="vs earlier turns" />
     </div>
 
     <div class="row2">
-      <section class="card rise" data-i="5">
+      <section class="card">
         <div class="between"><div><h2>Response time per turn</h2><p class="faint small">Hover the chart to compare any turn.</p></div>
           <div class="legend"><span><i class="accent"></i>first words</span><span><i class="choc-dot"></i>heard</span></div></div>
         <AreaChart v-if="turns.length" :height="280" unit=" ms" :labels="turns.map((t) => clock(t.at))"
@@ -79,20 +79,20 @@ function exportCsv() {
                              { name: 'heard', color: 'var(--ink)', fill: false, values: turns.map((t) => t.ms?.heard ?? null) }]" />
         <p v-else class="faint empty">No turns yet. Press Super+Z and talk, or type in the bar above.</p>
       </section>
-      <section class="card rise" data-i="6">
+      <section class="card">
         <h2>Who answered</h2>
         <Donut v-if="tiers.length" :segments="tiers" :title="String(turns.length)" caption="turns" />
         <p v-else class="faint empty">—</p>
       </section>
     </div>
 
-    <section class="card panel rise" data-i="7">
+    <section class="card panel">
       <h2>Turns</h2>
       <PageSlide :p="turnPages" :k="range"><TransitionGroup name="list" tag="div" class="turns">
         <div v-for="t in turnPages.shown" :key="t.id" class="turn">
           <span class="faint mono">{{ clock(t.at) }}</span>
           <span class="text"><b>{{ t.text || "…" }}</b><span class="faint"> → {{ t.reply || t.status }}</span></span>
-          <span class="chip" :style="{ color: TIER_COLOURS[t.tier] || 'var(--ink-2)' }">{{ t.tier || "—" }}</span>
+          <span class="chip" :style="{ color: TIER_COLOURS[t.tier] || 'var(--ink-2)' }">{{ tierName(t.tier) }}</span>
           <span class="stages inset" :title="`heard ${t.ms?.heard ?? '–'} · decided ${t.ms?.decided ?? '–'} · first words ${t.ms?.first_words ?? '–'} · total ${t.ms?.total} ms`">
             <span class="s heard" :style="{ width: ((t.ms?.heard || 0) / widest) * 100 + '%' }"></span>
             <span class="s speak" :style="{ width: (((t.ms?.first_words || 0) - (t.ms?.heard || t.ms?.decided || 0)) / widest) * 100 + '%' }"></span>

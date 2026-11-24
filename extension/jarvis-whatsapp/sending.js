@@ -2,12 +2,13 @@
 // context, so it uses that file's helpers (openChat, until, click, scrollerOf, $, $$, text, plain, icons).
 //
 // Commands, each asked by Jarvis only after the owner said yes to a read-back (the safety gate):
-//   send(group, text, reply_to, dry)  type the text (lines kept, as a quoted reply when reply_to is given) and
-//                                     send it. Answers {id, status: sent | pending | unconfirmed, checked, detail}.
-//                                     dry = type it, check it, then clear the box: nothing is sent (testing)
-//   delete_own(group, message)        "Delete for everyone" on one of the owner's own messages
-//   probe_send(group)                 how the chat's sending parts and messages are built: test ids, roles,
-//                                     icon names, counts and lengths only; never message text or names
+//   send(group, text, reply_to, dry, tags)  type the text (lines kept, as a quoted reply when reply_to is given)
+//                                     and send it. Answers {id, status: sent | pending | unconfirmed, checked,
+//                                     detail, text}. dry = type it, check it, then clear the box: nothing is sent.
+//                                     tags = people to @mention first (F142): each picked from WhatsApp's own list
+//                                     of the group's members (clicked); "all" = WhatsApp's @all row, or the
+//                                     plain words "@all" when the group has none (then listed in plain_tags)
+//   (delete_own and edit_own live in editing.js, probe_send in probe.js)
 //
 // Rules that keep a wrong send from happening:
 //   - the group was checked against the allowed list in content.js before this runs;
@@ -21,7 +22,8 @@
 // compared by their letters and digits only (emoji, quote styles and *bold* marks don't matter).
 
 /* global SELECTORS, MENU_WORDS, TICK_WORDS, openChat, openChatName, until, click, scrollerOf, isOwn, tickMarks, $, $$,
-   text, plain, icons, ClipboardEvent, DataTransfer, InputEvent */
+   text, plain, icons, key, ClipboardEvent, PointerEvent, DataTransfer, InputEvent, dialogs, dialogWords, cancelDialog,
+   selectModeButton, leaveSelectMode */
 
 const MAX_TEXT = 4000;  // WhatsApp's own limit is far higher; a longer text here is a mistake
 
@@ -236,7 +238,7 @@ function menuItem(name) {
   const byId = $(SELECTORS[name]);
   if (byId) return byId.closest("li, [role='menuitem'], [role='button']") || byId;
   const words = MENU_WORDS[name] || [];
-  const icon = { menuReply: /(^|-)reply(-|$)/, menuDelete: /(^|-)delete(-|$)/ }[name];
+  const icon = { menuReply: /(^|-)reply(-|$)/, menuDelete: /(^|-)delete(-|$)/, menuEdit: /(^|-)edit(-|$)/ }[name];
   return menuItems().find((item) => words.includes(plain(item).toLowerCase()))
     || (icon ? menuItems().find((item) => icons(item).some((i) => icon.test(i))) : null) || null;
 }
@@ -253,41 +255,51 @@ function closeMenu() {
   if (panel) click(panel);
 }
 
-async function openMenu(message) {
+async function openMenu(message, waitMs = 1500) {
   // Open a message's menu: hover it and click its arrow, or right-click its bubble. True when a MESSAGE menu is
-  // open (a chat menu that opened instead is closed again).
+  // open (a chat menu that opened instead is closed again). waitMs: how long each way waits for the menu.
   const bubble = $("[data-pre-plain-text]", message) || message.firstElementChild || message;
   for (const type of ["mouseover", "mouseenter", "mousemove"]) {
     bubble.dispatchEvent(new MouseEvent(type, { bubbles: true, view: window }));
   }
   const arrow = await until(() => $(SELECTORS.messageMenuButton, message)
-    || $$("button, [role='button']", message).find((b) => icons(b).some((i) => /chevron|down-context|menu/.test(i))), 1500);
+    || $$("button, [role='button']", message).find((b) => icons(b).some((i) => /chevron|down-context|menu/.test(i))), waitMs);
   if (arrow) {
     click(arrow.closest("button, [role='button']") || arrow);
-    if (await until(messageMenuOpen, 1500)) return true;
+    if (await until(messageMenuOpen, waitMs)) return true;
   }
   bubble.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, view: window, button: 2 }));
-  if (await until(messageMenuOpen, 1500)) return true;
+  if (await until(messageMenuOpen, waitMs)) return true;
   if (menuItems().length) closeMenu();
   return false;
 }
 
-async function pick(message, name) {
-  // Open a message's menu and pick one item ("menuReply", "menuDelete").
-  if (!(await openMenu(message))) throw new Error("I couldn't open the message's menu");
+async function pick(message, name, refind) {
+  // Open a message's menu and pick one item ("menuReply", "menuDelete", "menuEdit"). refind: finds the message
+  // again. F136 (11-23 15:51): the menu of a message sent 25 s earlier didn't open; WhatsApp had drawn that
+  // bubble again, so the element in hand was stale. One more try on the message found again, waiting longer.
+  let opened = await openMenu(message);
+  if (!opened && refind) {
+    const again = await refind();
+    opened = !!again && await openMenu(again, 3000);
+  }
+  if (!opened) throw new Error("I couldn't open the message's menu");
   const item = menuItem(name);
   if (!item) {
     closeMenu();
-    throw new Error(`the message's menu has no "${(MENU_WORDS[name] || [name])[0]}" item that I recognise`);
+    const word = (MENU_WORDS[name] || [name])[0];
+    throw new Error(name === "menuEdit"
+      ? "the message's menu has no Edit (WhatsApp allows edits only for about 15 minutes after sending)"
+      : `the message's menu has no "${word}" item that I recognise`);
   }
   click(item);
 }
 
 // ---------- send ----------
 
-async function send(group, message, replyTo, dry) {
-  // Send `message` to the group (as a reply to `replyTo` when given). With dry, type and check it, then empty
-  // the box: {dry: true, lines, sendButton, emptied}.
+async function send(group, message, replyTo, dry, tags) {
+  // Send `message` to the group (as a reply to `replyTo` when given), after @mentions of `tags` (F142). With dry,
+  // type and check it, then empty the box: {dry: true, lines, sendButton, emptied, typed}.
   // 1. what may be sent at all
   if (!message.trim()) throw new Error("there's nothing to send");
   if (message.length > MAX_TEXT) throw new Error("that message is too long");
@@ -310,167 +322,145 @@ async function send(group, message, replyTo, dry) {
   const before = new Set(drawn.map((e) => e.getAttribute("data-id")));
   const lastBefore = drawn[drawn.length - 1] || null;
   if (!(await focusBox(box))) throw new Error("I couldn't put the cursor in WhatsApp's message box");
+  // the @mentions first (each one picked from WhatsApp's list); `typed` = everything the message will show
+  const mentioned = await typeMentions(box, tags || []);
+  const prefix = mentioned.shown;
+  const typed = prefix ? `${prefix} ${message}` : message;
   await typeLines(box, message);
   if (!(await until(() => text(box), 1000)) && (await focusBox(box))) await typeLines(box, message);
-  if (!(await until(() => same(text(box), message), 2000))) {
-    const why = difference(text(box), message);
+  if (!(await until(() => same(text(box), typed), 2000))) {
+    const why = difference(text(box), typed);
     await clearBox(box);
     throw new Error(`the text in WhatsApp's box didn't match (${why}), so I cleared it and sent nothing`);
   }
   const button = await until(sendButton, 2000);
   if (dry) {  // testing: everything up to Send, then the box is emptied
     await clearBox(box);
-    return { dry: true, lines: lines(message).length, sendButton: !!button, emptied: !text(box) };
+    return { dry: true, lines: lines(message).length, sendButton: !!button, emptied: !text(box), typed,
+             plain_tags: mentioned.plain };
   }
   // 5. send: the Send button, or Enter in the box when the button isn't found. From here on, never throw.
   if (button) click(button);
   else box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true }));
   // 6. the postcondition: a NEW message below the old ones with these words (waited for first); only after that
   // wait, a new one the bubble says is yours (its words unreadable). Then its tick.
-  const match = () => newAfter(before, lastBefore).find((e) => same(shownText(e), message));
+  const match = () => newAfter(before, lastBefore).find((e) => same(shownText(e), typed));
   const appeared = (await until(match, 8000))
     || (await until(() => newAfter(before, lastBefore).find((e) => isOwn(e) === true), 2000));
   if (!appeared) {
     const fresh = newAfter(before, lastBefore).length;
-    return { id: "", status: "unconfirmed", checked: false,
+    return { id: "", status: "unconfirmed", checked: false, text: typed, plain_tags: mentioned.plain,
              detail: `no new message of yours appeared (the box ${text(box) ? "still has text" : "is empty"}; ` +
                      `${messageRows().length} messages drawn, ${fresh} new)` };
   }
   const mine = match() || appeared;
-  const checked = same(shownText(mine), message);
+  const checked = same(shownText(mine), typed);
   const tick = await until(() => ticked(mine), 15000);
-  return { id: mine.getAttribute("data-id"), status: tick ? "sent" : "pending", checked,
+  return { id: mine.getAttribute("data-id"), status: tick ? "sent" : "pending", checked, text: typed,
+           plain_tags: mentioned.plain,
            detail: checked ? "" : `a new message of yours appeared, but its text read back differently ` +
-                                  `(${difference(shownText(mine), message)})` };
+                                  `(${difference(shownText(mine), typed)})` };
 }
 
-// ---------- delete_own ----------
+// ---------- @mentions (F142, F144) ----------
+//
+// WhatsApp opens a list of the group's people when "@" is typed in the box; a mention is real (blue, notifies)
+// only when a row of that list is CLICKED. F144 (11-23 17:28): "@all" was typed but WhatsApp's @all row was never
+// clicked, and the send still said done. The rows were looked for only by a few roles inside the open chat and named
+// by their whole text ("@all Notify everyone …" never equals "all"). Now the list is found by what APPEARED after
+// "@" (any clickable part, anywhere on the page), the @all row by its words, and nothing is sent when the list
+// can't be seen or a click doesn't take.
 
-async function deleteOwn(group, id, expected) {
-  // "Delete for everyone" on one of the owner's own messages, only after their yes to a read-back of its words
-  // (`expected`): the message must be yours AND say those words. Answers {id, deleted: true}.
-  await openChat(group);
-  toNewest();
-  const fits = (e) => e && isOwn(e) === true && (!expected || letters(shownText(e)) === letters(expected));
-  // the newest messages first (where it nearly always is), then by its id further up; if the id points at a
-  // different bubble, your newest message with exactly those words is the one read back
-  let message = messageRows().slice(-30).reverse().find((e) => e.getAttribute("data-id") === id && fits(e));
-  if (!message) {
-    const byId = await findMessage(id);
-    message = fits(byId) ? byId : null;
-  }
-  if (!message && expected) {
-    toNewest();
-    message = (await until(() => messageRows().slice(-30).reverse().find(fits), 2000)) || null;
-  }
-  if (!message) {
-    throw new Error(expected ? "I can't find your message with those words in the chat (it may be deleted already)"
-                             : "I can't find that message of yours in the chat any more");
-  }
-  await pick(message, "menuDelete");
-  // WhatsApp (2026-11-16) answers the menu's Delete with its "select messages" mode: the message box becomes a
-  // toolbar ("Cancel delete", "Delete"), and the toolbar's Delete opens the window with "Delete for everyone"
-  const toolbar = await until(() => selectModeButton("delete") || dialogButton("deleteForEveryone"), 3000);
-  if (toolbar && toolbar === selectModeButton("delete")) {
-    if (selectedCount() > 1) {  // only the one message may ever be deleted
-      leaveSelectMode();
-      throw new Error("more than one message was selected, so I deleted nothing and pressed Cancel");
-    }
-    click(toolbar);
-  }
-  // "Delete for everyone" is a button, or a choice to tick before pressing "Delete" (both seen in WhatsApp)
-  const everyone = await until(() => dialogButton("deleteForEveryone") || dialogChoice("deleteForEveryone"), 3000);
-  if (!everyone) {
-    const offered = dialogWords();
-    cancelDialog();
-    leaveSelectMode();
-    throw new Error(`WhatsApp didn't offer "Delete for everyone" (it may be too late for that message; ` +
-                    `the window offered: ${offered.join(", ") || "nothing I could read"}); I pressed Cancel`);
-  }
-  const choice = !dialogButton("deleteForEveryone");  // decided BEFORE clicking: a clicked button closes the window
-  click(everyone);
-  if (choice) {  // it was a choice to tick: now press the dialog's own Delete
-    const confirm = await until(() => dialogButton("deleteButton"), 2000);
-    if (!confirm) {
-      cancelDialog();
-      throw new Error("I ticked \"Delete for everyone\" but found no Delete button; I pressed Cancel");
-    }
-    click(confirm);
-  }
-  // some versions ask once more ("OK")
-  const again = await until(() => $$(`${SELECTORS.dialog} button`).find((b) => /^(ok|ठीक है)$/i.test(plain(b))), 1500);
-  if (again) click(again);
-  const gone = await until(() => {
-    const now = messageRows().find((e) => e.getAttribute("data-id") === id);
-    return !now || $(SELECTORS.messageDeleted, now) || icons(now).some((i) => /recalled|block/.test(i))
-      || /deleted this message|यह मैसेज/i.test(plain(now));
-  }, 8000);
-  if (!gone) throw new Error("I asked WhatsApp to delete it but can't see it deleted; please check");
-  return { id, deleted: true };
+const EVERYONE = /(^|[\s@])(all|everyone|सभी|सब)(?=$|[\s,.:])/i;  // WhatsApp's own @all row, by its words
+// what a row of the list may be marked with (WhatsApp changes these; any one is enough)
+const ROW_PARTS = "[role='option'], [role='listitem'], [role='button'], [role='row'], [role='menuitem'], " +
+                  "[role='gridcell'], [tabindex], [aria-selected]";
+
+function mentionRows(before) {
+  // The rows of the people list: clickable parts that were NOT on the page before "@" was typed (`before`), drawn,
+  // with words, and outside the box, the messages, the chat list and the chat's header; the innermost ones.
+  const box = $(SELECTORS.composer);
+  const outside = (e) => !(box && (box.contains(e) || e.contains(box))) && !e.closest(SELECTORS.messages)
+    && !e.closest(SELECTORS.chatListScroller) && !e.closest("header");
+  const fresh = $$(ROW_PARTS).filter((e) => !before.has(e) && e.getClientRects().length && plain(e) && outside(e));
+  return fresh.filter((e) => !fresh.some((other) => other !== e && e.contains(other) && plain(other)));
 }
 
-function dialogs() {
-  // The open dialogs: by their roles, or the page's popup layer (the parent of a button reading "Cancel").
-  const found = $$(SELECTORS.dialog);
-  const cancel = $$("button, [role='button']").find((b) => (MENU_WORDS.cancel || []).includes(plain(b).toLowerCase()));
-  if (cancel && !found.some((d) => d.contains(cancel))) found.push(cancel.parentElement.parentElement || cancel.parentElement);
-  return found;
+function optionName(row) {
+  // A row's name: its title, else its first piece of words (a row also shows a second line: a status or "~name").
+  const titled = row.hasAttribute("title") ? row : $("[title]", row);
+  if (titled && titled.getAttribute("title").trim()) return titled.getAttribute("title").trim();
+  const first = $$("*", row).find((e) => !e.children.length && plain(e));
+  return plain(first || row);
 }
 
-function dialogButton(name) {
-  // A button in an open dialog: by its id first, then by its words (icon words taken out).
-  const byId = $(SELECTORS[name]);
-  if (byId) return byId.closest("button, [role='button']") || byId;
-  const words = MENU_WORDS[name] || [];
-  for (const dialog of dialogs()) {
-    const found = $$("button, [role='button']", dialog).find((b) => words.includes(plain(b).toLowerCase()));
-    if (found) return found;
+function pickOption(rows, name, everyone) {
+  // The one row for this name, tried in order: the same whole name; a name with this as one of its words
+  // ("Rahul" -> "Rahul Kumar", not "Rahulika Rao"); a name starting with it. The first step that finds rows
+  // decides: one row = it; several = their names, to ask about; none = null. everyone: the @all row.
+  if (everyone) return rows.find((r) => EVERYONE.test(plain(r))) || null;
+  const wanted = key(name);
+  const steps = [
+    (r) => key(optionName(r)) === wanted,
+    (r) => optionName(r).split(/\s+/).some((w) => key(w) === wanted),
+    (r) => key(optionName(r)).startsWith(wanted),
+  ];
+  for (const fits of steps) {
+    const found = rows.filter(fits);
+    if (found.length === 1) return found[0];
+    if (found.length > 1) return found.map(optionName);
   }
   return null;
 }
 
-function dialogChoice(name) {
-  // A choice in an open dialog (a radio button or tick box with these words), or null.
-  const words = MENU_WORDS[name] || [];
-  for (const dialog of dialogs()) {
-    const found = $$("[role='radio'], [role='checkbox'], label, input", dialog)
-      .find((c) => words.includes(plain(c.tagName === "INPUT" ? c.parentElement : c).toLowerCase()));
-    if (found) return found;
+function choose(row) {
+  // Click a row the way a hand does: the pointer moves onto it (that also highlights it), then down, up, click.
+  for (const type of ["mouseover", "mouseenter", "mousemove"]) {
+    row.dispatchEvent(new MouseEvent(type, { bubbles: true, view: window }));
   }
-  return null;
+  for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+    const make = type.startsWith("pointer") && typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
+    row.dispatchEvent(new make(type, { bubbles: true, cancelable: true, view: window, button: 0 }));
+  }
 }
 
-function dialogWords() {
-  // The words on an open dialog's buttons and choices (WhatsApp's own controls, never anyone's text).
-  return dialogs().flatMap((d) => $$("button, [role='button'], [role='radio'], [role='checkbox'], label", d))
-    .map((b) => plain(b).slice(0, 30)).filter(Boolean);
-}
-
-function selectModeButton(kind) {
-  // A button of the select-mode toolbar in the open chat (outside every message): "delete" or "cancel".
-  const chat = $(SELECTORS.chat);
-  if (!chat) return null;
-  const words = kind === "delete" ? MENU_WORDS.deleteButton : ["cancel delete", "cancel selection", "close"];
-  const icon = kind === "delete" ? /(^|-)delete$/ : /(^|-)close$/;
-  return $$("button, [role='button']", chat).filter((b) => !b.closest(SELECTORS.message)).find((b) =>
-    words.includes((b.getAttribute("aria-label") || "").trim().toLowerCase()) || icons(b).some((i) => icon.test(i))) || null;
-}
-
-function selectedCount() {
-  // How many messages are ticked in select mode (their tick boxes), or 0.
-  return $$(`${SELECTORS.messages} [role='checkbox'][aria-checked='true'], ${SELECTORS.messages} input[type='checkbox']:checked`).length;
-}
-
-function leaveSelectMode() {
-  // Leave WhatsApp's select mode with its own "Cancel delete" button (nothing is deleted).
-  const cancel = selectModeButton("cancel");
-  if (cancel && selectModeButton("delete")) click(cancel);
-}
-
-function cancelDialog() {
-  // Close a dialog Jarvis opened, with its own Cancel button (never Escape: it also closes the chat).
-  const cancel = dialogButton("cancel");
-  if (cancel) click(cancel);
+async function typeMentions(box, tags) {
+  // Make each tag a real mention: type "@", wait for WhatsApp's people list, type the name, CLICK its row.
+  // "all": WhatsApp's @all row when the group has it; when the list shows but has no @all row, the plain words
+  // "@all" stay (the owner's rule, 2026-11-23). Never a guess, never a silent skip: no list after "@", no such
+  // person, two of them, or a click that doesn't take -> the box is cleared and nothing is sent.
+  // Returns {shown: what the box shows so far ("@Rahul Kumar @all"), plain: tags left as plain words}.
+  const plainWords = [];
+  for (const tag of tags.map((t) => String(t).trim().replace(/^@/, "")).filter(Boolean)) {
+    const everyone = EVERYONE.test(tag);
+    const stop = async (why) => { await clearBox(box); throw new Error(`${why}, so I sent nothing`); };
+    // 1. "@" alone: the list of everyone in the group must appear (proof the list can be seen at all)
+    if (text(box) && !/\s$/.test(box.textContent || "")) document.execCommand("insertText", false, " ");
+    const before = new Set($$(ROW_PARTS));
+    document.execCommand("insertText", false, "@");
+    if (!(await until(() => mentionRows(before).length, 3000))) {
+      await stop(`WhatsApp didn't show its list of people after "@" for ${everyone ? "@all" : tag}`);
+    }
+    // 2. the name narrows the list; the one row that fits is picked
+    document.execCommand("insertText", false, everyone ? "all" : tag);
+    const found = await until(() => pickOption(mentionRows(before), tag, everyone), 2500);
+    if (Array.isArray(found)) {
+      await stop(`several people in that group match "${tag}" (${found.slice(0, 5).join(", ")}); say which one`);
+    }
+    if (!found && !everyone) await stop(`I can't find anyone called "${tag}" in that group's list`);
+    if (!found) {  // the list showed, but this group has no @all for you: "@all" stays as words
+      plainWords.push("all");
+      continue;
+    }
+    // 3. click it; the list closes when WhatsApp took it (a row still there = the click didn't take)
+    choose(found);
+    if (!(await until(() => !found.isConnected || !found.getClientRects().length, 1500))) {
+      await stop(`I clicked ${everyone ? "@all" : optionName(found)} in WhatsApp's list but it didn't take`);
+    }
+  }
+  const shown = text(box).trim();
+  if (shown && !/\s$/.test(box.textContent || "")) document.execCommand("insertText", false, " ");
+  return { shown, plain: plainWords };
 }
 
 // ---------- clear_box: empty a chat's message box (the usertest's test chat only; the daemon allows no other) ----------
@@ -498,69 +488,4 @@ async function lastOwn(group) {
   const when = header ? (/^\[([^\]]+)\]/.exec(header.getAttribute("data-pre-plain-text") || "") || [])[1] || "" : "";
   return { found: true, id: mine.getAttribute("data-id") || "", text: lines(shownText(mine)).join("\n").slice(0, 500),
            time: when };
-}
-
-// ---------- probe_send: how the chat is built (structure only) ----------
-
-function shape(element) {
-  // One element as structure: tag, role, test id, id, data-* names, icon words, and its class words that name a
-  // part (letters only, so generated class names are left out). Never its text.
-  const classes = String(element.className || "").split(/\s+/).filter((c) => /^[a-z-]{4,}$/.test(c) && /-/.test(c));
-  return [element.tagName.toLowerCase(), element.getAttribute("role") || "", element.getAttribute("data-testid") || "",
-          element.id || "", element.getAttributeNames().filter((a) => a.startsWith("data-")).join(","),
-          classes.join(".")].filter(Boolean).join(" ");
-}
-
-function insideOf(element) {
-  // The test ids, roles and part-classes used anywhere inside an element, counted (structure only).
-  const seen = {};
-  for (const e of $$("*", element)) {
-    for (const key of [e.getAttribute("data-testid"), e.getAttribute("role") && `role=${e.getAttribute("role")}`]
-      .concat(String(e.className || "").split(/\s+/).filter((c) => /^[a-z]+(-[a-z]+)+$/.test(c)))) {
-      if (key) seen[key] = (seen[key] || 0) + 1;
-    }
-  }
-  return seen;
-}
-
-async function probeSend(group) {
-  // Open the test chat and describe, without any text or names: how it was found, its messages (the last 4),
-  // the footer's buttons, and the menu of the newest OWN message (opened, listed, closed: nothing picked).
-  const found = { listedRow: !!$$(SELECTORS.chatRow).find((r) => r.textContent.includes(group)) };
-  if (openChatName() !== group) await openChat(group);  // in select mode the chat is open but the box is hidden
-  found.opened = true;
-  const rows = messageRows();
-  const last = rows.slice(-4).map((e) => ({
-    own: isOwn(e), idShape: (e.getAttribute("data-id") || "").replace(/[0-9A-F]/g, "x").slice(0, 40),
-    element: shape(e), around: [e.parentElement, e.parentElement && e.parentElement.parentElement].filter(Boolean).map(shape),
-    inside: insideOf(e), textParts: $$("[data-testid], span[dir], span[class]", e).filter((s) => text(s)).length, icons: icons(e), textPart: !!$(SELECTORS.messageText, e),
-    letters: letters(shownText(e)).length, header: !!$("[data-pre-plain-text]", e),
-    timeShape: ($("[data-pre-plain-text]", e)?.getAttribute("data-pre-plain-text") || "").replace(/\].*$/, "]").replace(/\d/g, "9"),
-    ticked: ticked(e),
-    // the tick area: its parts and labels (a label here is WhatsApp's own word, e.g. "Read"; times turned to 9)
-    tickArea: $$("*", $("[data-testid='msg-meta']", e) || e).slice(0, 12).map(shape),
-    tickMarks: isOwn(e) === true ? tickMarks(e).map((m) => m.replace(/\d/g, "9").slice(0, 30)) : [],
-  }));
-  // every button of the open chat outside its messages (header, footer or a toolbar that replaced the footer)
-  const chat = $(SELECTORS.chat);
-  const buttons = chat ? $$("button, [role='button']", chat).filter((b) => !b.closest(SELECTORS.message))
-    .map((b) => ({ shape: shape(b), icons: icons(b), words: plain(b).slice(0, 30),
-                   label: (b.getAttribute("aria-label") || "").split(/\s+/).slice(0, 3).join(" ") })) : [];
-  const own = rows.filter((e) => isOwn(e) === true).pop();
-  let menu = null;
-  if (own) {
-    const opened = await openMenu(own);
-    menu = { opened, items: menuItems().map((i) => ({ shape: shape(i), words: plain(i).slice(0, 30), icons: icons(i) })) };
-    closeMenu();
-    await until(() => menuItems().length === 0, 1500);
-  }
-  const box = editor();
-  // a dialog left open (e.g. by a delete that stopped): describe it, then close it with its Cancel
-  const dialog = dialogs().length ? { words: dialogWords(), roles: dialogs().map(shape) } : null;
-  if (dialog) cancelDialog();
-  const selectMode = !!selectModeButton("delete");
-  if (selectMode) leaveSelectMode();  // left over from a delete that stopped: leave it (nothing is deleted)
-  return { found, messages: rows.length, last, footerButtons: buttons, sendButtonNow: !!sendButton(), dialog, selectMode,
-           box: { editable: !!(box && box.isContentEditable), lexical: !!(box && box.closest("[data-lexical-editor]")),
-                  empty: !(box && text(box)) }, ownMenu: menu, chatStillOpen: !!$(SELECTORS.chat) };
 }

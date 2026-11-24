@@ -1,6 +1,10 @@
 # remote-control-future.md — Controlling Jarvis from your phone, from anywhere (FUTURE — not scheduled)
 
+> **Update 2026-11-24 (D163):** approved and scheduled as [phone-control.md](../planning/phone-control.md) (v1.28, v1.31, v1.32). This doc stays as the background safety model.
+
 **Status: future work, to be implemented "very later", only after the desktop build is perfect and stable.** Nothing in this doc is built in M0–M8. This file exists so that the architecture is **designed for it now** and adding remote control later needs a new gateway process, not a redesign.
+
+> **Update 2026-11-24 (D160):** the native phone app is now planned in [mobile-app-flutter.md](mobile-app-flutter.md) (Flutter, Tailscale, output to phone or PC, files). It reuses this doc's safety model and the Web UI server; no separate gateway is needed for it.
 
 ## 1. What it will be
 > **Update 2026-11-15 (D71):** the Web UI ([ui.md §9–§11](../subsystems/ui.md)) is designed phone-ready from the start (QR pairing, per-device tokens, HTTPS, PWA). The "stage 1 PWA" below is therefore the Web UI itself; the separate gateway and relay stay future options for off-network access.

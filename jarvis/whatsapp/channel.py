@@ -30,16 +30,17 @@ logger = log.get("whatsapp")
 
 # the extension's whole command list (whatsapp.md §6), and which of them name a group
 COMMANDS = {"health", "probe", "list_communities", "list_groups", "unread", "read", "send", "react", "poll",
-            "delete_own", "allow", "probe_send", "reload",
+            "delete_own", "edit_own", "allow", "probe_send", "reload",
             "last_own", "clear_box", "open_group", "close_chat", "fresh", "me"}  # probe / probe_send: structure (no
 # text); fresh: unread among the rows on screen, no scrolling (real-time checks); me: the owner's WhatsApp name; reload:
 # the extension re-reads its files from disk after an update (it only reloads itself; nothing on the page)
-GROUP_COMMANDS = {"read", "send", "react", "poll", "delete_own", "probe_send", "last_own", "clear_box", "open_group"}
+GROUP_COMMANDS = {"read", "send", "react", "poll", "delete_own", "edit_own", "probe_send", "last_own", "clear_box",
+                  "open_group"}
 # close_chat names no group: the extension closes the open chat only when it is one of the allowed groups
 TEST_ONLY = {"clear_box"}  # never for a community group: only the owner's test chat (the usertest)
 TIMEOUT_S = 20  # a read scrolls back through up to 100 messages: give the page time
 MAX_LINE = 4 * 1024 * 1024  # 70-100 messages of text fit easily; a bigger line is refused
-OPEN_WAIT_S = 30  # after launching the WhatsApp app: Chrome start + page load + chat list (F17)
+OPEN_WAIT_S = 45  # Chrome start + page load + chat list (F17); F131: after a Jarvis restart the extension took 26 s
 # F86 (11-21 12:46): the extension connected at 12:46:05.9, the next step ran 1.8 s later and failed "WhatsApp
 # changed its page": the chat list wasn't drawn yet. For this long after a connect, that answer means "still
 # loading" and the command is tried again each second (the check runs before anything is done, so it is safe).

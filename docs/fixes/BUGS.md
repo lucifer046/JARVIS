@@ -2,6 +2,978 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER 2026-11-25 (F166 logged in updates/v1/v1.33.md, F167 and F168 in v1.32.md)
+
+### F168 — "End this meet" said "Left the call", but nothing was pressed · fixed 2026-11-25
+- **Seen:** 00:47:28 "End this meet." -> Claude -> `web.call op leave` -> `RAN web.call done: ok`, reply "I've left
+  the Meet call". The owner: the call didn't end, not for them and not for everyone; Meet's two choices (just leave
+  / end for everyone) were never pressed.
+- **Found:** (1) `actions/web_skills.py _call`: for "leave" Jarvis pressed Leave, waited 0.6 s and said "Left the
+  call" without any check. As the host, Leave only opens Meet's choice box ("Just leave the call" / "End the call
+  for everyone"), so nothing happened. (2) "end this meet" was no rule ("end the call" was, as leave), so Claude
+  picked plain leave. (3) Meet's bar may be hidden while the mouse is still (as F160).
+- **What changed:** the pointer is moved over the call first (`act.hover_page`); after Leave, `_hang_up` presses
+  "Just leave the call" (leave) or "End the call for everyone" (end_all) and the action is done only when the
+  Leave button is gone or Rejoin / "Return to home screen" shows, else it fails ("the call is still on"). A
+  guest's end_all leaves and says "only the host can end it for everyone" (it used to fail). The rules: "end
+  this / the / my meet, meeting or call" = end_all; "leave the meet" = leave. Claude's tool text says the same.
+  Files: `actions/web_skills.py`, `browser/skills.py`, `brain/fastpath/web_rules.py`, `brain/claude/schemas.py`.
+- **Test:** `test_web_skills.py` "leaving as the host answers Meet's choice and checks the call is gone"; the
+  end-for-everyone test updated (a guest leaves with a note).
+
+### F167 — Phone Settings: ragged voice tiles and other detail faults · fixed 2026-11-25
+- **Seen:** the owner's look at the Voice screen on the phone: "the alignments and arrangement is literally so bad".
+  A screenshot from the phone (adb) and renders of all nine screens at the phone's width (light and dark, the
+  real Inter font) found the rest.
+- **Found and changed (logged in updates/v1/v1.32.md):** (1) the 10 voices wrapped into rows of different widths:
+  now two equal columns, Female and Male, one 52 px tile per voice with a play button, the voice in use ticked;
+  (2) the speed slider had 12 tick dots and the value in the label: now a plain track, the value on the right,
+  "Slower / Faster" under it; (3) "Fingerprint cancelled" stayed on screen for good and followed you to the next
+  screen: notes now clear after 2 s (6 s for an error) and when a section opens; (4) numbers and times were
+  full-width boxes under a big gap: now a small field on the label's line (Routines, WhatsApp limits, Advanced);
+  (5) Advanced labels were lowercase ("idle minutes") with help repeating them ("speed / speed"): capitalised, the
+  repeat dropped, a protected switch reads On / Off; (6) "1 groups" and "1.0×" in the list; (7) the Announcements
+  hint repeated its name; (8) an empty word list left a gap above its field; (9) the voice hint used "▶", which
+  Inter doesn't have. Files: `mobile/lib/settings.dart`, `settings_pages.dart`, `settings_more.dart`.
+- **Test:** `settings_test.dart` updated (10 voices, 3 groups, the new labels); `python usertests/phone_app.py
+  --build --install`: analyze clean, 33 app tests pass, installed. Checked on renders of every screen.
+
+### F166 — At "free" Jarvis still asked yes or no, on the phone and on the PC · fixed 2026-11-25
+- **Seen:** the owner: on "free", "turn on my screen share" from the phone asked "Share the screen in a call? Say
+  yes or no"; message sends and other things asked too, also on the PC. "For free mode it shouldn't ask me
+  questions … only for deleting or moving files." The audit log: `CONFIRM share.start (remote:…)`,
+  `CONFIRM whatsapp.send … always asks`, `CONFIRM app.close (remote:…)`.
+- **Found:** `actions/policy.py`: a phone's "free" counted as "task" (D163), so every `loss` / `floor` action from
+  the phone asked; and `always` actions (sends, risky clicks) asked at every level, "free" too (D24). File moves
+  (`files.move`, risk `change`) did not ask at all.
+- **What changed (D174):** at "free" `always` actions count down like the others, except a click that spends money;
+  `files.trash`, `files.organize` and `files.move` ask at every level. From a phone at "free", what would count down
+  is a FINGERPRINT: the gate publishes `confirm` with `fingerprint: true`, Jarvis says only "Touch the fingerprint
+  sensor.", and the app (`mobile/lib/home.dart _fingerprintAsk`) opens the fingerprint prompt by itself for its own
+  requests; the signed yes runs the action (an unsigned yes is still refused). Files: `actions/policy.py`,
+  `actions/gate.py`, `services/speaking.py`, `brain/claude/tools.py`, `mobile/lib/home.dart`.
+- **Test:** `test_phone.py` "free asks only for your files and money and a phone uses its fingerprint", "a
+  fingerprint ask tells the phone and asks no question"; the policy table, risky words and mail tests updated for
+  D174. `python usertests/phone_app.py`: analyze clean, 25 app tests pass. The app's auto prompt has no widget test
+  (it needs the Android fingerprint channel); the APK is not rebuilt or installed yet.
+
+## FROM THE OWNER AND THE LOGS 2026-11-24 evening (logged in updates/v1/v1.33.md)
+
+### F165 — The rail jumped a little, stopped, then opened · fixed 2026-11-25
+- **Seen:** the owner: on hover the rail moves a tiny bit, freezes, then opens all the way.
+- **Found (measured frame by frame on the built UI):** a 4 px right padding on the names switched on without a
+  transition, so the rail went 56 -> 60 px on the first frame; then the ease-in-out curve barely moved for ~70 ms
+  (still 60 px at 56 ms). And with the names' widths staggered, the rail (as wide as its longest name, the last
+  one) jumped 13 px in one frame at ~220 ms.
+- **What changed:** no padding jump (the padding is gone); the names widen together on an ease-out curve that
+  starts moving at once, cubic-bezier(0.2, 0.8, 0.2, 1) over 380 ms, so the rail grows in one motion; only the
+  names' fade-in and small slide run as a wave, 25 ms apart. Closing: 220 ms. File: `ui/web/src/App.vue`.
+- **Test (measured):** closed 56 px, then 77, 96, 115, 128, 137 … 167 px by ~400 ms, every frame larger than the
+  last, no jump and no pause. The test browser starts any transition ~40-50 ms after the change (a plain
+  test fade did the same), so that first moment is not the rail's.
+
+### F164 — The tab bar's pill sat 3 px above its tab; the rail now opened far too slowly · fixed 2026-11-24
+- **Seen:** the owner after F163: the active tab's pill and its focus ring don't line up, the pill is above its
+  words; the rail's opening is "literally too slow".
+- **Found:** (1) the pill was pinned at `top: 6px; height: 38px`, but the bar is as tall as the 44 px talk button,
+  so the 38 px tabs are centred 3 px lower (measured: pill top 752 px, tab top 755 px); F163's text trimming was
+  right, the pill was not. (2) F163 put the rail on the shared 520 ms timing with 35 ms steps: about 0.7 s.
+- **What changed:** `App.vue placePill()` sets the pill's top and height from the active tab as well (not only
+  left and width). The rail has its own shorter timing: 320 ms per name, 18 ms apart (about 0.4 s in all).
+- **Test (measured on the built UI):** pill and tab tops both 755 px, both 38 px high; the rail's names are full
+  width by ~450 ms (150 ms earlier than with F163's 0.7 s, about twice as long as the first, instant-looking try).
+
+### F163 — Dock words sat lower than their icons; slides felt instant; page changes lost their glide · fixed 2026-11-24
+- **Seen:** the owner after F162: in the tab bar each word sits slightly below its icon; the rail opens so fast it
+  looks instant; the pill switches instantly; page changes lost the motion they had. "Sync everything, slightly
+  slower, fluid and premium."
+- **Found:** (1) Inter's line box has more room below the letters than above, so flex centring put the words'
+  middle below the icon's; (2) F162 set the pills to 240 ms with a curve that covers 60 % of the way in the first
+  100 ms (measured: 785 -> 412 px at 100 ms); (3) the rail showed its names with `display`, which cannot animate,
+  and a first fix that grew `max-width` to 160 px reached the names' widths after ~150 ms; (4) F162 made a page
+  change a 150 ms fade.
+- **What changed (D173 amended):** one shared timing in `theme.css`: `--glide` 520 ms, `--glide-ease`
+  cubic-bezier(0.4, 0, 0.2, 1) (a gentle start, a long soft stop, never past the target); `--slide` uses it for the
+  tab pill, segmented thumbs and the pager. A page change: the old page fades in 160 ms, the new one glides 28 px in
+  from its tab's side on `--glide` (lands with the pill). `PageSlide` cross-fades on it. The rail's names grow to
+  their own width (`interpolate-size: allow-keywords`, width 0 -> auto) and fade in, 35 ms apart top to bottom (a
+  wave); closing is quicker. Tab and rail labels use `text-box: trim-both cap alphabetic`, so words and icons share
+  one centre line. Files: `ui/web/src/theme.css`, `App.vue`, `components/PageSlide.vue`.
+- **Test (measured in a browser on the built UI):** icon and word centres equal (774.0 / 774.0 px); the pill
+  785 -> 725 -> 428 -> 265 -> 188 -> 167 px at 0/100/200/300/400/600 ms (target 167); the new page fades in by
+  600 ms while sliding 98 -> 124 px; the rail's names widen in a wave and are full width by ~650 ms.
+
+### F162 — Web UI: over-animated, springy pills, unclear dock and rail, and detail faults · fixed 2026-11-24
+- **Seen:** the owner's screenshots of the dock and the rail: icons say nothing; every card pops up; the pills are
+  elastic (the phone app was fixed for this in F150). An audit with screenshots of every page (1300 px and 1100 px
+  wide) found the rest below.
+- **Found and changed (D173), files under `ui/web/src/`:**
+  - A1 pills overshoot: `--spring` (about 10-15 % past the button) in the tab bar, `.seg`, `Pager`. Now `--slide`,
+    240 ms ease-out that stops on the button; `--spring` removed.
+  - A2 cards pop: 48 `rise` cards with a stagger, rows arriving one after another, pages sliding sideways. Now
+    none; a page change is a 150 ms fade, `PageSlide` a cross-fade.
+  - A3 bounces: list rows and notes sprang in; cards, tiles, buttons and pager keys lifted on hover; the chart drew
+    itself in over 1.1 s. Now fades only; no lifts (a button's press-in stays).
+  - A4 the bell dot pulsed forever while a question was open: now 3 pulses.
+  - B1 the tab bar dropped every label below 1360 px (the names fit from about 1240 px). Now the open page keeps its
+    name in the pill; the others show their name at once on hover.
+  - B2 Research used the same "T" as the rail's Text only; Memory and Tasks icons unclear. New icons: page with
+    magnifier, bookmark, checklist, crossed speech bubble.
+  - B3 the rail: 8 bare icons, switches never showed whether they were on. Now three groups, switches lit while
+    on, all names shown while the rail is hovered or focused; the pencil (a copy of the top bar's box) is gone.
+  - B4 four talk buttons (tab bar, rail, Overview, Chat): only the tab bar's is left.
+  - B5 cards showed half-hidden around the floating tab bar: a fade under it.
+  - C1 Chat opened at the oldest message (scrollTop 0 of 4244 px): it now opens at the newest.
+  - C2 raw names: "remote:15a3940b", "share.status", "agent". Now the phone's name, the gate's action titles and
+    brain names in words (`jarvis.js` `originName`, `actionTitle`, `tierName`).
+  - C3 the page jumped sideways between long and short pages (the scrollbar came and went): `scrollbar-gutter`.
+  - C4 charts had no times along the bottom and no unit: now 5 time labels and "ms". (The audit also said the curve
+    invented bumps; wrong: the smoothing already never passes a real value.)
+  - C5 Settings: "Speed" sat lower than "Quality" and "Speak replies": labels now on one line.
+  - C6 no favicon (a 404 on every load): an arc-reactor `favicon.svg`.
+  - D1 corner brackets on some cards only: removed everywhere. D2 voice tiles "F1".."M5": now "Female 1" … with
+    "In use" / "Press ▶ to hear" (no descriptions: nobody has compared the voices yet, tts.md). D3 Tasks listed
+    "python · python" and a 3-day-old check as current: Python programs are named by what they run
+    (`actions/diagnose.py program_name`, "Jarvis" for Jarvis), and a check older than a day says so. D4 Memory's
+    bars now read "2 of 3 times". D5 the readout strip under each page is 12 px in the second ink (was 11 px,
+    faintest). D6 Timeline's last tile says "vs earlier turns" like the others.
+  - Also found while checking: the "Restart to update" button wrapped into a three-line circle; now one line.
+- **Test:** `test_system.py` "python programs are named by what they run"; the UI was rebuilt (`npm run build`) and
+  checked on screenshots at 1300 px and 1100 px (Overview with the rail hovered, Chat scrolled to the newest,
+  narrow tab bar with "Chat" in its pill). Not tried on the owner's own screen yet.
+
+### F158 — Jarvis's tab group in Chrome is titled "Task - OBU" instead of "jarvis" · fixed 2026-11-24
+- **Seen:** the owner's screenshot 23:05: the Meet tab sits in a group "Task - OBU".
+- **Found:** `browser/share.py claim()` sends `claim-tab` without `name-session` first. After a restart the OBU
+  session has no title yet, so the extension uses its default `DEFAULT_SESSION_GROUP_TITLE = "Task - OBU"`. Only
+  `obu.open_tab` names the session ("jarvis"), so the name is right only after Jarvis has opened a tab itself.
+- **Planned fix:** one `obu.claim(directory, tab)` that sends `name-session --name jarvis` before `claim-tab`;
+  `share.claim` and the stray-tab claim in `obu.open_tab` both use it.
+- **What changed:** `browser/share.py claim()` (every claim of an owner's tab: share, page clicks, the browser
+  agent) sends `name-session --name jarvis` before `claim-tab`; `obu.open_tab` already named it first.
+- **Test:** `test_browser.py` "claiming an owner's tab names the group jarvis first".
+
+### F159 — "Click on the Restore button" never tried OCR or the screen agent · fixed 2026-11-24
+- **Seen:** 22:53:27 `RAN web.click failed: browser: Chrome internal tab 1087564297 cannot be claimed`, then the turn
+  ended. Chrome's "Restore pages?" bubble is Chrome's own UI, not part of any page.
+- **Found:** `services/screen_agent.py click()` moves to the next way (OCR, then the screen agent) only when the
+  failure text is in `NOT_FOUND`; "cannot be claimed" isn't, so the chain stopped at the first way.
+- **Planned fix:** skip the page way when the tab in front is a Chrome internal page (`chrome://…`, the new-tab
+  page), and add "cannot be claimed" to `NOT_FOUND`, so OCR or the screen agent clicks Chrome's own buttons.
+- **What changed:** "cannot be claimed" is in `NOT_FOUND` (`services/screen_agent.py`): that failure now hands over
+  to OCR, then the screen agent, like "nothing called X". Checking the tab's address first was not needed.
+- **Test:** `test_screen_agent.py` "a chrome page that can't be claimed hands over to OCR".
+
+### F160 — Meet's share button missing or the first press lost while Meet hides its bottom bar · fixed 2026-11-24
+- **Seen:** 23:03:23 in the call (other people's tiles and a presentation listed), `no share button in the page`;
+  40 s later the same request found "Share screen". 13:05 and 23:04: the first press opened nothing; only a second
+  press (after a 6-9 s screen-agent look) opened the picker.
+- **Likely cause:** Meet hides its bottom control bar when the mouse is still, most of all while someone presents.
+  Hidden, the bar is left out of the accessibility tree (no button), or the first click only shows it again.
+- **Planned fix:** before looking for the button, move the pointer over the call page through CDP
+  (`Input.dispatchMouseEvent mouseMoved`, the real pointer stays put), wait ~0.5 s, then look and press; keep the
+  second press as the fallback. Write every button name to the trace file (the log line keeps the first 12).
+- **What changed:** `browser/act.py hover_page()` moves Chrome's pointer to the page's middle and near its bottom
+  (CDP `mouseMoved`; the real pointer stays put). `actions/share.py` calls it (`World.wake`) before looking for
+  Share, once a second while waiting for it, and before the second press; then waits `WAKE_S` (0.4 s). A missing
+  button's trace keeps the first 4 and the last 20 buttons (the call's own controls come last in page order).
+  The cause is still "likely": the next live share shows whether the bar was the reason.
+- **Test:** `test_share.py` "meet's hidden bottom bar is woken before share is looked for", "the trace keeps the
+  call's own buttons at the end".
+
+### F161 — Jarvis's own step never presses Share in Chrome's box for an entire-screen share · fixed 2026-11-24 (the wait; see below)
+- **Seen:** every successful share today (13:05, 17:00, 23:04): `Chrome's box: no Share button seen` twice, then the
+  screen agent clicked "Entire screen thumbnail" and then Share (about 10-15 s and two model calls each time).
+- **Found:** `actions/share_pick.py answer_box()` picks the item first only for a tab share; for a screen share it
+  looks for Share straight away. Chrome's box keeps Share greyed until the screen preview is clicked, and OCR does
+  not read the greyed word.
+- **Planned fix:** for a screen or window share, click the box's single preview first (found by OCR words "Entire
+  screen" / the preview's area; to be measured on one real screenshot), then read again and press Share, as the tab
+  share already does.
+- **What changed:** the planned preview click was not built: there is no picture of Chrome's real box, and a
+  guessed click would land on the owner's live call. Instead (1) after OCR misses Share twice, the screen agent is
+  called at once instead of after `STUCK_S` (about 4-5 s saved per share); (2) a missed box writes the box's own
+  words and their positions to the trace (`share_pick.box_words`: only words like share, cancel, entire, screen,
+  window; never names or chat from the call). After the next real share, that trace gives the layout for a press
+  with no model. Files: `actions/share.py`, `actions/share_pick.py`.
+- **Test:** `test_share.py` "two unread boxes call the screen agent at once"; `test_share_pick.py` "a missed box
+  writes only the box's own words to the trace" (the OCR-only box tests moved there from test_share.py, size limit).
+
+### F157 — "Turn on my screen share" failed twice with only "are you in the call?" · fixed 2026-11-24
+- **Seen:** 22:54:26 and 22:55:24 `share PRESS: no share button in the page`, then `failed: I can't find the share
+  button on the call page (are you in the call?)`. The Meet tab (Profile 1) was found and brought forward each time.
+  At 22:53 the owner had asked Jarvis to click Chrome's "Restore" button after the 17:08 shutdown.
+- **Found:** a Meet tab that Chrome restores after a restart comes back on Meet's "Ready to join?" page, where there
+  is no share button. The trace recorded nothing about what the page did show, so the log could not prove it, and
+  the spoken answer did not say what to do. (Most likely cause; the page itself could not be read afterwards
+  without taking over the live tab.)
+- **What changed:** when the share button is missing, `browser/share.py no_button_reason` looks at the page's
+  buttons: on the join screen ("Join now", "Ask to join", "Rejoin", "Switch here") Jarvis says "You're not in the
+  call yet … say 'join the meet', then ask me to share again"; otherwise the trace lists the first 12 buttons
+  seen, so the next failure shows what Meet drew instead. Files: `browser/share.py`, `actions/share.py`.
+- **Test:** `test_share.py` "on meet's join screen it says join first"; "no share button ends at once" now checks
+  the buttons in the trace.
+
+### F156 — Groq's mishearing beat the cloud's right words on a long request · deferred 2026-11-24
+- **Seen:** 22:21:28 the cloud heard "open chrome on work profile and open claude desktop on workspace 2"; Groq
+  heard "… open Claw Desktop on Workspace tool." and the referee kept Groq's (`Groq first (english)`). Claude
+  then said there is no app called "Claw Desktop", so Claude Desktop never opened.
+- **Found:** `stt/whisper.py choose_groq_first` keeps Groq's English text unless only the cloud's words are a known
+  rule. This request is not one rule ("open X on workspace N" goes to Claude), so nothing tipped it to the cloud.
+  Also "claude desktop" is not an app name to `apps.find` (the app is called "Claude"; its program is
+  `claude-desktop`).
+- **Why deferred:** changing who wins between the two ears affects every long request and needs measuring on
+  `data/hearing.jsonl` first, not one turn. Quick help now: add "Claude Desktop" to `~/.jarvis/config/vocab.txt`
+  so Groq is given the word.
+
+### F155 — "Open Chrome with my work profile" also opened a Google tab · fixed 2026-11-24
+- **Seen:** 22:21:59 `browser.open` with `url https://www.google.com`; the owner: "why is it opening Google if I
+  am not saying to open Google?". 22:21:28 Claude did the same ("open google.com in the Work profile").
+- **Found:** the rule for "open Chrome (in X profile / on workspace N)" filled in `url=https://www.google.com`
+  (F59's fix for an empty search), and `browser.open` always opens a tab, so Chrome showed its own window and a
+  Google tab on top. Claude's tool text did not say how to open a plain window.
+- **What changed:** the rule gives no url; `browser.open` with no url and no query opens just a new Chrome window
+  in that profile (`obu.launch`, Chrome's own new-tab page), waits for it to appear, and moves it to the asked
+  workspace (F44). The Claude tool text says "open Chrome" = op open with no url and no query.
+  Files: `brain/fastpath/web_rules.py`, `actions/browser.py`, `browser/obu.py`, `brain/claude/schemas.py`.
+- **Test:** `test_screen_agent.py` "open chrome with no site opens only a window, never a google tab";
+  `test_conversation_live.py` / `test_screen_agent.py` rule checks updated.
+
+### F154 — "Close Chrome, then shut down" shut down without closing Chrome · fixed 2026-11-24
+- **Seen:** 17:08:19 the phone sent only "close chrome and" (the turn ended mid-sentence). Claude replied "Close
+  Chrome and what, sir? Shall I also shut down or restart?" and did nothing. 17:08:30 "Shut down my laptop." came
+  as a new turn, was confirmed, and shut down with Chrome still open.
+- **Found:** said in one turn, "close chrome and shut down my laptop" already runs both in order (D132). A turn
+  that ends on "and" was sent to Claude on its own, and its first half was lost.
+- **What changed:** a request that ends on "and" / "then" / "and then" / "after that" / "aur" / "phir" is kept,
+  Jarvis says "And then?", and the next request from the same origin within 30 s is joined to it, so the two turns
+  become one request ("close chrome and shut down my laptop") run in order. A control word ("stop", "no") drops
+  the kept part instead. Files: `services/controls.py` (`join_cut_off`), `services/conversation.py`.
+- **Test:** `test_conversation_live.py` "a request cut off after and is joined to the next one".
+
+## FROM THE OWNER 2026-11-24, after trying v1.33 (logged in updates/v1/v1.33.md)
+
+### F153 — Small detail faults in the phone app's look · fixed 2026-11-24
+- **Seen:** the owner: "the arrow button's card overlaps the chat bar's border", and more such details. Checked
+  on a screenshot from the phone (15:56) and in the code.
+- **Found:** (1) the ask pill takes the height of its tallest child, so it is only as tall as the 38 px arrow
+  button, which then touches its top, bottom and right edges (`frame.dart` Dock: no height on the well);
+  (2) a thin bar shows at the sheet's right edge, over its border (found after installing: not the app's; it is
+  Xiaomi's sidebar handle, `DockAssistantView`, drawn over every app; Flutter shows no scrollbars on Android); (3) "Tailscale" appears three times (top bar,
+  chip, readout) and the readout is shrunk to fit; (4) the brain chip shows raw names ("groq"); (5) Home is half
+  empty after a restart (the last turn comes only from live events, not from the history); (6) the reactor jumps
+  from 150 to 112 px when a question arrives, and the tab bar vanishes in one frame when the keyboard opens;
+  (7) the top bar's knobs (40 px) and the arrow (38 px) are under Android's 48 px touch size; (8) the menu sheet
+  has no drag handle; (9) the "Copied" note can cover the dock.
+- **Planned fix:** each of these; screenshots of every screen before and after.
+- **What changed (D170):** (1) the pill is 52 px high with round ends of the same radius, and the arrow is a
+  40 px circle centred in the right end, 6 px from the edge all round; (2) nothing to fix in the app (Xiaomi's
+  sidebar handle, which the phone's own settings can turn off); (3) "Tailscale" / "Wi-Fi" only in the top bar; the readout says "link ok" and "first words 2.8 s";
+  (4) the chip shows the brain from the turn's tier in words ("Claude", "Fast rule"; it showed the speech
+  engine before, "groq", which was not the brain at all); (5) "Last turn" falls back to the newest turn in the
+  history, with its time; (6) the reactor shrinks smoothly (drawn at 150 and scaled, so its picture is not
+  redrawn), the tab bar slides away and back with the keyboard; (7) 48 px touch areas for the top bar's knobs and
+  the arrow (the look unchanged); (8) a drag handle on the menu, the character's name capitalised; (9) "Copied"
+  floats above the dock; also the "Last turn" card's corner bracket no longer touches the box inside it.
+  Files: `mobile/lib/frame.dart`, `pages.dart`, `state.dart`, `home.dart`.
+- **Test:** `screens_test.dart` "the arrow sits inside the ask pill with room all round", "Home shows the newest
+  turn from the history after a restart", "brains are named in words"; renders of Home (Jarvis dark, Panda light),
+  a question, Chat (Owl), offline (Penguin), the menu and pairing checked on the PC.
+
+### F152 — Page changes and pill slides stop for a moment in the middle · fixed 2026-11-24 (measured on the phone)
+- **Seen:** the owner after the F151 fix: faster, but Home ⇄ Chat, button taps and the sliding pill run, then
+  freeze for a moment, then go on.
+- **Likely cause (from the code):** (1) the whole main screen rebuilds in the middle of a page change
+  (`onPageChanged` -> `setState` at the halfway point) and at the start of a pill slide (`_setSayOn` ->
+  `setState`), rebuilding both pages, the bars and the dock in one frame: the visible stop; (2) the reactor's
+  Ticker asks for a frame on every vsync (120 a second) even when it draws only 30, so the whole screen is redrawn
+  120 times a second while idle, keeping the GPU busy (and the phone warm, which slows it further); (3) every
+  frame redraws ~4 full-screen layers (two page gradients, the sheet, the dots): heavy at 1080 x 2400 on a
+  Mali-G57 MC2; (4) not yet known which renderer the phone uses (Impeller Vulkan, or a fallback that compiles
+  shaders on first use: a first-time stutter).
+- **Planned fix:** no screen-wide rebuild during any animation; the reactor driven by a 30 fps timer, not a
+  per-vsync Ticker; the page background drawn once; confirm Impeller Vulkan on the phone; measure frame times on
+  the phone with a profile build before and after.
+- **What changed (D170):** the open page, where the reply plays, talking and the last error are small notifiers;
+  a page change touches only the tab labels and the Back rule, a pill tap only the pill (the main screen's build
+  now runs only when the link changes). The reactor and the blinking question light run on timers (30 or 60
+  steps a second, or a 550 ms blink), never a per-refresh Ticker, and stop in the background and while their page
+  is off screen (TickerMode). Every `MediaQuery.of` became the one-aspect form (`disableAnimationsOf`,
+  `viewInsetsOf`), so the keyboard's slide rebuilds only the tab bar. The page background is one painter with
+  the glow over the top half only (was two full-screen layers). Impeller is set explicitly in the manifest.
+  Files: `mobile/lib/home.dart`, `orb.dart`, `widgets.dart`, `frame.dart`, `pages.dart`, `theme.dart`,
+  `android/app/src/main/AndroidManifest.xml`.
+- **Test:** `screens_test.dart` "a reactor whose page is not shown stops asking for frames (F152)", "the reactor
+  holds still…", the F150 pill test. On the phone: not yet (see the next line).
+- **Measured on the phone, and the real cause (16:20-16:50):** diagnostic builds logging Flutter's own frame
+  timings (build = CPU, raster = GPU) showed the first fixes did not reach the stops: while the owner swiped and
+  tapped, every frame took ~20 ms to draw (about 45 fps), at 120 Hz and also at 60 Hz (so not the refresh rate);
+  preparing a frame took under 1 ms. The renderer is Impeller on Vulkan (logcat). Drawing the reactor's rings as
+  cached pictures changed nothing. A test build that redrew without pause and switched one ingredient off at a
+  time from the PC found it: the surfaces' lit edges (each a clipped band: 4.6 ms) and two soft shadows per
+  surface (3.6 ms), then the page background (1.8 ms), the rounded clip round the pages (1.2 ms) and the dots
+  (1.1 ms); the reactor cost nothing; all off: 4.3 ms. Then: one thin gradient outline per surface for its edges
+  (no clipping), one gradient fill for a well's sunk-in top, one shadow per surface, the sheet's colour and dots
+  as one tile, the page background as one gradient, a rectangular clip round the pages. Measured again the same
+  way: **2.4 ms a frame (90 % under 4.4 ms), a full 122 fps** (was 19.9 ms). The look is unchanged in renders.
+  The talk ring's lights became small rounded rectangles and the reactor's rings cached pictures on the way
+  (cheaper, though not the cause).
+- **Measuring went wrong (2026-11-24 16:05):** a profile test run with `flutter drive` met Xiaomi's "install
+  via USB" prompt, nobody tapped it, and `flutter drive` then uninstalled the app before retrying, which also
+  erased the phone's pairing. The fixed build waits for the owner to approve its install and pair again. Lesson:
+  install only with `adb install -r` (never uninstalls), and only with the owner at the phone.
+
+
+### F151 — The phone app feels laggy on the owner's POCO X6 Neo · fixed 2026-11-24
+- **Seen:** the owner: "the UI looks good, but it feels so laggy". Phone: POCO X6 Neo 5G (MediaTek MT6833,
+  Mali-G57 MC2), screen at 120 Hz.
+- **Likely cause (from the code):** the whole screen is rebuilt 20 times a second while Jarvis speaks (each
+  `level` event from `services/speaking.py` notifies the one JarvisState the whole frame listens to); three arc
+  reactors are each redrawn from scratch every frame with about 30 blurred shapes; every surface cuts paths and
+  blurs for its lit edge and wells, with large soft shadows; the dot grid is ~800 separate dots; every typed
+  letter rebuilds the screen; tab switches replay a 620 ms staggered rise; Chat builds every bubble at once.
+- **Planned fix:** measure frame times on the phone, then: the loudness goes only to the reactor and the talk
+  ring; the reactor's still parts drawn once and its rings turned as cached layers, gradients instead of blurs,
+  30 fps when idle; narrower rebuilds; cheaper surfaces and shadows; a lazy Chat list; measure again.
+- **What changed (D169):** the loudness is its own notifier that only the reactor and the talk ring listen to
+  (a voice no longer rebuilds the screen); the state word has its own notifier for the bars; each part of the
+  frame rebuilds on its own; typing redraws only the Send/Stop button. The reactor's still parts are one picture
+  made once per look and size; its rings are paths made once and turned; no blur anywhere per frame (wider faint
+  strokes and gradients instead); idle motion at 30 fps, fast motion at 60; the small reactors in the bars move
+  only while Jarvis is busy. Surfaces: the lit edge is one drawDRRect (no path cutting), wells a gradient (no
+  blur), shadows shorter; the dot grid one repeated tile. Pages: a swipeable PageView (both kept built), no
+  staggered rise on page switches; Chat builds only the bubbles on screen. The APK is arm64 only (68.5 -> 36.2 MB).
+  Files: `mobile/lib/{orb,widgets,controls,frame,home,pages,state,theme}.dart`, `usertests/phone_app.py`.
+- **Test:** `screens_test.dart` "loudness reaches only the reactor; typed words show at once", "the reactor holds
+  still…"; `python usertests/phone_frames.py` measures frame times and CPU on the phone (new). The before/after
+  measurement on the phone waits for the owner to unlock it: the build is installed.
+
+### F150 — The sliding pill overshoots into the next button · fixed 2026-11-24
+- **Seen:** the owner: tapping Phone / PC / Both or Home / Chat, the pill slides fast and goes past the button
+  it is going to, then comes back ("over-elastic").
+- **Cause (from the code):** `widgets.dart` `_Slider` moves the thumb with the web's `--spring` curve
+  (cubic-bezier(.34, 1.56, .64, 1), about 10-15 % overshoot) over 420 ms.
+- **Planned fix:** a plain slide that stops exactly on the chosen button (an ease-out curve with no overshoot);
+  the owner wants no stretch or bounce at all.
+- **What changed (D169):** the thumb slides with `Curves.easeOutCubic` over 240 ms (theme.dart `slide`, `mid`);
+  the spring curve is gone from the app. The tab bar's knob follows a swipe between Home and Chat exactly.
+  Files: `mobile/lib/controls.dart`, `theme.dart`.
+- **Test:** `screens_test.dart` "the pill slides straight to the chosen button and never past it (F150)" (samples
+  the thumb every frame: only forward, never beyond the target) and "the tab knob follows a swipe exactly".
+
+## FROM THE OWNER 2026-11-24 (logged in updates/v1/v1.31.md)
+
+### F149 — The phone connected on the home Wi-Fi but not on mobile data or another Wi-Fi · fixed 2026-11-24
+- **Seen:** the owner: the app works on the same Wi-Fi as the PC, and never connects on mobile data or a
+  different Wi-Fi. `jarvis.log` shows the listener up on both 192.168.1.124:8766 and 100.101.102.103:8766.
+- **Cause (from the machine):** the PC side is right: Jarvis listens on the Tailscale address, ufw lets
+  `tailscale0` in on 8766, and the app tries the Tailscale address first. But `tailscale status` lists no other
+  device: the phone is not on this Tailscale account, and a 100.x address answers only devices signed in to the
+  same account. Off the home Wi-Fi the phone had no way to reach the PC, and nothing said why. Checked on the
+  phone over USB (adb): Tailscale was not installed, and the phone's mobile data was stuck with no internet
+  (DNS failed) until data was switched off and on.
+- **What changed:** the fix itself is on the phone: install Tailscale there and sign in with the same account as
+  the PC. Jarvis now says so: `devices.tailscale_note()` reads `tailscale status --json` and, when no Android or
+  iOS device is on it, the Devices page shows "Only the home Wi-Fi works" with the steps, and `python run.py phone
+  list` prints them. The app's "PC unreachable" banner adds "Not on your home Wi-Fi? Turn on Tailscale on this
+  phone." Test: `test_the_tailscale_check_speaks_up_only_when_no_phone_is_on_tailscale`. Tried live 14:01 with
+  Tailscale on the phone (same account) and Wi-Fi off: the app connected over mobile data (Jio 5G, through
+  Tailscale's Mumbai relay, ~115 ms ping) and showed Ready; `phone list` shows it connected.
+
+### F148 — The desktop companion was far too big on screen · fixed 2026-11-24
+- **Seen:** the owner's screenshot while testing v1.31: the character about 120 px tall, covering part of
+  another window, where it should be a small character.
+- **Cause (from the code and `~/.jarvis/data/companion.json`):** two things. The character's unit was a fixed
+  6 px per pixel-art unit (a 16 x 13 character = 96 x 78 px plus room around it), sized for a 1080p screen;
+  this laptop's screen is 2880 x 1800 at 2.25x scaling, only 1280 x 800 logical, so the character took a tenth
+  of the screen's height. And the scroll wheel over the character resized it without asking:
+  companion.json had `"size": 1.21`, a few accidental scroll ticks, which made the unit 7.5.
+- **What changed (D167):** the size is now the setting `companion.size` (small | medium | large = 3 | 4 | 6 px
+  per unit; medium, the default, is two thirds of the old size; large is the old size). It changes live, like
+  every `companion.*` setting (snapshot + setting event -> `JarvisLink.prefs`). The scroll-wheel resize, the
+  overlay's `size` IPC call and the `size` in companion.json are gone (the old saved value is ignored). The
+  web UI's Settings (You & keys > Desktop character) and the bar panel's Character page both offer Small /
+  Medium / Large. Test: `test_companion_size_is_a_live_setting_with_the_same_three_sizes_everywhere`.
+
+## FROM THE TESTS 2026-11-24 (found while building v1.28; logged in updates/v1/v1.28.md)
+
+### F147 — A phone request answered by the brain skipped the phone's safety rules · fixed 2026-11-24
+- **Seen:** the first real phone session, 13:01:39: "Turn on my screen share." from the phone (`remote:15a3940b`)
+  went to Claude; `audit.jsonl` shows `share.start claude COUNTDOWN said`: the PC's spoken countdown at level
+  "free", where D163 says a phone's risky action always asks on the phone and needs the fingerprint. The four
+  requests were all the owner's own, so nothing unwanted happened.
+- **Cause (from the code):** only the turn kept the phone's origin (v1.28). A brain's tool calls build their
+  actions with the brain's name as origin (`orchestrator.tool_actions`, `whatsapp.tool`, `screen_agent.tool`:
+  "claude", "sonnet", "groq", "local"; the share helper's clicks "share"), so the gate saw "claude".
+- **What changed:** the gate knows whose turn is running (`Gate.turn_origin`, set by the conversation); during a
+  phone's turn an action from a brain (`BRAIN_ORIGINS`) is relabelled with the phone's origin in `Gate.submit`,
+  the one place every action passes. So: no "free", no countdown on the PC, `loss` / `floor` / `always` ask, and
+  only a fingerprint-signed yes (or the PC) answers. The audit log now shows `remote:<id>` for them. Test:
+  `test_a_brains_actions_in_a_phone_turn_are_the_phones`. `apply_share_setting` moved to `hands/hyprland.py`
+  (conversation.py size limit).
+
+### F146 — Pairing failed: "Phone access is on", but the firewall dropped every phone connection · fixed 2026-11-24
+- **Seen:** the first try with the real phone (Redmi, Android 15, on the same Wi-Fi as 192.168.1.79): the app
+  scanned the QR and nothing reached the PC; `jarvis.log` shows the listener on 192.168.1.124:8766 and
+  100.101.102.103:8766 and no pairing request. From the phone, `nc` to both addresses timed out.
+- **Cause (from the machine):** ufw is on (`ENABLED=yes`, incoming policy DROP) with no rule for port 8766, so the
+  kernel dropped the phone's connections before Jarvis saw them. v1.28 never checked, and said "Phone access is on."
+- **What changed:** `devices.firewall_note()` reads ufw's own files (readable without root): when ufw is on, drops
+  by default and has no allow rule for the port, it returns the two commands that let phones in (`sudo ufw allow
+  from <your Wi-Fi network> to any port 8766 proto tcp` and the same on `tailscale0`). "Turn on phone access" says
+  the firewall blocks it, `python run.py phone list` prints the note, and the Devices page shows both commands.
+  Jarvis never changes the firewall itself (it needs your password). Test:
+  `test_the_firewall_check_names_the_commands_only_when_ufw_blocks_the_port`. The address helpers moved from
+  `ipc/phone.py` to `ipc/devices.py` with it (size limit).
+
+### F145 — A test failed only in the full run: one test's Hindi words reached another test's voice · fixed 2026-11-24
+- **Seen:** `test_tts.py::test_a_hindi_song_name_in_an_english_reply_is_spoken_in_hindi` passed alone and failed in
+  `uv run pytest` ("in" was spoken as "इन") once the v1.28 voice tests ran before it.
+- **Cause (from the code):** F126's `whisper.HEARD` (Hindi words heard lately) is module state; a hearing test left
+  words in it, and any later reply through `services/speaking.py` copied them into the voice's `hindi.LEARNED`.
+  Tests only, never seen in Jarvis itself.
+- **What changed:** `tests/conftest.py` clears `whisper.HEARD` and `hindi.LEARNED` before every test. Test: the
+  full suite passes in order (1076 passed).
+
+## FROM THE OWNER AND THE LOGS 2026-11-23 (WhatsApp session 15:49–15:54, F143 from 16:49; all fixed 2026-11-23, logged in updates/v1/v1.27.md)
+
+The session, from `jarvis.log`, `audit.jsonl` and `turns.jsonl`: 15:49:00 "Open WhatsApp in Workspace 4" (ok) ->
+15:49:59 a dictated message for "Videographers and Editors team" (send failed: group not found) -> 15:50:47 "check my
+groups … video related group" (sent to "Videographers and editors core team", 140 chars, addressed to "Hush") ->
+15:51:33 "Edit the last send message. It's Rahool. Not H-U-S-H." -> `whatsapp.delete_own` failed (menu) -> 15:52:12
+"try to delete it again and send the corrected message" -> deleted for everyone, re-sent (144 chars, "Rahool") ->
+15:53:29 "Close the chat and switch to workspace 1." -> `whatsapp.close` failed, no switch.
+
+### F135 — "Edit the last sent message" deleted the message and sent a new one instead of editing it · fixed 2026-11-23
+- **Seen:** 15:51:33 "Edit the last send message. It's Rahool. Not H-U-S-H." -> Claude called the `whatsapp` tool op
+  delete (`COUNTDOWN whatsapp.delete_own`); the reply began "On it." and then said the delete failed. On the
+  owner's "try to delete it again" it deleted for everyone and re-sent, so the group now shows "This message was
+  deleted" plus a second message. The owner: it should have edited the message, not deleted it.
+- **Cause (from the code):** there is no edit at all. The `whatsapp` tool's ops are check, summary, refresh, sent,
+  send, delete, open, close, stop, links (`brain/claude/tools.py:132`); the extension knows only the menu items
+  Reply and Delete (`MENU_WORDS`, `extension/jarvis-whatsapp/selectors.js:63`). With no edit, Claude rebuilt
+  "edit" as delete + resend without saying so first.
+- **Planned fix:** build the edit (F141). Until then, and for a message too old to edit, the tool text says: an edit
+  is never done as delete + resend unless the user agrees to that after being told.
+- **Files:** `jarvis/brain/claude/tools.py`; with F141 the extension, `actions/whatsapp.py`, `services/whatsapp_direct.py`.
+- **What changed:** the edit exists (F141). The `whatsapp` tool and Claude's prompt (`brain/claude/agent.py`) say an
+  edit is op edit and is NEVER done as delete + send unless the user agrees after hearing an edit isn't possible.
+  Test: `test_claude_is_told_to_edit_in_place_to_tag_and_not_to_offer_closing_whatsapp` (test_whatsapp_safety).
+
+### F136 — Opening the menu of a message sent 25 s earlier failed; the same delete worked 37 s later · fixed 2026-11-23
+- **Seen:** 15:51:54 `RAN whatsapp.delete_own failed: I couldn't open the message's menu`; 15:52:31 the retry
+  deleted it.
+- **Likely cause (confirm live):** `openMenu` (`extension/jarvis-whatsapp/sending.js:256`) hovers the bubble and
+  waits 1.5 s for the arrow, then right-clicks and waits 1.5 s more. A message sent seconds ago may still be
+  redrawn by WhatsApp (its row replaced when the tick arrives), so the element found first is no longer on the
+  page, or the arrow is not drawn yet. One try only, no re-find of the row.
+- **Planned fix:** when the menu doesn't open, find the message again by its id/words and try once more with a
+  longer wait. The edit (F141) uses the same menu, so this goes first.
+- **Files:** `extension/jarvis-whatsapp/sending.js`. **Test:** fake page where the first row is replaced after the hover.
+- **What changed:** `pick(message, name, refind)`: when the menu doesn't open, the message is found again
+  (`findOwn`, editing.js) and its menu tried once more with 3 s waits. Test:
+  `test_a_menu_that_didnt_open_is_tried_again_on_the_redrawn_message` (test_whatsapp_page). **Not tried live.**
+
+### F137 — "Close the chat" refused: "a WhatsApp window is open; close it first" · fixed 2026-11-23
+- **Seen:** 15:53:30 `RAN whatsapp.close failed: a WhatsApp window is open; close it first`, one minute after the
+  delete + resend.
+- **Likely cause (confirm live with `--test-probe`):** `closeChat` refuses whenever `openWindow()` sees a visible
+  dialog (`extension/jarvis-whatsapp/content.js:333-353`). Something from the delete flow seems to stay on the page
+  (the "Delete for everyone" window, its "OK" step, or a popup layer WhatsApp keeps after it); F3 was the same
+  kind of false "window is open". The error doesn't say which window, so the owner can't check.
+- **Planned fix:** when the window is one Jarvis's own flow leaves (a delete/edit window with a Cancel button), close
+  it with its Cancel (`cancelDialog`, never Escape) and then close the chat; otherwise name the window's button
+  words in the error. Also make delete_own check that its window is gone before it answers.
+- **Files:** `extension/jarvis-whatsapp/content.js`, `sending.js`. **Test:** fake page with a leftover delete window.
+- **What changed:** `closeChat` first closes a leftover menu and select mode, then a visible window with its own
+  Cancel button; a window with no Cancel is named in the error ("its buttons: …"); never Escape on a window.
+  delete_own and edit_own wait for their window to go (else Cancel it) before answering. Tests:
+  `test_a_window_left_by_a_delete_is_cancelled_before_the_chat_closes`, the F3 test now checks the named buttons.
+  **Not tried live** (which window was really on the page at 15:53 is unknown: the new error names it).
+
+### F138 — After the chat close failed, "switch to workspace 1" was never run · fixed 2026-11-23
+- **Seen:** 15:53:30, same request. Claude asked for both steps (`tools: ["whatsapp", "workspace"]`), but no
+  `workspace.go` ran; the reply was "I haven't switched to Workspace 1 either. Shall I close WhatsApp itself and then
+  switch?" (closing WhatsApp was never asked).
+- **Cause (from the code):** F19's rule in `run_tool` (`services/brain_turn.py:226`): after any failed step every
+  later step answers "NOT DONE", even a step that doesn't depend on it. Right for "close the chat and then close
+  WhatsApp" (F19), wrong for a workspace switch, which changes nothing and needs nothing from the chat.
+- **Planned fix (owner to choose):** a failed step still stops later steps that change things, but a view-only
+  step (`workspace.go`, focus, the risk class "view" in the gate) still runs. The `whatsapp` tool text also says:
+  when the chat close fails, don't offer to close WhatsApp unless asked.
+- **What changed:** `run_tool` lets a step run after a failure when every action it makes has risk "view"
+  (`_view_only`); WhatsApp, screen-agent and escalation steps never count. The `whatsapp` tool says: if op close
+  fails, say so; never offer to close WhatsApp unless asked. Test:
+  `test_a_view_only_step_still_runs_after_a_failed_step` (test_conversation).
+- **Files:** `jarvis/services/brain_turn.py`, `jarvis/brain/claude/tools.py`. **Test:** a failing step followed by
+  a workspace step: the workspace step runs; a failing step followed by a change step: still stopped.
+
+### F139 — The first send right after WhatsApp opened said "I can't find that group (was it renamed?)" · fixed 2026-11-23
+- **Seen:** 15:49:04 WhatsApp opened; 15:50:23 `whatsapp.send failed: I can't find that group in WhatsApp (was it
+  renamed?)`; 15:51:09 a send to the same group ("Videographers and editors core team", `whatsapp.toml`) worked.
+- **Likely cause (confirm live):** `openChat` (`content.js:311`) types the name in WhatsApp's search and waits 4 s
+  for the row. A minute after WhatsApp Web loads, its chat list and search are often still syncing, so the row
+  came late. The message wrongly suggests a rename.
+- **Planned fix:** wait longer (and search a second time) when WhatsApp loaded in the last few minutes; say
+  "WhatsApp is still loading its chats" instead of "renamed".
+- **Files:** `extension/jarvis-whatsapp/content.js`.
+- **What changed:** `openChat` clears and types the search again and waits 8 s more before giving up; the error
+  says "it may still be loading its chats, or it was renamed". Covered by the fake-page open/send tests.
+  **Not tried live.**
+
+### F140 — A spoken name is spelled the way speech heard it ("Hush", then "Rahool" instead of "Rahul") · fixed 2026-11-23
+- **Seen:** the dictated message addressed "Hush"; the correction was heard as "It's Rahool. Not H-U-S-H." and
+  "Rahool" went into the group. The owner meant Rahul.
+- **Cause:** speech gets no help with the names of people in the owner's groups (the keyterms hold group names,
+  `services/whatsapp.py:309 group_keyterms`), and nothing checks a name in a message against the group's members.
+- **Planned fix:** comes with tagging (F142): a name to tag is matched against the group's member list (close
+  spellings allowed, read back before sending); member names the owner uses often join the speech keyterms.
+- **What changed:** a tagged name is picked from WhatsApp's own members list, so it is spelled as WhatsApp has
+  it (F142); the names of the people in the last check join the speech keyterms after the group names (at most
+  30, no phone numbers; `services/whatsapp.py group_keyterms`). A name only in the text is still as heard.
+  Test: `test_people_from_the_last_check_help_speech_hear_their_names` (test_whatsapp_modes).
+
+### F141 — New: edit your own WhatsApp message · fixed 2026-11-23 (feature, the owner asked 2026-11-23)
+- **What the owner wants:** "edit the last message, it's Rahul not Hush" edits the message in place, the way
+  WhatsApp's own Edit does, instead of deleting and re-sending (F135).
+- **How it would work:** the `whatsapp` tool gets op edit (group, text = the new words or the change asked for). The
+  daemon finds the owner's own last message there (as delete does), Jarvis reads back "change '…Hush…' to
+  '…Rahul…'?" and on yes the extension opens that message's menu (F136) -> Edit -> replaces the text in the edit
+  box -> checks the box -> saves -> checks the bubble now shows the new words and "Edited". A new gate action
+  `whatsapp.edit` (risk class like send; undo = edit back to the old words while still allowed). WhatsApp allows
+  edits only for about 15 minutes: after that Jarvis says so and asks whether to delete and re-send.
+- **Confirm live first:** the Edit menu item's words (English + Hindi) and how the edit box is drawn (`--test-probe`).
+- **Files:** `extension/jarvis-whatsapp/sending.js` (edit), `selectors.js` (`menuEdit` words), `content.js`,
+  `jarvis/whatsapp/channel.py` (command list), `actions/whatsapp.py`, `services/whatsapp_direct.py`,
+  `brain/claude/tools.py`, `docs/subsystems/whatsapp.md` §6, tests, `usertests/`.
+- **What changed:** op edit (old -> new words, or text = the whole new message) -> `whatsapp_direct.edit_last`
+  finds your newest message there, checks the 15 minutes, works out the new words (whole words, any capitals) and
+  submits `whatsapp.edit` (floor: read back "change your message in X from … to …", asked; undo = edit back).
+  The extension's `edit_own` (new `editing.js`, with delete_own moved there) opens the message's menu -> Edit,
+  replaces the words, reads them back, saves, and checks the bubble. Usertest: `--test-edit "TEXT"`. Tests: 2
+  fake-page, 3 in test_whatsapp_modes. **Not tried live:** WhatsApp's real Edit item and edit window were built
+  from the fake page; check with `python usertests/whatsapp.py --test-probe` and `--test-edit` first.
+
+### F142 — New: tag a person (@Rahul) and everyone (@all) in a WhatsApp message · fixed 2026-11-23 (feature, the owner asked 2026-11-23)
+- **What the owner wants:** "tag Rahul and say …" sends the message with a real WhatsApp mention of Rahul (the blue
+  @Rahul that notifies him), the way WhatsApp tags people. "Tag everyone" / "@all" uses WhatsApp's own @all in
+  groups where the owner (an admin) has it; in a group without @all it simply types the words "@all" and then the
+  message.
+- **How it would work:** the send gets the people to tag (from the owner's words, e.g. a `tag` list on op send).
+  In the text box the extension types "@", then the name, waits for WhatsApp's member list, and picks the row whose
+  name matches (never a guess: no match or two matches -> Jarvis asks which); then types the rest. For everyone it
+  picks WhatsApp's "@all"/"Everyone" row when offered, else leaves "@all" as plain text. The read-back says who is
+  tagged ("tagging Rahul: …"). The text check before Send must accept the mention chip, which reads as "@Rahul".
+- **Confirm live first:** how WhatsApp Web draws the mention list and the @all row in the owner's groups, and that
+  a typed "@name" via the extension's typing opens the list (typing text alone does not make a real mention).
+- **Files:** `extension/jarvis-whatsapp/sending.js` (typing with mentions), `selectors.js`, `actions/whatsapp.py`,
+  `services/whatsapp_compose.py` / `whatsapp_direct.py`, `brain/claude/tools.py`, `docs/subsystems/whatsapp.md`,
+  tests, `usertests/`.
+- **What changed:** op send takes `tag` ("Rahul, Riya" or all); `whatsapp.send` carries `tags` and the read-back
+  says "tagging Rahul". The extension types "@name" for each, picks the one row from WhatsApp's members list
+  (same name, then a whole word of the name, then the start: "Rahul" -> Rahul Kumar, not Rahulika); none or two
+  -> the box is cleared, nothing sent, and the names are given to ask about. "all" picks WhatsApp's @all row,
+  else the words "@all" stay as plain text. The text check and the sent check include the mentions; SENT keeps
+  the shown text so a later delete or edit finds it. Usertest: `--test-dry "TEXT" --tag NAME`. Tests: 3
+  fake-page, 2 in test_whatsapp_modes. **Not tried live:** how WhatsApp Web draws its members list and @all row
+  must be checked in a real group; mentions are not kept when a tagged message is edited (retyped as words).
+
+### F144 — "Tag everyone" typed "@all" but never clicked WhatsApp's @all row; the send said done · fixed 2026-11-23
+- **Seen:** 17:28:29 "Just do a all tag in CQT group and ask everyone to join the meet." -> `whatsapp.send` with
+  `tags` (audit), 17:28:43 "sent 20 characters (sent)"; Claude: "I've sent an all-tag". The owner: the message
+  began with the words "@all", but WhatsApp's @all option on the screen was never clicked, so nobody was tagged.
+- **Cause (from the code, F142's first version):** the people list's rows were looked for only with the roles
+  option/listitem/button/row and only inside the open chat, and a row without a `title` was named by its whole
+  text ("@all Notify everyone …" never equals "all"). Finding no row, the code took it as "this group has no @all"
+  and left the plain words, silently.
+- **What changed:** `typeMentions` (`sending.js`) types "@" first and waits for the list (anything clickable that
+  appeared on the page, any of several marks, not only inside the chat): no list = nothing sent and the box
+  emptied. Then it types the name and CLICKS the row (pointer moves on, down, up, click); the @all row is found by
+  its words ("all", "everyone", Hindi). A row still there after the click = "it didn't take", nothing sent. Only
+  when the list shows but has no @all row do the words "@all" stay, and the answer says so: "This group has no @all
+  for you, so "@all" went as plain words" (`plain_tags`); the log counts the mentions picked. Extension 0.1.43.
+- **Tests:** `test_tag_all_uses_whatsapps_all_or_plain_words` now checks a real @all chip on a fake list built like
+  the real one (no roles, no titles, outside the chat, two lines); `test_no_list_or_a_click_that_does_not_take_sends_
+  nothing`; `test_an_all_tag_left_as_plain_words_is_said_never_passed_off_as_done`. **Not tried live:** reload the
+  extension (`python usertests/whatsapp.py --test-reload`) and restart Jarvis, then try "tag everyone" in a group.
+  If it now says "didn't show its list" or "didn't take", the error tells which step to fix.
+
+### F143 — "Open anti-gravity ide": Jarvis asked "Did you say …?", the owner said yes, and nothing happened · fixed 2026-11-23
+- **Seen:** 16:49:21 heard 'open anti-gravity ide' (cloud only, conf 0.751, marked unsure) -> Jarvis said "Did you
+  say: open anti-gravity ide?"; 16:49:28 "Yes" -> `control yes` -> "There's nothing waiting for an answer."
+- **Cause (from the code):** `respond()` only spoke "Did you say: …?" (`services/conversation.py`, the unsure
+  branch and `_unclear_words`); nothing remembered the question, and a yes looks only at the gate's questions and
+  the brain's own question (`controls.answer`).
+- **What changed:** `conv.ask_heard(text)` speaks the question and remembers the words (`conv.unsure_heard`); a
+  yes within 60 s runs them as if heard clearly, a no says "Okay, I won't.", and anything else said meanwhile
+  forgets them. Files: `jarvis/services/conversation.py`, `jarvis/services/controls.py`. Tests:
+  `test_a_yes_to_did_you_say_runs_the_words_that_were_asked_about`, `test_did_you_say_then_yes_runs_the_request`
+  (test_conversation). **Not tried live.**
+
+## FROM THE OWNER 2026-11-22
+
+### F116 — The hand-gesture pointer wobbles · fixed 2026-11-22
+- **Seen:** the owner: "my mouse cursor is wobbling"; asked for better smoothness with no wobble.
+- **Cause (from the code, then measured):** the pointer followed the index fingertip (the noisiest landmark, and it
+  moves when pinching), moved only at the camera's 30 frames a second on a 120 Hz screen (the webcam can't do more),
+  a hard 2 px dead-zone turned slow moves into stop-then-jump, and frames were timed by processing, not capture.
+- **What changed:** D154, `services/gesture/motion.py` (Glide): palm anchor, capture times, 2-D One Euro, a soft
+  dead-zone, and a 120 Hz glide thread with a critically damped spring; tuned on `usertests/gesture_bench.py`.
+  Rest jitter 3.1 -> 0.6 px, wobble 2.9 -> 0.7, overshoot 5.5 -> 2.3 px (simulated hands). Kayra's motion stays as
+  `motion = "kayra"`. Also found: a pointer disabled during a question would not catch up afterwards (fixed in the
+  glide before release). Tests: 9 new in test_gesture.py. **Not yet felt live** (needs the camera and you).
+
+### F117 — "Close WhatsApp and open my mail …" closed only the open chat, not WhatsApp · fixed 2026-11-22
+- **Seen:** 2026-11-22 01:51:39 "Close WhatsApp and open my mail on my work profile and check out if there is
+  something." -> agent; 01:51:41 `ALLOW whatsapp.close (claude)` / `RAN whatsapp.close done: ok`. The chat closed;
+  the WhatsApp window stayed open.
+- **Cause (from the code):** Claude picked the `whatsapp` tool's `op close`, which is `whatsapp.close` = "Close the
+  open WhatsApp chat" (`actions/whatsapp.py:324`). Closing the app is `apps op close name=whatsapp` -> `app.close`.
+  The `whatsapp` tool's text (`brain/claude/tools.py`) says "op close = close the chat that is open" without saying
+  WhatsApp stays open, and ends with "Never use screen, keyboard, mouse or run_action for WhatsApp", which reads as
+  "for anything WhatsApp, use this tool". The hint "For a web app installed as an app (WhatsApp), use apps" is only
+  in the `browser` tool's text.
+- **Planned fix:** `whatsapp` tool: "op close = close only the open CHAT; WhatsApp stays open. To close WhatsApp
+  itself ('close WhatsApp', 'quit WhatsApp') use apps op close, name whatsapp." Same pointer in the `apps` tool.
+- **Files:** `jarvis/brain/claude/tools.py`.
+- **Test:** the tool texts keep that wording; `usertests/brain.py` line for "close WhatsApp and open …".
+- **What changed:** the `whatsapp` tool says op close closes only the CHAT and that closing WhatsApp itself is
+  `apps op close name whatsapp`; the `apps` tool says "Close WhatsApp" = op close, name whatsapp. Test:
+  `test_claude_is_told_whatsapps_op_close_closes_only_the_chat` (test_whatsapp_safety). **Not tried live.**
+
+### F118 — An empty `about:blank` tab is left next to Jarvis's Gmail tab (F94 seen again) · fixed 2026-11-22
+- **Seen:** 2026-11-22 01:51:43 (same request as F117): `web.page` -> "Chrome gave no tab id for the new tab in
+  Profile 1; trying once more". The retry opened Gmail; the first try's `about:blank` tab stayed. Checked live
+  (read only, `obu.user_tabs('Profile 1')`): tab 1087559686 `about:blank` with NO tab group (opened 01:51:43), tab
+  1087559699 Gmail in group `jarvis`.
+- **Cause (from OBU's code):** `createTab` (`background.js:348`) makes an `about:blank` tab, then puts it in the
+  session group, then the CLI navigates. When a step fails, the reply has no id and the tab may never have joined
+  the group. F94's cleanup in `obu.open_tab` (`browser/obu.py:205`) looks only at `session_tabs` (the jarvis group),
+  so it never sees that tab.
+- **Planned fix:** in `open_tab`, note every tab id (`user_tabs`) before the first try. When a try gives no tab id,
+  look for a NEW `about:blank` tab not in that list; if found, `claim-tab --tab-id` it into the session and
+  `navigate` it to the url instead of opening another tab. Only an `about:blank` tab that appeared during this call
+  is touched, never the owner's tabs. Retry only when no such tab is found.
+- **Files:** `jarvis/browser/obu.py`.
+- **Test:** a fake OBU where `open-tab` answers with no id and `user-tabs` shows a new ungrouped `about:blank`: it is
+  claimed and navigated, no second tab is opened.
+- **What changed:** `obu.open_tab` notes every tab of the profile (`user_tabs`) before opening. When createTab gives
+  no id and an `about:blank` tab appeared during the call, that tab is claimed into the session and sent to the url
+  instead of opening a second one; tabs that were there before (the owner's blank tabs too) are never touched.
+  Test: `test_a_stray_blank_tab_outside_the_jarvis_group_is_taken_instead_of_opening_another` (test_browser).
+
+### F119 — Chrome's "started debugging this browser" bar flashes on every Jarvis browser command · fixed 2026-11-22
+- **Seen:** the owner, 2026-11-22: the debugging bar pops up every time the extension starts using the browser, on
+  screen, every time; the owner finds it irritating.
+- **Cause:** Chrome itself draws the bar whenever an extension attaches its debugger, and no extension can hide it.
+  OBU attaches on every page command (`background.js:550` `chrome.debugger.attach`), opening a page included (the url
+  is loaded with `Page.navigate`). F75/F76/F93 only detach at the end of the turn (`turn-ended`), so the bar no
+  longer stays but appears and disappears with every command.
+- **Planned fix:** Chrome's own switch `--silent-debugger-extension-api` in `~/.config/chrome-flags.conf` (the
+  `google-chrome-stable` launcher reads it; Jarvis launches Chrome through it), then quit Chrome fully and start it
+  again. This reverses F75's "no Chrome setting is changed": record a D-number in decisions.md. Cost: Chrome no
+  longer warns when ANY extension uses the debugger, so `jarvis doctor` should show whether the flag is on and list
+  every installed extension with the `debugger` permission. The flag is the owner's machine setting: add it only
+  with the owner's OK.
+- **Files:** `~/.config/chrome-flags.conf` (owner), `jarvis/cli.py` / doctor checks, `docs/overview/decisions.md`.
+- **Test:** doctor reads the flag from the flags file and lists debugger extensions (fake profile folder); live: open
+  the mail, no bar.
+- **What changed (D155):** `jarvis doctor` has a check "Chrome debugger bar hidden": off (WARN) until
+  `--silent-debugger-extension-api` is a line in `~/.config/chrome-flags.conf`; when on, it lists every extension
+  whose manifest asks for `debugger`. **The flag itself is left to the owner** (it silences the warning for every
+  extension): add the line, quit Chrome fully, start it again. Test:
+  `test_the_doctor_reads_the_silent_debugger_flag_and_lists_debugger_extensions` (test_browser).
+
+### F120 — Hindi replies are spoken by the English voice; the owner wants Hindi speech with English-letter captions · fixed 2026-11-22
+- **Seen:** the owner, 2026-11-22: when the reply text is Hindi, speaking "crashes" (breaks up), often. The log has no
+  TTS error, no traceback and not one Devanagari line, so it is not a crash of the model: it is wrong input.
+- **Cause (from the code):** Supertonic 3 speaks Hindi, and `tts/supertonic.language_of` picks `lang="hi"` only when
+  the text has Devanagari letters. But speech-to-text turns Hindi into Hinglish in English letters (`stt/whisper.roman`,
+  D146: "तुम ही हो" -> "tum hi ho"), so the brain answers in Hinglish too ("theek hai, WhatsApp khol diya"). That has
+  no Devanagari, so it goes to the English voice, which reads "khol diya" as English words: garbled speech. Also the
+  language is chosen per whole clause: one Devanagari letter makes the English words in it Hindi too.
+- **What the owner wants:** (1) Hindi replies are SPOKEN in Hindi (the Hindi voice); (2) the text typed live on the
+  screen (the captions, `services/speaking.py` publishes `caption` at lines 34, 42, 73, and the `answer` text) stays
+  in English letters (Hinglish), never Devanagari; (3) no extra wait and no extra resources on the voice path: all
+  conversion runs in the background, clause by clause, while the previous clause is playing.
+  *Owner to confirm:* "English" on screen = English letters (Hinglish, "theek hai"), not a translation into English.
+- **Planned fix (keep Supertonic 3: lightest that speaks both with one voice, ~66M on the CPU; no new model):**
+  1. The brain's voice replies write Hindi words in Devanagari and English words (app names, "WhatsApp", "mail") in
+     English letters (one line in the Claude / Groq / LM Studio system prompts). One reply stream, no second call.
+  2. Captions and the `answer` text go through `whisper.roman` (Devanagari -> Hinglish) before they are published,
+     so the screen always shows English letters. `roman` is a plain table lookup (well under 1 ms a clause).
+  3. The streamer picks the language per piece, not per clause: a clause is split into Devanagari runs (`hi`) and
+     English runs (`en`), each rendered in the synth worker thread (D59) and joined, so "Done. अब mail खोल रहा हूँ"
+     says "mail" in English. Rendering stays one clause ahead of playback, as now.
+  4. Fallback when a reply still arrives in Hinglish (a rule's fixed reply, a learned answer): a small new
+     Hinglish -> Devanagari word table, next to the existing Hindi word list in `brain/fastpath/hinglish.py`,
+     turns known Hinglish words into Devanagari for speech only;
+     unknown words stay English. Never guessed for ambiguous words ("main", "kar" only next to other Hindi words).
+  5. The fixed phrases and the disk cache keep working: the cache key is the spoken text, so the Hindi form is
+     cached on its own; `CACHE_VERSION` bumped.
+- **Files:** `jarvis/tts/streamer.py`, `jarvis/tts/supertonic.py`, `jarvis/services/speaking.py`,
+  `jarvis/brain/claude/` and `jarvis/brain/chat_api.py` prompts, `jarvis/brain/fastpath/hinglish.py`; D-number in
+  `docs/overview/decisions.md`; `docs/subsystems/tts.md`.
+- **Test:** a reply "ठीक है, WhatsApp खोल दिया" is published as "theek hai, WhatsApp khol diya" and synthesised as
+  a `hi` piece plus an `en` piece ("WhatsApp"); a Hinglish rule reply is spoken with `lang="hi"`; first-audio time
+  unchanged (record it, AGENTS.md §6). Live: `python usertests/tts.py` with a Hindi line.
+- **What changed (D156):** (1) the brain's prompt (`brain/claude/agent.py`, shared by Groq / LM Studio) answers Hindi in
+  Devanagari with English words in English letters (replaces "always answer in English"); (2) new `tts/hindi.py`:
+  `for_speech` turns known Hinglish words into Devanagari for the voice only, `pieces` cuts a clause into Hindi /
+  English parts; `Voice._render` renders each part in its language and joins them (40 ms gap); `language_of` is
+  gone; `CACHE_VERSION` 5; (3) `speaking.shown` romanises every caption, the saved reply and the Chat page answer.
+  **Timing (measured, steps 4):** English clause ~200 ms (unchanged); mixed Hindi/English clause ~560 ms (one
+  Supertonic call per part, ~180 ms fixed cost each) against ~280 ms in one call; only the first clause of a mixed
+  reply starts later, the rest render while the one before plays. Tests: 4 new in test_tts.py, the prompt test in
+  test_hearing.py. **Not heard live:** `python usertests/tts.py` with a Hindi line.
+
+### F121 — "Paste the text on my clipboard into <group> and send it" opens the group and sends nothing · fixed 2026-11-22
+- **Seen:** 2026-11-22 20:10:14 "JARVIS OPEN MY WHATSAPP AND PASTE THE TEXT PICTURES ON MY CLIPBOARD INTO CULTURAL
+  CORE TEAM ROOP AND SEND IT" (STT: "text present" -> "TEXT PICTURES", "group" -> "ROOP") -> agent;
+  `whatsapp.open` ran, no send. Reply: "I can't send pictures from your clipboard … I can only send typed text.
+  You'll need to paste and send them yourself." 32 s.
+- **Cause (from the code):** (1) no brain tool reads the clipboard: `keymouse.clipboard()` (`hands/keymouse.py:140`)
+  exists but only `clipboard.copy` / `screen copy_text` (writes) are exposed; (2) the `whatsapp` tool's op send says
+  "text: their words only, never yours" (`brain/claude/tools.py:112`), so clipboard text has no allowed path;
+  (3) screen/keyboard for WhatsApp are forbidden by design, so Ctrl+V isn't a fallback; (4) `whatsapp.send`
+  (`actions/whatsapp.py:202`) is text only: an image on the clipboard can't be sent; (5) no fast-path rule for
+  "send / paste my clipboard to <group>", so it always waits for Claude.
+- **Planned fix:** `whatsapp.send` takes `from_clipboard: true`: the text is read with `keymouse.clipboard()` when
+  the action is built (before the read-back), so the confirmation / countdown reads the real text and the yes token
+  is bound to it; empty clipboard or an image -> "your clipboard has no text" (say unavailable, never guess). The
+  `whatsapp` tool gets `from_clipboard` and its text says "the user's words, or their clipboard when they say so".
+  A fast-path rule in `fastpath/rules.py` for "send/paste (the text on) my clipboard (in|to|into) <group>" (and
+  "… and send it"), with "roop/grup" tolerated as "group". Images on the clipboard: out of scope here (needs an
+  extension change); say so clearly.
+- **Files:** `jarvis/actions/whatsapp.py`, `jarvis/brain/claude/tools.py`, `jarvis/brain/fastpath/rules.py`,
+  `docs/subsystems/safety.md` (the read-back covers clipboard text).
+- **Test:** with a fake clipboard "Meet at 6", "send my clipboard to Example group" builds a `whatsapp.send` whose
+  read-back says "Meet at 6"; empty clipboard -> refused with "no text"; the clipboard changing after the read-back
+  doesn't change what is sent. Live: `python usertests/whatsapp.py` on the test chat.
+- **What changed:** Claude's `whatsapp` op send takes `from_clipboard`; `whatsapp_direct.direct` reads the clipboard
+  when the send is built, sends it unchanged (no polish), so the read-back and its yes carry exactly that text. An
+  empty clipboard or an image: "your clipboard has no text (an image can't be sent yet)". No fast-path rule: WhatsApp
+  sends stay a Claude-only feature by design (services/whatsapp.py). Images: still not possible (extension sends text
+  only). Tests: `test_the_text_on_the_clipboard_is_sent_as_it_is`, `test_an_empty_clipboard_is_said_and_nothing_is_sent`
+  (test_whatsapp_reply). **Not tried live.**
+
+### F122 — "Read the Meet chat box" reads half of it and says the rest is cut off · fixed 2026-11-22
+- **Seen:** 2026-11-22 19:50:08 "check out my chat box … just read it out" -> `screen.read` (1.2 s) -> "The text
+  is cut off and partly jumbled". 19:52:06 "read … both of the paragraphs" -> `screen.copy_text` + `screen.read`
+  -> again "the text is still cut off"; the second paragraph stopped mid-sentence.
+- **Cause (from the code):** (1) `screen.read` hard-stops at `SPOKEN_WORDS = 80` (`actions/screen.py:22`) and adds
+  "… and more."; Claude gets only those 80 words, and they are words of the WHOLE Chrome window (tabs, Meet buttons,
+  names, then the chat), so the chat itself gets maybe 50 of them. (2) Tesseract runs with `--psm 11` (sparse
+  text, `hands/screen.py:100`), which breaks a chat panel's wrapped lines apart; `lines()` re-sorts by y then x, so
+  lines of the video area and the chat side panel interleave -> "jumbled". (3) `screen.copy_text` puts all the text
+  on the clipboard but only returns "Copied N lines."; Claude can't read the clipboard (F121), so the retry gained
+  nothing. (4) The Meet tab is Chrome: the chat is real page text, but `browser op read` reads only tabs Jarvis
+  opened (`actions/browser.py:203`) and `web.call` has no chat op, so OCR was the only route.
+- **Planned fix (best first):** a `web.call` op `chat` that reads the Meet chat panel's messages from the page
+  (sender, time, full text; opens the panel if closed) through the extension, as untrusted data: exact text, no
+  OCR. Then for every other app: `screen.read` returns the full text to Claude (keep the 80-word limit only for
+  what is spoken when no brain is involved), a `what=region`/`focus` option or column split so a side panel is read
+  as one block (group words by Tesseract's `block_num` before sorting, and try `--psm 3`/`4` for paragraphs), and
+  the `screen` tool text: "for a Meet/Zoom chat use web op call chat, not OCR".
+- **Files:** `jarvis/browser/skills.py` + `jarvis/actions/web_skills.py` (chat op), `jarvis/actions/screen.py`,
+  `jarvis/hands/screen.py`, `jarvis/brain/claude/tools.py`.
+- **Test:** `web.call chat` on a saved Meet chat page returns both messages whole; `screen.read` of a 300-word
+  window gives Claude all 300 words; `lines()` with a two-column fixture keeps the right column's paragraph
+  together. Live: in a Meet, "read the chat box" reads every message.
+- **What changed:** (1) new `web.call_chat` (risk view): reads the call's chat panel text from the page
+  (`skills.CHAT_SCRIPT`: Meet's `data-message-id` messages, or the element labelled as the chat), opening the panel
+  with its "Chat with everyone" button when closed; the brain gets it as untrusted data (`web op call action chat`).
+  (2) `screen.read full=true` (what the screen tool now asks): up to 1500 words, one line per line, read with
+  `--psm 3` in Tesseract's reading order so a side panel stays one block; the spoken rule keeps 80 words. (3) The
+  screen tool text points a call's chat to the web tool. Tests: 3 in test_web_skills.py, 3 in test_screen.py.
+  **Not tried live** (needs a Meet with a chat; Meet's page layout can change: if the chat isn't found, the error
+  says so and screen OCR still works).
+
+### F123 — A Hindi question loses to the English-only engine when its one word is a command · fixed 2026-11-22
+- **Seen:** 2026-11-22 22:47:08 "battery kitni hai?": Groq heard "batari kitani hai?" (language Hindi), AssemblyAI
+  heard "battery"; the referee took "battery" ("only the cloud's words are a known command").
+- **Cause:** `whisper.choose_groq_first` checked "is only the cloud's text a rule" before looking at Groq's language.
+- **What changed:** when Groq says the speech was Hindi, Groq wins (AssemblyAI knows only English). Test:
+  `test_hindi_heard_by_groq_wins_even_over_a_known_command` (test_hearing).
+
+### F124 — A slow Groq drops a Hindi sentence for the cloud's broken English · fixed 2026-11-22
+- **Seen:** 2026-11-21 20:39:35 "In RCs TeamHeads group send Maths ka to khun se rishta rehta hi hai" (9.8 s): Groq
+  answered after 1.5 s, so the cloud's "in rc team group send a maths" (0.72) was used and Jarvis asked what to send.
+- **Cause:** with the cloud's text in hand Groq was waited for 1.5 s at most (F85), however unsure the cloud was.
+- **What changed:** `stt/listen.py`: 3 s when the cloud's confidence is below 0.8 (Hindi it can't hear scores low),
+  1.5 s otherwise. Test: `test_groq_is_waited_for_longer_when_the_cloud_is_unsure` (test_hearing).
+
+### F125 — Hindi in English letters is misspelled ("kitani", "batari") · fixed 2026-11-22
+- **Seen:** 22:47:08 Groq's "बैटरी कितनी है" became "batari kitani hai"; the owner: song names typed wrong.
+- **Cause:** `whisper.roman` dropped only a word's last unspoken "a", not the one inside a word.
+- **What changed:** `roman` drops the "a" between a vowel and a consonant with its own vowel ("kitni", "karna",
+  "tu shayar hai main teri shayri"); the first syllable keeps it. Test:
+  `test_the_unspoken_a_inside_a_hindi_word_is_dropped` (test_hearing).
+
+### F126 — Hindi song names are said in an English accent; replies needn't be Hindi · fixed 2026-11-22
+- **Seen:** the owner, 2026-11-22: replies in English are fine, but a Hindi song name ("तू शायर है मैं तेरी
+  शायरी", "Saiyaara") must be spoken in Hindi and written in English letters.
+- **Cause:** D156 made the brain answer in Hindi; the voice knew only common Hindi words, not song names.
+- **What changed (D157):** the brain answers in English and writes the Hindi words it quotes in Devanagari (tool
+  arguments in English letters); `tts/hindi.py` also knows words common in song names and the Hindi words the user
+  just said (`whisper.HEARD`, filled from Groq's Devanagari, memory only); a single 4+ letter song/heard word is
+  spoken in Hindi. Tests: 2 in test_tts.py, the prompt test in test_hearing.py. **Not heard live.**
+
+### F127 — A Hindi song could be searched in Devanagari · fixed 2026-11-22
+- **Seen:** the owner wants searches typed in English letters ("Tu Shayar Hai Main Teri Shayari").
+- **What changed:** `web.search` romanises the query (`whisper.roman`). Test: in
+  `test_in_youtube_search_uses_the_youtube_tab_in_front` (test_screen_agent).
+
+### F128 — WhatsApp summaries translate Hindi messages, so they are never read out in Hindi · fixed 2026-11-22
+- **Seen:** the owner: when a check finds Hindi chats, say those Hindi words in Hindi.
+- **Cause:** the sorting prompt asked for summaries "in short, plain English" only.
+- **What changed:** the summary stays English but quotes a Hindi or Hinglish message's key words as said, in
+  Devanagari (Hindi voice; English letters on screen). Test:
+  `test_hindi_messages_are_quoted_as_said_so_they_are_read_out_in_hindi` (test_whatsapp_flows). **Not tried live.**
+
+### F129 — A Hindi song name is heard as English words, so it is said in an English accent · fixed 2026-11-22
+- **Seen:** 2026-11-22 23:24:11 "play tu hi aashiqui song on YouTube Music": Groq (language Urdu) wrote "Play To He
+  Is Aashiq's Song …"; AssemblyAI "play tuhi ashiki song …". F123 made Groq win; Claude searched and quoted "To He
+  Is Aashiq's Song", plain English, so the voice could only say it in English. Also: Claude called `web op result`
+  -> "unknown action web.result".
+- **Cause:** asked for Roman letters (the prompt's example), Whisper turns Hindi names into English look-alikes. The
+  transcript merge (`whisper.merge`) never worked: its model `llama-3.1-8b-instant` is gone from Groq (404).
+- **What changed:** a Hindi / Urdu turn also asks Groq for the same recording as Hindi, in the background
+  (`whisper.HINDI_TASK`); before Claude answers, `brain_turn.think` waits up to 1.2 s for it and gives Claude the
+  Devanagari as a note ("use it for song names; search in English letters; quote in Devanagari"); its words also go
+  to the voice (`whisper.HEARD`). Merge model -> `openai/gpt-oss-20b`, and a refused merge is logged. A merge of
+  Hindi turns with AssemblyAI was tried on 5 real turns and dropped (it threw away Hindi words 3 times). `web op
+  result` -> `browser.result`. The log now says which parts were spoken in Hindi ("spoken in parts: hi:… | en:…").
+  Tests: 2 in test_hearing.py, 1 in test_web_skills.py. **Not tried live.**
+
+### F130 — A WhatsApp check on a hidden workspace stalls until the owner looks at WhatsApp · fixed 2026-11-23
+- **Seen:** 2026-11-22 23:57:57 "check the latest update in Graphics Team group" with WhatsApp on a workspace the
+  owner wasn't on: `check finished (1 groups, 77 s)`, ending the moment the owner switched to it. At 23:54:43 the same
+  check took 12 s: `app.open` had brought WhatsApp to the front first.
+- **Cause (measured 2026-11-23, WhatsApp hidden on workspace 5):** Chrome gives a window on a hidden workspace no
+  animation frames (0 a second, with or without Hyprland's `render_unfocused`, at 15 or 60 fps), so WhatsApp draws
+  no new chat rows when the list is scrolled. Every check first scanned the whole chat list for unread counts: the
+  list is 28,793 px for a 679 px view, so 53 steps, and all 53 waits (1.5 s each) ran out = 80 s, seeing only the 20
+  rows drawn at the top. A one-group check did the same full scan for one count. Tried and dropped: keeping the
+  window drawn (`render_unfocused`), firing the scroll event by hand, the Unread filter (140 chats), one search per
+  group (27 s, 5 of 11 found).
+- **What changed:** extension `unread` (manifest 0.1.41) answers `{groups, partial}`: with `only` (one group) it
+  reads that group's row from the drawn rows, or with one search; otherwise it scans the list when the page gets
+  frames, and when it gets none (hidden) it reads only the drawn rows (the most recent chats) and says `partial`.
+  `services/whatsapp.py`: a one-group summary asks `only`; a partial check says "WhatsApp is on another workspace,
+  so I only checked your most recent chats." The probe reports `frames_per_s`. Also found: after an extension
+  reload the worker re-injected its scripts without `people.js` ("whoAmI is not defined" until WhatsApp was
+  reloaded); it now injects exactly manifest.json's list. **Live, WhatsApp hidden:** Graphics Team check 82 s ->
+  2.1 s; full dry check 80 s -> 0.26 s. Tests: 2 in test_whatsapp_flows.py, the page test in test_whatsapp_page.py.
+- **Still limited while hidden:** a group with more new messages than WhatsApp has drawn can't scroll up for the
+  older ones either (the read stops after one 2.5 s wait and sorts what is drawn).
+
+### F131 — A WhatsApp check right after a Jarvis restart switches the owner to WhatsApp's workspace · fixed 2026-11-23
+- **Seen:** 2026-11-23 01:10:00 "check out the last messages in Advisory Board" 10 s after Jarvis restarted
+  (01:09:50): `RAN app.open (whatsapp)` at 01:10:01, the owner was switched to workspace 5; the extension connected
+  at 01:10:16. Same at 00:55:21 after the 00:55:06 restart.
+- **Cause:** after a restart the extension needs 15-25 s to connect again. A request in that gap went to
+  `channel._open_then_send`, whose opener (`services/whatsapp.open_app`) always ran `app.open`, and opening an app
+  that is already running means focusing it (`hands/apps.open_app`), which switches workspace.
+- **What changed:** `open_app` does nothing when the WhatsApp window is already open on any workspace
+  (`whatsapp_window_open`); the channel then just waits for the extension, now up to 45 s (`OPEN_WAIT_S`, was 30).
+  Without a window the app is started as before. Test: `test_an_open_whatsapp_window_is_never_brought_forward`.
+  **Live:** restart, then a Graphics Team check 4 s later: workspace stayed 2, no `app.open`, answered in 9.2 s.
+
+### F132 — "PR Team group" doesn't find Public Relations Core Team · fixed 2026-11-23
+- **Seen:** 2026-11-23 01:22:46 "Check out the recent chats of PR Team Group" -> `check finished (0 groups, 0 s)`;
+  the owner had to say "Public Relation Core Team" (01:23:06), which worked.
+- **Cause:** `community.find_groups` knew whole words, word starts, run-together words (F111) and misheard words,
+  but not initials: "pr" fits no word of "Public Relations Core Team".
+- **What changed:** `community._unjoin`: a spoken word of 2-4 letters that is the first letters of that many of the
+  name's words in a row (and isn't one of its words) counts as those words ("PR" = public relation). Initials that
+  fit two groups still get "which one?". Checked on the real groups: "PR team", "PR core team" -> Public Relations,
+  "PE team" -> Planning & Execution, "all RC" -> All Regional Coordinators, "CCT" -> asks. Test:
+  `test_a_group_is_found_by_its_initials` (test_whatsapp_addons).
+
+### F133 — "Close claude" and "close everything" never close the Claude desktop app · fixed 2026-11-23
+- **Seen:** 2026-11-23 01:57:43 "close claude" -> `app.close failed: it's your Claude session, so I never close it`;
+  the close-everything requests at 01:56–01:57 also left the Claude window open.
+- **Cause:** F26 (11-20) protected every window of class "anthropic"/"claude" as well as terminals running Claude
+  Code (`hands/apps.protected`).
+- **What changed:** the owner: "close" for the Claude desktop app means taking it off the screen, while its
+  background process keeps running. Its window is now hidden (moved to `special:minimized`, `apps.HIDE_ONLY`), never
+  closed or quit, by "close claude", a workspace close or close-everything. Only a terminal running Claude Code stays
+  protected; Jarvis's own Claude (the brain) has no window. Test:
+  `test_a_claude_code_terminal_is_never_closed_but_the_claude_app_is` (test_hands).
+
+### F134 — "Close everything and shut down" is one countdown per workspace plus one for the shutdown · fixed 2026-11-23
+- **Seen:** 2026-11-23 01:56:48 and 01:57:23: Claude listed the windows, then ran `windows.close_workspace` once per
+  workspace (a countdown each, ~8 s) and then `power.action` with its own countdown (~40 s of countdowns for 4
+  workspaces).
+- **What changed (the owner approved the plan):** new `windows.close_all {keep, then}`: one read-back for the whole
+  plan ("close 9 windows on 4 workspaces (Chrome ×3, Code …) and then shut down the computer"), every window asked to
+  close at once, one wait; an app still open (asking to save) stops the shutdown and is named, never forced; "except
+  X" keeps apps. Instant rule for the owner's phrasings; Claude's `apps` tool op close_all. Tests: 4 in test_hands.py.
+  **Not run live** (it would close everything); the read-back was checked on the real desktop.
+
+## FOUND IN THE LOGS 2026-11-22 (jarvis.log, turns.jsonl of 11-21; WhatsApp, the call, gestures)
+
+Read: every WARNING / ERROR of 11-21 (no ERROR, no traceback, no crash in the journal; the event-loop stalls over
+100 ms were all during share attempts before F92's fix), every turn of 11-21 that failed or went to Claude for a
+plain command, and the first turn after the v1.27 restart.
+
+### F110 — "Turn on hand gesture" went to Claude, which said there is no gesture control · fixed 2026-11-22
+- **Seen:** 23:37:53 right after the restart into v1.27: "Turn on hand gesture" -> agent; Claude called find_action
+  twice and said "I couldn't find a hand gesture control on this system". Gestures never started.
+- **Cause:** the control words were fixed phrases, all with "gestures" (plural) or "hand gestures on"; and Claude
+  can't switch gestures (a control word on purpose), and find_action found nothing to tell it so.
+- **What changed:** `control.match`: any short request (at most 7 words) with "gesture(s)" and an on or off word is
+  the switch, off winning when both appear; find_action answers a gesture query with "tell them to say 'turn on
+  hand gestures'". Test: `test_any_short_gesture_request_with_on_or_off_is_the_switch` (test_gesture).
+
+### F111 — "Open RCx TeamHeads Group" didn't find RCs × Team Heads · fixed 2026-11-22
+- **Seen:** 20:33:13 "I couldn't find a group called 'RCx TeamHeads Group'. Did you mean 'RCs × Team Heads'?"; the
+  owner had to say the name again.
+- **Cause:** "TeamHeads" was heard as ONE word, which fits neither "team" nor "head"; and "RCx" vs "RCs" is one
+  misheard word, allowed only when at least 3 words are said.
+- **What changed:** `community._unjoin`: a spoken word that is two of a name's words run together counts as both,
+  so the request has 3 words and the one-misheard-word rule finds the only group that fits. Test:
+  `test_a_group_name_said_as_one_word_is_still_found` (test_whatsapp_addons).
+
+### F112 — "Open that Canva link in Chrome" from a WhatsApp group was impossible · fixed 2026-11-22
+- **Seen:** 20:33:55 / 20:34:37: Claude tried a screen click (denied: WhatsApp is in front, by design) and said "I
+  have no way to get the link's address".
+- **Cause:** nothing gave Claude the links of a group's messages.
+- **What changed:** the extension reads each message's link addresses (`links`, real hrefs; manifest 0.1.39); the
+  `whatsapp` tool has op links (group, or the group in focus): today's links, newest first, with sender and time,
+  as untrusted data; Claude opens one with the browser tool (through the gate). Without the reloaded extension the
+  addresses written in the text are still found. Test: `test_the_links_shared_in_a_group_reach_claude_newest_first`.
+
+### F113 — "Turn off my camera" in Meet: "the call didn't change" · fixed 2026-11-22
+- **Seen:** 17:20:49 web.call camera_off failed right after joining.
+- **Cause (likely):** the button was looked at once, 0.6 s after the click; just after joining Meet can take longer
+  to redraw (or ignore the first click).
+- **What changed:** the new button name is waited for (up to 2.5 s); on Meet, if the click changed nothing, Ctrl+E /
+  Ctrl+D is pressed once and checked again. Test: `test_a_slow_camera_button_is_waited_for_…` (test_web_skills).
+  **Not tried live.**
+
+### F114 — "End the call for everyone" couldn't be done · fixed 2026-11-22
+- **Seen:** 17:21:48 "the call can't 'end for everyone'"; the owner had only left.
+- **What changed:** web.call op end_all (risk `loss`: asks): press leave, then the host's "End the call for
+  everyone"; when there is none, "only the host has it". Rule "end the call for everyone". Test:
+  `test_end_the_call_for_everyone_leaves_then_ends_it_and_asks_first`. **Not tried live.**
+
+### F115 — "Reboot my laptop" took 8.6 s through Claude · fixed 2026-11-22
+- **Seen:** 19:06:35; "reboot the computer" was a rule, "my laptop" wasn't.
+- **What changed:** the power rules accept "my" and "this" ("shut down my laptop", "put my laptop to sleep"). Test:
+  `test_admin_rules` (test_system).
+
+## FOUND BY THE TEST SUITE 2026-11-21 (during v1.26 / v1.27)
+
+### F109 — A WhatsApp test fails every night between 23:00 and 08:00 · fixed 2026-11-21
+- **Seen:** 23:17 full `uv run pytest`: `test_watch_my_groups_switches_the_real_time_checks_too` failed
+  (`realtime_due` False); it passes in the daytime.
+- **Cause:** the test turned quiet hours off with a `quiet_hours` key that the code never reads; quiet hours are
+  `limits.quiet_from` / `quiet_to` (`whatsapp/community.py in_quiet_hours`). Jarvis itself was right; the test wasn't.
+- **What changed:** the test sets `quiet_from` = `quiet_to` ("never quiet"), so it passes at any hour. Test: the same
+  test, run at 23:17.
+
 ## GMAIL — FOUND 2026-11-21 EVENING (owner's order: at the top; F104 first, the rest later)
 
 From the turns of 12:51–12:56 and 20:57–21:00 (`jarvis.log`, `data/turns.jsonl`) and the owner's report. The mail
@@ -56,7 +1028,14 @@ features asked for at the same time are listed in [browser.md §11a](../subsyste
 - **Test:** a fake Gmail list with a "Jarvis Society" row: "open the Jarvis Society mail" opens it in the same tab
   and reads back its sender, subject and body.
 
-### F106 — "Compose a mail" fails: there is no compose skill · open
+### F106 — "Compose a mail" fails: there is no compose skill · fixed 2026-11-21
+- **What changed:** `web.mail_compose` opens Gmail's own compose window filled in by URL (`skills.compose_url`), in
+  the Jarvis Gmail tab, and reads the draft back ("NOT sent"); `web.mail_send` (risk `always`: asks at every level,
+  free too) checks the draft is still open and goes to the agreed address, clicks Send for real and checks the window
+  closed. A change = compose again with every field; "keep it as a draft" sends nothing. Claude: `web` ops compose,
+  send_mail. Tests: `test_a_mail_is_composed_and_read_back_but_never_sent_by_itself`,
+  `test_sending_asks_at_every_level_and_checks_the_recipient` (test_web_skills). **Not tried live** (Gmail's
+  compose selectors are from its current page and may need a touch-up on your first try).
 - **Seen:** 20:59:20 "Compose mail, I am going to resign" -> `browser.click` failed ("I haven't read a page yet:
   read it first"): Claude clicked Compose on the new tab (F104) before reading it. Nothing was drafted.
 - **Cause:** composing is left to step-by-step clicks; there is no skill.
@@ -67,7 +1046,14 @@ features asked for at the same time are listed in [browser.md §11a](../subsyste
 - **Test:** "write a mail to x@example.com saying …" -> the compose window holds those words; nothing is sent
   without a yes; a no keeps the draft.
 
-### F107 — Every mail is read out, the unimportant ones too (Meet records, newsletters) · open
+### F107 — Every mail is read out, the unimportant ones too (Meet records, newsletters) · fixed 2026-11-21
+- **What changed:** `skills.mail_rank` / `gmail_summary` sort before Claude sees the list: routine mail (meeting
+  records, invitation answers, newsletters, digests, no-reply and notification senders, shops) is only counted ("Plus
+  4 routine mails"); your always-words, Gmail's important mark, deadline / money words and replies come first, then
+  people. Tunable by voice through `web.mail_rule` (never / always / forget), kept in `~/.jarvis/data/mail_rules.json`
+  (a small file, not the memory database: it is a setting, not a fact). Tests:
+  `test_routine_mail_is_counted_and_the_mails_that_matter_come_first`,
+  `test_never_and_always_words_change_what_is_read_out` (test_web_skills).
 - **Seen:** 12:54:19 and 20:58:45: the answer led with "a batch of Google Meet meeting-record notifications". Owner:
   "Google Meet records are not necessary to tell; only the prioritised mails".
 - **Cause:** `skills.gmail_summary` hands Claude the first 15 rows as they are; nothing sorts them.
@@ -78,7 +1064,13 @@ features asked for at the same time are listed in [browser.md §11a](../subsyste
 - **Files:** `jarvis/browser/skills.py`, `jarvis/actions/web_skills.py`, `jarvis/actions/memory.py`.
 - **Test:** a list with 3 Meet records, a newsletter and 2 mails from people: the summary names the 2 and counts 4.
 
-### F108 — Small Gmail findings: lost reply in the history, an 11 s check, no "scheduled" view · open
+### F108 — Small Gmail findings: lost reply in the history, an 11 s check, no "scheduled" view · fixed 2026-11-21
+- **What changed:** (1) the real cause: the answer was cut off by your next words before `say_stream` recorded it,
+  so the earlier "Working on it." stayed. Now progress lines are never the turn's reply (`speaking.say(progress=
+  True)`) and the streamed answer is recorded as it arrives. (2) fixed by F104 (same tab). (3) every Gmail view
+  (sent, starred, drafts, scheduled, spam, trash, important, snoozed, all) and `label <name>` in `PAGES`, plus the
+  rule "check my scheduled mails". Tests: `test_the_saved_reply_is_the_brains_words_never_a_progress_line`
+  (test_conversation), `test_every_gmail_view_and_label_has_a_page_and_a_rule` (test_web_skills).
 - **Seen:** (1) 20:58 the saved reply for the inbox check is only "Working on it." (`turns.jsonl`): the slow-action
   line replaced the real answer in the turn record. (2) That check took 11 s (`web.page` 20:58:08.9 -> 20:58:20.1),
   mostly a new tab and waiting for the list. (3) Only "inbox" and "unread" are known Gmail pages
@@ -546,6 +1538,7 @@ Owner's report 2026-11-20 night: "when I give two tasks at the same time it does
 ### F75 — "Open Browser Use started debugging this browser" stays on screen for good · fixed 2026-11-21
 - **What changed:** Jarvis now ends Open Browser Use's turn (`obu.end_turn`, the extension's own `turn-ended`) at the end of every Jarvis turn that drove Chrome (browser / web / share actions, in the background) and before giving a tab back. That detaches Chrome's debugger from Jarvis's tabs, which is what removes the bar (the extension's code says so); the next command attaches again by itself. No Chrome setting is changed (a flag that silences the bar would hide a security warning). Tests: `test_a_turn_that_used_the_browser_ends_open_browser_uses_turn` (test_conversation).
 - **Seen:** owner's screenshot and report 2026-11-21 ("it always shows when I share any tab or anything"). Cause: Jarvis attached for each step and never ended the turn, and a tab given back was detached only at the very end of a share.
+- **Seen again:** 2026-11-22: the bar no longer stays, but it flashes on every command (attach, then detach at the end of the turn). See F119.
 
 ### F76 — Open Browser Use's drawn cursor stays on the Meet page after a share · fixed 2026-11-21
 - **What changed:** `browser/share.release` ends the turn while the tab is still Jarvis's, then gives it back: the extension's `turnEnded` sends "hide the cursor" to the session's tabs, while `finalize-tabs` (what releasing did alone) detaches but leaves the last cursor painted on the page. Test: `test_giving_a_tab_back_ends_the_turn_first_so_the_drawn_cursor_is_hidden` (test_share). **Not checked live yet** (Chrome wasn't running when it was built).
@@ -623,6 +1616,7 @@ Owner's report 2026-11-20 night: "when I give two tasks at the same time it does
 - **Planned fix:** when `open_tab`, `navigate` or `wait_ready` fails after a tab was made, close that tab (`finalize-tabs` with no keep) and say what failed; after a launch by `ensure()` that ends in failure, leave no empty window we opened (only ours, never the owner's own windows).
 - **Files:** `jarvis/browser/obu.py`, `jarvis/actions/browser.py`.
 - **Test:** a fake where `open-tab` makes a tab and the navigate fails: the tab is closed and the failure is spoken.
+- **Seen again:** 2026-11-22 01:51:43: a no-id try left an `about:blank` tab outside the jarvis group, which this cleanup can't see. See F118.
 
 ### F95 — Open Browser Use itself: missing tab id, no window check, and extension code in every tab · fixed 2026-11-21 (Jarvis side; upstream issue needs the owner's OK)
 - **What changed:** `jarvis doctor` now shows, per profile, whether OBU's page scripts are switched off (`profiles.webmcp_off` reads the extension's own storage files; WARN while on). Live: both profiles report "on" (the default). The popup has no switch: to turn them off, open chrome://extensions, Developer mode, Open Browser Use, "service worker", and run `chrome.storage.local.set({OPEN_BROWSER_USE_WEBMCP_ENABLED: false})` in its console (Jarvis does not use WebMCP). Retry/cleanup on Jarvis's side is F78/F94. Nothing was posted upstream. Test: `test_the_doctor_reads_whether_obus_page_scripts_are_switched_off` (test_browser).

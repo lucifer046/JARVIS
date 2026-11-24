@@ -1,5 +1,9 @@
 # Kayra hand-gesture control — archived verbatim for Jarvis
 
+> **Integrated 2026-11-21 (v1.27, D153)** as `jarvis/services/gesture/` — see
+> [docs/subsystems/gesture.md](../../docs/subsystems/gesture.md). This folder stays unchanged: Jarvis runs the tests
+> in `tests/` against its copy and copies `models/hand_landmarker.task` from here (`python setup.py --gesture`).
+
 Copied **unmodified** from `~/Documents/project-kayra` on 2026-11-12 so it can be re-integrated into Jarvis later without re-deriving anything. Nothing in here is imported by Jarvis until you decide to enable gestures (BLUEPRINT milestone M6). Do not edit these files in place; copy them into `jarvis/src/jarvis/...` when integrating and adapt there.
 
 ## What is here

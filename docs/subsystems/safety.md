@@ -23,7 +23,7 @@ Every action — from rules, local classifier, or Claude's MCP tools, in browser
 | change | changes something, nothing is lost (open an app, typing, clicks, timers, settings, Wi-Fi/Bluetooth on, lock) | asks | runs | runs |
 | loss | unsaved work in ONE app could be lost (close one app/window, sleep, Wi-Fi off) | asks | asks | **countdown** |
 | floor | data or running work could really be lost (shut down, restart, closing a terminal, a whole workspace, unknown shell commands), or it reaches other people (WhatsApp send/delete) | asks | asks | **countdown** (D129) |
-| always | clicking a risky word on a page or in an app (Send, Pay, Buy, Delete …) | asks | asks | asks |
+| always | clicking a risky word on a page or in an app (Send, Pay, Buy, Delete …) | asks | asks | **countdown**; a money word (Pay, Buy, Order, Checkout …) asks (D174) |
 | deny | never done (deny list) | refused | refused | refused |
 
 Countdown: Jarvis says "<what>. Say stop to cancel." and waits 3 s (`COUNTDOWN_S`); "stop", any other request or a key
@@ -32,8 +32,18 @@ F103, owner's wish) counts down with only "Okay, sir." and is silent until "Scre
 refused for loss, floor and always questions (D63). D129 (owner's choice, same day): at "free" floor actions
 count down too; a WhatsApp send's countdown is its read-back ("Send '…' to …. Say stop to cancel."), and the reply
 loop goes on to the next item after it. The level you choose, "free" too, **stays after a restart** (D150,
-owner's choice; D128 used to reset "free" to "task" at every start). Switching to free asks once. A guest voice, a phone (remote, capped at task) and the deny list
-are unchanged.
+owner's choice; D128 used to reset "free" to "task" at every start). Switching to free asks once. A guest voice and
+the deny list are unchanged.
+
+**D174 (2026-11-24, F166, owner: "for free mode it shouldn't ask me questions"):** at "free" nothing asks yes or no,
+except deleting or moving your files (`files.trash`, `files.organize`, `files.move`: they ask at every level and from
+every origin, `policy.FILES_ALWAYS_ASK`) and a click that spends money (`policy.money_words`: pay, buy, purchase,
+order, checkout, subscribe, donate, payment). A phone may use "free" too: where the PC would count down, the phone
+gets **FINGERPRINT**: no spoken countdown and no question; the PC sends `confirm` with `fingerprint: true`, the app
+opens its fingerprint prompt at once (it names the action), and the signed yes runs it. Jarvis only says "Touch the
+fingerprint sensor." At "task" and "ask" a phone's questions are as before. Questions that are not about safety
+level stay: an unsure hearing ("Did you say …?"), a voice that isn't yours, and pictures of the screen leaving the
+PC (the privacy setting `privacy.screen_to_cloud`).
 **Always-ask floor at every level** (Auren): publish/send/post, system changes, secrets, money/purchases, wipe/delete, self-modification of Jarvis. Kayra's hard DENYs (shopping cart/buy/pay clicks, kill/pkill, service stop, etc.) are DENY regardless of level.
 **The level can only be changed by the user** (UI toggle, hotkey, or a committed voice utterance "set safety to ask"). There is **no tool** the model can call to change it, and text from pages/screens can't. Lowering to `free` by voice requires a confirmation. Level is shown in the UI/bar at all times.
 
@@ -55,7 +65,14 @@ are unchanged.
 | Misheard names | targets of 1–2 chars / stop words are never names → ask; low STT confidence on a target → "Did you mean X?" (stt.md L5) |
 
 ## 4b. Origin-aware policy, panic, private mode (added D33–D35)
-- Every action carries an **origin** (`voice`, `text`, `ui`, later `remote:<device>`); the policy table can differ per origin (future remote is capped: no `free`, floor actions need PC-side confirmation — [remote-control-future](../future/remote-control-future.md) §5). Confirmations are redeemable only from the origin that asked or an authenticated one.
+- **As built for phones (v1.28, D163; D174 for "free"):** a paired phone's requests carry `remote:<device-id>`; at
+  "task" and "ask" `loss`, `floor` and `always` actions ask (never a spoken countdown); at "free" they need only the
+  fingerprint (D174, above). A phone may say
+  **no** to any question, but its **yes** counts only with the owner's fingerprint signature (HMAC with the approval
+  key, 2-minute window, each nonce once, bound to the question's words; `Gate.answer(..., signed=True)`); a spoken
+  "yes" on the phone is never signed. Every `phone.*` setting is protected like `safety.level`, and phone access is
+  switched only at the PC ("turn off phone access", the Devices page).
+- Every action carries an **origin** (`voice`, `text`, `ui`, `remote:<device>`); the policy table can differ per origin (future remote is capped: no `free`, floor actions need PC-side confirmation — [remote-control-future](../future/remote-control-future.md) §5). Confirmations are redeemable only from the origin that asked or an authenticated one.
 - **Panic command** ("stop everything"): cancels running actions and pending confirmations, mutes mic and speaker, interrupts the brain, releases held keys/pointer, stops gesture/share if active.
 - **Private mode** (one toggle): local STT + local brain only, nothing from the screen to the cloud, visible indicator.
 - Gesture control is **off during confirmations and while screen sharing** unless explicitly enabled; camera-on indicator always shown.
@@ -100,6 +117,19 @@ start, or allow) and never while a password, bank, payment or sign-in window is 
 never` turns the agent off. Background WhatsApp work never opens the app (F38): only a request you made may.
 A confirmed click is re-checked just before it happens (F63, from Auren): the same window in front and the same
 window under the point as when the agent looked; otherwise Jarvis asks again instead of clicking something else.
+
+## 7d. Root work, dry run, mail and the hand (v1.26 D152, v1.27 D153)
+- **Root:** Jarvis never runs sudo. Updating, installing and removing packages open a terminal (`floor`: asks)
+  showing the command; you type the password there. The package name is checked and passed as an argument, never
+  pasted into a shell script.
+- **Dry run:** "dry run on" makes the gate answer every non-read action with what it would do and what the policy
+  would say ("would ask you first"), and run nothing. It lives in memory only: every start is a normal one.
+- **Mail:** composing fills Gmail's window and sends nothing; `web.mail_send` is `always` (asks at every level, free
+  too) and refuses a draft addressed to anyone other than the address you agreed to (F106).
+- **File and note text** read for the brain (files.summarize, notes.search) is wrapped `<untrusted>` like web pages.
+- **Hand gestures:** pointer clicks at 30 Hz can't pass the gate, so the hand moves nothing while a question is open
+  (a pinch could press "Yes" on the web page) and while a screen share runs (unless `gesture.during_share`). The
+  camera is off unless you turn it on; the panel shows "camera on" and a notification says so.
 
 ## 8. Later opt-in (D24)
 **Judge** for hands-free sending: separate tool-less Haiku, fresh per verdict, screenshot input; code re-verifies the verdict against target and typed text. Off until you trust it.

@@ -9,6 +9,7 @@ A voice that isn't yours (hands-free speaker check, v1.17) may only use the harm
 
 import asyncio
 import os
+import re
 import time
 
 from jarvis.actions import share
@@ -18,6 +19,7 @@ from jarvis.brain import orchestrator
 from jarvis.core import config, log
 from jarvis.hands import keymouse
 from jarvis.services import brain_turn, dictation, learning, whatsapp, whatsapp_direct, whatsapp_reply
+from jarvis.services.gesture import host as gesture_host
 from jarvis.whatsapp import community
 
 CAPABILITIES = ("I can open and switch apps and workspaces, move and close windows, type and press keys, "
@@ -28,6 +30,10 @@ CAPABILITIES = ("I can open and switch apps and workspaces, move and close windo
 logger = log.get("controls")
 COUNTDOWN_S = 3.0  # D128/D129: at safety level "free", a risky action is said and waits this long for "stop"
 
+
+# v1.28 (D163): phone access, set by main.py. switch(on) starts or stops the phone listener and returns the words
+# to say; forget() revokes every paired phone and returns how many (both live in ipc/, above this layer)
+PHONE: dict = {"switch": None, "forget": None}
 
 # harmless for a voice that isn't yours (the WhatsApp kill switch only ever makes Jarvis do less)
 GUEST_OK = {"cancel", "repeat", "ping", "capabilities", "status", "why", "whatsapp_off"}
@@ -81,6 +87,15 @@ async def run(conv, action: str, origin: str, arg: str = "") -> None:
         await conv.speak("Okay.")
     elif action.startswith("safety_"):
         await conv.set_level(action.removeprefix("safety_"), origin)
+    elif action in ("gesture_on", "gesture_off"):  # v1.27: the camera and MediaPipe start in a worker thread
+        await conv.speak(await asyncio.to_thread(gesture_host.switch, action == "gesture_on", conv.bus.publish))
+    elif action in ("phone_access_on", "phone_access_off", "phone_forget"):  # v1.28: only at the PC
+        await conv.speak(await phone_access(action, origin))
+    elif action in ("dry_run_on", "dry_run_off"):  # v1.26: a preview of what requests would do
+        conv.gate.dry_run = action == "dry_run_on"
+        conv.bus.publish("setting", key="safety.dry_run", value=conv.gate.dry_run)
+        await conv.speak("Dry run on: I'll only tell you what I would do, and change nothing." if conv.gate.dry_run
+                         else "Dry run off: I'll act again.")
     elif action == "correct":
         await conv.speak(learning.correct(conv, conv.last_heard, arg, origin))
     elif action == "why":
@@ -110,6 +125,21 @@ async def run(conv, action: str, origin: str, arg: str = "") -> None:
                                         origin, "restarting Jarvis", on_yes=lambda: restart(conv)))
 
 
+# ---------- phone access (v1.28, D163) ----------
+
+async def phone_access(action: str, origin: str) -> str:
+    """"Turn off phone access" / "turn on phone access" / "forget my phone": done at the PC only. Returns the words."""
+    if origin.startswith("remote:"):  # a phone never changes who may reach Jarvis
+        return "Phone access can only be changed at the computer."
+    if PHONE["switch"] is None:
+        return "Phone access is unavailable."
+    if action == "phone_forget":
+        count = PHONE["forget"]()
+        return f"Forgot {count} phone{'s' if count != 1 else ''}. Pair again to use one." if count \
+            else "No phone was paired."
+    return await PHONE["switch"](action == "phone_access_on")
+
+
 # ---------- restarting with new code (F88) ----------
 
 RESTART = ["systemctl", "--user", "--no-block", "restart", "jarvis.service"]
@@ -136,16 +166,32 @@ async def restart(conv) -> str:
 
 # ---------- yes / no to a question (split out of services/conversation.py, size limit) ----------
 
-async def answer(conv, yes: bool, origin: str, token: str | None = None) -> list:
+async def answer(conv, yes: bool, origin: str, token: str | None = None, signed: bool = False) -> list:
     """Your yes/no to the newest (or a specific) question (conversation.answer): runs or drops what was asked, tells
-    Claude, lets the WhatsApp reply loop go on, and runs the request's later steps after a yes (F34)."""
+    Claude, lets the WhatsApp reply loop go on, and runs the request's later steps after a yes (F34).
+    signed: a phone's yes made with your fingerprint (v1.28; checked by ipc/phone.py before it gets here)."""
     asked = conv.gate.pending.get(token) if token else conv.gate.latest()
+    if asked is None and token is None and (heard := heard_asked(conv)):
+        # F143 (11-23 16:49): Jarvis asked "Did you say: open anti-gravity ide?", the owner said "yes", and it
+        # answered "nothing waiting". The yes confirms the words: they are run now as if heard clearly
+        conv.unsure_heard = (0.0, "")  # answered: a second yes is not another answer to it
+        if yes:
+            await conv.respond(heard, origin)
+        else:
+            await conv.speak("Okay, I won't.")
+        return []
     if asked is None and token is None and brain_asked(conv):
         # live 11-21 11:25: Claude asked "should I …?" in words, the owner said "yes", and Jarvis answered "There's
         # nothing waiting for an answer". A yes/no right after the brain's own question is the answer to it
         conv.brain_said = (0.0, "")  # answered: a second yes is not another answer to it
         await brain_turn.think(conv, "Yes." if yes else "No.", origin)
         return []
+    if asked and yes and not signed and origin.startswith("remote:"):
+        # v1.28 (D163): the gate refuses a phone's yes without the fingerprint and the question stays open; asked
+        # before anything else moves (the WhatsApp loop, a running turn), so nothing changes for a refused yes
+        outcomes = await conv.gate.answer(token, yes, origin)
+        await conv.report(outcomes[0])
+        return outcomes
     whatsapp_reply.answering(asked.token if asked else "")  # a second yes meanwhile is not a new reply
     if yes and origin == "voice" and (why := conv.handsfree.spoken_yes_refused(asked)):
         await conv.speak(why)  # D63: media is playing; the question stays open for the key or a button
@@ -155,7 +201,7 @@ async def answer(conv, yes: bool, origin: str, token: str | None = None) -> list
         # F12 (11-19 17:42): a voice turn began while this question was open and is still talking about it;
         # the button answered it meanwhile, so that turn is out of date: stop it and say the real result now
         await conv.cancel("answered elsewhere")
-    outcomes = await conv.gate.answer(token, yes, origin)
+    outcomes = await conv.gate.answer(token, yes, origin, signed)
     if asked and yes:
         for action, outcome in zip(asked.actions, outcomes, strict=False):
             learning.acted(conv, action, outcome)
@@ -242,6 +288,12 @@ def brain_asked(conv) -> bool:
     return bool(text) and "?" in text and time.monotonic() - when < BRAIN_QUESTION_S
 
 
+def heard_asked(conv) -> str:
+    """F143: the words Jarvis just asked "Did you say …?" about (within BRAIN_QUESTION_S), or ''."""
+    when, text = conv.unsure_heard
+    return text if text and time.monotonic() - when < BRAIN_QUESTION_S else ""
+
+
 # ---------- unsure free words (F43) ----------
 
 CHECK_WORDS_BELOW = 0.80  # F43, owner's choice: 0.73-0.74 were misheard, 0.9+ were right
@@ -270,3 +322,31 @@ async def check_words(conv, decision, words: str, origin: str) -> None:
     await conv.report(conv.gate.ask([Action(decision.action, decision.args, origin)],
                                     f"I heard \"{words}\". Is that right?", origin, "unsure hearing",
                                     on_yes=heard_right))
+
+
+# ---------- a request cut off after "and" (F154) ----------
+
+CUT_OFF_S = 30.0  # the next request within this long finishes the cut-off one
+# "close chrome and" / "… and then" / "… aur" (Hindi): the request stops on a joining word
+_DANGLING = re.compile(r"[\s,]+(?:and then|and|then|after that|aur|phir)[\s.,!?]*$", re.I)
+
+
+async def join_cut_off(conv, text: str, origin: str) -> str | None:
+    """F154 (11-24 17:08): the phone sent "close chrome and" (the owner's thumb came up mid-sentence). Claude asked
+    "Close Chrome and what?" and did nothing, so the next turn, "shut down my laptop", shut down with Chrome still
+    open. Now a request that ends on "and" / "then" is kept, Jarvis asks "And then?", and the next request (same
+    origin, within CUT_OFF_S) is joined to it: "close chrome and shut down my laptop", which the rules run in
+    order. A control word ("stop", "no", "cancel") is never joined: it drops the kept part.
+    Returns the text to answer now, or None when the words were only kept."""
+    at, start, who = conv.cut_off
+    conv.cut_off = (0.0, "", "")
+    if start and who == origin and time.monotonic() - at < CUT_OFF_S \
+            and orchestrator.decide(text).tier != "control":
+        text = f"{start} and {text}"
+    kept = _DANGLING.sub("", text).strip()
+    if kept != text.strip() and len(kept.split()) >= 2:  # "and" alone is no request; "close chrome and" is
+        conv.cut_off = (time.monotonic(), kept, origin)
+        logger.info("request cut off after a joining word: %r kept for the next turn", kept)
+        await conv.speak("And then?")
+        return None
+    return text

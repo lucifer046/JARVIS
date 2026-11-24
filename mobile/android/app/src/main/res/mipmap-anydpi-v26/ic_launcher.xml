@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app icon (v1.33, D168): an adaptive icon, so the phone cuts it to its own shape (circle, squircle …).
+     Vector drawables only: the app needs Android 11+, which always reads this file, so no PNG sizes are needed.
+     The monochrome layer is what Android 13+ shows when "Themed icons" is on. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
+</adaptive-icon>

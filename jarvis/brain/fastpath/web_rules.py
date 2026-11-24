@@ -34,8 +34,8 @@ def _browser(t: str, text: str):
         place = found.group(1) or found.group(3)
         workspace = _ws(place) if place else None
         if workspace or found.group(2):
-            return "browser.open", {"url": "https://www.google.com", **({"profile": found.group(2)} if found.group(2)
-                                                                        else {}),
+            # F155: no url = a plain Chrome window (it used to open google.com in a tab nobody asked for)
+            return "browser.open", {**({"profile": found.group(2)} if found.group(2) else {}),
                                     **({"workspace": workspace} if workspace else {})}
     if found := re.fullmatch(rf"(?:google|search google for|search the web for|look up online) (.+?){_PROFILE}", t):
         return "browser.open", {"query": found.group(1), **({"profile": found.group(2)} if found.group(2) else {})}
@@ -84,6 +84,11 @@ def _skills(t: str):
         return "web.page", {"site": "gmail", "name": "inbox"}
     if re.fullmatch(r"(?:check|read|show) (?:my )?unread (?:emails|mail|gmail)|any new (?:emails|mail)", t):
         return "web.page", {"site": "gmail", "name": "unread"}
+    # F108: "check my scheduled mails", "show my sent emails", "open starred mail"
+    if found := re.fullmatch(r"(?:check|open|show|read) (?:my )?(sent|starred|drafts?|scheduled|spam|snoozed|"
+                             r"important|all) (?:emails|mails|mail|gmail)", t):
+        view = found.group(1)
+        return "web.page", {"site": "gmail", "name": "drafts" if view == "draft" else view}
     if re.fullmatch(r"what(?:'s| s|s| is)? on my calendar(?: today)?|(?:show|check) my calendar(?: today)?|"
                     r"what do i have today", t):
         return "web.page", {"site": "calendar", "name": "today"}
@@ -109,7 +114,11 @@ def _skills(t: str):
              "unmute me|unmute (?:the |my )?call|unmute myself": "unmute",
              "turn off (?:my )?camera|camera off|stop (?:my )?video": "camera_off",
              "turn on (?:my )?camera|camera on|start (?:my )?video": "camera_on",
-             "leave (?:the )?(?:call|meeting)|end (?:the )?call|hang up": "leave",
+             # F114: "end the call for everyone"; F168 (11-25): "end this meet" went to Claude, which only left. To
+             # end a call is to end it for everyone (a guest just leaves, and Jarvis says so); to leave is to leave
+             "(?:end|close) (?:the |this |my )?(?:call|meeting|meet)(?: for (?:everyone|everybody|all))?|"
+             "end (?:it )?for everyone": "end_all",
+             "leave (?:the |this )?(?:call|meeting|meet)|hang up": "leave",
              "admit (?:them|him|her|everyone)|let (?:them|him|her) in": "admit", "raise (?:my )?hand": "hand"}
     if re.fullmatch(r"join (?:this |the )?(?:meet|meeting|call|google meet)(?: now)?|join now", t):  # F39
         return "web.call", {"op": "join"}

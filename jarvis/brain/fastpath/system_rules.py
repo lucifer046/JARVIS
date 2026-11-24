@@ -1,16 +1,23 @@
-"""T0 rules for the system services (v1.26): diagnosis, status, backups, background tasks and your files.
+"""T0 rules for the system services (v1.26): diagnosis, status, backups, tasks, your files, system admin, notes.
 Split out of rules.py (its size limit); same contract: a WHOLE normalised request -> (action kind, args), or None,
 in well under a millisecond, never guessing.
 
     match("why is my laptop so slow")              -> ("system.diagnose", {})
     match("find my resume pdf")                    -> ("files.find", {"name": "resume", "type": "pdf"})
     match("organize my downloads")                 -> ("files.organize", {"where": "downloads"})
+    match("check for updates")                     -> ("sys.updates", {})
+    match("search my notes for linear algebra")    -> ("notes.search", {"query": "linear algebra"})
+    match("who messaged me")                       -> ("inbox.all", {})
+    match("my DBMS exam is on 3 December", …)      -> ("study.deadline_add", {"text": "DBMS exam is on 3 December"})
+    match("which local model is loaded")           -> ("localmodel.status", {})
 
 File rules need a file word ("file", "pdf", "photos" …), so "open spotify" or "find the bug" never become file
 actions. `t` is the normalised text (control.normalise).
 """
 
 import re
+
+from jarvis.brain.fastpath.control import original
 
 # spoken type words -> files.find's type
 TYPE_WORDS = {"pdf": "pdf", "pdfs": "pdf", "document": "document", "documents": "document", "doc": "document",
@@ -92,6 +99,80 @@ def _files(t: str):
     return None
 
 
-def match(t: str):
-    """(kind, args) for a system-service or file request, or None."""
-    return _services(t) or _files(t)
+def _admin(t: str):
+    """System admin, the security check, notes and the phone (v1.26 part 3, D152)."""
+    if re.fullmatch(r"(?:check for|are there any|any) (?:system )?updates|(?:is|is my) (?:system|computer|laptop) "
+                    r"up to date|how many updates (?:are there|are waiting|do i have)", t):
+        return "sys.updates", {}
+    if re.fullmatch(r"update (?:my |the )?(?:system|computer|laptop|packages|pc)|(?:run|start) (?:the )?(?:system )?"
+                    r"update", t):
+        return "sys.update", {}
+    if found := re.fullmatch(r"is ([a-z0-9][a-z0-9._+-]*) installed", t):
+        return "sys.packages", {"name": found.group(1)}
+    if found := re.fullmatch(r"install (?:the )?(?:package )?([a-z0-9][a-z0-9._+-]*)(?: package)?", t):
+        return "sys.install", {"name": found.group(1)}
+    if re.fullmatch(r"(?:what|which) (?:docker )?containers are running|docker status|(?:show|list) (?:my )?(?:docker "
+                    r")?containers", t):
+        return "docker.status", {}
+    if re.fullmatch(r"(?:which|what) (?:of my )?projects have (?:uncommitted|unsaved|unpushed) (?:changes|work)|"
+                    r"did i (?:commit|push) (?:everything|my projects)|git status", t):
+        return "git.status", {}
+    if found := re.fullmatch(r"(?:git status (?:of|for)|did i push|did i commit) (?:my |the )?(.+?)(?: project)?", t):
+        return "git.status", {"name": found.group(1)}
+    if re.fullmatch(r"(?:run a |do a )?security (?:check|scan|audit)|(?:check|scan) (?:my )?(?:system |computer |"
+                    r"laptop )?(?:security|for security problems)|is my (?:computer|laptop|system) secure", t):
+        return "system.security", {}
+    if found := re.fullmatch(r"(?:search|look in|check) my notes (?:for|about) (.+)|what do my notes say about (.+)|"
+                             r"find (.+) in my notes", t):
+        return "notes.search", {"query": next(g for g in found.groups() if g)}
+    if found := re.fullmatch(r"(?:send|push) (?:this )?to my phone (.+)|(?:notify|remind) my phone(?: that)? (.+)|"
+                             r"send (.+) to my phone", t):
+        return "phone.push", {"text": next(g for g in found.groups() if g)}
+    return None
+
+
+# ---------- v1.26 part 4: one inbox, study tools, local-model control ----------
+
+_DUE_THING = r"(?:exam|test|quiz|assignment|homework|project|submission|presentation|viva|deadline|paper|lab)"
+_ON_DAY = r"(?:is |are )?(?:on|due|due on|due by|by)"
+
+
+def _part4(t: str, text: str):
+    """"Who messaged me", deadlines and quizzes, and the local model (each needs its own words: never a guess)."""
+    if re.fullmatch(r"who (?:has )?messaged me(?: anywhere| today| lately)?|did (?:anyone|anybody) message me|"
+                    r"(?:any|do i have any) (?:new )?messages(?: anywhere)?|check (?:all )?my messages(?: anywhere)?|"
+                    r"(?:one|my) inbox", t):
+        return "inbox.all", {}
+    # deadlines: "what's due this week", "my deadlines", "add a deadline …", "my DBMS exam is on 3 December"
+    if found := re.fullmatch(r"what(?:'s| s| is) due(?: (this week|this month|today|tomorrow|soon))?|(?:show |list |"
+                             r"what are )?(?:my |the )?(?:upcoming )?deadlines(?: (this week|this month))?", t):
+        span = found.group(1) or found.group(2) or ""
+        return "study.deadlines", {"days": {"this month": 31, "today": 1, "tomorrow": 2}.get(span, 7)}
+    if found := re.fullmatch(r"(?:remove|delete|cancel) (?:the |my )?deadline (?:for |about |of )?(.+)|(?:remove|"
+                             rf"delete|cancel) (?:the |my )?(.+? {_DUE_THING}) deadline", t):
+        return "study.deadline_remove", {"text": next(g for g in found.groups() if g)}
+    if found := re.fullmatch(rf"(?:add (?:a )?deadline:? |new deadline:? )(.+)|(?:my |the |our )?(.+? {_DUE_THING}"
+                             rf"s? {_ON_DAY} .+)", t):
+        return "study.deadline_add", {"text": original(text, next(g for g in found.groups() if g))}
+    if re.fullmatch(r"quiz me(?: on (?:this|the|my) (?:pdf|document|file|notes|chapter))?", t):
+        return "study.quiz", {}
+    if found := re.fullmatch(r"quiz me on (?:my |the )?(.+?)(?: pdf| document| file)?", t):
+        return "study.quiz", {"name": original(text, found.group(1))}
+    # the local model (LM Studio): "model" is always said, so "load the page" is never one of these
+    if re.fullmatch(r"(?:which|what) (?:local )?model is (?:loaded|running)|is (?:the |a )?local model "
+                    r"(?:loaded|running)|local model status", t):
+        return "localmodel.status", {}
+    if re.fullmatch(r"how fast is (?:my |the )?local model|(?:test|check) (?:the )?local model(?:'s)? speed", t):
+        return "localmodel.speed", {}
+    if found := re.fullmatch(r"unload (?:the |my )?local models?|unload (?:the )?(.+?) (?:local )?model", t):
+        return "localmodel.unload", {"name": found.group(1)} if found.group(1) else {}
+    if found := re.fullmatch(r"load (?:the )?(?:local )?model (.+)|load (?:the )?(.+?) (?:local )?model|switch "
+                             r"(?:the )?local model to (.+)", t):
+        return "localmodel.load", {"name": next(g for g in found.groups() if g)}
+    return None
+
+
+def match(t: str, text: str = ""):
+    """(kind, args) for a system-service, file, admin, notes, inbox, study or local-model request, or None.
+    text: the original words (deadlines keep their capitals: "DBMS exam")."""
+    return _services(t) or _part4(t, text or t) or _files(t) or _admin(t)

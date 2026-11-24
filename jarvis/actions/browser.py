@@ -96,9 +96,9 @@ def _open(args: dict) -> str:
     new_tab is true ("open it in a new tab")."""
     target = profile_for(args.get("profile"))
     query = str(args.get("query") or "").strip()
-    # F59 (11-21 10:48): "open chrome on my work profile" became a Google search for "": no words = Google's page
-    url = url_of(args["url"]) if args.get("url") else \
-        ("https://www.google.com/search?q=" + quote_plus(query) if query else "https://www.google.com")
+    if not args.get("url") and not query:  # F155: "open Chrome in my work profile" = a window, not a Google tab
+        return _window(target, args)
+    url = url_of(args["url"]) if args.get("url") else "https://www.google.com/search?q=" + quote_plus(query)
     if target.directory not in {row["directory"] for row in obu.connected()}:
         progress(f"Opening Chrome in {target.name}.")  # F49: starting Chrome takes a few seconds
     obu.ensure(target.directory, target.browser)
@@ -131,6 +131,32 @@ def _open(args: dict) -> str:
     return f"Opened {title[:SPOKEN_TITLE] or url}{where}."
 
 
+def _window(target: profiles.Profile, args: dict) -> str:
+    """A new Chrome window in that profile, on Chrome's own new-tab page, moved to the asked workspace (F44).
+    F155 (11-24 22:21): "open Chrome with my work profile" opened the window AND a Google tab nobody asked for.
+    Raises RuntimeError when no new window shows up, so the gate reports a failure (this is the verify step)."""
+    def chrome() -> list:
+        return [w for w in hyprland.windows() if "chrome" in w.app.lower()]
+    before = {w.address for w in chrome()}
+    obu.launch(target.directory, target.browser)
+    # 1. wait for the new window: a cold start of Chrome takes a few seconds (40 x 0.25 s = 10 s)
+    for _ in range(40):
+        new = [w for w in chrome() if w.address not in before]
+        if new:
+            break
+        time.sleep(0.25)
+    else:
+        raise RuntimeError(f"Chrome didn't open a window in {target.label}")
+    where = f" in {target.label}" if args.get("profile") else ""
+    # 2. F44: Chrome opens where it likes; the window is moved to the asked workspace, and we go there
+    if workspace := str(args.get("workspace") or ""):
+        if new[0].workspace != workspace:  # newest first (hyprland.windows), so new[0] is the window just made
+            hyprland.move_to_workspace(new[0], workspace)
+        hyprland.go_to_workspace(workspace)
+        where += f" on workspace {workspace}"
+    return f"Opened Chrome{where}."
+
+
 def _place(title: str, workspace: str) -> None:
     """Move the Chrome window showing the tab titled `title` to `workspace`, go there, and check it arrived.
     F44 (11-21 09:46): "open Chrome in workspace 4 with my work profile" left the window where it was, twice."""
@@ -159,7 +185,10 @@ def _describe_open(args: dict) -> str:
 
 
 def _opened(args: dict, result: object) -> bool:
-    """Did the tab really open? (It is in Jarvis's session tabs of that profile.)"""
+    """Did the tab really open? (It is in Jarvis's session tabs of that profile.) A plain window (F155) was
+    already checked by _window, which fails when no new Chrome window appears."""
+    if not args.get("url") and not str(args.get("query") or "").strip():
+        return True
     return CURRENT["tab"] in {t.get("id") for t in obu.session_tabs(CURRENT["profile"])}
 
 

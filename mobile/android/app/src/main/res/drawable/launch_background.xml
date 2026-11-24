@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The start screen on Android 11 (v1.33, D168): the graphite page with the reactor in the middle, until the app
+     draws its first frame. Android 12+ uses values-v31/styles.xml instead. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/jarvis_page" />
+    <item android:gravity="center" android:width="160dp" android:height="160dp"
+        android:drawable="@drawable/ic_launcher_foreground" />
+</layer-list>

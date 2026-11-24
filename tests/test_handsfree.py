@@ -150,6 +150,7 @@ def fake_audio(monkeypatch, pactl):
     monkeypatch.setattr(handsfree_module, "Mic", FakeMic)
     monkeypatch.setattr(handsfree_module, "Ears", FakeEars)
     monkeypatch.setattr(handsfree_module, "models_missing", lambda: "")
+    monkeypatch.setattr(handsfree_module, "PAUSED", False)  # D176 pauses it for real use; the code is still tested
     return pactl
 
 
@@ -174,6 +175,20 @@ def test_on_off_by_voice_with_echo_cancel_on_speakers(fake_audio):
     assert on[:2] == (True, "speakers") and "cancelling echo" in on[2] and on[3] is True
     assert sink_while_on == devices.ECHO_SINK
     assert not after and reply == "Back to push to talk." and fake_audio.sink == "alsa_output.speakers"
+
+
+def test_hands_free_is_paused(fake_audio, monkeypatch):
+    """D176 (owner, 2026-11-25): hands-free is paused. Asking for it says so, and no mic or local ears open."""
+    monkeypatch.setattr(handsfree_module, "PAUSED", True)
+
+    async def check(daemon):
+        conv = daemon.conversation
+        await conv.respond("hands free", "voice")
+        return conv.handsfree.on, conv.handsfree.ears, conv.last_reply
+
+    on, ears, reply = run_daemon(check)
+    assert not on and ears is None and FakeMic.opened == []
+    assert reply == "Hands-free is paused for now. Use Super Z to talk."
 
 
 def test_headphones_need_no_echo_cancel_and_a_bluetooth_mic_is_refused(fake_audio):

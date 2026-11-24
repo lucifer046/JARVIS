@@ -18,17 +18,18 @@ DEFAULTS = {
     "assistant": {"name": "Jarvis"},
     "user": {"name": ""},  # how Jarvis greets you; blank = your login name
     "safety": {"level": "task"},  # ask | task | free
-    "voice": {"enabled": True, "name": "M1", "speed": 1.0, "steps": 4},  # steps: 2 fast, 4 normal, 8 best
+    # voice (D178, Phonon): name F1-F5 / M1-M5 (tts/phonon.py VOICE_NAMES); speed 0.8-1.25
+    "voice": {"enabled": True, "name": "M1", "speed": 1.0},
     "log": {"level": "info"},  # debug | info | warning | error
     # stt.primary (D146): groq = Groq Whisper's text is used (Hindi/Hinglish), AssemblyAI is the backup; cloud = the
     # old order (a confident AssemblyAI is used at once).
-    # stt.engine: auto = cloud, local if the cloud fails | cloud | local. keep_open_s: after a turn the cloud
-    # session stays open this long for the next one (no 1.2 s connect, no new-session limit; 0 = close at once)
+    # D176: no local speech engine any more (stt.engine is gone). keep_open_s: after a turn the cloud session
+    # stays open this long for the next one (no 1.2 s connect, no new-session limit; 0 = close at once)
     # second_engine: Groq Whisper also hears every turn (D132; needs GROQ_API_KEY); second_timeout_s: how long a
     # turn waits for it at most when AssemblyAI heard nothing (with AssemblyAI's text: 1.5 s, F85);
     # tail_s: the mic stays open this long after the key comes up (last word not cut);
     # trust_above: AssemblyAI confidence from which a turn acts at once without waiting for Groq
-    "stt": {"engine": "auto", "final_timeout_s": 1.2, "keep_open_s": 30, "second_engine": True,
+    "stt": {"final_timeout_s": 1.2, "keep_open_s": 30, "second_engine": True,
             "second_timeout_s": 3.0, "tail_s": 0.3, "trust_above": 0.75, "primary": "groq"},
     # ui.port: web UI on http://jarvis.localhost:<port> (a free one if busy); ui.chrome_profile: the Chrome
     # profile the "Open full web UI" button uses (D101)
@@ -37,10 +38,11 @@ DEFAULTS = {
     # owl | penguin (D111); bubble: the speech bubble; sleep_animation: breathe while faded/asleep (~6 % CPU);
     # idle_opacity: how faded it gets; fade_after_s / sleep_after_s: quiet seconds before fading / sleeping;
     # voice_follows: picking a character also picks its voice; calm: fewer, slower animations;
-    # show_in_shares: screen shares and recordings see the character and bubble (off = a black box there)
+    # show_in_shares: screen shares and recordings see the character and bubble (off = a black box there);
+    # size: small | medium | large, how big it is drawn (changes live; replaced the scroll-wheel resize, D167)
     "companion": {"enabled": True, "character": "jarvis", "bubble": True, "sleep_animation": False,
                   "idle_opacity": 0.45, "fade_after_s": 12, "sleep_after_s": 240, "voice_follows": True,
-                  "calm": False, "show_in_shares": False},
+                  "calm": False, "show_in_shares": False, "size": "medium"},
     # brain (v1.12, v1.14). enabled: any model brain at all; model haiku | sonnet; effort low | medium | high;
     # persona jarvis | plain; idle_minutes: the claude processes exit after this long unused (D47);
     # providers: who answers, tried in this order when one fails (claude, groq, local; D11);
@@ -71,6 +73,32 @@ DEFAULTS = {
     # proactive = speak up about a low battery, a full disk or a hot CPU (off by default, localbrain.md §3)
     "routines": {"briefing_at": "", "wrapup_at": "", "briefing_mail": False, "briefing_calendar": False,
                  "proactive": False},
+    # notes (v1.26): folder = where your notes are ("" = every .md / .txt / .org file in Documents and ~/Notes)
+    "notes": {"folder": ""},
+    # phone (v1.26, v1.28 D163): ntfy_server for phone notifications; the topic itself is a key (NTFY_TOPIC), like
+    # a password. enabled: phone access at all (off by default; only you switch it, never an action); port: the
+    # phone listener's HTTPS port, on the LAN and Tailscale addresses only; file_folders: the home folders a
+    # paired phone may browse; quick_buttons: the phone app's one-tap buttons, each one typed words (run as "ask")
+    "phone": {"ntfy_server": "https://ntfy.sh", "enabled": False, "port": 8766,
+              "file_folders": ["Documents", "Downloads", "Pictures", "Desktop"],
+              "quick_buttons": [{"label": "Volume up", "text": "volume up"},
+                                {"label": "Volume down", "text": "volume down"},
+                                {"label": "Mute", "text": "mute"},
+                                {"label": "Pause", "text": "pause"}, {"label": "Play", "text": "play"},
+                                {"label": "Next song", "text": "next song"},
+                                {"label": "What's running", "text": "what's running"},
+                                {"label": "Who messaged me", "text": "who messaged me"},
+                                {"label": "What's due", "text": "what's due"},
+                                {"label": "Lock the PC", "text": "lock the screen"},
+                                {"label": "Screenshot", "text": "take a screenshot"},
+                                {"label": "Standby", "text": "standby"}]},
+    # study (v1.26 part 4): remind_hour = the hour (0-23) on the day BEFORE a deadline when Jarvis reminds you
+    "study": {"remind_hour": 18},
+    # gesture (v1.27, D153): hand gesture control, OFF unless you say "turn on hand gestures". enabled = start it
+    # with Jarvis; camera_index = which camera (0 = the first). Any of Kayra's GESTURE_* settings can be added here
+    # in lowercase without the prefix (click_threshold, sensitivity, cursor_max_speed …), and the glide's (D154):
+    # motion glide | kayra, pointer_mode absolute | relative, spring_hz, band_px … (docs/subsystems/gesture.md)
+    "gesture": {"enabled": False, "camera_index": 0},
 }
 
 HEADER = """# Jarvis settings. Edit freely; comments are kept.

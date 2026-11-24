@@ -1,7 +1,7 @@
 <!-- App shell: chocolate top bar (welcome, command pill with the orb, Jarvis's state, safety level, light/dark
      switch, questions bell), chocolate rail of quick actions on the left, the sheet with the current page, and a
-     floating tab bar at the bottom (icons + labels; icons only on narrow windows, so every tab always fits)
-     ending in the talk push-button, and a status line under the page (version, uptime, reply speed, link).
+     floating tab bar at the bottom (icons + labels; on narrow windows icons only, but the open page keeps its
+     name, F162) ending in the talk push-button (the one talk button of the app), and a status line under the page (version, uptime, reply speed, link).
      The page lives in the address (#/timeline), so reload and back/forward keep you where you were. -->
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
@@ -9,6 +9,7 @@ import Icon from "./components/Icon.vue";
 import Orb from "./components/Orb.vue";
 import { STATE_WORDS, api, dark, jarvis, median, setTheme } from "./jarvis.js";
 import Chat from "./pages/Chat.vue";
+import Devices from "./pages/Devices.vue";
 import History from "./pages/History.vue";
 import Home from "./pages/Home.vue";
 import Browser from "./pages/Browser.vue";
@@ -24,11 +25,12 @@ const PAGES = [
   { id: "chat", label: "Chat", icon: "chat", component: Chat },
   { id: "timeline", label: "Timeline", icon: "timeline", component: Timeline },
   { id: "history", label: "History", icon: "history", component: History },
-  { id: "memory", label: "Memory", icon: "memory", component: Memory },
+  { id: "memory", label: "Memory", icon: "bookmark", component: Memory },
   { id: "browser", label: "Browser", icon: "globe", component: Browser },
-  { id: "research", label: "Research", icon: "text", component: Research },
-  { id: "system", label: "Tasks", icon: "cpu", component: System },
+  { id: "research", label: "Research", icon: "research", component: Research },
+  { id: "system", label: "Tasks", icon: "tasks", component: System },
   { id: "safety", label: "Safety", icon: "shield", component: Safety },
+  { id: "devices", label: "Devices", icon: "phone", component: Devices },
   { id: "settings", label: "Settings", icon: "settings", component: Settings },
 ];
 const page = ref(fromHash());
@@ -60,7 +62,10 @@ const pill = ref({});
 async function placePill() {
   await nextTick();
   const on = tabs.value?.querySelector(".tab.on");
-  if (on) pill.value = { left: on.offsetLeft + "px", width: on.offsetWidth + "px" };
+  // F164: top and height from the tab too. The bar is as tall as the 44 px talk button, so the 38 px tabs are
+  // centred 3 px lower than a pill pinned at top: 6px: the pill sat above its words (and its focus ring)
+  if (on) pill.value = { left: on.offsetLeft + "px", width: on.offsetWidth + "px", top: on.offsetTop + "px",
+                         height: on.offsetHeight + "px" };
 }
 watch(page, placePill);
 let sizes = null;
@@ -78,7 +83,6 @@ onUnmounted(() => {
 
 // ---------- command pill: type to Jarvis; while Jarvis listens or speaks, its live words show here ----------
 const typed = ref("");
-const input = ref(null);
 const live = computed(() => jarvis.status === "listening" ? jarvis.partial || "Listening…"
   : jarvis.status === "speaking" ? jarvis.caption : jarvis.status === "thinking" ? "Thinking…" : "");
 async function send() {
@@ -101,15 +105,22 @@ const talking = computed(() => jarvis.status === "listening");
 const talk = () => api("talk", { action: "toggle" }).catch(() => {});
 
 // ---------- left rail: quick actions ----------
+// F162: three groups (stop / the switches / undo). Each switch lights up while it is on, and hovering the rail
+// shows every name. Talk lives only in the tab bar, and typing in the top bar (the rail's mic and pencil were
+// copies of them).
 const RAIL = [
-  { icon: "mic", tip: "Talk (Super+Z)", run: talk },
-  { icon: "stop", tip: "Stop", run: () => api("cancel") },
-  { icon: "text", tip: "Text only / voice on", run: () => api("ask", { text: jarvis.muted ? "voice on" : "text only" }) },
-  { icon: "undo", tip: "Undo last action", run: () => api("undo") },
-  { icon: "moon", tip: "Standby / wake up", run: () => api("ask", { text: jarvis.standby ? "wake up" : "standby" }) },
-  { icon: "ear", tip: "Hands-free on / off", run: () => api("handsfree", { on: !jarvis.handsFree }) },
-  { icon: "pencil", tip: "Type a request", run: () => input.value?.focus() },
+  [{ icon: "stop", label: "Stop", run: () => api("cancel") }],
+  [{ icon: "quiet", label: "Text only", on: () => jarvis.muted,
+     run: () => api("ask", { text: jarvis.muted ? "voice on" : "text only" }) },
+   { icon: "moon", label: "Standby", on: () => jarvis.standby,
+     run: () => api("ask", { text: jarvis.standby ? "wake up" : "standby" }) },
+   { icon: "ear", label: "Hands-free", on: () => jarvis.handsFree, run: () => api("handsfree", { on: !jarvis.handsFree }) },
+   // v1.27 known issue: the web UI had no Gestures switch. Same command as the companion panel's button.
+   { icon: "hand", label: "Hand gestures", on: () => jarvis.camera,
+     run: () => api("switch", { name: "gestures", on: !jarvis.camera }) }],
+  [{ icon: "undo", label: "Undo last action", run: () => api("undo") }],
 ];
+RAIL.flat().forEach((a, n) => (a.n = n)); // F163: each name opens a moment after the one above it (a wave)
 const initial = computed(() => (jarvis.userName || "?").slice(0, 1).toUpperCase());
 
 // ---------- talk push-button: its LED ring fills with your voice while Jarvis listens ----------
@@ -134,11 +145,11 @@ const flipTheme = () => setTheme(dark.value ? "light" : "dark");
 <template>
   <div class="app">
     <!-- top bar -->
-    <header class="topbar choc rise">
+    <header class="topbar choc">
       <div class="who"><span class="avatar knob">{{ initial }}</span><span class="name">Welcome, {{ jarvis.userName || "…" }}</span></div>
       <form class="command" @submit.prevent="send">
         <Orb :status="jarvis.status" :level="jarvis.level" :size="24" />
-        <input ref="input" v-model="typed" :placeholder="live || 'Ask Jarvis anything…'" aria-label="Ask Jarvis"
+        <input v-model="typed" :placeholder="live || 'Ask Jarvis anything…'" aria-label="Ask Jarvis"
                :class="{ livetext: live && !typed }" />
       </form>
       <div class="side">
@@ -159,16 +170,19 @@ const flipTheme = () => setTheme(dark.value ? "light" : "dark");
       <div class="offline" v-if="!jarvis.live && jarvis.loggedIn">Jarvis isn't running — start it with <code>python run.py</code>. Reconnecting…</div>
     </Transition>
 
-    <!-- left rail -->
-    <nav class="rail choc rise" data-i="2" aria-label="Quick actions">
-      <button v-for="a in RAIL" :key="a.icon" class="rail-btn" :class="{ on: a.icon === 'mic' && talking }"
-              :aria-label="a.tip" @click="a.run()">
-        <Icon :name="a.icon" /><span class="tip">{{ a.tip }}</span>
-      </button>
+    <!-- left rail: hover it (or tab into it) and every button shows its name -->
+    <nav class="rail choc" aria-label="Quick actions">
+      <template v-for="(group, g) in RAIL" :key="g">
+        <hr v-if="g" class="rail-gap" />
+        <button v-for="a in group" :key="a.icon" class="rail-btn" :class="{ on: a.on?.() }"
+                :aria-pressed="a.on ? a.on() : undefined" @click="a.run()">
+          <Icon :name="a.icon" /><span class="rail-label" :style="{ '--n': a.n }">{{ a.label }}</span>
+        </button>
+      </template>
     </nav>
 
     <!-- the sheet -->
-    <main class="sheet rise" data-i="1">
+    <main class="sheet">
       <div v-if="!jarvis.loggedIn" class="card login">
         <h2>Not logged in</h2>
         <p class="muted">Open this page with <code>python run.py ui</code> — it logs you in by itself.</p>
@@ -185,12 +199,15 @@ const flipTheme = () => setTheme(dark.value ? "light" : "dark");
       </footer>
     </main>
 
+    <!-- under the tab bar: the page fades out, so cards never show half-hidden around the bar (F162) -->
+    <div class="scrim" aria-hidden="true"></div>
+
     <!-- bottom tab bar -->
-    <nav class="tabbar choc rise" data-i="3" ref="tabs" aria-label="Pages">
+    <nav class="tabbar choc" ref="tabs" aria-label="Pages">
       <span class="pill knob" :style="pill"></span>
-      <button v-for="p in PAGES" :key="p.id" class="tab" :class="{ on: p.id === page }" :title="p.label"
+      <button v-for="p in PAGES" :key="p.id" class="tab" :class="{ on: p.id === page }" :aria-label="p.label"
               :aria-current="p.id === page ? 'page' : undefined" @click="go(p.id)">
-        <Icon :name="p.icon" :size="16" /><span class="tl">{{ p.label }}</span></button>
+        <Icon :name="p.icon" :size="16" /><span class="tl">{{ p.label }}</span><span class="tab-tip">{{ p.label }}</span></button>
       <button class="talk" :class="{ on: talking }" :style="{ '--fill': talkFill }" @click="talk" aria-label="Talk (Super+Z)"
               title="Talk (Super+Z)"><span class="cap knob"><Icon name="mic" :size="17" /></span></button>
     </nav>
@@ -224,8 +241,9 @@ const flipTheme = () => setTheme(dark.value ? "light" : "dark");
 .state.confirm i { background: var(--coral); }
 .state.error i { background: var(--red); }
 .state.off i { background: var(--taupe); box-shadow: none; }
-.update { font-size: 12px; padding: 4px 10px; border-radius: 999px; color: var(--coral); border: 1px solid var(--coral);
-          background: transparent; cursor: pointer; }
+/* one line, never squeezed (F162: it wrapped into a three-line circle beside the state) */
+.update { font-size: 12px; height: 30px; padding: 0 12px; border-radius: 999px; color: var(--coral); border: 1px solid var(--coral);
+          background: transparent; cursor: pointer; white-space: nowrap; flex: none; }
 .level { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 99px;
          cursor: pointer; font-size: 12px; font-weight: 500; color: var(--on-choc-2); background: rgba(255, 255, 255, 0.06);
          text-transform: capitalize; transition: color var(--mid), background var(--mid); }
@@ -234,7 +252,7 @@ const flipTheme = () => setTheme(dark.value ? "light" : "dark");
          display: grid; place-items: center; transition: transform var(--fast) var(--ease); }
 .round:active { transform: scale(0.94); }
 .bell i { position: absolute; top: 7px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--red);
-          box-shadow: 0 0 0 2px var(--knob-a); animation: pulse 1.6s ease-in-out infinite; }
+          box-shadow: 0 0 0 2px var(--knob-a); animation: pulse 1.6s ease-in-out 3; } /* F162: 3 pulses, then still */
 @keyframes pulse { 50% { transform: scale(1.35); } }
 
 /* ---------- offline note ---------- */
@@ -242,26 +260,38 @@ const flipTheme = () => setTheme(dark.value ? "light" : "dark");
            color: var(--amber-ink); background: var(--amber-soft); }
 
 /* ---------- rail ---------- */
-/* centred with `translate`, not `transform`: the rise animation uses transform, and sharing it made the rail jump */
 .rail { position: fixed; left: 22px; top: 50%; translate: 0 -50%; display: grid; gap: 6px;
         padding: 8px; border-radius: 30px; z-index: 5; }
-.rail-btn { position: relative; width: 40px; height: 40px; border-radius: 50%; border: 0; cursor: pointer;
-            background: none; color: var(--on-choc-2); display: grid; place-items: center;
+.rail-gap { width: 22px; margin: 2px auto; border: 0; border-top: 1px solid rgba(255, 255, 255, 0.12); }
+.rail-btn { position: relative; height: 40px; min-width: 40px; padding: 0 11px; border-radius: 99px; border: 0;
+            cursor: pointer; background: none; color: var(--on-choc-2); display: flex; align-items: center;
+            font-size: 13px; font-weight: 500; white-space: nowrap;
             transition: background var(--mid) var(--ease), color var(--mid), transform var(--fast) var(--ease); }
 .rail-btn:hover { background: rgba(255, 255, 255, 0.08); color: var(--on-choc); }
-.rail-btn:active { transform: scale(0.92); }
+.rail-btn:active { transform: scale(0.96); }
 .rail-btn.on { background: linear-gradient(180deg, var(--knob-a), var(--knob-b)); color: var(--knob-ink); }
-.tip { position: absolute; left: 52px; top: 50%; transform: translate(-6px, -50%); opacity: 0; pointer-events: none;
-       white-space: nowrap; font-size: 12px; padding: 5px 10px; border-radius: 8px; color: var(--ink);
-       background: var(--cream-2); box-shadow: var(--shadow-card); transition: opacity var(--fast), transform var(--mid) var(--ease); }
-.rail-btn:hover .tip, .rail-btn:focus-visible .tip { opacity: 1; transform: translate(0, -50%); }
+/* F162: names hidden until the rail is hovered or a button has the keyboard focus. F163-F165: the rail opens in
+   about 0.4 s. Every name widens together on one ease-out curve that starts moving at once, so the rail (as wide
+   as its longest name) grows in one smooth motion; only the names' fading in runs down the rail as a wave, 25 ms
+   apart. F165: a 4 px padding that snapped on, then a slow-starting curve, made the rail jump, stop for ~70 ms,
+   then open; and with the widths staggered, the longest (last) name made the rail jump 13 px mid-way.
+   The width animates to the name's own width ("auto", allowed by interpolate-size). */
+.rail { interpolate-size: allow-keywords; --rail-ease: cubic-bezier(0.2, 0.8, 0.2, 1); }
+.rail-label { display: block; width: 0; margin-left: 0; opacity: 0; overflow: hidden; translate: -6px 0;
+              transition: width 220ms var(--rail-ease), margin-left 220ms var(--rail-ease), opacity 120ms ease-in,
+                          translate 220ms var(--rail-ease); }
+.rail:hover .rail-label, .rail:focus-within .rail-label {
+  width: auto; margin-left: 10px; opacity: 1; translate: 0 0;
+  transition: width 380ms var(--rail-ease), margin-left 380ms var(--rail-ease),
+              opacity 300ms ease-out calc(var(--n, 0) * 25ms), translate 380ms var(--rail-ease) calc(var(--n, 0) * 25ms);
+}
 
 /* ---------- sheet ---------- */
 .sheet { position: relative; max-width: 1400px; width: 100%; margin: 0 auto; padding: 30px 30px 40px; min-height: 70vh; }
 .login { margin-bottom: 18px; }
-/* the readout strip under the page: small, quiet, monospace */
-.readout { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: 28px; padding-top: 14px; font-size: 11px;
-           color: var(--ink-3); border-top: 1px dashed var(--line); }
+/* the readout strip under the page: quiet, monospace, but readable (F162: it was 11 px in the faintest ink) */
+.readout { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: 28px; padding-top: 14px; font-size: 12px;
+           color: var(--ink-2); border-top: 1px dashed var(--line); }
 .readout span { display: inline-flex; align-items: center; gap: 7px; }
 .readout .led.dim { background: var(--taupe); box-shadow: none; }
 
@@ -273,11 +303,22 @@ const flipTheme = () => setTheme(dark.value ? "light" : "dark");
 .tab { position: relative; z-index: 1; border: 0; background: none; cursor: pointer; height: 38px; padding: 0 16px 0 14px;
        display: inline-flex; align-items: center; gap: 7px; flex: none;
        border-radius: 99px; color: var(--on-choc-2); font-size: 13px; font-weight: 500; white-space: nowrap;
-       transition: color var(--mid) var(--ease); }
+       transition: color var(--glide) var(--glide-ease); }
 .tab.on { color: var(--knob-ink); }
+/* F163: the label's box is trimmed to its capital letters, so the flex centring lines the words up with the icon's
+   middle (Inter's line box has more room below than above: the words sat lower than the icons) */
+.tab svg, .rail-btn svg { display: block; flex: none; }
+.tl, .rail-label { line-height: 1; text-box: trim-both cap alphabetic; }
+/* the name over an icon-only tab, at once on hover (the browser's own tooltip took a second) */
+.tab-tip { display: none; position: absolute; bottom: calc(100% + 12px); left: 50%; translate: -50% 0; pointer-events: none;
+           font-size: 12px; padding: 5px 10px; border-radius: 8px; color: var(--ink); background: var(--cream-2);
+           box-shadow: var(--shadow-card); }
 .tab:not(.on):hover { color: var(--on-choc); }
-.pill { position: absolute; top: 6px; height: 38px; border-radius: 99px;
-        transition: left 480ms var(--spring), width 480ms var(--spring); }
+/* F162: the pill slides and stops exactly on the tab (it used to spring past it, like the phone before F150) */
+.pill { position: absolute; border-radius: 99px; transition: left var(--slide), width var(--slide); } /* placed by placePill */
+/* the page fades out under the bar */
+.scrim { position: fixed; left: 0; right: 0; bottom: 0; height: 110px; z-index: 4; pointer-events: none;
+         background: linear-gradient(180deg, transparent, var(--page-b) 78%); }
 /* talk: a machined push-button inside a ring of LEDs (lit up to --fill with your voice) */
 .talk { margin-left: 6px; width: 44px; height: 44px; padding: 3px; border-radius: 50%; border: 0; cursor: pointer; flex: none;
         background: repeating-conic-gradient(transparent 0 12deg, rgba(0, 0, 0, 0.5) 12deg 15deg),
@@ -292,21 +333,31 @@ const flipTheme = () => setTheme(dark.value ? "light" : "dark");
   .level { display: none; }
   .topbar { grid-template-columns: auto minmax(0, 1fr) auto; }
 }
-/* ten pages (v1.26): below this width the bar shows icons only (each keeps its name as a tooltip) */
+/* eleven pages (v1.28): below this width not every name fits (the bar with all names is about 1190 px), so the
+   bar shows icons, the open page keeps its name in the pill (F162), and the others show theirs on hover */
 @media (max-width: 1240px) {
-  .tl { display: none; }
-  .tab { padding: 0; width: 42px; justify-content: center; }
+  .tab:not(.on) .tl { display: none; }
+  .tab:not(.on) { padding: 0; width: 42px; justify-content: center; }
+  .tab:not(.on):hover .tab-tip { display: block; }
 }
 @media (max-width: 960px) {
   .state { display: none; }
 }
 @media (max-width: 760px) {
   .app { padding: 12px 12px 92px; gap: 12px; }
+  .tab.on .tl { display: none; } /* a phone-sized window: icons only, even the open page */
+  .tab.on { padding: 0; justify-content: center; }
   .rail { display: none; }
   .name { display: none; }
   .sheet { padding: 20px 16px 28px; border-radius: 26px; }
   .tabbar { bottom: 12px; }
-  .tab { width: 38px; }
+  .tab.on, .tab:not(.on) { width: 38px; } /* both kinds: the 1240 px rule above is more specific than .tab */
   .readout { gap: 6px 14px; }
+}
+/* a phone-sized window: eleven icons and the talk button still fit in one row */
+@media (max-width: 520px) {
+  .tab.on, .tab:not(.on) { width: 28px; }
+  .tabbar { padding: 4px; }
+  .talk { width: 38px; height: 38px; margin-left: 2px; }
 }
 </style>

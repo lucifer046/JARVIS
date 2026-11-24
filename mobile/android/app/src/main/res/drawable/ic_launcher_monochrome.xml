@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App icon, one colour (v1.33, D168): the reactor's outline for Android 13+ themed icons; only the shape counts, the system picks the colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+  <path android:pathData="M24.5,54 a29.5,29.5 0 1,0 59,0 a29.5,29.5 0 1,0 -59,0 z" android:strokeColor="#FFFFFFFF" android:strokeWidth="3"/>
+  <group android:rotation="0" android:pivotX="54" android:pivotY="54">
+  <path android:pathData="M51.9,29.5 h4.2 a1.4,1.4 0 0 1 1.4,1.4 v3.2 a1.4,1.4 0 0 1 -1.4,1.4 h-4.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-3.2 a1.4,1.4 0 0 1 1.4,-1.4 z" android:fillColor="#FFFFFFFF"/>
+  </group>
+  <group android:rotation="36" android:pivotX="54" android:pivotY="54">
+  <path android:pathData="M51.9,29.5 h4.2 a1.4,1.4 0 0 1 1.4,1.4 v3.2 a1.4,1.4 0 0 1 -1.4,1.4 h-4.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-3.2 a1.4,1.4 0 0 1 1.4,-1.4 z" android:fillColor="#FFFFFFFF"/>
+  </group>
+  <group android:rotation="72" android:pivotX="54" android:pivotY="54">
+  <path android:pathData="M51.9,29.5 h4.2 a1.4,1.4 0 0 1 1.4,1.4 v3.2 a1.4,1.4 0 0 1 -1.4,1.4 h-4.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-3.2 a1.4,1.4 0 0 1 1.4,-1.4 z" android:fillColor="#FFFFFFFF"/>
+  </group>
+  <group android:rotation="108" android:pivotX="54" android:pivotY="54">
+  <path android:pathData="M51.9,29.5 h4.2 a1.4,1.4 0 0 1 1.4,1.4 v3.2 a1.4,1.4 0 0 1 -1.4,1.4 h-4.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-3.2 a1.4,1.4 0 0 1 1.4,-1.4 z" android:fillColor="#FFFFFFFF"/>
+  </group>
+  <group android:rotation="144" android:pivotX="54" android:pivotY="54">
+  <path android:pathData="M51.9,29.5 h4.2 a1.4,1.4 0 0 1 1.4,1.4 v3.2 a1.4,1.4 0 0 1 -1.4,1.4 h-4.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-3.2 a1.4,1.4 0 0 1 1.4,-1.4 z" android:fillColor="#FFFFFFFF"/>
+  </group>
+  <group android:rotation="180" android:pivotX="54" android:pivotY="54">
+  <path android:pathData="M51.9,29.5 h4.2 a1.4,1.4 0 0 1 1.4,1.4 v3.2 a1.4,1.4 0 0 1 -1.4,1.4 h-4.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-3.2 a1.4,1.4 0 0 1 1.4,-1.4 z" android:fillColor="#FFFFFFFF"/>
+  </group>
+  <group android:rotation="216" android:pivotX="54" android:pivotY="54">
+  <path android:pathData="M51.9,29.5 h4.2 a1.4,1.4 0 0 1 1.4,1.4 v3.2 a1.4,1.4 0 0 1 -1.4,1.4 h-4.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-3.2 a1.4,1.4 0 0 1 1.4,-1.4 z" android:fillColor="#FFFFFFFF"/>
+  </group>
+  <group android:rotation="252" android:pivotX="54" android:pivotY="54">
+  <path android:pathData="M51.9,29.5 h4.2 a1.4,1.4 0 0 1 1.4,1.4 v3.2 a1.4,1.4 0 0 1 -1.4,1.4 h-4.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-3.2 a1.4,1.4 0 0 1 1.4,-1.4 z" android:fillColor="#FFFFFFFF"/>
+  </group>
+  <group android:rotation="288" android:pivotX="54" android:pivotY="54">
+  <path android:pathData="M51.9,29.5 h4.2 a1.4,1.4 0 0 1 1.4,1.4 v3.2 a1.4,1.4 0 0 1 -1.4,1.4 h-4.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-3.2 a1.4,1.4 0 0 1 1.4,-1.4 z" android:fillColor="#FFFFFFFF"/>
+  </group>
+  <group android:rotation="324" android:pivotX="54" android:pivotY="54">
+  <path android:pathData="M51.9,29.5 h4.2 a1.4,1.4 0 0 1 1.4,1.4 v3.2 a1.4,1.4 0 0 1 -1.4,1.4 h-4.2 a1.4,1.4 0 0 1 -1.4,-1.4 v-3.2 a1.4,1.4 0 0 1 1.4,-1.4 z" android:fillColor="#FFFFFFFF"/>
+  </group>
+  <path android:pathData="M54,37.5 A16.5,16.5 0 0 1 59.61,38.48 M61.67,39.39 A16.5,16.5 0 0 1 66.18,42.87 M67.58,44.63 A16.5,16.5 0 0 1 69.96,49.8 M70.38,52.01 A16.5,16.5 0 0 1 70.08,57.7 M69.43,59.85 A16.5,16.5 0 0 1 66.52,64.75 M64.94,66.35 A16.5,16.5 0 0 1 60.09,69.34 M57.95,70.02 A16.5,16.5 0 0 1 52.27,70.41 M50.05,70.02 A16.5,16.5 0 0 1 44.84,67.72 M43.06,66.35 A16.5,16.5 0 0 1 39.51,61.89 M38.57,59.85 A16.5,16.5 0 0 1 37.5,54.26 M37.62,52.01 A16.5,16.5 0 0 1 39.27,46.56 M40.42,44.63 A16.5,16.5 0 0 1 44.42,40.57 M46.33,39.39 A16.5,16.5 0 0 1 51.76,37.65" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.4"/>
+  <path android:pathData="M46,54 a8,8 0 1,0 16,0 a8,8 0 1,0 -16,0 z" android:fillColor="#FFFFFFFF"/>
+</vector>

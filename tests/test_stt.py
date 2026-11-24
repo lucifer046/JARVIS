@@ -130,27 +130,25 @@ def fake_cloud(text, fail=False, confidence=0.9):
     return Fake
 
 
-def run_turn(monkeypatch, cloud, local_text="local text", engine="auto"):
-    """One push-to-talk turn with the given fakes; returns (Heard, the fake local decoder calls)."""
+def run_turn(monkeypatch, cloud):
+    """One push-to-talk turn with the given fake cloud (and no Groq key); returns the Heard."""
     monkeypatch.setenv("ASSEMBLYAI_API_KEY", "test-key")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setattr(listen, "CloudSession", cloud)
     repair.vocab_file().write_text("Rekha Verma\nIIKT\n")
-    calls = []
 
     async def scenario():
-        listener = listen.Listener(source_factory=FakeSource, engine=engine)
-        listener.local.decode = lambda pcm: calls.append(len(pcm)) or local_text
-        listener.local.load = lambda: None
+        listener = listen.Listener(source_factory=FakeSource)
         await listener.start()
         await asyncio.sleep(0.05)  # let the (fake) connection finish
         return await listener.stop()
 
-    return asyncio.run(scenario()), calls
+    return asyncio.run(scenario())
 
 
 def test_listener_cloud_path_repairs_unsure_names(monkeypatch):
-    heard, calls = run_turn(monkeypatch, fake_cloud("open Reka Verma chat", confidence=0.5))
-    assert heard.engine == "cloud" and calls == []  # local never needed
+    heard = run_turn(monkeypatch, fake_cloud("open Reka Verma chat", confidence=0.5))
+    assert heard.engine == "cloud"
     assert heard.text == "open Rekha Verma chat" and heard.raw == "open Reka Verma chat"
     assert heard.unsure  # 0.5 < 0.55: Jarvis would ask "Did you say …?"
     assert listen.CloudSession.made.keyterms == ["Rekha Verma", "IIKT"]  # vocab sent as keyterms
@@ -167,7 +165,6 @@ def test_known_group_names_are_added_to_the_keyterms(monkeypatch):
     async def scenario(extra):
         listener = listen.Listener(source_factory=FakeSource)
         listener.extra_terms = extra
-        listener.local.decode = lambda pcm: ""
         await listener.start()
         await asyncio.sleep(0.05)
         await listener.stop()
@@ -181,7 +178,7 @@ def test_known_group_names_are_added_to_the_keyterms(monkeypatch):
 
 def test_only_one_cloud_session_is_open_and_a_busy_refusal_is_tried_again(monkeypatch):
     """F5 (11-17 02:07): "Too many concurrent sessions": the old session was still closing while a new one opened.
-    The new one now waits for the old one to close, and that refusal is tried once more before local speech."""
+    The new one now waits for the old one to close, and that refusal is tried once more."""
     open_now, most, refusals = [0], [0], [1]
 
     class Cloud:
@@ -217,7 +214,6 @@ def test_only_one_cloud_session_is_open_and_a_busy_refusal_is_tried_again(monkey
 
     async def scenario():
         listener = listen.Listener(source_factory=FakeSource)
-        listener.local.decode = lambda pcm: ""
         heard = []
         for _ in range(2):
             await listener.start()
@@ -231,23 +227,21 @@ def test_only_one_cloud_session_is_open_and_a_busy_refusal_is_tried_again(monkey
     assert most[0] == 1  # … and the next one opened only after it had closed
 
 
-def test_listener_falls_back_to_local_when_cloud_fails(monkeypatch):
-    heard, calls = run_turn(monkeypatch, fake_cloud("", fail=True), local_text="open chrome")
-    assert heard.engine == "local" and heard.text == "open chrome"
-    assert calls == [32000]  # the whole second of audio went to the local engine
-    assert "cloud failed" in heard.note
-
-
-def test_listener_local_only(monkeypatch):
-    heard, _ = run_turn(monkeypatch, fake_cloud("never used"), local_text="mute", engine="local")
-    assert heard.engine == "local" and heard.text == "mute" and heard.confidence is None and not heard.unsure
+def test_no_local_engine_runs_when_the_cloud_fails(monkeypatch):
+    """D176: the local Parakeet fallback is gone. A failed cloud with no Groq answer is a turn that heard nothing,
+    said plainly in the note, and no local model exists to load."""
+    heard = run_turn(monkeypatch, fake_cloud("", fail=True))
+    assert heard.text == "" and heard.engine == "" and "cloud failed" in heard.note
+    assert not hasattr(listen.Listener(), "local")
+    with pytest.raises(ImportError):
+        __import__("jarvis.stt.local")
 
 
 def test_listener_reports_a_broken_mic(monkeypatch):
     monkeypatch.setattr(listen, "CloudSession", fake_cloud("x"))
 
     async def scenario():
-        listener = listen.Listener(source_factory=BrokenSource, engine="auto")
+        listener = listen.Listener(source_factory=BrokenSource)
         with pytest.raises(RuntimeError, match="microphone could not be opened"):
             await listener.start()
         return listener.listening
@@ -285,7 +279,7 @@ def test_an_empty_end_of_turn_before_the_words_is_not_the_answer():
     # the words were already final before the key came up: the empty answer to ForceEndpoint ends it at once
     early = [(0.0, turn("open chrome", True)), (0.02, turn("", True))]
     assert asyncio.run(scenario(True, early))["text"] == "open chrome"
-    # nothing ever comes: the time limit ends the wait (then the local engine is tried)
+    # nothing ever comes: the time limit ends the wait (then Groq's text, if any, is used)
     result = asyncio.run(scenario(True, [(0.02, turn("", True))]))
     assert result["text"] == "" and result["final_ms"] is None
 
@@ -300,7 +294,7 @@ def test_the_cloud_session_is_kept_for_the_next_turn(monkeypatch):
     config.set_value("stt.keep_open_s", 0.3)
 
     async def scenario():
-        listener = listen.Listener(source_factory=FakeSource, engine="auto")
+        listener = listen.Listener(source_factory=FakeSource)
         heard = []
         for pause in (0.05, 0.5, 0.0):  # 2nd turn soon after the 1st; the 3rd after the session was closed
             await listener.start()
@@ -345,7 +339,7 @@ def test_a_too_short_piece_of_audio_waits_for_the_next_one():
 
 
 def test_stt_settings_have_defaults():
-    assert config.get("stt.engine") == "auto" and config.get("stt.final_timeout_s") == 1.2
+    assert config.get("stt.final_timeout_s") == 1.2 and "engine" not in config.DEFAULTS["stt"]  # D176
     assert config.get("stt.keep_open_s") == 30
 
 
@@ -369,64 +363,6 @@ def test_a_late_final_after_the_time_limit_is_still_caught():
     assert LATE_FINAL_S >= 0.3 and asyncio.run(scenario())["text"] == "yes"
 
 
-def test_the_local_model_is_loaded_while_the_cloud_answers_a_short_clip(monkeypatch):
-    """F16: when the cloud returned nothing, the local model first had to load (2.7-3.3 s). On a short clip it now
-    starts loading at key release, and only when it is already on disk (never a download)."""
-    monkeypatch.setenv("ASSEMBLYAI_API_KEY", "test-key")
-    slow = fake_cloud("")
-    quick_finish = slow.finish
-
-    async def finish(self, **kwargs):
-        """An empty cloud answer comes late (its time limit), so the load ahead has time to start."""
-        await asyncio.sleep(0.1)
-        return await quick_finish(self, **kwargs)
-    slow.finish = finish
-    monkeypatch.setattr(listen, "CloudSession", slow)
-    monkeypatch.setattr(listen, "PRELOAD_AFTER_S", 0.02)  # F57: the load waits this long for the cloud
-    loads = []
-
-    async def scenario(on_disk: bool):
-        if on_disk:
-            listen.model_dir().mkdir(parents=True, exist_ok=True)
-            (listen.model_dir() / "tokens.txt").write_text("x")
-        listener = listen.Listener(source_factory=FakeSource, engine="auto")
-        listener.local.load = lambda: loads.append(on_disk)
-        listener.local.decode = lambda pcm: "yes"
-        await listener.start()
-        await asyncio.sleep(0.05)
-        heard = await listener.stop()
-        await asyncio.sleep(0.05)
-        await listener.cancel()
-        return heard
-
-    asyncio.run(scenario(False))
-    assert loads == []  # not on disk: nothing loaded ahead (and nothing downloaded)
-    assert asyncio.run(scenario(True)).text == "yes" and loads == [True]
-
-
-def test_the_local_model_is_not_loaded_when_the_cloud_answers_in_time(monkeypatch):
-    """F57 (11-21 10:49): the cloud heard "yes" in 0.54 s, but the local model loaded anyway and froze the event
-    loop for 3.6 s. It now loads only if the cloud still has no text PRELOAD_AFTER_S after release."""
-    monkeypatch.setenv("ASSEMBLYAI_API_KEY", "test-key")
-    monkeypatch.setattr(listen, "CloudSession", fake_cloud("yes"))
-    monkeypatch.setattr(listen, "PRELOAD_AFTER_S", 0.05)
-    listen.model_dir().mkdir(parents=True, exist_ok=True)
-    (listen.model_dir() / "tokens.txt").write_text("x")
-    loads = []
-
-    async def scenario():
-        listener = listen.Listener(source_factory=FakeSource, engine="auto")
-        listener.local.load = lambda: loads.append(1)
-        await listener.start()
-        await asyncio.sleep(0.05)
-        heard = await listener.stop()
-        await asyncio.sleep(0.15)  # past PRELOAD_AFTER_S
-        await listener.cancel()
-        return heard
-
-    assert asyncio.run(scenario()).text == "yes" and loads == []
-
-
 def test_the_tail_ends_at_once_when_you_had_finished_and_waits_while_you_speak(monkeypatch):
     """F48: the fixed 0.3 s tail after the key came up cost every turn ~0.3 s. A recording that already ends in
     quiet has no tail; one that ends mid-word listens on until the first quiet moment (at most stt.tail_s)."""
@@ -436,7 +372,7 @@ def test_the_tail_ends_at_once_when_you_had_finished_and_waits_while_you_speak(m
     quiet = bytes(16000)
 
     async def tail(recorded: bytes, then: bytes | None):
-        listener = listen.Listener(source_factory=FakeSource, engine="local")
+        listener = listen.Listener(source_factory=FakeSource)
         listener.audio = bytearray(recorded)
 
         async def more():
@@ -463,7 +399,7 @@ def test_a_plain_yes_to_an_open_question_does_not_wait_for_the_second_ear(monkey
         return {"text": "yes"}
 
     async def scenario(is_answer):
-        listener = listen.Listener(source_factory=FakeSource, engine="auto")
+        listener = listen.Listener(source_factory=FakeSource)
         listener.is_answer = is_answer
         heard = listen.Heard(text="Yes.", confidence=0.55, audio_s=1.0)
         second = asyncio.create_task(slow_groq())
@@ -486,7 +422,7 @@ def test_a_question_warms_the_hearing_once_and_a_turn_takes_that_session(monkeyp
     monkeypatch.setattr(listen, "CloudSession", cloud)
 
     async def scenario():
-        listener = listen.Listener(source_factory=FakeSource, engine="auto")
+        listener = listen.Listener(source_factory=FakeSource)
         await listener.prewarm()
         await listener.prewarm()  # a second question while it is kept: nothing new
         kept = listener.warm

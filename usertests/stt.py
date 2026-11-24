@@ -1,10 +1,9 @@
 """Speech-to-text check (v1.6): talk to Jarvis's real ears and see what it heard, how, and how fast.
 
   python usertests/stt.py                      push-to-talk like Jarvis: Enter = start, speak, Enter = stop (q to quit)
-  python usertests/stt.py --engine local       same, local engine only (Parakeet on your CPU, no internet)
-  python usertests/stt.py --offline            pretend the cloud is down: watch it fall back to local
+  python usertests/stt.py --offline            pretend AssemblyAI is down: watch Groq Whisper hear you alone
   python usertests/stt.py --wav clip.wav       one turn from a 16 kHz mono recording instead of the mic
-  python usertests/stt.py --continuous         keep transcribing live until Ctrl+C (cloud; add --engine local)
+  python usertests/stt.py --continuous         keep transcribing live until Ctrl+C (AssemblyAI)
   python usertests/stt.py --record             record the test phrases (English + Hinglish) once, in your voice
   python usertests/stt.py --phrases [FOLDER]   run every recorded phrase through both ears (AssemblyAI + Groq
                                                Whisper, D132) and count empty and wrong results for each
@@ -34,15 +33,12 @@ import shutil  # noqa: E402
 import signal  # noqa: E402
 import wave  # noqa: E402
 
-import numpy as np  # noqa: E402
-
 from jarvis.audio.capture import Mic, WavSource  # noqa: E402
 from jarvis.brain.fastpath import hinglish  # noqa: E402
 from jarvis.core import config, paths  # noqa: E402
 from jarvis.stt import repair  # noqa: E402
 from jarvis.stt.cloud import CloudSession  # noqa: E402
 from jarvis.stt.listen import Heard, Listener  # noqa: E402
-from jarvis.stt.local import Parakeet  # noqa: E402
 from usertests.harness import Report  # noqa: E402
 
 
@@ -80,9 +76,9 @@ def show_heard(heard: Heard, report: Report, turn: int) -> None:
 async def push_to_talk(args, report: Report) -> None:
     """Turns exactly like the daemon does them; Enter plays the role of the talk key."""
     source = (lambda: WavSource(args.wav)) if args.wav else Mic
-    listener = Listener(on_partial=show_partial, source_factory=source, engine=args.engine)
+    listener = Listener(on_partial=show_partial, source_factory=source)
     loop = asyncio.get_running_loop()
-    print(f"engine: {args.engine or config.get('stt.engine')} · {len(repair.keyterms())} names from "
+    print(f"ears: AssemblyAI + Groq (main: {config.get('stt.primary')}) · {len(repair.keyterms())} names from "
           f"{repair.vocab_file()}\n")
     turn = 0
     while True:
@@ -110,39 +106,26 @@ async def push_to_talk(args, report: Report) -> None:
 
 
 async def continuous(args, report: Report) -> None:
-    """Keep transcribing until Ctrl+C. Cloud: one long session. Local: re-read the last 8 s twice a second."""
+    """Keep transcribing until Ctrl+C: one long AssemblyAI session."""
     loop = asyncio.get_running_loop()
     stop = asyncio.Event()
     loop.add_signal_handler(signal.SIGINT, stop.set)
     mic = Mic()
-    if args.engine == "local":
-        parakeet, audio = Parakeet(), bytearray()
-        print("Loading the local model (~2 s)…")
-        await loop.run_in_executor(None, parakeet.load)
-        mic.start(audio.extend)
-        print("Speak — Ctrl+C to stop.\n")
-        while not stop.is_set():
-            await asyncio.sleep(0.5)
-            recent = bytes(audio[-16000 * 2 * 8:])
-            if np.abs(np.frombuffer(recent, np.int16)).max(initial=0) > 1500:  # only while someone is talking
-                show_partial(await loop.run_in_executor(None, parakeet.decode, recent))
-    else:
-        key = config.secret("ASSEMBLYAI_API_KEY")
-        if not key:
-            report.fail("no ASSEMBLYAI_API_KEY (use --engine local)")
-            return
-        session = CloudSession(key, repair.keyterms(), on_partial=show_partial,
-                               on_final=lambda text: print(f"\r\033[K✔ {text}"))
-        await session.open()
-        report.timings["connect to AssemblyAI"] = session.connect_ms
-        mic.start(session.feed)
-        print("Connected. Speak — Ctrl+C to stop.\n")
-        await stop.wait()
-        mic.stop()
-        await session.finish()
-        if session.closing:
-            await session.closing
+    key = config.secret("ASSEMBLYAI_API_KEY")
+    if not key:
+        report.fail("no ASSEMBLYAI_API_KEY")
+        return
+    session = CloudSession(key, repair.keyterms(), on_partial=show_partial,
+                           on_final=lambda text: print(f"\r\033[K✔ {text}"))
+    await session.open()
+    report.timings["connect to AssemblyAI"] = session.connect_ms
+    mic.start(session.feed)
+    print("Connected. Speak — Ctrl+C to stop.\n")
+    await stop.wait()
     mic.stop()
+    await session.finish()
+    if session.closing:
+        await session.closing
     report.details.append("continuous mode ended")
 
 
@@ -215,7 +198,7 @@ async def phrases(args, report: Report) -> None:
         wav.data += bytes(int(32000 * float(config.get("stt.tail_s"))))
         return wav
 
-    listener = Listener(source_factory=source, engine=args.engine)  # one listener: the session is reused
+    listener = Listener(source_factory=source)  # one listener: the session is reused
     for clip in clips:
         meant = (clip.with_suffix(".txt").read_text(encoding="utf-8").strip()
                  if clip.with_suffix(".txt").exists() else "")
@@ -245,8 +228,7 @@ async def phrases(args, report: Report) -> None:
 def main() -> int:
     """Parse options, run the chosen mode, print the report."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--engine", choices=["auto", "cloud", "local"], help="default: stt.engine from your config")
-    parser.add_argument("--offline", action="store_true", help="use a wrong cloud key to show the local fallback")
+    parser.add_argument("--offline", action="store_true", help="use a wrong AssemblyAI key: Groq hears you alone")
     parser.add_argument("--wav", help="one turn from this recording instead of the mic")
     parser.add_argument("--continuous", action="store_true", help="transcribe live until Ctrl+C")
     parser.add_argument("--record", action="store_true", help="record the test phrases (writes ~/.jarvis/data/phrases)")
@@ -255,7 +237,7 @@ def main() -> int:
     args = parser.parse_args()
     if args.offline:
         os.environ["ASSEMBLYAI_API_KEY"] = "offline-test"  # the environment wins over keyring/secrets.env
-    report = Report("What Jarvis hears, and how", requires="microphone (or --wav), cloud key or local model")
+    report = Report("What Jarvis hears, and how", requires="microphone (or --wav), AssemblyAI or Groq key")
     if args.record:
         mode = record
     elif args.phrases is not None:
@@ -264,7 +246,7 @@ def main() -> int:
         mode = continuous if args.continuous else push_to_talk
     asyncio.run(mode(args, report))
     report.should_see = "your words, names right (add yours to vocab.txt), final text ~0.2 s after release (cloud)"
-    report.next_step = "try --offline and --engine local; add your contacts to ~/.jarvis/config/vocab.txt"
+    report.next_step = "try --offline; add your contacts to ~/.jarvis/config/vocab.txt"
     report.print()
     return 1 if report.result == "FAIL" else 0
 

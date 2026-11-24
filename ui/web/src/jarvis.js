@@ -15,6 +15,7 @@ export const jarvis = reactive({
   status: "off", reason: "", rev: -1, updateWaiting: false,
   partial: "", caption: "", level: 0,
   muted: false, standby: false, dictating: false, handsFree: false, handsFreeOutput: "", voiceEnrolled: false,
+  camera: false, // the hand-gesture camera is on (v1.27; the rail's Gestures button lights up)
   followUntil: 0, strangerAt: 0, // follow-up window end (ms) and when a voice wasn't recognised (v1.17)
   safetyLevel: "task", questions: [],
   userName: "", voice: "", version: "", uptime: 0,
@@ -25,6 +26,8 @@ export const jarvis = reactive({
   settingAt: 0, // bumped when any setting changes, even by voice (the Settings page reloads)
   snapshotAt: 0, // when the last snapshot came (uptime = its uptime + the time since)
   character: "jarvis", // the desktop character (companion.character): the web UI's colours follow it
+  pairing: null, // v1.28: a phone that just sent its pairing code {device_id, name, model, check} (Devices page)
+  devicesAt: 0, // bumped when a phone pairs or starts viewing the screen (the Devices page reloads)
 });
 
 // small page-to-page wishes: which Settings section to show (Memory's "Your name list" opens Hearing)
@@ -83,6 +86,7 @@ function handle(e) {
     jarvis.rev = e.rev; jarvis.status = e.state; jarvis.reason = e.reason || "";
     jarvis.muted = !!e.muted; jarvis.standby = !!e.standby; jarvis.dictating = !!e.dictating;
     jarvis.handsFree = !!e.hands_free; jarvis.handsFreeOutput = e.hands_free_output || "";
+    jarvis.camera = !!e.camera;
     jarvis.voiceEnrolled = !!e.voice_enrolled; jarvis.safetyLevel = e.safety_level || "task";
     jarvis.questions = e.questions || []; jarvis.userName = e.user_name || "";
     jarvis.voice = e.voice || ""; jarvis.version = e.version; jarvis.uptime = e.uptime_s; jarvis.snapshotAt = Date.now();
@@ -137,11 +141,17 @@ function handle(e) {
     say("jarvis", e.text, { full: true }); // Sonnet's full worked answer: shown, never read aloud
   } else if (kind === "learned" || kind === "feedback") {
     jarvis.learnedAt = Date.now();
+  } else if (kind === "phone_pairing") {
+    jarvis.pairing = { device_id: e.device_id, name: e.name, model: e.model, check: e.check };
+    jarvis.devicesAt = Date.now();
+  } else if (kind === "phone_viewing") {
+    jarvis.devicesAt = Date.now();
   } else if (kind === "setting") {
     jarvis.settingAt = Date.now();
     if (e.key === "muted") jarvis.muted = !!e.value;
     if (e.key === "standby") jarvis.standby = !!e.value;
     if (e.key === "dictating") jarvis.dictating = !!e.value;
+    if (e.key === "camera") jarvis.camera = !!e.value; // gestures on/off from voice, the panel or the rail
     if (e.key === "hands_free") { jarvis.handsFree = !!e.value; jarvis.handsFreeOutput = e.output || ""; }
     if (e.key === "safety.level") jarvis.safetyLevel = e.value;
     if (e.key === "voice.name") jarvis.voice = e.value;
@@ -280,7 +290,37 @@ export function clock(seconds) {
 // who answered a turn -> its colour (theme tokens, so the colours suit light and dark)
 export const TIER_COLOURS = { control: "var(--amber)", action: "var(--coral)", placeholder: "var(--ink-2)",
                               local: "var(--mint)", claude: "var(--blue)", sonnet: "var(--blue-deep)", groq: "var(--violet)",
-                              rule: "var(--green)", learned: "var(--mint)", agent: "var(--taupe)", dictation: "var(--taupe)" };
+                              rule: "var(--green)", learned: "var(--mint)", agent: "var(--taupe)", dictation: "var(--taupe)",
+                              classifier: "var(--mint)", whatsapp: "var(--green)" };
+
+// ---------- internal names in plain words (F162: "remote:15a3940b", "share.status", "agent" were shown as is) ----------
+// who answered a turn (turns.jsonl "tier"); "agent" = a brain was meant to answer but Jarvis asked "Did you say …?"
+export const TIER_WORDS = { control: "Control word", rule: "Instant rule", learned: "Learned shortcut",
+                            classifier: "Local model", local: "Local model", claude: "Claude", sonnet: "Claude (deep)",
+                            groq: "Groq", agent: "Asked you first", placeholder: "No brain", whatsapp: "WhatsApp",
+                            echo: "Own voice", action: "Action", dictation: "Dictation", other: "Not heard" };
+export const tierName = (tier) => TIER_WORDS[tier || "other"] || tier;
+
+// the gate's own titles for action kinds ("share.status" -> its title), and the paired phones' names; both are
+// asked for once, the first time a page needs them
+const words = reactive({ titles: {}, phones: {} });
+let wordsAsked = false;
+function askWords() {
+  if (wordsAsked || !jarvis.loggedIn) return;
+  wordsAsked = true;
+  api("actions").then((list) => list.forEach((a) => (words.titles[a.kind] = a.title))).catch(() => (wordsAsked = false));
+  api("devices").then((info) => (info.devices || []).forEach((d) => (words.phones[d.id] = d.name))).catch(() => {});
+}
+export function actionTitle(kind) {
+  askWords();
+  return words.titles[kind] || kind;
+}
+export function originName(origin) {
+  // "voice" -> "Spoken", "remote:15a3940b" -> the phone's name, anything typed -> "Typed"
+  askWords();
+  if (String(origin).startsWith("remote:")) return words.phones[origin.slice(7)] || "Phone";
+  return origin === "voice" ? "Spoken" : origin === "guest" ? "A guest's voice" : "Typed";
+}
 
 export function when(seconds) {
   // Unix seconds -> "14:05" today, else "16 Nov 14:05" (History and Memory list older things).
@@ -311,15 +351,13 @@ export function paged(list, size) {
   // Split a list (a ref or computed) into pages of `size` rows, for <Pager>. Use p.shown in the v-for.
   // The page is kept in range when the list shrinks (a filter changed, a row was removed).
   const page = ref(1);
-  const dir = ref(1); // 1 = went forward, -1 = back: <PageSlide> slides the new page in from that side
-  watch(page, (now, before) => (dir.value = now >= before ? 1 : -1));
   const pages = computed(() => Math.max(1, Math.ceil(unref(list).length / size)));
   const shown = computed(() => {
     const at = Math.min(page.value, pages.value);
     return unref(list).slice((at - 1) * size, at * size);
   });
   watch(pages, (count) => { if (page.value > count) page.value = count; });
-  return reactive({ page, pages, shown, size, dir, total: computed(() => unref(list).length) });
+  return reactive({ page, pages, shown, size, total: computed(() => unref(list).length) });
 }
 
 export function counted(options, list, field) {

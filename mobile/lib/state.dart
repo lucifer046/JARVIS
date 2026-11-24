@@ -1,0 +1,155 @@
+/// What the phone shows, from the PC's events (v1.31; split out of home.dart in v1.33, D168).
+///
+/// JarvisState follows the same events the web UI gets (snapshot, state, heard, caption, confirm, turn_done …)
+/// and holds only what the screens show. Nothing is worked out on the phone.
+/// F151: what changes often has its own small notifier, so it redraws only what shows it: [JarvisState.level]
+/// (Jarvis's loudness, 20 times a second while it speaks) only the reactor, [JarvisState.status] (the state word)
+/// only the bars. Everything else notifies the page through the JarvisState itself.
+library;
+
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+
+// ---------- the state, from the PC's events ----------
+
+/// One question waiting for a yes or no.
+class Question {
+  Question(this.token, this.question);
+  final String token, question;
+}
+
+/// What the screen shows, kept up to date from the PC's events.
+class JarvisState extends ChangeNotifier {
+  String state = 'off'; // idle | listening | thinking | working | speaking | confirm …
+  int rev = -1; // the PC numbers each state change; older ones are ignored
+  String heard = ''; // your words (partial while you talk, then what was heard)
+  bool spoken = false; // the words in [heard] were said, not typed
+  String reply = ''; // Jarvis's reply as it is spoken, clause by clause
+  String result = ''; // the last action's result ("Opened Chrome on workspace 3")
+  final level = ValueNotifier<double>(0); // loudness of Jarvis's voice (only the reactor listens)
+  final status = ValueNotifier<String>('off'); // the same as [state], for the top bar and the dock
+  String userName = ''; // for "Good evening, …"
+  String safety = ''; // the safety level ("task")
+  String character = 'jarvis'; // the PC's desktop character: the app's colours follow it
+  String brain = ''; // which brain answered the last turn, in words ("Claude", "Fast rule" …)
+  double? firstWordsMs; // the last turn's time to first spoken words
+  final List<Question> questions = [];
+  final List<Map<String, dynamic>> turns = []; // finished turns, oldest first (the Chat page)
+
+  /// Apply one event from the PC.
+  void handle(Map<String, dynamic> e) {
+    switch (e['event']) {
+      case 'snapshot':
+        rev = (e['rev'] as int?) ?? -1;
+        state = status.value = (e['state'] as String?) ?? 'idle';
+        userName = (e['user_name'] as String?) ?? '';
+        safety = (e['safety_level'] as String?) ?? '';
+        character = ((e['companion'] as Map?)?['character'] as String?) ?? 'jarvis';
+        questions
+          ..clear()
+          ..addAll([for (final q in (e['questions'] as List? ?? [])) Question(q['token'], q['question'])]);
+      case 'state':
+        final r = (e['rev'] as int?) ?? 0;
+        if (r <= rev) return; // older than what we show
+        rev = r;
+        state = status.value = e['state'] as String;
+        if (state == 'listening') heard = '';
+        if (state == 'idle') level.value = 0;
+      case 'setting':
+        if (e['key'] == 'companion.character') character = '${e['value']}'; // the character theme follows (D123)
+        if (e['key'] == 'safety.level') safety = '${e['value']}';
+      case 'partial':
+        heard = e['text'] as String? ?? '';
+        spoken = true;
+      case 'heard':
+        heard = e['text'] as String? ?? '';
+        spoken = true;
+        reply = '';
+      case 'turn':
+        // every request, said or typed; a said one came as "heard" just before with the same words
+        final text = e['text'] as String? ?? '';
+        spoken = spoken && text == heard;
+        heard = text;
+        reply = '';
+      case 'caption':
+        if (e['who'] != 'jarvis') return;
+        final part = (e['part'] as int?) ?? 0;
+        reply = part > 0 ? '$reply ${e['text']}' : e['text'] as String;
+      case 'level':
+        level.value = ((e['value'] as num?) ?? 0).toDouble();
+        return; // the reactor listens to it directly: nothing else redraws
+      case 'action':
+        result = e['message'] as String? ?? '';
+      case 'turn_done':
+        _addTurn(e);
+      case 'confirm':
+        questions.add(Question(e['token'] as String, e['question'] as String));
+      case 'confirm_done':
+        questions.removeWhere((q) => q.token == e['token']);
+      default:
+        return;
+    }
+    notifyListeners();
+  }
+
+  /// You typed and sent [text]: show it at once (the PC's "turn" event follows with the same words).
+  void typed(String text) {
+    heard = text;
+    spoken = false;
+    reply = '';
+    notifyListeners();
+  }
+
+  /// The PC's recent turns (the `history` command), shown on the Chat page; replaces what was there.
+  void setTurns(List<dynamic> list) {
+    turns.clear();
+    for (final t in list) {
+      if (t is Map) _addTurn(Map<String, dynamic>.from(t));
+    }
+    notifyListeners();
+  }
+
+  void _addTurn(Map<String, dynamic> t) {
+    turns.add(t);
+    if (turns.length > 200) turns.removeAt(0); // the web keeps 200 too
+    // the turn's tier is its brain ("engine" is the speech engine that heard it, not the brain: F153)
+    brain = brainName(t['tier'] as String?) ?? brain;
+    firstWordsMs = ((t['ms'] as Map?)?['first_words'] as num?)?.toDouble() ?? firstWordsMs;
+  }
+}
+
+/// The words for each state, under the reactor and in the top bar.
+String stateWords(String state) => const {
+      'idle': 'Ready', 'listening': 'Listening', 'thinking': 'Thinking', 'working': 'Working',
+      'speaking': 'Speaking', 'confirm': 'Waiting for you', 'starting': 'Starting', 'error': 'Problem',
+      'off': 'Not connected', 'stopping': 'Stopping',
+    }[state] ?? state;
+
+/// How loud 16-bit mono PCM is, 0..1 (the talk knob's light ring and the reactor's coils while you talk).
+double loudness(Uint8List pcm) {
+  final samples = ByteData.sublistView(pcm);
+  final n = pcm.length ~/ 2;
+  if (n == 0) return 0;
+  var sum = 0.0;
+  for (var i = 0; i < n; i++) {
+    final s = samples.getInt16(i * 2, Endian.little) / 32768;
+    sum += s * s;
+  }
+  // x4: normal speech sits around 0.05-0.2 RMS; this makes it fill most of the ring
+  return min(1, sqrt(sum / n) * 4);
+}
+
+/// A brain tier in words for the Home chip; null for tiers that are not a brain answering ("echo", none).
+String? brainName(String? tier) => switch (tier) {
+      null || '' || 'echo' || 'placeholder' => null,
+      'claude' => 'Claude',
+      'sonnet' => 'Sonnet',
+      'rule' || 'learned' => 'Fast rule',
+      'control' => 'Control',
+      'classifier' => 'Local model',
+      'whatsapp' => 'WhatsApp',
+      'agent' => 'Agent',
+      'action' => 'Action',
+      _ => tier[0].toUpperCase() + tier.substring(1),
+    };

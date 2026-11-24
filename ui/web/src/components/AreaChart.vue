@@ -1,5 +1,6 @@
-<!-- AreaChart: smooth lines over a soft area fill, drawn in when shown, with a hover read-out.
-     series = [{ name, color, values: [numbers], fill: true|false }], labels = [x labels], unit = "ms". -->
+<!-- AreaChart: smooth lines over a soft area fill, with a hover read-out, the unit on the top gridline and a few
+     of the labels (times) along the bottom. F162: no drawing-in animation any more.
+     series = [{ name, color, values: [numbers], fill: true|false }], labels = [x labels], unit = " ms". -->
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from "vue";
 
@@ -9,7 +10,7 @@ const props = defineProps({
   unit: { type: String, default: "" },
   height: { type: Number, default: 220 },
 });
-const PAD = { l: 38, r: 10, t: 12, b: 24 };
+const PAD = { l: 38, r: 10, t: 22, b: 24 }; // t: room for the unit above the top gridline
 // The drawing is as wide as its box in real pixels (measured), so lines, dots and labels are never
 // stretched. Before the first measure it uses 600, the old fixed width.
 const box = ref(null);
@@ -57,7 +58,13 @@ const paths = computed(() => props.series.map((s, i) => {
   return { ...s, line, area, fillId: `${uid}-${i}` };
 }));
 const grid = computed(() => [0, 0.25, 0.5, 0.75, 1].map((f) => ({ v: Math.round(top.value * f), y: y(top.value * f) })));
-const key = computed(() => props.series.map((s) => s.values.join(",")).join("|")); // redraw when data changes
+// F162: up to 5 labels along the bottom (first, last and evenly between), so you can tell when each point was
+const ticks = computed(() => {
+  const n = props.labels.length;
+  if (!n) return [];
+  const at = n <= 5 ? [...Array(n).keys()] : [0, 1, 2, 3, 4].map((k) => Math.round((k * (n - 1)) / 4));
+  return at.map((i) => ({ i, text: props.labels[i], anchor: i === 0 ? "start" : i === n - 1 ? "end" : "middle" }));
+});
 
 // the tooltip follows the cursor but stays inside the card at both ends
 const tipLeft = computed(() => Math.min(Math.max(x(hover.value), 80), W.value - 80));
@@ -83,10 +90,12 @@ function move(event) {
       <g class="grid">
         <line v-for="g in grid" :key="g.v" :x1="PAD.l" :x2="W - PAD.r" :y1="g.y" :y2="g.y" />
         <text v-for="g in grid" :key="'t' + g.v" :x="PAD.l - 6" :y="g.y + 4" text-anchor="end">{{ g.v }}</text>
+        <text v-if="unit" :x="PAD.l - 6" :y="PAD.t - 10" text-anchor="end" class="unit">{{ unit.trim() }}</text>
+        <text v-for="t in ticks" :key="'x' + t.i" :x="x(t.i)" :y="height - 6" :text-anchor="t.anchor">{{ t.text }}</text>
       </g>
-      <g :key="key">
+      <g>
         <path v-for="s in paths.filter((p) => p.fill)" :key="'a' + s.name" class="area" :d="s.area" :fill="`url(#${s.fillId})`" />
-        <path v-for="s in paths" :key="'l' + s.name" class="line" :d="s.line" :style="{ stroke: s.color }" pathLength="1" />
+        <path v-for="s in paths" :key="'l' + s.name" class="line" :d="s.line" :style="{ stroke: s.color }" />
       </g>
       <g v-if="hover >= 0">
         <line class="cursor" :x1="x(hover)" :x2="x(hover)" :y1="PAD.t" :y2="height - PAD.b" />
@@ -107,15 +116,12 @@ function move(event) {
 svg { width: 100%; display: block; overflow: visible; }
 .grid line { stroke: var(--line); }
 .grid text { font-size: 10px; fill: var(--ink-3); }
-.line { fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 1;
-        vector-effect: non-scaling-stroke; animation: draw 1.1s var(--ease) forwards; }
-.area { opacity: 0; animation: fade 0.9s var(--ease) 0.35s forwards; }
+.grid .unit { font-weight: 600; }
+.line { fill: none; stroke-width: 2.6; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .cursor { stroke: var(--ink-3); stroke-dasharray: 3 3; }
 .dot { stroke: var(--card-a); stroke-width: 2; }
 .tip { position: absolute; top: 6px; transform: translateX(-50%); padding: 8px 12px; font-size: 12px;
        pointer-events: none; white-space: nowrap; display: grid; gap: 3px; }
 .tip i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
 .tip b { margin-left: 8px; font-variant-numeric: tabular-nums; }
-@keyframes draw { to { stroke-dashoffset: 0; } }
-@keyframes fade { to { opacity: 1; } }
 </style>

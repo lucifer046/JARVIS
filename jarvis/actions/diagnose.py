@@ -35,7 +35,7 @@ TABS_MANY = 80  # this many browser tabs is a memory hog in itself
 def _read(path: str) -> str:
     """A /proc file ('' if it can't be read)."""
     try:
-        with open(path, encoding="utf-8") as file:
+        with open(path, encoding="utf-8", errors="replace") as file:  # cmdline may hold any bytes
             return file.read()
     except OSError:
         return ""
@@ -44,15 +44,30 @@ def _read(path: str) -> str:
 def _top(by: str) -> list[tuple[str, float]]:
     """The three busiest programs by "cpu" or "mem": [(name, percent)]; [] when ps can't be run."""
     try:
-        out = tools.read(["ps", "-eo", f"comm,%{by}", f"--sort=-%{by}", "--no-headers"], timeout=5)
+        out = tools.read(["ps", "-eo", f"pid=,%{by}=,comm=", f"--sort=-%{by}"], timeout=5)
     except (tools.Unavailable, RuntimeError):
         return []
     rows = []
     for line in out.splitlines()[:8]:
-        parts = line.rsplit(None, 1)
-        if len(parts) == 2 and parts[1].replace(".", "", 1).isdigit():
-            rows.append((parts[0].strip(), float(parts[1])))
+        parts = line.split(None, 2)  # pid, percent, then the name (it may have spaces: "Web Content")
+        if len(parts) == 3 and parts[1].replace(".", "", 1).isdigit():
+            rows.append((program_name(parts[2].strip(), _read(f"/proc/{parts[0]}/cmdline")), float(parts[1])))
     return rows[:3]
+
+
+def program_name(command: str, cmdline: str) -> str:
+    """A process's name for people. F162 (11-24): the Tasks page listed "python · python": a Python program is
+    named by what it runs ("Jarvis" for Jarvis itself, else "python <script>" or "python -m <module>").
+    cmdline: /proc/<pid>/cmdline (arguments separated by NUL bytes); "" when it can't be read."""
+    if not command.startswith("python"):
+        return command
+    words = [w for w in cmdline.split("\0") if w]
+    if any("jarvis" in w.lower() for w in words[1:]):
+        return "Jarvis"
+    if "-m" in words[:-1]:
+        return f"python -m {words[words.index('-m') + 1]}"
+    script = next((w for w in words[1:] if w.endswith(".py")), "")
+    return f"python {os.path.basename(script)}" if script else command
 
 
 def check_cpu() -> list[tuple]:

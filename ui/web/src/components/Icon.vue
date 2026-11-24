@@ -35,8 +35,23 @@ const PATHS = {
   sun: ["M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
     "M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"],
   history: ["M4.5 12a7.5 7.5 0 1 0 2.2-5.3", "M4.5 4.5v3.5H8", "M12 8.5V12l2.5 2"],
-  memory: ["M12 5.5v13", "M12 5.5a3 3 0 0 0-5 1.8 3 3 0 0 0-2 4.4 3 3 0 0 0 2 4.6 3 3 0 0 0 5 2.2",
-    "M12 5.5a3 3 0 0 1 5 1.8 3 3 0 0 1 2 4.4 3 3 0 0 1-2 4.6 3 3 0 0 1-5 2.2"],
+  // F162: clearer icons for the tab bar and the rail (the owner couldn't tell Memory, Research and Tasks apart)
+  // Research: a page with a magnifier on its corner
+  research: ["M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5", "M13 3l5 5v2", "M9 9h3", "M9 13h2",
+    "M17 13a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z", "M19.6 19.6 21.5 21.5"],
+  // Memory: a bookmark (things kept for later)
+  bookmark: ["M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z"],
+  // Tasks: a checklist
+  tasks: ["M10 6.5h10", "M10 12h10", "M10 17.5h10", "M4 6.5l1.2 1.2L7.5 5.3", "M4 12l1.2 1.2 2.3-2.4",
+    "M4 17.5l1.2 1.2 2.3-2.4"],
+  // Text only: a speech bubble that is spoken no more (the rail's "text only / voice on" switch)
+  quiet: ["M5 6h14v9H9l-4 3.5z", "M4 4l16 16"],
+  // a phone (the Devices page, v1.28): its body and the home bar
+  phone: ["M8.5 3h7a1.5 1.5 0 0 1 1.5 1.5v15a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 19.5v-15A1.5 1.5 0 0 1 8.5 3z",
+    "M10.5 18h3"],
+  // an open hand (the gesture switch): four fingers, a thumb and the palm
+  hand: ["M8 12V6.5a1.5 1.5 0 0 1 3 0V11", "M11 10.5V5a1.5 1.5 0 0 1 3 0v6", "M14 10.5V6.5a1.5 1.5 0 0 1 3 0V14",
+    "M8 12.5V10a1.5 1.5 0 0 0-3 0v4.5a6.5 6.5 0 0 0 6.5 6.5h.5a5 5 0 0 0 5-5v-2"],
 };
 </script>
 

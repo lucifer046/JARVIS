@@ -3,8 +3,9 @@ import qs.Commons
 import qs.Ui
 
 // The bar panel's Voice page (Panel.qml): pick one of the 10 voices (it says a sample), hear the current
-// one again, speed and quality. The same settings as the web UI's Settings page (voice.*).
-// Rows for the keyboard (Panel.qml pageRows): 0 voices, 1 hear it, 2 speed slider, 3 quality.
+// one again, and speed. The same settings as the web UI's Settings page (voice.*). The quality choice went with
+// Supertonic (D178: Phonon has one quality).
+// Rows for the keyboard (Panel.qml pageRows): 0 voices, 1 hear it, 2 speed slider.
 Column {
   id: page
   property var p                    // the panel (Panel.qml)
@@ -44,16 +45,6 @@ Column {
     hasCursor: p.has(2)
     onReleased: function(v) { p.set("voice.speed", Number(p.round(v, 0.05).toFixed(2))) }
     onHovered: p.hover(2)
-  }
-  Choice {
-    width: parent.width
-    title: "QUALITY"
-    options: p.qualities
-    value: String(p.conf("voice.steps", 4))
-    foreground: p.fg; fontFamily: p.font
-    cursorIndex: p.has(3) ? p.cursorCol : -1
-    onPicked: function(v) { p.set("voice.steps", Number(v)) }
-    onHoveredIndex: function(i) { p.hover(3, i) }
   }
   Text {
     width: parent.width

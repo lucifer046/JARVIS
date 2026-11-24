@@ -43,7 +43,7 @@ onUnmounted(() => clearTimeout(timer));
 
 <template>
   <div class="page">
-    <div class="head rise">
+    <div class="head">
       <div><h1>History</h1><p class="muted">Everything you asked, what Jarvis answered, and what it did.</p></div>
       <div class="tools">
         <input class="field search" v-model="query" placeholder="Search what you said or Jarvis replied…" aria-label="Search turns" />
@@ -52,7 +52,7 @@ onUnmounted(() => clearTimeout(timer));
     </div>
     <Transition name="pop"><p v-if="note" class="card note">{{ note }}</p></Transition>
 
-    <section class="card panel rise" data-i="1">
+    <section class="card panel">
       <PageSlide :p="turnPages"><TransitionGroup name="list" tag="div" class="turns">
         <div v-for="t in turnPages.shown" :key="t.id" class="turn" :class="{ wrong: t.wrong }">
           <span class="faint mono small">{{ when(t.at) }}</span>

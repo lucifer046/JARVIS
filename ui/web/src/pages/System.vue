@@ -32,17 +32,17 @@ onUnmounted(() => clearInterval(timer));
 
 <template>
   <div class="page">
-    <div class="head rise"><div><h1>Tasks &amp; diagnostics</h1>
+    <div class="head"><div><h1>Tasks &amp; diagnostics</h1>
       <p class="muted">What Jarvis is doing in the background, and why your PC might be slow.</p></div></div>
     <div class="cols">
-      <section class="card panel rise" data-i="1">
+      <section class="card panel">
         <h2>Background tasks</h2>
         <div class="rows">
           <div v-for="t in list" :key="t.id" class="row">
             <i class="led" :class="{ off: t.status !== 'running' }"></i>
             <div class="what"><b class="clip">{{ t.title }}</b>
               <span class="faint small clip">{{ t.progress || t.status }} · {{ when(t.started) }}</span></div>
-            <span class="chip" :class="{ up: t.status === 'done', down: t.status === 'failed', warn: t.status === 'cancelled' }">{{ t.status }}</span>
+            <span class="chip" :class="{ up: t.status === 'done', down: t.status === 'failed', warn: t.status === 'cancelled' || t.status === 'interrupted' }">{{ t.status }}</span>
             <button v-if="t.status === 'running'" class="btn small" @click="cancel(t)" :aria-label="`Cancel ${t.title}`">
               <Icon name="stop" :size="14" />Cancel</button>
           </div>
@@ -50,11 +50,13 @@ onUnmounted(() => clearInterval(timer));
         <p v-if="!list.length" class="faint empty">Nothing has run yet. Research and backups show up here.</p>
         <p class="faint small">Say “what's running” or “cancel the research” too.</p>
       </section>
-      <section class="card panel rise" data-i="2">
+      <section class="card panel">
         <div class="between"><h2>Why is my PC slow?</h2>
           <button class="btn small" @click="loadReport(true)" :disabled="checking"><Icon name="cpu" :size="14" />
             {{ checking ? "Checking…" : "Check now" }}</button></div>
-        <p v-if="report.at" class="faint small">Checked {{ when(report.at) }}</p>
+        <!-- F162: a check older than a day says so (an old "all fine" can mislead) -->
+        <p v-if="report.at" class="faint small">Checked {{ when(report.at) }}<span v-if="Date.now() / 1000 - report.at > 86400"
+           class="stale"> · over a day ago: press Check now for today's picture</span></p>
         <div class="rows" v-if="report.findings && report.findings.length">
           <div v-for="(f, i) in report.findings" :key="i" class="row finding">
             <span class="chip" :class="f.weight >= 60 ? 'down' : 'warn'">{{ f.weight >= 60 ? "main" : "minor" }}</span>
@@ -74,6 +76,7 @@ onUnmounted(() => clearInterval(timer));
 </template>
 
 <style scoped>
+.stale { color: var(--amber-ink); }
 .page { display: grid; gap: 18px; }
 .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
 .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }

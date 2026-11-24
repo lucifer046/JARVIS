@@ -8,6 +8,12 @@
 > call (`actions/share_pick.py`). Chrome's own share box opens inside the call window: it is read with local OCR
 > and its tab and Share (beside Cancel) are clicked with the real pointer, no cloud picture needed; else Jarvis
 > says "Click Share in Chrome's box". "Stop everything" ends an attempt (F98).
+>
+> **Meet's hidden bar and missed reads (F160, F161, 2026-11-24):** before the share button is looked for (and
+> before a second press), Chrome's own pointer is moved over the call, so Meet draws its bottom bar again. When
+> OCR misses Chrome's Share button twice, the screen agent is called at once; the trace keeps the box's own words
+> and positions, and the call page's last 20 buttons when Share is missing. A tab Jarvis takes over is always in
+> the "jarvis" group (F158).
 
 Decision D28: screen share is a first-class, **observation-driven state machine** with a time budget and a vision fallback — not a macro with fixed key presses. Target: you say "share my entire screen / my second screen / the LM Studio window / this tab (with sound)", and within ~10 s it is sharing, or Jarvis tells you precisely what is blocking it. It never silently waits.
 

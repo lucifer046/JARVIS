@@ -7,7 +7,7 @@ import Icon from "../components/Icon.vue";
 import PageSlide from "../components/PageSlide.vue";
 import Pager from "../components/Pager.vue";
 import Seg from "../components/Seg.vue";
-import { api, counted, jarvis, paged, ui, when } from "../jarvis.js";
+import { actionTitle, api, counted, jarvis, paged, ui, when } from "../jarvis.js";
 
 const emit = defineEmits(["go"]);
 const learned = ref([]);
@@ -94,10 +94,10 @@ onMounted(load);
 
 <template>
   <div class="page">
-    <div class="head rise"><div><h1>Memory</h1><p class="muted">What Jarvis has learned from you. Remove anything you don't want it to keep.</p></div></div>
+    <div class="head"><div><h1>Memory</h1><p class="muted">What Jarvis has learned from you. Remove anything you don't want it to keep.</p></div></div>
 
     <!-- v1.24: what you asked Jarvis to remember -->
-    <section class="card panel rise" data-i="1">
+    <section class="card panel">
       <div class="between"><h2>Things you asked me to remember</h2><Seg v-model="memTab" :options="MEM_TABS" /></div>
       <form class="add" @submit.prevent="addMemory" v-if="memTab === 'active'">
         <input class="inset" v-model="draft" maxlength="300" placeholder="e.g. my roll number is 21CS042 · exam on Friday · I like the male voice" aria-label="Something to remember" />
@@ -125,7 +125,7 @@ onMounted(load);
     </section>
 
     <!-- one slim readout strip (it was three tall cards) -->
-    <section class="card strip rise" data-i="1">
+    <section class="card strip">
       <div class="read"><span class="icon-chip"><Icon name="bolt" :size="15" /></span>
         <div><span class="big">{{ counts.learned }}</span><span class="label">learned shortcuts · answered instantly</span></div></div>
       <div class="read"><span class="icon-chip"><Icon name="clock" :size="15" /></span>
@@ -135,15 +135,17 @@ onMounted(load);
     </section>
 
     <div class="lists">
-      <section class="card panel rise" data-i="2">
+      <section class="card panel">
         <div class="between"><h2>Learned shortcuts</h2><Seg v-model="state" :options="STATES" /></div>
         <PageSlide :p="learnedPages" :k="state"><TransitionGroup name="list" tag="div" class="rows">
           <div v-for="e in learnedPages.shown" :key="e.sentence" class="row">
             <div class="what"><b>“{{ e.sentence }}”</b>
               <!-- long technical arguments stay on one line; the whole text is in the tooltip -->
-              <span class="faint mono small clip" v-if="e.kind" :title="`${e.kind} ${args(e)}`">→ {{ e.kind }} {{ args(e) }}</span></div>
-            <span class="progress inset" :title="`${e.hits} of ${e.needed}`">
+              <span class="faint mono small clip" v-if="e.kind" :title="`${e.kind} ${args(e)}`">→ {{ actionTitle(e.kind) }} {{ args(e) }}</span></div>
+            <!-- F162: the bar says what it counts ("2 of 3 times": learned after 3 right answers) -->
+            <span class="meter"><span class="progress inset" :title="`seen ${e.hits} of the ${e.needed} times it needs`">
               <span :style="{ width: Math.min(100, (e.hits / e.needed) * 100) + '%' }"></span></span>
+              <span class="faint small">{{ Math.min(e.hits, e.needed) }} of {{ e.needed }} times</span></span>
             <span class="chip" :class="{ up: status(e) === 'learned', down: status(e) === 'blocked' }">{{ status(e) }}</span>
             <span class="faint small mono">{{ e.uses ? `used ${e.uses}× · ` : "" }}{{ e.last_at ? when(e.last_at) : "" }}</span>
             <button class="btn small" @click="remove(e)" :aria-label="`Remove ${e.sentence}`"><Icon name="x" :size="14" />Remove</button>
@@ -155,7 +157,7 @@ onMounted(load);
 
       <!-- the right column: corrections, then how learning works (fills the column instead of empty space) -->
       <div class="side">
-        <section class="card panel rise" data-i="3">
+        <section class="card panel">
           <div class="between"><h2>Names you corrected</h2>
             <button class="btn small" @click="nameList"><Icon name="settings" :size="14" />Your name list</button></div>
           <PageSlide :p="correctionPages"><div class="rows">
@@ -172,7 +174,7 @@ onMounted(load);
           </div>
           <Pager :p="correctionPages" />
         </section>
-        <section class="card how rise" data-i="4">
+        <section class="card how">
           <h2>How learning works</h2>
           <ol class="steps">
             <li><i class="led"></i>Claude answers a sentence with one simple action.</li>
@@ -202,7 +204,7 @@ onMounted(load);
 .side { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .side .how { flex: 1; }
 .rows { display: grid; }
-.row { display: grid; grid-template-columns: minmax(0, 1fr) 90px auto 120px auto; gap: 14px; align-items: center; padding: 10px 0;
+.row { display: grid; grid-template-columns: minmax(0, 1fr) 96px auto 120px auto; gap: 14px; align-items: center; padding: 10px 0;
        border-bottom: 1px solid var(--line); font-size: 14px; }
 .row.fix { grid-template-columns: 84px 1fr auto; }
 .row.mem { grid-template-columns: 96px minmax(0, 1fr) auto auto; }
@@ -212,7 +214,8 @@ onMounted(load);
 .what { display: grid; gap: 2px; min-width: 0; }
 .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .progress { display: block; height: 8px; border-radius: 99px; overflow: hidden; padding: 0; }
-.progress span { display: block; height: 100%; background: var(--mint); transition: width 0.9s var(--ease); }
+.progress span { display: block; height: 100%; background: var(--mint); transition: width var(--mid) var(--ease); }
+.meter { display: grid; gap: 4px; }
 .empty { text-align: center; margin: 28px 0; }
 .hint { padding: 14px 16px; display: grid; gap: 10px; justify-items: start; font-size: 14px; }
 .hint p { margin: 0; }
@@ -222,5 +225,5 @@ onMounted(load);
 .steps .led { position: absolute; left: 0; top: 0.5em; }
 @media (max-width: 1100px) { .lists { grid-template-columns: 1fr; } }
 @media (max-width: 900px) { .strip { grid-template-columns: 1fr; } }
-@media (max-width: 760px) { .row { grid-template-columns: 1fr auto; } .row .progress, .row > .faint.small { display: none; } }
+@media (max-width: 760px) { .row { grid-template-columns: 1fr auto; } .row .meter, .row > .faint.small { display: none; } }
 </style>
