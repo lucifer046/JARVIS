@@ -6,7 +6,8 @@
 
 Plain functions on the Conversation (services/conversation.py), split out in v1.14 to keep that file
 under the size limit. When the voice is muted ("text only") or there is no sound card, the words are
-still shown as captions and the states still change, so the UIs behave the same.
+still shown as captions and the states still change, so the UIs behave the same. The audio goes through
+conv.outputs (audio/network.py), which sends it to the PC speaker, a paired phone, or both (v1.28).
 """
 
 import asyncio
@@ -14,19 +15,38 @@ import time
 
 from jarvis.brain import orchestrator
 from jarvis.core import config
+from jarvis.stt.whisper import roman
 
 
-async def say(conv, text: str) -> None:
-    """Speak one reply (or only show it when muted). Captions and 'speaking' follow each clause."""
-    conv.last_reply = text
-    conv.said.append((time.monotonic(), text))  # the echo ledger (hands-free)
-    conv.mark("replied", reply=text)
+def shown(text: str) -> str:
+    """Jarvis's words in English letters ("ठीक है" -> "theek hai"; other text unchanged). Used for the screen
+    (F120, D156) and, since D178, for the voice too: Phonon speaks English only, so Devanagari would be nonsense."""
+    return roman(text) if any("\u0900" <= ch <= "\u097f" for ch in text) else text
+
+
+def quiet(conv) -> bool:
+    """True when nothing would hear the words: no voice yet, or text only on the PC with no phone listening
+    (v1.28: "text only" mutes the PC, but a phone that asked for the reply still hears it)."""
+    conv.outputs.pc_muted = conv.muted
+    return not conv.speech or conv.outputs.silent()
+
+
+async def say(conv, text: str, progress: bool = False) -> None:
+    """Speak one reply (or only show it when muted). Captions and 'speaking' follow each clause.
+
+    progress: a progress line ("Working on it.", "Pressing share…"): it is never kept as the turn's reply or as the
+    words "say that again" repeats (F108: a cut-off answer left "Working on it." as the saved reply).
+    """
+    conv.said.append((time.monotonic(), text))  # the echo ledger (hands-free): progress lines are heard too
+    if not progress:
+        conv.last_reply = text
+        conv.mark("replied", reply=shown(text))
     if conv.voice_loading and not conv.voice_loading.done():
         await conv.voice_loading  # the first sentence after start-up waits for the model
-    if not conv.speech or conv.muted:  # no sound / text only: still show it and walk the states
+    if quiet(conv):  # no sound / text only: still show it and walk the states
         conv.state.update(turn="speaking")
         conv.mark("first_words")
-        conv.bus.publish("caption", who="jarvis", text=text)
+        conv.bus.publish("caption", who="jarvis", text=shown(text))
         await asyncio.sleep(0.5)
         return
 
@@ -36,7 +56,7 @@ async def say(conv, text: str) -> None:
         conv.mark("first_words")  # only the first clause counts (setdefault)
         conv.bus.publish("caption", who="jarvis", text=clause, part=index)
 
-    await conv.speech.say(text, on_clause)
+    await conv.speech.say(shown(text), on_clause)  # D178: the voice gets English letters
 
 
 async def say_stream(conv, chunks) -> str:
@@ -44,14 +64,16 @@ async def say_stream(conv, chunks) -> str:
     said: list[str] = []
 
     async def keep():
-        """Pass the chunks through, keeping a copy of everything said."""
+        """Pass the chunks through, keeping a copy of everything said. The turn's reply is updated as the words
+        arrive, so an answer cut off by your next words is still saved (F108)."""
         async for chunk in chunks:
             said.append(chunk)
-            yield chunk
+            conv.mark("replied", reply=shown("".join(said).strip()))
+            yield shown(chunk)  # D178: the voice gets English letters
 
     if conv.voice_loading and not conv.voice_loading.done():
         await conv.voice_loading  # the first answer after start-up waits for the voice model
-    if not conv.speech or conv.muted:  # text only: show the whole reply once it is complete
+    if quiet(conv):  # text only: show the whole reply once it is complete
         async for _ in keep():
             pass
         text = "".join(said).strip()
@@ -69,7 +91,7 @@ async def say_stream(conv, chunks) -> str:
     text = "".join(said).strip()
     conv.last_reply = text
     conv.said.append((time.monotonic(), text))  # the echo ledger (hands-free)
-    conv.mark("replied", reply=text)
+    conv.mark("replied", reply=shown(text))
     return text
 
 
@@ -89,14 +111,15 @@ async def audition(conv, name: str) -> None:
 
 
 async def load_voice(conv) -> None:
-    """Load Supertonic in a worker thread, render the fixed phrases, announce it."""
+    """Load the voice (Phonon, D178) in a worker thread, render the fixed phrases, announce it."""
+    from jarvis.tts.phonon import Voice
     from jarvis.tts.streamer import Speech  # here: the voice model's libraries load only when needed
-    from jarvis.tts.supertonic import Voice
 
     loop = asyncio.get_running_loop()
-    voice = await loop.run_in_executor(None, lambda: Voice(
-        str(config.get("voice.name")), int(config.get("voice.steps")), float(config.get("voice.speed"))))
-    conv.speech = Speech(voice, conv.speaker)
+    voice = await loop.run_in_executor(None, lambda: Voice(str(config.get("voice.name")),
+                                                           float(config.get("voice.speed"))))
+    conv.outputs.pc = conv.speaker  # v1.28: Speech plays through the router (PC, phone or both)
+    conv.speech = Speech(voice, conv.outputs)
     await loop.run_in_executor(conv.speech.worker, voice.prewarm)  # same thread as all synthesis
     conv.bus.publish("log", level="info", text=f"voice ready ({voice.name}, loaded in {voice.load_ms:.0f} ms)")
 
@@ -123,6 +146,8 @@ async def report(conv, outcome) -> None:
             await conv.speech.earcon("question")
         if outcome.key_only:  # F4: hands-free didn't recognise the voice; a key or a button must answer
             await conv.speak(f"I didn't recognise your voice. {outcome.message} Press Super Y or click Yes.")
+        elif outcome.fingerprint:  # D174: a phone at "free": no question, the phone's fingerprint prompt is open
+            await conv.speak("Touch the fingerprint sensor.")
         else:
             await conv.speak(f"{outcome.message} Say yes or no.")
     elif outcome.status == "done":

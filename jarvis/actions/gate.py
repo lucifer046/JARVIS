@@ -5,8 +5,9 @@
 
 CONFIRM creates a single-use token (5 min, safety.md §3). Only the USER redeems it: Gate.answer() is
 called by the daemon when you say/click/press yes or no, never by a model, and only from the origin
-that asked or a local one. Everything is written to the audit log (~/.jarvis/logs/audit.jsonl): what
-kind, which decision and why, who asked, how it ended. Argument values are NOT logged (they can be
+that asked or a local one; a paired phone's yes needs the owner's fingerprint signature (v1.28).
+Everything is written to the audit log (~/.jarvis/logs/audit.jsonl): what kind, which decision and why,
+who asked, how it ended. Argument values are NOT logged (they can be
 messages, paths or commands); only their names.
 """
 
@@ -31,6 +32,16 @@ QUIET_KINDS = ("share.start",)  # F103: a share takes ~10 s and the owner wants 
 SLOW_S = 2.5  # F49: an action still running after this long says "Working on it" once
 UNDO_MAX_AGE_S = 300  # … from the last 5 minutes (older ones are no longer what you mean by "undo")
 LOCAL_ORIGINS = {"voice", "text", "ui", "cli", "overlay"}  # all on this PC: any of them may answer a question
+SIGNED = "signed:"  # D175: a phone's change signed with the owner's fingerprint for exactly that command (ipc/phone.py)
+
+
+def by_owner(origin: str) -> bool:
+    """Is this the owner in person: at the PC, or on a paired phone with a fingerprint signature for this very
+    change (D175)? Settings only the owner may change (WhatsApp modes, watching, limits …) check this."""
+    return origin in LOCAL_ORIGINS or origin.startswith(SIGNED)
+# F147: the origins of actions a brain (and the share helper it starts) makes for the request being answered. During
+# a phone's turn they are relabelled with the phone's origin, so the phone's rules apply to them too
+BRAIN_ORIGINS = {"claude", "sonnet", "groq", "local", "share"}
 # WhatsApp is touched ONLY by the WhatsApp assistant (D94, whatsapp.md §9): these general actions click, type or
 # copy in the focused window, so they are refused while it is WhatsApp (a typed Enter there sends a message
 # past the community boundary, the modes and the read-back). Reading the screen and scrolling stay allowed.
@@ -48,6 +59,7 @@ class Outcome:
     token: str = ""  # set when status == "asked"
     kind: str = ""
     key_only: bool = False  # F4: an "asked" question that only a key or a button can answer (unrecognised voice)
+    fingerprint: bool = False  # D174: asked of a phone at "free": answered by the fingerprint, no yes-or-no question
 
 
 @dataclass
@@ -78,11 +90,21 @@ class Gate:
         # F49 (11-21 10:49: 26 s of silence after "yes" to a share): an action still running after SLOW_S says so
         # once (set by the conversation; nothing in tests)
         self.on_slow: Callable[[str], Awaitable[None]] | None = None
+        # v1.26 plan dry-run ("dry run on"): only "read" actions run; everything else is described with what the
+        # policy would say, and nothing changes. Kept in memory only, so every start is a normal one (like "free")
+        self.dry_run = False
+        # F147: the origin of the turn running now ("" when none), set by the conversation
+        self.turn_origin: Callable[[], str] = lambda: ""
 
     # ---------- submit ----------
 
     async def submit(self, action: Action) -> Outcome:
         """Check one action and, if allowed, run it. A CONFIRM returns 'asked' with a token instead."""
+        turn = self.turn_origin()
+        if turn.startswith("remote:") and action.origin in BRAIN_ORIGINS:
+            # F147 (2026-11-24): a phone asked, a brain made the action: it is the phone's (no "free" level, no
+            # spoken countdown on the PC; risky ones ask on the phone and need the owner's fingerprint)
+            action = Action(action.kind, action.args, turn)
         try:
             spec = registry.get(action.kind)
         except KeyError as error:
@@ -93,31 +115,44 @@ class Gate:
             return self._finish(action, "DENY", verdict.reason,
                                 Outcome("denied", f"I won't do that: {verdict.reason}.", kind=action.kind))
         words = spec.describe(action.args)  # only the first letter is raised: "Close "Claude"?" keeps its capitals
+        risk = spec.risk_of(action.args) if spec.risk_of else spec.risk
+        if self.dry_run and risk != "read":  # a preview: say what would happen, change nothing
+            self._audit(action, "DRY_RUN", verdict.reason, "not run")
+            would = {"ALLOW": "would run", "COUNTDOWN": "would count down, then run",
+                     "FINGERPRINT": "would wait for your fingerprint",
+                     "CONFIRM": "would ask you first"}[verdict.decision]
+            return Outcome("done", f"DRY RUN, nothing done: {words} ({risk}; {would}).", kind=action.kind)
         if verdict.decision == "COUNTDOWN" and self.countdown is not None:
             self._audit(action, "COUNTDOWN", verdict.reason, "said")
             if not await self.countdown(f"{words[:1].upper()}{words[1:]}", action.kind in QUIET_KINDS):
                 self._audit(action, "CANCELLED", "user said stop during the countdown", "not run")
                 return Outcome("failed", "Okay, I won't.", kind=action.kind)  # not a mishap: the owner's choice
             return await self._run(action)
+        if verdict.decision == "FINGERPRINT":  # D174: a phone at "free": its fingerprint is the go-ahead
+            return self.ask([action], f"{words[:1].upper()}{words[1:]}?", action.origin, verdict.reason,
+                            fingerprint=True)
         if verdict.decision in ("CONFIRM", "COUNTDOWN"):
             return self.ask([action], f"{words[:1].upper()}{words[1:]}?", action.origin, verdict.reason)
         self._audit(action, "ALLOW", verdict.reason, "running")
         return await self._run(action)
 
     def ask(self, actions: list[Action], question: str, origin: str, reason: str = "",
-            on_yes: Callable[[], Awaitable[str]] | None = None) -> Outcome:
+            on_yes: Callable[[], Awaitable[str]] | None = None, fingerprint: bool = False) -> Outcome:
         """Hold actions until the user answers. Returns an 'asked' Outcome carrying the token.
 
         on_yes: instead of running `actions`, call this on "yes" (used for the safety level, which is
         deliberately NOT a registered action, so no model can ever submit it).
+        fingerprint (D174): a phone at "free": its app opens the fingerprint prompt at once (the "confirm" event
+        says so); the yes still has to be signed, exactly as for any phone question.
         """
         token = secrets.token_urlsafe(6)
         pending = Pending(token, actions, question, origin, time.time() + TOKEN_TTL_S, _fingerprint(actions), on_yes)
         self.pending[token] = pending
         for action in actions:
             self._audit(action, "CONFIRM", reason, f"asked {token}")
-        self.publish("confirm", token=token, question=question, origin=origin, expires_in=TOKEN_TTL_S)
-        return Outcome("asked", question, token, actions[0].kind, key_only=origin == "guest")
+        self.publish("confirm", token=token, question=question, origin=origin, expires_in=TOKEN_TTL_S,
+                     fingerprint=fingerprint)
+        return Outcome("asked", question, token, actions[0].kind, key_only=origin == "guest", fingerprint=fingerprint)
 
     # ---------- the user's answer ----------
 
@@ -133,15 +168,23 @@ class Gate:
         self._expire()
         return max(self.pending.values(), key=lambda p: p.expires, default=None)
 
-    async def answer(self, token: str | None, yes: bool, origin: str) -> list[Outcome]:
-        """The user said yes or no. token=None answers the newest question. Returns what happened."""
+    async def answer(self, token: str | None, yes: bool, origin: str, signed: bool = False) -> list[Outcome]:
+        """The user said yes or no. token=None answers the newest question. Returns what happened.
+
+        signed (v1.28, D163): a phone's yes carries a signature made with the owner's fingerprint, already checked
+        by the phone server. A phone (origin "remote:<id>") may say no to any question, but yes only when signed;
+        then it may answer any open question, the PC's too. A spoken "yes" on the phone is never signed.
+        """
         self._expire()
         pending = self.pending.get(token) if token else self.latest()
         if pending is None:
             return [Outcome("failed", "There's nothing waiting for an answer.")]
         if origin == "guest":  # F4: a voice that isn't yours never answers, not even its own question
             return [Outcome("denied", "Only a key or a button can answer that.")]
-        if origin not in LOCAL_ORIGINS and origin != pending.origin:
+        if origin.startswith("remote:"):
+            if yes and not signed:  # the question stays open for the fingerprint or the PC
+                return [Outcome("denied", "A yes from the phone needs your fingerprint.")]
+        elif origin not in LOCAL_ORIGINS and origin != pending.origin:
             return [Outcome("denied", "That question can only be answered on this computer.")]
         del self.pending[pending.token]  # single use: gone whatever the answer
         if not yes:

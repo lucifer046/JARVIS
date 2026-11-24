@@ -22,12 +22,14 @@ import contextlib
 import re
 import time
 
+from jarvis.actions import registry
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.core import config, log, paths
 from jarvis.hands import screen
 from jarvis.hands import tools as hand_tools
 from jarvis.services import learning, screen_agent, speaking, whatsapp
+from jarvis.stt import whisper
 
 logger = log.get("brain")
 NOT_SPOKEN = re.compile(r"[*#`]+")  # markdown marks a brain might still write: never read aloud
@@ -42,6 +44,10 @@ async def think(conv, text: str, origin: str, hard: bool = False, only: str | No
     only: one brain and no other (an escalation goes to Sonnet only). about_screen: None = decide from
     the words; an escalation passes what YOUR words said, since Haiku's task text may not mention it.
     """
+    if hindi := await whisper.hindi_heard():  # F129: the real Hindi words (song names), not Whisper's English guess
+        orchestrator.note("The user spoke Hindi. The same words in Hindi script (use them for Hindi names such as "
+                          "songs and films: search them in English letters, quote them in Devanagari): "
+                          + orchestrator.untrusted(hindi, "speech"))
     about_screen = orchestrator.wants_screen(text) if about_screen is None else about_screen
     hard = hard and orchestrator.sonnet_on()  # D148: Sonnet paused -> Haiku, with no "picture for Sonnet" question
     setting = str(config.get("privacy.screen_to_cloud"))
@@ -199,7 +205,7 @@ async def _show_full(conv, request: str, full: str) -> None:
     """Save the full answer (~/.jarvis/data/answers, private) and show it on the Chat page."""
     file = paths.folder("data") / "answers" / time.strftime("answer-%Y%m%d-%H%M%S.md")
     paths.write_text_atomic(file, f"# {request}\n\n{full}\n")
-    conv.bus.publish("answer", text=full, file=str(file))
+    conv.bus.publish("answer", text=speaking.shown(full), file=str(file))  # F120: English letters on screen
     await conv.speak("The full answer is on the Chat page.")
 
 
@@ -218,7 +224,10 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
             later.append((name, given))
             return ("QUEUED: not done yet. Jarvis runs this step after the user's yes to the earlier question "
                     "(and drops it on a no). Don't ask about it now."), False
-        if turn.get("stopped"):
+        # F138 (11-23 15:53): "close the chat and switch to workspace 1": the close failed and the switch was
+        # skipped. A failed step still stops later changes, but a view-only step (a workspace switch, a focus)
+        # changes nothing and needs nothing from the failed one, so it runs
+        if turn.get("stopped") and not (turn.get("step_failed") and _view_only(name, given)):
             return (f"NOT DONE: this step was not run because an earlier step {turn['stopped']}. Tell the user "
                     "which step did not happen and that the rest was not done."), True
         before = set(conv.gate.pending)
@@ -232,6 +241,24 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
                 for token in [t for t in conv.later if t not in conv.gate.pending]:  # expired questions
                     conv.later.pop(token, None)
         return text, failed
+
+
+def _view_only(name: str, given: dict) -> bool:
+    """F138: does this tool call only move the view (every action's risk class is "view": a workspace switch,
+    focusing a window)? Such a step may still run after an earlier step failed."""
+    if name in (orchestrator.WHATSAPP, orchestrator.SCREEN_TOOL, orchestrator.ESCALATE):
+        return False
+    try:
+        found = orchestrator.tool_actions(name, given)
+    except (ValueError, LookupError, KeyError, TypeError):
+        return False
+    if isinstance(found, str) or not found:
+        return False
+    for action in found:
+        spec = registry.get(action.kind)
+        if (spec.risk_of(action.args) if spec.risk_of else spec.risk) != "view":
+            return False
+    return True
 
 
 ACTION_STEP = "action"  # a queued step that is already an Action (conversation.act_in_order), not a tool call

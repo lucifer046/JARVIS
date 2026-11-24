@@ -72,19 +72,18 @@ onUnmounted(() => watcher?.disconnect());
 .keys button { position: relative; z-index: 1; min-width: 30px; height: 26px; padding: 0 6px; border: 0; border-radius: var(--r-pill);
                cursor: pointer; background: none; color: var(--ink-2); font-size: 12px;
                transition: color var(--mid) var(--ease), transform var(--fast) var(--ease); }
-.keys button:hover:not(:disabled):not(.on) { color: var(--ink); transform: translateY(-1px); }
+.keys button:hover:not(:disabled):not(.on) { color: var(--ink); }
 .keys button:active:not(:disabled) { transform: scale(0.9); }
 .keys button.on { color: var(--strong-ink); }
 .keys button:disabled { opacity: 0.35; cursor: default; }
-/* the lit thumb under the current number: it glides with a little spring, with an LED glow underneath */
+/* the lit thumb under the current number: it glides and stops exactly on it (F162: no spring), an LED glow under */
 .thumb { position: absolute; top: 3px; bottom: 3px; border-radius: var(--r-pill);
          background: linear-gradient(180deg, var(--strong-a), var(--strong-b));
          box-shadow: var(--shadow-choc), 0 0 0 1px var(--led-glow);
-         transition: left 420ms var(--spring), width 420ms var(--spring), opacity var(--mid); }
-/* the count rolls up when it changes */
-.roll-enter-active { transition: opacity 260ms var(--ease), transform 320ms var(--ease); }
-.roll-leave-active { transition: opacity 140ms ease-out, transform 140ms ease-in; }
-.roll-enter-from { opacity: 0; transform: translateY(8px); }
-.roll-leave-to { opacity: 0; transform: translateY(-6px); }
+         transition: left var(--slide), width var(--slide), opacity var(--mid); }
+/* the count fades to its new value (F162: it used to roll up) */
+.roll-enter-active { transition: opacity 160ms ease-out; }
+.roll-leave-active { transition: opacity 100ms ease-in; }
+.roll-enter-from, .roll-leave-to { opacity: 0; }
 .gap { padding: 0 4px; font-size: 12px; }
 </style>

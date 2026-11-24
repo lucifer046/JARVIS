@@ -55,15 +55,15 @@ def show_devices(report: Report) -> None:
 def clips(report: Report) -> None:
     """The v1.16 measurement: 40 wake + 60 look-alike clips, fed back to back like a live mic."""
     from jarvis.audio.handsfree import Ears
-    from jarvis.tts.supertonic import Voice
+    from jarvis.tts.phonon import Voice
 
-    voice, items = Voice("M1", 4, 1.0), []
+    voice, items = Voice("M1", 1.0), []
     for name in [f"{g}{n}" for g in "MF" for n in range(1, 6)]:
         voice.configure(name=name)
         for text in WAKE + OTHER:
             audio = voice.synth(text)
-            samples = np.interp(np.linspace(0, len(audio) - 1, int(len(audio) * 16000 / 44100)),
-                                np.arange(len(audio)), audio)  # 44.1 kHz -> 16 kHz
+            samples = np.interp(np.linspace(0, len(audio) - 1, int(len(audio) * 16000 / voice.rate)),
+                                np.arange(len(audio)), audio)  # the voice's rate (24 kHz) -> 16 kHz
             items.append((name, text, samples.astype(np.float32)))
     random.seed(1)
     random.shuffle(items)

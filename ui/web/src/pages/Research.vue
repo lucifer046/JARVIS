@@ -33,11 +33,11 @@ onMounted(load);
 
 <template>
   <div class="page">
-    <div class="head rise"><div><h1>Research</h1>
+    <div class="head"><div><h1>Research</h1>
       <p class="muted">Reports Jarvis wrote from the web. Say “research …” to start one; it tells you when it's ready.</p></div>
       <button class="btn" @click="load"><Icon name="undo" :size="15" />Refresh</button></div>
     <div class="cols">
-      <section class="card panel rise" data-i="1">
+      <section class="card panel">
         <h2>Reports</h2>
         <div class="rows">
           <button v-for="r in list" :key="r.name" class="row" :class="{ on: r.name === chosen }" @click="open(r.name)">
@@ -47,7 +47,7 @@ onMounted(load);
         </div>
         <p v-if="!list.length" class="faint empty">No reports yet. Try: “research the best budget earbuds”.</p>
       </section>
-      <section class="card panel report rise" data-i="2" v-if="text">
+      <section class="card panel report" v-if="text">
         <template v-for="(b, i) in blocks" :key="i">
           <h2 v-if="b.kind === 'h1'" class="title">{{ b.text }}</h2>
           <h3 v-else-if="b.kind === 'h2'">{{ b.text }}</h3>

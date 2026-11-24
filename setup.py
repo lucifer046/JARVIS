@@ -2,10 +2,11 @@
 
   python setup.py              do everything (safe to run again: only missing things are done)
                                includes building the web UI (needs Node.js/npm; skipped with a note if missing)
-  python setup.py --no-models  skip the model download (~900 MB)
+  python setup.py --no-models  skip the model download (~100 MB)
   python setup.py --service    also install Jarvis as a systemd user service (not started automatically)
   python setup.py --desktop    add the Super+Z talk and Super+Y "yes" keys (Hyprland) and the Jarvis bar widget
   python setup.py --undo-desktop   remove both again
+  python setup.py --gesture    also install hand gestures (OpenCV + MediaPipe, ~150 MB) and its hand model (v1.27)
 
 Works with Python 3.13 or 3.14. Uses `uv` if it is installed (fast, exact versions from uv.lock),
 otherwise the standard `venv` + `pip`. Uses only the standard library, so it runs before anything is installed.
@@ -25,6 +26,10 @@ ROOT = Path(__file__).resolve().parent
 VENV = ROOT / ".venv"
 VENV_PYTHON = VENV / "bin" / "python"
 STAMP = VENV / ".jarvis-setup"  # remembers which pyproject/uv.lock the libraries were installed from
+# v1.27: present once you chose hand gestures, so every later `uv sync` keeps the gesture extra (uv sync removes
+# extras it isn't asked for)
+GESTURE_MARK = VENV / ".jarvis-gesture"
+HAND_MODEL = ROOT / "archive" / "kayra-gesture" / "models" / "hand_landmarker.task"
 SUPPORTED = ((3, 13), (3, 14))
 
 
@@ -66,13 +71,17 @@ def install_libraries() -> None:
     """Create .venv and install the libraries (uv sync, or venv + pip without uv)."""
     python = pick_python()
     uv = shutil.which("uv")
+    gesture = GESTURE_MARK.exists()
     if uv:  # fast path: exact versions from uv.lock; recreates .venv if its Python version differs
-        run([uv, "sync", "--python", python])
+        run([uv, "sync", "--python", python, *(["--extra", "gesture"] if gesture else [])])
     else:  # no uv: standard venv + pip (pip >= 25.1 understands --group)
         if not VENV_PYTHON.exists():
             run([python, "-m", "venv", VENV])
         run([VENV_PYTHON, "-m", "pip", "install", "--quiet", "--upgrade", "pip"])
-        run([VENV_PYTHON, "-m", "pip", "install", "--quiet", "-e", ".", "--group", "dev", "--group", "eval"])
+        run([VENV_PYTHON, "-m", "pip", "install", "--quiet", "-e", ".[gesture]" if gesture else ".", "--group", "dev",
+             "--group", "eval"])
+    if gesture and GESTURE_MARK.parent.exists():
+        GESTURE_MARK.touch()  # uv recreates .venv when its Python changes: keep the choice
     STAMP.write_text(requirements_hash())  # lets run.py skip setup next time unless the libraries change
 
 
@@ -102,6 +111,20 @@ def setup(models: bool = True) -> None:
     else:
         print("4/4 models skipped (--no-models)")
     print("\nDone. Start Jarvis with:  python run.py")
+
+
+def install_gesture() -> None:
+    """v1.27: install OpenCV + MediaPipe (the `gesture` extra) and copy the hand model into ~/.jarvis/models."""
+    print("hand gestures: OpenCV + MediaPipe (~150 MB) and the hand model")
+    VENV.mkdir(exist_ok=True)
+    GESTURE_MARK.touch()
+    install_libraries()
+    home = Path(os.environ.get("JARVIS_HOME", "").strip() or Path.home() / ".jarvis").expanduser()
+    target = home / "models" / HAND_MODEL.name
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(HAND_MODEL, target)  # kept in the archive, so this works offline
+    print(f"   hand model: {target}\n   Gestures stay OFF until you say \"turn on hand gestures\".")
 
 
 def install_service() -> None:
@@ -307,6 +330,7 @@ if __name__ == "__main__":
     parser.add_argument("--undo-desktop", action="store_true", help="remove what --desktop added")
     parser.add_argument("--whatsapp", action="store_true", help="register the WhatsApp extension's host with Chrome")
     parser.add_argument("--undo-whatsapp", action="store_true", help="unregister it")
+    parser.add_argument("--gesture", action="store_true", help="install hand gestures (OpenCV + MediaPipe)")
     options = parser.parse_args()
     if options.undo_desktop:
         undo_desktop()
@@ -321,3 +345,5 @@ if __name__ == "__main__":
         install_desktop()
     if options.whatsapp:
         install_whatsapp()
+    if options.gesture:
+        install_gesture()

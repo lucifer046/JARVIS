@@ -106,14 +106,15 @@ usertests/whatsapp.py           hand-run checks;  tests/test_whatsapp.py + a fak
 | `list_groups(community)` | the groups in it the owner has joined (+ which one is announcements) | community open |
 | `unread()` | unread counts and last message time per allowed group | — |
 | `read(group, count, since)` | the last `count` (50–100) messages, scrolling up as needed | count reached or chat start |
-| `send(group, text, reply_to, dry)` | type into the box (as a quoted reply when given; several lines are handed over as a paste) and send; `dry` = type, check, clear, nothing sent | a NEW message of the owner's with those words appears below the old ones, then its tick; "unconfirmed" (never "failed") if Send was pressed but it can't be seen |
+| `send(group, text, reply_to, dry, tags)` | type into the box (as a quoted reply when given; several lines are handed over as a paste) and send; `dry` = type, check, clear, nothing sent; `tags` (F142, F144) = for each: type "@" and wait for WhatsApp's people list (none = nothing sent), type the name, CLICK its row (none or two matches, or a click that doesn't take = nothing sent); "all" = WhatsApp's @all row, found by its words; only when the list has no @all row do the plain words "@all" stay, reported as `plain_tags` | a NEW message of the owner's with those words (mentions included) appears below the old ones, then its tick; "unconfirmed" (never "failed") if Send was pressed but it can't be seen |
 | `react(group, message, emoji)` | add a reaction | the reaction shows |
 | `delete_own(group, message, text)` | "Delete for everyone" on one of the owner's messages (typed by them or sent by Jarvis), only after the owner's yes to a read-back of its words, within `undo_minutes` (default 10, D106–D107; was 2 minutes in §15 #7). Goes menu Delete → the select-mode toolbar's Delete → the dialog | the message shows as deleted |
+| `edit_own(group, message, text, new)` | WhatsApp's own Edit on one of the owner's messages (F141), only after the owner's yes to a read-back of the old and new words, within 15 minutes (WhatsApp's limit). Menu Edit → the edit window's box → new words read back → save | the same message shows the new words |
 | `last_own(group)` | the owner's newest message there: id, words, WhatsApp time ("delete the last message I sent", D107) | — |
 | `probe()`, `probe_send(group)` | the page's structure, and the open chat's sending parts and a message menu's labels (no message text, no names) | — |
 | `clear_box(group)` | empty the message box: **the owner's test chat only** (the daemon refuses any other) | the box is empty |
 | `open_group(group)` | open a community group on screen ("open Creative Core Team", D116) | that group is the open chat |
-| `close_chat()` | close the open chat with Escape ("close this chat", D116); **only when it is a community group**, never while a menu or window is open | the chat panel is gone |
+| `close_chat()` | close the open chat with Escape ("close this chat", D116); **only when it is a community group**. A leftover menu, select mode or a window with a Cancel button is closed first (F137); a window without Cancel stops it, named by its buttons | the chat panel is gone |
 | `reload()` | the extension reloads itself from its files after an update (nothing on the page) | it reconnects |
 | `poll(group, message)` | read a poll's options and votes | — |
 | `health()` | do the page selectors still match? WhatsApp version | all found |
@@ -121,7 +122,9 @@ usertests/whatsapp.py           hand-run checks;  tests/test_whatsapp.py + a fak
 As built (2026-11-17): WhatsApp's message ids no longer start with `true_`, so a message is the owner's when its
 bubble carries a tick or clock label ("Sent", "Delivered", "Read", "Pending") or the outgoing tail (`isOwn` in
 `content.js`). Icons are drawn as words ("wds-ic-send-filled"); controls are found by test id, icon word, then
-English/Hindi words. Escape is never pressed (it closes the open chat). Any group-naming command is refused by the
+English/Hindi words. Escape is never pressed (it closes the open chat). Files (2026-11-23): `content.js` (reading,
+opening, closing), `sending.js` (send, @mentions), `editing.js` (delete_own, edit_own), `probe.js` (the probes).
+A message whose menu doesn't open is found again and tried once more (F136). Any group-naming command is refused by the
 daemon AND the extension unless the group is confirmed (or, for the usertest's test commands only, the owner's test
 chat). `react` and `poll` are not built (the owner's choice).
 
@@ -398,6 +401,21 @@ everyone"), and a way to send messages. So:
 - **Replies Jarvis writes** (D108): "send something funny", "you decide" (or Claude's op send with `style`):
   Haiku writes one reply from the group's recent messages, funny or contextual, by the rules in
   `services/whatsapp_compose.py`; read back, sent only on yes.
+- **Groups by their initials** (F132, 2026-11-23): "PR team" finds Press Relations Core Team; initials are 2-4
+  letters standing for that many words of the name in a row. Initials that fit two groups get "which one?".
+- **Never pulled to the front** (F131, 2026-11-23): when the extension isn't connected (e.g. just after Jarvis
+  restarts) and the WhatsApp window is already open, Jarvis waits for the extension (up to 45 s) instead of
+  "opening" WhatsApp, which would bring it forward and switch your workspace. Only a closed WhatsApp is started.
+- **WhatsApp on another workspace** (F130, 2026-11-23): Chrome gives a hidden window no frames, so WhatsApp can't
+  draw more of a scrolled list. "What's new in X" reads only that group's row (no scan of every chat); a full check
+  reads only the chat rows already drawn (the most recent chats) and says so. With WhatsApp in view the whole list
+  is scanned as before. A group with more new messages than are drawn is read only as far as is drawn while hidden.
+- **Hindi chats read in Hindi** (F128, 2026-11-22): the summary is English, but a Hindi or Hinglish message's key
+  words are quoted as said, in Devanagari, so the Hindi voice reads them; the screen shows them in English letters.
+- **Your clipboard** (F121, 2026-11-22): "send / paste what's on my clipboard to <group>" = op send with
+  `from_clipboard`. The clipboard is read when the send is built, sent as it is (never re-worded), and the read-back
+  shows exactly that text, so the yes is bound to it. An empty clipboard or an image is said ("no text"); sending
+  images isn't possible yet (the extension sends text only).
 - **Part 7** (2026-11-17, D109): learning from corrections (`services/whatsapp_learn.py`), deadlines offered as
   reminders in the reply loop (`timer.set`, asked), and checks by themselves (`periodic_checks` in
   `services/whatsapp.py`, the WhatsApp card's switch, off by default). Sending and deleting in your own words

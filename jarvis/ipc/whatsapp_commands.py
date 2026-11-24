@@ -74,7 +74,7 @@ class WhatsAppCommands:
         return {"community": settings["community"], "groups": settings["groups"]}
 
     async def cmd_whatsapp_unread(self, args: dict, origin: str) -> list:
-        """unread messages in each confirmed group"""
+        """unread messages in each confirmed group: {groups, partial} (partial: WhatsApp was hidden, F130)"""
         return await self.whatsapp.request("unread", timeout=SCAN_TIMEOUT_S)
 
     async def cmd_whatsapp_read(self, args: dict, origin: str) -> dict:
@@ -89,7 +89,7 @@ class WhatsAppCommands:
         """[group=…] forget the saved WhatsApp summaries of one group, or of every chat (F10)"""
         from jarvis.services import whatsapp_notes
 
-        if origin not in gate_module.LOCAL_ORIGINS:  # like the limits: only you, on this computer
+        if origin not in gate_module.LOCAL_ORIGINS:  # at this computer only (D175: not even signed on the phone)
             raise PermissionError("WhatsApp summaries can only be forgotten on this computer")
         group = str(args.get("group") or "")
         if group:
@@ -115,7 +115,7 @@ class WhatsAppCommands:
 
     async def cmd_whatsapp_mode(self, args: dict, origin: str) -> dict:
         """group=… mode=off|read|draft|auto one group's mode (yours to change: the web UI; never a brain)"""
-        if origin not in gate_module.LOCAL_ORIGINS:  # like the safety level: only you, on this computer
+        if not gate_module.by_owner(origin):  # like the safety level: only you (here, or signed on your phone)
             raise PermissionError("a WhatsApp group's mode can only be changed on this computer")
         name, mode = str(args.get("group", "")), str(args.get("mode", ""))
         group = community.find_group(community.load(), name)
@@ -130,7 +130,7 @@ class WhatsAppCommands:
         """enabled=true|false minutes=5|15|30|60 watch my groups: check and reply by itself (yours only; default off)"""
         from jarvis.services import whatsapp
 
-        if origin not in gate_module.LOCAL_ORIGINS:  # like the modes: only you, on this computer
+        if not gate_module.by_owner(origin):  # like the modes: only you (here, or signed on your phone)
             raise PermissionError("WhatsApp's periodic checks can only be switched on this computer")
         settings = community.set_periodic(args.get("enabled") in (True, "true", 1, "on"), int(args.get("minutes", 5)))
         await whatsapp.watch(settings["periodic"]["enabled"])  # on: starts within the minute; off: stops now
@@ -139,7 +139,7 @@ class WhatsAppCommands:
 
     async def cmd_whatsapp_limits(self, args: dict, origin: str) -> dict:
         """limits={…} change auto mode's limits, always-ask topics and people, messages read per group (yours only)"""
-        if origin not in gate_module.LOCAL_ORIGINS:  # like the modes: only you, on this computer
+        if not gate_module.by_owner(origin):  # like the modes: only you (here, or signed on your phone)
             raise PermissionError("WhatsApp limits can only be changed on this computer")
         settings = community.set_limits(dict(args.get("limits") or {}))
         logger.info("WhatsApp limits changed (from %s)", origin)  # never the topics or people themselves
@@ -148,11 +148,12 @@ class WhatsAppCommands:
                 "summary_keep": settings["summary_keep"]}
 
     async def cmd_whatsapp_test(self, args: dict, origin: str) -> dict:
-        """op=chat|probe|dry|send|delete|last|reload (name=…, text=…) try sending on YOUR OWN test chat only (usertest);
-        reload = the extension re-reads its files after an update"""
+        """op=chat|probe|dry|send|edit|delete|last|reload (name=…, text=…, tags=[…]) try sending on YOUR OWN test chat
+        only (usertest); edit = change the last test send's words (F141); dry with tags = type the @mentions too
+        (F142); reload = the extension re-reads its files after an update"""
         from jarvis.actions import whatsapp as whatsapp_actions
 
-        if origin not in gate_module.LOCAL_ORIGINS:
+        if origin not in gate_module.LOCAL_ORIGINS:  # at this computer only (D175: not even signed on the phone)
             raise PermissionError("WhatsApp tests can only be run on this computer")
         op, settings = str(args.get("op", "")), community.load()
         if op == "chat":  # set the test chat: never one of the community's groups (those are never for tests)
@@ -173,8 +174,9 @@ class WhatsAppCommands:
         if op == "probe":  # structure only: which sending parts are found; a message's menu opened and closed
             return await self.whatsapp.request("probe_send", {"group": group}, timeout=40, test=True)
         if op == "dry":  # typed, checked and cleared again: nothing is sent
+            tags = [str(t) for t in args.get("tags") or []][:10]
             return await self.whatsapp.request("send", {"group": group, "text": whatsapp_actions.tidy(text),
-                                                        "dry": True}, timeout=60, test=True)
+                                                        "dry": True, "tags": tags}, timeout=60, test=True)
         async def tried(work, *given) -> str:
             """Run a test send/delete in a worker thread (it waits for WhatsApp); a failure is said, not raised."""
             try:
@@ -188,6 +190,12 @@ class WhatsAppCommands:
             outcome = self.conv.gate.ask([Action("whatsapp.test_send", {"text": text}, origin)],
                                          f"Send \"{whatsapp_actions.tidy(text)}\" to your test chat?", origin,
                                          "a test send to your own chat", on_yes=send)
+        elif op == "edit":  # F141: the last test send's words, changed in place (asked first)
+            async def edit() -> str:
+                return await tried(whatsapp_actions.test_edit, text)
+            outcome = self.conv.gate.ask([Action("whatsapp.test_edit", {"text": text}, origin)],
+                                         f"Change your last test message to \"{whatsapp_actions.tidy(text)}\"?",
+                                         origin, "editing a test send", on_yes=edit)
         elif op == "delete":
             async def delete() -> str:
                 return await tried(whatsapp_actions.test_delete)
@@ -195,7 +203,7 @@ class WhatsAppCommands:
                                          "Delete your last test message for everyone?", origin,
                                          "deleting a test send", on_yes=delete)
         else:
-            raise ValueError("op must be chat, probe, dry, send, delete, last or reload")
+            raise ValueError("op must be chat, probe, dry, send, edit, delete, last or reload")
         return {"status": outcome.status, "message": outcome.message, "token": outcome.token}
 
     async def cmd_whatsapp_sent(self, args: dict, origin: str) -> list:

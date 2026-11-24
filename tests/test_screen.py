@@ -39,7 +39,7 @@ def fake_screen(monkeypatch):
     """read_window() returns WINDOW at screen corner (10, 20); clicks are recorded."""
     clicks = []
     monkeypatch.setattr(hands_screen, "read_window",
-                        lambda: (hands_screen.parse_tsv(WINDOW, 10, 20), "Notes"))
+                        lambda paragraphs=False: (hands_screen.parse_tsv(WINDOW, 10, 20), "Notes"))
     monkeypatch.setattr(keymouse, "click", lambda button, x, y, double=False: clicks.append((button, x, y, double)))
     return clicks
 
@@ -105,10 +105,14 @@ def test_the_full_screen_input_layer_does_not_hide_the_words(monkeypatch):
 # ---------- clicking by text, through the gate ----------
 
 def test_risky_words_always_ask():
+    """Risky words ask at "task"; at "free" (D174) they only count down, except a click that spends money."""
     spec = registry.get("screen.click")
     decide = lambda text, level: policy.classify(Action("screen.click", {"text": text}, "voice"), spec, level)  # noqa: E731
-    assert decide("Send", "free").decision == "CONFIRM"
-    assert decide("Delete forever", "free").decision == "CONFIRM"
+    assert decide("Send", "task").decision == "CONFIRM"
+    assert decide("Send", "free").decision == "COUNTDOWN"
+    assert decide("Delete forever", "free").decision == "COUNTDOWN"
+    assert decide("Pay now", "free").decision == "CONFIRM"  # money asks at every level
+    assert decide("Place order", "free").decision == "CONFIRM"
     assert decide("Next", "task").decision == "ALLOW"
     assert decide("Sender info", "task").decision == "ALLOW"  # whole words: "Sender" isn't "Send"
 
@@ -278,3 +282,38 @@ def test_screenshot_saved_copied_and_pruned(monkeypatch):
     assert calls == [("grim", "NoneType"), ("wl-copy", "bytes")]  # the picture itself goes on the clipboard
     assert file.exists() and (file.stat().st_mode & 0o777) == 0o600
     assert len(list(folder.glob("screenshot-*.png"))) == hands_screen.KEEP_SCREENSHOTS  # oldest one dropped
+
+
+def test_a_brain_gets_the_whole_window_text_not_80_words(monkeypatch):
+    """F122 (11-22 19:50): screen.read stopped at 80 words of the whole Meet window, so Claude said the chat was
+    "cut off". full=true (what the screen tool asks) reads columns and paragraphs and gives every line, up to
+    FULL_WORDS; the spoken rule keeps its short limit."""
+    asked = []
+    long_window = tsv(*[(f"word{n}", 95, 10 * n, 100 + (n // 10) * 40, 8, 30, n // 10) for n in range(300)])
+
+    def fake_read(paragraphs=False):
+        asked.append(paragraphs)
+        return hands_screen.parse_tsv(long_window, 0, 0), "Meet"
+
+    monkeypatch.setattr(hands_screen, "read_window", fake_read)
+    full = run(Gate().submit(Action("screen.read", {"full": True}, "claude"))).message
+    assert asked == [True] and len(full.split()) == 300 and full.count("\n") == 29 and "more" not in full
+    short = run(Gate().submit(Action("screen.read", {}, "voice"))).message
+    assert asked[-1] is False and short.endswith("… and more.") and len(short.split()) == 80 + 3
+
+
+def test_reading_order_keeps_a_side_panel_together():
+    """F122: with paragraphs, Tesseract's own order (block by block) is kept, so a right-hand chat panel's lines
+    aren't interleaved with the video area's lines at the same height."""
+    rows = "".join(f"5\t1\t{block}\t1\t{line}\t1\t{x}\t{y}\t80\t30\t95\t{text}\n" for block, line, x, y, text in (
+        (1, 1, 100, 100, "video"), (1, 2, 100, 200, "area"), (2, 1, 900, 100, "Alex:"), (2, 2, 900, 200, "hello")))
+    words = hands_screen.parse_tsv(TSV_HEAD + rows, 0, 0)
+    assert hands_screen.lines(words) == ["video", "Alex:", "area", "hello"]  # the old sort interleaves them
+    assert hands_screen.lines(words, reading_order=True) == ["video", "area", "Alex:", "hello"]
+
+
+def test_claude_reads_the_screen_in_full():
+    """F122: the screen tool's op read asks for the whole text."""
+    from jarvis.brain.claude import tools as claude_tools
+
+    assert claude_tools.to_actions("screen", {"op": "read"})[0].args == {"full": True}

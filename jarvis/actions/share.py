@@ -22,6 +22,7 @@ F97); when that fails, the screen agent (services/screen_agent.py, wired in main
 The computer is reached through a World (real by default); tests give a fake one and replay every path.
 """
 
+import contextlib
 import json
 import re
 import time
@@ -54,6 +55,7 @@ PICKER_ROUNDS = 3  # answer a reappearing picker at most this many times, then s
 BOX_AFTER_S = 1.0  # F97: not presenting this long after the picker answered (or a tab press) = read Chrome's box
 BOX_GAP_S = 2.0  # … again at most every this often (one OCR read takes ~0.6-1 s) …
 BOX_TRIES = 3  # … and at most this many times
+WAKE_S = 0.4  # F160: Meet shows its hidden bottom bar this soon after the pointer moves over the call
 BUTTON_WAIT_S = 3.0  # F101: the share button may take this long to come back after Stop presenting
 PICKER_CLASSES = ("share-picker", "hyprland-preview-share-picker", "xdg-desktop-portal")
 TRACES_KEPT = 20  # share attempts kept in logs/share-traces.jsonl
@@ -117,6 +119,11 @@ class World:
     def click(self, profile: str, tab: int, backend_id: int) -> None:
         """A trusted click (CDP input: Meet only starts a share from a real gesture)."""
         act.click(profile, tab, backend_id)
+
+    def wake(self, profile: str, tab: int) -> None:
+        """Show Meet's hidden bottom bar before its share button is looked for (F160). Never fatal."""
+        with contextlib.suppress(obu.Unavailable):
+            act.hover_page(profile, tab)
 
     def run_script(self, profile: str, tab: int, script: str):
         """Run a script in the call page."""
@@ -277,19 +284,24 @@ def _run(target: Target, profile: str, tab: int, world: World, instead: bool, tr
         trace.note("FRONT", f"couldn't bring the call forward: {error}")
     # PRESS: the share control, by its accessible name
     before = {w.address for w in world.windows()}
+    world.wake(profile, tab)  # F160: Meet's bar may be hidden; it comes back in ~0.3 s after the pointer moves
+    world.sleep(WAKE_S)
     snap = world.controls(profile, tab)
     button = find_button(snap, web.SHARE_BUTTON)
-    for _ in range(int(BUTTON_WAIT_S / TICK_S)):  # F101: right after Stop presenting, Meet redraws Share later
+    for tick in range(int(BUTTON_WAIT_S / TICK_S)):  # F101: right after Stop presenting, Meet redraws Share later
         if button:
             break
+        if tick % 4 == 3:  # F160: once a second, in case the bar hid again
+            world.wake(profile, tab)
         world.sleep(TICK_S)
         snap = world.controls(profile, tab)
         button = find_button(snap, web.SHARE_BUTTON)
     if not button:
         web.withdraw()
         world.release(profile, tab)
-        trace.note("PRESS", "no share button in the page")
-        raise RuntimeError("I can't find the share button on the call page (are you in the call?)")
+        say, seen = web.no_button_reason(snap.labels)  # F157: the join screen, or the buttons Meet drew instead
+        trace.note("PRESS", seen)
+        raise RuntimeError(say)
     world.click(*page.resolve(button))
     trace.note("PRESS", f"clicked {snap.labels[button]}")
     # OBSERVE -> VERIFY, with escalation when nothing happens
@@ -323,6 +335,8 @@ def _run(target: Target, profile: str, tab: int, world: World, instead: bool, tr
             trace.note("OBSERVE", note)
             if "pressed Share" in note:
                 last_change = time.monotonic()
+            elif box_tries >= 2 and not escalated and world.can_look():
+                last_change = 0.0  # F161: OCR missed Share twice; the screen agent now, not STUCK_S later
         for window in [w for w in world.windows() if w.address not in before and w.address not in entered]:
             last_change = time.monotonic()
             if any(c in window.app.lower() for c in PICKER_CLASSES):
@@ -401,6 +415,8 @@ def _escalate(target: Target, profile: str, tab: int, world: World, first: bool 
             progress("Click Share in Chrome's box.")
         return "nothing to press on the page, and the screen agent is off (screen pictures are set to never)"
     if first and " after 0 clicks" in did:  # the agent clicked nothing: no dialog opened from the first press
+        world.wake(profile, tab)  # F160: the first press may only have shown Meet's hidden bar
+        world.sleep(WAKE_S)
         button = find_button(world.controls(profile, tab), web.SHARE_BUTTON)
         if button:
             world.click(*page.resolve(button))

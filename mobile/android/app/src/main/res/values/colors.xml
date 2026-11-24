@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v1.33 (D168): the page colour the app opens on, the same graphite as the icon and the web's dark page,
+     so starting never flashes white. -->
+<resources>
+    <color name="jarvis_page">#FF0A0B0C</color>
+</resources>

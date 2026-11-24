@@ -32,6 +32,7 @@ Item {
   property int mishapCount: 0                   // counts up on every mishap (the character crashes its head) ...
   property string mishapKind: ""                // ... and says which: unheard, refused or failed
   property bool dictating: false                // typing what you say (v1.13)
+  property bool cameraOn: false                 // the hand-gesture camera is on (v1.27: the privacy indicator)
   property string answering: ""                 // the model brain answering now: claude, sonnet, groq, local
   property string doing: ""                     // the action running now, in words ("open firefox")
   property bool mouse: false                    // … and it uses the mouse (the pointer pose)
@@ -88,7 +89,7 @@ Item {
     if (e.event === "setting") settingChanged(e.key)
     if (e.event === "snapshot") {                          // (re)connected: trust it fully
       rev = e.rev; status = e.state; reason = e.reason || ""; muted = !!e.muted; standby = !!e.standby
-      handsFree = !!e.hands_free; dictating = !!e.dictating; answering = e.answering || ""
+      handsFree = !!e.hands_free; dictating = !!e.dictating; answering = e.answering || ""; cameraOn = !!e.camera
       voice = e.voice || ""; enrolled = !!e.voice_enrolled; prefs = e.companion || ({})
       partial = ""; level = 0; doing = ""
       safetyLevel = e.safety_level || "task"
@@ -118,6 +119,8 @@ Item {
       safetyLevel = e.value
     } else if (e.event === "setting" && e.key === "hands_free") {
       handsFree = !!e.value; if (!handsFree) followUntil = 0
+    } else if (e.event === "setting" && e.key === "camera") {
+      cameraOn = !!e.value
     } else if (e.event === "setting" && e.key === "dictating") {
       dictating = !!e.value
     } else if (e.event === "setting" && e.key === "voice.name") {

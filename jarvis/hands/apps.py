@@ -168,12 +168,17 @@ def open_app(app: App, workspace: str = "") -> str:
     return f"{app.name} is on workspace {workspace}."
 
 
-# F26 (11-20 22:52): "close claude which is running on workspace 5" was about to close the owner's Claude session
-# (the Claude desktop app, or a terminal running Claude Code). Those windows are never closed by Jarvis: the owner
-# closes them by hand. Terminals are matched by title only, so a browser tab about Claude isn't protected.
-PROTECTED_CLASSES = ("anthropic", "claude")
+# F26 (11-20 22:52): "close claude which is running on workspace 5" was about to close the owner's Claude Code session
+# in a terminal. A terminal running Claude Code is never closed by Jarvis: the owner closes it by hand. Matched by the
+# terminal's title only, so a browser tab about Claude isn't protected.
+# F133 (11-23 01:57): the Claude DESKTOP app used to be protected too, so "close claude" and "close everything" left
+# it open. The owner wants it closed like any app; Jarvis's own Claude (the brain) has no window and isn't touched.
+# F133 (owner, 11-23): "close" for the Claude desktop app means taking its window off your screen. Its background
+# process keeps running (quick entry, sessions), so the window is hidden, never closed or quit.
+HIDE_ONLY = ("com.anthropic.claude",)
+MINIMIZED = "special:minimized"  # Hyprland has no real minimize: a hidden workspace (Kayra's way)
 TERMINALS = ("ghostty", "alacritty", "kitty", "foot", "wezterm", "konsole", "gnome-terminal", "xterm", "terminal")
-PROTECTED_WHY = "it's your Claude session, so I never close it; close it yourself if you mean to"
+PROTECTED_WHY = "it's a terminal running your Claude Code session, so I never close it; close it yourself if you want"
 
 
 def is_terminal(window: hyprland.Window) -> bool:
@@ -182,10 +187,7 @@ def is_terminal(window: hyprland.Window) -> bool:
 
 
 def protected(window: hyprland.Window) -> bool:
-    """Is this window one Jarvis must never close (the Claude app, or a terminal running Claude Code)?"""
-    app = window.app.lower()
-    if any(name in app for name in PROTECTED_CLASSES):
-        return True
+    """Is this window one Jarvis must never close (a terminal running Claude Code; F133: not the Claude desktop app)?"""
     return is_terminal(window) and "claude" in window.title.lower()
 
 
@@ -201,8 +203,10 @@ def close_app(app: App, workspace: str = "") -> str:
     if not targets:
         raise PermissionError(PROTECTED_WHY)
     close_windows(targets)
+    if all(hide_only(w) for w in targets):  # F133: the Claude app's window is hidden; its process keeps running
+        return f"{app.name} is off your screen (it keeps running in the background)."
     said = f"Closed {app.name}{where}." if len(targets) == 1 else f"Closed {len(targets)} {app.name} windows{where}."
-    return said + (" I left your Claude session open." if kept else "")
+    return said + (" I left your Claude Code terminal open." if kept else "")
 
 
 def on_workspace(number: str, keep: list[str] | None = None) -> list[hyprland.Window]:
@@ -212,18 +216,59 @@ def on_workspace(number: str, keep: list[str] | None = None) -> list[hyprland.Wi
             and not any(app.owns(w) for app in keep_apps)]
 
 
+def hide_only(window: hyprland.Window) -> bool:
+    """Is "close" for this window really "hide it" (the Claude desktop app, F133)?"""
+    return window.app.lower() in HIDE_ONLY
+
+
 def close_windows(targets: list[hyprland.Window]) -> None:
-    """Close these windows one by one (never all at once: Kayra once sent keys to the wrong window)."""
+    """Close these windows (each by its own address: no keys are sent, so none can reach the wrong window), then
+    check they are gone. The Claude desktop app's window is hidden instead (F133). Raises when one stays open."""
+    left = _close_and_wait(targets)
+    if left:
+        raise RuntimeError("it's still open (it may be asking you to save)")
+
+
+def _close_and_wait(targets: list[hyprland.Window], wait_s: float = CLOSE_WAIT_S) -> list[hyprland.Window]:
+    """Ask every target to close at once (apps still get to save), hide the hide-only ones, wait once for all of
+    them; the windows still open afterwards (asking you to save, most likely)."""
     if any(protected(w) for w in targets):  # F26: the last guard, whichever action got here
         raise PermissionError(PROTECTED_WHY)
     for window in targets:
-        hyprland.close(window)
+        if hide_only(window):
+            hyprland.move_to_workspace(window, MINIMIZED)  # off the screen; its process keeps running
+        else:
+            hyprland.close(window)
     if tools.DRY_RUN is not None:
-        return
-    addresses = {w.address for w in targets}
-    if tools.wait_for(lambda: not any(w.address in addresses for w in hyprland.windows()), CLOSE_WAIT_S, 0.1):
-        return
-    raise RuntimeError("it's still open (it may be asking you to save)")
+        return []
+    addresses = {w.address for w in targets}  # windows() leaves out hidden ones, so a hidden Claude counts as gone
+    tools.wait_for(lambda: not any(w.address in addresses for w in hyprland.windows()), wait_s, 0.1)
+    return [w for w in hyprland.windows() if w.address in addresses]
+
+
+EVERYTHING_WAIT_S = 6  # closing many apps at once: browsers and editors may take a few seconds to save and quit
+
+
+def everything(keep: list[str] | None = None) -> tuple[list[hyprland.Window], list[hyprland.Window]]:
+    """Every window on every workspace that may be closed: (to close, kept). Kept = a terminal running Claude Code
+    (F26) and the apps named in `keep` ("*" keeps everything: the action's harmless example); minimized windows and
+    Jarvis's own are not counted."""
+    keep_apps = [found for name in keep or [] if (found := find(name)) is not None]
+    windows = hyprland.windows()
+    if "*" in (keep or []):
+        return [], windows
+    kept = [w for w in windows if protected(w) or any(app.owns(w) for app in keep_apps)]
+    kept_at = {w.address for w in kept}
+    return [w for w in windows if w.address not in kept_at], kept
+
+
+def close_everything(keep: list[str] | None = None) -> tuple[list[hyprland.Window], list[hyprland.Window]]:
+    """Close every window on every workspace at once ("close all my apps"): (closed, still open). A window still
+    open asked you something (save?); it is left for you, never forced."""
+    targets, _kept = everything(keep)
+    left = _close_and_wait(targets, EVERYTHING_WAIT_S) if targets else []
+    still = {w.address for w in left}
+    return [w for w in targets if w.address not in still], left
 
 
 def launch(args: list[str]) -> None:

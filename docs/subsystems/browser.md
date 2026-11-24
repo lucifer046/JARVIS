@@ -44,7 +44,8 @@
 > YouTube), web.page (Gmail inbox / unread read back from its list rows; Calendar today / week / agenda read back;
 > Drive recent / home), web.youtube (speed, seek, at, pause, play, skip_ad, captions on the open video), web.call
 > (mute, unmute, camera on/off, leave (asks), admit, hand on Meet, Zoom web, Teams, Discord, checked by the button
-> flipping). **Shopping stop**: a click on add-to-cart / buy / checkout on Amazon or Flipkart is `deny`. Recipes in
+> flipping), web.call_chat (F122: every message in the call's chat, read from the page, opening the chat panel
+> when it is closed; untrusted data for the brain). **Shopping stop**: a click on add-to-cart / buy / checkout on Amazon or Flipkart is `deny`. Recipes in
 > `actions/browser_recipes.py` (saved from the task's recorded steps by role + name, replayed on fresh looks with a
 > postcondition per step, retired after 2 failures, `~/.jarvis/data/recipes.json`). Personal benchmark
 > `usertests/browser_bench.py` (`~/.jarvis/data/browser-bench.json`, results appended). Web UI page **Screen &
@@ -149,7 +150,8 @@ A tab you opened by hand is used for the one step you ask, then given back (clai
 `skills.named`); `web.search` searches in the tab in front when it is that site (else a new Jarvis tab) and says
 which; `browser.result` opens a result on the tab in front. "Join this meet" is the call's Join button
 (`web.call op join`). Anything outside the page (Chrome's dialogs, other apps) goes to the screen agent (hands.md
-§8d). "Open Chrome in workspace 4 with my work profile" moves the window there and checks it (F44); logs name the
+§8d). "Open Chrome (with my work profile)" with no site named opens a plain Chrome window in that profile, never a
+Google tab (F155). "Open Chrome in workspace 4 with my work profile" moves the window there and checks it (F44); logs name the
 profile folder too ("Work (Profile 1) connected", F45).
 "Play / watch the Nth result (on YouTube)" is a rule; on youtube.com/results the results are the real videos in
 order (by video id: no Mix of the same song, Shorts or ads, F67), and it answers "Playing …". "Pause the video"
@@ -201,7 +203,7 @@ it, every send / forward / delete asks first.
 
 ## 11b. Approved optimizations (2026-11-12, D56, D57, D60)
 - **Native Messaging for Jarvis Bridge (D60):** the extension opens a native port to a small host that relays to the daemon's Unix socket. An open native port keeps the MV3 service worker alive (the likely cause of B5), there is no listening port to protect, and Chrome itself restricts the host to the extension id. Wherever §2–§3 say "per-profile WebSocket", read "per-profile native port". Heartbeat and the connect/disconnect log stay.
-- **Debugger infobar (D60):** attaching `chrome.debugger` shows a "started debugging this browser" bar that pushes the page down and is visible in a screen share. Attach only for the step that needs CDP and detach when idle; never attach during a share. Option for a dedicated profile: start Chrome with `--silent-debugger-extension-api`.
+- **Debugger infobar (D60):** attaching `chrome.debugger` shows a "started debugging this browser" bar that pushes the page down and is visible in a screen share. Attach only for the step that needs CDP and detach when idle; never attach during a share. Option: start Chrome with `--silent-debugger-extension-api` (D155): `jarvis doctor` says whether it is in `~/.config/chrome-flags.conf` and, when it is, lists every extension that may use the debugger (Chrome then warns for none of them). The owner adds the flag; Jarvis never changes Chrome's settings.
 - **Google API read lane (D56):** unread count, latest mail headers, today's events and the morning briefing come from the Gmail and Calendar APIs (free, read-only scopes, OAuth once in your own Google Cloud project, token in the keyring). This works with the browser closed and does not break when Gmail's markup changes. Skills in §5 stay for everything that acts in the page (open, reply, archive, delete). If the API is not set up, the skills are used as before. Check during setup that the consent-screen mode you choose does not expire refresh tokens weekly.
 - **Resume (D57):** after suspend, every bridge connection is treated as dead until its heartbeat returns.
 - **Recipes:** each replayed step checks its postcondition; a recipe that fails twice is retired and re-learned.

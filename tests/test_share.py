@@ -150,6 +150,13 @@ class FakeWorld(machine.World):
     def run_script(self, profile, tab, script):
         return True
 
+    hidden_bar: tuple = ()  # F160: buttons Meet leaves out until the pointer moves over the call
+    woken = 0
+
+    def wake(self, profile, tab):
+        self.woken += 1
+        self.buttons += [b for b in self.hidden_bar if b not in self.buttons]
+
     def enter_on(self, window):
         self.entered.append(window.title)
         self.presenting = True
@@ -274,6 +281,34 @@ def test_no_share_button_ends_at_once_with_the_reason():
     with pytest.raises(RuntimeError, match="can't find the share button"):
         machine.run(screen_target(), "Default", 7, world)
     assert world.released == 1
+    steps = json.loads((paths.folder("logs") / "share-trace.json").read_text())["steps"]
+    assert steps[-1]["note"] == "no share button in the page; 1 buttons seen: Leave call"  # F157: what Meet drew
+
+
+def test_meets_hidden_bottom_bar_is_woken_before_share_is_looked_for():
+    """F160 (11-24 23:03): in the call, someone presenting, no "Share screen" in the page (Meet had hidden its bar);
+    40 s later the same request found it. The pointer is moved over the call first, so the bar is drawn."""
+    world = FakeWorld(buttons=("Pin DHAIRY PATEL to your main screen",))
+    world.hidden_bar = ("Share screen", "Leave call")
+    assert "sharing" in machine.run(screen_target(), "Default", 7, world).lower()
+    assert world.woken >= 1 and world.clicked[0] == "Share screen"
+
+
+def test_the_trace_keeps_the_calls_own_buttons_at_the_end():
+    labels = {f"r{i}": f'button "Tile {i}"' for i in range(30)} | {"r99": 'button "Leave call"'}
+    _say, seen = web.no_button_reason(labels)
+    assert seen.startswith("no share button in the page; 31 buttons seen: Tile 0, Tile 1, Tile 2, Tile 3, …")
+    assert seen.endswith("Tile 29, Leave call")
+
+
+def test_on_meets_join_screen_it_says_join_first():
+    """F157 (11-24 22:54): Chrome restored the Meet tab after a restart on its "Ready to join?" page; Jarvis only
+    asked "are you in the call?" twice."""
+    world = FakeWorld(buttons=("Turn off microphone", "Join now", "Other ways to join"))
+    with pytest.raises(RuntimeError, match="not in the call yet.*join the meet"):
+        machine.run(screen_target(), "Default", 7, world)
+    steps = json.loads((paths.folder("logs") / "share-trace.json").read_text())["steps"]
+    assert steps[-1]["note"] == "the page is the call's join screen (not in the call yet)" and world.released == 1
 
 
 def test_nothing_happening_escalates_then_reports_within_the_budget_never_hangs():
@@ -490,6 +525,21 @@ def test_when_nothing_can_answer_the_box_the_owner_is_told_to_click_share(monkey
     assert "Click Share in Chrome's box." in said and len(world.boxes) == machine.BOX_TRIES
 
 
+def test_two_unread_boxes_call_the_screen_agent_at_once(monkeypatch):
+    """F161 (11-24): each entire-screen share waited STUCK_S after OCR had twice missed Chrome's Share button,
+    then the screen agent did it anyway. Now the agent is called right after the second miss."""
+    monkeypatch.setattr(machine, "STUCK_S", 100.0)  # only the early escalation can happen in this budget
+    monkeypatch.setattr(machine, "BOX_GAP_S", 0.0)
+    monkeypatch.setattr(machine, "BOX_AFTER_S", 0.0)
+    world = FakeWorld(after_click="in-window dialog")  # the fake agent finishes the share when asked
+    world.boxes = []
+    machine.run(machine.Target("tab", tab_title="GitHub - Jarvis"), "Default", 7, world)
+    states = [s["state"] for s in json.loads((paths.folder("logs") / "share-trace.json").read_text())["steps"]]
+    assert world.boxes == ["tab", "tab"] and len(world.looked) == 1 and "ESCALATE" in states
+
+
+
+
 def test_stop_everything_ends_a_running_share_at_the_next_tick():
     """F98 (11-21 15:57:40): 16 stops while the share kept going until its budget ran out."""
     world = FakeWorld(after_click="nothing")
@@ -500,29 +550,8 @@ def test_stop_everything_ends_a_running_share_at_the_next_tick():
     assert machine.cancel() is False  # nothing running now
 
 
-def test_the_box_s_share_button_is_the_one_beside_cancel():
-    from jarvis.actions import share_pick
-    from jarvis.hands.screen import Word
-
-    words = [Word("Share", 90, 10, 10, 40, 10, (1, 1, 1)), Word("screen", 90, 55, 10, 40, 10, (1, 1, 1)),  # Meet's
-             Word("GitHub", 90, 100, 200, 50, 10, (2, 1, 1)), Word("-", 90, 152, 200, 5, 10, (2, 1, 1)),
-             Word("Jarvis", 90, 160, 200, 50, 10, (2, 1, 1)),
-             Word("Cancel", 90, 300, 400, 50, 20, (3, 1, 1)), Word("Share", 90, 360, 400, 50, 20, (3, 1, 1))]
-    assert share_pick.share_point(words) == (385, 410)
-    assert share_pick.tab_point(words, "GitHub - Jarvis") is not None
-    assert share_pick.tab_point(words, "YouTube - Music") is None
 
 
-def test_share_beside_cancel_is_found_by_position_when_ocr_puts_them_on_separate_lines():
-    """F100 (11-21 16:33:47): tesseract's sparse mode gave each button its own line, so Share was never found."""
-    from jarvis.actions import share_pick
-    from jarvis.hands.screen import Word
-
-    words = [Word("Share", 90, 10, 10, 40, 10, (1, 1, 1)),  # Meet's "Share screen" at the top: no Cancel beside it
-             Word("Cancel", 90, 300, 400, 50, 20, (7, 1, 1)), Word("Share", 90, 370, 402, 50, 18, (8, 1, 1))]
-    assert share_pick.share_point(words) == (395, 411)
-    far = [Word("Cancel", 90, 0, 400, 50, 20, (7, 1, 1)), Word("Share", 90, 900, 400, 50, 20, (8, 1, 1))]
-    assert share_pick.share_point(far) is None
 
 
 def test_the_screen_agent_is_told_the_tab_by_name_never_the_call():

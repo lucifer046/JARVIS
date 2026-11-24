@@ -72,6 +72,9 @@
   --metal-a: #f4eee7;
   --metal-b: #b8aa9c;
   --dot: rgba(80, 55, 35, 0.07);
+  /* the pairing QR code (v1.28): always black on white in both themes, so every phone camera reads it */
+  --qr-dark: #000000;
+  --qr-light: #ffffff;
   --mono: ui-monospace, "JetBrains Mono", "Cascadia Code", "Fira Code", monospace;
   /* the arc reactor (D120): a lit device, so the same in light and dark */
   --reactor: #7fe3ff;
@@ -103,7 +106,14 @@
   --r-card: 22px;
   --r-pill: 999px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --spring: cubic-bezier(0.34, 1.56, 0.64, 1); /* a small overshoot, for things that pop in */
+  /* F163: one shared, fluid timing for everything that moves across the screen (sliding pills and thumbs, page
+     changes, the rail opening), so they feel like one system. A long, soft ease-out that settles exactly on its
+     place: no spring, never past the button (F162, like the phone app's F150), never "instant" either. */
+  /* ease-in-out (a gentle start, a long soft stop): the first curve tried, (0.32, 0.72, 0, 1), covered 60 % of
+     the way in the first 100 ms and still looked instant */
+  --glide-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --glide: 520ms;
+  --slide: var(--glide) var(--glide-ease);
   --fast: 160ms;
   --mid: 320ms;
   --slow: 620ms;
@@ -189,6 +199,9 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
+/* F162: the scrollbar's space is always kept, so the bars and the page don't jump sideways between a long page
+   (scrollbar) and a short one (none) */
+html { scrollbar-gutter: stable; }
 body {
   background:
     radial-gradient(1200px 700px at 50% -10%, var(--page-glow) 0%, transparent 60%),
@@ -216,18 +229,10 @@ code { font-family: var(--mono); font-size: 0.92em; }
   border-radius: var(--r-card);
   box-shadow: var(--shadow-card);
   padding: 18px;
-  transition: transform var(--mid) var(--ease), box-shadow var(--mid) var(--ease);
 }
-/* a page's panels (section cards) get small corner brackets, like a framed display */
-section.card::before, section.card::after {
-  content: ""; position: absolute; width: 10px; height: 10px; pointer-events: none; opacity: 0.55;
-  border: 0 solid var(--led);
-}
-section.card::before { top: 9px; left: 9px; border-top-width: 1.5px; border-left-width: 1.5px; border-top-left-radius: 4px; }
-section.card::after { bottom: 9px; right: 9px; border-bottom-width: 1.5px; border-right-width: 1.5px; border-bottom-right-radius: 4px; }
 /* .panel: a card whose list can grow; a <Pager> at its end sits at the bottom, so cards in one row line up */
 .panel { display: flex; flex-direction: column; min-width: 0; }
-.card.hover:hover { transform: translateY(-3px); box-shadow: var(--shadow-lift); }
+.card.hover:hover { box-shadow: var(--shadow-lift); } /* F162: a deeper shadow, no lift */
 .card.mint { background: linear-gradient(160deg, var(--mint-soft) 0%, var(--card-a) 46%); }
 .choc {
   background: linear-gradient(180deg, var(--bar-a), var(--bar-b));
@@ -266,8 +271,8 @@ h2 { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
   box-shadow: var(--shadow-card); font-weight: 500; white-space: nowrap;
   transition: transform var(--fast) var(--ease), box-shadow var(--fast) var(--ease), background var(--mid);
 }
-.btn:hover { transform: translateY(-1px); box-shadow: var(--shadow-lift); }
-.btn:active { transform: translateY(1px); box-shadow: var(--shadow-inset); }
+.btn:hover { box-shadow: var(--shadow-lift); }
+.btn:active { transform: translateY(1px); box-shadow: var(--shadow-inset); } /* pressed in: kept, it is feedback */
 .btn.dark { background: linear-gradient(180deg, var(--strong-a), var(--strong-b)); color: var(--strong-ink);
             box-shadow: var(--shadow-choc); }
 .btn.small { height: 32px; padding: 0 12px; font-size: 13px; }
@@ -297,7 +302,7 @@ h2 { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
 .seg .thumb {
   position: absolute; top: 4px; bottom: 4px; border-radius: var(--r-pill);
   background: linear-gradient(180deg, var(--strong-a), var(--strong-b)); box-shadow: var(--shadow-choc);
-  transition: left 420ms var(--spring), width 420ms var(--spring); /* a soft spring, like the pager */
+  transition: left var(--slide), width var(--slide); /* stops exactly on the option (F162) */
 }
 
 /* small change chips: ↑ 8% vs last period */
@@ -314,55 +319,25 @@ h2 { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
 }
 
 /* ---------- motion ---------- */
-.rise { animation: rise var(--slow) var(--ease) both; animation-delay: calc(var(--i, 0) * 60ms); }
-/* the stagger step of each card (data-i="2"): an attribute, not an inline style, which the CSP blocks (F37) */
-[data-i="1"] { --i: 1; } [data-i="2"] { --i: 2; } [data-i="3"] { --i: 3; } [data-i="4"] { --i: 4; }
-[data-i="5"] { --i: 5; } [data-i="6"] { --i: 6; } [data-i="7"] { --i: 7; } [data-i="8"] { --i: 8; }
-/* uses `transform`; anything centred with a translate uses the separate `translate` property, so the two never fight */
-@keyframes rise { from { opacity: 0; transform: translateY(14px) scale(0.985); } }
+/* F162 (2026-11-24, the owner: "every card is popping up, there is no need"): cards no longer rise in one after
+   another, and nothing springs. F163: what moves, moves on one fluid timing (--glide): the page as a whole, the
+   sliding pills, the rail opening; things that arrive or leave fade; a button still presses in. */
+/* F163: a page change glides in from its tab's side (a tab to the right comes from the right), on the same timing
+   as the tab bar's pill, after a quick fade-out of the old page. The whole page moves as one: no cards one by one. */
+.turn-on-enter-active, .turn-back-enter-active { transition: opacity var(--glide) var(--glide-ease),
+                                                             transform var(--glide) var(--glide-ease); }
+.turn-on-leave-active, .turn-back-leave-active { transition: opacity 160ms ease-in, transform 160ms ease-in; }
+.turn-on-enter-from { opacity: 0; transform: translateX(28px); }
+.turn-back-enter-from { opacity: 0; transform: translateX(-28px); }
+.turn-on-leave-to { opacity: 0; transform: translateX(-10px); }
+.turn-back-leave-to { opacity: 0; transform: translateX(10px); }
 
-.page-enter-active { transition: opacity 420ms var(--ease), transform 420ms var(--ease); }
-.page-leave-active { transition: opacity 160ms ease-out, transform 160ms ease-out; }
-.page-enter-from { opacity: 0; transform: translateY(16px) scale(0.99); }
-.page-leave-to { opacity: 0; transform: translateY(-6px); }
+/* live lists (questions, names, rows that arrive) and small notes ("Saved"): a fade in and out; the rest glide */
+.list-enter-active, .pop-enter-active { transition: opacity 180ms ease-out; }
+.list-leave-active, .pop-leave-active { transition: opacity 140ms ease-in; }
+.list-enter-from, .list-leave-to, .pop-enter-from, .pop-leave-to { opacity: 0; }
+.list-move { transition: transform var(--slide); }
 
-/* pages of the app and Settings sections: out-in, sliding the way you went (left in the tab bar = from the left) */
-.turn-on-enter-active, .turn-back-enter-active { transition: opacity 440ms var(--ease), transform 520ms var(--ease); }
-.turn-on-leave-active, .turn-back-leave-active { transition: opacity 170ms ease-out, transform 200ms ease-in; }
-.turn-on-enter-from { opacity: 0; transform: translateX(26px) scale(0.99); }
-.turn-on-leave-to { opacity: 0; transform: translateX(-18px) scale(0.99); }
-.turn-back-enter-from { opacity: 0; transform: translateX(-26px) scale(0.99); }
-.turn-back-leave-to { opacity: 0; transform: translateX(18px) scale(0.99); }
-
-/* live lists (questions, names, rows that arrive): in with a rise, out with a fade and shrink, the rest glide */
-.list-enter-active { transition: opacity var(--mid) var(--ease), transform 420ms var(--spring); }
-.list-enter-from { opacity: 0; transform: translateY(10px) scale(0.97); }
-.list-leave-active { transition: opacity 200ms ease-out, transform 220ms ease-in; }
-.list-leave-to { opacity: 0; transform: scale(0.94); }
-.list-move { transition: transform 420ms var(--ease); }
-
-/* pop: small things that appear (the "Saved" chip, notes): a quick spring */
-.pop-enter-active { transition: opacity 260ms var(--ease), transform 460ms var(--spring); }
-.pop-leave-active { transition: opacity 180ms ease-out, transform 180ms ease-in; }
-.pop-enter-from { opacity: 0; transform: translateY(-6px) scale(0.85); }
-.pop-leave-to { opacity: 0; transform: scale(0.9); }
-
-/* rows of a page arriving one after another (<PageSlide>: .pageset > the list > its rows). `backwards` only
-   holds the start while waiting, so hover lifts still work afterwards. New rows on a live page rise in too. */
-.pageset > * > * { animation: row-in 460ms var(--ease) backwards; }
-.pageset > * > :nth-child(2) { animation-delay: 35ms; }
-.pageset > * > :nth-child(3) { animation-delay: 70ms; }
-.pageset > * > :nth-child(4) { animation-delay: 105ms; }
-.pageset > * > :nth-child(5) { animation-delay: 140ms; }
-.pageset > * > :nth-child(6) { animation-delay: 175ms; }
-.pageset > * > :nth-child(7) { animation-delay: 210ms; }
-.pageset > * > :nth-child(8) { animation-delay: 245ms; }
-.pageset > * > :nth-child(n + 9) { animation-delay: 280ms; }
-@keyframes row-in { from { opacity: 0; transform: translateY(10px); } }
-
-/* tiles and rows answer the pointer: a small lift */
-.tile { transition: transform var(--mid) var(--ease), box-shadow var(--mid) var(--ease); }
-.tile:hover { transform: translateY(-2px); }
 .chip { transition: background var(--mid), color var(--mid); }
 
 @media (prefers-reduced-motion: reduce) {

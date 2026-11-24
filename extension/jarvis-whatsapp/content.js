@@ -8,19 +8,20 @@
 // unread only report what is already in the chat list; they open nothing.
 //
 // Built: health, probe, list_communities, list_groups, unread, read (part 3); open_group and close_chat (the
-// owner's "open X group" / "close this chat", community groups only, D116); send and delete_own live in
-// sending.js (part 5), loaded after this file into the same page context. react and poll answer "not built
-// yet". No fixed sleeps: every wait is for the page to show the expected state, with a time limit (Kayra L8).
+// owner's "open X group" / "close this chat", community groups only, D116); send lives in sending.js (part 5),
+// delete_own and edit_own in editing.js, both loaded after this file into the same page context. react and poll
+// answer "not built yet". No fixed sleeps: every wait is for the page to show the expected state, with a time limit (Kayra L8).
 //
 // Works while WhatsApp is in the background: waits are re-checked whenever the page changes (a
 // MutationObserver, which Chrome keeps running for hidden windows), not on animation frames (Chrome pauses
-// those for a window you can't see; that froze the first group search).
+// those for a window you can't see; that froze the first group search). Scrolling a list still needs WhatsApp to
+// be drawn (F130): a hidden window gets no frames, so unread() then reads only the rows already drawn.
 
-/* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, send, deleteOwn, probeSend, lastOwn, clearChatBox, whoAmI,
-   mentionsOf */
+/* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, MENU_WORDS, send, deleteOwn, editOwn, probeSend, lastOwn,
+   clearChatBox, whoAmI, mentionsOf, menuItems, closeMenu, selectModeButton, leaveSelectMode, probe */
 
-const GROUP_COMMANDS = ["read", "send", "react", "poll", "delete_own", "probe_send", "last_own", "clear_box",
-  "open_group"];
+const GROUP_COMMANDS = ["read", "send", "react", "poll", "delete_own", "edit_own", "probe_send", "last_own",
+  "clear_box", "open_group"];
 const LATER = ["react", "poll"];
 const MAX_CHATS = 600;      // how many chats the list scan goes through at most
 const MAX_MESSAGES = 100;   // a read never returns more (whatsapp.md §6: 50-100)
@@ -57,17 +58,20 @@ async function handle({ cmd, args, allowed }) {
   // 3. the command
   switch (cmd) {
     case "health": return health();
-    case "probe": return probe(allowed);
+    case "probe": return Object.assign(probe(allowed), { frames_per_s: await framesPerSecond() });
     case "list_communities": return listCommunities();
     case "list_groups": return listGroups(String(args.community || ""));
-    case "unread": return unread(allowed);
+    case "unread": return unread(allowed, Array.isArray(args.only) ? args.only.map(String) : []);
     case "fresh": return fresh(allowed);
     case "me": return { names: whoAmI().names };  // D131: the owner's WhatsApp name, read from the account
     case "read": return read(String(args.group), Math.min(MAX_MESSAGES, Number(args.count) || 70),
       String(args.since || ""), Number(args.unread) || 0, String(args.today || ""), String(args.after || ""));
-    case "send": return send(String(args.group), String(args.text || ""), String(args.reply_to || ""), !!args.dry);
+    case "send": return send(String(args.group), String(args.text || ""), String(args.reply_to || ""), !!args.dry,
+      Array.isArray(args.tags) ? args.tags.map(String).slice(0, 10) : []);
     case "probe_send": return probeSend(String(args.group));
     case "delete_own": return deleteOwn(String(args.group), String(args.message || ""), String(args.text || ""));
+    case "edit_own": return editOwn(String(args.group), String(args.message || ""), String(args.text || ""),
+      String(args.new || ""));
     case "last_own": return lastOwn(String(args.group));
     case "clear_box": return clearChatBox(String(args.group));
     case "open_group": await openChat(String(args.group)); return { open: String(args.group) };
@@ -175,7 +179,7 @@ function inCommunity(chat, wanted) {
 
 async function scanChats() {
   // Every chat in the list. The list only draws the rows on screen, so scroll through it top to bottom,
-  // collecting rows by name, then put the scroll back where it was.
+  // collecting rows by name, then put the scroll back where it was. Needs WhatsApp to be drawn (F130: unread()).
   const scroller = $(SELECTORS.chatListScroller);
   if (!scroller) throw new Error("WhatsApp changed its page: the chat list isn't there");
   const before = scroller.scrollTop;
@@ -225,11 +229,34 @@ async function listGroups(community) {
   return { groups, scanned: chats.length };
 }
 
-async function unread(allowed) {
-  // Unread counts and last-message times, for the allowed groups only (others are never reported).
+async function unread(allowed, only) {
+  // Unread counts and last-message times, for the allowed groups only (others are never reported): {groups,
+  // partial}. only = [one group]: just that group's row ("what's new in X" needs no scan of every chat).
+  // F130 (11-22 23:57): on a hidden workspace Chrome gives WhatsApp no frames (measured: 0 a second), so scrolling
+  // draws no new rows: the scan of the whole list ran out its wait 53 times (80 s) and still saw only the 20 rows
+  // drawn at the top. So when WhatsApp can't draw, only those rows are read (the most recent chats, where new
+  // messages land) and partial = true says so.
   const inside = new Set((allowed && allowed.groups) || []);
-  return (await scanChats()).filter((chat) => inside.has(chat.name))
+  const wanted = (only || []).filter((name) => inside.has(name));
+  const shape = (chats) => chats.filter((chat) => inside.has(chat.name))
     .map((chat) => ({ group: chat.name, unread: chat.unread, time: chat.time }));
+  if (wanted.length) {
+    const drawn = $$(SELECTORS.chatRow).map(rowInfo).filter((chat) => wanted.includes(chat.name));
+    return { groups: shape(drawn.length ? drawn : await searchFor(wanted[0])), partial: false };
+  }
+  if ((await framesPerSecond(250)) > 0) return { groups: shape(await scanChats()), partial: false };
+  return { groups: shape($$(SELECTORS.chatRow).map(rowInfo)), partial: true };
+}
+
+async function searchFor(name) {
+  // One chat's row found with the search box ([] when WhatsApp doesn't find it); the box is emptied afterwards.
+  try {
+    typeInSearch(name);
+    const row = await until(() => findRow(name), 3000);
+    return row ? [rowInfo(row)] : [];
+  } finally {
+    typeInSearch("");
+  }
 }
 
 function fresh(allowed) {
@@ -296,8 +323,15 @@ async function openChat(name) {
     row = await until(() => findRow(name), 4000);
   }
   if (!row) {
-    if (searched) typeInSearch("");
-    throw new Error("I can't find that group in WhatsApp (was it renamed?)");
+    // F139 (11-23 15:50): a minute after WhatsApp opened, the search found nothing in 4 s; the same group was
+    // found 50 s later. Search once more and wait longer before giving up (its chats may still be syncing)
+    typeInSearch("");
+    typeInSearch(name);
+    row = await until(() => findRow(name), 8000);
+  }
+  if (!row) {
+    typeInSearch("");
+    throw new Error("I can't find that group in WhatsApp (it may still be loading its chats, or it was renamed)");
   }
   click($(SELECTORS.chatRowClick, row) || row);
   const opened = await until(() => openChatName() === name, 5000);
@@ -326,7 +360,21 @@ async function closeChat(allowed) {
   if (!((allowed && allowed.groups) || []).includes(name)) {
     throw new Error("the open chat isn't one of your community's groups, so I leave it alone");
   }
-  if (openWindow()) throw new Error("a WhatsApp window is open; close it first");
+  // F137 (11-23 15:53): a window left by a delete stopped "close the chat". A window with a Cancel button is
+  // closed with that button first (nothing is chosen in it); a leftover menu or "select messages" mode too
+  if (menuItems().length) closeMenu();
+  if (selectModeButton("delete")) leaveSelectMode();
+  const window_ = openWindow();
+  if (window_) {
+    const cancel = $$("button, [role='button']", window_)
+      .find((b) => (MENU_WORDS.cancel || []).includes(plain(b).toLowerCase()));
+    if (cancel) click(cancel);
+    if (!(await until(() => !openWindow(), 2000))) {
+      const words = $$("button, [role='button']", window_).map((b) => plain(b).slice(0, 30)).filter(Boolean);
+      throw new Error(`a WhatsApp window is open (its buttons: ${words.join(", ") || "none with words"}); ` +
+                      "close it first");
+    }
+  }
   const target = document.activeElement || document.body;
   for (const type of ["keydown", "keyup"]) {
     target.dispatchEvent(new KeyboardEvent(type, { key: "Escape", code: "Escape", keyCode: 27, which: 27,
@@ -391,6 +439,9 @@ function parseMessage(element, me) {
     type: hasImage ? "image" : body || header ? "text" : "other",
     mentions: tags.mentions,
     mentions_me: tags.mentions_me,
+    // F112: the addresses of the links in the message's own text (a Canva or Drive link the owner wants opened);
+    // the link's real href, not its shown words, which WhatsApp may shorten
+    links: textEl ? [...textEl.querySelectorAll("a[href]")].map((a) => a.href).filter((h) => /^https?:/.test(h)) : [],
   };
 }
 
@@ -473,6 +524,18 @@ async function read(group, count, since, unread, today, after) {
   return { group, messages: kept, after_found: !after || at >= 0 };
 }
 
+function framesPerSecond(ms = 1000) {
+  // How many animation frames Chrome gives the page in `ms` (60 a second when it is drawn; 0 when the window is on
+  // a hidden workspace). Tells whether WhatsApp can redraw on scrolling right now (F130); the probe shows it too.
+  return new Promise((resolve) => {
+    let frames = 0;
+    let done = false;
+    const counting = () => { if (done) return; frames += 1; requestAnimationFrame(counting); };
+    requestAnimationFrame(counting);
+    setTimeout(() => { done = true; resolve(frames); }, ms);
+  });
+}
+
 // ---------- health: is the page what Jarvis expects? ----------
 
 function found(name) {
@@ -495,91 +558,5 @@ function health() {
     parts,
     chatOpen,
     extension: chrome.runtime.getManifest().version,
-  };
-}
-
-// ---------- probe: how the page is built, without anything you wrote or received ----------
-
-// roles whose aria-label is a control's name ("Search", "New chat"), never a person or a message
-const CONTROL_ROLES = ["button", "textbox", "search", "navigation", "region", "grid", "tablist", "tab", "application",
-  "dialog", "toolbar", "menu", "list", "main", "complementary", "banner", "contentinfo"];
-// inside these, labels and text belong to chats and messages: never reported
-const PRIVATE_ROLES = ["row", "listitem", "gridcell", "option", "article"];
-
-function inPrivate(element) {
-  // Is this element inside a chat-list row or a message?
-  for (let e = element.parentElement; e; e = e.parentElement) {
-    if (PRIVATE_ROLES.includes(e.getAttribute("role"))) return true;
-  }
-  return false;
-}
-
-function count(map, name) { if (name) map[name] = (map[name] || 0) + 1; }
-
-// a label's first words only: "Type a message to group <name>" must not report the group's name
-function firstWords(label) { return String(label || "").split(/\s+/).slice(0, 4).join(" "); }
-
-function rowsCheck(community) {
-  // Yes/no counts about the drawn chat rows and the owner's community (never their text): for fixing the
-  // group finder when it finds too little.
-  const wanted = key(community);
-  const rows = $$(SELECTORS.chatRow);
-  const counts = { drawn: rows.length, withCommunityLabel: 0, withLabelLine: 0, labelEmptyText: 0,
-                   labelHasImage: 0, labelHasTitle: 0, matchExact: 0, matchContains: 0, namedLikeCommunity: 0,
-                   nameFromTitle: 0, nameWithUnreadText: 0 };
-  for (const row of rows) {
-    const label = $(SELECTORS.chatRowCommunity, row);
-    if (label) {
-      counts.withCommunityLabel++;
-      if (!text(label)) counts.labelEmptyText++;
-      if ($("img, svg", label)) counts.labelHasImage++;
-      if ($("[title]", label) || label.getAttribute("title")) counts.labelHasTitle++;
-    }
-    if ($(SELECTORS.chatRowLabel, row)) counts.withLabelLine++;
-    const info = rowInfo(row);
-    const titleEl = $(SELECTORS.chatRowTitle, row);
-    if (titleEl && (titleEl.getAttribute("title") || $("[title]", titleEl))) counts.nameFromTitle++;
-    // a name holding its row's unread count would mean badge text leaked into it
-    if (info.unread > 0 && new RegExp(`(^|\\D)${info.unread}(\\D|$)`).test(info.name)) counts.nameWithUnreadText++;
-    if (wanted && info.communities.some((l) => key(l) === wanted)) counts.matchExact++;
-    if (wanted && inCommunity(info, wanted)) counts.matchContains++;
-    if (wanted && key(info.name) === wanted) counts.namedLikeCommunity++;
-  }
-  return counts;
-}
-
-function probe(allowed) {
-  // Structure only: ids, roles, data-* names and a few safe values, control labels, editable boxes, and
-  // yes/no counts about the chat rows and the owner's community.
-  const all = document.querySelectorAll("*");
-  const ids = [], roles = {}, testids = {}, tabs = {}, icons = {}, dataAttrs = {}, controls = [], editables = [];
-  for (const e of all) {
-    if (e.id) ids.push(`${e.tagName.toLowerCase()}#${e.id}`);
-    count(roles, e.getAttribute("role"));
-    // per-message test ids (conv-msg-<id>) are counted as one kind, not listed one by one
-    count(testids, (e.getAttribute("data-testid") || "").replace(/^conv-msg-.*/, "conv-msg-*"));
-    count(tabs, e.getAttribute("data-tab"));
-    count(icons, e.getAttribute("data-icon"));
-    for (const a of e.getAttributeNames()) if (a.startsWith("data-")) count(dataAttrs, a);
-    const role = e.getAttribute("role");
-    const label = e.getAttribute("aria-label");
-    if (label && CONTROL_ROLES.includes(role) && !inPrivate(e) && controls.length < 80) {
-      controls.push({ tag: e.tagName.toLowerCase(), role, label: firstWords(label), id: e.id || "" });
-    }
-    if (e.isContentEditable && e.getAttribute("contenteditable") === "true") {
-      editables.push({ tag: e.tagName.toLowerCase(), role: role || "", label: firstWords(label),
-                       tab: e.getAttribute("data-tab") || "", lexical: e.hasAttribute("data-lexical-editor") });
-    }
-  }
-  // the left navigation bar (Chats, Status, Communities …): WhatsApp's own names for its sections
-  const navbar = $$("[data-navbar-item]").map((e) => ({
-    item: e.getAttribute("data-navbar-item"), label: firstWords(e.getAttribute("aria-label")),
-    selected: e.getAttribute("data-navbar-item-selected") === "true" }));
-  return {
-    url: location.origin + location.pathname, ready: document.readyState, elements: all.length, navbar,
-    hidden: document.hidden, rows: rowsCheck((allowed && allowed.community) || ""),
-    frames: document.querySelectorAll("iframe").length,
-    shadowRoots: Array.from(all).filter((e) => e.shadowRoot).length,
-    ids: ids.slice(0, 120), roles, testids, tabs, icons, dataAttrs, controls, editables,
   };
 }

@@ -16,7 +16,7 @@ import qs.Ui
 //                             (On turns Jarvis itself on or off: the systemd user service "jarvis")
 //                  Character  Jarvis / Panda / Owl / Penguin, bubble, sleep animation, calm, show in
 //                             screen shares, fade, size
-//                  Voice      the 10 voices (click = sample), speed, quality
+//                  Voice      the 10 voices (click = sample), speed
 //                  Listening  push-to-talk / hands-free, voice enrolment, follow-up seconds, speech engine
 //                  Brain      model, effort, manner, window pictures, safety level, who can answer, today
 //                  Open       the full web UI (a Chrome app window), History, Memory, Settings
@@ -28,7 +28,7 @@ import qs.Ui
 // buttons or along a slider; Enter acts, Esc closes, Tab goes to the next bar panel.
 //
 // Everything goes through jarvis.sock (JarvisLink): the same commands as the web UI and `ctl`, so there is
-// no logic of its own here. Only on/off and restart go to systemd (`systemctl --user … jarvis`). The character's place and size belong to the overlay: changed through its IPC.
+// no logic of its own here. Only on/off and restart go to systemd (`systemctl --user … jarvis`). The character's place belongs to the overlay: changed through its IPC.
 Panel {
   id: root
   moduleName: "jarvis.assistant"
@@ -66,7 +66,7 @@ Panel {
     { kind: "penguin", name: "Penguin", tip: "chilly", voice: "F3", hello: "Penguin reporting for duty!" }
   ]
   readonly property var prefs: Object.assign({ character: "jarvis", bubble: true, sleep_animation: false, idle_opacity: 0.45,
-                                               voice_follows: true, calm: false, show_in_shares: false }, jarvis.prefs)
+                                               voice_follows: true, calm: false, show_in_shares: false, size: "medium" }, jarvis.prefs)
   readonly property string kind: characters.some(c => c.kind === prefs.character) ? prefs.character : "jarvis"
   readonly property var character: characters.find(c => c.kind === kind)
 
@@ -98,7 +98,8 @@ Panel {
       case "speaking": return "Speaking"
       case "error": return "Error: " + jarvis.reason
     }
-    return jarvis.standby ? "Standing by" : jarvis.handsFree ? "Ready · hands-free" : "Ready"
+    return (jarvis.standby ? "Standing by" : jarvis.handsFree ? "Ready · hands-free" : "Ready")
+           + (jarvis.cameraOn ? " · camera on" : "")   // v1.27: the gesture camera is never on unseen
   }
   readonly property string hintText: !alive ? (serviceActive ? "Loading the voice" : "Click Jarvis or Turn on to start")
                                    : mood === "listening" ? "Super+Z again to send"
@@ -181,24 +182,23 @@ Panel {
   }
   function round(v, step) { return Math.round(v / step) * step }
   readonly property var sliders: ({
-    speed: { key: "voice.speed", min: 0.8, max: 1.4, step: 0.05, value: () => Number(root.conf("voice.speed", 1)) },
-    opacity: { key: "companion.idle_opacity", min: 0.15, max: 1.0, step: 0.05, value: () => Number(root.prefs.idle_opacity) },
-    size: { key: "", min: 0.6, max: 2.2, step: 0.1, value: () => root.place.size }
+    speed: { key: "voice.speed", min: 0.8, max: 1.25, step: 0.05,  // D178: Phonon's range
+      value: () => Number(root.conf("voice.speed", 1)) },
+    opacity: { key: "companion.idle_opacity", min: 0.15, max: 1.0, step: 0.05, value: () => Number(root.prefs.idle_opacity) }
   })
   function nudge(name, dx) {          // keyboard: one step left or right
     var s = sliders[name]
     var v = Math.max(s.min, Math.min(s.max, round(s.value() + dx * s.step, s.step)))
-    if (name === "size") overlay(["size", v.toFixed(2)])
-    else set(s.key, Number(v.toFixed(2)))
+    set(s.key, Number(v.toFixed(2)))
   }
 
-  // the overlay's place and size (written by the overlay; read here for the Size slider and Show/Hide)
+  // the overlay's place (written by the overlay; read here for Show/Hide)
   FileView {
     path: root.jarvisHome + "/data/companion.json"
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
-    JsonAdapter { id: placeData; property real size: 1; property bool hidden: false }
+    JsonAdapter { id: placeData; property bool hidden: false }
   }
   readonly property QtObject place: placeData
 
@@ -208,6 +208,8 @@ Panel {
       run: () => turnOn(!jarvisOn) },
     { label: "Hands-free", icon: "󰍬", tip: "Listen for \"Jarvis\" (the mic stays open)", on: jarvis.handsFree, enabled: alive,
       run: () => jarvis.send("handsfree", { on: !jarvis.handsFree }) },
+    { label: "Gestures", icon: "󰄀", tip: "Hand gestures: the camera moves the pointer (its light shows when it is on)",
+      on: jarvis.cameraOn, enabled: alive, run: () => jarvis.send("switch", { name: "gestures", on: !jarvis.cameraOn }) },
     { label: "Text only", icon: jarvis.muted ? "󰖁" : "󰕾", tip: "Answers in the bubble only, no voice", on: jarvis.muted, enabled: alive,
       run: () => jarvis.send("switch", { name: "text_only", on: !jarvis.muted }) },
     { label: "Standby", icon: "󰒲", tip: "Answers when asked, never speaks on its own", on: jarvis.standby, enabled: alive,
@@ -218,13 +220,12 @@ Panel {
   ]
   readonly property var characterActions: [
     { label: place.hidden ? "Show" : "Hide", icon: "󰈈", tip: "Show or hide the character", run: () => overlay(["toggle"]) },
-    { label: "Reset place", icon: "󰦛", tip: "Back to the bottom-right corner, normal size", run: () => overlay(["reset"]) },
+    { label: "Reset place", icon: "󰦛", tip: "Back to the bottom-right corner", run: () => overlay(["reset"]) },
     { label: "Poke", icon: "󰏩", tip: "Say hi", run: () => overlay(["poke"]) }
   ]
-  readonly property var qualities: [
-    { value: "2", label: "Fast", tip: "2 steps: least CPU" }, { value: "4", label: "Balanced", tip: "4 steps (the default)" },
-    { value: "8", label: "Best", tip: "8 steps: smoother, more CPU" }
-  ]
+  // companion.size (D167): the same three sizes as the web UI's Settings
+  readonly property var sizes: [{ value: "small", label: "Small" }, { value: "medium", label: "Medium", tip: "The default" },
+                                { value: "large", label: "Large" }]
   readonly property var listenModes: [
     { value: "ptt", label: "Push-to-talk", icon: "󰌌", tip: "Super+Z to talk, again to send" },
     { value: "hf", label: "Hands-free", icon: "󰍬", tip: "Say \"Jarvis\" or \"Hey Jarvis\"; the mic stays open" }
@@ -284,13 +285,12 @@ Panel {
       { n: 1, act: () => togglePref("bubble") }, { n: 1, act: () => togglePref("sleep_animation") },
       { n: 1, act: () => togglePref("voice_follows") }, { n: 1, act: () => togglePref("calm") },
       { n: 1, act: () => togglePref("show_in_shares") },
-      { n: 1, adjust: dx => nudge("opacity", dx) }, { n: 1, adjust: dx => nudge("size", dx) },
+      { n: 1, adjust: dx => nudge("opacity", dx) }, { n: sizes.length, act: c => set("companion.size", sizes[c].value) },
       { n: characterActions.length, act: c => runAction(characterActions, c) }]
     if (page === 2) return [
       { n: voices.length, act: c => { set("voice.name", voices[c]); jarvis.send("audition", { voice: voices[c] }) } },
       { n: 1, act: () => jarvis.send("audition", { voice: jarvis.voice }) },
-      { n: 1, adjust: dx => nudge("speed", dx) },
-      { n: qualities.length, act: c => set("voice.steps", Number(qualities[c].value)) }]
+      { n: 1, adjust: dx => nudge("speed", dx) }]
     if (page === 3) return [
       { n: 2, act: c => jarvis.send("handsfree", { on: c === 1 }) },
       { n: 1, act: () => enrol() },

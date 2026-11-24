@@ -19,7 +19,8 @@ import time
 from jarvis.actions.registry import Spec, register
 from jarvis.hands import hyprland, keymouse, screen, tools
 
-SPOKEN_WORDS = 80  # "read this to me" reads at most this many words; the rest is for the screen
+SPOKEN_WORDS = 80  # "read this to me" (an instant rule, spoken as it is) reads at most this many words
+FULL_WORDS = 1500  # F122: a brain gets this many (it picks the part asked for, e.g. the chat, and says that)
 # A click on one of these can't be taken back (Kayra's risky-word list, safety.md §2): always ask.
 RISKY = {"send", "delete", "remove", "pay", "buy", "purchase", "order", "submit", "post", "publish", "confirm",
          "transfer", "uninstall", "install", "format", "erase", "discard", "reset", "share", "accept", "allow",
@@ -27,10 +28,11 @@ RISKY = {"send", "delete", "remove", "pay", "buy", "purchase", "order", "submit"
 ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "last": -1}
 
 
-def _read() -> tuple[list[str], str]:
-    """(lines of text, window title) of the focused window."""
-    words, title = screen.read_window()
-    return [line for line in screen.lines(words) if len(line) > 1], title
+def _read(paragraphs: bool = False) -> tuple[list[str], str]:
+    """(lines of text, window title) of the focused window; paragraphs=True reads columns and paragraphs in
+    reading order (F122), for a brain that asked for the whole text."""
+    words, title = screen.read_window(paragraphs)
+    return [line for line in screen.lines(words, reading_order=paragraphs) if len(line) > 1], title
 
 
 def _describe(_args: dict) -> str:
@@ -47,12 +49,22 @@ def _real_words(line: str) -> int:
     return sum(1 for word in line.split() if sum(ch.isalpha() for ch in word) >= 2)
 
 
-def _read_out(_args: dict) -> str:
-    """The window's text, up to SPOKEN_WORDS words."""
-    found, _title = _read()
-    words = " ".join(found).split()
-    if not words:
+def _read_out(args: dict) -> str:
+    """The window's text: up to SPOKEN_WORDS words when it is spoken as it is, or (full=true, a brain asked) up to
+    FULL_WORDS, one line per line so a side panel's paragraphs stay together. F122 (11-22 19:50): Claude got only
+    the first 80 words of a whole Meet window and said the chat was "cut off"."""
+    found, _title = _read(paragraphs=bool(args.get("full")))
+    if not found:
         return "I can't read any text there."
+    if args.get("full"):
+        text, kept = [], 0
+        for line in found:
+            kept += len(line.split())
+            if kept > FULL_WORDS:
+                return "\n".join(text) + "\n… and more."
+            text.append(line)
+        return "\n".join(text)
+    words = " ".join(found).split()
     return " ".join(words[:SPOKEN_WORDS]) + (" … and more." if len(words) > SPOKEN_WORDS else "")
 
 
@@ -72,7 +84,8 @@ register(Spec(
 
 register(Spec(
     kind="screen.read", title="Read the screen's text aloud", risk="read",
-    run=_read_out, describe=lambda a: "read the screen", example={},
+    run=_read_out, describe=lambda a: "read the screen", args={"full": "optional: true = all the text (for a brain)"},
+    example={},
 ))
 
 register(Spec(

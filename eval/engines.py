@@ -104,32 +104,6 @@ def assemblyai(path: Path, key: str, keyterms: list[str], model: str = "universa
     raise AssertionError("unreachable")
 
 
-# ---------- local: Parakeet TDT 0.6B v3 through sherpa-onnx (CPU) ----------
-
-class Parakeet:
-    """Local speech-to-text: NVIDIA Parakeet TDT 0.6B v3 (int8) running on the CPU through sherpa-onnx."""
-    def __init__(self, folder: Path, threads: int = 4):
-        """Load the model from `folder` (encoder, decoder, joiner, tokens). Takes 1.5-2.5 s."""
-        import sherpa_onnx
-
-        start = time.perf_counter()
-        self.recognizer = sherpa_onnx.OfflineRecognizer.from_transducer(
-            encoder=str(folder / "encoder.int8.onnx"), decoder=str(folder / "decoder.int8.onnx"),
-            joiner=str(folder / "joiner.int8.onnx"), tokens=str(folder / "tokens.txt"),
-            num_threads=threads, model_type="nemo_transducer",
-        )
-        self.load_ms = round((time.perf_counter() - start) * 1000, 1)
-
-    def __call__(self, path: Path) -> dict:
-        """Transcribe one WAV file. Returns {text, final_ms} where final_ms is the decode time."""
-        samples = read_wav(path)
-        start = time.perf_counter()  # offline model: all decoding happens after you stop talking
-        stream = self.recognizer.create_stream()
-        stream.accept_waveform(RATE, samples)
-        self.recognizer.decode_stream(stream)
-        return {"text": stream.result.text.strip(), "final_ms": round((time.perf_counter() - start) * 1000, 1)}
-
-
 # ---------- voice activity detection: Silero vs TEN ----------
 
 def vad(path: Path, kind: str, model: Path) -> dict:
@@ -195,28 +169,26 @@ class WakeWord:
         return hits
 
 
-# ---------- TTS: Supertonic 3 first-audio time on this CPU ----------
+# ---------- TTS: Phonon (Jarvis's voice, D178) time on this CPU ----------
 
-def supertonic_timing(folder: Path, sentences: list[str], voice: str, steps_list: list[int]) -> dict:
-    """Time Supertonic 3 on this CPU: model load, then each sentence at each step count."""
+def phonon_timing(sentences: list[str], voice: str, speeds: list[float]) -> dict:
+    """Time Jarvis's own voice (tts/phonon.py) on this CPU: model load, then each sentence at each speed."""
     import resource
 
-    from supertonic import TTS
+    from jarvis.tts.phonon import Voice
 
     start = time.perf_counter()
-    tts = TTS(model="supertonic-3", model_dir=folder, auto_download=False)
-    style = tts.get_voice_style(voice_name=voice)
+    tts = Voice(voice, 1.0)
     load_ms = (time.perf_counter() - start) * 1000
-    tts.synthesize(text="Warm up.", voice_style=style, total_steps=2, speed=1.0, lang="en")
-    rate = int(getattr(tts, "sample_rate", 44100))
     rows = []
-    for steps in steps_list:
+    for speed in speeds:
+        tts.configure(speed=speed)
         for text in sentences:
             start = time.perf_counter()
-            wav, _ = tts.synthesize(text=text, voice_style=style, total_steps=steps, speed=1.0, lang="en")
+            audio = tts._render(text)  # the real synthesis, not the cache
             synth_ms = (time.perf_counter() - start) * 1000
-            audio_s = np.asarray(wav).size / rate
-            rows.append({"steps": steps, "text": text, "synth_ms": round(synth_ms, 1),
+            audio_s = audio.size / tts.rate
+            rows.append({"speed": speed, "text": text, "synth_ms": round(synth_ms, 1),
                          "audio_s": round(audio_s, 2), "rtf": round(synth_ms / 1000 / max(audio_s, 0.01), 3)})
     peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
     return {"load_ms": round(load_ms, 1), "peak_rss_mb": round(peak_mb, 1), "voice": voice, "rows": rows}

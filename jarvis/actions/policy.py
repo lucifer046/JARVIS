@@ -1,17 +1,21 @@
-"""The policy: ALLOW, COUNTDOWN, CONFIRM or DENY for an action. Plain code, no model involved (safety.md §1).
+"""The policy: ALLOW, COUNTDOWN, FINGERPRINT, CONFIRM or DENY for an action. Plain code, no model (safety.md §1).
 
-The answer depends on the action's risk class, your safety level, and who asked (D128):
-               read    view    change    loss        floor       always    deny
-  ask          ALLOW   ALLOW   CONFIRM   CONFIRM     CONFIRM     CONFIRM   DENY
-  task         ALLOW   ALLOW   ALLOW     CONFIRM     CONFIRM     CONFIRM   DENY     (default)
-  free         ALLOW   ALLOW   ALLOW     COUNTDOWN   COUNTDOWN   CONFIRM   DENY
+The answer depends on the action's risk class, your safety level, and who asked (D128, D174):
+               read    view    change    loss        floor       always      deny
+  ask          ALLOW   ALLOW   CONFIRM   CONFIRM     CONFIRM     CONFIRM     DENY
+  task         ALLOW   ALLOW   ALLOW     CONFIRM     CONFIRM     CONFIRM     DENY     (default)
+  free         ALLOW   ALLOW   ALLOW     COUNTDOWN   COUNTDOWN   COUNTDOWN*  DENY
 COUNTDOWN: Jarvis says what it is about to do and waits COUNTDOWN_S; "stop" or a key press cancels it
-(services/controls.py countdown). At "free" even "floor" (shut down, a terminal, unknown shell commands, WhatsApp
-sends) only counts down (D129, owner's choice); "always" (risky clicks: Pay, Buy, Send …) asks at every level;
-"deny" is never done. A remote origin (phone,
-later) is capped at "task". Shell commands get their own analysis first (D62): an allowlist of read-only
-commands runs, a deny list never runs, and anything unknown asks. "free" goes back to "task" whenever
-Jarvis starts (main.py), so it is never on by surprise.
+(services/controls.py countdown). D174 (2026-11-24, owner: "for free mode it shouldn't ask me questions", F166):
+at "free" nothing asks yes or no, except two things that still ask at every level:
+  - deleting or moving your files (FILES_ALWAYS_ASK: trash, organize, move);
+  - * a click that spends money (Pay, Buy, Order, Checkout …: money_words).
+A paired phone (origin "remote:<id>", v1.28) may use "free" too, but its countdown is a FINGERPRINT: no spoken
+countdown (nobody at the PC may hear it, D163) and no question; the phone opens its fingerprint prompt at once and
+the action runs on a signed yes. At "task" and "ask" a phone's risky actions ask as before (yes needs the
+fingerprint). "deny" is never done. Shell commands get their own analysis first (D62): an allowlist of read-only
+commands runs, a deny list never runs, and anything unknown asks (counts down at "free").
+The level you choose, "free" too, stays after a restart (D150, owner's choice).
 """
 
 import shlex
@@ -21,6 +25,12 @@ from jarvis.actions.registry import Action, Spec
 
 LEVELS = ("ask", "task", "free")
 PROTECTED_SETTINGS = {"safety.level"}  # only you change these (UI, ctl, a spoken control word) — never an action
+PROTECTED_SECTIONS = ("phone.",)  # v1.28 (D163): every phone setting too (who may reach Jarvis, which folders)
+
+
+def protected(key) -> bool:
+    """True for a setting only you may change (never an action, never a phone)."""
+    return key in PROTECTED_SETTINGS or str(key).startswith(PROTECTED_SECTIONS)
 
 # D62: read-only commands that may run without asking (first word only; arguments are still checked)
 SHELL_ALLOW = {"ls", "cat", "head", "tail", "wc", "df", "du", "free", "uptime", "date", "whoami", "pwd", "echo",
@@ -32,22 +42,42 @@ SHELL_DENY = {"rm", "rmdir", "dd", "mkfs", "shred", "kill", "pkill", "killall", 
               "umount", "fdisk", "parted", "wipefs", "curl", "wget"}
 SHELL_META = set(";|&><`$(){}\\\n")  # pipes, redirects, substitution: commands run without a shell, so refuse
 
+# D174 (owner's rule, F166): what still asks yes or no at "free". Deleting or moving files ("from my file system")…
+FILES_ALWAYS_ASK = {"files.trash", "files.organize", "files.move"}
+# … and a click that spends money: these words in what is clicked (Send, Delete, Post … only count down at "free")
+MONEY_WORDS = {"pay", "buy", "purchase", "order", "checkout", "subscribe", "donate", "payment"}
+
+
+def money_words(action: Action) -> bool:
+    """Does this action click or press something that spends money ("Pay now", "Place order", "Buy")?"""
+    text = " ".join(str(v) for v in action.args.values() if isinstance(v, str)).lower()
+    words = set("".join(c if c.isalnum() else " " for c in text).split())
+    return bool(words & MONEY_WORDS)
+
 
 @dataclass
 class Verdict:
     """The policy's answer for one action."""
-    decision: str  # ALLOW | COUNTDOWN | CONFIRM | DENY
+    decision: str  # ALLOW | COUNTDOWN | FINGERPRINT | CONFIRM | DENY
     reason: str
 
 
 def classify(action: Action, spec: Spec, level: str) -> Verdict:
-    """ALLOW / CONFIRM / DENY for `action` at safety `level` (ask | task | free)."""
+    """ALLOW / COUNTDOWN / FINGERPRINT / CONFIRM / DENY for `action` at safety `level` (ask | task | free)."""
+    verdict = _classify(action, spec, level)
+    if verdict.decision == "COUNTDOWN" and action.origin.startswith("remote:"):
+        # D174: a phone's countdown would be spoken at the PC, where nobody may hear it; the owner's fingerprint on
+        # the phone stands in for it (the phone opens its prompt by itself; no yes-or-no question)
+        return Verdict("FINGERPRINT", f"{verdict.reason}; from the phone: your fingerprint, no question")
+    return verdict
+
+
+def _classify(action: Action, spec: Spec, level: str) -> Verdict:
+    """The verdict as if asked at the PC (classify turns a phone's COUNTDOWN into FINGERPRINT)."""
     if level not in LEVELS:
         level = "ask"  # an unknown level is treated as the safest one
-    if action.origin.startswith("remote:") and level == "free":
-        level = "task"  # phones can never use "free" (remote-control-future.md §5)
     risk = spec.risk_of(action.args) if spec.risk_of else spec.risk
-    if spec.kind == "jarvis.setting" and action.args.get("key") in PROTECTED_SETTINGS:
+    if spec.kind == "jarvis.setting" and protected(action.args.get("key")):
         return Verdict("DENY", f"{action.args.get('key')} can only be changed by you directly")
     if spec.kind == "shell.run":
         risk, why = shell_risk(str(action.args.get("command", "")))
@@ -66,8 +96,13 @@ def classify(action: Action, spec: Spec, level: str) -> Verdict:
         # question can only be answered by a key or a button (Super Y, Yes on the overlay, or Super Z + "yes"):
         # someone else talking near the mic still can't change anything, because a guest's "yes" is refused.
         return Verdict("CONFIRM", "voice not recognised: a key or a button must answer")
+    if spec.kind in FILES_ALWAYS_ASK and risk != "read":  # D174: your files are deleted or moved: asks at every level
+        return Verdict("CONFIRM", f"{spec.title}: deleting or moving your files always asks")
     if risk == "always":
-        return Verdict("CONFIRM", f"{spec.title}: always asks")
+        # D174: Send, Delete, Post … only count down at "free" (not for WhatsApp's own auto runner: it keeps a draft)
+        if level == "free" and not money_words(action) and action.origin != "whatsapp":
+            return Verdict("COUNTDOWN", "safety level 'free': said first, and 'stop' cancels it")
+        return Verdict("CONFIRM", f"{spec.title}: always asks" + (" (it spends money)" if money_words(action) else ""))
     if risk == "floor":  # D129 (owner's choice): at "free" said first, and "stop" cancels it
         # ... except WhatsApp's own auto runner (origin "whatsapp"): a send that broke a limit is never counted down
         # and sent; it asks, and the runner then keeps it as a draft (services/whatsapp_auto.py)

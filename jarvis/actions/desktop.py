@@ -12,7 +12,7 @@ they all see the same window even if the focus moves meanwhile.
 
 from jarvis.actions import browser as browser_actions
 from jarvis.actions.registry import Spec, register
-from jarvis.hands import apps, hyprland, keymouse, tools
+from jarvis.hands import apps, hyprland, keymouse, system, tools
 
 VERIFY_WAIT_S = 1.0  # the compositor applies a dispatch within a few frames; look again for up to 1 s
 
@@ -86,7 +86,7 @@ def _close_workspace(args: dict) -> str:
 
 
 def _describe_close_workspace(args: dict) -> str:
-    """'close Google Chrome 'Meet', YouTube on workspace 5 (your Claude session stays open)'."""
+    """'close Google Chrome 'Meet', YouTube on workspace 5' (a terminal running Claude Code stays open, F26)."""
     try:
         targets = apps.on_workspace(str(args.get("number", "")), list(args.get("keep") or []))
     except (tools.Unavailable, RuntimeError):
@@ -100,6 +100,64 @@ register(Spec(
     run=_close_workspace, describe=_describe_close_workspace,
     args={"number": "workspace number", "keep": "app names to leave open (optional)"},
     example={"number": "99"},  # an empty workspace: nothing to close
+))
+
+
+# ---------- A. close everything (and then shut down) ----------
+
+THEN = {"shutdown": ("poweroff", "shut down the computer"), "restart": ("reboot", "restart the computer")}
+
+
+def _app_counts(windows: list) -> str:
+    """'Chrome ×3, Code, Files, Claude' (short app names, most windows first)."""
+    counts: dict[str, int] = {}
+    for window in windows:
+        name = window.app.rsplit(".", 1)[-1].split("-")[0] or window.title[:20]
+        counts[name] = counts.get(name, 0) + 1
+    ordered = sorted(counts.items(), key=lambda item: -item[1])
+    return ", ".join(f"{name} ×{n}" if n > 1 else name for name, n in ordered)
+
+
+def _describe_close_all(args: dict) -> str:
+    """The one read-back for the whole plan: 'close 9 windows on 4 workspaces (Chrome ×3, Code …) and then shut down
+    the computer; your Claude Code terminal stays open, and shutting down ends it'."""
+    try:
+        targets, kept = apps.everything(list(args.get("keep") or []))
+    except (tools.Unavailable, RuntimeError):
+        targets, kept = [], []
+    spaces = len({w.workspace for w in targets})
+    said = (f"close {len(targets)} window{'s' if len(targets) != 1 else ''} on {spaces} workspace"
+            f"{'s' if spaces != 1 else ''} ({_app_counts(targets)})") if targets else "close nothing (no windows open)"
+    if then := THEN.get(str(args.get("then") or "")):
+        said += f" and then {then[1]}"
+    protected = [w for w in kept if apps.protected(w)]
+    if protected:
+        said += "; your Claude Code terminal stays open" + (", and shutting down ends it" if args.get("then") else "")
+    return said
+
+
+def _close_all(args: dict) -> str:
+    """Close every window on every workspace at once (Claude is hidden, F133), then shut down or restart if asked,
+    but never while an app is still open asking you to save: that would lose your work."""
+    closed, left = apps.close_everything(list(args.get("keep") or []))
+    then = THEN.get(str(args.get("then") or ""))
+    if left:
+        names = _app_counts(left)
+        stop = f", so I didn't {then[1].replace(' the computer', '')}" if then else ""
+        raise RuntimeError(f"{names} {'is' if len(left) == 1 else 'are'} still open (asking you to save?){stop}")
+    said = f"Closed {len(closed)} window{'s' if len(closed) != 1 else ''}." if closed else "Nothing was open."
+    if then:
+        return said + " " + system.power(str(args["then"]))
+    return said
+
+
+register(Spec(
+    # F134: one action, one question (or one countdown at "free") for the whole plan, instead of one per workspace
+    # plus one for the shutdown. "floor": every app on the computer closes, so it always asks or counts down.
+    kind="windows.close_all", title="Close every app on every workspace (then shut down or restart)", risk="floor",
+    run=_close_all, describe=_describe_close_all,
+    args={"keep": "app names to leave open (optional)", "then": "optional: shutdown or restart afterwards"},
+    example={"keep": ["*"], "then": ""},  # "*" keeps every window: nothing is closed, nothing shuts down
 ))
 
 
@@ -331,7 +389,7 @@ register(Spec(
 ))
 
 
-MINIMIZED = "special:minimized"  # Hyprland has no real minimize: a hidden workspace (Kayra's way)
+MINIMIZED = apps.MINIMIZED  # Hyprland has no real minimize: a hidden workspace (Kayra's way)
 
 
 def _minimize(args: dict) -> str:

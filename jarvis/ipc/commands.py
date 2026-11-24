@@ -11,29 +11,31 @@ import json
 import os
 from collections.abc import Callable
 
-from jarvis.actions import diagnose, memory, research
+from jarvis.actions import diagnose, memory, registry, research
 from jarvis.actions import gate as gate_module
 from jarvis.actions.policy import LEVELS
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.core import config, log, paths, tasks
+from jarvis.ipc.devices import DeviceCommands
 from jarvis.ipc.whatsapp_commands import WhatsAppCommands
 from jarvis.services import browser as browser_service
 from jarvis.services import controls, history, learning, speaking
-from jarvis.services.conversation import Conversation, known_actions
+from jarvis.services.conversation import Conversation
 from jarvis.stt import repair
-from jarvis.tts.supertonic import VOICES
+from jarvis.tts.phonon import VOICE_NAMES, VOICES
 from jarvis.whatsapp.channel import Channel
 
 # the panel's on/off switches -> the control words that turn them (on, off); services/controls.py
-SWITCHES = {"text_only": ("mute_voice", "unmute_voice"), "standby": ("standby", "wake")}
+SWITCHES = {"text_only": ("mute_voice", "unmute_voice"), "standby": ("standby", "wake"),
+            "gestures": ("gesture_on", "gesture_off")}  # v1.27: the companion panel's Gestures button
 # API keys the web UI may set (write-only: their values are never sent back to any client)
-SECRET_NAMES = ("ASSEMBLYAI_API_KEY", "GROQ_API_KEY", "ANTHROPIC_API_KEY")
+SECRET_NAMES = ("ASSEMBLYAI_API_KEY", "GROQ_API_KEY", "ANTHROPIC_API_KEY", "NTFY_TOPIC")  # NTFY_TOPIC: v1.26
 
 logger = log.get("commands")
 
 
-class Commands(WhatsAppCommands):
+class Commands(WhatsAppCommands, DeviceCommands):
     """The command table: name -> handler. Built by the daemon, served by ipc/socket.py and ipc/web.py."""
 
     def __init__(self, conversation: Conversation, snapshot: Callable[[], dict], stop: asyncio.Event,
@@ -162,7 +164,7 @@ class Commands(WhatsAppCommands):
 
     async def cmd_actions(self, args: dict, origin: str) -> list:
         """list every action Jarvis can do, with its risk class"""
-        return known_actions()
+        return registry.known_actions()
 
     async def cmd_audit(self, args: dict, origin: str) -> list:
         """count=… the last entries of the audit log (what was allowed, asked, refused, run)"""
@@ -181,9 +183,17 @@ class Commands(WhatsAppCommands):
         return {key: config.get(key)}
 
     async def cmd_settings(self, args: dict, origin: str) -> dict:
-        """all settings + the choices for them (voices, engines, levels) + which API keys are set (never values)"""
-        return {"settings": config.load(), "voices": VOICES, "stt_engines": ["auto", "cloud", "local"],
+        """all settings + the choices for them (voices and their Phonon names, levels) + which API keys are set
+        (never values)"""
+        return {"settings": config.load(), "voices": VOICES,
+                "voice_names": {slot: name for slot, (name, _) in VOICE_NAMES.items()},  # D178: "M1" -> "Edwin"
                 "levels": list(LEVELS), "secrets": {name: bool(config.secret(name)) for name in SECRET_NAMES}}
+
+    async def cmd_settings_schema(self, args: dict, origin: str) -> list:
+        """what each setting is (kind, choices, range, a help line, protected): the phone's Advanced section"""
+        from jarvis.ipc import settings_schema  # here: only the phone asks for it
+
+        return settings_schema.schema()
 
     async def cmd_set_secret(self, args: dict, origin: str) -> str:
         """name=… value=… store an API key in ~/.jarvis/config/secrets.env (empty value removes it)"""
@@ -279,7 +289,7 @@ class Commands(WhatsAppCommands):
         return "fresh conversation"
 
     async def cmd_switch(self, args: dict, origin: str) -> str:
-        """name=text_only|standby on=true|false the panel's switches; the same as saying "text only" / "go to sleep" """
+        """name=text_only|standby|gestures on=true|false the panel's switches; the same as saying "text only" … """
         name, on = str(args.get("name", "")), args.get("on") in (True, "true", "on", 1)
         words = SWITCHES.get(name)
         if not words:

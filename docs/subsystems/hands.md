@@ -28,7 +28,7 @@ The sentence is parsed once. Names are never guessed (apps resolve from XDG desk
 | Screenshots | full/region/window | `grim` (+ `slurp`) |
 | Timers / reminders / notifications | set, list, cancel | `omarchy-reminder`, `omarchy-notification-send`, notification log child process (reaped by handle) |
 | System info | battery, RAM, disk, CPU, IP, GPU | sysfs/`/proc` (battery from sysfs, no subprocess on hot paths), `psutil`; answered deterministically in ~1 ms |
-| Files | find / open / recent / space / duplicates / organize Downloads (built, v1.26 `actions/files.py`, D151); create / delete / move / rename later | stdlib + `xdg-open`; home folder only, never hidden or tool folders; walks bounded (300 k entries, 6 s); organize asks (`loss`) and can be undone; delete/move/rename will CONFIRM, trash not rm, and Claude may propose them (D151 changes the old "model may never propose") |
+| Files | find / open / recent / space / duplicates / organize Downloads (v1.26 `actions/files.py`, D151); trash / move / rename / create / convert / summarize (v1.26 `actions/file_edit.py`, D152) | stdlib + `xdg-open`; home folder only, never hidden or tool folders; walks bounded (300 k entries, 6 s); organize asks (`loss`) and can be undone; trash (the desktop Trash, never rm) asks at ask and task, move / rename / create / convert ask at "ask"; each can be undone; Claude may propose them (D151) |
 | Power | shutdown/restart/lock/sleep | CONFIRM; **power-target boundary** (Kayra): "shutdown" for Jarvis ≠ for the computer |
 | Voice settings | voice gender/speed, safety level, mode | local control layer |
 | Undo | pop last action | Kayra undo stack |
@@ -89,9 +89,18 @@ Kayra's pattern: fake compositor + recording runner (unit tier never touches the
 Actions: `actions/desktop.py` (families A, B), `actions/system.py` (C–G) and `actions/screen.py` (L, v1.11: describe, read, copy text, click by text with risky words always asking, screenshots). Undo (M, v1.11): last 10 reversible actions from the last 5 minutes; irreversible ones say so. Sentences: `brain/fastpath/rules.py`. Probe: `python usertests/hands.py` (dry run) / `--live`. Not built yet: per-app volume, audio-output switch, display resolution/scale, screen recording, Bluetooth connect by name, reading notifications, "shut down in 30 minutes", layouts and "what's open where" beyond the list.
 
 ## 8c. Fixes 2026-11-21 (BUGS.md F26, F35, F36)
-- **Protected windows (F26):** the Claude app (class with "anthropic" or "claude") and a terminal whose title says
-  "claude" (a Claude Code session) are never closed by Jarvis (`hands/apps.py protected`, checked in
-  `close_windows`, so every close path refuses). Moving or focusing them is still allowed.
+- **Protected windows (F26):** a terminal whose title says "claude" (a Claude Code session) is never closed by Jarvis
+  (`hands/apps.py protected`, checked in `close_windows`, so every close path refuses). Moving or focusing it is
+  still allowed.
+- **The Claude desktop app (F133):** "close" means taking its window off the screen: it is moved to the hidden
+  `special:minimized` workspace (`apps.HIDE_ONLY`), never closed or quit, so its background process keeps running.
+  "close claude" says "Claude is off your screen (it keeps running in the background)".
+- **Close everything (F134):** `windows.close_all {keep, then}` (floor: one question, or one countdown at free)
+  closes every window on every workspace in one step: all close requests go out at once (apps still get to save),
+  then one wait (6 s). A window still open (asking to save) is never forced, and `then` (shutdown / restart) is
+  then NOT done: Jarvis names the app instead. Minimized windows and a Claude Code terminal are left; the read-back
+  says the terminal ends with a shutdown. Instant rule: "close everything (except X) (and shut down / restart)";
+  Claude's `apps` tool has op close_all. The usertest example keeps "*" (closes nothing).
 - **Closing by workspace (F26):** `app.close` takes an optional `workspace` (only that app's windows there), and
   `windows.close_workspace` closes every window on a workspace except protected ones and the apps in `keep`
   (floor: always asks). The question names each window and the workspace. `windows.list` gives each window's
@@ -100,6 +109,11 @@ Actions: `actions/desktop.py` (families A, B), `actions/system.py` (C–G) and `
   the words ("the Meet tab" when that tab is in front of its browser window). None or several matches are said;
   a tab behind others needs the browser part (v1.20).
 - **Screen reading (F35):** every layer named `jarvis-…` (overlay, input, speech bubble) is left out of the OCR.
+- **Reading for a brain (F122):** an instant "read this" rule speaks at most 80 words. When a brain asks
+  (`screen.read full=true`), it gets up to 1500 words, read with Tesseract's page mode (`--psm 3`) in its own
+  reading order, so a side panel comes out as one block instead of being mixed with the rest of the window.
+  Clicking by text still uses the sparse mode (`--psm 11`), which finds lone buttons best. A call's chat is read
+  from the page instead (`web.call_chat`, browser.md).
 
 ## 8d. The screen agent (v1.30, D140, D141)
 When the page's accessibility tree and OCR can't find a thing (an icon, an empty search box, Chrome's own share

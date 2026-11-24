@@ -4,14 +4,15 @@
 //
 //   qs -p ui/quickshell          (the Jarvis daemon starts this itself when companion.enabled = true)
 //
-//   drag         move it anywhere, any corner (the place and size are remembered)
+//   drag         move it anywhere, any corner (the place is remembered)
 //   click        talk (click again to send); while Jarvis thinks, works or speaks: stop
 //   right-click  stop (the owner's choice; Auren poked)
-//   scroll       bigger or smaller
 //   hover        wakes it up and shows a hint
 //
 // Which character shows is companion.character (jarvis, panda, owl or penguin); it switches live, like
-// every [companion] setting. The place is kept in $JARVIS_COMPANION_PLACE (~/.jarvis/data/companion.json,
+// every [companion] setting, and so does companion.size (small, medium or large: set in the web UI's
+// Settings or the bar panel; D167 replaced the scroll-wheel resize).
+// The place is kept in $JARVIS_COMPANION_PLACE (~/.jarvis/data/companion.json,
 // set by the daemon). It fades after a quiet while and sleeps after a longer one.
 //
 // Three surfaces (all click-through except the character and the Yes/No buttons):
@@ -21,7 +22,7 @@
 //   jarvis-input    full-screen and transparent; only the character's box takes clicks. Dragging
 //                   uses it, because a surface that moves under the pointer gives jumpy coordinates.
 //   jarvis-bubble   the speech bubble.
-// Remote control for the bar panel:  qs -p ui/quickshell ipc call companion show|hide|toggle|poke|reset|size <0.6..2.2>
+// Remote control for the bar panel:  qs -p ui/quickshell ipc call companion show|hide|toggle|poke|reset
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -41,7 +42,7 @@ ShellRoot {
   // the [companion] settings, with the defaults of jarvis/core/config.py until the daemon answers
   readonly property var prefs: Object.assign({ character: "jarvis", bubble: true, sleep_animation: false,
                                                idle_opacity: 0.45, fade_after_s: 12, sleep_after_s: 240,
-                                               calm: false }, jarvis.prefs)
+                                               calm: false, size: "medium" }, jarvis.prefs)
   readonly property string placePath: Quickshell.env("JARVIS_COMPANION_PLACE")
                                       || Quickshell.env("HOME") + "/.jarvis/data/companion.json"
   FileView {
@@ -56,7 +57,6 @@ ShellRoot {
       id: place
       property real x: -1          // -1 = not placed yet: the bottom-right corner
       property real y: -1
-      property real size: 1
       property bool hidden: false
     }
   }
@@ -101,7 +101,10 @@ ShellRoot {
   // ---------- where it is ----------
   property bool hovered: false
   readonly property bool dragging: area.dragging
-  readonly property real u: Math.round(6 * Math.max(0.6, Math.min(2.2, place.size)) * 2) / 2
+  // u = screen pixels per pixel-art unit; the characters are 16 x 13 units. companion.size picks it
+  // (D167, bug F148): 6 was the old fixed size, far too big on a scaled screen (2.25x: 1280 x 800 logical),
+  // so medium is 4 and 6 stays as large. Anything unknown counts as medium.
+  readonly property real u: ({ small: 3, medium: 4, large: 6 })[prefs.size] || 4
   property real posX: 0
   property real posY: 0
   property bool placeReady: false
@@ -254,11 +257,6 @@ ShellRoot {
         if (button === Qt.LeftButton) root.clicked()
         else if (button === Qt.RightButton) jarvis.send("cancel")   // right-click = stop (owner's choice)
       }
-      onWheel: (wheel) => {
-        if (held || wheel.angleDelta.y === 0) return
-        var f = wheel.angleDelta.y > 0 ? 1.1 : 1 / 1.1
-        place.size = Math.max(0.6, Math.min(2.2, place.size * f))
-      }
     }
   }
 
@@ -298,7 +296,7 @@ ShellRoot {
     if (follow > 0) return "Listening for a follow-up… " + Math.ceil(follow * jarvis.followSeconds) + " s"
     if (jarvis.dictating) return "Dictating"
     if (now < captionUntil) return lastCaption
-    if (hovered && hoverHint.shown) return "Click to talk · drag to move · scroll to resize"
+    if (hovered && hoverHint.shown) return "Click to talk · drag to move"
     return ""
   }
   readonly property string bubbleHint: awaiting ? "Or Super+Y for yes"
@@ -457,10 +455,8 @@ ShellRoot {
     function hide(): string { place.hidden = true; return "hidden" }
     function toggle(): string { place.hidden = !place.hidden; return place.hidden ? "hidden" : "shown" }
     function poke(): string { mascot.poke(); return "poked" }
-    function size(value: real): string { place.size = Math.max(0.6, Math.min(2.2, value)); return String(place.size) }
-    function reset(): string {   // back to the bottom-right corner, normal size
+    function reset(): string {   // back to the bottom-right corner (the size is companion.size)
       area.cancelDrag()
-      place.size = 1
       if (!input.screen) return "no screen"
       root.posX = input.screen.width - mascot.implicitWidth - 24
       root.posY = input.screen.height - mascot.implicitHeight - 24
@@ -468,7 +464,7 @@ ShellRoot {
       return "reset"
     }
     function state(): string {
-      return JSON.stringify({ hidden: place.hidden, size: place.size, x: root.posX, y: root.posY, mood: mascot.mood,
+      return JSON.stringify({ hidden: place.hidden, size: root.prefs.size, x: root.posX, y: root.posY, mood: mascot.mood,
                               character: root.kind, drowsy: root.drowsy, asleep: root.asleep })
     }
   }

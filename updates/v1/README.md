@@ -30,10 +30,14 @@ Steps come from [BUILD-ORDER.md](../../docs/overview/BUILD-ORDER.md). When a ste
 | [v1.23](v1.23.md) | Site skills and recipes | M5 | **done** (benchmark 8/8 live; Google API lane needs your OAuth; your live try pending) | 2026-11-21 |
 | [v1.24](v1.24.md) | Long-term memory | M6 | **done** (memory model downloads with `python setup.py`; your live try pending) | 2026-11-21 |
 | [v1.25](v1.25.md) | Proactive, research, scenes | M6 | **done** (research's report writing not tried live: it uses your Claude plan; your live try pending) | 2026-11-21 |
-| [v1.26](v1.26.md) | System services | M6 | **partly done**: diagnosis, background tasks + Tasks page, backups, status report, file tools part 1 (D151); the rest still to do (see the log) | 2026-11-21 |
+| [v1.26](v1.26.md) | System services | M6 | **done** (KDE Connect deferred by you): diagnosis, tasks, backups, status (D139); file tools (D151); file changes, sysadmin, security check, dry run, notes, phone push (D152); part 4 (2026-11-24, D161): study tools, one inbox, local-model control; known issues of v1.26 / v1.27 fixed (D162) | 2026-11-24 |
 | [v1.30](v1.30.md) | Screen agent: see, move the pointer, click (built before v1.27–v1.29, D140) | M7 | **done** in code and tests (bugs F38–F59 fixed, several found in live tests; Jarvis restarted on it 11:04; your live try pending: Meet join, share through Chrome's dialog, YouTube search, the faster hearing) | 2026-11-21 |
-| v1.27 | Hand gesture | M6 | not started | — |
-| v1.28 | Phone and LAN access (D71) | M7 | not started | — |
+| [v1.27](v1.27.md) | Hand gesture | M6 | **done** (Kayra's suites pass on Jarvis's copy; your live camera try pending) | 2026-11-21 |
+| [gesture accuracy](gesture-accuracy.md) | Gesture accuracy upgrade: camera input, palm centre, tuned on your hand, 3D pinch, no clicks at the picture's edge ([plan](../../docs/planning/gesture-accuracy.md)) | M6 | **done** (D164; the optional GPU model not recommended now; a fixed exposure for 30 fps at night still to try) | 2026-11-24 |
+| [v1.28](v1.28.md) | Phone access, PC side (D163, D165) | M7 | **done** (proven with a fake phone over the real listener; the app is v1.31 / v1.32) | 2026-11-24 |
+| [v1.31](v1.31.md) | Phone app, part 1 (D166) | M7 | **done**: on your phone over Wi-Fi, pairing, voice and the fingerprint yes work (F146, F147 fixed on the way); mobile data via Tailscale not yet tried | 2026-11-24 |
+| [v1.33](v1.33.md) | Phone app redesign and app icon (D168, built before v1.32; [plan](../../docs/planning/phone-app-redesign.md)) | M7 | **done** (the web's look in all 8 character looks, the full reactor, Chat page, arc-reactor icon; installed on your phone; then F150 pill overshoot and F151 lag fixed (D169), arm64 APK 36 MB; then F152 mid-slide freezes and F153 detail faults fixed (D170, D172: drawing measured on your phone, 19.9 -> 2.4 ms a frame, 122 fps), Home dock one talk bar (D171); your feel-test pending) | 2026-11-24 |
+| [v1.32](v1.32.md) | Phone app, part 2 | M7 | **part 1 done** (Settings on the phone, D175; installed; your look at it pending); the rest of v1.32 to do; D176: local speech engine removed, hands-free paused; D178: Phonon replaces Supertonic as the voice | 2026-11-25 |
 | v1.29 | Ship it | M7 | not started | — |
 
 v1 is complete when v1.29 is done. Then v2 starts.

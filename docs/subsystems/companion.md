@@ -37,8 +37,10 @@ most (hands-free, voice, safety level, brains). Both must work with the web UI a
 "plain orb" choice for anyone who wants no character).
 - A layer-shell overlay on every workspace, never takes keyboard focus, click-through everywhere
   except the character and the bubble's buttons (Auren's input mask).
-- **Moves and remembers:** drag to move, scroll to resize, place and size remembered
-  (`~/.jarvis/data/companion.json`; owner preferences in `~/.jarvis/config/config.toml` `[companion]`).
+- **Moves and remembers:** drag to move, place remembered (`~/.jarvis/data/companion.json`; owner
+  preferences in `~/.jarvis/config/config.toml` `[companion]`). **Size** is the setting `companion.size`
+  (small | medium | large = 3 | 4 | 6 px per pixel-art unit; medium the default), picked in the web UI's
+  Settings or the bar panel and followed live (D167, bug F148: it replaced the scroll-wheel resize).
 - **Fades** after 12 s idle, **sleeps** after 4 min (sleep animation optional, ~6 % CPU in Auren).
 - **Bubble:** live transcript while listening, what you said while thinking, the caption while
   speaking, the question with Yes / No while waiting. Plain text only.
@@ -144,7 +146,7 @@ faded; sleep animation optional (Auren: ~6 %). Nothing animates while the charac
 ## 9. Done when (v1.18)
 - The owner has chosen the Jarvis character from shown ideas, and it has every pose in §3.2.
 - Auren, Veyra and the plain orb can be picked on the panel and switch live.
-- Drag, resize, remembered place, fade and sleep work; Yes / No works from the bubble and the panel.
+- Drag, size (D167), remembered place, fade and sleep work; Yes / No works from the bubble and the panel.
 - The bar panel's pages work with the keyboard and the mouse, and every switch takes effect live.
 - Works with the web UI and browser closed; the budget in §8 is met and measured.
 
@@ -167,7 +169,7 @@ faded; sleep animation optional (Auren: ~6 %). Nothing animates while the charac
 | 1. Character | **Arc-reactor bot** (idea 1 of 3 shown as a gallery): navy body, brass trim, dark faceplate with cyan LED eyes, the chest ring as the state light. Default voice **M1** ("voice follows character" on) |
 | 2. Process | **Jarvis's own `qs` process** (as before); the daemon starts it when `companion.enabled` |
 | 3. Right-click | character: **stop**; bar icon: **open the web UI** |
-| 4. Place / shares | **bottom-right**, drag to any corner (place and size remembered); **kept out of shares** by Hyprland's `no_screen_share` layer rule (black box in a share, visible on your screen) |
+| 4. Place / shares | **bottom-right**, drag to any corner (place remembered; size is `companion.size`, D167); **kept out of shares** by Hyprland's `no_screen_share` layer rule (black box in a share, visible on your screen) |
 | 5. Sleep animation | **off** by default |
 | 6. Plain orb | **kept** as the fourth choice |
 | 7. Panel extras | **Fresh conversation** button, **today's numbers** on the Brain page, **voice follows character** on |

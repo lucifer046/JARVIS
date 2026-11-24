@@ -43,13 +43,13 @@ onMounted(load);
 
 <template>
   <div class="page">
-    <div class="head rise">
+    <div class="head">
       <div><h1>Screen &amp; browser</h1>
         <p class="muted">Your Chrome profiles, the pages Jarvis is working in, screen sharing and saved recipes.</p></div>
       <button class="btn" @click="load"><Icon name="undo" :size="15" />Refresh</button>
     </div>
 
-    <section class="card strip rise" data-i="1">
+    <section class="card strip">
       <div class="read"><span class="icon-chip"><Icon name="globe" :size="15" /></span>
         <div><span class="big">{{ counts.connected }}</span><span class="label">profiles connected</span></div></div>
       <div class="read"><span class="icon-chip"><Icon name="text" :size="15" /></span>
@@ -60,10 +60,10 @@ onMounted(load);
         <div><span class="big">{{ counts.bench }}</span><span class="label">last benchmark run</span></div></div>
     </section>
 
-    <p v-if="info && info.problem" class="card warnline rise">Browser control unavailable: {{ info.problem }}</p>
+    <p v-if="info && info.problem" class="card warnline">Browser control unavailable: {{ info.problem }}</p>
 
     <div class="grid">
-      <section class="card panel rise" data-i="2">
+      <section class="card panel">
         <h2>Profiles</h2>
         <div class="rows" v-if="info">
           <div v-for="p in info.profiles" :key="p.browser + p.folder" class="row">
@@ -80,7 +80,7 @@ onMounted(load);
         <p class="faint small">A profile connects when one of its Chrome windows is open. Say "in work profile" to use another.</p>
       </section>
 
-      <section class="card panel rise" data-i="3">
+      <section class="card panel">
         <div class="between"><h2>Pages Jarvis is driving</h2>
           <button class="btn small" @click="lookNow" :disabled="looking || !counts.tabs">
             <Icon name="play" :size="14" />{{ looking ? "Looking…" : "Look at it" }}</button></div>
@@ -97,7 +97,7 @@ onMounted(load);
         </figure>
       </section>
 
-      <section class="card panel rise" data-i="4">
+      <section class="card panel">
         <h2>Screen sharing</h2>
         <p class="small" v-if="info">Picker helper: <b>{{ pickerText[info.picker] || info.picker }}</b>
           <span v-if="info.picker !== 'installed'" class="faint"> (run <span class="mono">python run.py share setup</span>)</span></p>
@@ -112,7 +112,7 @@ onMounted(load);
         <p v-else class="faint empty">No share attempt yet. In a call, say "share my screen".</p>
       </section>
 
-      <section class="card panel rise" data-i="5">
+      <section class="card panel">
         <h2>Recipes</h2>
         <div class="rows" v-if="info && info.recipes.length">
           <div v-for="r in info.recipes" :key="r.name" class="row tab"><b>{{ r.name }}</b>

@@ -152,6 +152,15 @@ def call(directory: str, args: list[str], timeout: float = 15.0) -> dict | list:
     return command([*args, "--session-id", SESSION, "--socket", socket_of(directory)], timeout)
 
 
+def launch(directory: str, browser: str = "chrome") -> None:
+    """Open a new window of that profile on the browser's own new-tab page (no address is given, so no extra
+    tab: F155). Chrome starts when it isn't running. Raises Unavailable when the browser isn't installed."""
+    program = shutil.which(BROWSERS.get(browser, browser))
+    if not program:
+        raise Unavailable(f"{browser} isn't installed")
+    LAUNCH([program, f"--profile-directory={directory}"])  # F45: only the asked profile is ever launched
+
+
 def ensure(directory: str, browser: str = "chrome", wait_s: float = CONNECT_WAIT_S) -> None:
     """Make sure a profile is connected: if not, open a window in it and wait for its extension.
     Raises Unavailable with the reason (no extension in that profile, or it never connected)."""
@@ -164,12 +173,9 @@ def ensure(directory: str, browser: str = "chrome", wait_s: float = CONNECT_WAIT
     if not known:
         raise Unavailable(f"Open Browser Use isn't installed in that profile ({directory}); add it from "
                           f"{STORE_URL}")
-    program = shutil.which(BROWSERS.get(browser, browser))
-    if not program:
-        raise Unavailable(f"{browser} isn't installed")
     asked = known[0].get("displayName") or directory
     logger.info("opening a %s window in profile %s (%s) so its extension connects", browser, directory, asked)
-    LAUNCH([program, f"--profile-directory={directory}"])  # F45: only the asked profile is ever launched
+    launch(directory, browser)
     end = time.monotonic() + wait_s
     while time.monotonic() < end:
         time.sleep(0.5)
@@ -191,6 +197,7 @@ def open_tab(directory: str, url: str) -> int:
     """Open `url` in a new Jarvis tab of that profile; returns Chrome's tab id."""
     call(directory, ["name-session", "--name", SESSION])
     before = [t.get("id") for t in session_tabs(directory)]
+    every_before = {t.get("id") for t in _user_tabs_or_none(directory)}  # F118: the owner's tabs too
     for attempt in (1, 2):
         try:
             result = call(directory, ["open-tab", "--url", url], timeout=40)
@@ -199,6 +206,13 @@ def open_tab(directory: str, url: str) -> int:
                 raise Unavailable(f"Chrome didn't open a tab ({str(result)[:120]})")
             return int(tab)
         except Unavailable as error:
+            no_tab = "tab id" in str(error) or "didn't open" in str(error)
+            if no_tab and not isinstance(error, NotConnected) and (stray := _new_blank_tab(directory, every_before)):
+                # F118 (11-22 01:51): createTab gave no id, but its about:blank tab exists outside the Jarvis
+                # group, where F94's cleanup can't see it. Take that tab and load the page in it instead.
+                call(directory, ["claim-tab", "--tab-id", str(stray)])
+                navigate(directory, stray, url)
+                return stray
             # F94 (11-21 12:51, 12:56): OBU makes an about:blank tab first; when createTab then failed or gave no
             # id, that empty tab stayed on screen. Close any Jarvis tab that wasn't there before this try.
             with contextlib.suppress(Unavailable):
@@ -207,12 +221,28 @@ def open_tab(directory: str, url: str) -> int:
                     close_tabs(directory, keep=before)
             # F78 (Auren saw it too): right after profiles are reopened the extension's createTab answers with no
             # tab id; one more try a moment later works. Anything else, and the second failure, is raised.
-            no_tab = "tab id" in str(error) or "didn't open" in str(error)
             if attempt == 2 or isinstance(error, NotConnected) or not no_tab:
                 raise
             logger.info("Chrome gave no tab id for the new tab in %s; trying once more", directory)
             time.sleep(1)
     raise Unavailable("Chrome didn't open a tab")  # not reached; keeps the return type honest
+
+
+def _user_tabs_or_none(directory: str) -> list[dict]:
+    """user_tabs, or [] when they can't be read (only used to spot a stray new tab; never fatal)."""
+    try:
+        return user_tabs(directory)
+    except Unavailable:
+        return []
+
+
+def _new_blank_tab(directory: str, every_before: set) -> int | None:
+    """An about:blank tab that appeared during this open_tab call (not one of the tabs seen before it), or None.
+    Only such a tab is ever taken: the owner's own tabs, blank ones included, are never touched."""
+    for tab in _user_tabs_or_none(directory):
+        if tab.get("id") not in every_before and str(tab.get("url") or "") in ("about:blank", ""):
+            return int(tab["id"])
+    return None
 
 
 def navigate(directory: str, tab: int, url: str) -> None:

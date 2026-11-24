@@ -83,14 +83,18 @@ class Daemon:
 
     async def run(self) -> int:
         """Start every part, wait until asked to stop, then shut down in one place. Returns the exit code."""
-        from jarvis.actions import registry
+        from jarvis.actions import inbox, registry
         from jarvis.actions import share as share_actions
         from jarvis.actions import whatsapp as whatsapp_actions
+        from jarvis.ipc import devices
+        from jarvis.ipc.devices import DeviceCommands
+        from jarvis.ipc.phone import PhoneServer
         from jarvis.ipc.web import WebUI
         from jarvis.services import browser as browser_service
+        from jarvis.services import controls, screen_agent
         from jarvis.services import routines as routines_service
-        from jarvis.services import screen_agent
         from jarvis.services import whatsapp as whatsapp_service
+        from jarvis.services.gesture import host as gesture_host
 
         # 1. one Jarvis at a time; Ctrl+C / SIGTERM (systemd) both mean "stop"
         lock = take_lock()
@@ -117,6 +121,7 @@ class Daemon:
                          name="stall-watch").start()
         beat = asyncio.create_task(browser_service.heartbeat(self.bus))  # v1.20: browser connect/disconnect log
         daily = asyncio.create_task(routines_service.run(self.conversation))  # v1.25: briefing, wrap-up, alerts
+        inbox.start()  # v1.26 part 4: other apps' message notifications (sender and app only) for "who messaged me"
         web = WebUI(self.commands, self.bus, self.snapshot, int(config.get("ui.port")))
         try:
             port = await web.start()
@@ -125,6 +130,20 @@ class Daemon:
             web, port = None, None
         # 3. ears, voice, safety gate (the voice model loads in the background)
         self.conversation.start()
+        # 3b. phone access (v1.28, D163): its own HTTPS listener on the LAN and Tailscale addresses, only when
+        #     phone.enabled is on; "turn off phone access" and the Devices page switch it
+        phone = PhoneServer(self.commands, self.bus, self.snapshot, self.conversation)
+        DeviceCommands.PHONE["server"] = phone
+        controls.PHONE.update(switch=phone.switch, forget=devices.revoke_all)
+        try:
+            bound = await phone.start()
+            if bound:
+                print(f"Phone access: https://{bound[0]}:{config.get('phone.port')}")
+        except Exception as error:  # like the web UI: Jarvis runs without it
+            logger.error("phone access did not start: %s", error)
+        if config.get("gesture.enabled"):  # v1.27: off unless you chose it; the camera starts in a worker thread
+            gestures = asyncio.create_task(asyncio.to_thread(gesture_host.switch, True, self.bus.publish))
+            gestures.add_done_callback(lambda task: logger.info("gestures at start: %s", task.result()))
         # 4. the desktop companion: its own small Quickshell process that reconnects by itself (D102). It
         #    remembers its place and size in ~/.jarvis/data/companion.json (QML can't ask core/paths.py).
         overlay = None
@@ -149,11 +168,18 @@ class Daemon:
         sd_notify("STOPPING=1")
         self.state.update(stopping=True)
         await self.conversation.close()
+        if gesture_host.running():  # v1.27: the camera is released (its light goes out) before Jarvis exits
+            await asyncio.to_thread(gesture_host.switch, False, self.bus.publish)
+        with contextlib.suppress(Exception):  # phones first: their connections close before the web UI's
+            await phone.stop()
+        DeviceCommands.PHONE["server"] = None
+        controls.PHONE.update(switch=None, forget=None)
         if web:
             await web.stop()
         if overlay and overlay.poll() is None:
             overlay.terminate()
         server.close()
+        inbox.stop()
         await self.whatsapp.stop()
         monitor.cancel()
         stalls_stop.set()

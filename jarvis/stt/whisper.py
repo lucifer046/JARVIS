@@ -30,7 +30,9 @@ logger = log.get("stt")
 URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = "whisper-large-v3"
-MERGE_MODEL = "llama-3.1-8b-instant"  # the small, fast model that merges two disagreeing transcripts
+# the small, fast model that merges two disagreeing transcripts. F129: llama-3.1-8b-instant is gone from Groq (404:
+# every merge since 11-21 failed quietly and Groq's text was used); gpt-oss-20b with low reasoning answers in ~0.4 s
+MERGE_MODEL = "openai/gpt-oss-20b"
 CONFIDENT = 0.75  # default for stt.trust_above: AssemblyAI confidence at or above this = trust it without waiting
 TINY_CLIP_S = 1.5  # clips this short are where AssemblyAI returned nothing 12 % of the time: always ask Groq too
 AGREE = 0.85  # two transcripts this alike (0..1, by words) say the same thing
@@ -88,6 +90,13 @@ async def transcribe(pcm: bytes, key: str, hints: list[str] | tuple = (), timeou
     raw = roman(keep_spoken(data))  # Hindi may come back in Devanagari; Jarvis's rules and searches use Roman
     text, junk = clean(raw, said)
     language = str(data.get("language") or "")
+    global HINDI_TASK
+    HINDI_TASK = None
+    if language.lower() in HINDI_LIKE and junk != "letters from another script":
+        # F129: asked for Roman letters, Whisper writes Hindi names as English words ("To He Is Aashiq's" for
+        # "tu hi aashiqui"). The same recording asked as Hindi gives them in Devanagari: fetched in the background
+        # (the turn doesn't wait), for the brain (hindi_heard())
+        HINDI_TASK = asyncio.create_task(_hindi_script(pcm, key, said, timeout))
     if junk == "letters from another script" and language.lower() in HINDI_LIKE:
         again = await _ask(pcm, key, said, timeout, language="hi")
         raw = roman(keep_spoken(again))
@@ -95,6 +104,34 @@ async def transcribe(pcm: bytes, key: str, hints: list[str] | tuple = (), timeou
         junk = junk or "Urdu letters: asked again as Hindi"
     return {"text": text, "raw": raw, "language": language, "junk": junk,
             "ms": round((time.perf_counter() - start) * 1000, 1), "prompt": said}
+
+
+HINDI_TASK: asyncio.Task | None = None  # F129: the last Hindi turn's Devanagari transcript, still arriving
+
+
+async def _hindi_script(pcm: bytes, key: str, said: str, timeout: float) -> str:
+    """The recording transcribed as Hindi: the Devanagari text ("" when it fails or has no Devanagari)."""
+    try:
+        text = keep_spoken(await _ask(pcm, key, said, timeout, language="hi"))
+    except Exception as error:  # only a help for names: a failure changes nothing else
+        logger.info("Hindi transcript unavailable: %s", type(error).__name__)
+        return ""
+    if not re.search(r"[\u0900-\u097f]", text):
+        return ""
+    return text
+
+
+async def hindi_heard(wait_s: float = 1.2) -> str:
+    """The last turn's words in Devanagari if it was Hindi, waiting at most wait_s for them; "" otherwise.
+    Taken once: the next turn doesn't see this one's."""
+    global HINDI_TASK
+    task, HINDI_TASK = HINDI_TASK, None
+    if task is None:
+        return ""
+    try:
+        return await asyncio.wait_for(asyncio.shield(task), wait_s)
+    except (TimeoutError, asyncio.CancelledError):
+        return ""
 
 
 async def _ask(pcm: bytes, key: str, said: str, timeout: float, language: str = "") -> dict:
@@ -127,39 +164,51 @@ VIRAMA, NUKTA, MARKS = "्", "़", {"ं": "n", "ँ": "n", "ः": "h"}
 
 def roman(text: str) -> str:
     """Devanagari -> Roman letters the way Hinglish is typed ("तुम ही हो" -> "tum hi ho"); other letters stay.
-    A consonant carries "a" unless a vowel sign or virama follows, and a word's last "a" is dropped (Hindi
-    doesn't say it). Good enough for commands and song names; not a formal transliteration. The one converter:
-    the Hinglish rules (brain/fastpath/hinglish.py) use it too."""
-    out = []
-    for word in re.split(r"(\s+)", text):
-        letters, i = [], 0
-        while i < len(word):
-            ch = word[i]
-            if ch in CONSONANTS:
-                nxt = word[i + 1] if i + 1 < len(word) else ""
-                letters.append(WITH_NUKTA.get(ch, CONSONANTS[ch]) if nxt == NUKTA else CONSONANTS[ch])
-                if nxt == NUKTA:
-                    i, nxt = i + 1, (word[i + 2] if i + 2 < len(word) else "")
-                if nxt not in VOWEL_SIGNS and nxt != VIRAMA:
-                    letters.append("a")
-            elif ch in VOWEL_SIGNS:
-                letters.append(VOWEL_SIGNS[ch])
-            elif ch in VOWELS:
-                letters.append(VOWELS[ch])
-            elif ch in MARKS:
-                letters.append(MARKS[ch])
-            elif "०" <= ch <= "९":  # Devanagari digits: "वर्कस्पेस ५" is workspace 5
-                letters.append(str(ord(ch) - ord("०")))
-            elif ch in "।॥":  # the Hindi full stop
-                letters.append(".")
-            elif ch not in (VIRAMA, NUKTA):
-                letters.append(ch)
-            i += 1
-        romanised = "".join(letters)
-        if len(romanised) > 2 and romanised.endswith("a") and word.rstrip(NUKTA)[-1:] in CONSONANTS:
-            romanised = romanised[:-1]  # the unspoken last "a": "तुम" is "tum", not "tuma"
-        out.append(romanised)
-    return "".join(out)
+    A consonant carries "a" unless a vowel sign or virama follows. Hindi doesn't say every such "a": a word's last
+    one is dropped ("तुम" -> "tum"), and so is one between a vowel and a consonant that has its own vowel (F125:
+    "कितनी" -> "kitni", not "kitani"; "करना" -> "karna"). Good enough for commands, song names and captions; not a
+    formal transliteration. The one converter: the Hinglish rules (brain/fastpath/hinglish.py) use it too."""
+    return "".join(_roman_word(word) for word in re.split(r"(\s+)", text))
+
+
+def _roman_word(word: str) -> str:
+    """One word of roman(): letters as (kind, text) units, then the unspoken "a"s dropped.
+    kind: c = consonant, a = its inherent "a", v = a written vowel, o = anything else."""
+    units, i = [], 0
+    while i < len(word):
+        ch = word[i]
+        if ch in CONSONANTS:
+            nxt = word[i + 1] if i + 1 < len(word) else ""
+            units.append(("c", WITH_NUKTA.get(ch, CONSONANTS[ch]) if nxt == NUKTA else CONSONANTS[ch]))
+            if nxt == NUKTA:
+                i, nxt = i + 1, (word[i + 2] if i + 2 < len(word) else "")
+            if nxt not in VOWEL_SIGNS and nxt != VIRAMA:
+                units.append(("a", "a"))
+        elif ch in VOWEL_SIGNS:
+            units.append(("v", VOWEL_SIGNS[ch]))
+        elif ch in VOWELS:
+            units.append(("v", VOWELS[ch]))
+        elif ch in MARKS:
+            units.append(("o", MARKS[ch]))
+        elif "०" <= ch <= "९":  # Devanagari digits: "वर्कस्पेस ५" is workspace 5
+            units.append(("o", str(ord(ch) - ord("०"))))
+        elif ch in "।॥":  # the Hindi full stop
+            units.append(("o", "."))
+        elif ch not in (VIRAMA, NUKTA):
+            units.append(("o", ch))
+        i += 1
+    # 1. the last "a" isn't said ("तुम" is "tum"), except in very short words ("न" stays "na")
+    if len(units) > 2 and units[-1][0] == "a":
+        units.pop()
+    # 2. vowel, consonant, "a", consonant, vowel: that "a" isn't said either ("कितनी" = ki-t-ni). Only the first one
+    # in a row is dropped (Hindi keeps every other one), and never in the word's first syllable.
+    kinds = [kind for kind, _ in units]
+    dropped = set()
+    for j in range(2, len(units) - 2):
+        if kinds[j] == "a" and kinds[j - 1] == "c" and kinds[j - 2] in "av" and j - 2 not in dropped \
+                and kinds[j + 1] == "c" and kinds[j + 2] in "av" and j - 3 not in dropped:
+            dropped.add(j)
+    return "".join(letter for j, (_, letter) in enumerate(units) if j not in dropped)
 
 
 def keep_spoken(data: dict) -> str:
@@ -308,6 +357,12 @@ def choose_groq_first(cloud_text: str, confidence: float | None, second: dict | 
     same = alike(cloud_text, groq)
     if same >= AGREE:
         return Pick(groq, "both", "both agree")
+    if language in HINDI_LIKE:
+        # F123 (11-22 22:47): "battery kitni hai?" lost to AssemblyAI's "battery" (a known command). AssemblyAI only
+        # knows English, so when Groq heard Hindi its words win, command or not. (F129: a merge with AssemblyAI's
+        # sounds was tried and dropped: on 5 real turns it threw away Hindi 3 times. Hindi names come from the
+        # Devanagari transcript instead, hindi_heard().)
+        return Pick(groq, "groq", f"Groq heard {language}; the cloud only knows English")
     if known is not None and known(cloud_text) and not known(groq):
         return Pick(cloud_text, "cloud", "only the cloud's words are a known command")
     if language and language not in HINDI_LIKE | {"english", "en"} and same < 0.5:
@@ -323,14 +378,16 @@ async def merge(cloud_text: str, groq_text: str, key: str, timeout: float = 1.2)
     instructions = ("Two speech recognisers heard the same short voice command. Write the single most likely "
                     "sentence the speaker said, using ONLY words that appear in A or B. Keep Hindi words in Roman "
                     "letters. Do not translate, explain or add anything. Reply with the sentence only.")
-    body = {"model": MERGE_MODEL, "temperature": 0, "max_tokens": 80,
+    body = {"model": MERGE_MODEL, "temperature": 0, "max_tokens": 400, "reasoning_effort": "low",
+            "include_reasoning": False,  # its thinking isn't needed back, only the sentence
             "messages": [{"role": "system", "content": instructions},
                          {"role": "user", "content": f"A: {cloud_text}\nB: {groq_text}"}]}
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as http, \
                 http.post(CHAT_URL, data=json.dumps(body), headers={"Authorization": f"Bearer {key}",
                                                                     "Content-Type": "application/json"}) as response:
-            if response.status != 200:
+            if response.status != 200:  # F129: say why, once a turn (a missing model failed silently for a day)
+                logger.info("transcript merge refused (%s): %s", response.status, (await response.text())[:120])
                 return None
             merged = (await response.json())["choices"][0]["message"]["content"].strip().strip('"')
     except (TimeoutError, aiohttp.ClientError, OSError, KeyError, IndexError, ValueError) as error:

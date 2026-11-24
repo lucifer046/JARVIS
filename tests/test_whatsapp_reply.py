@@ -46,6 +46,8 @@ class FakeLink:
             return self.newest_own
         if cmd == "delete_own":
             return {"id": args["message"], "deleted": True}
+        if cmd == "edit_own":
+            return {"id": args["message"], "edited": True, "text": args["new"]}
         raise AssertionError(f"unexpected {cmd}")
 
 
@@ -180,15 +182,17 @@ def test_a_request_for_jarvis_steps_out_of_the_loop(monkeypatch):
     run(steps)
 
 
-def test_local_mishearings_of_skip_count_only_when_the_local_engine_heard_them(monkeypatch):
+def test_skip_words_skip_and_a_lone_escape_is_a_real_reply(monkeypatch):
+    """F22: "The skip." skips. The local engine's mishearings ("Esquipa") went with it (D176), so "Escape"
+    alone is a real reply."""
     polish_with(monkeypatch, "Escape")
 
     async def steps(conv, link):
         whatsapp_reply.offer(GROUPS)
         await whatsapp_reply.handle(conv, "yes", "voice")
-        assert await whatsapp_reply.handle(conv, "Esquipa.", "voice", local=True)
+        assert await whatsapp_reply.handle(conv, "The skip.", "voice")
         assert conv.said[-1].startswith("Events Team, Asha:")  # skipped to the next one
-        assert await whatsapp_reply.handle(conv, "Escape", "voice")  # the cloud heard it: a real reply
+        assert await whatsapp_reply.handle(conv, "Escape", "voice")  # a real reply
         assert conv.said[-1].startswith('Send "Escape"')
 
     run(steps)
@@ -520,8 +524,11 @@ def test_watch_my_groups_switches_the_real_time_checks_too():
 
     conv = SimpleNamespace(whatsapp=SimpleNamespace(connected=True), listener=SimpleNamespace(listening=False),
                            turn=None)
-    settings = {**community.load(), "quiet_hours": {"enabled": False},
-                "groups": [{"name": EVENTS, "mode": "auto"}], "realtime": {"enabled": True, "settle_s": 60}}
+    settings = {**community.load(), "groups": [{"name": EVENTS, "mode": "auto"}],
+                "realtime": {"enabled": True, "settle_s": 60}}
+    # F109: quiet hours are limits.quiet_from / quiet_to (the old "quiet_hours" key did nothing, so this test failed
+    # between 23:00 and 08:00); equal times = never quiet
+    settings["limits"] = {**settings["limits"], "quiet_from": "00:00", "quiet_to": "00:00"}
     settings["periodic"] = {"enabled": False, "minutes": 5}
     assert not whatsapp.realtime_due(conv, settings)  # the switch is off: no real-time look
     settings["periodic"] = {"enabled": True, "minutes": 5}
@@ -535,3 +542,34 @@ def test_watch_my_groups_switches_the_real_time_checks_too():
 
     asyncio.run(off())
     assert whatsapp_auto.AWAY["lines"] == [] and not whatsapp_reply.STATE
+
+
+def test_the_text_on_the_clipboard_is_sent_as_it_is(monkeypatch):
+    """F121 (11-22 20:10): "paste the text on my clipboard into <group> and send it" opened the group and sent
+    nothing. op send from_clipboard reads the clipboard when the send is built, sends it unchanged (no polish), and
+    the read-back carries exactly that text."""
+    from jarvis.hands import keymouse
+
+    monkeypatch.setattr(keymouse, "clipboard", lambda: "  Meet at 6 in room 204\nBring the posters  ")
+    monkeypatch.setattr(whatsapp_compose, "polish", lambda *a: pytest.fail("clipboard text must not be re-worded"))
+
+    async def steps(conv, link):
+        whatsapp_reply.set_focus(EVENTS)
+        await whatsapp_direct.direct(conv, {"from_clipboard": True, "text": "ignored"}, [], "claude")
+        assert "Meet at 6 in room 204\nBring the posters" in orchestrator.snapshot()
+        orchestrator.focus("whatsapp_draft", "")
+
+    run(steps)
+
+
+def test_an_empty_clipboard_is_said_and_nothing_is_sent(monkeypatch):
+    """F121: an empty clipboard (or one holding an image) is said plainly; nothing reaches the gate."""
+    from jarvis.hands import keymouse
+
+    monkeypatch.setattr(keymouse, "clipboard", lambda: "")
+
+    async def steps(conv, link):
+        text, failed = await whatsapp_direct.direct(conv, {"from_clipboard": True, "group": "events"}, [], "claude")
+        assert failed and "clipboard has no text" in text
+
+    run(steps)

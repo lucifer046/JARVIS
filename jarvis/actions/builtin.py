@@ -12,7 +12,7 @@ import shlex
 import subprocess
 from collections.abc import Callable
 
-from jarvis.actions.policy import PROTECTED_SETTINGS
+from jarvis.actions.policy import protected
 from jarvis.actions.registry import Spec, register
 from jarvis.core import config
 
@@ -26,7 +26,7 @@ SHELL_OUTPUT_CHARS = 600  # enough to read out or show; long output belongs on s
 def _set(args: dict) -> str:
     """Write the setting, then let the daemon apply it live."""
     key, value = args["key"], args["value"]
-    if key in PROTECTED_SETTINGS:  # second layer: the policy already denies this
+    if protected(key):  # second layer: the policy already denies this
         raise PermissionError(f"{key} can only be changed by you directly")
     config.set_value(key, value)
     for hook in SETTING_HOOKS:

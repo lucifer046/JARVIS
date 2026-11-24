@@ -2,6 +2,15 @@
 
 Decisions: D6 Supertonic 3 only (speed + very low resource use, English output only), D7 CPU by default / GPU opt-in, D8 user-selectable male or female voice.
 
+> **Now (D178, 2026-11-25): the voice is Phonon 31M, not Supertonic 3.** `jarvis/tts/phonon.py` (ptts, q8 GGUF 65 MB +
+> 10 voice files in `~/.jarvis/models/phonon-31m-en`, pinned revisions, 4 threads, 24 kHz). The 10 slots stay (F1
+> Imogen, F2 Maeve, F3 Pippa, F4 Hadley, F5 Harper, M1 Edwin, M2 Toby, M3 Hugh, M4 Miles, M5 Preston); speed 0.8-1.25
+> through `duration_delta`; no quality setting; English only (Devanagari is given to it in English letters). Measured:
+> RAM ~210 MB (Supertonic 490 MB), a clause in 0.2-0.9 s, ~6 % of real time. Clause streaming, the phrase cache and the
+> disk cache below work as before. Sections below that describe Supertonic, its steps or the Hindi voice are history.
+> **Trial:** Phonon is on trial until ~2026-11-30; how to judge it and the exact steps back to Supertonic 3 (with the
+> fixes for its word-to-word voice changes) are in [voice-trial.md](../planning/voice-trial.md).
+
 > **As built (v1.5, D86):** `jarvis/audio/output.py` (one `sounddevice` stream kept open, 20 ms blocks, stop = empty the queue; earcons generated as tones), `jarvis/tts/supertonic.py` (model in `~/.jarvis/models/supertonic-3`, copied from Auren or downloaded at the pinned revision; 4 ONNX threads; ~0.5 s padding trimmed; peaks above 0.95 scaled down; fixed phrases in memory, everything else in a 50 MB disk cache), `jarvis/tts/streamer.py` (clauses ≤ 14 words, next clause rendered while the current plays). Measured: first clause audible in ~0.2–0.3 s, stop → silence 6–15 ms, daemon 509 MB with the model loaded. Settings: `voice.enabled`, `voice.name`, `voice.steps` (4), `voice.speed`.
 
 ## 1. Why Supertonic 3 (and what it costs you)
@@ -15,6 +24,30 @@ Supertonic ships 10 voices: **F1–F5 (female)**, **M1–M5 (male)**. Auren defa
 - Setting `voice.gender = female | male` and `voice.id = F1..F5 / M1..M5`; switch is hot (no restart), also by voice: "use a male voice" / "use a female voice" (handled in the local control layer, see localbrain.md).
 - Defaults: female → F2 (Auren's tested default); male → pick after audition (M1–M5 haven't been compared in your docs). Ship a `jarvis-ctl voice audition` command that speaks the same sentence in all 10.
 - Quality knobs (from Auren): `speed` 0.7–1.6, `steps` 2–12 (more denoise steps = better, more CPU), `volume`, `pause`. Default steps low (e.g. 4–5) for speed; "high quality" mode for long read-aloud. Tune by ear on your CPU.
+
+## 2b. Hindi (F120, D156, D157)
+Supertonic 3 speaks Hindi only from Devanagari with `lang="hi"`; Hinglish read by the English voice comes out
+garbled. Replies are English (D157); only the Hindi words in them (a song or film name, a quoted WhatsApp
+message) are spoken in Hindi. So (`tts/hindi.py`, in the synthesis worker thread, under a millisecond):
+- the brain answers in English and writes the Hindi words it quotes in Devanagari ("Here is your song
+  तू शायर है मैं तेरी शायरी"); WhatsApp summaries quote Hindi messages the same way;
+- Hindi still in English letters (a rule's reply "Searched YouTube for tu shayar hai …") is made Devanagari
+  from three word lists: common Hindi words, words common in song and film names, and the words the user just
+  said (`whisper.HEARD`); a single song word or heard word of 4+ letters ("Saiyaara") changes on its own;
+- a Hinglish reply that still arrives (a fixed reply, a quoted WhatsApp message) has its known Hindi words written
+  in Devanagari for the voice only: only runs of 2+ table words with one clearly Hindi word ("hai", "karo");
+  words that are also English ("to", "main") change only next to clearly Hindi ones;
+- a clause is cut into Hindi and English parts, each rendered in its own language and joined with a 40 ms gap;
+- the screen (captions, the saved reply, the Chat page answer) always shows English letters (`stt/whisper.roman`),
+  and a search is always typed in English letters (`web.search`).
+Cost, measured on this laptop (steps 4): an English clause is one call (~200 ms, unchanged); a mixed clause is one
+call per part (~560 ms for "ठीक है, WhatsApp खोल दिया" against ~280 ms in one call), because each call has a
+~180 ms fixed cost. Later clauses render while the one before plays, so only the first clause of a mixed Hindi reply
+starts later. The cache key is the clause text; `CACHE_VERSION` 5.
+
+**Kokoro-82M tried and dropped (2026-11-23, D158):** the owner compared it by ear on the same lines (Kokoro's
+Hindi voices; Kokoro alone with Hindi + English voices, switched or blended). Its Hindi was good, its English was
+not, and a second voice model next to Supertonic was not wanted. Supertonic 3 stays the only voice.
 
 ## 3. Making it feel fast (where the real gain is)
 | Technique | Effect | Source |

@@ -71,6 +71,16 @@ def script_click(profile: str, tab: int, backend_id: int) -> None:
         raise LookupError(f"that element is gone from the page ({error})") from None
 
 
+def hover_page(profile: str, tab: int) -> None:
+    """Move Chrome's own pointer over the page, middle then near the bottom (the real pointer stays where it is).
+    F160: Meet hides its bottom bar (Share screen, Leave call) while the mouse is still, most of all when someone
+    presents; hidden, the bar is left out of the accessibility tree or the first click only shows it again."""
+    size = obu.evaluate(profile, tab, "[innerWidth, innerHeight]", timeout=5)
+    width, height = (int(size[0]), int(size[1])) if isinstance(size, list) and len(size) == 2 else (1280, 720)
+    for x, y in ((width // 2, height // 2), (width // 2, max(height - 60, 0))):  # two moves: Meet wants motion
+        obu.cdp(profile, tab, "Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y, "button": "none"})
+
+
 def click(profile: str, tab: int, backend_id: int) -> tuple[float, float]:
     """A trusted left click on the element: its middle, or another part of it when something covers the middle;
     a script click only when every part is covered. Returns where it clicked.
