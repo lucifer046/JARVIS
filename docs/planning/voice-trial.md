@@ -53,8 +53,8 @@ Test these in a throwaway folder before touching Jarvis (old way vs fixed way, s
 
 ## 5. If Supertonic comes back: how to switch (step by step)
 
-The last commit with Supertonic is **d4a8a6a** (also 2f54566; D178's change was not committed when this was written:
-once it is, go back to the commit before it). `git show d4a8a6a:<path>` gives each old file.
+The last commit with Supertonic is **d4a8a6a**; Phonon (D178) came in with **2bd7b4e** (2026-11-25, which also holds
+other work, so don't revert the whole commit). `git show d4a8a6a:<path>` gives each old file.
 
 1. **Restore the files:** `jarvis/tts/supertonic.py` and `jarvis/tts/hindi.py` from d4a8a6a. Bump `CACHE_VERSION`
    (Phonon used 6; use 7) so no Phonon clip is ever replayed. Apply the fixes from §4 that worked.
