@@ -53,10 +53,10 @@ Test these in a throwaway folder before touching Jarvis (old way vs fixed way, s
 
 ## 5. If Supertonic comes back: how to switch (step by step)
 
-The last commit with Supertonic is **d4a8a6a**; Phonon (D178) came in with **2bd7b4e** (2026-11-25, which also holds
-other work, so don't revert the whole commit). `git show d4a8a6a:<path>` gives each old file.
+The last commit with Supertonic is **b745837**; Phonon (D178) came in with **2eeb239** (2026-11-25, which also holds
+other work, so don't revert the whole commit). `git show b745837:<path>` gives each old file.
 
-1. **Restore the files:** `jarvis/tts/supertonic.py` and `jarvis/tts/hindi.py` from d4a8a6a. Bump `CACHE_VERSION`
+1. **Restore the files:** `jarvis/tts/supertonic.py` and `jarvis/tts/hindi.py` from b745837. Bump `CACHE_VERSION`
    (Phonon used 6; use 7) so no Phonon clip is ever replayed. Apply the fixes from §4 that worked.
 2. **Dependencies (`pyproject.toml`, eval group):** add `supertonic>=1.3.1`; remove `ptts`; **keep**
    `huggingface-hub` and `onnxruntime` (memory search needs them). `uv lock && uv sync`.
@@ -64,7 +64,7 @@ other work, so don't revert the whole commit). `git show d4a8a6a:<path>` gives e
    `aafc6e32416a594460b32413efc49d7fe4ce6d46` (~380 MB) into `~/.jarvis/models/supertonic-3`, or copies Auren's copy
    (`~/.local/share/auren/models/supertonic-3`) if it is there. Then delete `~/.jarvis/models/phonon-31m-en` and
    `~/.jarvis/cache/tts`.
-4. **Code that D178 changed, to put back** (compare with d4a8a6a):
+4. **Code that D178 changed, to put back** (compare with b745837):
    - `jarvis/tts/streamer.py`: import `Voice` from `jarvis.tts.supertonic`.
    - `jarvis/services/speaking.py`: `load_voice` makes `Voice(name, steps, speed)`; give the voice the original text
      again (not `shown(text)`), and bring back `_learn_hindi()` before each reply.
