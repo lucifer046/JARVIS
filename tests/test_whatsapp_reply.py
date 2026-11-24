@@ -46,6 +46,8 @@ class FakeLink:
             return self.newest_own
         if cmd == "delete_own":
             return {"id": args["message"], "deleted": True}
+        if cmd == "edit_own":
+            return {"id": args["message"], "edited": True, "text": args["new"]}
         raise AssertionError(f"unexpected {cmd}")
 
 

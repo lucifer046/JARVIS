@@ -6,7 +6,7 @@ gesture.motion is "kayra": still when the hand is still, smooth and even when it
     # … the glide thread moves the pointer towards it at the screen's refresh rate (120 a second here)
 
 The path of one camera frame:
-  palm anchor (features.anchor: knuckles + wrist; ~2x steadier than the fingertip and still while you pinch)
+  palm centre (features.palm, D164; or D154's features.anchor): steadier than the fingertip, still while you pinch
   -> outlier gate (Kayra's: a jump no hand can make is dropped)
   -> 2-D One Euro filter on CAPTURE times (one cutoff for both axes, so a diagonal move isn't bent)
   -> the screen point (absolute: a box of the camera frame = the screen; relative: the hand's movement x a gain
@@ -24,8 +24,13 @@ rest jitter 3.1 -> 0.6 px, pointer events of a still hand 12 -> 3 a second, pan 
 flick 5.5 -> 2.3 px, settling 1.2 -> 0.28 s; lag on a slow pan 100 -> 115 ms and on a circling hand +3 px (the
 price of stillness: at very slow speeds a real move and the noise look the same).
 
-Settings ([gesture] in config.toml): motion glide | kayra, pointer_mode absolute | relative, smooth_cutoff,
-smooth_beta, band_px, spring_hz, refresh_hz (0 = the monitor's), slow_gain, fast_gain.
+D164 (2026-11-24): the pointer follows the palm centre (aim palm) and the numbers were re-tuned on the owner's
+recorded hand together with the simulated ones (smooth_cutoff 0.9, band_px 5, spring_hz 12): on that recording rest
+jitter 2.05 -> 1.52 px and pan wobble 0.70 -> 0.46 against D154. A palm outside the pointer's box can't click
+(can_click). A Kalman filter was tried and lost.
+
+Settings ([gesture] in config.toml): motion glide | kayra, pointer_mode absolute | relative, aim palm | anchor,
+smooth_cutoff, smooth_beta, band_px, spring_hz, refresh_hz (0 = the monitor's), slow_gain, fast_gain.
 """
 
 import math
@@ -39,22 +44,27 @@ GAP_S = 0.15  # samples further apart than this (a frozen pointer during a pinch
 VELOCITY_KEEP = 0.45  # how much of the old target velocity each new sample keeps (a light low-pass)
 SETTLED_PX = 0.15  # the spring is at rest when it is this close to a still target …
 SETTLED_PX_S = 2.0  # … and slower than this (px a second)
+EDGE_MARGIN = 0.03  # frame fractions past the pointer's box where a pinch still clicks (D164)
 
 
 # ---------- settings ----------
 
 @dataclass
 class GlideSettings:
-    """Every number of the glide. The defaults are the tuned ones (usertests/gesture_bench.py --tune, D154)."""
+    """Every number of the glide. The defaults are the tuned ones: D154 on simulated hands, then D164 on the owner's
+    recorded hand and the simulated hands together (min_cutoff 0.7 -> 0.9, band_px 2.5 -> 5, spring_hz 18 -> 12)."""
     pointer_mode: str = "absolute"  # absolute: where the hand is = where the pointer is; relative: like a trackpad
-    min_cutoff: float = 0.7  # Hz: smoothing of a still hand (lower = calmer, more lag on slow moves)
+    min_cutoff: float = 0.9  # Hz: smoothing of a still hand (lower = calmer, more lag on slow moves)
     beta: float = 8.0  # how fast the smoothing lets go as the hand speeds up
     d_cutoff: float = 3.0  # Hz: smoothing of the speed estimate the filter uses
-    band_px: float = 2.5  # soft dead-zone radius, screen pixels
-    spring_hz: float = 18.0  # the glide's natural frequency (higher = snappier, lower = silkier)
+    band_px: float = 5.0  # soft dead-zone radius, screen pixels
+    spring_hz: float = 12.0  # the glide's natural frequency (higher = snappier, lower = silkier)
     max_extrapolate_ms: float = 45.0  # the target is carried on along its velocity this long after a frame at most …
     max_lead_px: float = 2.0  # … and this far at most (uncapped, a quick flick overshot its stop by ~40 px)
     refresh_hz: float = 0.0  # pointer updates per second; 0 = the focused monitor's refresh rate
+    # D164: which point of the hand the pointer follows: palm = the least-squares palm centre (the mean of the wrist
+    # and the four knuckles), anchor = D154's weighted knuckles
+    aim: str = "palm"
     # the motion gate, in frame widths a second (a still hand's noise reaches ~0.04): from move_lo to move_hi the band
     # shrinks to nothing, so a hand that clearly moves isn't held back by it
     move_lo: float = 0.03
@@ -78,11 +88,18 @@ class GlideSettings:
             min_cutoff=env_float("GESTURE_SMOOTH_CUTOFF", cls.min_cutoff, 0.2, 8.0),
             beta=env_float("GESTURE_SMOOTH_BETA", cls.beta, 0.0, 60.0),
             band_px=env_float("GESTURE_BAND_PX", cls.band_px, 0.0, 12.0),
+            aim=_choice(env("GESTURE_AIM", cls.aim), ("palm", "anchor"), cls.aim),
             spring_hz=env_float("GESTURE_SPRING_HZ", cls.spring_hz, 2.0, 30.0),
             refresh_hz=env_float("GESTURE_REFRESH_HZ", 0.0, 0.0, 360.0),
             slow_gain=env_float("GESTURE_SLOW_GAIN", cls.slow_gain, 0.1, 2.0),
             fast_gain=env_float("GESTURE_FAST_GAIN", cls.fast_gain, 0.5, 4.0),
         )
+
+
+def _choice(value, allowed: tuple, default: str) -> str:
+    """A word setting: one of `allowed` (any case), else the default."""
+    word = str(value or "").strip().lower()
+    return word if word in allowed else default
 
 
 def make_stabilizer(config, pointer):
@@ -170,8 +187,17 @@ class Glide:
     # ---------- the controller's calls ----------
 
     def aim(self, features) -> tuple[float, float]:
-        """The point of the hand the pointer follows: the palm anchor."""
-        return features.anchor
+        """The point of the hand the pointer follows: the palm centre (D164) or D154's weighted anchor."""
+        return features.palm if self.s.aim == "palm" else features.anchor
+
+    def can_click(self, features) -> bool:
+        """May this frame click? Not while the palm is outside the box of the camera picture that maps to the screen
+        (with EDGE_MARGIN to spare): found on the owner's recording (D164), lowering the hand out of the picture
+        curled the fingers into a pinch and clicked twice."""
+        x, y = self.aim(features)
+        s = self.s
+        return (s.region_x - EDGE_MARGIN <= x <= 1.0 - s.region_x + EDGE_MARGIN
+                and s.region_top - EDGE_MARGIN <= y <= 1.0 - s.region_bottom + EDGE_MARGIN)
 
     def reset(self) -> None:
         """The hand is gone: stop carrying the target on, keep the pointer where it is."""

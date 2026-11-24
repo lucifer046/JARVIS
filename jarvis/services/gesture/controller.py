@@ -331,13 +331,18 @@ class GestureController:
             if point is not None:
                 self.pointer.move(point[0], point[1])
 
-        if decision.fire_double:
+        # Jarvis (D164): a hand leaving the picture never clicks (Kayra's own stabiliser has no such check)
+        clickable = features is None or not features.valid or getattr(self.stabilizer, "can_click", None) is None \
+            or self.stabilizer.can_click(features)
+        if not clickable and (decision.fire_double or decision.fire_left or decision.fire_right):
+            debug(Subsystem.GESTURE, "Click ignored: the hand is at the edge of the picture")
+        elif decision.fire_double:
             self.pointer.double_click()
             info(Subsystem.GESTURE, "Double click")
         elif decision.fire_left:
             self.pointer.left_click()
             info(Subsystem.GESTURE, "Left click")
-        if decision.fire_right:
+        if decision.fire_right and clickable:
             self.pointer.right_click()
             info(Subsystem.GESTURE, "Right click")
         if decision.scroll_delta:

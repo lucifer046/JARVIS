@@ -231,7 +231,8 @@ async def summary(conv, spoken: str) -> str:
 
 async def tool(conv, given: dict) -> tuple[str, bool]:
     """Claude's `whatsapp` tool: op check | summary (group=…) | sent | send (group, to, text: the user's own
-    words; the gate reads it back and asks) | delete (group: Jarvis's own last send there, asked first) |
+    words; tag: people to @mention, F142; the gate reads it back and asks) | delete (group: Jarvis's own last
+    send there, asked first) | edit (group; old -> new, or text: the whole new words; F141, asked first) |
     open (group=…) | close (the open chat): community groups only (D116).
     Returns (text for Claude, is_error); check and summary AT ONCE:
     the work runs in the background and Jarvis speaks the result itself when it is ready. (Claude waits at
@@ -246,8 +247,9 @@ async def tool(conv, given: dict) -> tuple[str, bool]:
         stopped = await stop()
         whatsapp_reply.end()
         return ("done: stopped the WhatsApp check." if stopped else "No WhatsApp check was running."), False
-    if op not in ("check", "summary", "refresh", "send", "delete", "open", "close", "links"):
-        return f"unknown op {op!r}: use check, summary, refresh, sent, stop, send, delete, open, close or links", True
+    if op not in ("check", "summary", "refresh", "send", "delete", "edit", "open", "close", "links"):
+        return (f"unknown op {op!r}: use check, summary, refresh, sent, stop, send, delete, edit, open, close or "
+                "links"), True
     try:
         _ready(conv)  # say at once what is missing, instead of after a wait
     except (LookupError, Unavailable) as error:
@@ -256,6 +258,8 @@ async def tool(conv, given: dict) -> tuple[str, bool]:
         return await whatsapp_direct.direct(conv, given, LAST.get("groups") or [], orchestrator.answering() or "claude")
     if op == "delete":  # Jarvis's own last send (in that group): the daemon finds it, the gate asks
         return await whatsapp_direct.delete_last(conv, given, orchestrator.answering() or "claude")
+    if op == "edit":  # F141: the owner's newest message there, changed in place with WhatsApp's Edit (asked first)
+        return await whatsapp_direct.edit_last(conv, given, orchestrator.answering() or "claude")
     if op == "links":  # F112: the links shared in a group today, so Claude can open one with the browser tool
         return await links(conv, str(given.get("group") or ""))
     if op in ("open", "close"):  # D116: navigation inside the community only, through the gate
@@ -308,9 +312,22 @@ async def links(conv, spoken: str) -> tuple[str, bool]:
 
 def group_keyterms() -> list[str]:
     """The confirmed groups' names as they are spoken ("All Regional Coordinators"), for the cloud speech
-    engine's keyterms (F1: "regional" was heard as "personal"). Empty when nothing is set up."""
+    engine's keyterms (F1: "regional" was heard as "personal"), then the names of the people who wrote in the last
+    check (F140, 11-23: "Rahul" was heard as "Hush", then "Rahool"), at most PEOPLE_TERMS. Empty when nothing is
+    set up."""
     settings = community.load()
-    return [spoken_name(g["name"]) for g in settings["groups"] if g["mode"] != "off"]
+    groups = [spoken_name(g["name"]) for g in settings["groups"] if g["mode"] != "off"]
+    people: list[str] = []
+    for group in LAST.get("groups") or []:
+        for item in group.get("items") or []:
+            # "Rahul Kumar (~Rahul)" or "+91 98…": only plain words count; a phone number is no help to speech
+            name = re.sub(r"[^\w\s]", " ", str(item.get("sender") or "")).strip()
+            if name and not any(ch.isdigit() for ch in name) and name not in people:
+                people.append(" ".join(name.split()))
+    return groups + people[:PEOPLE_TERMS]
+
+
+PEOPLE_TERMS = 30  # the speech engine takes a limited list; group names come first
 
 
 def whatsapp_window_open() -> bool:

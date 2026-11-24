@@ -61,6 +61,12 @@ PHRASES = {
     "gesture_off": ["turn off hand gestures", "hand gestures off", "gestures off", "turn off gestures",
                     "turn off gesture control", "gesture control off", "disable gestures", "stop gesture control",
                     "stop gestures", "stop hand gestures", "turn off the gesture camera", "gesture camera off"],
+    # v1.28 phone access (D163): only said at the PC; a phone can't switch its own access off or on
+    "phone_access_off": ["turn off phone access", "phone access off", "disable phone access", "stop phone access",
+                         "switch off phone access"],
+    "phone_access_on": ["turn on phone access", "phone access on", "enable phone access", "switch on phone access"],
+    "phone_forget": ["forget my phone", "forget my phones", "unpair my phone", "remove my phone",
+                     "forget all phones"],
     # presence and Jarvis itself (v1.11). "go to sleep" is Jarvis; the computer needs "put the computer to sleep"
     "standby": ["standby", "stand by", "go to standby", "go to sleep", "take a break", "sleep mode", "go quiet"],
     "wake": ["wake up", "i'm back", "im back", "you can talk again", "come back", "end standby"],
@@ -121,3 +127,11 @@ def correction(text: str) -> str:
     tidy = re.sub(r"[^\w\s'.-]", " ", text).strip()
     found = _CORRECTION.match(tidy.lower())
     return tidy[found.start(1):].strip(" .") if found else ""
+
+
+def original(text: str, lowered: str) -> str:
+    """The same words as `lowered`, but with your original capitals ('call Mom', 'DBMS exam'), found in the
+    original text. Shared by rules.py and system_rules.py."""
+    pattern = r"\W+".join(re.escape(word) for word in lowered.split())
+    found = re.search(pattern, text, re.I)
+    return found.group(0) if found else lowered

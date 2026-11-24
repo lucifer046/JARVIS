@@ -8,10 +8,10 @@ The answer depends on the action's risk class, your safety level, and who asked 
 COUNTDOWN: Jarvis says what it is about to do and waits COUNTDOWN_S; "stop" or a key press cancels it
 (services/controls.py countdown). At "free" even "floor" (shut down, a terminal, unknown shell commands, WhatsApp
 sends) only counts down (D129, owner's choice); "always" (risky clicks: Pay, Buy, Send …) asks at every level;
-"deny" is never done. A remote origin (phone,
-later) is capped at "task". Shell commands get their own analysis first (D62): an allowlist of read-only
-commands runs, a deny list never runs, and anything unknown asks. "free" goes back to "task" whenever
-Jarvis starts (main.py), so it is never on by surprise.
+"deny" is never done. A remote origin (a paired phone, v1.28) is capped at "task", and its "loss" and "floor"
+actions always ask (no spoken countdown: nobody at the PC may hear it, D163). Shell commands get their own
+analysis first (D62): an allowlist of read-only commands runs, a deny list never runs, and anything unknown asks.
+"free" goes back to "task" whenever Jarvis starts (main.py), so it is never on by surprise.
 """
 
 import shlex
@@ -21,6 +21,12 @@ from jarvis.actions.registry import Action, Spec
 
 LEVELS = ("ask", "task", "free")
 PROTECTED_SETTINGS = {"safety.level"}  # only you change these (UI, ctl, a spoken control word) — never an action
+PROTECTED_SECTIONS = ("phone.",)  # v1.28 (D163): every phone setting too (who may reach Jarvis, which folders)
+
+
+def protected(key) -> bool:
+    """True for a setting only you may change (never an action, never a phone)."""
+    return key in PROTECTED_SETTINGS or str(key).startswith(PROTECTED_SECTIONS)
 
 # D62: read-only commands that may run without asking (first word only; arguments are still checked)
 SHELL_ALLOW = {"ls", "cat", "head", "tail", "wc", "df", "du", "free", "uptime", "date", "whoami", "pwd", "echo",
@@ -47,7 +53,7 @@ def classify(action: Action, spec: Spec, level: str) -> Verdict:
     if action.origin.startswith("remote:") and level == "free":
         level = "task"  # phones can never use "free" (remote-control-future.md §5)
     risk = spec.risk_of(action.args) if spec.risk_of else spec.risk
-    if spec.kind == "jarvis.setting" and action.args.get("key") in PROTECTED_SETTINGS:
+    if spec.kind == "jarvis.setting" and protected(action.args.get("key")):
         return Verdict("DENY", f"{action.args.get('key')} can only be changed by you directly")
     if spec.kind == "shell.run":
         risk, why = shell_risk(str(action.args.get("command", "")))

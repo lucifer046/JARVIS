@@ -160,7 +160,7 @@ def test_a_switched_off_group_is_outside_too():
 def test_every_send_and_delete_asks_and_no_brain_reaches_them_directly():
     from jarvis.actions import policy, registry
 
-    for kind in ("whatsapp.send", "whatsapp.delete_own"):
+    for kind in ("whatsapp.send", "whatsapp.delete_own", "whatsapp.edit"):
         spec = registry.get(kind)
         decisions = [policy.classify(Action(kind, {"group": EVENTS, "text": "hi"}, "claude"), spec, level).decision
                      for level in ("ask", "task", "free")]
@@ -231,3 +231,15 @@ def test_claude_is_told_whatsapps_op_close_closes_only_the_chat():
     assert "Close WhatsApp\" = op close, name whatsapp" in texts["apps"]
     whatsapp_tool = next(tool for tool in tools.TOOLS if tool["name"] == "whatsapp")
     assert "from_clipboard" in json.dumps(whatsapp_tool)  # F121
+
+
+def test_claude_is_told_to_edit_in_place_to_tag_and_not_to_offer_closing_whatsapp():
+    """F135 (11-23 15:51): "edit the last message" became delete + send. F138: after the chat close failed, Claude
+    offered to close WhatsApp itself. F142: tags go in `tag`, not in the text."""
+    whatsapp_tool = next(tool for tool in tools.TOOLS if tool["name"] == "whatsapp")
+    text = whatsapp_tool["description"]
+    assert "edit" in whatsapp_tool["inputSchema"]["properties"]["op"]["enum"]
+    assert {"tag", "old", "new"} <= set(whatsapp_tool["inputSchema"]["properties"])
+    assert "NEVER done as delete + send" in text and "never put the @names in text" in text
+    assert "never offer to close WhatsApp unless asked" in text
+

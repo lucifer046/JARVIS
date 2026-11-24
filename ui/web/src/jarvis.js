@@ -15,6 +15,7 @@ export const jarvis = reactive({
   status: "off", reason: "", rev: -1, updateWaiting: false,
   partial: "", caption: "", level: 0,
   muted: false, standby: false, dictating: false, handsFree: false, handsFreeOutput: "", voiceEnrolled: false,
+  camera: false, // the hand-gesture camera is on (v1.27; the rail's Gestures button lights up)
   followUntil: 0, strangerAt: 0, // follow-up window end (ms) and when a voice wasn't recognised (v1.17)
   safetyLevel: "task", questions: [],
   userName: "", voice: "", version: "", uptime: 0,
@@ -25,6 +26,8 @@ export const jarvis = reactive({
   settingAt: 0, // bumped when any setting changes, even by voice (the Settings page reloads)
   snapshotAt: 0, // when the last snapshot came (uptime = its uptime + the time since)
   character: "jarvis", // the desktop character (companion.character): the web UI's colours follow it
+  pairing: null, // v1.28: a phone that just sent its pairing code {device_id, name, model, check} (Devices page)
+  devicesAt: 0, // bumped when a phone pairs or starts viewing the screen (the Devices page reloads)
 });
 
 // small page-to-page wishes: which Settings section to show (Memory's "Your name list" opens Hearing)
@@ -83,6 +86,7 @@ function handle(e) {
     jarvis.rev = e.rev; jarvis.status = e.state; jarvis.reason = e.reason || "";
     jarvis.muted = !!e.muted; jarvis.standby = !!e.standby; jarvis.dictating = !!e.dictating;
     jarvis.handsFree = !!e.hands_free; jarvis.handsFreeOutput = e.hands_free_output || "";
+    jarvis.camera = !!e.camera;
     jarvis.voiceEnrolled = !!e.voice_enrolled; jarvis.safetyLevel = e.safety_level || "task";
     jarvis.questions = e.questions || []; jarvis.userName = e.user_name || "";
     jarvis.voice = e.voice || ""; jarvis.version = e.version; jarvis.uptime = e.uptime_s; jarvis.snapshotAt = Date.now();
@@ -137,11 +141,17 @@ function handle(e) {
     say("jarvis", e.text, { full: true }); // Sonnet's full worked answer: shown, never read aloud
   } else if (kind === "learned" || kind === "feedback") {
     jarvis.learnedAt = Date.now();
+  } else if (kind === "phone_pairing") {
+    jarvis.pairing = { device_id: e.device_id, name: e.name, model: e.model, check: e.check };
+    jarvis.devicesAt = Date.now();
+  } else if (kind === "phone_viewing") {
+    jarvis.devicesAt = Date.now();
   } else if (kind === "setting") {
     jarvis.settingAt = Date.now();
     if (e.key === "muted") jarvis.muted = !!e.value;
     if (e.key === "standby") jarvis.standby = !!e.value;
     if (e.key === "dictating") jarvis.dictating = !!e.value;
+    if (e.key === "camera") jarvis.camera = !!e.value; // gestures on/off from voice, the panel or the rail
     if (e.key === "hands_free") { jarvis.handsFree = !!e.value; jarvis.handsFreeOutput = e.output || ""; }
     if (e.key === "safety.level") jarvis.safetyLevel = e.value;
     if (e.key === "voice.name") jarvis.voice = e.value;

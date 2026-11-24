@@ -76,6 +76,8 @@ const PICTURES = [{ value: "ask", label: "Ask each time" }, { value: "always", l
 // the screen agent's pictures (v1.30, D141): ask once after each start of Jarvis, or never ask
 const AGENT_LOOKS = [{ value: "ask", label: "Ask after each start" }, { value: "allow", label: "Don't ask" }];
 // the desktop characters (v1.18, D111); an old name (auren, veyra, orb) counts as Jarvis, as on the desktop
+// companion.size (D167, bug F148): the same three sizes as the bar panel; the character changes at once
+const SIZES = [{ value: "small", label: "Small" }, { value: "medium", label: "Medium" }, { value: "large", label: "Large" }];
 const CHARACTERS = [{ value: "jarvis", label: "Jarvis", colours: "navy · brass · cyan" },
                     { value: "owl", label: "Owl", colours: "brown · cream · purple" },
                     { value: "panda", label: "Panda", colours: "black · white · green" },
@@ -215,7 +217,10 @@ async function handsFree(on) {
               <i v-if="c.value === character" class="led picked"></i>
             </button>
           </div>
-          <p class="faint small">Changes on your desktop at once. On / Off takes effect the next time Jarvis starts.</p>
+          <div class="ctl size"><span class="label">Size</span>
+            <Seg :model-value="data.settings.companion?.size ?? 'medium'" :options="SIZES"
+                 @update:model-value="(v) => set('companion.size', v)" /></div>
+          <p class="faint small">Character and size change on your desktop at once. On / Off takes effect the next time Jarvis starts.</p>
         </section>
         <div class="row2">
           <section class="card panel">
@@ -269,6 +274,7 @@ async function handsFree(on) {
 .between { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .between h2 { margin: 0; }
 /* the character tiles: three swatches of its colours, its name; the chosen one is lit */
+.size { margin: 14px 0 8px; }
 .characters { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-bottom: 8px; }
 .character { position: relative; border: 0; cursor: pointer; text-align: left; display: grid; gap: 4px; padding: 14px 16px;
              font: inherit; color: var(--ink); }

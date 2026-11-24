@@ -354,3 +354,23 @@ def save_screenshot(what: str = "screen") -> Path:
     for old in sorted(folder.glob("screenshot-*.png"))[:-KEEP_SCREENSHOTS]:  # keep the newest 30
         old.unlink()
     return file
+
+
+# ---------- a picture for a paired phone (v1.28, D163) ----------
+
+def phone_picture(width: int = 1080) -> tuple[bytes, str]:
+    """(JPEG bytes, "") of the focused screen, `width` pixels wide, for a paired phone; or (b"", title) when a
+    private window (password manager, bank, payment, sign-in) is showing: then nothing is taken at all.
+    Kept in memory only: grim's file (in the runtime folder) is deleted at once."""
+    monitor, shown = screen_windows()
+    private = private_window(shown)
+    if private:
+        return b"", private
+    w, h = round(monitor["width"] / monitor["scale"]), round(monitor["height"] / monitor["scale"])
+    file = paths.runtime_dir() / f"phone-{time.time_ns()}.jpg"
+    try:
+        tools.read(["grim", "-s", f"{width / w:.4f}", "-t", "jpeg", "-q", "70", "-g",
+                    f"{monitor['x']},{monitor['y']} {w}x{h}", str(file)], timeout=10)
+        return file.read_bytes(), ""
+    finally:
+        file.unlink(missing_ok=True)

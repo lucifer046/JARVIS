@@ -42,7 +42,7 @@ onUnmounted(() => clearInterval(timer));
             <i class="led" :class="{ off: t.status !== 'running' }"></i>
             <div class="what"><b class="clip">{{ t.title }}</b>
               <span class="faint small clip">{{ t.progress || t.status }} · {{ when(t.started) }}</span></div>
-            <span class="chip" :class="{ up: t.status === 'done', down: t.status === 'failed', warn: t.status === 'cancelled' }">{{ t.status }}</span>
+            <span class="chip" :class="{ up: t.status === 'done', down: t.status === 'failed', warn: t.status === 'cancelled' || t.status === 'interrupted' }">{{ t.status }}</span>
             <button v-if="t.status === 'running'" class="btn small" @click="cancel(t)" :aria-label="`Cancel ${t.title}`">
               <Icon name="stop" :size="14" />Cancel</button>
           </div>

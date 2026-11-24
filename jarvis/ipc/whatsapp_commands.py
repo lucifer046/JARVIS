@@ -148,8 +148,9 @@ class WhatsAppCommands:
                 "summary_keep": settings["summary_keep"]}
 
     async def cmd_whatsapp_test(self, args: dict, origin: str) -> dict:
-        """op=chat|probe|dry|send|delete|last|reload (name=…, text=…) try sending on YOUR OWN test chat only (usertest);
-        reload = the extension re-reads its files after an update"""
+        """op=chat|probe|dry|send|edit|delete|last|reload (name=…, text=…, tags=[…]) try sending on YOUR OWN test chat
+        only (usertest); edit = change the last test send's words (F141); dry with tags = type the @mentions too
+        (F142); reload = the extension re-reads its files after an update"""
         from jarvis.actions import whatsapp as whatsapp_actions
 
         if origin not in gate_module.LOCAL_ORIGINS:
@@ -173,8 +174,9 @@ class WhatsAppCommands:
         if op == "probe":  # structure only: which sending parts are found; a message's menu opened and closed
             return await self.whatsapp.request("probe_send", {"group": group}, timeout=40, test=True)
         if op == "dry":  # typed, checked and cleared again: nothing is sent
+            tags = [str(t) for t in args.get("tags") or []][:10]
             return await self.whatsapp.request("send", {"group": group, "text": whatsapp_actions.tidy(text),
-                                                        "dry": True}, timeout=60, test=True)
+                                                        "dry": True, "tags": tags}, timeout=60, test=True)
         async def tried(work, *given) -> str:
             """Run a test send/delete in a worker thread (it waits for WhatsApp); a failure is said, not raised."""
             try:
@@ -188,6 +190,12 @@ class WhatsAppCommands:
             outcome = self.conv.gate.ask([Action("whatsapp.test_send", {"text": text}, origin)],
                                          f"Send \"{whatsapp_actions.tidy(text)}\" to your test chat?", origin,
                                          "a test send to your own chat", on_yes=send)
+        elif op == "edit":  # F141: the last test send's words, changed in place (asked first)
+            async def edit() -> str:
+                return await tried(whatsapp_actions.test_edit, text)
+            outcome = self.conv.gate.ask([Action("whatsapp.test_edit", {"text": text}, origin)],
+                                         f"Change your last test message to \"{whatsapp_actions.tidy(text)}\"?",
+                                         origin, "editing a test send", on_yes=edit)
         elif op == "delete":
             async def delete() -> str:
                 return await tried(whatsapp_actions.test_delete)
@@ -195,7 +203,7 @@ class WhatsAppCommands:
                                          "Delete your last test message for everyone?", origin,
                                          "deleting a test send", on_yes=delete)
         else:
-            raise ValueError("op must be chat, probe, dry, send, delete, last or reload")
+            raise ValueError("op must be chat, probe, dry, send, edit, delete, last or reload")
         return {"status": outcome.status, "message": outcome.message, "token": outcome.token}
 
     async def cmd_whatsapp_sent(self, args: dict, origin: str) -> list:

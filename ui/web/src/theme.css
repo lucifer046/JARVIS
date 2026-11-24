@@ -72,6 +72,9 @@
   --metal-a: #f4eee7;
   --metal-b: #b8aa9c;
   --dot: rgba(80, 55, 35, 0.07);
+  /* the pairing QR code (v1.28): always black on white in both themes, so every phone camera reads it */
+  --qr-dark: #000000;
+  --qr-light: #ffffff;
   --mono: ui-monospace, "JetBrains Mono", "Cascadia Code", "Fira Code", monospace;
   /* the arc reactor (D120): a lit device, so the same in light and dark */
   --reactor: #7fe3ff;

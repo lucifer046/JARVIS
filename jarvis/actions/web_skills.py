@@ -197,18 +197,44 @@ def _draft_text(draft: dict) -> str:
             f"{draft.get('body', '')[:skills.MAIL_LIMIT]}")
 
 
+_LAST_DRAFT: dict = {}  # the draft Jarvis composed last: {profile, tab, draft}; only that one may be discarded
+
+
+def _discard_own_draft() -> bool:
+    """Throw away Jarvis's own previous draft before a changed one is composed, so Drafts doesn't fill up with
+    old versions. Only when the open compose window is still exactly what Jarvis wrote: a draft you typed in,
+    or any other compose window, is never touched. True when the old draft was discarded."""
+    last = dict(_LAST_DRAFT)
+    _LAST_DRAFT.clear()
+    if not last:
+        return False
+    profile, tab = last["profile"], last["tab"]
+    if skills.gmail_draft(profile, tab) != last["draft"]:
+        return False  # gone already, or changed by you: leave it alone
+    point = skills.gmail_discard_point(profile, tab)
+    if point is None:
+        return False
+    look.click_point(profile, tab, *point)  # a real click: Gmail ignores a click from a script
+    return _draft_wait(profile, tab, gone=True) is None
+
+
 def _compose(args: dict) -> str:
     """Open Gmail's compose window filled in, in the Jarvis Gmail tab (F104), and read the draft back. A changed
-    draft ("change the subject to …") is composed again with every field. Nothing is ever sent here."""
+    draft ("change the subject to …") is composed again with every field and replaces Jarvis's own older draft.
+    Nothing is ever sent here."""
     to, subject, body = (str(args.get(k) or "").strip() for k in ("to", "subject", "body"))
     if not (to or subject or body):
         raise ValueError("what should the mail say, and to whom?")
+    replaced = _discard_own_draft()
     browser._open({"url": skills.compose_url(to, subject, body),
                    **({"profile": args["profile"]} if args.get("profile") else {})})
-    draft = _draft_wait(browser.CURRENT["profile"], browser.CURRENT["tab"])
+    profile, tab = browser.CURRENT["profile"], browser.CURRENT["tab"]
+    draft = _draft_wait(profile, tab)
     if draft is None:
         raise LookupError("Gmail's compose window didn't open")
-    return "Draft ready, NOT sent (Gmail keeps it in Drafts):\n" + _draft_text(draft)
+    _LAST_DRAFT.update(profile=profile, tab=tab, draft=draft)
+    head = "Draft ready (it replaces the earlier draft), NOT sent" if replaced else "Draft ready, NOT sent"
+    return head + " (Gmail keeps it in Drafts):\n" + _draft_text(draft)
 
 
 def _send(args: dict) -> str:
@@ -228,6 +254,7 @@ def _send(args: dict) -> str:
     look.click_point(directory, tab, *point)  # a real click: Gmail ignores a click from a script
     if _draft_wait(directory, tab, gone=True) is not None:
         raise RuntimeError("I pressed Send but the mail is still open: check Gmail")
+    _LAST_DRAFT.clear()  # sent: there is no draft of Jarvis's left to replace
     return f"Sent the mail to {draft['to']}."
 
 

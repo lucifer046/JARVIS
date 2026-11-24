@@ -99,6 +99,9 @@ class HandFeatures:
     # Jarvis (D154): raw normalized palm point (index + middle knuckles and the wrist) that the glide follows: about
     # twice as steady as the fingertip, and it does not move when the fingers pinch
     anchor: tuple = (0.0, 0.0)
+    # Jarvis (D164): the least-squares palm centre (the mean of the wrist and the four knuckles, raw normalized),
+    # what the glide follows by default since the gesture accuracy upgrade
+    palm: tuple = (0.0, 0.0)
 
     @property
     def index_up(self) -> bool:
@@ -207,9 +210,11 @@ class FeatureExtractor:
         self._last_points = None
 
     def extract(self, landmarks, frame_aspect: float, handedness: str = "",
-                confidence: float = 0.0):
+                confidence: float = 0.0, world=None):
         """
         `landmarks` is any sequence of 21 objects with `.x` / `.y`, or of (x, y) pairs.
+        `world` (Jarvis, D164): the same hand's 21 3-D landmarks (`.x/.y/.z` or (x, y, z)), or None. When given, the
+        click distances (pinches, spread) are measured in 3-D, so turning the hand doesn't change them.
 
         Returns a `HandFeatures` with `valid=False` rather than raising when the input cannot
         support a measurement — a malformed frame must cost one skipped frame, never a
@@ -229,6 +234,11 @@ class FeatureExtractor:
         index_pinch = _dist(thumb, points[INDEX_TIP]) / hand_scale
         middle_pinch = _dist(thumb, points[MIDDLE_TIP]) / hand_scale
         spread = _dist(points[INDEX_TIP], points[MIDDLE_TIP]) / hand_scale
+        # Jarvis (D164): in 3-D when the world landmarks came; a flat (2-D) distance shrinks when the hand turns
+        # sideways (an open hand at 45 degrees read as a pinch), the 3-D one doesn't
+        pinches = _pinches_3d(world)
+        if pinches is not None:
+            index_pinch, middle_pinch, spread = pinches
 
         extension = (
             _extension(points, INDEX_TIP, INDEX_PIP, INDEX_MCP, hand_scale),
@@ -249,6 +259,7 @@ class FeatureExtractor:
             points=points,
             pointer=raw_pointer,
             anchor=_raw_anchor(landmarks),
+            palm=palm_centre(landmarks),
             hand_scale=hand_scale,
             handedness=handedness or "",
             detector_confidence=float(confidence),
@@ -355,6 +366,42 @@ def _raw_anchor(landmarks):
         px, py = (item.x, item.y) if hasattr(item, "x") else (item[0], item[1])
         x, y = x + float(px) * weight, y + float(py) * weight
     return x, y
+
+
+# Jarvis (D164): the palm's rigid points. Fitting the palm's shape to them as one rigid move (Procrustes, by least
+# squares) places its centre exactly at their mean, so the "matrix solution" for the point the pointer follows is
+# this plain average: independent per-point noise shrinks by sqrt(5) (the D154 anchor's 0.45 / 0.35 / 0.20 weights
+# shrink it by only 1/0.6). The thumb's base is left out: it moves when the thumb pinches.
+PALM_POINTS = (WRIST, INDEX_MCP, MIDDLE_MCP, RING_MCP, PINKY_MCP)
+
+
+def _pinches_3d(world):
+    """(index pinch, middle pinch, spread) from 21 3-D landmarks, each divided by the 3-D wrist-to-middle-knuckle
+    length like the 2-D ones; None when there are no usable world landmarks (then the 2-D values stay)."""
+    if world is None:
+        return None
+    try:
+        if len(world) != LANDMARK_COUNT:
+            return None
+        xyz = [(float(p.x), float(p.y), float(p.z)) if hasattr(p, "x") else (float(p[0]), float(p[1]), float(p[2]))
+               for p in world]
+    except (TypeError, ValueError, IndexError):
+        return None
+    scale = math.dist(xyz[WRIST], xyz[MIDDLE_MCP])
+    if not math.isfinite(scale) or scale < 1e-4:  # metres: a real palm is ~0.08
+        return None
+    return (math.dist(xyz[THUMB_TIP], xyz[INDEX_TIP]) / scale, math.dist(xyz[THUMB_TIP], xyz[MIDDLE_TIP]) / scale,
+            math.dist(xyz[INDEX_TIP], xyz[MIDDLE_TIP]) / scale)
+
+
+def palm_centre(landmarks):
+    """The mean of the palm's rigid points in raw normalized frame coordinates (like _raw_anchor)."""
+    x = y = 0.0
+    for index in PALM_POINTS:
+        item = landmarks[index]
+        px, py = (item.x, item.y) if hasattr(item, "x") else (item[0], item[1])
+        x, y = x + float(px), y + float(py)
+    return x / len(PALM_POINTS), y / len(PALM_POINTS)
 
 
 def _raw_pointer(landmarks):

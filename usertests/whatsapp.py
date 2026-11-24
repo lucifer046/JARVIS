@@ -30,6 +30,12 @@ Trying sends on YOUR OWN test chat (never a community group; it is the only chat
                                                    (opened and closed again; no message text, no names)
   python usertests/whatsapp.py --test-dry "TEXT"   type TEXT in the test chat, check it, clear it: nothing is sent
   python usertests/whatsapp.py --test-send "TEXT"  send TEXT there for real (Jarvis asks; you answer y/N here)
+  python usertests/whatsapp.py --test-edit "TEXT"  change that test message's words to TEXT in place (asks;
+                                                   WhatsApp allows edits for about 15 minutes)
+  python usertests/whatsapp.py --test-dry "TEXT" --tag "NAME"
+                                                   also type @NAME first and pick it from WhatsApp's list (a
+                                                   1:1 chat has no members list: there only --tag all works, as
+                                                   the plain words "@all"); nothing is sent
   python usertests/whatsapp.py --test-delete       delete that test message for everyone (asks; within 2 minutes)
   python usertests/whatsapp.py --test-reload       make the extension re-read its files after an update
   python usertests/whatsapp.py --test-last         your newest message in the test chat (read only)
@@ -254,17 +260,19 @@ def set_mode(report: Report, number: int, mode: str) -> None:
         report.details.append(f"group {index}: {group['mode']:<5} {group['name']}")
 
 
-def test_chat(report: Report, op: str, value: str) -> None:
-    """The test-chat commands: chat (set it), probe, dry, send (asks), delete (asks)."""
+def test_chat(report: Report, op: str, value: str, tags: list | None = None) -> None:
+    """The test-chat commands: chat (set it), probe, dry (with @mentions: tags), send, edit and delete (ask)."""
     import json
 
     from jarvis.ipc import socket as ipc
 
     args = {"op": op, "name": value} if op == "chat" else {"op": op, "text": value.replace("\\n", "\n")}
+    if tags:
+        args["tags"] = tags
     try:
         with report.timer(op):
             answer = ipc.request("whatsapp_test", args, timeout=90)
-            if op in ("send", "delete"):
+            if op in ("send", "edit", "delete"):
                 if answer["status"] != "asked":
                     report.fail(f"the gate didn't ask first: {answer['status']} {answer['message']}")
                     return
@@ -275,7 +283,7 @@ def test_chat(report: Report, op: str, value: str) -> None:
         return
     report.details.append(json.dumps(answer, ensure_ascii=False, indent=2) if isinstance(answer, dict)
                           else " ".join(answer))
-    if op in ("send", "delete") and isinstance(answer, list) and any("didn't work" in line for line in answer):
+    if op in ("send", "edit", "delete") and isinstance(answer, list) and any("didn't work" in line for line in answer):
         report.fail(" ".join(answer))
 
 
@@ -401,6 +409,8 @@ def main() -> int:
     parser.add_argument("--test-probe", action="store_true", help="sending parts of the page, in your test chat")
     parser.add_argument("--test-dry", metavar="TEXT", help="type TEXT in your test chat and clear it (no send)")
     parser.add_argument("--test-send", metavar="TEXT", help="send TEXT to your test chat (asks first)")
+    parser.add_argument("--test-edit", metavar="TEXT", help="change the last test message's words (asks first)")
+    parser.add_argument("--tag", action="append", metavar="NAME", help="--test-dry: @mention NAME first (or all)")
     parser.add_argument("--test-delete", action="store_true", help="delete the last test message for everyone")
     parser.add_argument("--test-reload", action="store_true", help="reload the extension from its files")
     parser.add_argument("--test-last", action="store_true", help="your newest message in the test chat (read only)")
@@ -408,7 +418,8 @@ def main() -> int:
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     options = parser.parse_args()
     tests = [("chat", options.test_chat), ("probe", "" if options.test_probe else None),
-             ("dry", options.test_dry), ("send", options.test_send), ("delete", "" if options.test_delete else None),
+             ("dry", options.test_dry), ("send", options.test_send), ("edit", options.test_edit),
+             ("delete", "" if options.test_delete else None),
              ("reload", "" if options.test_reload else None), ("last", "" if options.test_last else None),
              ("clear", "" if options.test_clear else None)]
     chosen = next(((op, value) for op, value in tests if value is not None), None)
@@ -430,11 +441,12 @@ def main() -> int:
                         should_see={"chat": "the test chat saved", "probe": "sending parts found; the menu's items",
                                     "dry": "dry: true, the lines typed, the box emptied again",
                                     "send": "the question, then \"Sent to your test chat.\"",
+                                    "edit": "the question, then \"Edited it.\" and the new words in WhatsApp",
                                     "delete": "the question, then \"Deleted it for everyone.\"",
                                     "reload": "reloading: the version; it reconnects within ~30 s",
                                     "last": "found: true, your newest message's words and time",
                                     "clear": "emptied: true"}[chosen[0]])
-        test_chat(report, *chosen)
+        test_chat(report, *chosen, tags=options.tag or [])
     elif options.send:
         report = Report("WhatsApp: one send through the gate (v1.19 part 5)", "your groups confirmed, Jarvis running",
                         should_see="the question first; after y, the message in the group with a tick, \"Sent to …\"")

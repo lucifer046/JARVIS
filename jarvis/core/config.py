@@ -37,10 +37,11 @@ DEFAULTS = {
     # owl | penguin (D111); bubble: the speech bubble; sleep_animation: breathe while faded/asleep (~6 % CPU);
     # idle_opacity: how faded it gets; fade_after_s / sleep_after_s: quiet seconds before fading / sleeping;
     # voice_follows: picking a character also picks its voice; calm: fewer, slower animations;
-    # show_in_shares: screen shares and recordings see the character and bubble (off = a black box there)
+    # show_in_shares: screen shares and recordings see the character and bubble (off = a black box there);
+    # size: small | medium | large, how big it is drawn (changes live; replaced the scroll-wheel resize, D167)
     "companion": {"enabled": True, "character": "jarvis", "bubble": True, "sleep_animation": False,
                   "idle_opacity": 0.45, "fade_after_s": 12, "sleep_after_s": 240, "voice_follows": True,
-                  "calm": False, "show_in_shares": False},
+                  "calm": False, "show_in_shares": False, "size": "medium"},
     # brain (v1.12, v1.14). enabled: any model brain at all; model haiku | sonnet; effort low | medium | high;
     # persona jarvis | plain; idle_minutes: the claude processes exit after this long unused (D47);
     # providers: who answers, tried in this order when one fails (claude, groq, local; D11);
@@ -73,8 +74,25 @@ DEFAULTS = {
                  "proactive": False},
     # notes (v1.26): folder = where your notes are ("" = every .md / .txt / .org file in Documents and ~/Notes)
     "notes": {"folder": ""},
-    # phone (v1.26): ntfy_server for phone notifications; the topic itself is a key (NTFY_TOPIC), like a password
-    "phone": {"ntfy_server": "https://ntfy.sh"},
+    # phone (v1.26, v1.28 D163): ntfy_server for phone notifications; the topic itself is a key (NTFY_TOPIC), like
+    # a password. enabled: phone access at all (off by default; only you switch it, never an action); port: the
+    # phone listener's HTTPS port, on the LAN and Tailscale addresses only; file_folders: the home folders a
+    # paired phone may browse; quick_buttons: the phone app's one-tap buttons, each one typed words (run as "ask")
+    "phone": {"ntfy_server": "https://ntfy.sh", "enabled": False, "port": 8766,
+              "file_folders": ["Documents", "Downloads", "Pictures", "Desktop"],
+              "quick_buttons": [{"label": "Volume up", "text": "volume up"},
+                                {"label": "Volume down", "text": "volume down"},
+                                {"label": "Mute", "text": "mute"},
+                                {"label": "Pause", "text": "pause"}, {"label": "Play", "text": "play"},
+                                {"label": "Next song", "text": "next song"},
+                                {"label": "What's running", "text": "what's running"},
+                                {"label": "Who messaged me", "text": "who messaged me"},
+                                {"label": "What's due", "text": "what's due"},
+                                {"label": "Lock the PC", "text": "lock the screen"},
+                                {"label": "Screenshot", "text": "take a screenshot"},
+                                {"label": "Standby", "text": "standby"}]},
+    # study (v1.26 part 4): remind_hour = the hour (0-23) on the day BEFORE a deadline when Jarvis reminds you
+    "study": {"remind_hour": 18},
     # gesture (v1.27, D153): hand gesture control, OFF unless you say "turn on hand gestures". enabled = start it
     # with Jarvis; camera_index = which camera (0 = the first). Any of Kayra's GESTURE_* settings can be added here
     # in lowercase without the prefix (click_threshold, sensitivity, cursor_max_speed …), and the glide's (D154):

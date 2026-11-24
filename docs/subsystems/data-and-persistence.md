@@ -38,6 +38,12 @@ Override: `JARVIS_HOME=/some/path` moves the whole folder (external drive, Synct
 | Long-term memory ("remember this") | `memory.db` (SQLite, FTS5) | facts/preferences |
 | Taught aliases ("which one?" answers, "no, the other one") | `learning.db` `aliases` | WhatsApp chats, files, profiles, apps |
 | **Recipes** (replayable browser runs, keyed by site + role + accessible name) | `learning.db` `recipes` | repeat tasks run in ~3 s with no model |
+| **Background tasks** (research, backups: title, status, progress; the last 20 finished) | `data/tasks.json` (0600, D162) | a restart keeps the list; a task cut off by it shows "interrupted" |
+| **Paired phones** (id, name, model, token hash, approval key, confirmed, revoked, last seen; v1.28) | `data/devices.json` (0600, D163) | who may reach Jarvis from a phone; the token itself is never stored |
+| **Phone listener certificate** (self-signed EC, 10 years) | `config/phone-cert.pem` + `config/phone-key.pem` (key 0600) | the phone pins its fingerprint; deleting them means pairing again |
+| **Files sent from a phone** before they are taken | `cache/uploads/` | `files.receive` moves each to `~/Downloads/From phone/` |
+| **Deadlines** (study tools, D161) | `memory.db` as dated `event` memories + a reminder in the timers file | the briefing and recall see them; the reminder survives a restart |
+| **Desktop notifications** for the one inbox (D161) | **memory only**: app, sender, time (never the text) | gone on restart |
 | Name vocabulary usage & corrections (what STT misheard → what you meant) | `config/vocab.txt` + `data/corrections.jsonl` (as built, v1.6/v1.13) | feeds keyterms (corrected names first) and repair; fixes your accuracy over time |
 | Habit model for proactive suggestions (time/day/context counts, cooldown history) | `learning.db` `habits` | proactive scoring |
 | Match usage/recency for ties (semantic matcher) | `learning.db` `usage` | picks the chat/file you usually mean |

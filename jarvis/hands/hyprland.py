@@ -20,6 +20,7 @@ import os
 import socket
 from dataclasses import dataclass
 
+from jarvis.core import config, log
 from jarvis.hands import tools
 
 TIMEOUT_S = 0.5
@@ -93,6 +94,15 @@ def dispatch(lua_call: str, legacy: str) -> None:
         _LUA["works"] = False
         return
     raise RuntimeError("Hyprland refused that")
+
+
+def apply_share_setting() -> None:
+    """Make the no-screen-share rule follow companion.show_in_shares (without Hyprland: nothing to do).
+    Moved here from services/conversation.py (size limit, v1.31)."""
+    try:
+        show_in_shares(bool(config.get("companion.show_in_shares")))
+    except (tools.Unavailable, RuntimeError) as error:
+        log.get("hands").info("share setting not applied: %s", error)
 
 
 def show_in_shares(show: bool) -> None:

@@ -54,7 +54,7 @@ import threading
 import time
 
 from jarvis.services.gesture.features import FeatureExtractor, pick_primary, sticky_score
-from jarvis.services.gesture.host import Subsystem, debug, info, warning
+from jarvis.services.gesture.host import Subsystem, debug, env_bool, info, warning
 
 
 class HandDetector:
@@ -76,6 +76,9 @@ class HandDetector:
         self._hands = None
         self._extractor = FeatureExtractor()
         self._primary_handedness = ""
+        # Jarvis (D164): click distances from MediaPipe's 3-D "world" landmarks, so a hand turned sideways neither
+        # makes nor misses clicks (gesture.pinch_3d, on by default)
+        self._use_world = env_bool("GESTURE_PINCH_3D", True)
 
         self.backend = "none"
         self.delegate = "CPU"
@@ -190,6 +193,8 @@ class HandDetector:
             return None
 
         handedness = getattr(results, "multi_handedness", None) or []
+        # the 3-D landmarks of each hand, in the same order (the legacy API's name; _TasksHands fills it too)
+        world_sets = (getattr(results, "multi_hand_world_landmarks", None) or []) if self._use_world else []
         candidates = []
         for index, hand in enumerate(landmark_sets):
             label, score = "", 0.0
@@ -200,7 +205,8 @@ class HandDetector:
                     score = float(classification.score)
                 except Exception:
                     pass
-            candidates.append(self._extractor.extract(hand.landmark, frame_aspect, label, score))
+            world = world_sets[index].landmark if index < len(world_sets) else None
+            candidates.append(self._extractor.extract(hand.landmark, frame_aspect, label, score, world=world))
 
         # Deterministic primary selection, with a small stickiness bonus so two similar hands
         # cannot make the controlling hand alternate frame to frame.
@@ -293,8 +299,12 @@ class _TasksHands:
                           label=getattr(cats[0], "category_name", ""),
                           score=getattr(cats[0], "score", 0.0))] if cats else [])
                       for cats in (getattr(result, "handedness", None) or [])]
+        # Jarvis (D164): keep the 3-D world landmarks (metres, centred on the hand) for the click distances
+        world = [SimpleNamespace(landmark=list(points))
+                 for points in (getattr(result, "hand_world_landmarks", None) or [])]
         return SimpleNamespace(multi_hand_landmarks=hands or None,
-                               multi_handedness=handedness or None)
+                               multi_handedness=handedness or None,
+                               multi_hand_world_landmarks=world or None)
 
     def close(self):
         self._landmarker.close()

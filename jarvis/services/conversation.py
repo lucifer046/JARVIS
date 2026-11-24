@@ -26,6 +26,8 @@ from jarvis.actions import (  # noqa: F401  (importing registers them)
     diagnose,
     file_edit,
     files,
+    inbox,
+    local_model,
     memory,
     notes,
     registry,
@@ -33,6 +35,7 @@ from jarvis.actions import (  # noqa: F401  (importing registers them)
     routines,
     screen,
     share,
+    study,
     sysadmin,
     system,
     web_skills,
@@ -40,13 +43,13 @@ from jarvis.actions import (  # noqa: F401  (importing registers them)
 from jarvis.actions.gate import Gate, Outcome
 from jarvis.actions.registry import Action
 from jarvis.audio import devices, voiceprint
+from jarvis.audio.network import Outputs
 from jarvis.audio.output import Speaker
 from jarvis.brain import orchestrator
 from jarvis.browser import obu
 from jarvis.core import config, log
 from jarvis.core.events import Bus, VoiceState
 from jarvis.hands import hyprland, media, timers
-from jarvis.hands import tools as hand_tools
 from jarvis.services import (
     brain_turn,
     controls,
@@ -79,7 +82,11 @@ class Conversation:
         self.listener.is_answer = self._is_answer  # F50: a plain yes/no to an open question is used at once
         self.listener.is_command = lambda text: orchestrator.decide(text).tier in ("control", "rule")  # F102
         self.gate.on_slow = self._slow  # F49: a long action says it is still working
+        # F147: whose turn is running (a phone's brain actions are the phone's: no "free", risky ones need its finger)
+        self.gate.turn_origin = lambda: (self.current or {}).get("origin", "") \
+            if self.turn and not self.turn.done() else ""
         self.speaker: Speaker | None = None
+        self.outputs = Outputs(None)  # v1.28: the voice plays on the PC, a phone or both (speaking.load_voice)
         self.speech = None  # jarvis.tts.streamer.Speech, once the voice model has loaded
         self.voice_loading: asyncio.Task | None = None
         self.warming: asyncio.Task | None = None  # Claude starting at key-down (kept so it isn't dropped)
@@ -90,6 +97,7 @@ class Conversation:
         self.on_quit = None  # main.py sets this to the daemon's one shutdown path ("shut yourself down")
         self.last_reply = ""  # for "say that again"
         self.brain_said = (0.0, "")  # (when, text) of the brain's latest words, even a cut-off reply (controls.py)
+        self.unsure_heard = (0.0, "")  # F143: (when, words) Jarvis asked "Did you say …?" about; a yes runs them
         self.loop: asyncio.AbstractEventLoop | None = None
         self.current: dict | None = None  # the turn being timed (see mark() / _turn())
         self.last_heard = ""  # what the last voice turn heard, for "no, I said …"
@@ -124,7 +132,7 @@ class Conversation:
         jobs = (speaking.publish_levels(self), self._housekeeping(), whatsapp.periodic_checks(self),
                 whatsapp.realtime_checks(self))
         self.tasks = [asyncio.create_task(job) for job in jobs]
-        self.loop.run_in_executor(None, apply_share_setting)  # the companion's share rule matches your setting
+        self.loop.run_in_executor(None, hyprland.apply_share_setting)  # the companion's share rule matches your setting
         if config.get("voice.enabled"):  # real sound devices (tests run without): follow changes and sleep (D57)
             self.loop.run_in_executor(None, devices.cleanup)  # an echo canceller left by a crash goes away
             self.tasks += [asyncio.create_task(devices.watch_devices(self.handsfree.device_changed)),
@@ -238,8 +246,10 @@ class Conversation:
         """Push-to-talk: start (key down) opens the mic and interrupts Jarvis; stop (key up) runs the turn.
 
         source: hands-free's Tap for a wake-word command. While hands-free is on, Super+Z also reads
-        its always-open mic (one mic, no second stream).
+        its always-open mic (one mic, no second stream). A phone (origin "remote:<id>", v1.28) brings its own
+        Tap fed with its mic; its turn keeps the phone's origin, so the gate treats it as the phone.
         """
+        phone = origin.startswith("remote:")
         opening = not self.listener.listening if action == "toggle" else action == "start"
         if opening:
             if self.listener.listening:
@@ -255,10 +265,11 @@ class Conversation:
             return "listening"
         if not self.listener.listening:
             return "was not listening"
-        from_wake = self.handsfree.command_open()  # a wake-word / follow-up command (not Super+Z)
+        from_wake = not phone and self.handsfree.command_open()  # a wake-word / follow-up command (not Super+Z)
         # F24: the turn is saved as "voice" (what you used), not the origin of the key press ("cli" from ctl)
-        self.begin(self._voice_turn(origin, from_wake), "voice", "voice")
-        self.handsfree.close_tap()  # the listener has what it needs; the mic goes back to the wake word
+        self.begin(self._voice_turn(origin, from_wake), origin if phone else "voice", "voice")
+        if not phone:
+            self.handsfree.close_tap()  # the listener has what it needs; the mic goes back to the wake word
         return "stopped listening"
 
     async def _voice_turn(self, origin: str, from_wake: bool = False) -> None:
@@ -295,7 +306,8 @@ class Conversation:
             heard.text = left
         if from_wake:
             origin = await self.handsfree.check_speaker(bytes(self.listener.audio))
-        await self.respond(heard.text, origin if origin == "guest" else "voice", unsure=heard.unsure,
+        keep = origin == "guest" or origin.startswith("remote:")  # a guest or a phone keeps its origin (v1.28)
+        await self.respond(heard.text, origin if keep else "voice", unsure=heard.unsure,
                            local=heard.engine == "local", confidence=heard.confidence)
 
     async def typed(self, text: str, origin: str) -> None:
@@ -321,6 +333,8 @@ class Conversation:
             return
         if decision.tier in ("agent", "placeholder"):  # no rule knew it: the local classifier (T1a) may
             decision = await orchestrator.classify(decision)
+        if not (decision.tier == "control" and decision.action in ("yes", "no")):
+            self.unsure_heard = (0.0, "")  # F143: anything else said meanwhile drops the "Did you say …?"
         self.mark("decided", text=text, tier=decision.tier, action=decision.action, speculative=decision.speculative)
         self.bus.publish("turn", origin=origin, text=text, tier=decision.tier, action=decision.action)
         logger.info("turn from %s: %r -> %s %s", origin, text, decision.tier, decision.action)
@@ -339,8 +353,8 @@ class Conversation:
         elif decision.tier == "classifier" and (not unsure or all(
                 registry.get(a.kind).risk == "read" for a in decision.actions)):
             await self.act_in_order(decision.actions, origin)  # one by one (Kayra: never concurrently)
-        elif unsure:  # layer L5: low confidence -> ask instead of acting
-            await self.speak(f"Did you say: {text}?")
+        elif unsure:  # layer L5: low confidence -> ask instead of acting; a yes runs it (F143)
+            await self.ask_heard(text)
         elif decision.tier == "agent":  # T2/T3: a model brain answers; its tool calls come back through the gate
             await brain_turn.think(self, text, origin, hard=decision.action == "sonnet")
         else:  # no model brain can answer: say why, plainly
@@ -369,9 +383,15 @@ class Conversation:
                 await self.speak("I'll keep the question open. Say yes or no, or use the buttons.")
             return True
         if local and len(words) <= 3:
-            await self.speak(f"Did you say: {text.strip()}?")
+            await self.ask_heard(text.strip())
             return True
         return False
+
+    async def ask_heard(self, text: str) -> None:
+        """Ask "Did you say: …?" about words heard unsurely, and remember them: F143 (11-23 16:49 "open
+        anti-gravity ide" was asked about, the owner said "yes", and Jarvis answered "nothing waiting")."""
+        self.unsure_heard = (time.monotonic(), text)
+        await self.speak(f"Did you say: {text}?")
 
     async def run_tool(self, name: str, given: dict) -> tuple[str, bool]:
         """A tool call from Claude (via the brain's MCP server): through the gate. (text, is_error)."""
@@ -402,9 +422,10 @@ class Conversation:
             if outcome.status != "done":
                 return
 
-    async def answer(self, yes: bool, origin: str, token: str | None = None) -> list[Outcome]:
-        """Your yes/no to the newest (or a specific) question; runs or drops what was asked (controls.answer)."""
-        return await controls.answer(self, yes, origin, token)
+    async def answer(self, yes: bool, origin: str, token: str | None = None, signed: bool = False) -> list[Outcome]:
+        """Your yes/no to the newest (or a specific) question; runs or drops what was asked (controls.answer).
+        signed: a phone's yes made with your fingerprint (v1.28)."""
+        return await controls.answer(self, yes, origin, token, signed)
 
     async def report(self, outcome: Outcome) -> None:
         """Say how an action ended: a question, done, or failed/refused (speaking.report)."""
@@ -529,7 +550,7 @@ class Conversation:
         if key.startswith("brain."):
             orchestrator.settings_changed()  # the next request starts Claude with the new model / manner
         if key == "companion.show_in_shares":
-            self.loop.run_in_executor(None, apply_share_setting)  # Hyprland's rule, now (not only at next login)
+            self.loop.run_in_executor(None, hyprland.apply_share_setting)  # Hyprland's rule now, not at next login
         self.bus.publish("setting", key=key, value=value)
 
     # ---------- turn history ----------
@@ -570,17 +591,3 @@ class Conversation:
             await orchestrator.housekeeping()  # an idle Claude process exits (D47)
             if not self.gate.latest():
                 self.state.update(confirm=None)
-
-
-def apply_share_setting() -> None:
-    """Make Hyprland's no-screen-share rule follow companion.show_in_shares (without Hyprland: nothing to do)."""
-    try:
-        hyprland.show_in_shares(bool(config.get("companion.show_in_shares")))
-    except (hand_tools.Unavailable, RuntimeError) as error:
-        logger.info("share setting not applied: %s", error)
-
-
-def known_actions() -> list[dict]:
-    """Every registered action, for UIs and `ctl actions`: kind, title, risk, arguments, undo."""
-    return [{"kind": s.kind, "title": s.title, "risk": s.risk, "args": s.args, "can_undo": s.undo is not None}
-            for s in registry.specs()]

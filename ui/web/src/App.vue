@@ -9,6 +9,7 @@ import Icon from "./components/Icon.vue";
 import Orb from "./components/Orb.vue";
 import { STATE_WORDS, api, dark, jarvis, median, setTheme } from "./jarvis.js";
 import Chat from "./pages/Chat.vue";
+import Devices from "./pages/Devices.vue";
 import History from "./pages/History.vue";
 import Home from "./pages/Home.vue";
 import Browser from "./pages/Browser.vue";
@@ -29,6 +30,7 @@ const PAGES = [
   { id: "research", label: "Research", icon: "text", component: Research },
   { id: "system", label: "Tasks", icon: "cpu", component: System },
   { id: "safety", label: "Safety", icon: "shield", component: Safety },
+  { id: "devices", label: "Devices", icon: "phone", component: Devices },
   { id: "settings", label: "Settings", icon: "settings", component: Settings },
 ];
 const page = ref(fromHash());
@@ -108,6 +110,8 @@ const RAIL = [
   { icon: "undo", tip: "Undo last action", run: () => api("undo") },
   { icon: "moon", tip: "Standby / wake up", run: () => api("ask", { text: jarvis.standby ? "wake up" : "standby" }) },
   { icon: "ear", tip: "Hands-free on / off", run: () => api("handsfree", { on: !jarvis.handsFree }) },
+  // v1.27 known issue: the web UI had no Gestures switch. Same command as the companion panel's button.
+  { icon: "hand", tip: "Hand gestures on / off (camera)", run: () => api("switch", { name: "gestures", on: !jarvis.camera }) },
   { icon: "pencil", tip: "Type a request", run: () => input.value?.focus() },
 ];
 const initial = computed(() => (jarvis.userName || "?").slice(0, 1).toUpperCase());
@@ -161,7 +165,8 @@ const flipTheme = () => setTheme(dark.value ? "light" : "dark");
 
     <!-- left rail -->
     <nav class="rail choc rise" data-i="2" aria-label="Quick actions">
-      <button v-for="a in RAIL" :key="a.icon" class="rail-btn" :class="{ on: a.icon === 'mic' && talking }"
+      <button v-for="a in RAIL" :key="a.icon" class="rail-btn"
+              :class="{ on: (a.icon === 'mic' && talking) || (a.icon === 'hand' && jarvis.camera) }"
               :aria-label="a.tip" @click="a.run()">
         <Icon :name="a.icon" /><span class="tip">{{ a.tip }}</span>
       </button>
@@ -292,8 +297,8 @@ const flipTheme = () => setTheme(dark.value ? "light" : "dark");
   .level { display: none; }
   .topbar { grid-template-columns: auto minmax(0, 1fr) auto; }
 }
-/* ten pages (v1.26): below this width the bar shows icons only (each keeps its name as a tooltip) */
-@media (max-width: 1240px) {
+/* eleven pages (v1.28): below this width the bar shows icons only (each keeps its name as a tooltip) */
+@media (max-width: 1360px) {
   .tl { display: none; }
   .tab { padding: 0; width: 42px; justify-content: center; }
 }
@@ -308,5 +313,11 @@ const flipTheme = () => setTheme(dark.value ? "light" : "dark");
   .tabbar { bottom: 12px; }
   .tab { width: 38px; }
   .readout { gap: 6px 14px; }
+}
+/* a phone-sized window: eleven icons and the talk button still fit in one row */
+@media (max-width: 520px) {
+  .tab { width: 28px; }
+  .tabbar { padding: 4px; }
+  .talk { width: 38px; height: 38px; margin-left: 2px; }
 }
 </style>

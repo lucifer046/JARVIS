@@ -8,6 +8,7 @@
   enrol         teach Jarvis your voice for hands-free (reads 6 sentences; --test shows your scores)
   replay        decide saved turns again with today's rules and learned shortcuts, and show what changed:
                 replay [last | <how many> | all | <turn id>] [--run]   (--run asks the running Jarvis again)
+  phone         phone access (v1.28): phone pair | list | revoke <id> | on | off
   ctl           control the running Jarvis: ctl status | watch | ask <text> | say <text> | talk [start|stop]
                 | cancel | set <key> <value> | do <kind> name=value … | yes | no | undo | level [ask|task|free]
                 | actions | audit [count] | handsfree [on|off] | shutdown | help
@@ -43,6 +44,9 @@ def main(argv: list[str] | None = None) -> int:
     share.add_argument("what", choices=["status", "setup", "remove", "trace"],
                        help="status | setup (asks first) | remove | trace (the last attempt, step by step)")
     sub.add_parser("restart", help="restart the running Jarvis so it uses updated code (F54)")
+    phone = sub.add_parser("phone", help="pair, list or remove phones; phone access on or off (v1.28)")
+    phone.add_argument("what", choices=["pair", "list", "revoke", "on", "off"], help="pair | list | revoke | on | off")
+    phone.add_argument("id", nargs="?", default="", help="the phone to remove (revoke), from `phone list`")
     ctl = sub.add_parser("ctl", help="control the running Jarvis (ctl help for the list)")
     ctl.add_argument("cmd", help="status | watch | ask | talk | cancel | set | shutdown | help | ping")
     ctl.add_argument("rest", nargs="*", help="words for the command, e.g. ctl ask open chrome")
@@ -66,6 +70,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_share(args.what)
     if args.command == "restart":
         return cmd_restart()
+    if args.command == "phone":
+        return cmd_phone(args.what, args.id)
     return cmd_doctor()
 
 
@@ -410,6 +416,62 @@ def _pair(word: str) -> tuple[str, object]:
         return name, json.loads(value)
     except json.JSONDecodeError:
         return name, value
+
+
+def cmd_phone(what: str, device_id: str) -> int:
+    """`python run.py phone …`: pair a phone (QR here, then the 6-digit check), list, remove, access on/off."""
+    from jarvis.hands import tools
+
+    try:
+        if what in ("on", "off"):
+            print(ipc.request("phone_access", {"on": what == "on"}, timeout=20))
+            return 0
+        if what == "revoke":
+            print(ipc.request("device_revoke", {"id": device_id}))
+            return 0
+        if what == "list":
+            found = ipc.request("devices")
+            print(f"phone access: {'on' if found['enabled'] else 'off'}  (LAN {found['addresses']['lan']}, "
+                  f"Tailscale {found['addresses']['tailscale'] or 'not running'}, port {found['port']})")
+            if found.get("firewall"):  # F146: ufw drops the phones' connections
+                print(f"  !! {found['firewall']}")
+            if found.get("tailscale"):  # F149: no phone on Tailscale, so only the home Wi-Fi works
+                print(f"  !! {found['tailscale']}")
+            for row in found["devices"]:
+                seen = time.strftime("%Y-%m-%d %H:%M", time.localtime(row["last_seen"])) if row["last_seen"] \
+                    else "never"
+                state = "confirmed" if row["confirmed"] else "NOT confirmed"
+                print(f"  {row['id']}  {row['name']} ({row['model']})  {state}  last seen {seen}"
+                      f"{'  connected' if row['connected'] else ''}")
+            return 0
+        # pair: 1. the QR (the code is valid 2 minutes, once)
+        started = ipc.request("phone_pair")
+        if not started["enabled"]:
+            print("Phone access is off; turn it on first:  python run.py phone on")
+            return 1
+        print(tools.read(["qrencode", "-t", "ANSIUTF8", "-o", "-"], stdin=started["payload"]))
+        print("Scan this with the Jarvis app (valid 2 minutes). Waiting for the phone …")
+        # 2. wait for the phone to send the code, then compare the 6 digits on both screens
+        deadline = time.monotonic() + started["expires_in"]
+        for event in ipc.watch(timeout=started["expires_in"]):
+            if event.get("event") == "phone_pairing":
+                answer = input(f"{event['name']} ({event['model']}) shows {event['check']}? Same number here: "
+                               f"{event['check']}. Let it in? [y/N] ")
+                if answer.strip().lower() in ("y", "yes"):
+                    print(ipc.request("device_confirm", {"id": event["device_id"]}))
+                    return 0
+                print(ipc.request("device_revoke", {"id": event["device_id"]}))
+                return 1
+            if time.monotonic() > deadline:
+                break
+        print("No phone paired in time; run it again.")
+        return 1
+    except TimeoutError:  # nothing arrived while waiting for the phone
+        print("No phone paired in time; run it again.")
+        return 1
+    except (ConnectionError, RuntimeError, tools.Unavailable) as error:
+        print(f"error: {error}")
+        return 1
 
 
 def cmd_ctl(cmd: str, rest: list[str]) -> int:

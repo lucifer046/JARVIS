@@ -1,0 +1,237 @@
+"""Conversation fixes found in live use (F49 onwards): spoken progress, 'on it', restart, 'did you say',
+the browser turn and newer code on disk. Split from test_conversation.py (size limit)."""
+
+import asyncio
+
+from jarvis.brain import orchestrator
+from tests.test_conversation import quiet_conversation
+
+# ---------- real-time fixes from 2026-11-21 (F49, F52, F54, F58, F59) ----------
+
+def test_a_silent_brain_says_on_it_once_and_a_quick_one_does_not(monkeypatch):
+    """F49 (11-21 09:42: 49 s of silence): a brain turn with no words after ACK_S says "On it." once, in the same
+    voice stream as the answer (never over it)."""
+    from jarvis.services import brain_turn
+
+    monkeypatch.setattr(brain_turn, "ACK_S", 0.05)
+
+    async def answer(delay):
+        await asyncio.sleep(delay)
+        yield "Done, sir."
+
+    async def collect(delay):
+        return [piece async for piece in brain_turn.with_ack(answer(delay))]
+
+    assert asyncio.run(collect(0.2)) == [brain_turn.ACK, "Done, sir."]
+    assert asyncio.run(collect(0.0)) == ["Done, sir."]
+
+
+def test_a_slow_action_says_working_on_it_once():
+    """F49 (11-21 10:49: 26 s of silence after yes to a share): an action still running after SLOW_S says so."""
+    from jarvis.actions import gate as gate_module
+    from jarvis.actions import registry
+    from jarvis.actions.registry import Action, Spec
+
+    registry.register(Spec(kind="test.slow", title="slow", risk="read", run=lambda a: __import__("time").sleep(0.2),
+                           describe=lambda a: "wait", example={}))
+    said = []
+
+    async def scenario():
+        gate = gate_module.Gate()
+
+        async def slow(words):
+            said.append(words)
+        gate.on_slow = slow
+        old, gate_module.SLOW_S = gate_module.SLOW_S, 0.05
+        try:
+            await gate.submit(Action("test.slow", {}, "voice"))
+        finally:
+            gate_module.SLOW_S = old
+
+    asyncio.run(scenario())
+    assert said == ["wait"]
+
+
+def test_a_brain_turn_that_only_acted_says_what_it_did(monkeypatch):
+    """F52 (11-21 09:46): two tools ran and the owner heard nothing. A short "Done: …" line is said now."""
+    from jarvis.services import brain_turn
+
+    async def think(text, run_tool, hard=False, picture=None, only=None):
+        conv.current.setdefault("actions", []).extend([
+            {"kind": "input.keys", "status": "done", "said": "press ctrl+w"},
+            {"kind": "window.focus_title", "status": "done", "said": "focus the YouTube window"}])
+        yield ("tool", ("keyboard", {}))
+
+    monkeypatch.setattr(orchestrator, "think", think)
+    conv = quiet_conversation()
+    conv.current = {"marks": {}, "start": 0.0}
+    monkeypatch.setattr(brain_turn, "ACK_S", 5)
+    asyncio.run(brain_turn.answer(conv, "close the tab and switch to youtube"))
+    assert conv.said_text == ["Done: press ctrl+w; focus the YouTube window."]
+
+
+def test_newer_code_on_disk_is_noticed_once(monkeypatch):
+    """F54 (11-21): v1.30 was on disk but the daemon from 09:42 kept the old code, silently."""
+    import main
+
+    events = []
+
+    async def scenario():
+        daemon = main.Daemon()
+        daemon.bus.publish = lambda name, **data: events.append(name)
+        daemon.code_at = 100.0
+        monkeypatch.setattr(main, "code_stamp", lambda: 100.0)
+        await daemon.check_code()
+        monkeypatch.setattr(main, "code_stamp", lambda: 200.0)
+        await daemon.check_code()
+        return daemon.update_waiting
+
+    assert asyncio.run(scenario()) and events == ["update_waiting"]
+    assert main.code_stamp() > 0  # the real code tree is found
+
+
+def test_share_on_this_meet_is_a_rule_and_an_empty_search_opens_google():
+    """F58 (11-21 10:48: 12.6 s through Claude) and F59 (a Google search for "" was opened)."""
+    from jarvis.actions import browser
+    from jarvis.brain.fastpath import rules
+
+    assert rules.match("share my entire screen on this meet") == ("share.start", {"surface": "screen"})
+    assert rules.match("open chrome on my work profile") == ("browser.open", {"url": "https://www.google.com",
+                                                                              "profile": "work"})
+    assert browser._describe_open({"query": "", "profile": "work"}) == "open Chrome in the work profile"
+
+
+def test_a_yes_to_a_question_the_brain_asked_in_words_goes_back_to_the_brain(monkeypatch):
+    """Live 11-21 11:25: Claude asked in words, the owner said "yes", and Jarvis said "There's nothing waiting for
+    an answer". With no gate question open, a yes right after the brain's question is its answer."""
+    from jarvis.services import brain_turn
+
+    thought = []
+
+    async def think(conv, text, origin, **kwargs):
+        thought.append(text)
+    monkeypatch.setattr(brain_turn, "think", think)
+
+    async def scenario():
+        conv = quiet_conversation()
+        conv.brain_said = (__import__("time").monotonic(), "Shall I play the second result?")
+        await conv.respond("yes", "voice")
+        await conv.respond("yes", "voice")  # already answered: back to the usual "nothing waiting"
+        return conv.said_text
+
+    said = asyncio.run(scenario())
+    assert thought == ["Yes."] and said == ["There's nothing waiting for an answer."]
+
+
+def test_progress_lines_are_only_shown_in_hands_free_mode():
+    """F66 (11-21 11:35): the open hands-free mic heard Jarvis's own "Clicking eDP-2 screen thumbnail" as the
+    owner's words. In hands-free mode a progress line goes to the bubble and captions only."""
+    async def scenario():
+        conv = quiet_conversation()
+        captions = []
+        conv.bus.publish = lambda event, **data: captions.append(data.get("text")) if event == "caption" else None
+        conv.handsfree.on = True
+        await conv.progress("Clicking Share.")
+        return captions, conv.last_reply
+
+    captions, spoken = asyncio.run(scenario())
+    assert captions == ["Clicking Share."] and spoken == ""
+
+
+def test_a_turn_that_used_the_browser_ends_open_browser_uses_turn(monkeypatch):
+    """Owner's report 11-21: "Open Browser Use started debugging this browser" stayed up for good. A turn that
+    drove Chrome ends OBU's turn afterwards (detach + hidden cursor); other turns leave Chrome alone. F93: what
+    counts is that Chrome was sent a command, by any action (a tab search by window.focus_title, a failed step)."""
+    from jarvis.browser import obu
+
+    ended = []
+    monkeypatch.setattr(obu, "end_turns", lambda: ended.append(1))
+    monkeypatch.setattr(obu, "USED", set())
+
+    async def scenario(kind, touched):
+        conv = quiet_conversation()
+
+        async def work():
+            conv.current["actions"] = [{"kind": kind, "status": "failed", "said": "x"}]
+            if touched:
+                obu.USED.add("Profile 1")
+        conv.begin(work(), "voice")
+        await conv.turn
+        await asyncio.sleep(0.05)  # the clean-up runs in a worker thread
+
+    asyncio.run(scenario("window.focus_title", True))
+    obu.USED.clear()
+    asyncio.run(scenario("volume.set", False))
+    assert ended == [1]
+
+
+def test_restart_yourself_asks_then_systemd_restarts_jarvis_but_never_mid_request(monkeypatch):
+    """F88 (11-21 12:27, 12:37): new code on disk was used only after a manual restart nobody was told about.
+    "Restart yourself" asks first; the yes queues systemd's restart (--no-block, so the stop can't cut it off).
+    The web UI's button is refused while a request runs; outside the service it says why instead."""
+    from jarvis.brain.fastpath import control
+    from jarvis.ipc.commands import Commands
+    from jarvis.services import controls
+
+    ran = []
+    monkeypatch.setattr("subprocess.run", lambda args, **k: ran.append(args))
+    monkeypatch.setenv("INVOCATION_ID", "abc")  # what systemd sets for its services
+    assert control.match("restart yourself") == "restart" and control.match("Jarvis, apply the update") == "restart"
+
+    async def scenario():
+        conv = quiet_conversation()
+        await controls.run(conv, "restart", "voice")
+        asked = conv.gate.latest()
+        said = await conv.answer(True, "voice")
+        await asyncio.sleep(1.7)  # the restart goes 1.5 s later, after the words are said
+        commands = Commands(conv, lambda: {}, asyncio.Event())
+        conv.turn = asyncio.create_task(asyncio.sleep(1))  # a request is running
+        busy = await commands.cmd_restart({}, "web")
+        conv.turn.cancel()
+        return asked.question, said, busy
+
+    question, said, busy = asyncio.run(scenario())
+    assert question == "Restart myself to use the new code?"
+    assert ran == [controls.RESTART] and "--no-block" in controls.RESTART
+    assert busy.startswith("busy")
+    monkeypatch.delenv("INVOCATION_ID")
+    assert "not running as the Jarvis service" in asyncio.run(controls.restart(None))
+
+
+
+def test_a_yes_to_did_you_say_runs_the_words_that_were_asked_about():
+    """F143 (11-23 16:49): "open anti-gravity ide" was heard unsurely, Jarvis asked "Did you say: …?", the owner
+    said "yes", and Jarvis answered "There's nothing waiting for an answer". The yes now runs those words (in
+    tests no brain is on, so running them is the "can't answer right now" line)."""
+    async def scenario():
+        conv = quiet_conversation()
+        await conv.respond("open anti-gravity ide", "voice", unsure=True)
+        await conv.respond("yes", "voice")
+        await conv.respond("yes", "voice")  # answered already: nothing waits any more
+        await conv.respond("open anti-gravity ide", "voice", unsure=True)
+        await conv.respond("no", "voice")
+        await conv.respond("open anti-gravity ide", "voice", unsure=True)
+        await conv.respond("what time is it", "ui")  # something else said: the question is dropped
+        conv.said_text.clear()
+        await conv.respond("yes", "voice")
+        return conv.said_text
+
+    said = asyncio.run(scenario())
+    assert said == ["There's nothing waiting for an answer."]
+
+
+def test_did_you_say_then_yes_runs_the_request():
+    """F143: the order of what is said around a "Did you say …?" and its yes or no."""
+    async def scenario():
+        conv = quiet_conversation()
+        await conv.respond("open anti-gravity ide", "voice", unsure=True)
+        await conv.respond("yes", "voice")
+        await conv.respond("yes", "voice")
+        await conv.respond("open anti-gravity ide", "voice", unsure=True)
+        await conv.respond("no", "voice")
+        return conv.said_text
+
+    said = asyncio.run(scenario())
+    assert said[0] == said[3] == "Did you say: open anti-gravity ide?"
+    assert said[1].startswith("I can't answer that right now")  # the words ran (no brain in tests)
+    assert said[2] == "There's nothing waiting for an answer." and said[4] == "Okay, I won't."
