@@ -133,6 +133,7 @@ class Window:
     fullscreen: int  # 0 none, 1 maximized, 2 fullscreen
     pinned: bool
     recent: int  # focus history: 0 = focused now, 1 = before that …
+    box: tuple = (0, 0, 0, 0)  # x, y, width, height in layout points (a screenshot of just this window, D177)
 
     @property
     def selector(self) -> str:
@@ -150,7 +151,8 @@ def _window(client: dict) -> Window:
     return Window(client["address"], str(client.get("class") or client.get("initialClass") or ""),
                   str(client.get("title") or ""), str((client.get("workspace") or {}).get("name", "")),
                   bool(client.get("floating")), int(client.get("fullscreen") or 0), bool(client.get("pinned")),
-                  int(client.get("focusHistoryID", 99)))
+                  int(client.get("focusHistoryID", 99)),
+                  (*client.get("at", (0, 0)), *client.get("size", (0, 0))))
 
 
 def windows(hidden: bool = False) -> list[Window]:
@@ -257,6 +259,36 @@ def move_to_workspace(window: Window, name: str) -> None:
     """Move a window to another workspace without following it (you stay where you are)."""
     dispatch(f"hl.dsp.window.move({{ workspace = {lua(name)}, follow = false, window = {lua(window.selector)} }})",
              f"movetoworkspacesilent {name},{window.selector}")
+
+
+def locked() -> bool:
+    """Is the screen locked (hyprlock)? A picture would only show the lock screen. False when Hyprland can't say."""
+    try:
+        return bool(ask("locked").get("locked"))
+    except (tools.Unavailable, RuntimeError, AttributeError):
+        return False
+
+
+def workspace_slide() -> dict | None:
+    """The workspace switch animation as Hyprland has it now ({enabled, speed, bezier, style}), or None."""
+    return next((item for item in ask("animations")[0] if item.get("name") == "workspaces"), None)
+
+
+def set_workspace_slide(saved: dict | None, on: bool) -> None:
+    """Turn the workspace slide off (on=False) or back to what `saved` held (on=True). A screen peek switches
+    there and back in a blink, and the owner's 0.5 s slide would make it 1.2 s and two slides (D177). Lua first
+    (Hyprland 0.55+), then the old `keyword` form. Raises RuntimeError if Hyprland refused both."""
+    if on and (not saved or not saved.get("enabled")):  # it was off before the peek: leave it off
+        return
+    if on:
+        call = (f'hl.animation({{ leaf = "workspaces", enabled = true, speed = {float(saved["speed"]):g}, '
+                f'bezier = {lua(saved.get("bezier") or "default")}, style = {lua(saved.get("style") or "slide")} }})')
+        legacy = (f"keyword animation workspaces,1,{float(saved['speed']):g},{saved.get('bezier') or 'default'},"
+                  f"{saved.get('style') or 'slide'}")
+    else:
+        call, legacy = 'hl.animation({ leaf = "workspaces", enabled = false })', "keyword animation workspaces,0"
+    if (SEND(f"eval {call}") or "").strip() != "ok" and (SEND(legacy) or "").strip() != "ok":
+        raise RuntimeError("Hyprland refused the animation setting")
 
 
 def move_cursor(x: float, y: float) -> None:

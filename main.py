@@ -83,7 +83,7 @@ class Daemon:
 
     async def run(self) -> int:
         """Start every part, wait until asked to stop, then shut down in one place. Returns the exit code."""
-        from jarvis.actions import inbox, registry
+        from jarvis.actions import desktop, inbox, registry
         from jarvis.actions import share as share_actions
         from jarvis.actions import whatsapp as whatsapp_actions
         from jarvis.ipc import devices
@@ -91,7 +91,7 @@ class Daemon:
         from jarvis.ipc.phone import PhoneServer
         from jarvis.ipc.web import WebUI
         from jarvis.services import browser as browser_service
-        from jarvis.services import controls, screen_agent
+        from jarvis.services import controls, screen_agent, screen_peek
         from jarvis.services import routines as routines_service
         from jarvis.services import whatsapp as whatsapp_service
         from jarvis.services.gesture import host as gesture_host
@@ -135,6 +135,8 @@ class Daemon:
         phone = PhoneServer(self.commands, self.bus, self.snapshot, self.conversation)
         DeviceCommands.PHONE["server"] = phone
         controls.PHONE.update(switch=phone.switch, forget=devices.revoke_all)
+        screen_peek.PHONE.update(send=phone.send_picture, connected=phone.connected)  # D177: pictures to the phone
+        desktop.PHONE.update(send=phone.send_clipboard, connected=phone.connected)  # D179: the clipboard to the phone
         try:
             bound = await phone.start()
             if bound:

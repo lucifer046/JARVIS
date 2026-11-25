@@ -9,6 +9,7 @@ send commands: the brain can never reach these (it only produces Actions, which 
 import asyncio
 import json
 import os
+import re
 from collections.abc import Callable
 
 from jarvis.actions import diagnose, memory, registry, research
@@ -17,6 +18,8 @@ from jarvis.actions.policy import LEVELS
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.core import config, log, paths, tasks
+from jarvis.hands import media, system
+from jarvis.ipc import phone_clipboard, phone_inbox
 from jarvis.ipc.devices import DeviceCommands
 from jarvis.ipc.whatsapp_commands import WhatsAppCommands
 from jarvis.services import browser as browser_service
@@ -301,6 +304,37 @@ class Commands(WhatsAppCommands, DeviceCommands):
     async def cmd_today(self, args: dict, origin: str) -> dict:
         """today's numbers: requests, which brain answered, actions run, median time to the first words"""
         return await asyncio.get_running_loop().run_in_executor(None, history.today)  # reads a file (D59)
+
+    async def cmd_pc_status(self, args: dict, origin: str) -> dict:
+        """the PC's state for the phone's status card (v1.32, D179): battery, charging, cpu, memory (percent),
+        playing ("" when nothing plays), tasks (running), level"""
+        loop = asyncio.get_running_loop()
+        found = await loop.run_in_executor(None, system.numbers)  # /proc and sysfs reads plus a 0.2 s CPU sample
+        try:
+            playing = await loop.run_in_executor(None, media.now_playing)  # a D-Bus call per player
+        except Exception:  # no session bus or no player: the card just shows no music line
+            playing = ""
+        # "Playing in Spotify: Song by Artist." -> "Song by Artist"; paused or nothing -> ""; a player that gives no
+        # title ("Playing in Chrome: something.") -> its name (live test 11-25: the card said "something")
+        found_music = re.fullmatch(r"Playing in (.+?): (.+?)\.?", playing.strip())
+        playing = "" if not found_music else (found_music.group(1) if found_music.group(2) == "something"
+                                              else found_music.group(2))
+        running = sum(1 for t in tasks.listing() if t.get("status") == "running")
+        return {**found, "playing": playing, "tasks": running, "level": str(config.get("safety.level"))}
+
+    async def cmd_clipboard_sync(self, args: dict, origin: str) -> str:
+        """on=true|false the PC's clipboard to this phone automatically (D180); on needs the fingerprint"""
+        kind, _, device_id = origin.partition(":")
+        if kind not in ("remote", "signed") or not device_id:
+            raise PermissionError("only a paired phone turns this on or off, for itself")
+        on = bool(args.get("on"))
+        if on and kind != "signed":  # every copy, passwords included, would go there: the owner's finger first
+            raise PermissionError("turning this on needs your fingerprint")
+        return phone_clipboard.switch(device_id, on)
+
+    async def cmd_inbox(self, args: dict, origin: str) -> list:
+        """the phone's inbox under the bell (D179): items newer than after=<id>, titles only, oldest first"""
+        return phone_inbox.after(int(args.get("after") or 0))
 
     async def cmd_ram(self, args: dict, origin: str) -> dict:
         """memory Jarvis uses now: the daemon and everything it started (the overlay, helpers), in MB"""

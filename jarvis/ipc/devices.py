@@ -56,6 +56,7 @@ class Device:
     confirmed: bool = False
     revoked: bool = False
     last_seen: float = 0.0
+    clipboard_sync: bool = False  # D180: the PC's clipboard goes to this phone automatically (owner's fingerprint)
 
 
 # ---------- the file ----------
@@ -158,6 +159,21 @@ def confirm(device_id: str) -> None:
     devices[device_id].confirmed = True
     _save(devices)
     logger.info("phone %s confirmed", device_id)
+
+
+def get(device_id: str) -> Device | None:
+    """One paired device by id (None when there is none)."""
+    return _load().get(device_id)
+
+
+def set_clipboard_sync(device_id: str, on: bool) -> None:
+    """D180: the PC's clipboard to this phone automatically, on or off."""
+    devices = _load()
+    if device_id not in devices or devices[device_id].revoked:
+        raise KeyError(f"no paired phone {device_id!r}")
+    devices[device_id].clipboard_sync = bool(on)
+    _save(devices)
+    logger.info("clipboard to phone %s: %s", device_id, "on" if on else "off")
 
 
 def revoke(device_id: str) -> bool:

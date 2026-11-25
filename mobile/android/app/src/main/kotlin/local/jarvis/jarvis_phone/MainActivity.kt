@@ -5,11 +5,29 @@
 // right after a strong biometric check (a fresh fingerprint for every single use), and that Android voids when a
 // new fingerprint is enrolled. The plain key is wiped from memory after the import. A "yes" is signed through
 // BiometricPrompt with the key's Mac as the CryptoObject, so the signature itself proves the finger was used.
-// The player streams the PC's 24 kHz 16-bit PCM into one AudioTrack (speech attributes); stop() drops what is
-// queued at once (barge-in). It replaces a PCM plugin that no longer built (D166).
+// The player streams the PC's 24 kHz 16-bit PCM into one AudioTrack (media, speech); stop() drops what is
+// queued at once (barge-in). It replaces a PCM plugin that no longer built (D166). Media, not "assistant" (F171):
+// media always follows the phone's current output, so a Bluetooth headset plays it like music, and the phone's
+// speaker after the headset goes.
+// The "jarvis/android" channel (v1.32, D179) is the rest of the Android-only work, done here instead of with
+// plugins: save a downloaded file into Download/Jarvis (MediaStore, no permission on Android 10+), open or share
+// it, let you pick a phone file to send to the PC (copied into the app's cache first), and hand over what another
+// app shared with Jarvis (Share to Jarvis), once.
 // FlutterFragmentActivity (not FlutterActivity): BiometricPrompt needs a FragmentActivity.
 package local.jarvis.jarvis_phone
 
+import android.content.ActivityNotFoundException
+import android.content.ContentValues
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.IntentCompat
+import java.io.File
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -38,6 +56,56 @@ class MainActivity : FlutterFragmentActivity() {
     private var track: AudioTrack? = null
     private val writer: ExecutorService = Executors.newSingleThreadExecutor() // AudioTrack.write blocks: off the UI
     private val generation = AtomicInteger() // bumped by stop(): writes queued before it are dropped
+    private val files: ExecutorService = Executors.newSingleThreadExecutor() // file copies: never on the UI thread
+    private val main = Handler(Looper.getMainLooper()) // a channel's result must be sent on the main thread
+    private var picking: MethodChannel.Result? = null // the Dart call waiting for the file picker
+    // registered when the activity is made (Android requires it before the activity starts)
+    private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> picked(uri) }
+    private var shared: Intent? = null // a share from another app, until Flutter takes it (once)
+    private var sharedId = "" // its number, so Flutter never shows the same share twice
+    private var talk = false // opened from the widget or the tile: Flutter starts listening (taken once)
+
+    // ---------- Share to Jarvis (v1.32, D179) ----------
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // a restored activity (Android brought the app back) gets its old launch intent again: already handled
+        if (savedInstanceState == null) keepShare(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        keepShare(intent)
+    }
+
+    /** Keep a share until Flutter asks for it (takeShared), and the widget's or tile's "talk" (takeTalk). */
+    private fun keepShare(intent: Intent?) {
+        if (intent?.getBooleanExtra("talk", false) == true) talk = true
+        if (intent?.action != Intent.ACTION_SEND && intent?.action != Intent.ACTION_SEND_MULTIPLE) return
+        shared = Intent(intent)
+        sharedId = "${System.currentTimeMillis()}"
+    }
+
+    /** Hand the kept share to Flutter once: {id, text, files: [{path, name, size}]} (files copied into the cache,
+     *  off the UI thread: the permission to read them lasts while this activity lives). null when there is none. */
+    private fun takeShared(result: MethodChannel.Result) {
+        val share = shared ?: return result.success(null)
+        shared = null
+        val id = sharedId
+        files.execute {
+            try {
+                val uris = if (share.action == Intent.ACTION_SEND_MULTIPLE)
+                    IntentCompat.getParcelableArrayListExtra(share, Intent.EXTRA_STREAM, Uri::class.java) ?: arrayListOf()
+                else listOfNotNull(IntentCompat.getParcelableExtra(share, Intent.EXTRA_STREAM, Uri::class.java))
+                val found = uris.map { copyToCache(it) }
+                val text = share.getStringExtra(Intent.EXTRA_TEXT)
+                main.post { result.success(mapOf("id" to id, "text" to text, "files" to found)) }
+            } catch (error: Exception) {
+                main.post { result.error("failed", error.message, null) }
+            }
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -47,6 +115,27 @@ class MainActivity : FlutterFragmentActivity() {
                 "play" -> { play(call.argument<ByteArray>("pcm")!!); result.success(null) }
                 "stop" -> { stopPlayer(); result.success(null) }
                 "close" -> { closePlayer(); result.success(null) }
+                else -> result.notImplemented()
+            }
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jarvis/android").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "saveToDownloads" -> saveToDownloads(call.argument<String>("path")!!, call.argument<String>("name")!!,
+                    call.argument<String>("mime") ?: "application/octet-stream", result)
+                "openFile" -> view(Intent.ACTION_VIEW, call.argument<String>("uri")!!, call.argument<String>("mime"), result)
+                "shareFile" -> view(Intent.ACTION_SEND, call.argument<String>("uri")!!, call.argument<String>("mime"), result)
+                "pickFile" -> pick(result)
+                "takeShared" -> takeShared(result)
+                "takeTalk" -> { result.success(talk); talk = false }
+                // D180: the PC's clipboard on this phone (ClipboardSync.kt)
+                "clipboardSyncStart" -> {
+                    SyncStore.save(this, org.json.JSONObject(call.argument<Map<String, Any?>>("details")!!))
+                    askForNotifications()
+                    ClipboardSyncService.start(this)
+                    result.success(null)
+                }
+                "clipboardSyncStop" -> { SyncStore.off(this); ClipboardSyncService.stop(this); result.success(null) }
+                "clipboardSyncOn" -> result.success(SyncStore.isOn(this))
                 else -> result.notImplemented()
             }
         }
@@ -73,7 +162,7 @@ class MainActivity : FlutterFragmentActivity() {
         if (track != null) return
         val minimum = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         track = AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
@@ -101,9 +190,91 @@ class MainActivity : FlutterFragmentActivity() {
         track = null
     }
 
+    /** Android 13+: ask once to show notifications (the clipboard service's quiet one); it runs either way. */
+    private fun askForNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 33)
+        }
+    }
+
+    // ---------- files (v1.32, D179) ----------
+
+    /** Copy a finished download from the app's cache into Download/Jarvis; answers its content URI. The entry stays
+     *  "pending" (invisible to other apps) until the copy is complete, so a broken copy never shows as a file. */
+    private fun saveToDownloads(path: String, name: String, mime: String, result: MethodChannel.Result) {
+        files.execute {
+            try {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, name)
+                    put(MediaStore.Downloads.MIME_TYPE, mime)
+                    put(MediaStore.Downloads.RELATIVE_PATH, "Download/Jarvis")
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("Android refused to make the file")
+                contentResolver.openOutputStream(uri)!!.use { out -> File(path).inputStream().use { it.copyTo(out) } }
+                contentResolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                File(path).delete() // the cache copy is no longer needed
+                main.post { result.success(uri.toString()) }
+            } catch (error: Exception) {
+                main.post { result.error("failed", error.message, null) }
+            }
+        }
+    }
+
+    /** Open (ACTION_VIEW) or share (ACTION_SEND) a saved file with whichever app the owner picks. */
+    private fun view(action: String, uri: String, mime: String?, result: MethodChannel.Result) {
+        val type = mime ?: contentResolver.getType(Uri.parse(uri)) ?: "*/*"
+        val intent = Intent(action).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (action == Intent.ACTION_SEND) intent.setType(type).putExtra(Intent.EXTRA_STREAM, Uri.parse(uri))
+        else intent.setDataAndType(Uri.parse(uri), type)
+        try {
+            startActivity(if (action == Intent.ACTION_SEND) Intent.createChooser(intent, null) else intent)
+            result.success(null)
+        } catch (none: ActivityNotFoundException) {
+            result.error("no_app", "No app on this phone opens this kind of file.", null)
+        }
+    }
+
+    /** Android's file picker; the answer comes in picked(). One pick at a time. */
+    private fun pick(result: MethodChannel.Result) {
+        if (picking != null) return result.error("busy", "The file picker is already open.", null)
+        picking = result
+        picker.launch(arrayOf("*/*"))
+    }
+
+    /** The picked file, copied into the cache (the PC upload reads a plain file): {path, name, size}; null if none. */
+    private fun picked(uri: Uri?) {
+        val result = picking ?: return
+        picking = null
+        if (uri == null) return result.success(null)
+        files.execute {
+            try {
+                main.post { result.success(copyToCache(uri)) }
+            } catch (error: Exception) {
+                main.post { result.error("failed", error.message, null) }
+            }
+        }
+    }
+
+    /** Copy a content URI into a folder of its own under cacheDir/picked/, under its own name: {path, name, size}.
+     *  Its own folder: two shared files with the same name must not overwrite each other. Flutter deletes the folder
+     *  once the file is sent. Also used for shares. */
+    private fun copyToCache(uri: Uri): Map<String, Any> {
+        val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        } ?: "file"
+        val folder = File(File(cacheDir, "picked"), "${System.nanoTime()}").apply { mkdirs() }
+        val target = File(folder, File(name).name) // only the last part: a name can't climb out of the folder
+        contentResolver.openInputStream(uri)!!.use { input -> target.outputStream().use { input.copyTo(it) } }
+        return mapOf("path" to target.path, "name" to target.name, "size" to target.length())
+    }
+
     override fun onDestroy() {
         closePlayer()
         writer.shutdownNow()
+        files.shutdown()
         super.onDestroy()
     }
 

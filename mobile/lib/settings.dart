@@ -13,10 +13,12 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import 'controls.dart';
+import 'frame.dart';
 import 'pc.dart';
 import 'settings_more.dart';
 import 'settings_pages.dart';
 import 'signer.dart';
+import 'state.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -43,9 +45,9 @@ class SettingsData extends ChangeNotifier {
   List<Map<String, dynamic>> sent = []; // WhatsApp messages sent today
   bool handsFree = false;
   bool loaded = false;
-  String note = ''; // "Saved", or what went wrong; cleared after a few seconds and when a screen opens (F167)
-  bool noteError = false;
-  Timer? _noteTimer;
+  // "Saved", or what went wrong ("Fingerprint cancelled: nothing was approved."): shown in the note bubble above
+  // the bottom edge, which hides by itself (F173; it used to be plain text at the very bottom of the screen)
+  final notice = ValueNotifier<Notice?>(null);
 
   /// One setting's value (null when the PC hasn't said).
   Object? operator [](String key) => values[key];
@@ -92,7 +94,7 @@ class SettingsData extends ChangeNotifier {
 
   /// D175: a change only the owner may make. The fingerprint prompt shows [title]; the phone signs exactly
   /// {"command", "args"} and the PC runs it once. A cancelled fingerprint changes nothing.
-  Future<void> signed(String command, Map<String, dynamic> args, String title) => _change(() async {
+  Future<bool> signed(String command, Map<String, dynamic> args, String title) => _change(() async {
         final payload = jsonEncode({'command': command, 'args': args});
         final nonce = newNonce(), at = nowSeconds();
         final signature = await sign(approvalMessage('signed', payload, nonce, at), title);
@@ -101,27 +103,21 @@ class SettingsData extends ChangeNotifier {
         if (command.startsWith('whatsapp_') && answer is Map<String, dynamic>) whatsapp = {...whatsapp, ...answer};
       });
 
-  Future<void> _change(Future<void> Function() work, {String saved = 'Saved'}) async {
+  /// Run one change and say how it went in the note bubble; true when it worked.
+  Future<bool> _change(Future<void> Function() work, {String saved = 'Saved'}) async {
     try {
       await work();
-      note = saved;
-      noteError = false;
+      notice.value = Notice(saved);
+      notifyListeners();
+      return true;
     } catch (e) {
-      note = e is SignerError ? e.message : e is StateError ? e.message : '$e';
-      noteError = true;
+      // your own back press at the fingerprint is not an error: no red light for it
+      final cancelled = e is SignerError && e.cancelled;
+      notice.value = Notice(e is SignerError ? e.message : e is StateError ? e.message : '$e',
+          failed: !cancelled, plain: cancelled);
     }
-    // F167: a note used to stay for good, so "Fingerprint cancelled" still showed on the next screen
-    _noteTimer?.cancel();
-    _noteTimer = Timer(Duration(seconds: noteError ? 6 : 2), clearNote);
     notifyListeners();
-  }
-
-  /// Hide the note (its time is up, or another screen opened).
-  void clearNote() {
-    _noteTimer?.cancel();
-    if (note.isEmpty) return;
-    note = '';
-    notifyListeners();
+    return false;
   }
 
   /// A PC event: a setting changed there (or by voice) shows here at once.
@@ -181,7 +177,7 @@ List<Section> sections(PcLink? link, Future<void> Function()? onForget) => [
           (d) => LookSection(d)),
       Section(Icons.tune_outlined, 'Advanced', (d) => '${d.schema.length} settings', (d) => AdvancedSection(d)),
       Section(Icons.smartphone_outlined, 'This phone', (d) => link?.info.lan ?? 'Paired',
-          (d) => PhoneSection(link: link, onForget: onForget)),
+          (d) => PhoneSection(link: link, onForget: onForget, data: d)),
     ];
 
 /// The Settings screen: the sections as a list; tapping one opens it. Reads everything from the PC on open.
@@ -209,6 +205,7 @@ class _SettingsPageState extends State<SettingsPage> {
     return SettingsScreen(
       title: 'Settings',
       data: widget.data,
+      link: widget.link,
       child: ListenableBuilder(
         listenable: widget.data,
         builder: (context, _) => Column(children: [
@@ -218,9 +215,10 @@ class _SettingsPageState extends State<SettingsPage> {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () {
-                  widget.data.clearNote(); // F167: the last screen's note doesn't follow you
+                  hideBubble(); // F167: the last screen's note doesn't follow you
                   Navigator.of(context).push(MaterialPageRoute<void>(
-                      builder: (_) => SettingsScreen(title: s.title, data: widget.data, child: ListenableBuilder(
+                      builder: (_) => SettingsScreen(title: s.title, data: widget.data, link: widget.link,
+                          child: ListenableBuilder(
                           listenable: widget.data, builder: (context, _) => s.body(widget.data)))));
                 },
                 child: Surface(
@@ -246,16 +244,42 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-/// A Settings screen's frame: the page background, a back knob and the title, the content, and the note
-/// ("Saved" or what went wrong) at the bottom.
-class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key, required this.title, required this.data, required this.child});
+/// A Settings screen's frame: the page background, a back knob and the title, and the content. Its notes ("Saved",
+/// "Fingerprint cancelled …") show in the note bubble (F173).
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key, required this.title, required this.data, required this.child, this.link});
   final String title;
   final SettingsData data;
   final Widget child;
+  final PcLink? link; // for the offline banner (D179); null in tests without a PC
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    widget.data.notice.addListener(_show);
+  }
+
+  @override
+  void dispose() {
+    widget.data.notice.removeListener(_show);
+    super.dispose();
+  }
+
+  /// A new note: the bubble, lit for how it went (only the screen on top shows it).
+  void _show() {
+    final n = widget.data.notice.value;
+    if (n == null || !mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    showBubble(context, n.text, tone: n.plain ? Tone.plain : n.failed ? Tone.failed : Tone.done);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final (title, child) = (widget.title, widget.child);
     final look = Look.of(context);
     return Scaffold(
       backgroundColor: look.pageB,
@@ -271,17 +295,9 @@ class SettingsScreen extends StatelessWidget {
                   letterSpacing: -0.4, color: look.ink))),
             ]),
           ),
+          if (widget.link case final link?)
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: OfflineBanner(link: link)),
           Expanded(child: ListView(padding: const EdgeInsets.fromLTRB(14, 4, 14, 24), children: [child])),
-          ListenableBuilder(
-            listenable: data,
-            builder: (context, _) => data.note.isEmpty
-                ? const SizedBox.shrink()
-                : Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                    child: Text(data.note, textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 13, color: data.noteError ? look.red : look.ink2)),
-                  ),
-          ),
         ]),
       ),
     );

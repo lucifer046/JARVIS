@@ -18,10 +18,17 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'controls.dart';
+import 'android.dart';
+import 'files.dart';
 import 'frame.dart';
+import 'home_cards.dart';
+import 'inbox.dart';
+import 'menu.dart';
 import 'pages.dart';
 import 'pc.dart';
+import 'picture.dart';
 import 'settings.dart';
+import 'share.dart';
 import 'signer.dart';
 import 'state.dart';
 import 'theme.dart';
@@ -52,8 +59,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final _page = ValueNotifier<String>('home'); // the open page: home | chat
   final _sayOn = ValueNotifier<String>('phone'); // where the reply plays: phone | pc | both
   final _talking = ValueNotifier<bool>(false); // the mic is open
-  final _error = ValueNotifier<String>(''); // the last thing that went wrong, shown on Home
   final List<StreamSubscription> _subs = [];
+  final _shares = SharesSeen(); // a share is shown once (D179)
+  // D179: what happened while the app was closed, under the bell (all 50: the sheet lists the recent ones)
+  late final _inbox = Inbox(fetch: () => link.post('inbox', {'after': 0}));
   bool _asked = false; // this phone started the turn now running: its outcome gets a buzz
   DateTime? _pressedAt; // when the talk knob went down
   bool _pressStarted = false; // this press opened the mic (else it is the press that ends a tapped turn)
@@ -67,7 +76,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _subs.add(link.events.listen(jarvis.handle));
     _subs.add(link.events.listen(_buzz));
+    jarvis.notice.addListener(_showNotice);
+    jarvis.clipboardIn.addListener(_takeClipboard);
+    jarvis.inboxIn.addListener(_inboxArrived);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkLaunch()); // opened by a share, the widget or tile
+    // D180: keep the clipboard service's copy of the PC's addresses current (the Wi-Fi address may have changed)
+    clipboardSyncOn().then((on) {
+      if (on) clipboardSyncStart(syncDetails(link.info)).ignore();
+    });
     _subs.add(link.events.listen(_fingerprintAsk));
+    _subs.add(link.events.listen(_showPicture)); // after jarvis.handle, which has kept the picture for the Chat
     _subs.add(link.events.listen(settings.onEvent)); // a setting changed on the PC shows on an open Settings screen
     _subs.add(link.audio.listen((pcm) => pcm.isEmpty ? player.stop() : player.play(pcm)));
     link.addListener(_linkChanged);
@@ -81,6 +99,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     link.removeListener(_linkChanged);
+    jarvis.notice.removeListener(_showNotice);
+    jarvis.clipboardIn.removeListener(_takeClipboard);
+    jarvis.inboxIn.removeListener(_inboxArrived);
+    _inbox.dispose();
+    hideBubble();
     for (final sub in _subs) {
       sub.cancel();
     }
@@ -95,6 +118,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (link.state == LinkState.online) {
       link.send({'type': 'say_on', 'where': _sayOn.value});
       _loadHistory();
+      _inbox.load();
     }
     if (talking && link.state != LinkState.online) _cancelTalk();
     setState(() {}); // the link's state is the one thing this whole screen shows
@@ -126,6 +150,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (talking) _cancelTalk();
     } else if (state == AppLifecycleState.resumed) {
       link.resumed();
+      _checkLaunch(); // a share, the widget or the tile while the app was open in the background
     }
   }
 
@@ -146,14 +171,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _startTalk() async {
     if (talking || link.state != LinkState.online) return;
     if (!await mic.allowed()) {
-      _error.value = 'Allow the microphone for Jarvis in Android settings.';
+      _oops('Allow the microphone for Jarvis in Android settings.');
       return;
     }
     HapticFeedback.mediumImpact();
     player.stop(); // barge-in: Jarvis stops talking when you start
     link.send({'type': 'audio_start', 'rate': 16000});
     _talking.value = true;
-    _error.value = '';
     await mic.start((pcm) {
       micLevel.value = loudness(pcm);
       // "M" + 16 kHz PCM, as one byte array (no list of boxed numbers 20 times a second)
@@ -205,6 +229,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (text.isEmpty) return;
     HapticFeedback.selectionClick();
     _text.clear();
+    await _ask(text);
+  }
+
+  /// Ask the PC [text] as if typed (the text bar, and the quick buttons, D179).
+  Future<void> _ask(String text) async {
     jarvis.typed(text); // shown at once, on Home and in Chat
     _asked = true;
     await _try(() => link.post('ask', {'text': text}));
@@ -220,6 +249,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _openSettings() => Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => SettingsPage(data: settings, link: link, onForget: widget.onForget)));
 
+  /// D177: a screenshot you asked for opens full screen at once (Save and Share are there); it stays in the Chat.
+  void _showPicture(Map<String, dynamic> e) {
+    if (e['event'] != 'picture' || jarvis.pictures.isEmpty || !mounted) return;
+    HapticFeedback.lightImpact();
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PictureViewer(jarvis.pictures.last)));
+  }
+
   /// D174: at the "free" safety level the PC asks no question of this phone; it sends a "confirm" marked
   /// fingerprint, and the fingerprint prompt opens at once (it names the action). A touch signs the yes; closing
   /// the prompt leaves the question on Home, where Yes or No still answer it.
@@ -228,6 +264,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (e['origin'] != 'remote:${link.info.deviceId}') return; // only for what this phone asked
     _answer(Question(e['token'] as String, e['question'] as String), true);
   }
+
+  /// The Files screen (D179), over Home; a trash question asked there is answered there.
+  void _openFiles() => Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => FilesScreen(link: link, jarvis: jarvis, onAnswer: _answer)));
 
   /// Yes needs the fingerprint: the Keystore key signs exactly this question. No needs nothing.
   Future<void> _answer(Question q, bool yes) async {
@@ -252,10 +292,60 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _try(Future<void> Function() work) async {
     try {
       await work();
-      _error.value = '';
     } catch (e) {
-      _error.value = e is StateError ? e.message : e.toString();
+      // your own back press at the fingerprint is not a fault: the same bubble, without the red light (F173)
+      _oops(e is StateError ? e.message : e.toString(), tone: e is SignerError && e.cancelled ? Tone.plain : Tone.failed);
     }
+  }
+
+  /// Something went wrong on this phone: say so in a red-lit note bubble that hides by itself (F172).
+  void _oops(String words, {Tone tone = Tone.failed}) {
+    if (mounted) showBubble(context, words, tone: tone);
+  }
+
+  /// How the app was opened (D179): from the widget or the tile, start listening once the PC answers (tap mode:
+  /// tap the talk bar to send); from a share, the sheet.
+  Future<void> _checkLaunch() async {
+    if (await takeTalk() && mounted) await listenWhenOnline(link, _startTalk);
+    await _checkShare();
+  }
+
+  /// What another app shared with Jarvis (D179): the sheet, once the link has settled (a share often starts the app,
+  /// and "connecting" must not be shown as "unreachable"). Nothing is kept if the PC can't be reached.
+  Future<void> _checkShare() async {
+    final shared = await takeShared().catchError((Object e) {
+      _oops(e is StateError ? e.message : '$e');
+      return null;
+    });
+    if (shared == null || !_shares.isNew(shared)) return;
+    for (var i = 0; i < 50 && link.state == LinkState.connecting; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100)); // at most 5 s for the first connect
+    }
+    if (!mounted) return;
+    await showSharedSheet(context, shared, online: link.state == LinkState.online, ask: _ask, upload: link.upload);
+  }
+
+  /// An inbox item arrived live (D179): in front, a note bubble shows it and it counts as seen (a question has its
+  /// card already); in the background, the bell counts it.
+  void _inboxArrived() {
+    final item = jarvis.inboxIn.value;
+    if (item == null || !mounted) return;
+    final front = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    _inbox.arrived(item, seen: front);
+    if (front && item['kind'] != 'confirm') showBubble(context, '${item['title']}');
+  }
+
+  /// The PC's clipboard arrived (you asked for it, D179): onto the phone's clipboard.
+  void _takeClipboard() {
+    final text = jarvis.clipboardIn.value;
+    if (text != null && text.isNotEmpty && mounted) takeClipboard(context, text);
+  }
+
+  /// What an action did (from the PC): the note bubble, green when done, red when it failed (F172).
+  void _showNotice() {
+    final n = jarvis.notice.value;
+    if (n == null || !mounted) return;
+    showBubble(context, n.text, tone: n.plain ? Tone.plain : n.failed ? Tone.failed : Tone.done);
   }
 
   /// "Wi-Fi" or "Tailscale": which of the PC's addresses this connection uses.
@@ -282,26 +372,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
               child: Column(children: [
                 Rise(child: RepaintBoundary(child: ListenableBuilder(
-                  listenable: jarvis,
+                  listenable: Listenable.merge([jarvis, _inbox]),
                   builder: (context, _) => TopBar(
                     state: online ? jarvis.state : 'off', initial: jarvis.userName, via: via,
-                    waiting: jarvis.questions.isNotEmpty,
-                    onMenu: () => showMenuSheet(context, link, widget.onForget, onSettings: _openSettings),
-                    onSettings: _openSettings, onBell: () => _go('home')),
+                    waiting: jarvis.questions.isNotEmpty, unseen: _inbox.unseen,
+                    onMenu: () => showMenuSheet(context, link, widget.onForget, onSettings: _openSettings,
+                        onFiles: _openFiles),
+                    onSettings: _openSettings, onBell: () => showInboxSheet(context, _inbox, jarvis, _answer)),
                 ))),
+                OfflineBanner(link: link), // D179: on every page, under the top bar
                 const SizedBox(height: 8),
                 Expanded(child: Rise(index: 1, child: RepaintBoundary(child: Surface(kind: Kind.sheet, dots: true,
-                  // a plain rectangular clip: a rounded one costs this GPU a whole extra pass every frame (F152), and
-                  // the pages' content keeps 16 px clear of the sheet's edges, so nothing shows past the round corners
-                  child: ClipRect(
+                  // F175: while the pages slide, they are cut to the sheet's rounded shape, so the content changes
+                  // inside the card and never pokes past its corners. At rest the PageView's own plain rectangular
+                  // clip is enough (the content keeps 16 px clear of the edges), and the rounded clip, 1.2 ms a frame
+                  // on this GPU (F152), is off.
+                  child: SlideClip(
+                    position: _pagePos,
                     // swipe between the pages; both stay built, so a swipe back is instant
                     child: PageView(
                       controller: _pages,
                       allowImplicitScrolling: true,
                       onPageChanged: (i) => _page.value = _pageNames[i], // no rebuild here: mid-slide (F152)
                       children: [
-                        _Shown(page: _page, name: 'home', child: HomePage(jarvis: jarvis, link: link,
-                            online: online, error: _error, sayOn: _sayOn, onSayOn: _setSayOn, onAnswer: _answer,
+                        _Shown(page: _page, name: 'home', child: HomePage(jarvis: jarvis, link: link, onAsk: _ask,
+                            online: online, sayOn: _sayOn, onSayOn: _setSayOn, onAnswer: _answer,
                             talking: _talking, micLevel: micLevel)),
                         _Shown(page: _page, name: 'chat', child: ChatPage(jarvis: jarvis, onReload: _loadHistory)),
                       ],
@@ -337,6 +432,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+/// Cuts the pages to the sheet's rounded corners while they slide (F175); no clip at rest. Only the clip itself
+/// rebuilds as [position] changes: the pages are passed in already built.
+class SlideClip extends StatelessWidget {
+  const SlideClip({super.key, required this.position, required this.child});
+  final ValueListenable<double> position;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<double>(
+        valueListenable: position,
+        child: child,
+        builder: (context, at, child) => ClipRRect(
+          borderRadius: BorderRadius.circular(rSheet),
+          // the same widget at rest and in motion (only its clip changes), so the pages are never rebuilt
+          clipBehavior: (at - at.roundToDouble()).abs() > 0.001 ? Clip.antiAlias : Clip.none,
+          child: child,
+        ),
+      );
 }
 
 /// The tab bar, which slides away while the keyboard is up (so the page keeps its room) and back after. It alone

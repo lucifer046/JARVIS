@@ -37,8 +37,17 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   mobile_scanner: ^7.5.0
   record: ^7.2.0
+  # v1.32 (D177, the owner chose Save and Share): a screenshot from the PC saved to the gallery (Pictures/Jarvis;
+  # Android 11+ needs no storage permission, minSdk is 30) and Android's share sheet. Both are small and saved writing
+  # our own Kotlin MediaStore and share-intent code.
+  gal: ^3.0.1
+  share_plus: ^13.3.1
 dev_dependencies:
   flutter_test:
+    sdk: flutter
+  # v1.32 (D179): the live test on the real phone taps the app from inside it (integration_test/live_test.dart);
+  # part of the Flutter SDK itself, so nothing is downloaded and the app never ships it
+  integration_test:
     sdk: flutter
 
   # The "flutter_lints" package below contains a set of recommended lints to

@@ -5,6 +5,8 @@ library;
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jarvis_phone/android.dart';
+import 'package:jarvis_phone/pc.dart';
 import 'package:jarvis_phone/settings.dart';
 import 'package:jarvis_phone/settings_more.dart';
 import 'package:jarvis_phone/settings_pages.dart';
@@ -60,7 +62,7 @@ class FakePc {
 
 /// A fingerprint that always signs (or, with [cancel], is closed by the owner).
 SignFn fakeSign({bool cancel = false}) => (message, title) async {
-      if (cancel) throw SignerError('Fingerprint cancelled: nothing was approved.');
+      if (cancel) throw SignerError('Fingerprint cancelled: nothing was approved.', cancelled: true);
       return 'sig';
     };
 
@@ -90,8 +92,8 @@ void main() {
     final d = await loaded(pc);
     await d.set('voice.name', 'M2');
     expect(d['voice.name'], 'M1');
-    expect(d.noteError, isTrue);
-    expect(d.note, contains('not reachable'));
+    expect(d.notice.value!.failed, isTrue);
+    expect(d.notice.value!.text, contains('not reachable'));
   });
 
   test('the safety level is signed for exactly that change; a cancelled fingerprint changes nothing', () async {
@@ -109,7 +111,8 @@ void main() {
     await d2.signed('level', {'level': 'free'}, 'Set the safety level to Free');
     expect(pc2.calls.where((c) => c.$1 == 'signed'), isEmpty);
     expect(d2['safety.level'], 'task');
-    expect(d2.note, contains('cancelled'));
+    expect(d2.notice.value!.text, contains('cancelled'));
+    expect((d2.notice.value!.failed, d2.notice.value!.plain), (false, true)); // your own choice: no red light
   });
 
   testWidgets('the list shows the nine sections with what is set now', (tester) async {
@@ -155,6 +158,54 @@ void main() {
         {'command': 'whatsapp_mode', 'args': {'group': 'Core Team', 'mode': 'auto'}});
     expect(pc.calls.where((c) => c.$1 == 'whatsapp_mode'), isEmpty);
     await tester.pump(const Duration(seconds: 7)); // the "Saved" note's timer runs out
+  });
+
+  testWidgets('clipboard from the PC: on signs with the fingerprint and starts the service; off stops it (D180)',
+      (tester) async {
+    final pc = FakePc();
+    final d = await loaded(pc);
+    final android = <String>[];
+    var on = false;
+    clipboardSyncOn = () async => on;
+    clipboardSyncStart = (details) async {
+      android.add('start ${details['fingerprint']} ${details['token']}');
+      on = true;
+    };
+    clipboardSyncStop = () async {
+      android.add('stop');
+      on = false;
+    };
+    final info = PcInfo(lan: '192.168.1.5', tailscale: null, port: 8766, fingerprint: 'AB:CD', token: 'tok',
+        deviceId: 'dev1');
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [ClipboardSyncRow(d, info: info)]))));
+    await tester.pump();
+    await tester.tap(find.byType(Switch));
+    await tester.pump(const Duration(milliseconds: 300));
+    final (command, args) = pc.calls.last;
+    expect(command, 'signed');
+    expect(jsonDecode(args['payload'] as String), {'command': 'clipboard_sync', 'args': {'on': true}});
+    expect(android, ['start AB:CD tok']);
+    await tester.tap(find.byType(Switch));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(pc.calls.last.$1, 'clipboard_sync');
+    expect(pc.calls.last.$2, {'on': false});
+    expect(android.last, 'stop');
+    await tester.pump(const Duration(seconds: 7));
+  });
+
+  testWidgets('a cancelled fingerprint leaves the clipboard switch off', (tester) async {
+    final d = await loaded(FakePc(), sign: fakeSign(cancel: true));
+    final android = <String>[];
+    clipboardSyncOn = () async => false;
+    clipboardSyncStart = (details) async => android.add('start');
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [ClipboardSyncRow(d,
+        info: PcInfo(lan: null, tailscale: null, port: 8766, fingerprint: 'AB', token: 't', deviceId: 'd'))]))));
+    await tester.pump();
+    await tester.tap(find.byType(Switch));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(android, isEmpty);
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    await tester.pump(const Duration(seconds: 7));
   });
 
   testWidgets('Advanced: grouped rows, protected ones read-only, a wrong number refused', (tester) async {

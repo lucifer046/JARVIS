@@ -3,8 +3,12 @@
 The owner (2026-11-25), asking from the phone: "check out what's happening on my first workspace or on my second
 workspace, it will tell … and if I ask give me the screenshot of this screen or of that thing, it will take the
 screenshot of that specific thing and throw it on my phone."
-**Status: planned, not built.** The owner asked for the plan only; it is built later as part of v1.32 ("Screen").
-The owner's answers are already in (D177); the few questions left are in §11.
+**Status: built 2026-11-25 in v1.32 ("Screen"), log [v1.32.md](../../updates/v1/v1.32.md).** The owner's answers are in
+(D177), including the §11 questions. **As built, three things differ from the plan below:** (1) the picture goes to
+the phone as a `picture` message on that phone's own link (`PhoneServer.send_picture`), not as a bus event, so the
+web UI and the socket never receive it; (2) Claude reaches it through the existing `screen` tool as `op peek`
+(workspace, app, send), not a new tool; (3) without a model brain the answer uses the window titles only (no OCR
+lines). The phone also opens the picture full screen as soon as it arrives.
 
 ## 1. What the owner asked for (D177)
 
@@ -63,7 +67,8 @@ These hold at every safety level, and the answer always says what happened inste
 - **A private window is on the asked area** (password manager, bank, payment, sign-in: `screen.PRIVATE_WINDOW`,
   the same list the screen agent and the phone's screen view use). Nothing is captured. "What's happening" then
   answers from the window titles only, and a screenshot answers "Workspace 2 has a sign-in window open, so I
-  won't send a picture of it." (Open question §11.2 lets the owner turn this off.)
+  won't send a picture of it." **Changed by the owner's answer §11.2:** this holds only for "what's happening"
+  (the picture would go to Claude); an asked-for screenshot to the phone is sent even with a private window.
 - **A screen share is running** (Meet, through `actions/share.py`). Switching workspaces would show the other
   workspace to everyone on the call. The peek then works only for the workspace being shown, and anything else
   answers "You're sharing your screen, so I won't switch workspaces now."
@@ -84,8 +89,8 @@ These hold at every safety level, and the answer always says what happened inste
 - **Not saved on the PC.** The picture lives in memory until it is sent, and is never written to a log or
   `turns.jsonl` (only "sent a picture of workspace 2, 142 KB" is). `grim` writes into the runtime folder (RAM),
   and that file is deleted at once, as `phone_picture()` does today.
-- **Asked from the PC** (Super+Z, the web chat): see open question §11.1. Proposed: send it to the paired phone if
-  exactly one is connected, otherwise answer "Open Jarvis on your phone and ask there."
+- **Asked from the PC** (Super+Z, the web chat): sent to the paired phone if exactly one is connected, otherwise
+  "Open Jarvis on your phone and ask there." (§11.1)
 - **The phone isn't connected** when the picture is ready (the app was closed in between): the answer says
   "Your phone went offline, so the picture wasn't sent." Nothing is queued.
 
@@ -170,15 +175,15 @@ Nothing is added to `run.py`, `setup.py` or `main.py`: no new part to start, no 
 | "What's happening on workspace 2", end of request → first spoken word | < 4 s |
 | Picture size | ~150 KB (1080 px JPEG q70) |
 
-## 11. Open questions (the owner answers before the build)
+## 11. The owner's answers (2026-11-25, D177)
 
-1. **Asked at the PC** ("send me a screenshot of workspace 2" by Super+Z): send it to the phone if exactly one is
-   connected (recommended), or only answer screenshot requests that come from the phone?
-2. **Private windows** (password manager, bank, payment, sign-in): keep refusing to capture them (recommended; the
-   same rule the screen agent and the phone's live view follow), or send them anyway since only your phone gets it?
-3. **"Take a screenshot" from the phone** today saves a file on the PC. From a phone, should it send the picture to
-   the phone instead (recommended), or do both?
-4. **Save and Share** in the phone's viewer need two small Flutter plugins. Keep them (recommended), or view only?
-5. **The phone's live screen view** (`GET /screen`, D163) still asks for the fingerprint once per 10 minutes. D177
-   is about asked-for screenshots; should the live view also drop the fingerprint, or keep it (recommended: it
-   streams every 2 s)?
+1. **Asked at the PC** ("send me a screenshot of workspace 2" by Super+Z): **send it to the phone** if exactly one
+   is connected; with none (or several) the answer says "Open Jarvis on your phone and ask there."
+2. **Private windows** (password manager, bank, payment, sign-in): **sent anyway** in an asked-for screenshot,
+   because only the owner's own phone gets it. This is only about the picture to the phone: "what's happening"
+   still never sends a private window to Claude (it answers from the window titles), and the screen agent's and
+   the live view's rules are unchanged.
+3. **"Take a screenshot" from the phone:** the picture goes **only to the phone**; nothing is saved on the PC.
+   From the PC it still saves a file as before.
+4. **Save and Share** in the phone's viewer: **kept** (two small Flutter plugins).
+5. **The phone's live screen view:** **not changed now**; the owner has other plans for it.

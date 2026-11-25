@@ -51,6 +51,15 @@ _STOP = _phrase("band karo|band kar do|roko|rok do|bandh karo|pause karo|ruko")
 _LOUDER = _phrase("badhao|badha do|barhao|barha do|tez karo|tej karo|upar karo|up karo|zyada karo|jyada karo")
 _QUIETER = _phrase("kam karo|kam kar do|dheere karo|dhire karo|dhima karo|neeche karo|down karo|ghatao")
 _SOUND = _phrase("awaaz|awaz|aavaaz|avaaj|volume|sound")
+# screen peek (v1.32, D177): "workspace 2 ka screenshot bhejo", "dusre workspace pe kya chal raha hai"
+_ORDINALS = {_loose(w): n for n, words in {"1": "pehla pehle pahla pahle", "2": "dusra dusre doosra doosre",
+                                             "3": "teesra teesre tisra tisre", "4": "chautha chauthe"}.items()
+             for w in words.split()}
+_SHOT = _phrase("screenshot|screen shot|skrinshot|skrin shot|photo|picture|tasveer|tasvir|foto")
+_SEND = _phrase("bhejo|bhej do|bhej|dikhao|dikha do|send karo|send kar do|share karo|share kar do|do")
+_HAPPEN = _phrase("kya chal raha hai|kya ho raha hai|kya chal rha hai|kya ho rha hai")
+_ON = _phrase("pe|par|mein|me")
+_SCREEN = _phrase("screen|scrin|skrin")
 
 
 def english(part: str) -> str:
@@ -61,6 +70,9 @@ def english(part: str) -> str:
     if not tokens:
         return " ".join(every)
     loose = " ".join(_loose(t) for t in tokens)
+    # screen peek before the workspace switch (as in the English rules): "workspace 2 ka screenshot bhejo"
+    if peek := _peek(loose):
+        return peek
     # workspaces first, as in the English rules (Kayra bug B2): "workspace paanch pe jao"
     if found := re.fullmatch(rf"{_WORKSPACE} (\S+) {_GO}", loose):
         number = _NUMBERS.get(found.group(1), found.group(1))
@@ -78,6 +90,24 @@ def english(part: str) -> str:
             count = len(found.group(1).split())  # the object, in its original (not loosened) spelling
             return template.format(" ".join(_NAMES.get(_loose(t), t) for t in tokens[:count]))
     return " ".join(every)  # no Hinglish command: the words as they were (English keeps "there", "please" …)
+
+
+def _peek(loose: str) -> str:
+    """A screen peek in Hinglish -> the English rule's words, or '' (D177)."""
+    def number(word: str) -> str:
+        """'do' / 'dusre' / '2' -> '2'."""
+        return _NUMBERS.get(word) or _ORDINALS.get(word) or word
+
+    which = rf"(?:{_WORKSPACE} (\S+)|(\S+) {_WORKSPACE})"  # "workspace do" or "dusre workspace"
+    if found := re.fullmatch(rf"{which} (?:ka|ki|ke) {_SHOT} {_SEND}", loose):
+        return f"send me a screenshot of workspace {number(found.group(1) or found.group(2))}"
+    if found := re.fullmatch(rf"{which} {_ON} {_HAPPEN}", loose):
+        return f"what's happening on workspace {number(found.group(1) or found.group(2))}"
+    if re.fullmatch(rf"(?:{_SCREEN} (?:ka|ki) )?{_SHOT} {_SEND}", loose):
+        return "send me a screenshot"
+    if re.fullmatch(rf"{_SCREEN} {_ON} {_HAPPEN}", loose):
+        return "what's happening on my screen"
+    return ""
 
 
 def parts(text: str) -> list[str]:

@@ -28,7 +28,7 @@ from jarvis.brain import orchestrator
 from jarvis.core import config, log, paths
 from jarvis.hands import screen
 from jarvis.hands import tools as hand_tools
-from jarvis.services import learning, screen_agent, speaking, whatsapp
+from jarvis.services import learning, screen_agent, screen_peek, speaking, whatsapp
 from jarvis.stt import whisper
 
 logger = log.get("brain")
@@ -279,8 +279,8 @@ async def run_later(conv, steps: list) -> None:
             if outcome.status != "done":
                 return
             continue
-        if name == orchestrator.SCREEN_TOOL and given.get("op") == "agent":  # the screen agent after the yes (v1.30)
-            text, failed = await screen_agent.tool(conv, given)
+        if name == orchestrator.SCREEN_TOOL and given.get("op") in ("agent", "peek"):  # after the yes (v1.30, D177)
+            text, failed = await (screen_agent if given["op"] == "agent" else screen_peek).tool(conv, given)
             orchestrator.note(f"After the user's yes, Jarvis ran the next step (screen agent): {text}")
             if failed:
                 await conv.speak("The next step didn't work, so I stopped there.")
@@ -317,6 +317,8 @@ async def _run_step(conv, name: str, given: dict) -> tuple[str, bool]:
         return await whatsapp.tool(conv, given)
     if name == orchestrator.SCREEN_TOOL and given.get("op") == "agent":  # v1.30: each of its clicks is a gate action
         return await screen_agent.tool(conv, given)
+    if name == orchestrator.SCREEN_TOOL and given.get("op") == "peek":  # D177: words, or the picture to the phone
+        return await screen_peek.tool(conv, given)
     if name == orchestrator.ESCALATE and orchestrator.can_escalate():
         if conv.current is not None:
             conv.current["escalate"] = str(given.get("task") or "").strip() or "the user's last request"
