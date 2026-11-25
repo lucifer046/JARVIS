@@ -83,7 +83,7 @@ DEFAULTS = {
               "file_folders": ["Documents", "Downloads", "Pictures", "Desktop"],
               "quick_buttons": [{"label": "Volume up", "text": "volume up"},
                                 {"label": "Volume down", "text": "volume down"},
-                                {"label": "Mute", "text": "mute"},
+                                {"label": "Mute", "text": "mute"}, {"label": "Unmute", "text": "unmute"},
                                 {"label": "Pause", "text": "pause"}, {"label": "Play", "text": "play"},
                                 {"label": "Next song", "text": "next song"},
                                 {"label": "What's running", "text": "what's running"},

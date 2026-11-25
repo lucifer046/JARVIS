@@ -44,6 +44,9 @@ SHELL_META = set(";|&><`$(){}\\\n")  # pipes, redirects, substitution: commands 
 
 # D174 (owner's rule, F166): what still asks yes or no at "free". Deleting or moving files ("from my file system")…
 FILES_ALWAYS_ASK = {"files.trash", "files.organize", "files.move"}
+# D179: asked from a phone, these need the owner's yes at every level (at "free" the fingerprint): the PC's clipboard
+# may hold a password, and a copied device token must not be able to read it
+PHONE_ALWAYS_ASK = {"clipboard.to_phone"}
 # … and a click that spends money: these words in what is clicked (Send, Delete, Post … only count down at "free")
 MONEY_WORDS = {"pay", "buy", "purchase", "order", "checkout", "subscribe", "donate", "payment"}
 
@@ -96,6 +99,8 @@ def _classify(action: Action, spec: Spec, level: str) -> Verdict:
         # question can only be answered by a key or a button (Super Y, Yes on the overlay, or Super Z + "yes"):
         # someone else talking near the mic still can't change anything, because a guest's "yes" is refused.
         return Verdict("CONFIRM", "voice not recognised: a key or a button must answer")
+    if spec.kind in PHONE_ALWAYS_ASK and action.origin.startswith("remote:"):
+        return Verdict("CONFIRM", "the PC's clipboard may hold a password, so your fingerprint first")
     if spec.kind in FILES_ALWAYS_ASK and risk != "read":  # D174: your files are deleted or moved: asks at every level
         return Verdict("CONFIRM", f"{spec.title}: deleting or moving your files always asks")
     if risk == "always":

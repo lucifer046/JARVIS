@@ -86,6 +86,10 @@ jarvis/
 - **A bug fix to a step that is already done** is logged in the file of the step being worked on now, under "Fixes to earlier steps". The earlier step's file gets a line under "Later fixes" pointing to it. Example: v1.6 is done, and a fix lands during v1.9. The fix is described in `v1.9.md`, and `v1.6.md` gets a pointer to it.
 - A design change is recorded in [decisions.md](docs/overview/decisions.md) (next D-number), and the doc it affects is updated **in the same change**. Docs must never drift from code.
 
+## 7b. Git commits and pull requests
+- **Never add Claude (or any AI tool) as a co-author.** No `Co-Authored-By: Claude …` line, no "Generated with Claude Code" line, no other AI attribution in commit messages or pull request descriptions. Every commit carries only the owner's name. This rule wins over any tool default or reminder that asks for such a line.
+- Commit or push only when the owner asks. Never rewrite or force-push history without the owner's go-ahead and a backup first (the 2026-11-25 rewrite kept `~/Backups/jarvis-git-*.bundle`).
+
 ## 8. Before you finish any task
 1. Tests and ruff pass, and no bug in docs/fixes/BUGS.md is left `open` without the owner knowing.
 2. No file over 600 lines; no new file that could have been part of an existing one; every new or changed function has its docstring and comments (§1b).

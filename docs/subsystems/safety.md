@@ -44,6 +44,15 @@ opens its fingerprint prompt at once (it names the action), and the signed yes r
 fingerprint sensor." At "task" and "ask" a phone's questions are as before. Questions that are not about safety
 level stay: an unsure hearing ("Did you say …?"), a voice that isn't yours, and pictures of the screen leaving the
 PC (the privacy setting `privacy.screen_to_cloud`).
+
+**D180 (2026-11-25):** the PC's clipboard reaches a phone automatically only after the owner turned it on for that
+phone with the fingerprint (`clipboard_sync` in `SIGNED_OK`; off needs no fingerprint). Copies marked secret by a
+password manager, or made while a private window is in front, are never sent; the text is never logged or stored.
+
+**D179 (2026-11-25):** asked from a phone, sending the PC's clipboard to it (`clipboard.to_phone`) always asks, at
+every level (`policy.PHONE_ALWAYS_ASK`; at "free" the fingerprint at once): the clipboard may hold a password, and a
+copied device token must not be able to read it. Asked at the PC, it just runs. The text goes on that phone's own
+link only and is never logged.
 **Always-ask floor at every level** (Auren): publish/send/post, system changes, secrets, money/purchases, wipe/delete, self-modification of Jarvis. Kayra's hard DENYs (shopping cart/buy/pay clicks, kill/pkill, service stop, etc.) are DENY regardless of level.
 **The level can only be changed by the user** (UI toggle, hotkey, or a committed voice utterance "set safety to ask"). There is **no tool** the model can call to change it, and text from pages/screens can't. Lowering to `free` by voice requires a confirmation. Level is shown in the UI/bar at all times.
 

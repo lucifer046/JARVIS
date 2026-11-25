@@ -11,6 +11,7 @@ jarvis"/"please" dropped), answers in well under a millisecond, and never guesse
 must be an exact app (hands/apps.py) or the rule doesn't match and the request moves on.
 
 Order matters, and the order is the table below:
+  0b. screen peek (v1.32, D177): "screenshot of workspace 2", "show me workspace 2" before the switch rules;
   1. workspaces FIRST (Kayra bug B2: "work space 5" was read as a Chrome profile / scene name);
   2. power, with the power-target boundary: "shut down" alone is never the computer;
   3. how Jarvis sounds, media, volume, brightness, display, connectivity, timers, questions, the
@@ -123,6 +124,67 @@ def _workspace(t: str, last: dict | None):
     if re.fullmatch(rf"(?:move|send|put) {THIS} to (?:an |the )?(?:empty|new|free) {WORKSPACE}", t):
         return "workspace.move_window", {"number": "empty", **_target(t, last)}
     return None
+
+
+# ---------- screen peek (v1.32, D177): before the workspace rules ----------
+
+ORDINAL_WS = {"first": "1", "second": "2", "third": "3", "fourth": "4", "fifth": "5", "sixth": "6", "seventh": "7",
+              "eighth": "8", "ninth": "9", "tenth": "10"}
+# "workspace 2" / "my second workspace" / "desktop two" (group 1 = the number words, group 2 = the ordinal)
+_WS_NAME = rf"(?:the |my )?(?:{WORKSPACE} (\w+(?: \w+)?)|({'|'.join(ORDINAL_WS)}) {WORKSPACE})"
+_HAPPENING = r"what(?:'s| is) (?:happening|going on)|what am i doing|what(?:'s| is) running"
+_PICTURE = r"(?:screen ?shot|picture|photo|snapshot)"
+_NOT_APPS = {"the", "this", "that", "my", "current", "active", "focused", "whole", "a"}
+# F169 (11-25 17:10): a screenshot asked for inside a longer sentence. "tell me" etc. in it = also describe it.
+_ASKS_SHOT = (r"\b(?:send|give|share|show) me (?:a |the |my )?screen ?shot\b"
+              r"|\bscreen ?shot of (?:my |the |this )?screen\b")
+_TELL = rf"{_HAPPENING}|what(?:'s| is) on\b|\btell me\b|\bdescribe\b|\bexplain\b"
+_OTHER_JOB = r"\b(?:paste|post|email|mail|whatsapp|slack|upload|attach|save|edit|crop|print)\b"  # Claude does these
+_WS_IN = rf"{WORKSPACE} (\w+)|({'|'.join(ORDINAL_WS)}) {WORKSPACE}"
+
+
+def _ws_of(found: re.Match) -> str | None:
+    """The workspace number a _WS_NAME match names (1-10), or None."""
+    return ORDINAL_WS[found.group(2)] if found.group(2) else _ws(found.group(1))
+
+
+def _peek(t: str):
+    """Rule group 0b: screen peek. "What's happening on workspace 2" = words only (screen.peek look); "send me a
+    screenshot of workspace 2" / "show me workspace 2" = the picture to the phone (send). Checked BEFORE the
+    workspace rules, which would read "show workspace 2" as a switch."""
+    if found := re.fullmatch(rf"(?:{_HAPPENING}) (?:on|in) {_WS_NAME}", t):
+        return ("screen.peek", {"workspace": n}) if (n := _ws_of(found)) else None
+    if re.fullmatch(rf"(?:{_HAPPENING}) on (?:my |the |this )?screen", t):
+        return "screen.peek", {}
+    if found := re.fullmatch(rf"(?:(?:send|give|share) me |take |grab |show me )?(?:a |the )?{_PICTURE} of {_WS_NAME}"
+                             rf"|show me {_WS_NAME}", t):
+        number = found.group(1) or found.group(2) or found.group(3) or found.group(4)
+        n = ORDINAL_WS.get(number) or _ws(number or "")
+        return ("screen.peek", {"workspace": n, "send": True}) if n else None
+    if found := re.fullmatch(rf"(?:(?:send|give|share) me |take |grab )?(?:a |the )?{_PICTURE} of (?:the |my )?"
+                             r"(\w+(?: \w+)?) window", t):
+        app = found.group(1)
+        return ("screen.peek", {"app": app, "send": True}) if app.split()[0] not in _NOT_APPS else None
+    if re.fullmatch(rf"(?:send|give|share) me (?:a |the |my )?(?:{_PICTURE}|screen)(?: of (?:this|my|the) screen)?", t):
+        return "screen.peek", {"send": True}
+    return _loose_peek(t)
+
+
+def _loose_peek(t: str):
+    """F169: "give me the screenshot of my screen, what's happening there, I want to see" went to Claude, which
+    answered in words only. A clear screenshot request anywhere in the sentence sends the picture; "what's
+    happening" / "tell me" in it also describes it (tell). Left to Claude when the sentence asks for more."""
+    if not re.search(_ASKS_SHOT, t) or re.search(_OTHER_JOB, t):
+        return None
+    given = {"send": True}
+    if found := re.search(_WS_IN, t):
+        number = found.group(1) or found.group(2)
+        if not (n := ORDINAL_WS.get(number) or _ws(number)):
+            return None
+        given["workspace"] = n
+    if re.search(_TELL, t):
+        given["tell"] = True
+    return "screen.peek", given
 
 
 # F115 (11-21 19:06): "reboot my laptop" went to Claude (8.6 s): "my" and "this" count like "the"
@@ -355,7 +417,10 @@ SHORTCUTS = {"copy": "ctrl+c", "copy that": "ctrl+c", "copy this": "ctrl+c", "pa
 
 
 def _input(t: str, original: str):
-    """Rule group 3d: typing, shortcuts, clicking and scrolling."""
+    """Rule group 3d: typing, shortcuts, clicking and scrolling (and the clipboard to the phone, D179)."""
+    if re.fullmatch(r"(?:send|give|share) (?:me )?(?:my |the )?(?:pc'?s |computer'?s )?clipboard"
+                    r"(?: (?:to|on) (?:my |the )?phone)?", t) and "phone" in t:
+        return "clipboard.to_phone", {}
     if t in SHORTCUTS:
         return "input.keys", {"keys": SHORTCUTS[t]}
     if t.startswith("type ") and (text := re.sub(r"^\W*(?:\w+\W+){0,3}?type\s+", "", original, flags=re.I)):
@@ -476,9 +541,9 @@ def match(text: str, last: dict | None = None) -> tuple[str, dict] | None:
     try:  # rule order IS the priority (see the module docstring)
         # web rules before the screen ones (F41): "click on the first result" is the page's result, not OCR words
         # F134: "close everything …" first, before _apps would take "close all" as an app named "all"
-        return (_close_all(t) or _workspace(t, last) or _power(t) or _assistant(t) or _media(t) or _timers(t, text)
-                or _question(t) or web_rules.match(t, text) or _screen(t, text) or _input(t, text) or _memory(t, text)
-                or _routines(t, text) or system_rules.match(t, text)
+        return (_close_all(t) or _peek(t) or _workspace(t, last) or _power(t) or _assistant(t) or _media(t)
+                or _timers(t, text) or _question(t) or web_rules.match(t, text) or _screen(t, text) or _input(t, text)
+                or _memory(t, text) or _routines(t, text) or system_rules.match(t, text)
                 or _apps(t, last))
     except tools.Unavailable:  # e.g. Hyprland not reachable while resolving "this window": not a rule then
         return None

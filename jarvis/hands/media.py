@@ -1,12 +1,15 @@
 """Media players, volume, microphone, brightness, night light, do-not-disturb (family C).
 
     media.player_command("pause")     # MPRIS: the player that is playing
-    media.set_volume("+10")           # "40", "+10", "-10"; never above 100 %
+    media.set_volume("+10")           # "40", "+10", "-10"; never above 100 % (or above where it already is)
     media.set_dnd(True)
 
 Media players are reached over MPRIS with `gdbus` (playerctl isn't installed here, D42). Jarvis's
 own voice is not an MPRIS player, so "pause" can never pause Jarvis.
-Volume and microphone go through `wpctl` (PipeWire). Brightness goes through Omarchy's own script,
+Volume and microphone go through PipeWire. The speaker is the one Omarchy's volume keys, top bar and volume popup
+use: `omarchy-audio-output-sink` looks through a DSP filter in front of the speakers (a speaker tuning, EasyEffects)
+to the real output, changed with `pactl` (F182); without Omarchy, the default speaker through `wpctl`. Brightness
+goes through Omarchy's own script,
 which knows which of this laptop's two backlights is the screen; plain `brightnessctl` otherwise.
 Night light and do-not-disturb are toggles in Omarchy, so the state is read first and only
 toggled when it differs (D42).
@@ -84,8 +87,28 @@ def now_playing() -> str:
 SPEAKER, MIC = "@DEFAULT_AUDIO_SINK@", "@DEFAULT_AUDIO_SOURCE@"
 
 
+def _real_speaker() -> str:
+    """The sink whose volume and mute are what you hear, as Omarchy's keys and top bar see it; "" when Omarchy's
+    resolver isn't there (then the default speaker is used, through wpctl).
+
+    F182 (live 11-25): the default sink here is a DSP filter (effect_input.laptop_speaker_studio). Jarvis changed the
+    filter's own level and mute, so the speakers got quieter while the top bar showed the real speaker's number, and
+    a mute from Jarvis could not be undone with the keyboard's mute key, which toggles the real speaker."""
+    if not tools.have("omarchy-audio-output-sink"):
+        return ""
+    try:
+        return tools.read(["omarchy-audio-output-sink"]).strip()
+    except RuntimeError:
+        return ""
+
+
 def audio(device: str = SPEAKER) -> tuple[int, bool]:
-    """(volume in percent, muted?) of the default speaker or microphone."""
+    """(volume in percent, muted?) of the speaker (the real one, see _real_speaker) or the default microphone."""
+    if device == SPEAKER and (sink := _real_speaker()):
+        volume = re.search(r"(\d+)%", tools.read(["pactl", "get-sink-volume", sink]))  # "… / 40% / -23.88 dB"
+        if not volume:
+            raise RuntimeError("couldn't read the volume")
+        return int(volume.group(1)), "yes" in tools.read(["pactl", "get-sink-mute", sink])
     out = tools.read(["wpctl", "get-volume", device])  # "Volume: 0.40" or "Volume: 0.40 [MUTED]"
     found = re.search(r"Volume:\s*([\d.]+)", out)
     if not found:
@@ -94,22 +117,32 @@ def audio(device: str = SPEAKER) -> tuple[int, bool]:
 
 
 def target_level(level: str | int, current: int, low: int = 0) -> int:
-    """'40' -> 40, '+10' -> current + 10, '-10' -> current - 10; kept between `low` and 100."""
+    """'40' -> 40, '+10' -> current + 10, '-10' -> current - 10; kept between `low` and 100, except that a level
+    already above 100 (Omarchy's keys go to 150 %) is never pulled down by "volume up"."""
     text = str(level).strip().rstrip("%")
-    value = current + int(text) if text[:1] in "+-" else int(text)
-    return max(low, min(100, value))
+    relative = text[:1] in "+-"
+    value = current + int(text) if relative else int(text)
+    high = max(100, current) if relative else 100  # a step never jumps a level above 100 % down to 100
+    return max(low, min(high, value))
 
 
 def set_volume(level: str | int, device: str = SPEAKER) -> int:
     """Set the speaker (or mic) volume; also unmutes, so you hear the change. Returns the new percent."""
     percent = target_level(level, audio(device)[0])
+    if device == SPEAKER and (sink := _real_speaker()):
+        tools.change(["pactl", "set-sink-volume", sink, f"{percent}%"])
+        tools.change(["pactl", "set-sink-mute", sink, "0"])
+        return percent
     tools.change(["wpctl", "set-volume", device, f"{percent / 100:.2f}"])
     tools.change(["wpctl", "set-mute", device, "0"])
     return percent
 
 
 def set_mute(muted: bool, device: str = SPEAKER) -> None:
-    """Mute or unmute the default speaker or microphone."""
+    """Mute or unmute the speaker (the real one, see _real_speaker) or the default microphone."""
+    if device == SPEAKER and (sink := _real_speaker()):
+        tools.change(["pactl", "set-sink-mute", sink, "1" if muted else "0"])
+        return
     tools.change(["wpctl", "set-mute", device, "1" if muted else "0"])
 
 

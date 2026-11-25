@@ -6,6 +6,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'android.dart';
 import 'controls.dart';
 import 'pc.dart';
 import 'settings.dart';
@@ -294,14 +295,16 @@ class LookSection extends StatelessWidget {
 
 /// The PC this phone is paired with, how it reaches it, and forgetting it. API keys and phone access are PC-only.
 class PhoneSection extends StatelessWidget {
-  const PhoneSection({super.key, this.link, this.onForget});
+  const PhoneSection({super.key, this.link, this.onForget, this.data});
   final PcLink? link;
   final Future<void> Function()? onForget;
+  final SettingsData? data; // for the clipboard switch's signed change (D180)
 
   @override
   Widget build(BuildContext context) {
     final info = link?.info;
     return Column(children: [
+      if (data != null && info != null) Group('Clipboard', [ClipboardSyncRow(data!, info: info)]),
       Group('The PC', [
         ReadOnlyRow(label: 'Wi-Fi address', value: info?.lan ?? '-', why: 'Found when you paired'),
         ReadOnlyRow(label: 'Tailscale', value: info?.tailscale ?? 'none', why: 'Reaches the PC away from home'),
@@ -318,4 +321,60 @@ class PhoneSection extends StatelessWidget {
         }),
     ]);
   }
+}
+
+// ---------- the PC's clipboard on this phone (D180) ----------
+
+/// "Copy from my PC automatically": everything you copy on the PC lands on this phone's clipboard, even with the
+/// app closed (a small background service with a quiet notification). On needs the fingerprint, because every copy
+/// goes there (copies from password managers and private windows are skipped); off doesn't.
+class ClipboardSyncRow extends StatefulWidget {
+  const ClipboardSyncRow(this.d, {super.key, required this.info});
+  final SettingsData d;
+  final PcInfo info;
+
+  @override
+  State<ClipboardSyncRow> createState() => _ClipboardSyncRowState();
+}
+
+class _ClipboardSyncRowState extends State<ClipboardSyncRow> {
+  bool _on = false, _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    clipboardSyncOn().then((on) {
+      if (mounted) setState(() => _on = on);
+    });
+  }
+
+  /// On: the fingerprint, the PC's yes, then the service. Off: tell the PC, stop the service.
+  Future<void> _switch(bool on) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      if (on) {
+        if (await widget.d.signed('clipboard_sync', {'on': true}, 'Copy everything from your PC to this phone')) {
+          await clipboardSyncStart(syncDetails(widget.info));
+          _on = true;
+        }
+      } else {
+        await widget.d.run('clipboard_sync', {'on': false});
+        await clipboardSyncStop(); // stopped on the phone even if the PC could not be told
+        _on = false;
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SwitchRow(
+        label: 'Copy from my PC automatically',
+        help: 'What you copy on the PC lands here, even with the app closed (a quiet notification shows it runs). '
+            'Passwords and private windows are skipped. On a Xiaomi, also allow Jarvis Autostart and set its '
+            'battery saver to "No restrictions" (Settings → Apps → Jarvis).',
+        value: _on,
+        onChanged: _busy ? null : _switch,
+      );
 }

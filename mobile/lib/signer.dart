@@ -19,8 +19,9 @@ const _channel = MethodChannel('jarvis/signer');
 
 /// Why a signature could not be made (shown on the question card).
 class SignerError implements Exception {
-  SignerError(this.message);
+  SignerError(this.message, {this.cancelled = false});
   final String message;
+  final bool cancelled; // you pressed back or Cancel at the prompt: your choice, not a fault (F173: no red light)
   @override
   String toString() => message;
 }
@@ -46,7 +47,7 @@ class Signer {
       if (signature == null) throw SignerError('No signature.');
       return signature;
     } on PlatformException catch (error) {
-      throw SignerError(switch (error.code) {
+      throw SignerError(cancelled: error.code == 'cancelled', switch (error.code) {
         'cancelled' => 'Fingerprint cancelled: nothing was approved.',
         'key_gone' => 'A new fingerprint was added to this phone, so the approval key was removed. Pair again.',
         'no_biometric' => 'Set up a fingerprint in Android settings first.',

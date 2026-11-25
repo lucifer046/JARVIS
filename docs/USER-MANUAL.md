@@ -160,6 +160,15 @@ handle them.
 - "what's on my screen", "read this", "copy the text on the screen"
 - "click Save", "click the second Next", "double click Report" (risky words like Send / Delete / Pay ask)
 - "take a screenshot", "screenshot of this window", "screenshot of a region" (drag a box)
+- **Screen peek** (v1.32): "what's happening on workspace 2?" / "on my second workspace" / "on my screen" is
+  answered in words (Claude looks at a picture; nothing is sent anywhere). "Send me a screenshot of workspace 2",
+  "show me workspace 2", "screenshot of the Chrome window", "send me a screenshot" send the picture to your phone
+  (the phone that asked; asked at the PC, the one phone that is connected). A workspace that isn't on screen flashes
+  for about 0.2 s while Jarvis switches there and back. Never asks, at any safety level. Hinglish: "workspace 2 ka
+  screenshot bhejo", "dusre workspace pe kya chal raha hai". Refused: a locked PC, a minimized window, and switching
+  workspaces during a screen share. A private window (password manager, bank, sign-in) is sent to your phone, but
+  never shown to Claude for "what's happening" (then only the window titles are read). Both at once: "give me a
+  screenshot of my screen and tell me what's happening" sends the picture and says what is on it (one picture).
 - When the words can't be found (an icon, an empty search box, a dialog, another app), Jarvis's **screen agent**
   looks at the screen and moves the pointer there itself (v1.30). The first time after each start it asks "May I send
   pictures of your screen to Claude?" (web UI → Settings → Brain: "Ask after each start" or "Don't ask").
@@ -289,7 +298,38 @@ handle them.
   in "Ask Jarvis anything…" and press the arrow (it becomes Stop while Jarvis is busy), or use the round mic knob
   beside it. Pick where the reply plays (Phone / PC / Both) on Home. A question shows as a card (and the
   bell gets a red dot): No at once, Yes with your fingerprint. Going to the home screen while talking drops what
-  you were saying (nothing runs).
+  you were saying (nothing runs). What an action did ("Opened Chrome", "Okay, I won't.", an error) shows for a few
+  seconds in a small bubble above the bar: a green light when it worked, a red one when it didn't; tap it to hide
+  it sooner. With a Bluetooth headset connected, the reply plays in the headset (the phone's own mic listens).
+- **Screenshots on the phone** (v1.32): ask "send me a screenshot of workspace 2" (or "take a screenshot") from the
+  phone and the picture opens full screen at once; pinch to zoom, **Save** puts it in Pictures/Jarvis, **Share**
+  opens Android's share sheet. It also stays in the Chat (the last 10, until the app closes). Nothing is saved on
+  the PC.
+- **More on the phone** (v1.32, D179):
+  - **PC unreachable:** a banner under the top bar on every page says since when, with **Try again** (and the
+    Tailscale hint away from home). Nothing you say meanwhile is kept for later.
+  - **Home:** the quick buttons (two rows; swipe sideways; the list is changed in the web UI's Settings) and a card
+    with your PC's battery, CPU, memory, music and running tasks (refreshed every 30 s while Home is open).
+  - **Files:** menu → **Files on your PC**. Pick Documents, Downloads, Pictures or Desktop; tap a folder to go in,
+    **Up** to go back; tap a file to download it into the phone's **Download/Jarvis** (a broken download continues),
+    then **Open** or **Share**; hold a file to move it to the PC's trash (Jarvis asks first); **Send to PC** puts a
+    phone file in the PC's Downloads/From phone.
+  - **Clipboard:** "Send clipboard to PC" and "Get PC clipboard" at the end of the quick buttons; or say "send my
+    clipboard to my phone". Getting the PC's clipboard always needs your fingerprint from the phone (it may hold a
+    password). Text only.
+  - **Share to Jarvis:** in any app, Share → **Jarvis**. For a link or text: Summarise, Open on PC, Save as note, or
+    type what to do. For photos and files: **Send to PC**, and optionally what to do with them.
+  - **Widget and tile:** add the "Talk to Jarvis" widget (hold the home screen → Widgets → Jarvis) or the **Jarvis**
+    tile (edit the quick-settings panel). One tap opens Jarvis already listening; tap the talk bar to send.
+  - **Clipboard from your PC, automatically** (D180): Settings → This phone → **Copy from my PC automatically**
+    (your fingerprint). Then whatever you copy on the PC lands on the phone's clipboard, even with the app closed or
+    after the phone restarts; a quiet "Jarvis · Copying from your PC" notification shows it runs. Copies from a
+    password manager, or made while a password, bank or sign-in window is in front, are skipped. On a Xiaomi also
+    turn on **Autostart** for Jarvis and set its **battery saver to "No restrictions"** (Settings → Apps → Jarvis).
+    Turn it off the same way (no fingerprint needed). Phone to PC stays the button (Android lets no app read the
+    clipboard in the background).
+  - **Inbox:** the bell. A number on it counts what happened while the app was closed (reminders, finished tasks,
+    questions, a new phone pairing; titles only); tap it to see them and any question waiting.
 - **Settings on the phone** (v1.32 part 1): the gear in the top bar (or Settings in the menu). Voice, Hearing (with
   the names Jarvis must hear right), Brain, WhatsApp, Safety, Routines, Look, Advanced (every other setting, with a
   help line) and This phone. A change is saved at once; a change made on the PC shows on the phone at once. The
