@@ -52,7 +52,7 @@ Tools: `look_at_screen`, `click_at`, `drag_at`, `scroll_at`, `type_text`, `press
 ## 5. Phase 2 (not most important)
 | Feature | Source | Plan |
 |---|---|---|
-| **Coding-agent delegation** | Auren `herdr` tools: `start_agent(wait=False)`, `prompt_agent`, `read_agent`, `list_agents`, `show_agent` | Hand large jobs to Claude Code / Codex in a terminal workspace; agents tracked per tab; keep the heavy work out of the voice loop |
+| ~~Coding-agent delegation~~ | Auren `herdr` tools | **moved to v1.34 (D182)**: see [coding-agents.md](../planning/coding-agents.md); part 1 (list, read, show) is `hands/herdr.py` + `actions/agents.py` |
 | **Spotify "play X"** | Auren `spotify_play` | MPRIS + `OpenUri` + vision on the green button + MPRIS verification |
 | ~~Excalidraw~~ | — | **skipped** |
 

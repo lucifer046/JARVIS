@@ -60,6 +60,12 @@ screen live.
 └─────────────────────────────────┘
 ```
 
+*As built after D184 (2026-11-26):* the list is grouped under four headings, and the crowded Routines and Look
+screens are split up. **Jarvis:** Voice, Hearing, Hands-free (hands-free listening and hand gestures), Brain.
+**Your day:** Work and study, Speaking up, Routines. **Your PC:** WhatsApp, Safety and privacy (with the screen
+pictures), Desktop character. **This phone:** This phone (with light or dark), Advanced. The list below is the
+first plan (D175).
+
 1. **Voice** — the 10 voices as tiles with ▶ to hear each on the phone or the PC; speed slider; quality
    (Fast / Balanced / Best); speak replies (out loud / text only); where replies play (phone / PC / both:
    today's switch, moved here too).

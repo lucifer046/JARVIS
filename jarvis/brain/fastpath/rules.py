@@ -12,13 +12,15 @@ must be an exact app (hands/apps.py) or the rule doesn't match and the request m
 
 Order matters, and the order is the table below:
   0b. screen peek (v1.32, D177): "screenshot of workspace 2", "show me workspace 2" before the switch rules;
+  0c. coding agents (agent_rules.py, v1.34): "what are my agents doing", "show me Claude Code" (agent words only);
   1. workspaces FIRST (Kayra bug B2: "work space 5" was read as a Chrome profile / scene name);
   2. power, with the power-target boundary: "shut down" alone is never the computer;
   3. how Jarvis sounds, media, volume, brightness, display, connectivity, timers, questions, the
      screen ("click Send" before plain "click"), keys and mouse;
   3b. the web (web_rules.py, v1.20-v1.23): pages, searches, tabs, results, site skills, recipes, screen share;
   3c. long-term memory (v1.24): "remember …", "forget what I said about …", "what do you remember";
-  3d. routines (v1.25): briefing, wrap-up, scenes, deep research;
+  3d. routines (v1.25): briefing, wrap-up, scenes, deep research; the day (day_rules.py, v1.35): the work limit,
+      "how long have I worked today", "not now" after a nudge;
   3e. system services and files (system_rules.py, v1.26): diagnosis, backups, tasks, find / open / organize files;
   4. apps and windows last, because "open X" / "close X" are the widest patterns.
 
@@ -31,7 +33,7 @@ import re
 import time
 from datetime import datetime, timedelta
 
-from jarvis.brain.fastpath import system_rules, web_rules
+from jarvis.brain.fastpath import agent_rules, day_rules, system_rules, web_rules
 from jarvis.brain.fastpath.control import normalise
 from jarvis.brain.fastpath.control import original as _original
 from jarvis.core import config
@@ -541,9 +543,10 @@ def match(text: str, last: dict | None = None) -> tuple[str, dict] | None:
     try:  # rule order IS the priority (see the module docstring)
         # web rules before the screen ones (F41): "click on the first result" is the page's result, not OCR words
         # F134: "close everything …" first, before _apps would take "close all" as an app named "all"
-        return (_close_all(t) or _peek(t) or _workspace(t, last) or _power(t) or _assistant(t) or _media(t)
+        return (_close_all(t) or _peek(t) or agent_rules.match(t, text) or _workspace(t, last) or _power(t)
+                or _assistant(t) or _media(t)
                 or _timers(t, text) or _question(t) or web_rules.match(t, text) or _screen(t, text) or _input(t, text)
-                or _memory(t, text) or _routines(t, text) or system_rules.match(t, text)
+                or _memory(t, text) or day_rules.match(t) or _routines(t, text) or system_rules.match(t, text)
                 or _apps(t, last))
     except tools.Unavailable:  # e.g. Hyprland not reachable while resolving "this window": not a rule then
         return None

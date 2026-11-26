@@ -1,15 +1,29 @@
 <!-- Overview: Jarvis right now (orb, state, last exchange), quick numbers about today, response
-     times, open questions with the latest actions, and the latest conversation.
-     Layout (12 columns): status 4 + numbers 8 / chart 8 + questions 4 / conversation 12. -->
+     times, open questions with the latest actions, today at the PC (v1.35) and the latest conversation.
+     Layout (12 columns): status 4 + numbers 8 / chart 8 + questions 4 / today 12 / conversation 12. -->
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import AreaChart from "../components/AreaChart.vue";
 import Icon from "../components/Icon.vue";
 import Orb from "../components/Orb.vue";
 import Stat from "../components/Stat.vue";
-import { STATE_WORDS, actionTitle, api, clock, greeting, jarvis, median, mergeAudit } from "../jarvis.js";
+import { STATE_WORDS, actionTitle, api, clock, greeting, jarvis, median, mergeAudit, ui } from "../jarvis.js";
 
 const emit = defineEmits(["go"]);
+// ---------- today at the PC (v1.35, D183): the day watcher's numbers, live every 30 s ----------
+onMounted(async () => { if (!jarvis.day) jarvis.day = await api("day").catch(() => null); });
+const hm = (s) => {
+  // 7800 -> "2 h 10 m"
+  const minutes = Math.floor((s || 0) / 60);
+  return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} m` : `${minutes} m`;
+};
+const atPc = computed(() => {
+  // the three bars on one scale: the longest of work, study, other and the work limit
+  const d = jarvis.day;
+  if (!d) return null;
+  const top = Math.max(1, d.work_s, d.study_s, d.other_s, d.on ? d.limit_s : 0);
+  return { ...d, top, limitAt: d.on ? (d.limit_s / top) * 100 : null };
+});
 const today = new Date().toDateString();
 const todays = computed(() => jarvis.turns.filter((t) => new Date(t.at * 1000).toDateString() === today));
 const firstWords = computed(() => median(todays.value.map((t) => t.ms?.first_words)));
@@ -146,7 +160,7 @@ const RING = 2 * Math.PI * 15; // the cloud ring's length (r = 15)
 
       <!-- response times. Class "speed", not "chart": a scoped class also lands on the AreaChart root and squeezed it -->
       <section class="card speed">
-        <div class="row between"><h2>Response time</h2><button class="btn small" @click="emit('go', 'timeline')">Timeline</button></div>
+        <div class="row between"><h2>Response time</h2><button class="btn small" @click="emit('go', 'timeline')">Speed</button></div>
         <AreaChart v-if="recent.length" :height="230" unit=" ms"
                    :labels="recent.map((t) => clock(t.at))"
                    :series="[{ name: 'first words', color: 'var(--accent)', fill: true, values: recent.map((t) => t.ms?.first_words ?? null) }]" />
@@ -174,6 +188,22 @@ const RING = 2 * Math.PI * 15; // the cloud ring's length (r = 15)
         <p v-if="!latestActions.length" class="faint small">Nothing done yet.</p>
       </section>
 
+      <!-- today at the PC: work, study and other time; the work limit as a line on the work bar -->
+      <section v-if="atPc" class="card today">
+        <div class="row between"><h2>Today at the PC</h2>
+          <span v-if="atPc.reached" class="chip warn">Work time is up</span>
+          <span v-else-if="atPc.on" class="chip up">{{ hm(atPc.limit_s - atPc.work_s) }} of work left</span>
+          <button v-else class="btn small" @click="ui.settingsTab = 'day'; emit('go', 'settings')">Work limit off</button></div>
+        <div v-for="part in [['Work', atPc.work_s], ['Study', atPc.study_s], ['Other', atPc.other_s]]" :key="part[0]" class="bar-row">
+          <span class="small">{{ part[0] }}</span>
+          <div class="track inset"><i :class="[part[0].toLowerCase(), { over: part[0] === 'Work' && atPc.reached }]"
+                                      :style="{ width: (part[1] / atPc.top) * 100 + '%' }"></i>
+            <b v-if="part[0] === 'Work' && atPc.limitAt !== null" class="limit" :style="{ left: atPc.limitAt + '%' }"
+               :title="`limit ${hm(atPc.limit_s)}`"></b></div>
+          <span class="mono small">{{ hm(part[1]) }}</span>
+        </div>
+      </section>
+
       <!-- conversation -->
       <section class="card convo">
         <div class="row between"><h2>Recent conversation</h2><button class="btn small" @click="emit('go', 'chat')">Open chat</button></div>
@@ -197,6 +227,15 @@ const RING = 2 * Math.PI * 15; // the cloud ring's length (r = 15)
 .speed { grid-column: span 8; display: grid; gap: 10px; align-content: start; }
 .questions { grid-column: span 4; display: grid; gap: 10px; align-content: start; }
 .convo { grid-column: span 12; }
+.today { grid-column: span 12; display: grid; gap: 10px; }
+.bar-row { display: grid; grid-template-columns: 56px 1fr 72px; gap: 12px; align-items: center; }
+.track { position: relative; height: 12px; border-radius: 99px; }
+.track i { display: block; height: 100%; border-radius: 99px; background: var(--taupe); transition: width 700ms var(--ease); }
+.track i.work { background: var(--led); }
+.track i.study { background: var(--reactor); }
+.track i.over { background: var(--coral); }
+.track .limit { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink-2); border-radius: 1px; }
+@media (prefers-reduced-motion: reduce) { .track i { transition: none; } }
 .row { display: flex; align-items: center; }
 .between { justify-content: space-between; }
 .gap { gap: 10px; }

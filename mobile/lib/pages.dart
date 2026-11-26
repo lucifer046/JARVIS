@@ -1,7 +1,9 @@
-/// The pages inside the sheet (v1.33, D168): Home and Chat, the question card, the notes, and the menu.
+/// Two of the four pages inside the sheet (v1.33, D168; D185): Home and Chat, the question card and the notes.
+/// The PC tab is pc_page.dart, Files is files.dart.
 ///
-/// Home is the web's Home status card for a phone: a greeting, the full reactor, the state, what you said and
-/// what Jarvis answered, questions waiting for you, and where the reply plays. Chat is the web's Chat page: your
+/// Home is for talking and answering, nothing else (D185): a greeting, the full reactor, questions waiting for
+/// you (first), what you said and what Jarvis answered, and a few quick buttons. Jarvis's state is said once, in
+/// the top bar; the PC's numbers and the agents are on the PC tab. Chat is the web's Chat page: your
 /// turns in the strong colour, Jarvis's on cards, spoken ones marked; pull down to reload, hold a bubble to copy. They only show what state.dart's
 /// JarvisState holds; answering and the talk knob live in home.dart.
 library;
@@ -80,44 +82,25 @@ class Note extends StatelessWidget {
 // ---------- Home ----------
 
 /// The Home page. It listens to the JarvisState itself, so a change redraws only this page (F151); the reactor
-/// listens to the loudness on its own; the Phone / PC / Both switch only to where the reply plays (F152).
+/// listens to the loudness on its own (F152). Where the reply plays is the dock's first button now (D185).
 class HomePage extends StatelessWidget {
-  const HomePage({super.key, required this.jarvis, required this.link, required this.online, required this.sayOn, required this.onSayOn, required this.onAnswer, required this.talking,
-      required this.micLevel, this.onAsk});
+  const HomePage({super.key, required this.jarvis, required this.link, required this.online, required this.onAnswer,
+      required this.talking, required this.micLevel, this.onAsk});
   final JarvisState jarvis;
   final PcLink link;
   final bool online;
-  final ValueListenable<String> sayOn;
   final ValueListenable<bool> talking;
-  final void Function(String) onSayOn;
   final Future<void> Function(Question q, bool yes) onAnswer;
   final ValueListenable<double> micLevel;
   final Future<void> Function(String text)? onAsk; // the quick buttons' words, run as if typed (D179)
 
   @override
-  Widget build(BuildContext context) => Column(children: [
-        // F174: only the part above the switch scrolls. It used to be one list with the switch at its end, so a long
-        // reply pushed the switch down out of sight, and while scrolling it slid across the sheet's rounded bottom
-        // corners (the sheet clips with a plain rectangle, F152), poking out past them.
-        Expanded(child: Stack(children: [
-          _scrolling(),
-          // a soft edge where the list meets the switch, instead of a hard cut through a card
-          Positioned(left: 0, right: 0, bottom: 0, height: 18, child: IgnorePointer(child: DecoratedBox(
-            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                colors: [_sheet(context).withValues(alpha: 0), _sheet(context)])),
-          ))),
-        ])),
-        _SayOn(sayOn: sayOn, onSayOn: onSayOn),
-      ]);
+  Widget build(BuildContext context) => _scrolling();
 
-  /// The sheet's colour under the dots (the middle of its two, as the sheet's tile paints it).
-  static Color _sheet(BuildContext context) => Color.lerp(Look.of(context).sheetA, Look.of(context).sheetB, 0.5)!;
-
-  /// Everything above the switch: greeting, reactor, state, a question, the last turn. Scrolls when it is too tall.
+  /// Greeting, reactor, questions, the last turn, quick buttons. Scrolls when it is too tall.
   Widget _scrolling() => ListenableBuilder(
       listenable: Listenable.merge([jarvis, talking]),
       builder: (context, _) {
-        final look = Look.of(context);
         final now = DateTime.now();
         final mine = talking.value;
         final state = mine ? 'listening' : online ? jarvis.state : 'off';
@@ -137,93 +120,50 @@ class HomePage extends StatelessWidget {
               height: asking ? 112 : 150,
               child: FittedBox(child: Orb(state: state, level: mine ? micLevel : jarvis.level, size: 150)),
             )),
-            const SizedBox(height: 8),
-            Text(stateWords(state), textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: look.ink)),
-            if (online && (jarvis.brain.isNotEmpty || jarvis.safety.isNotEmpty)) ...[
-              const SizedBox(height: 8),
-              Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: [
-                if (jarvis.brain.isNotEmpty) InfoChip(jarvis.brain),
-                if (jarvis.safety.isNotEmpty) InfoChip('level ${jarvis.safety}'),
-              ]),
-            ],
-            const SizedBox(height: 16),
-            // D179: the PC's one-tap buttons, two rows that scroll sideways
-            if (online && onAsk != null && link.quickButtons.isNotEmpty) ...[
-              QuickButtons(key: const ValueKey('quick'), buttons: link.quickButtons, onAsk: onAsk!,
-                  extras: clipboardExtras(context, post: link.post, deviceId: link.info.deviceId)),
-              const SizedBox(height: 14),
-            ],
+            const SizedBox(height: 18),
             // a question that arrives rises in (the only thing on the page that animates in)
             for (final q in jarvis.questions) ...[
               Rise(key: ValueKey(q.token), child: QuestionCard(q, onAnswer: onAnswer)),
               const SizedBox(height: 12),
             ],
             ?_lastTurn(jarvis, live: mine || state == 'listening'),
-            // D179: the PC's battery, CPU, memory, tasks and music; keyed so it keeps its numbers and its timer
-            // when a question card above it comes and goes
-            if (online) ...[
-              const SizedBox(height: 14),
-              StatusCard(key: const ValueKey('status'), fetch: () => link.post('pc_status')),
+            // D179: the PC's one-tap buttons; the first few here, all of them under More (D185)
+            if (online && onAsk != null && link.quickButtons.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              QuickButtons(key: const ValueKey('quick'), buttons: link.quickButtons, onAsk: onAsk!),
             ],
           ],
         );
       });
 }
 
-/// "Jarvis answers on" Phone / PC / Both, fixed at the bottom of Home's sheet (F174). Kept 16 px in from the
-/// sheet's edges, inside its rounded corners; only the switch itself redraws when you pick (F152).
-class _SayOn extends StatelessWidget {
-  const _SayOn({required this.sayOn, required this.onSayOn});
-  final ValueListenable<String> sayOn;
-  final void Function(String) onSayOn;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 2, 16, 16),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        Padding(padding: const EdgeInsets.only(left: 4, bottom: 8), child: Text('Jarvis answers on',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: look.ink2))),
-        ValueListenableBuilder<String>(
-          valueListenable: sayOn,
-          builder: (context, where, _) => Seg<String>(
-            choices: const [
-              Choice('phone', 'Phone', Icons.smartphone_rounded),
-              Choice('pc', 'PC', Icons.computer_rounded),
-              Choice('both', 'Both', Icons.devices_rounded),
-            ],
-            value: where,
-            onChanged: onSayOn,
-          ),
-        ),
-      ]),
-    );
-  }
-}
-
 /// The "Last turn" card: the turn happening now, or else the newest one in the PC's history (so Home is not
 /// half empty after the app restarts, F153); null when there is none yet.
 Widget? _lastTurn(JarvisState jarvis, {required bool live}) {
   if (jarvis.heard.isNotEmpty || jarvis.reply.isNotEmpty) {
-    return _LastTurn(heard: jarvis.heard, reply: jarvis.reply, when: '',
+    // D185: how fast the first words came is said here (it was the readout line under the sheet)
+    final ms = jarvis.firstWordsMs;
+    return _LastTurn(heard: jarvis.heard, reply: jarvis.reply, brain: jarvis.brain,
+        when: ms == null ? '' : 'first words ${(ms / 1000).toStringAsFixed(1)} s',
         who: live ? 'YOU · NOW' : jarvis.spoken ? 'YOU · SPOKEN' : 'YOU · TYPED');
   }
   for (final t in jarvis.turns.reversed) {
     final text = (t['text'] as String?) ?? '', reply = (t['reply'] as String?) ?? '';
     if (text.isEmpty && reply.isEmpty) continue;
-    return _LastTurn(heard: text, reply: reply, when: clock(t['at'] as num?),
+    return _LastTurn(heard: text, reply: reply, brain: brainName(t['tier'] as String?) ?? '', when: clock(t['at'] as num?),
         who: t['kind'] == 'voice' ? 'YOU · SPOKEN' : 'YOU · TYPED');
   }
   return null;
 }
 
-/// The last turn: what you said and what Jarvis answered; [when] is its time for an older turn. (What an action
+/// The last turn: what you said and what Jarvis answered; [when] is its time for an older turn, or how fast the
+/// first words came for the turn just done. (What an action
 /// did shows in the note bubble above the dock, which hides by itself: F172.)
 class _LastTurn extends StatelessWidget {
-  const _LastTurn({required this.heard, required this.reply, required this.who, required this.when});
+  const _LastTurn({required this.heard, required this.reply, required this.who, required this.when,
+      this.brain = ''});
   final String heard, reply, who, when;
+  final String brain; // which brain answered, in words: on the reply's label (it was a chip under the reactor)
 
   @override
   Widget build(BuildContext context) {
@@ -251,7 +191,7 @@ class _LastTurn extends StatelessWidget {
           children: [
             if (heard.isNotEmpty) said(who, heard),
             if (heard.isNotEmpty && reply.isNotEmpty) const SizedBox(height: 10),
-            if (reply.isNotEmpty) said('JARVIS', reply, muted: true),
+            if (reply.isNotEmpty) said(brain.isEmpty ? 'JARVIS' : 'JARVIS · ${brain.toUpperCase()}', reply, muted: true),
           ],
         )),
       ]),

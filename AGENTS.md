@@ -42,8 +42,8 @@ jarvis/
 └─ brain/
    ├─ orchestrator.py   the ONLY brain file the rest of Jarvis imports
    ├─ router.py      which model brain answers; who rests after a failure (the one failover authority)
-   ├─ chat_api.py    Groq + LM Studio backup brains (one OpenAI-style client, D96)
-   ├─ fastpath/  local/  claude/      one subfolder per brain (local/ = the T1a classifier)
+   ├─ chat_api.py    Groq backup brain (OpenAI-style client, D96; paused in v1, D181)
+   ├─ fastpath/  claude/      one subfolder per brain (v1 answers with Claude only, D181)
 ```
 - **Phone app** (`mobile/`, D163, D166): the Flutter Android app, Flutter's own layout inside (`lib/`, `android/`, `test/`). Dart and Kotlin files follow the same comment and size rules as Python. It talks to the PC only through `jarvis/ipc/phone.py`'s API and holds no logic of its own. Checks: `flutter analyze` and `flutter test` (`python usertests/phone_app.py`).
 - `run.py` and `setup.py` use only the standard library (they run before anything is installed). `main.py` is where every part is started and wired together; new parts are connected there, not in `run.py`.

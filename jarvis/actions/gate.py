@@ -29,6 +29,7 @@ logger = log.get("actions")
 TOKEN_TTL_S = 300
 UNDO_DEPTH = 10  # hands.md: the last 10 reversible actions …
 QUIET_KINDS = ("share.start",)  # F103: a share takes ~10 s and the owner wants it silent until "started"
+SHOWN_KINDS = policy.READ_BACK  # D182: at "free" the prompt is shown on the screens for 3 s, nothing is spoken
 SLOW_S = 2.5  # F49: an action still running after this long says "Working on it" once
 UNDO_MAX_AGE_S = 300  # … from the last 5 minutes (older ones are no longer what you mean by "undo")
 LOCAL_ORIGINS = {"voice", "text", "ui", "cli", "overlay"}  # all on this PC: any of them may answer a question
@@ -41,7 +42,7 @@ def by_owner(origin: str) -> bool:
     return origin in LOCAL_ORIGINS or origin.startswith(SIGNED)
 # F147: the origins of actions a brain (and the share helper it starts) makes for the request being answered. During
 # a phone's turn they are relabelled with the phone's origin, so the phone's rules apply to them too
-BRAIN_ORIGINS = {"claude", "sonnet", "groq", "local", "share"}
+BRAIN_ORIGINS = {"claude", "sonnet", "coding", "groq", "local", "share"}
 # WhatsApp is touched ONLY by the WhatsApp assistant (D94, whatsapp.md §9): these general actions click, type or
 # copy in the focused window, so they are refused while it is WhatsApp (a typed Enter there sends a message
 # past the community boundary, the modes and the read-back). Reading the screen and scrolling stay allowed.
@@ -83,10 +84,11 @@ class Gate:
         self.pending: dict[str, Pending] = {}
         self.undo_stack: deque = deque(maxlen=UNDO_DEPTH)  # (action, snapshot, when) of things that can be undone
         self.cannot_undo = ""  # the newest finished change that can't be undone, in words ("" = none since)
-        # D128: says "Closing X, say stop to cancel" and waits; True = go ahead. Called as countdown(words, quiet);
-        # quiet (F103, QUIET_KINDS) says only "Okay, sir." and still waits for "stop". Set by the conversation;
+        # D128: says "Closing X, say stop to cancel" and waits; True = go ahead. Called as countdown(words, quiet,
+        # shown); quiet (F103, QUIET_KINDS) says only "Okay, sir." and still waits for "stop"; shown (D182,
+        # SHOWN_KINDS) says nothing and shows the words on the screens instead. Set by the conversation;
         # without it (tests, usertests) a countdown is asked as a question instead, the safe way round
-        self.countdown: Callable[[str, bool], Awaitable[bool]] | None = None
+        self.countdown: Callable[[str, bool, bool], Awaitable[bool]] | None = None
         # F49 (11-21 10:49: 26 s of silence after "yes" to a share): an action still running after SLOW_S says so
         # once (set by the conversation; nothing in tests)
         self.on_slow: Callable[[str], Awaitable[None]] | None = None
@@ -122,9 +124,16 @@ class Gate:
                      "FINGERPRINT": "would wait for your fingerprint",
                      "CONFIRM": "would ask you first"}[verdict.decision]
             return Outcome("done", f"DRY RUN, nothing done: {words} ({risk}; {would}).", kind=action.kind)
+        if spec.check and verdict.decision in ("COUNTDOWN", "CONFIRM", "FINGERPRINT"):
+            try:  # F190 (log 01:49, 01:58): a start counted down for 3 s, then "I can't find a project called …"
+                await asyncio.get_running_loop().run_in_executor(None, spec.check, action.args)
+            except Exception as error:
+                return self._finish(action, "CHECK", str(error),
+                                    Outcome("failed", f"That didn't work: {error}", kind=action.kind))
         if verdict.decision == "COUNTDOWN" and self.countdown is not None:
             self._audit(action, "COUNTDOWN", verdict.reason, "said")
-            if not await self.countdown(f"{words[:1].upper()}{words[1:]}", action.kind in QUIET_KINDS):
+            if not await self.countdown(f"{words[:1].upper()}{words[1:]}", action.kind in QUIET_KINDS,
+                                        action.kind in SHOWN_KINDS):
                 self._audit(action, "CANCELLED", "user said stop during the countdown", "not run")
                 return Outcome("failed", "Okay, I won't.", kind=action.kind)  # not a mishap: the owner's choice
             return await self._run(action)

@@ -51,15 +51,19 @@ logger = log.get("phone")
 PHONE_OK = {"ping", "status", "ask", "say", "stop", "cancel", "do", "undo", "actions", "history", "turns", "tasks",
             "task_cancel", "settings", "set", "today", "ram", "brains", "earcon", "fresh", "switch", "wrong",
             "audition", "memories", "research_list", "research_get", "diagnosis", "whatsapp_unread",
+            # v1.34 part 3 (D182): the Agents card (read-only; its buttons are "do" agent.* actions, read back first)
+            "agents",
             # v1.32 part 1 (D175): the phone's Settings screen
             "settings_schema", "vocab", "handsfree", "whatsapp", "whatsapp_sent", "whatsapp_check",
             # the rest of v1.32 (D179): the status card on Home, the inbox under the bell
             "pc_status", "inbox",
+            # v1.35 (D183): today's work and study time; worklimit = a work-limit setting (signed when it loosens)
+            "day", "worklimit",
             # D180: the clipboard switch may be turned OFF from the phone; on needs the fingerprint (SIGNED_OK)
             "clipboard_sync"}
 # D175: changes the PC keeps for the owner alone; from a phone only through POST /api/signed, with a fingerprint
 # signature over exactly that command and its arguments (run with origin "signed:<device id>", gate.by_owner)
-SIGNED_OK = {"level", "whatsapp_mode", "whatsapp_periodic", "whatsapp_limits", "clipboard_sync"}
+SIGNED_OK = {"level", "whatsapp_mode", "whatsapp_periodic", "whatsapp_limits", "clipboard_sync", "worklimit"}
 RATE_PER_MIN = 120  # requests a minute per phone; more get 429 (a stuck or stolen app can't flood Jarvis)
 MIC_CHUNK = 1600  # bytes = 50 ms of 16 kHz 16-bit mono: the chunk size the Listener expects
 ANSWER_WAIT_S = 1.0  # how long /api/answer waits for the result before replying (the rest comes as events)

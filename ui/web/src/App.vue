@@ -1,54 +1,82 @@
 <!-- App shell: chocolate top bar (welcome, command pill with the orb, Jarvis's state, safety level, light/dark
      switch, questions bell), chocolate rail of quick actions on the left, the sheet with the current page, and a
-     floating tab bar at the bottom (icons + labels; on narrow windows icons only, but the open page keeps its
-     name, F162) ending in the talk push-button (the one talk button of the app), and a status line under the page (version, uptime, reply speed, link).
-     The page lives in the address (#/timeline), so reload and back/forward keep you where you were. -->
+     floating tab bar at the bottom (icons + labels; on narrow windows icons only, but the open group keeps its
+     name, F162) ending in the talk push-button (the one talk button of the app), and a status line under the page
+     (version, uptime, reply speed: the link and the level are in the top bar already).
+     D186: the twelve pages are five groups, as the phone app was organized (D184, D185): the tab bar holds the
+     groups (Overview, Talk, Work, Memory, Settings) and a small switch at the top of the sheet moves between the
+     pages of a group (Talk: Chat, History, Speed). Safety and Devices are tabs of Settings now.
+     The page lives in the address (#/history), so reload and back/forward keep you where you were; the old
+     addresses #/safety and #/devices open those Settings tabs. -->
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import Icon from "./components/Icon.vue";
 import Orb from "./components/Orb.vue";
-import { STATE_WORDS, api, dark, jarvis, median, setTheme } from "./jarvis.js";
+import Seg from "./components/Seg.vue";
+import { STATE_WORDS, api, dark, jarvis, median, setTheme, ui } from "./jarvis.js";
 import Chat from "./pages/Chat.vue";
-import Devices from "./pages/Devices.vue";
 import History from "./pages/History.vue";
 import Home from "./pages/Home.vue";
 import Browser from "./pages/Browser.vue";
 import Memory from "./pages/Memory.vue";
 import Research from "./pages/Research.vue";
+import Agents from "./pages/Agents.vue";
 import System from "./pages/System.vue";
-import Safety from "./pages/Safety.vue";
 import Settings from "./pages/Settings.vue";
 import Timeline from "./pages/Timeline.vue";
 
-const PAGES = [
-  { id: "home", label: "Overview", icon: "home", component: Home },
-  { id: "chat", label: "Chat", icon: "chat", component: Chat },
-  { id: "timeline", label: "Timeline", icon: "timeline", component: Timeline },
-  { id: "history", label: "History", icon: "history", component: History },
-  { id: "memory", label: "Memory", icon: "bookmark", component: Memory },
-  { id: "browser", label: "Browser", icon: "globe", component: Browser },
-  { id: "research", label: "Research", icon: "research", component: Research },
-  { id: "system", label: "Tasks", icon: "tasks", component: System },
-  { id: "safety", label: "Safety", icon: "shield", component: Safety },
-  { id: "devices", label: "Devices", icon: "phone", component: Devices },
-  { id: "settings", label: "Settings", icon: "settings", component: Settings },
+// D186: each page belongs to one group; the tab bar shows the groups, the switch above the page its pages
+const GROUPS = [
+  { id: "home", label: "Overview", icon: "home" },
+  { id: "talk", label: "Talk", icon: "chat" },
+  { id: "work", label: "Work", icon: "code" },
+  { id: "memory", label: "Memory", icon: "bookmark" },
+  { id: "settings", label: "Settings", icon: "settings" },
 ];
+const PAGES = [
+  { id: "home", group: "home", label: "Overview", component: Home },
+  { id: "chat", group: "talk", label: "Chat", component: Chat },
+  { id: "history", group: "talk", label: "History", component: History },
+  { id: "timeline", group: "talk", label: "Speed", component: Timeline },
+  { id: "agents", group: "work", label: "Agents", component: Agents },
+  { id: "research", group: "work", label: "Research", component: Research },
+  { id: "browser", group: "work", label: "Browser", component: Browser },
+  { id: "system", group: "work", label: "Tasks", component: System },
+  { id: "memory", group: "memory", label: "Memory", component: Memory },
+  { id: "settings", group: "settings", label: "Settings", component: Settings },
+];
+// pages that became Settings tabs (D186): their old addresses, the bell and the level button still lead there
+const SETTINGS_TABS = { safety: "safety", devices: "devices" };
 const page = ref(fromHash());
 const current = computed(() => PAGES.find((p) => p.id === page.value) || PAGES[0]);
 
 function fromHash() {
-  // "#/timeline" -> "timeline" (anything unknown -> home)
+  // "#/timeline" -> "timeline"; "#/safety" -> Settings on its Safety tab; anything unknown -> home
   const id = location.hash.replace(/^#\/?/, "");
+  if (SETTINGS_TABS[id]) {
+    ui.settingsTab = SETTINGS_TABS[id];
+    return "settings";
+  }
   return PAGES.some((p) => p.id === id) ? id : "home";
 }
+// the page last open in each group: a group's tab brings you back to it
+const lastIn = ref({});
+watch(page, (id) => (lastIn.value[PAGES.find((p) => p.id === id)?.group] = id), { immediate: true });
+const group = computed(() => current.value.group);
+const siblings = computed(() => PAGES.filter((p) => p.group === group.value).map((p) => ({ value: p.id, label: p.label })));
+const goGroup = (g) => go(lastIn.value[g] || PAGES.find((p) => p.group === g).id);
 function go(id) {
+  if (SETTINGS_TABS[id]) {  // a page that is a Settings tab now
+    ui.settingsTab = SETTINGS_TABS[id];
+    id = "settings";
+  }
   if (id === page.value) return;
   page.value = id;
   history.pushState(null, "", `#/${id}`);
   window.scrollTo({ top: 0, behavior: "smooth" }); // a new page starts at its top
 }
 const onPop = () => (page.value = fromHash());
-// the new page slides in from the side of its tab: a tab to the right comes from the right
+// the new page slides in from the side of its tab: a page to the right (in the groups' order) comes from the right
 const turn = ref("turn-on");
 const order = (id) => PAGES.findIndex((p) => p.id === id);
 watch(page, (now, before) => (turn.value = order(now) >= order(before) ? "turn-on" : "turn-back"));
@@ -67,7 +95,7 @@ async function placePill() {
   if (on) pill.value = { left: on.offsetLeft + "px", width: on.offsetWidth + "px", top: on.offsetTop + "px",
                          height: on.offsetHeight + "px" };
 }
-watch(page, placePill);
+watch(group, placePill);
 let sizes = null;
 onMounted(() => {
   window.addEventListener("popstate", onPop);
@@ -187,15 +215,16 @@ const flipTheme = () => setTheme(dark.value ? "light" : "dark");
         <h2>Not logged in</h2>
         <p class="muted">Open this page with <code>python run.py ui</code> — it logs you in by itself.</p>
       </div>
+      <!-- D186: the pages of the open group (Talk: Chat, History, Speed); only when it has more than one -->
+      <nav v-if="siblings.length > 1" class="subnav" :aria-label="`${GROUPS.find((g) => g.id === group).label} pages`">
+        <Seg :model-value="page" :options="siblings" @update:model-value="go" /></nav>
       <Transition :name="turn" mode="out-in">
         <component :is="current.component" :key="current.id" @go="go" />
       </Transition>
       <footer class="readout mono">
-        <span><i class="led" :class="{ dim: !jarvis.live }"></i>{{ jarvis.live ? "link ok" : "no link" }}</span>
         <span>v{{ jarvis.version || "—" }}</span>
         <span>up {{ uptime }}</span>
         <span>first words {{ speed ? speed + " ms" : "—" }}</span>
-        <span>level {{ jarvis.safetyLevel }}</span>
       </footer>
     </main>
 
@@ -205,9 +234,9 @@ const flipTheme = () => setTheme(dark.value ? "light" : "dark");
     <!-- bottom tab bar -->
     <nav class="tabbar choc" ref="tabs" aria-label="Pages">
       <span class="pill knob" :style="pill"></span>
-      <button v-for="p in PAGES" :key="p.id" class="tab" :class="{ on: p.id === page }" :aria-label="p.label"
-              :aria-current="p.id === page ? 'page' : undefined" @click="go(p.id)">
-        <Icon :name="p.icon" :size="16" /><span class="tl">{{ p.label }}</span><span class="tab-tip">{{ p.label }}</span></button>
+      <button v-for="g in GROUPS" :key="g.id" class="tab" :class="{ on: g.id === group }" :aria-label="g.label"
+              :aria-current="g.id === group ? 'page' : undefined" @click="goGroup(g.id)">
+        <Icon :name="g.icon" :size="16" /><span class="tl">{{ g.label }}</span><span class="tab-tip">{{ g.label }}</span></button>
       <button class="talk" :class="{ on: talking }" :style="{ '--fill': talkFill }" @click="talk" aria-label="Talk (Super+Z)"
               title="Talk (Super+Z)"><span class="cap knob"><Icon name="mic" :size="17" /></span></button>
     </nav>
@@ -290,10 +319,11 @@ const flipTheme = () => setTheme(dark.value ? "light" : "dark");
 .sheet { position: relative; max-width: 1400px; width: 100%; margin: 0 auto; padding: 30px 30px 40px; min-height: 70vh; }
 .login { margin-bottom: 18px; }
 /* the readout strip under the page: quiet, monospace, but readable (F162: it was 11 px in the faintest ink) */
+/* D186: the switch between the pages of one group, at the top of the sheet */
+.subnav { display: flex; justify-content: flex-start; margin-bottom: -2px; }
 .readout { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: 28px; padding-top: 14px; font-size: 12px;
            color: var(--ink-2); border-top: 1px dashed var(--line); }
 .readout span { display: inline-flex; align-items: center; gap: 7px; }
-.readout .led.dim { background: var(--taupe); box-shadow: none; }
 
 /* ---------- tab bar ---------- */
 /* Never scrolls: a scrolling bar hid some tabs (and the active pill) off its edge. Narrow windows drop

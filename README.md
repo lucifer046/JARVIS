@@ -19,11 +19,13 @@ Omarchy · Arch · Hyprland · Wayland · PipeWire — Python 3.13 / 3.14
 |---|---|
 | **Talk or just say "Jarvis"** | Push-to-talk (Super+Z); hands-free with a wake word is paused for now (D176). Two speech engines hear every turn (AssemblyAI + Groq Whisper); English, Hindi and Hinglish all work; Jarvis answers in English and says Hindi song names and Hindi messages in its Hindi voice. After `python run.py enrol`, only your voice can make it change things. |
 | **Controls your desktop** | Apps, windows, workspaces, keys, mouse, media, volume, brightness, Wi-Fi, Bluetooth, power, timers. It can also read the screen with OCR and click what it finds, and when words aren't enough its screen agent looks at the screen and moves the real pointer (v1.30). |
-| **Fast for known commands** | Instant rules and a local classifier answer simple requests in about half a second, with no cloud call. |
-| **Smart for hard ones** | Claude Haiku (through your own `claude -p`), Sonnet for hard requests, and Groq or a local LM Studio model as backups when Claude is unavailable. |
+| **Fast for known commands** | Instant rules and learned shortcuts answer known commands in under a millisecond, with no cloud call. |
+| **Smart for hard ones** | Claude Haiku (through your own `claude -p`) and Sonnet for hard requests. In v1 Claude is the only brain (D181): Groq is built as a backup but paused, and no local model answers. |
+| **Remote for coding agents** | "Open Claude Code in my site", "tell it to add dark mode", "what are my agents doing?": Jarvis starts and prompts Claude Code and Codex (in herdr, or Claude Code in any terminal), reads prompts back first, and says when they're done, without any model in the loop (v1.34; status: [coding-agents.md](docs/planning/coding-agents.md)). |
 | **Safe by design** | Every action that changes the machine goes through one safety gate: risk class, confirmation, verification, undo and an audit log. |
 | **Learns** | Sentences Claude answers the same way three times become instant. It understands "close it", "why did you do that?" and "that was wrong". |
 | **Your real browser** | Opens pages in the right Chrome profile, reads them, acts on any site step by step (with a screenshot when a page doesn't react), shares your screen in Meet, and has fast skills for YouTube, Gmail, Calendar, Flipkart and more. Shopping never goes past search. Saved recipes replay without a model. |
+| **Minds your day** | A daily work limit on your Work Chrome profile ("Sir, your work time is up. Now you have to study."), today's work and study time, and Jarvis speaking up by itself: a morning greeting, welcome back, breaks, late nights. |
 | **Remembers and researches** | "Remember that …" keeps facts and dates locally; "research …" writes a sourced report; morning briefing, evening wrap-up, scenes, "why is my PC slow?", updates and a security check, your notes, files moved / renamed / converted (with undo), "who messaged me" across apps, deadlines and quizzes, the local model by voice, hand gestures. |
 | **WhatsApp community assistant** | Reads your community's groups (even with WhatsApp on another workspace), tells you what needs you, and sends the replies you dictate or the text on your clipboard, only after your yes. Groups can be named by their initials ("PR team"). See [whatsapp.md](docs/subsystems/whatsapp.md). |
 | **A face** | A desktop companion (Jarvis, Panda, Owl or Penguin, who act out their work and crash their head on the keyboard when something fails) plus a bar panel, and a Vue 3 web UI served by Jarvis itself (phone-ready). |
@@ -38,7 +40,6 @@ Full list of features: [FEATURES](docs/FEATURES.md). How to use it: [USER-MANUAL
         AssemblyAI +       │         every action   desktop          Phonon
         Groq (cloud)       │         goes here      or browser
                            ├─ instant rules          (fast path)
-                           ├─ local classifier       (LM Studio)
                            ├─ Claude Haiku           (claude -p)
                            └─ Claude Sonnet          (hard requests)
 ```
@@ -87,9 +88,9 @@ Run-by-hand checks, one per feature (each takes `--help` and changes nothing unl
 python usertests/hands.py                # desktop control: dry run (--live runs safe checks and undoes them)
 python usertests/screen.py --find Save   # read the focused window with OCR and find a phrase
 python usertests/screen.py --look "click the Join now button"   # one screen-agent look (sends a picture to Claude; clicks nothing)
-python usertests/brain.py "a question"   # ask a brain directly (--brain sonnet|local|groq, --brains, --show, --mcp)
+python usertests/brain.py "a question"   # ask a brain directly (--brain sonnet|groq, --brains, --show, --mcp)
 python usertests/learning.py             # learned fast path, follow-ups, dictation formatting
-python usertests/classifier.py           # the local classifier's 63-case matrix on your loaded LM Studio model
+python usertests/agents.py               # coding agents: list, --read, --show, --say; --start/--send change things
 python usertests/handsfree.py --live 30  # say "Jarvis" to your mic and see it heard
 python usertests/stt.py                  # live transcription; --record / --phrases measure both speech engines
 python usertests/browser.py --search "python asyncio"   # the browser agent in a tab of its own (also --open, --tabs)
@@ -109,18 +110,18 @@ uv run ruff check .
 
 ## Build status
 
-Jarvis is built step by step, from [BUILD-ORDER](docs/overview/BUILD-ORDER.md). **v1.1 to v1.27 are done (plus the hearing upgrade; in v1.26 KDE Connect was deferred by the owner); v1.30 (the screen agent) is done in code; the gesture accuracy upgrade is done (tuned on your recorded hand); v1.28 (phone access, PC side), v1.31 (the phone app, part 1), v1.33 (its redesign in the web UI's look, with its own icon) and v1.32 (the app, part 2: Settings, screen peek, Files, clipboard, Share to Jarvis, widget and tile, the inbox; your try on the phone pending) are built; next is v1.29.** Every finished step has its own log in [updates/v1](updates/v1/README.md).
+Jarvis is built step by step, from [BUILD-ORDER](docs/overview/BUILD-ORDER.md). **v1.1 to v1.27 are done (plus the hearing upgrade); v1.30 (the screen agent) is done in code; the gesture accuracy upgrade is done (tuned on your recorded hand); v1.28 (phone access, PC side), v1.31 (the phone app, part 1), v1.33 (its redesign in the web UI's look, with its own icon) and v1.32 (the app, part 2: Settings, screen peek, Files, clipboard, Share to Jarvis, widget and tile, the inbox; your try on the phone pending) are built; next is v1.29.** Every finished step has its own log in [updates/v1](updates/v1/README.md).
 
 | Milestone | Steps | State |
 |---|---|---|
 | **M0 Foundation** | v1.1 skeleton · v1.2 eval harness · v1.3 daemon and `jarvis.sock` · v1.4 web UI base | done |
 | **M1 Voice** | v1.5 voice out · v1.6 voice in · v1.7 voice loop, Super+Z, overlay · v1.8 Vue web UI | done |
 | **M2 Hands and brain** | v1.9 safety gate · v1.10 desktop control · v1.11 screen, undo, standby · v1.12 Claude Haiku brain · v1.13 learning | done |
-| **M3 Failover** | v1.14 backup brains and router · v1.15 local classifier | done |
+| **M3 Failover** | v1.14 backup brains and router · v1.15 local classifier | done (local brain removed and Groq paused in v1.32, D181) |
 | **M4 Hands-free** | v1.16 wake word · v1.17 voice-lock safety · v1.18 desktop companion | done |
 | **M5 Browser and WhatsApp** | v1.19 WhatsApp assistant · hearing upgrade (two engines, Hinglish) · v1.20 browser transport · v1.21 screen-share · v1.22 browser agent · v1.23 site skills | done (screen share still to be tried in a real call) |
-| **M6 Intelligence** | v1.24 long-term memory · v1.25 proactive, research, scenes · v1.26 system services · v1.27 hand gesture | all done (v1.26: KDE Connect deferred) |
-| **M7 Ship** | v1.28 phone access (PC side) · v1.31, v1.33, v1.32 the phone app · v1.29 ship it · v1.30 screen agent | v1.28 done; v1.31 done (works on your phone over Wi-Fi); v1.33 done (the redesign); v1.30 done in code (live try pending); v1.32 built (your try pending); v1.29 not started |
+| **M6 Intelligence** | v1.24 long-term memory · v1.25 proactive, research, scenes · v1.26 system services · v1.27 hand gesture | all done |
+| **M7 Ship** | v1.28 phone access (PC side) · v1.31, v1.33, v1.32 the phone app · v1.34 coding agents · v1.35 work limit and speaking up · v1.29 ship it · v1.30 screen agent | v1.28 done; v1.31 done (works on your phone over Wi-Fi); v1.33 done (the redesign); v1.30 done in code (live try pending); v1.32 built (your try pending); v1.34 parts 1-3 built (part 4, Claude Desktop, to do); v1.35 built (your live try pending); v1.29 not started |
 
 v1 is complete when v1.29 is done. Then v2 starts.
 
@@ -178,6 +179,6 @@ Imports only go one way: `core` → `audio` → `stt`, `tts` → `hands`, `brows
 | **Start here (developers)** | [AGENTS.md](AGENTS.md) (rules) · [BLUEPRINT](docs/overview/BLUEPRINT.md) (whole design) · [BUILD-ORDER](docs/overview/BUILD-ORDER.md) · [updates/](updates/v1/README.md) (what was built) |
 | **Overview** | [decisions](docs/overview/decisions.md) (every decision) · [comparisons](docs/overview/comparisons.md) · [walkthrough-and-performance](docs/overview/walkthrough-and-performance.md) |
 | **Subsystems** | [stt](docs/subsystems/stt.md) · [tts](docs/subsystems/tts.md) · [brain](docs/subsystems/brain.md) · [localbrain](docs/subsystems/localbrain.md) · [browser](docs/subsystems/browser.md) · [whatsapp](docs/subsystems/whatsapp.md) · [hands](docs/subsystems/hands.md) · [safety](docs/subsystems/safety.md) · [memory](docs/subsystems/memory.md) · [ui](docs/subsystems/ui.md) · [companion](docs/subsystems/companion.md) · [screen-share](docs/subsystems/screen-share.md) · [data-and-persistence](docs/subsystems/data-and-persistence.md) · [ops](docs/subsystems/ops.md) |
-| **Planning** | [automation-catalog](docs/planning/automation-catalog.md) · [kayra-fixes-ledger](docs/planning/kayra-fixes-ledger.md) · [dev-testing](docs/planning/dev-testing.md) · [phone-app-redesign](docs/planning/phone-app-redesign.md) · [phone-app-part2](docs/planning/phone-app-part2.md) |
+| **Planning** | [automation-catalog](docs/planning/automation-catalog.md) · [kayra-fixes-ledger](docs/planning/kayra-fixes-ledger.md) · [dev-testing](docs/planning/dev-testing.md) · [phone-app-redesign](docs/planning/phone-app-redesign.md) · [phone-app-part2](docs/planning/phone-app-part2.md) · [work-time-and-proactive](docs/planning/work-time-and-proactive.md) |
 | **Future** | [backlog-ideas](docs/future/backlog-ideas.md) · [jarvis-features](docs/future/jarvis-features.md) · [remote-control-future](docs/future/remote-control-future.md) · [mobile-app-flutter](docs/future/mobile-app-flutter.md) |
 | **Archive** | [kayra-gesture](archive/kayra-gesture/README.md): Kayra hand-gesture code held verbatim; integrated in v1.27 as `jarvis/services/gesture/` ([gesture.md](docs/subsystems/gesture.md)); its tests and hand model are used from here |

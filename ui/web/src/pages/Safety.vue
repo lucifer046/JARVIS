@@ -2,6 +2,8 @@
      filtered by risk, in pages) and the audit log (one line per action, filtered, in pages).
      Cards side by side always end level: long lists page instead of growing (D118). -->
 <script setup>
+// D186: also shown as a tab inside Settings, then without its own big title
+defineProps({ inside: Boolean });
 import { computed, onMounted, ref } from "vue";
 import Icon from "../components/Icon.vue";
 import PageSlide from "../components/PageSlide.vue";
@@ -65,7 +67,8 @@ const today = computed(() => {
 
 <template>
   <div class="page">
-    <div class="head"><div><h1>Safety</h1><p class="muted">One gate checks everything Jarvis does. You decide how often it asks.</p></div>
+    <div class="head"><div v-if="!inside"><h1>Safety</h1><p class="muted">One gate checks everything Jarvis does. You decide how often it asks.</p></div>
+      <p v-else class="muted">One gate checks everything Jarvis does. You decide how often it asks.</p>
       <button class="btn dark" @click="undo"><Icon name="undo" :size="16" />Undo last</button></div>
     <Transition name="pop"><p v-if="note" class="card note">{{ note }}</p></Transition>
 

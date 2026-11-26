@@ -6,8 +6,8 @@
 
 Split out of services/conversation.py (size limit); these are plain functions on the Conversation.
 - The reply is spoken clause by clause as it is written (D51): first words ~1-2 s after you stop talking.
-- Which brain answers is the orchestrator's choice: Claude Haiku, Sonnet for hard requests, or a
-  backup brain (Groq, the local model) when Claude can't answer (router.py). The turn is marked with
+- Which brain answers is the orchestrator's choice: Claude Haiku, Sonnet for hard requests, or
+  Groq when Claude can't answer (router.py; Groq is paused in v1, D181). The turn is marked with
   the brain that really answered, for the Timeline, History and "why did you do that?".
 - Tool calls become typed Actions that the ONE safety gate checks, runs, verifies and records for
   undo. Questions the gate asks are answered by you, never by a brain.

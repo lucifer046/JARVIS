@@ -2,6 +2,9 @@
 
 A voice-controlled desktop assistant that does anything on your PC, fast and accurately. Auren's accuracy, cloud brain and browser control + Kayra's local fast path and features, without Kayra's fragile parts. Also: **[comparisons](comparisons.md)** (why each choice, why others fail, scorecard) · [jarvis-features](../future/jarvis-features.md) · [backlog-ideas](../future/backlog-ideas.md) · [remote-control-future](../future/remote-control-future.md) · [dev-testing](../planning/dev-testing.md) · [data-and-persistence](../subsystems/data-and-persistence.md) · [walkthrough-and-performance](walkthrough-and-performance.md) (how a request flows + time/resource/accuracy budget) · [automation-catalog](../planning/automation-catalog.md) · [screen-share](../subsystems/screen-share.md) · [kayra-fixes-ledger](../planning/kayra-fixes-ledger.md). Detail per subsystem: [stt](../subsystems/stt.md) · [tts](../subsystems/tts.md) · [brain](../subsystems/brain.md) · [localbrain](../subsystems/localbrain.md) · [browser](../subsystems/browser.md) · [hands](../subsystems/hands.md) · [safety](../subsystems/safety.md) · [memory](../subsystems/memory.md) · [ui](../subsystems/ui.md) · [ops](../subsystems/ops.md) · [decisions](decisions.md).
 
+> **Now (D181, 2026-11-26):** v1's only brain is Claude (Haiku, Sonnet for hard requests). The local classifier (T1a)
+> and the local backup brain described below were removed; Groq is built but paused (`brain.groq`).
+
 ## 1. Goals (from you)
 1. Accurate hearing (no more "I said X, it recorded Y"). 2. Fast on known commands. 3. Never gets stuck on browser/desktop tasks. 4. Your Kayra features kept. 5. Low resource use, GPU-accelerated UI. 6. Linux only for now.
 
@@ -149,7 +152,7 @@ Reviewed against the real machine (Ryzen 9, 14 GiB RAM, RTX 4060 8 GB + Radeon i
 | Reliability | suspend/resume and audio-device handling (D57); AEC through PipeWire's echo-cancel sink (D58); worker threads, loop-lag monitor, systemd watchdog and memory limits (D59); Native Messaging bridge, debugger attached on demand (D60); SQLite backup API (D61); machine facts: no `mako`, no `playerctl` (D42) | ops §9b, stt §8b, browser §11b, data §4 |
 | Safety | shell allowlist (D62); keyed "yes" while media plays (D63); no-screen-share rule during shares (D64); speaker verification (D67) | safety §4/§4b, hands §8b, screen-share §3 |
 | Build order | Haiku before the local classifier; follow-ups and `jarvis replay` in M2; action probes generated from the registry (D65) | §10 above, dev-testing §7b |
-| Features | dictation, follow-up window, mic health, notes search, study tools, KDE Connect, phone push (D67) | backlog-ideas §E |
+| Features | dictation, follow-up window, mic health, notes search, study tools, phone push (D67) | backlog-ideas §E |
 **Marked for later (D45):** power-aware local model — on battery unload after idle and classify via Groq/Haiku; on AC keep resident.
 **Not adopted now (D68):** corrected VRAM and RAM budgets. §7 above and walkthrough §5 still carry the old estimates; measured facts are `gemma-4-e4b` = 6.33 GB on disk and 14 GiB system RAM.
 **To verify in M0 (added by this round):** Parakeet v3 under `sherpa-onnx` (speed, RAM, accuracy on your voice) · keyword-spotter false accepts · whether the cloud STT returns alternatives · Quickshell socket reconnect · no-screen-share rule on layer surfaces · Google OAuth refresh-token lifetime · RapidOCR vs Tesseract on your screenshots.

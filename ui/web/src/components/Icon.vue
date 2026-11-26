@@ -6,6 +6,7 @@ defineProps({ name: { type: String, required: true }, size: { type: Number, defa
 // Each icon is one or more SVG path strings on a 24x24 grid, stroked with the current colour.
 const PATHS = {
   home: ["M4 11.5 12 5l8 6.5", "M6 10v9h12v-9"],
+  code: ["M9 7.5 4.5 12 9 16.5", "M15 7.5l4.5 4.5-4.5 4.5", "M13 5.5l-2 13"],
   globe: ["M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z", "M4 12h16", "M12 4c2.5 2.2 2.5 13.8 0 16", "M12 4c-2.5 2.2-2.5 13.8 0 16"],
   chat: ["M5 6h14v9H9l-4 3.5z"],
   timeline: ["M4 18h16", "M5 15l4-5 4 3 6-7"],
