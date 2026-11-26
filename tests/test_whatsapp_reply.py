@@ -400,7 +400,7 @@ def test_at_free_a_reply_is_read_out_sent_and_the_loop_goes_on(monkeypatch):
     config.set_value("safety.level", "free")
     said = []
 
-    async def countdown(words, quiet=False):
+    async def countdown(words, quiet=False, shown=False):
         said.append(words)
         return True
 

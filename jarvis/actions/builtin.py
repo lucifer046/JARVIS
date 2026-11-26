@@ -12,6 +12,7 @@ import shlex
 import subprocess
 from collections.abc import Callable
 
+from jarvis.actions import day
 from jarvis.actions.policy import protected
 from jarvis.actions.registry import Spec, register
 from jarvis.core import config
@@ -43,6 +44,8 @@ def _set_undo(args: dict, previous) -> None:
 
 register(Spec(
     kind="jarvis.setting", title="Change a Jarvis setting", risk="change",
+    # D183, the no-cheat rule: once today's work limit is used up, loosening it asks yes or no at every level
+    risk_of=lambda a: "always" if day.loosens(a.get("key"), a.get("value")) else "change",
     run=_set,
     describe=lambda a: f"change {a.get('key')} to {a.get('value')}",
     verify=lambda a, _: config.get(a["key"]) == a["value"],

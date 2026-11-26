@@ -2,8 +2,9 @@
 ///
 /// [SettingsData] reads the PC's settings (and the schema, brains, names list, WhatsApp) and changes them: plain
 /// settings with `set`, the ones the PC keeps for the owner alone (the safety level, WhatsApp's modes, watching and
-/// limits) with a fingerprint-signed change (POST /api/signed). [SettingsPage] is the list of sections; each section
-/// is in settings_pages.dart or settings_more.dart and is built from the small rows at the end of this file.
+/// limits) with a fingerprint-signed change (POST /api/signed). [SettingsPage] is the list of sections under four
+/// headings (D184: Jarvis, Your day, Your PC, This phone); each section is in settings_pages.dart, settings_day.dart
+/// or settings_more.dart and is built from the small rows at the end of this file.
 /// A change made on the PC arrives as a `setting` event and shows at once. Nothing is worked out on the phone.
 library;
 
@@ -15,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 import 'controls.dart';
 import 'frame.dart';
 import 'pc.dart';
+import 'settings_day.dart';
 import 'settings_more.dart';
 import 'settings_pages.dart';
 import 'signer.dart';
@@ -85,6 +87,25 @@ class SettingsData extends ChangeNotifier {
         values[key] = answer is Map && answer.containsKey(key) ? answer[key] : value;
       });
 
+  /// A work-limit setting (v1.35, D183). Once today's work time is used up, the PC refuses a change that loosens
+  /// the limit (switching it off, more minutes) unless it is signed: then the fingerprint prompt opens and the same
+  /// change goes again, signed. A tightening change is a plain [set].
+  Future<void> setWork(String key, Object? value) async {
+    try {
+      final answer = await post('set', {'key': key, 'value': value});
+      values[key] = answer is Map && answer.containsKey(key) ? answer[key] : value;
+      notice.value = Notice('Saved');
+      notifyListeners();
+    } catch (e) {
+      if (!'$e'.contains('fingerprint')) {
+        notice.value = Notice(e is StateError ? e.message : '$e', failed: true);
+        notifyListeners();
+        return;
+      }
+      await signed('worklimit', {'key': key, 'value': value}, "Loosen today's work limit");
+    }
+  }
+
   /// Run any other plain command (audition, vocab, handsfree, undo, whatsapp_check …) and keep its answer.
   Future<dynamic> run(String command, [Map<String, dynamic> args = const {}]) async {
     dynamic answer;
@@ -100,6 +121,7 @@ class SettingsData extends ChangeNotifier {
         final signature = await sign(approvalMessage('signed', payload, nonce, at), title);
         final answer = await post('signed', {'payload': payload, 'nonce': nonce, 'at': at, 'signature': signature});
         if (command == 'level') values['safety.level'] = args['level'];
+        if (command == 'worklimit') values['${args['key']}'] = args['value'];
         if (command.startsWith('whatsapp_') && answer is Map<String, dynamic>) whatsapp = {...whatsapp, ...answer};
       });
 
@@ -153,31 +175,60 @@ class Section {
   final Widget Function(SettingsData d) body;
 }
 
-/// The nine sections, in the order of the plan (docs/planning/phone-settings.md §4).
-List<Section> sections(PcLink? link, Future<void> Function()? onForget) => [
-      Section(Icons.record_voice_over_outlined, 'Voice',
-          (d) => '${d['voice.name'] is String ? voiceName(d['voice.name'] as String) : '-'} · '
-              '${((d['voice.speed'] as num?) ?? 1).toStringAsFixed(2)}×',
-          (d) => VoiceSection(d)),
-      Section(Icons.hearing_outlined, 'Hearing',
-          (d) => '${_cap(d['stt.primary'])} first · ${d.handsFree ? 'hands-free' : 'Super+Z'}', (d) => HearingSection(d)),
-      Section(Icons.psychology_outlined, 'Brain',
-          (d) => d['brain.enabled'] == false ? 'Model brains off' : 'Claude ${_cap(d['brain.model'])}',
-          (d) => BrainSection(d)),
-      Section(Icons.chat_outlined, 'WhatsApp', (d) {
-        final groups = (d.whatsapp['groups'] as List?)?.length ?? 0;
-        final watching = (d.whatsapp['periodic'] as Map?)?['enabled'] == true;
-        return '${watching ? 'Watching' : 'Not watching'} · $groups ${groups == 1 ? 'group' : 'groups'}';
-      }, (d) => WhatsAppSection(d)),
-      Section(Icons.shield_outlined, 'Safety', (d) => _cap(d['safety.level']), (d) => SafetySection(d)),
-      Section(Icons.schedule_outlined, 'Routines',
-          (d) => '${d['routines.briefing_at'] ?? ''}'.isEmpty ? 'Briefing when asked' : 'Briefing ${d['routines.briefing_at']}',
-          (d) => RoutinesSection(d)),
-      Section(Icons.palette_outlined, 'Look', (d) => '${_cap(d['companion.character'])} · ${_cap(d['companion.size'])}',
-          (d) => LookSection(d)),
-      Section(Icons.tune_outlined, 'Advanced', (d) => '${d.schema.length} settings', (d) => AdvancedSection(d)),
-      Section(Icons.smartphone_outlined, 'This phone', (d) => link?.info.lan ?? 'Paired',
-          (d) => PhoneSection(link: link, onForget: onForget, data: d)),
+/// The sections under their headings (D184). One rule decides where a setting goes: a section holds only what
+/// you would look for under its name, and each group inside it is one question ("what counts as work?"). Before,
+/// Routines held the briefing, the work limit, speaking up, the study reminder and hand gestures together.
+List<(String, List<Section>)> sections(PcLink? link, Future<void> Function()? onForget) => [
+      ('Jarvis', [
+        Section(Icons.record_voice_over_outlined, 'Voice',
+            (d) => '${d['voice.name'] is String ? d.voiceNames[d['voice.name']] ?? voiceName(d['voice.name'] as String) : '-'} · '
+                '${((d['voice.speed'] as num?) ?? 1).toStringAsFixed(2)}×${d['voice.enabled'] == false ? ' · text only' : ''}',
+            (d) => VoiceSection(d)),
+        Section(Icons.hearing_outlined, 'Hearing', (d) => '${_cap(d['stt.primary'])} first · ${d.vocab.length} '
+            '${d.vocab.length == 1 ? 'name' : 'names'}', (d) => HearingSection(d)),
+        Section(Icons.back_hand_outlined, 'Hands-free',
+            (d) => '${d.handsFree ? 'Listening' : 'Talk button'} · gestures ${d['gesture.enabled'] == true ? 'on' : 'off'}',
+            (d) => HandsFreeSection(d)),
+        Section(Icons.psychology_outlined, 'Brain',
+            (d) => d['brain.enabled'] == false ? 'Model brains off' : 'Claude ${_cap(d['brain.model'])}'
+                '${d['memory.enabled'] == false ? ' · no memory' : ''}',
+            (d) => BrainSection(d)),
+      ]),
+      ('Your day', [
+        Section(Icons.work_history_outlined, 'Work and study',
+            (d) => d['worktime.enabled'] == true
+                ? '${hoursAndMinutes((d['worktime.limit_minutes'] as num?)?.toInt() ?? 180)} of work a day'
+                : 'No work limit',
+            (d) => WorkSection(d)),
+        Section(Icons.campaign_outlined, 'Speaking up', (d) {
+          if (d['routines.proactive'] != true) return 'Only when asked';
+          final n = (d['proactive.kinds'] as List?)?.length ?? 0;
+          return '$n of ${SpeakingUpSection.kinds.length} kinds on';
+        }, (d) => SpeakingUpSection(d)),
+        Section(Icons.schedule_outlined, 'Routines',
+            (d) => '${d['routines.briefing_at'] ?? ''}'.isEmpty ? 'Briefing at your first time at the PC'
+                : 'Briefing ${d['routines.briefing_at']}',
+            (d) => RoutinesSection(d)),
+      ]),
+      ('Your PC', [
+        Section(Icons.chat_outlined, 'WhatsApp', (d) {
+          final groups = (d.whatsapp['groups'] as List?)?.length ?? 0;
+          final watching = (d.whatsapp['periodic'] as Map?)?['enabled'] == true;
+          return '${watching ? 'Watching' : 'Not watching'} · $groups ${groups == 1 ? 'group' : 'groups'}';
+        }, (d) => WhatsAppSection(d)),
+        Section(Icons.shield_outlined, 'Safety and privacy',
+            (d) => '${_cap(d['safety.level'])} · screen pictures: ${d['privacy.screen_to_cloud'] ?? 'ask'}',
+            (d) => SafetySection(d)),
+        Section(Icons.pets_outlined, 'Desktop character',
+            (d) => d['companion.enabled'] == false ? 'Hidden'
+                : '${_cap(d['companion.character'])} · ${_cap(d['companion.size'])}',
+            (d) => CharacterSection(d)),
+      ]),
+      ('This phone', [
+        Section(Icons.smartphone_outlined, 'This phone', (d) => link?.info.lan ?? 'Paired',
+            (d) => PhoneSection(link: link, onForget: onForget, data: d)),
+        Section(Icons.tune_outlined, 'Advanced', (d) => 'Every setting · ${d.schema.length}', (d) => AdvancedSection(d)),
+      ]),
     ];
 
 /// The Settings screen: the sections as a list; tapping one opens it. Reads everything from the PC on open.
@@ -208,9 +259,15 @@ class _SettingsPageState extends State<SettingsPage> {
       link: widget.link,
       child: ListenableBuilder(
         listenable: widget.data,
-        builder: (context, _) => Column(children: [
-          for (final s in list)
+        builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final (heading, items) in list) ...[
+            // a small heading over each set of sections, like the group titles inside them
             Padding(
+              padding: const EdgeInsets.fromLTRB(6, 10, 6, 8),
+              child: Text(heading.toUpperCase(), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
+                  letterSpacing: 0.6, color: look.ink3)),
+            ),
+            for (final s in items) Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -238,6 +295,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
             ),
+          ],
         ]),
       ),
     );

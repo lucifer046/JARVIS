@@ -45,15 +45,17 @@ DEFAULTS = {
                   "calm": False, "show_in_shares": False, "size": "medium"},
     # brain (v1.12, v1.14). enabled: any model brain at all; model haiku | sonnet; effort low | medium | high;
     # persona jarvis | plain; idle_minutes: the claude processes exit after this long unused (D47);
-    # providers: who answers, tried in this order when one fails (claude, groq, local; D11);
-    # sonnet_effort: for hard requests (T3); groq_model / local_model / local_url: the backup brains (D96);
-    # classifier: reworded simple commands answered by the local model while it is loaded (T1a, v1.15);
+    # providers: who answers, tried in this order when one fails (claude, groq; D11, D181);
+    # sonnet_effort: for hard requests (T3); groq_model: the backup brain (D96);
     # sonnet: false = Sonnet is paused and Haiku does everything (hard requests, the screen agent's second look,
-    # research reports; owner's choice 2026-11-21, D148)
+    # research reports; owner's choice 2026-11-21, D148);
+    # groq: false = Groq is paused, so only Claude answers (owner's choice for v1, 2026-11-26, D181)
     "brain": {"enabled": True, "model": "haiku", "effort": "low", "persona": "jarvis", "idle_minutes": 10,
-              "providers": ["claude", "groq", "local"], "sonnet_effort": "medium",
-              "groq_model": "openai/gpt-oss-120b", "local_model": "google/gemma-4-e4b",
-              "local_url": "http://localhost:1234/v1", "classifier": True, "sonnet": True},
+              "providers": ["claude", "groq"], "sonnet_effort": "medium",
+              "groq_model": "openai/gpt-oss-120b", "sonnet": True, "groq": False},
+    # agents (v1.34, D182): default = the coding agent for new jobs ("" = Omarchy's default, else Claude Code);
+    # roots = where your projects are: a spoken project name is matched against the folders directly inside these
+    "agents": {"default": "", "roots": ["~/Documents", "~/Projects"]},
     # handsfree (v1.17): verify_voice = only your enrolled voice may act (python run.py enrol);
     # voice_accept / voice_reject: the speaker-check bands (see audio/voiceprint.py); follow_up_s: seconds
     # Jarvis keeps listening after an answer without the wake word (0 = off)
@@ -70,9 +72,22 @@ DEFAULTS = {
     "memory": {"enabled": True, "recall": 5},
     # routines (v1.25): briefing_at / wrapup_at = "HH:MM" to say them by themselves ("" = only when asked);
     # briefing_mail / briefing_calendar = the briefing reads Gmail's unread count / today's Calendar in Chrome;
-    # proactive = speak up about a low battery, a full disk or a hot CPU (off by default, localbrain.md §3)
+    # proactive = Jarvis speaks up by itself (v1.35, D183: the kinds below; before, only battery, disk and heat)
     "routines": {"briefing_at": "", "wrapup_at": "", "briefing_mail": False, "briefing_calendar": False,
                  "proactive": False},
+    # proactive (v1.35, D183): kinds = what Jarvis may bring up by itself (greeting = the briefing at your first
+    # activity of the day, when no briefing time is set; welcome; break; late; failing; system = battery, disk,
+    # heat; habit = an app you usually open about now, D186); break_minutes = time at the PC without a 5-minute
+    # pause before a break is suggested
+    "proactive": {"kinds": ["greeting", "welcome", "break", "late", "failing", "system", "habit"], "break_minutes": 90},
+    # worktime (v1.35, D183): the daily work limit. Work = Chrome windows of these profiles, except the excluded
+    # sites (WhatsApp runs in the Work profile but is not work); study_profiles are counted as study, and so is any
+    # other window whose title has one of study_words (a lecture on YouTube in Personal). The limit
+    # starts again at midnight; after it, the reminder repeats every repeat_minutes while work is in front, and at
+    # offer_after_minutes past it Jarvis offers to put the work tabs away (0 = never)
+    "worktime": {"enabled": False, "limit_minutes": 180, "repeat_minutes": 10, "profiles": ["Work"],
+                 "study_profiles": ["Study", "Study 2"], "exclude": ["web.whatsapp.com"], "offer_after_minutes": 30,
+                 "study_words": ["lecture", "live session", "tutorial", "course", "lesson", "nptel"]},
     # notes (v1.26): folder = where your notes are ("" = every .md / .txt / .org file in Documents and ~/Notes)
     "notes": {"folder": ""},
     # phone (v1.26, v1.28 D163): ntfy_server for phone notifications; the topic itself is a key (NTFY_TOPIC), like

@@ -6,12 +6,14 @@
                                  order, a step that asks keeps the rest for after the yes)
     routine.briefing {}          the time, today's events and reminders you saved, timers, battery; Gmail's unread
                                  count and Calendar if switched on (routines.briefing_mail / _calendar)
-    routine.wrapup   {}          today's numbers and what you asked most; saved as a memory, so "what did we do
-                                 yesterday" works without keeping the day's history in plain text (D66)
+    routine.wrapup   {}          today's numbers, what you asked most and (v1.35) your work and study time; saved
+                                 as a memory, so "what did we do yesterday" works without keeping the day's
+                                 history in plain text (D66)
     alerts(state)                proactive checks (battery, disk, CPU temperature), each at most once an hour;
-                                 off by default (routines.proactive), run by services/routines.py
+                                 the "system" kind of services/proactive.py (v1.35, D183)
 
-Scenes live in ~/.jarvis/data/scenes.json. Nothing here speaks by itself: services/routines.py decides when.
+Scenes live in ~/.jarvis/data/scenes.json. Nothing here speaks by itself: services/routines.py and
+services/proactive.py decide when.
 """
 
 import json
@@ -21,7 +23,7 @@ import time
 from collections import Counter
 from datetime import datetime, timedelta
 
-from jarvis.actions import memory
+from jarvis.actions import day, memory
 from jarvis.actions.registry import Spec, register
 from jarvis.core import config, paths
 from jarvis.hands import system, timers
@@ -180,8 +182,12 @@ def wrapup() -> str:
     done = sum(kinds.values())
     top = ", ".join(f"{kind} ({count})" for kind, count in kinds.most_common(3) if kind)
     text = f"Today: {len(turns)} requests, {done} things done" + (f", mostly {top}" if top else "") + "."
-    day = datetime.now()
-    memory.save(f"On {day:%A %d %B %Y} we did {len(turns)} requests" + (f", mostly {top}" if top else ""),
+    found = day.status()  # v1.35: the time the day watcher counted
+    if found["work_s"] >= 60 or found["study_s"] >= 60:
+        times = f"{day.spoken(found['work_s'])} of work and {day.spoken(found['study_s'])} of study."
+        text += " " + times[:1].upper() + times[1:]
+    when = datetime.now()
+    memory.save(f"On {when:%A %d %B %Y} we did {len(turns)} requests" + (f", mostly {top}" if top else ""),
                 source="wrapup")
     return text + " Have a good evening."
 
@@ -194,17 +200,17 @@ def alerts(state: dict, now: float | None = None) -> list[str]:
     found = []
     level, draining = battery()
     if level is not None and level <= BATTERY_LOW and draining:
-        found.append(("battery", f"Battery is at {level} percent. Plug in soon."))
+        found.append(("battery", f"Battery's at {level} percent, sir. I'd plug in soon."))
     try:
         usage = shutil.disk_usage(str(paths.home()))
         percent = round(usage.used / usage.total * 100)
         if percent >= DISK_FULL:
-            found.append(("disk", f"Your disk is {percent} percent full."))
+            found.append(("disk", f"Your disk is {percent} percent full, sir. Time to clear some space."))
     except OSError:
         pass
     hot = cpu_hot()
     if hot is not None and hot >= CPU_HOT:
-        found.append(("heat", f"The CPU is at {hot} degrees."))
+        found.append(("heat", f"The CPU is running at {hot} degrees, sir. Something is working it hard."))
     said = []
     for kind, text in found:
         if kind not in state or now - state[kind] >= ALERT_EVERY_S:  # never said yet, or an hour has passed

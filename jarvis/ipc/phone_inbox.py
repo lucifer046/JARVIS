@@ -27,7 +27,9 @@ from jarvis.ipc import devices
 logger = log.get("phone")
 KEEP = 50  # items kept; older ones fall off
 ALERT_GAP_S = 30  # at most one push of each kind this often
-ALERTS = {"confirm": "Jarvis needs your yes", "phone_pairing": "A new phone is pairing"}  # bus event -> title
+# bus event -> title; v1.35: the work limit reached (services/proactive.py publishes "worklimit" once per limit)
+ALERTS = {"confirm": "Jarvis needs your yes", "phone_pairing": "A new phone is pairing",
+          "worklimit": "Your work time is up"}
 _LOCK = threading.Lock()  # the alert hooks run on worker threads (timers, tasks) as well as the daemon's loop
 _ITEMS: list[dict] | None = None  # loaded from the file on first use
 

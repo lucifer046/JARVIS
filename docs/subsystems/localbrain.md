@@ -65,6 +65,14 @@ Rules that came from real bugs (keep as test-enforced invariants):
 > habit/temporal proactive suggestions and acoustic emotion (both off-by-default extras in the design), DuckDuckGo
 > search (Google through your browser instead).
 
+> **As built (v1.35, 2026-11-26, D183):** the proactive suggestions, made small. `services/proactive.py` watches the
+> window in front every 30 s (`actions/day.py`: work / study / other by Chrome profile, away or not) and keeps the
+> day's totals; it says at most one thing at a time: the daily work limit (`worktime.*`), then greeting, welcome back,
+> repeated failures, breaks, late nights and the system warnings (`proactive.kinds`, under `routines.proactive`).
+> Kayra's ideas kept: a gap between nudges, cooldowns, "not now" (learned: three in a week switch a kind off), a safe
+> moment to speak, a model only to word a line (Haiku, for the greeting and the welcome). Not kept: the scored
+> habit/temporal candidates and their 0.60 threshold (2,900 lines). Plan: planning/work-time-and-proactive.md.
+
 ## 4. Kept automation features (D15)
 | Feature | Source | Port notes |
 |---|---|---|

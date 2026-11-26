@@ -14,12 +14,18 @@ import PageSlide from "../components/PageSlide.vue";
 import Pager from "../components/Pager.vue";
 import Seg from "../components/Seg.vue";
 import { api, jarvis, look, paged, setSkin, setTheme, ui } from "../jarvis.js";
+import Devices from "./Devices.vue";
+import Safety from "./Safety.vue";
+import SettingsDay from "./SettingsDay.vue";
 import SettingsWhatsApp from "./SettingsWhatsApp.vue";
 
 // a section to the right of the current one slides in from the right
 const sectionTurn = ref("turn-on");
+// D186: in the phone app's order (D184): Jarvis itself, your day, your PC, then you. Safety and Devices were pages
+// of their own; they are tabs here now, like the phone's "Safety and privacy" and "This phone".
 const SECTIONS = [{ value: "voice", label: "Voice" }, { value: "hearing", label: "Hearing" }, { value: "brain", label: "Brain" },
-                  { value: "whatsapp", label: "WhatsApp" }, { value: "you", label: "You & keys" }];
+                  { value: "day", label: "Day" }, { value: "whatsapp", label: "WhatsApp" }, { value: "safety", label: "Safety" },
+                  { value: "devices", label: "Devices" }, { value: "you", label: "You & keys" }];
 const data = reactive({ settings: {}, voices: [], voice_names: {}, secrets: {}, vocab: [], brains: [] });
 const keyInput = reactive({});
 const newName = ref("");
@@ -176,13 +182,6 @@ async function handsFree(on) {
           <p class="faint small">Claude through your own plan (claude -p). Anything the quick rules don't know goes here; it acts only
             through the same safety gate. Hard requests ("think step by step", "solve this") go to Sonnet; with Sonnet off,
             Haiku does everything (hard requests, the screen agent, research reports).</p>
-          <div class="ctl gap"><span class="label">Pictures of your screen to Claude</span>
-            <Seg :model-value="data.settings.privacy?.screen_to_cloud ?? 'ask'" :options="PICTURES" @update:model-value="(v) => set('privacy.screen_to_cloud', v)" /></div>
-          <div class="ctl gap"><span class="label">Screen agent looks (pointer clicks)</span>
-            <Seg :model-value="data.settings.privacy?.screen_agent ?? 'ask'" :options="AGENT_LOOKS" @update:model-value="(v) => set('privacy.screen_agent', v)" /></div>
-          <p class="faint small">When the page and OCR can't find a button, Jarvis looks at the screen and moves the pointer
-            (pictures go to Claude). Password, bank and sign-in windows are never sent. "Never" above sends no picture at
-            all, which also turns the screen agent and page screenshots off.</p>
         </section>
         <section class="card panel">
           <h2>Who can answer now</h2>
@@ -197,6 +196,27 @@ async function handsFree(on) {
 
       <!-- ---------- WhatsApp ---------- -->
       <SettingsWhatsApp v-else-if="ui.settingsTab === 'whatsapp'" key="whatsapp" @saved="flash" />
+
+      <!-- ---------- day: the work limit, speaking up, briefing (v1.35, D183) ---------- -->
+      <SettingsDay v-else-if="ui.settingsTab === 'day'" key="day" @saved="flash" />
+
+      <!-- ---------- safety and privacy (D186: the Safety page, and the screen pictures moved from Brain) ---------- -->
+      <div v-else-if="ui.settingsTab === 'safety'" key="safety" class="stack">
+        <section class="card panel">
+          <h2>Pictures of your screen</h2>
+          <div class="ctl gap"><span class="label">Pictures of your screen to Claude</span>
+            <Seg :model-value="data.settings.privacy?.screen_to_cloud ?? 'ask'" :options="PICTURES" @update:model-value="(v) => set('privacy.screen_to_cloud', v)" /></div>
+          <div class="ctl gap"><span class="label">Screen agent looks (pointer clicks)</span>
+            <Seg :model-value="data.settings.privacy?.screen_agent ?? 'ask'" :options="AGENT_LOOKS" @update:model-value="(v) => set('privacy.screen_agent', v)" /></div>
+          <p class="faint small">When the page and OCR can't find a button, Jarvis looks at the screen and moves the pointer
+            (pictures go to Claude). Password, bank and sign-in windows are never sent. "Never" above sends no picture at
+            all, which also turns the screen agent and page screenshots off.</p>
+        </section>
+        <Safety inside />
+      </div>
+
+      <!-- ---------- devices: your phone (D186: was a page of its own) ---------- -->
+      <Devices v-else-if="ui.settingsTab === 'devices'" key="devices" inside />
 
       <!-- ---------- you & keys ---------- -->
       <div v-else key="you" class="stack">

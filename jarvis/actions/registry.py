@@ -48,6 +48,9 @@ class Spec:
     args: dict = field(default_factory=dict)  # argument name -> description (for UIs and tools)
     example: dict = field(default_factory=dict)  # harmless example args (the usertest runs these, D65)
     risk_of: Callable[[dict], str] | None = None  # when the risk depends on the args ("click Send" vs "click Next")
+    # F190: can it run at all? Raises with a speakable reason ("I can't find a project called …"). The gate runs it
+    # before a question or a countdown, so nobody is asked about something that would fail anyway
+    check: Callable[[dict], object] | None = None
 
 
 _SPECS: dict[str, Spec] = {}

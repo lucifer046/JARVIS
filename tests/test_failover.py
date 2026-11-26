@@ -1,6 +1,7 @@
-"""v1.14: the brain router and failover (Claude -> Groq -> local), Sonnet for hard requests, escalation,
-the picture question, and the full answer shown instead of read aloud. No real brain is ever called:
-Claude is tests/fake_claude.py, Groq and LM Studio are a small fake chat server started here."""
+"""v1.14: the brain router and failover (Claude -> Groq), Sonnet for hard requests, escalation,
+the picture question, and the full answer shown instead of read aloud; D181: Claude only by default
+(Groq paused, no local brain). No real brain is ever called: Claude is tests/fake_claude.py, Groq is
+a small fake chat server started here."""
 
 import asyncio
 import contextlib
@@ -24,11 +25,9 @@ FAKE = [sys.executable, str(Path(__file__).with_name("fake_claude.py"))]
 
 @pytest.fixture(autouse=True)
 def fresh_brains():
-    """Every test starts with no brain resting, no brain objects left from another test, no classifier."""
-    config.set_value("brain.classifier", False)  # tested on its own in test_classifier.py
-    chat_api._LOADED.update(at=0.0)
+    """Every test starts with no brain resting and no brain objects left from another test."""
     router.reset()
-    for name in ("claude", "sonnet", "groq", "local"):
+    for name in ("claude", "sonnet", "groq"):
         orchestrator._STATE[name] = None
     yield
     router.reset()
@@ -38,7 +37,7 @@ def fresh_brains():
 async def fake_chat_server(seen: list):
     """An OpenAI-style /chat/completions server. The last user message decides what it does:
     TOOL -> asks for jarvis_voice(speed 1.2) once, then says "Voice changed."; FAIL -> HTTP 500;
-    anything else -> "Local here." streamed in two pieces. Each request body is appended to `seen`."""
+    anything else -> "Groq here." streamed in two pieces. Each request body is appended to `seen`."""
     async def completions(request: web.Request) -> web.StreamResponse:
         body = await request.json()
         seen.append(body)
@@ -58,37 +57,31 @@ async def fake_chat_server(seen: list):
         elif "TOOL" in last:  # second round: the tool result is there
             await send({"content": "Voice changed."})
         else:
-            await send({"content": "Local "})
+            await send({"content": "Groq "})
             await send({"content": "here."})
         await response.write(b"data: [DONE]\n\n")
         return response
 
     app = web.Application()
     app.router.add_post("/v1/chat/completions", completions)
-    async def models(request: web.Request) -> web.Response:
-        return web.json_response({"data": []})
-
-    app.router.add_get("/v1/models", models)
-
-    async def loaded(request: web.Request) -> web.Response:  # LM Studio's own list: gemma is loaded
-        return web.json_response({"models": [{"key": "google/gemma-4-e4b", "loaded_instances": [{"id": "g"}]}]})
-
-    app.router.add_get("/api/v1/models", loaded)
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", 0)
     await site.start()
     port = site._server.sockets[0].getsockname()[1]
-    config.set_value("brain.local_url", f"http://127.0.0.1:{port}/v1")
+    chat_api.GROQ_URL = f"http://127.0.0.1:{port}/v1"  # conftest's monkeypatch puts it back after the test
     try:
         yield
     finally:
         await runner.cleanup()
 
 
-def brains_on(monkeypatch, claude=True):
-    """Model brains on: the fake Claude CLI (or a missing one), the fake chat server for local."""
+def brains_on(monkeypatch, claude=True, groq=True):
+    """Model brains on: the fake Claude CLI (or a missing one), and Groq unpaused with a test key
+    (it answers from the fake chat server)."""
     config.set_value("brain.enabled", True)
+    config.set_value("brain.groq", groq)
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
     monkeypatch.setattr(agent, "CLAUDE", FAKE if claude else ["claude"])
     if not claude:
         monkeypatch.setattr(router.hand_tools, "have", lambda program: False)
@@ -105,16 +98,18 @@ async def events_of(text: str, **options) -> list:
 
 def test_chain_and_who_is_unavailable(monkeypatch):
     brains_on(monkeypatch)
-    assert router.chain() == ["claude", "groq", "local"] and router.chain(hard=True)[0] == "sonnet"
-    assert router.unavailable("groq") == "there is no Groq key" and router.unavailable("local") == ""
+    assert router.chain() == ["claude", "groq"] and router.chain(hard=True)[0] == "sonnet"
+    assert router.unavailable("groq") == ""
+    monkeypatch.delenv("GROQ_API_KEY")
+    assert router.unavailable("groq") == "there is no Groq key"
     router.failed("claude", "limited", "usage limit reached")
     assert "resting for 30 minutes" in router.unavailable("claude") and router.unavailable("sonnet")  # same plan
-    router.failed("local", "down", "it can't be reached", retry_after=5)
-    assert "a minute" in router.unavailable("local")
+    router.failed("groq", "down", "it can't be reached", retry_after=5)
+    assert "a minute" in router.unavailable("groq")
     router.reset()
     assert not router.unavailable("claude")
-    config.set_value("brain.providers", ["local"])
-    assert router.chain(hard=True) == ["local"]  # no Claude in the chain: no Sonnet either
+    config.set_value("brain.providers", ["groq"])
+    assert router.chain(hard=True) == ["groq"]  # no Claude in the chain: no Sonnet either
     config.set_value("brain.enabled", False)
     assert "switched off" in orchestrator.unavailable()
 
@@ -134,9 +129,36 @@ def test_http_errors_become_kinds(status, kind):
         assert error.retry_after == 12
 
 
-# ---------- the backup brains (fake chat server) ----------
+# ---------- D181: Claude only by default ----------
 
-def test_local_brain_streams_and_runs_tools(monkeypatch):
+def test_groq_is_paused_by_default_and_local_is_no_brain(monkeypatch):
+    """D181 (owner, 2026-11-26): v1 answers with Claude only. Groq is built but paused; an old "local" is ignored."""
+    config.set_value("brain.enabled", True)
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")  # even with a key, a paused Groq is never tried
+    assert config.get("brain.groq") is False
+    assert router.unavailable("groq") == "Groq is paused (brain.groq)"
+    config.set_value("brain.providers", ["claude", "groq", "local"])  # an old config.toml
+    assert router.chain() == ["claude", "groq"] and "local" not in router.NAMES
+
+
+def test_claude_failing_does_not_fall_back_to_anything(monkeypatch):
+    """With Groq paused, a Claude failure is said plainly: no other brain answers instead."""
+    brains_on(monkeypatch, groq=False)
+
+    async def scenario():
+        async with fake_chat_server(seen := []):
+            with pytest.raises(agent.BrainError) as error:
+                await events_of("LIMIT tell me")
+            await orchestrator.close()
+            return error.value, seen
+
+    error, seen = asyncio.run(scenario())
+    assert "Groq is paused" in str(error) and seen == []  # the fake Groq was never asked
+
+
+# ---------- the Groq backup brain (fake chat server) ----------
+
+def test_groq_brain_streams_and_runs_tools(monkeypatch):
     brains_on(monkeypatch)
     seen = []
 
@@ -147,7 +169,7 @@ def test_local_brain_streams_and_runs_tools(monkeypatch):
             async def run_tool(name, given):
                 calls.append((name, given))
                 return "done: Voice speed 1.2.", False
-            agent_ = chat_api.ChatAgent("local")
+            agent_ = chat_api.ChatAgent("groq")
             events = [e async for e in agent_.ask("TOOL please", "<snapshot>t</snapshot>", run_tool)]
             again = [e async for e in agent_.ask("hello", "", run_tool)]
             return calls, events, again
@@ -158,12 +180,13 @@ def test_local_brain_streams_and_runs_tools(monkeypatch):
     tool_message = seen[1]["messages"][-1]
     assert tool_message == {"role": "tool", "tool_call_id": "c1", "content": "done: Voice speed 1.2."}
     assert "escalate" not in {t["function"]["name"] for t in seen[0]["tools"]}  # Claude-only tool
-    assert seen[0]["model"] == "google/gemma-4-e4b" and seen[0]["stream"] is True
+    assert seen[0]["model"] == "openai/gpt-oss-120b" and seen[0]["stream"] is True
     assert {"role": "user", "content": "TOOL please"} in seen[2]["messages"]  # earlier exchange re-sent
-    assert "".join(v for k, v in again if k == "text") == "Local here."
+    assert "".join(v for k, v in again if k == "text") == "Groq here."
 
 
 def test_groq_needs_a_key(monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
     with pytest.raises(chat_api.ProviderError) as error:
         chat_api.ChatAgent("groq").endpoint()
     assert error.value.kind == "auth"
@@ -176,7 +199,7 @@ def test_groq_needs_a_key(monkeypatch):
 
 # ---------- failover ----------
 
-def test_claude_limited_then_local_answers(monkeypatch):
+def test_claude_limited_then_groq_answers(monkeypatch):
     brains_on(monkeypatch)
 
     async def scenario():
@@ -188,10 +211,10 @@ def test_claude_limited_then_local_answers(monkeypatch):
 
     first, second = asyncio.run(scenario())
     kinds = [k for k, _ in first]
-    assert kinds[:3] == ["provider", "failover", "provider"]  # claude failed before answering -> local
-    assert first[0][1] == "claude" and first[2][1] == "local"  # groq has no key: skipped
-    assert "".join(v for k, v in first if k == "text") == "Local here."
-    assert second[0] == ("provider", "local")  # Claude is resting: not even tried
+    assert kinds[:3] == ["provider", "failover", "provider"]  # claude failed before answering -> groq
+    assert first[0][1] == "claude" and first[2][1] == "groq"
+    assert "".join(v for k, v in first if k == "text") == "Groq here."
+    assert second[0] == ("provider", "groq")  # Claude is resting: not even tried
 
 
 def test_no_failover_after_the_answer_started(monkeypatch):
@@ -211,10 +234,10 @@ def test_no_failover_after_the_answer_started(monkeypatch):
 
 def test_nothing_can_answer_says_why(monkeypatch):
     brains_on(monkeypatch, claude=False)
+    monkeypatch.delenv("GROQ_API_KEY")
     with pytest.raises(agent.BrainError) as error:
-        asyncio.run(events_of("FAIL"))  # the local server isn't running in this test: port 9
+        asyncio.run(events_of("FAIL"))
     assert "claude command isn't installed" in str(error.value) and "no Groq key" in str(error.value)
-    assert "the local model" in str(error.value)
 
 
 def test_daemon_turn_fails_over_and_tools_carry_the_brain(monkeypatch):
@@ -229,11 +252,11 @@ def test_daemon_turn_fails_over_and_tools_carry_the_brain(monkeypatch):
             return conv.history[-1], await daemon.commands["brains"]({}, "ui")
 
     turn, brains = run_daemon(check)
-    assert turn["tier"] == "local" and turn["reply"] == "Voice changed."
+    assert turn["tier"] == "groq" and turn["reply"] == "Voice changed."
     assert turn["actions"][0]["kind"] == "jarvis.setting" and turn["actions"][0]["status"] == "done"
-    assert gate_module.audit_tail(1)[0]["origin"] == "local"  # the audit log names the brain that acted
+    assert gate_module.audit_tail(1)[0]["origin"] == "groq"  # the audit log names the brain that acted
     assert config.get("voice.speed") == 1.2
-    assert {b["name"]: b["ok"] for b in brains} == {"sonnet": False, "claude": False, "groq": False, "local": True}
+    assert {b["name"]: b["ok"] for b in brains} == {"sonnet": False, "claude": False, "groq": True, "coding": False}
 
 
 # ---------- Sonnet: escalation, the picture question, the full answer ----------
@@ -357,3 +380,19 @@ def test_a_paused_sonnet_asks_for_no_picture_and_doesnt_say_let_me_think(monkeyp
     monkeypatch.setattr(screen, "window_picture", lambda: (_ for _ in ()).throw(AssertionError("no picture")))
     asyncio.run(brain_turn.think(None, "think step by step about what is on my screen", "voice", hard=True))
     assert seen == [(False, None)]
+
+
+def test_a_warmed_process_is_not_idle_at_once(monkeypatch):
+    """F187 (log 01:48:52 -> 01:49:06): warmed at key-down, stopped as "unused for 10 minutes" 14 s later."""
+    brains_on(monkeypatch)
+
+    async def scenario():
+        claude = agent.Claude()
+        await claude.warm()
+        idle_now = claude.idle_too_long()
+        claude.last_used -= 11 * 60  # ten minutes really unused
+        idle_later = claude.idle_too_long()
+        await claude.close()
+        return idle_now, idle_later
+
+    assert asyncio.run(scenario()) == (False, True)

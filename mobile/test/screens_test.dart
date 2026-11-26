@@ -171,8 +171,9 @@ void main() {
 
   testWidgets('the arrow sits inside the ask pill with room all round (F153)', (tester) async {
     await tester.pumpWidget(inApp(Align(alignment: Alignment.bottomCenter, child: Dock(
-      page: ValueNotifier('chat'), status: ValueNotifier('idle'), online: true, talking: ValueNotifier(false), text: TextEditingController(),
-      micLevel: ValueNotifier(0), onSend: () {}, onStop: () {}, onTalkDown: () {}, onTalkUp: () {},
+      status: ValueNotifier('idle'), online: true, talking: ValueNotifier(false), text: TextEditingController(),
+      micLevel: ValueNotifier(0), sayOn: ValueNotifier('phone'), onSayOn: (_) {},
+      onSend: () {}, onStop: () {}, onTalkDown: () {}, onTalkUp: () {},
     ))));
     final pill = tester.getRect(find.byWidgetPredicate((w) => w is Surface && w.kind == Kind.well && w.height == 52));
     final circle = tester.getRect(find.ancestor(of: find.byIcon(Icons.arrow_forward_rounded),
@@ -183,26 +184,36 @@ void main() {
     expect(pill.right - circle.right, closeTo(6, 0.5));
   });
 
-  testWidgets('Home\'s dock is one wide talk bar; Chat\'s has the text bar and the knob; Stop while busy', (tester) async {
-    final page = ValueNotifier('home'), status = ValueNotifier('idle');
+  testWidgets('one dock on every tab: replies button, text box, Send or Stop, talk knob (D185)', (tester) async {
+    final status = ValueNotifier('idle'), sayOn = ValueNotifier('phone');
     var downs = 0;
     await tester.pumpWidget(inApp(Align(alignment: Alignment.bottomCenter, child: SizedBox(width: 390, child: Dock(
-      page: page, status: status, online: true, talking: ValueNotifier(false), text: TextEditingController(),
-      micLevel: ValueNotifier(0), onSend: () {}, onStop: () {}, onTalkDown: () => downs++, onTalkUp: () {},
+      status: status, online: true, talking: ValueNotifier(false), text: TextEditingController(),
+      micLevel: ValueNotifier(0), sayOn: sayOn, onSayOn: (where) => sayOn.value = where,
+      onSend: () {}, onStop: () {}, onTalkDown: () => downs++, onTalkUp: () {},
     )))));
-    expect(find.byType(TextField), findsNothing);
-    expect(find.text('Hold or tap to talk'), findsOneWidget);
-    // the bar is nearly the dock's whole width, and a press anywhere on it opens the mic
-    expect(tester.getSize(find.text('Hold or tap to talk')).width, lessThan(tester.getSize(find.byType(Dock)).width));
-    await tester.tapAt(tester.getTopLeft(find.byType(Dock)) + const Offset(40, 33));
+    expect(find.byType(TextField), findsOneWidget); // you can type on every tab
+    // where the reply plays: phone -> PC -> both -> phone, one tap each, and the bubble says to what
+    expect(find.byIcon(Icons.smartphone_rounded), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel(RegExp('Replies play')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(sayOn.value, 'pc');
+    expect(find.text('Replies play on the PC'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel(RegExp('Replies play')));
+    await tester.pump();
+    expect(sayOn.value, 'both');
+    await tester.tap(find.bySemanticsLabel(RegExp('Replies play')));
+    await tester.pump();
+    expect(sayOn.value, 'phone');
+    // the talk knob opens the mic on the press
+    await tester.tap(find.bySemanticsLabel('Hold to talk'));
     expect(downs, 1);
+    // Stop instead of Send while Jarvis is busy and nothing is typed
     expect(find.byIcon(Icons.stop_rounded), findsNothing);
     status.value = 'speaking';
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byIcon(Icons.stop_rounded), findsOneWidget); // Stop slides in while Jarvis is busy
-    page.value = 'chat';
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byType(TextField), findsOneWidget);
+    expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
+    await tester.pump(const Duration(seconds: 8)); // the note bubble hides by itself
   });
 
   testWidgets('a reactor whose page is not shown stops asking for frames (F152)', (tester) async {
@@ -218,35 +229,28 @@ void main() {
       ..setTurns([{'text': 'open whatsapp', 'reply': 'WhatsApp is open.', 'kind': 'voice', 'at': 1795500000,
         'tier': 'rule'}]);
     await tester.pumpWidget(inApp(HomePage(jarvis: s, link: link, online: true,
-        sayOn: ValueNotifier('phone'), onSayOn: (_) {}, onAnswer: (q, yes) async {}, talking: ValueNotifier(false),
-        micLevel: ValueNotifier(0))));
+        onAnswer: (q, yes) async {}, talking: ValueNotifier(false), micLevel: ValueNotifier(0))));
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('WhatsApp is open.'), findsOneWidget);
     expect(find.text('YOU · SPOKEN'), findsOneWidget);
-    expect(find.text('Fast rule'), findsOneWidget); // the brain chip, in words
+    expect(find.text('JARVIS · FAST RULE'), findsOneWidget); // which brain answered, on the reply (D185)
     await link.close();
   });
 
-  testWidgets('Home: a long reply scrolls above the Phone / PC / Both switch, which stays put (F174)', (tester) async {
+  testWidgets('Home holds only talking and answering: a question comes before the last turn (D185)', (tester) async {
     final link = fakeLink();
     final s = JarvisState()
       ..handle({'event': 'snapshot', 'rev': 1, 'state': 'idle'})
-      ..setTurns([{'text': 'tell me a long story', 'reply': List.filled(60, 'and then it went on').join(' '),
-        'kind': 'voice', 'at': 1795500000, 'tier': 'claude'}]);
-    // the size of Home's sheet on the owner's phone (about 340 x 520 logical px)
-    await tester.pumpWidget(inApp(Center(child: SizedBox(width: 340, height: 520, child: HomePage(jarvis: s,
-        link: link, online: true, sayOn: ValueNotifier('phone'), onSayOn: (_) {}, onAnswer: (q, yes) async {},
-        talking: ValueNotifier(false), micLevel: ValueNotifier(0))))));
+      ..setTurns([{'text': 'open whatsapp', 'reply': 'WhatsApp is open.', 'kind': 'voice', 'at': 1795500000}])
+      ..handle({'event': 'confirm', 'token': 't1', 'question': 'Close 3 windows?'});
+    await tester.pumpWidget(inApp(HomePage(jarvis: s, link: link, online: true, onAnswer: (q, yes) async {},
+        talking: ValueNotifier(false), micLevel: ValueNotifier(0))));
     await tester.pump(const Duration(seconds: 1));
-    final sheet = tester.getRect(find.byType(HomePage));
-    final before = tester.getRect(find.text('Both'));
-    // the switch is fully on the sheet, 16 px clear of its bottom edge, where the rounded corners are
-    expect(before.bottom, lessThanOrEqualTo(sheet.bottom - 16));
-    await tester.drag(find.byType(ListView), const Offset(0, -600));
-    await tester.pump(const Duration(seconds: 1));
-    expect(tester.getRect(find.text('Both')), before); // the list scrolled; the switch did not move
-    // ... and the list really moved
-    expect(tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels, greaterThan(100));
+    expect(tester.getTopLeft(find.text('Close 3 windows?')).dy,
+        lessThan(tester.getTopLeft(find.text('WhatsApp is open.')).dy));
+    // the PC's cards and the reply switch live elsewhere now
+    expect(find.text('Both'), findsNothing);
+    expect(find.text('YOUR PC NOW'), findsNothing);
     await link.close();
   });
 
@@ -322,31 +326,28 @@ void main() {
     expect(tester.binding.hasScheduledFrame, isTrue); // it moves when allowed
   });
 
-  testWidgets('Home greets you, shows the state, the last turn and where the reply plays', (tester) async {
+  testWidgets('Home greets you and shows the last turn (the state is in the top bar, D185)', (tester) async {
     final link = fakeLink();
     final s = JarvisState()
       ..handle({'event': 'snapshot', 'rev': 1, 'state': 'speaking', 'user_name': 'Alex', 'safety_level': 'task'})
       ..handle({'event': 'heard', 'text': 'open whatsapp'})
       ..handle({'event': 'caption', 'who': 'jarvis', 'text': 'WhatsApp is open.', 'part': 0});
     await tester.pumpWidget(inApp(HomePage(jarvis: s, link: link, online: true,
-        sayOn: ValueNotifier('phone'), onSayOn: (_) {}, onAnswer: (q, yes) async {}, talking: ValueNotifier(false),
-        micLevel: ValueNotifier(0))));
+        onAnswer: (q, yes) async {}, talking: ValueNotifier(false), micLevel: ValueNotifier(0))));
     await tester.pump(const Duration(seconds: 1));
     expect(find.textContaining(', Alex'), findsOneWidget);
-    expect(find.text('Speaking'), findsOneWidget);
+    expect(find.text('Speaking'), findsNothing); // said once, in the top bar
     expect(find.text('YOU · SPOKEN'), findsOneWidget);
     expect(find.text('WhatsApp is open.'), findsOneWidget);
-    expect(find.text('Both'), findsOneWidget);
     await link.close();
   });
 
   testWidgets('Home offline: the reactor is off (the banner above the sheet says what to do, D179)', (tester) async {
     final link = fakeLink();
     await tester.pumpWidget(inApp(HomePage(jarvis: JarvisState(), link: link, online: false,
-        sayOn: ValueNotifier('phone'), onSayOn: (_) {}, onAnswer: (q, yes) async {},
-        talking: ValueNotifier(false), micLevel: ValueNotifier(0))));
+        onAnswer: (q, yes) async {}, talking: ValueNotifier(false), micLevel: ValueNotifier(0))));
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text('Not connected'), findsOneWidget);
+    expect(tester.widget<Orb>(find.byType(Orb)).state, 'off');
     expect(find.text('Try again'), findsNothing); // not inside the page any more: OfflineBanner, on every page
     await link.close();
   });

@@ -91,7 +91,7 @@ class Daemon:
         from jarvis.ipc.phone import PhoneServer
         from jarvis.ipc.web import WebUI
         from jarvis.services import browser as browser_service
-        from jarvis.services import controls, screen_agent, screen_peek
+        from jarvis.services import controls, proactive, screen_agent, screen_peek
         from jarvis.services import routines as routines_service
         from jarvis.services import whatsapp as whatsapp_service
         from jarvis.services.gesture import host as gesture_host
@@ -120,7 +120,9 @@ class Daemon:
         threading.Thread(target=watch_stalls, args=(threading.get_ident(), stalls_stop), daemon=True,
                          name="stall-watch").start()
         beat = asyncio.create_task(browser_service.heartbeat(self.bus))  # v1.20: browser connect/disconnect log
-        daily = asyncio.create_task(routines_service.run(self.conversation))  # v1.25: briefing, wrap-up, alerts
+        daily = asyncio.create_task(routines_service.run(self.conversation))  # v1.25: briefing, wrap-up, backup
+        # v1.35 (D183): the day watcher, the work limit and everything else Jarvis says by itself
+        watcher = asyncio.create_task(proactive.run(self.conversation))
         inbox.start()  # v1.26 part 4: other apps' message notifications (sender and app only) for "who messaged me"
         web = WebUI(self.commands, self.bus, self.snapshot, int(config.get("ui.port")))
         try:
@@ -187,6 +189,7 @@ class Daemon:
         stalls_stop.set()
         beat.cancel()
         daily.cancel()
+        watcher.cancel()
         with contextlib.suppress(Exception):  # F93: leave no debugger attached in Chrome; never block the stop
             await asyncio.wait_for(browser_service.end_all(), 5)
         with contextlib.suppress(asyncio.CancelledError):
@@ -195,6 +198,8 @@ class Daemon:
             await beat
         with contextlib.suppress(asyncio.CancelledError):
             await daily
+        with contextlib.suppress(asyncio.CancelledError):  # saves today's totals on its way out
+            await watcher
         ipc.socket_path().unlink(missing_ok=True)
         lock.close()
         logger.info("jarvis stopped")

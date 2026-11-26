@@ -1,22 +1,23 @@
-/// The Files screen (v1.32, D179): your PC's shared folders on the phone.
+/// The Files tab (v1.32, D179; a tab of its own since D185, it was hidden in the menu): your PC's shared folders.
 ///
-///   Navigator.push(..., FilesScreen(link: link, jarvis: jarvis, onAnswer: answer))   // from the menu
+///   FilesPage(link: link, jarvis: jarvis, onAnswer: answer, page: openPage, back: filesBack)   // home.dart
 ///
-/// Browse the folders the PC shares (`phone.file_folders`: Documents, Downloads, Pictures, Desktop); tap a folder to
-/// go in, Up (or the phone's Back) to go back; tap a file to download it into the phone's Download/Jarvis (it continues after a broken
-/// connection), then Open or Share it; long-press a file to move it to the PC's trash (the PC asks first: a yes from
+/// It asks the PC for its folders the first time the tab is opened (not at app start). Browse the folders the PC
+/// shares (`phone.file_folders`: Documents, Downloads, Pictures, Desktop); tap a folder to go in, Up (or the phone's
+/// Back, through [FilesPage.back]) to go back; tap a file to download it into the phone's Download/Jarvis (it
+/// continues after a broken connection), then Open or Share it; long-press a file to move it to the PC's trash (the PC asks first: a yes from
 /// the phone needs the fingerprint, so the question card shows here too); "Send to PC" picks a phone file and puts it
 /// in the PC's Downloads/From phone. Every path check is the PC's (phone_files.py); this screen only shows its lists.
 library;
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'android.dart';
 import 'controls.dart';
-import 'frame.dart';
 import 'pages.dart';
 import 'pc.dart';
 import 'state.dart';
@@ -47,21 +48,25 @@ String fileDate(num seconds) {
   return '${t.day} ${months[t.month - 1]}${t.year == now.year ? '' : ' ${t.year}'}';
 }
 
-class FilesScreen extends StatefulWidget {
-  const FilesScreen({super.key, required this.link, required this.jarvis, required this.onAnswer});
+class FilesPage extends StatefulWidget {
+  const FilesPage({super.key, required this.link, required this.jarvis, required this.onAnswer, required this.page,
+      required this.back});
   final PcLink link;
-  final JarvisState jarvis; // for a trash question asked while this screen is open
+  final JarvisState jarvis; // for a trash question asked while this tab is open
   final Future<void> Function(Question q, bool yes) onAnswer;
+  final ValueListenable<String> page; // the open tab: the folders are first asked for when it is 'files'
+  // what the phone's Back does here: up one folder, or null at a folder's top (then Back goes to Home)
+  final ValueNotifier<VoidCallback?> back;
 
   @override
-  State<FilesScreen> createState() => _FilesScreenState();
+  State<FilesPage> createState() => _FilesPageState();
 }
 
-class _FilesScreenState extends State<FilesScreen> {
+class _FilesPageState extends State<FilesPage> {
   List<String> _folders = [];
   String _folder = '', _path = ''; // the open folder, and the path inside it ("" = its top)
   List<Map<String, dynamic>> _rows = [];
-  bool _loading = true;
+  bool _loading = false, _started = false;
   final _progress = <String, double>{}; // name -> 0..1 while it downloads
   double? _sending; // the upload's progress, or null
   ({String name, String uri, String mime})? _saved; // the last download, for Open / Share
@@ -72,22 +77,35 @@ class _FilesScreenState extends State<FilesScreen> {
   void initState() {
     super.initState();
     widget.jarvis.notice.addListener(_refreshAfterAction); // e.g. the trash was done after your yes
-    _start();
+    widget.page.addListener(_maybeStart);
+    widget.link.addListener(_maybeStart); // back online while the tab is open: ask then
+    _maybeStart();
   }
 
   @override
   void dispose() {
     widget.jarvis.notice.removeListener(_refreshAfterAction);
+    widget.page.removeListener(_maybeStart);
+    widget.link.removeListener(_maybeStart);
     super.dispose();
+  }
+
+  /// The first time the tab is open while the PC answers (and again after a try that found nothing): the folders.
+  void _maybeStart() {
+    if (_started || widget.page.value != 'files' || widget.link.state != LinkState.online) return;
+    _started = true;
+    _start();
   }
 
   /// The shared folders, then the first one opened.
   Future<void> _start() async {
+    setState(() => _loading = true);
     await _try(() async {
       final found = await link.files('') as Map;
       _folders = [for (final f in (found['folders'] as List? ?? [])) '$f'];
     });
     if (_folders.isNotEmpty) await _open(_folders.first, '');
+    _started = _folders.isNotEmpty; // nothing found: ask again the next time the tab is opened
     if (mounted) setState(() => _loading = false);
   }
 
@@ -99,6 +117,7 @@ class _FilesScreenState extends State<FilesScreen> {
       _rows = [for (final r in rows) Map<String, dynamic>.from(r as Map)];
       _folder = folder;
       _path = path;
+      widget.back.value = path.isEmpty ? null : _up; // Back goes up while inside a folder
     });
     if (mounted) setState(() => _loading = false);
   }
@@ -195,59 +214,34 @@ class _FilesScreenState extends State<FilesScreen> {
     _open(_folder, parts.join('/'));
   }
 
+  /// The tab: a question, folder pills, path, the rows, the saved file, Send to PC. (The phone's Back goes up one
+  /// folder through [FilesPage.back], which home.dart's Back handling asks first.)
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    // the phone's Back goes up one folder, as in a file manager; at a folder's top it leaves Files (the owner)
-    return PopScope<Object?>(
-      canPop: _path.isEmpty,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _path.isNotEmpty) _up();
-      },
-      child: _screen(look),
-    );
-  }
-
-  /// The screen itself: title, banner, a question, folder pills, path, the rows, the saved file, Send to PC.
-  Widget _screen(Look look) {
-    return Scaffold(
-      backgroundColor: look.pageB,
-      body: SafeArea(child: Column(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(10, 10, 16, 6),
-          child: Row(children: [
-            IconButton(tooltip: 'Back', onPressed: () => Navigator.of(context).maybePop(),
-                icon: Icon(Icons.arrow_back_rounded, color: look.ink)),
-            const SizedBox(width: 4),
-            Expanded(child: Text('Files on your PC', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700,
-                letterSpacing: -0.4, color: look.ink))),
-          ]),
-        ),
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: OfflineBanner(link: link)),
-        // a trash question asked from here shows here (yes needs the fingerprint)
-        ListenableBuilder(listenable: widget.jarvis, builder: (context, _) => Column(children: [
-          for (final q in widget.jarvis.questions)
-            Padding(padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
-                child: QuestionCard(q, onAnswer: widget.onAnswer)),
-        ])),
-        _folderChips(look),
-        _pathBar(look),
-        Expanded(child: _list(look)),
-        if (_saved case final saved?) _savedBar(look, saved),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
-          child: PressButton(
-            label: _sending == null ? 'Send to PC' : 'Sending… ${((_sending ?? 0) * 100).round()}%',
-            icon: Icons.upload_rounded, strong: true, onTap: _sending == null ? _send : null),
-        ),
+    return Column(children: [
+      // a trash question asked from here shows here (yes needs the fingerprint)
+      ListenableBuilder(listenable: widget.jarvis, builder: (context, _) => Column(children: [
+        for (final q in widget.jarvis.questions)
+          Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 0), child: QuestionCard(q, onAnswer: widget.onAnswer)),
       ])),
-    );
+      _folderChips(look),
+      _pathBar(look),
+      Expanded(child: _list(look)),
+      if (_saved case final saved?) _savedBar(look, saved),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: PressButton(
+          label: _sending == null ? 'Send to PC' : 'Sending… ${((_sending ?? 0) * 100).round()}%',
+          icon: Icons.upload_rounded, strong: true, onTap: _sending == null ? _send : null),
+      ),
+    ]);
   }
 
   /// The shared folders as pills; the open one lit.
   Widget _folderChips(Look look) => SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
         child: Row(children: [
           for (final f in _folders)
             Padding(padding: const EdgeInsets.only(right: 8), child: GestureDetector(
@@ -280,11 +274,14 @@ class _FilesScreenState extends State<FilesScreen> {
   /// The rows in one card: folders first (as the PC sends them), each with its size and date.
   Widget _list(Look look) {
     if (!_loading && _rows.isEmpty) {
-      return Center(child: Text(_folders.isEmpty ? 'The PC shares no folders.' : 'This folder is empty.',
+      // offline, nothing could be asked: say that, not "no folders" (the banner above says what to do)
+      final words = _folders.isNotEmpty ? 'This folder is empty.'
+          : link.state == LinkState.online ? 'The PC shares no folders.' : 'The PC is out of reach.';
+      return Center(child: Text(words,
           style: TextStyle(color: look.ink3)));
     }
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
       itemCount: _rows.length,
       separatorBuilder: (_, _) => Divider(height: 1, color: look.line),
       itemBuilder: (context, i) {
@@ -324,7 +321,7 @@ class _FilesScreenState extends State<FilesScreen> {
 
   /// "report.pdf is in Download/Jarvis" with Open and Share, until the next download.
   Widget _savedBar(Look look, ({String name, String uri, String mime}) saved) => Padding(
-        padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
         child: Surface(kind: Kind.choc, radius: 20, padding: const EdgeInsets.fromLTRB(14, 8, 8, 8), child: Row(
           children: [
             Expanded(child: Text('${saved.name} is in Download/Jarvis', maxLines: 2, overflow: TextOverflow.ellipsis,
