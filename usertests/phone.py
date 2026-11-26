@@ -5,6 +5,9 @@
   python usertests/phone.py --wav x.wav use your own 16 kHz mono WAV for the voice turn (default: 1 s of silence)
   python usertests/phone.py --risky     also ask for a harmless risky action and approve it with the "fingerprint"
   python usertests/phone.py --screen    also unlock the screen with the "fingerprint" and take one picture
+  python usertests/phone.py --status --inbox --clipboard
+                                        the rest of v1.32 (D179): the status card's numbers, the inbox under
+                                        the bell, and "Get PC clipboard" asking first (answered no: nothing is sent)
   python usertests/phone.py --revoke    remove this fake phone again (and check it is shut out)
 
 Needs: Jarvis running with phone access on (python run.py phone on). Everything goes over HTTPS with the
@@ -174,6 +177,8 @@ async def run(report: Report, args) -> None:
             await risky(report, session, base, ssl, phone)
         if args.screen:
             await screen(report, session, base, ssl, phone)
+        if args.status or args.inbox or args.clipboard:
+            await part2(report, session, base, ssl, phone, args)
 
 
 async def drain(ws, seconds: float) -> None:
@@ -232,6 +237,32 @@ async def screen(report: Report, session, base: str, ssl, phone: dict) -> None:
     report.details.append(f"screen: HTTP {r.status}, {len(body)} bytes")
 
 
+async def part2(report: Report, session, base: str, ssl, phone: dict, args) -> None:
+    """The rest of v1.32 (D179): pc_status, the inbox, and the clipboard's question (answered no)."""
+    async def post(command: str, body: dict) -> dict:
+        """One phone command; its result (a failure is reported)."""
+        async with session.post(f"{base}/api/{command}", ssl=ssl, json=body) as r:
+            answer = await r.json()
+        if not answer.get("ok"):
+            report.fail(f"{command}: {answer.get('error')}")
+        return answer.get("result")
+
+    if args.status:
+        with report.timer("pc_status"):
+            status = await post("pc_status", {})
+        report.details.append(f"status card: {status}")
+    if args.inbox:
+        items = await post("inbox", {"after": 0}) or []
+        report.details.append(f"inbox: {len(items)} items; newest: {items[-1]['title'] if items else '(none)'}")
+    if args.clipboard:
+        asked = await post("do", {"kind": "clipboard.to_phone", "args": {"device": phone["id"]}}) or {}
+        if asked.get("status") != "asked":
+            report.fail(f"the PC's clipboard was not asked for first: {asked}")
+            return
+        await post("answer", {"token": asked["token"], "yes": False})  # no: nothing leaves the PC
+        report.details.append(f"clipboard: asked first ({asked['message']}); answered no")
+
+
 async def revoke(report: Report) -> None:
     """Remove the fake phone at the PC, then check its token is refused."""
     phone = saved()
@@ -254,6 +285,9 @@ def main() -> int:
     parser.add_argument("--risky", action="store_true", help="approve a harmless risky action with a signature")
     parser.add_argument("--screen", action="store_true", help="unlock the screen and take one picture")
     parser.add_argument("--revoke", action="store_true", help="remove this fake phone again")
+    parser.add_argument("--status", action="store_true", help="the status card's numbers (pc_status)")
+    parser.add_argument("--inbox", action="store_true", help="the inbox under the bell")
+    parser.add_argument("--clipboard", action="store_true", help="Get PC clipboard asks first (answered no)")
     args = parser.parse_args()
     report = Report("A fake phone over the real phone listener (TLS pinned)", requires="Jarvis running, phone on")
     report.should_see = "PASS, the reply words and audio bytes, and timings for each step"

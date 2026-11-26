@@ -335,3 +335,148 @@ class _RiseState extends State<Rise> with SingleTickerProviderStateMixin {
             child: widget.child),
       );
 }
+
+// ---------- the note bubble (F172) ----------
+
+/// How a note bubble is lit: done = a green light, failed = a red one, plain = no light (e.g. "Okay, I won't.").
+enum Tone { done, failed, plain }
+
+OverlayEntry? _bubble; // the note showing now; a newer note replaces it
+
+/// Show [text] in a small bubble above the dock that fades away by itself (F172: the notes used to be plain text
+/// that stayed on Home). A newer note replaces the one showing; a tap hides it sooner. Works on any page,
+/// including the picture viewer, because it sits on the app's top overlay.
+void showBubble(BuildContext context, String text, {Tone tone = Tone.plain}) {
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay == null || text.trim().isEmpty) return;
+  hideBubble();
+  // a long note stays longer: 2.5 s, plus about a third of a second per word, at most 6 s
+  final stay = Duration(milliseconds: (2500 + text.split(' ').length * 80).clamp(2500, 6000));
+  late final OverlayEntry entry;
+  entry = OverlayEntry(builder: (_) => _NoteBubble(text: text, tone: tone, stay: stay, onGone: () {
+    if (_bubble == entry) hideBubble();
+  }));
+  _bubble = entry;
+  overlay.insert(entry);
+}
+
+/// Take the note bubble away now (if one is showing). Removed even before it was first drawn: two notes in the
+/// same frame (an action's result and the clipboard's note) used to show both, on top of each other (live test).
+void hideBubble() {
+  final shown = _bubble;
+  _bubble = null;
+  shown?.remove(); // only ever set after insert(), and cleared before removal, so it is removed exactly once
+}
+
+/// The bubble itself: a dark rounded pill with a light for its [tone]; rises in, waits [stay], fades out.
+class _NoteBubble extends StatefulWidget {
+  const _NoteBubble({required this.text, required this.tone, required this.stay, required this.onGone});
+  final String text;
+  final Tone tone;
+  final Duration stay;
+  final VoidCallback onGone;
+
+  @override
+  State<_NoteBubble> createState() => _NoteBubbleState();
+}
+
+class _NoteBubbleState extends State<_NoteBubble> with SingleTickerProviderStateMixin {
+  late final AnimationController _shown = AnimationController(vsync: this);
+  Timer? _wait;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_wait != null) return; // started once only
+    // reduced motion (prefers-reduced-motion on the phone): it simply appears and disappears
+    _shown.duration = motion(context, mid);
+    _shown.forward();
+    _wait = Timer(widget.stay, _leave);
+  }
+
+  /// Fade out, then tell the host it is gone.
+  void _leave() {
+    _wait?.cancel();
+    if (mounted) _shown.reverse().whenComplete(widget.onGone);
+  }
+
+  @override
+  void dispose() {
+    _wait?.cancel();
+    _shown.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final media = MediaQuery.of(context);
+    return Positioned(
+      left: 24,
+      right: 24,
+      // above the dock and the tab bar, never over them (as the old "Copied" note, F153)
+      bottom: media.padding.bottom + 150,
+      child: FadeTransition(
+          opacity: _shown,
+          child: SlideTransition(
+            position: Tween(begin: const Offset(0, 0.3), end: Offset.zero)
+                .animate(CurvedAnimation(parent: _shown, curve: slide)),
+            child: Center(child: GestureDetector(
+              onTap: _leave,
+              child: Semantics(
+                liveRegion: true, // TalkBack reads the note when it appears
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: media.size.width * 0.86),
+                  // the app's dark bar surface (lit top edge, one soft shadow), so the note looks like a part of
+                  // the device, not a printed line (F173)
+                  child: Surface(
+                    kind: Kind.choc,
+                    radius: 20,
+                    padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
+                    // the theme's text style as the base: the bubble sits on the top overlay, outside every page,
+                    // where a bare TextStyle fell back to the phone's own font (live test 11-25)
+                    child: DefaultTextStyle(
+                      style: Theme.of(context).textTheme.bodyMedium!.copyWith(fontSize: 13.5, height: 1.35,
+                          color: look.onChoc, decoration: TextDecoration.none, fontWeight: FontWeight.w500),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        _Lamp(widget.tone),
+                        const SizedBox(width: 10),
+                        Flexible(child: Text(widget.text, maxLines: 4, overflow: TextOverflow.ellipsis)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            )),
+          ),
+        ),
+    );
+  }
+}
+
+/// The bubble's lamp: a small round recess sunk into the bar with a light in it, green (done), red (failed) or
+/// unlit (plain), like the LEDs on the rest of the app.
+class _Lamp extends StatelessWidget {
+  const _Lamp(this.tone);
+  final Tone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final colour = switch (tone) { Tone.done => look.green, Tone.failed => look.red, Tone.plain => null };
+    return Container(
+      width: 26,
+      height: 26,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        // sunk in: darker at the top, lighter at the bottom (light comes from above, as everywhere)
+        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+            colors: [look.wellDark, look.barB]),
+        border: Border.all(color: look.onChoc.withValues(alpha: 0.12)), // a thin rim catching the light
+      ),
+      child: colour == null ? Led(off: true, size: 8)
+          : Led(colour: colour, glow: colour.withValues(alpha: 0.55), size: 8),
+    );
+  }
+}

@@ -1,12 +1,13 @@
 /// What the phone shows, from the PC's events (v1.31; split out of home.dart in v1.33, D168).
 ///
-/// JarvisState follows the same events the web UI gets (snapshot, state, heard, caption, confirm, turn_done …)
-/// and holds only what the screens show. Nothing is worked out on the phone.
+/// JarvisState follows the same events the web UI gets (snapshot, state, heard, caption, confirm, turn_done …),
+/// plus "picture" (a screenshot you asked for, sent to this phone only: D177), and holds only what the screens show. Nothing is worked out on the phone.
 /// F151: what changes often has its own small notifier, so it redraws only what shows it: [JarvisState.level]
 /// (Jarvis's loudness, 20 times a second while it speaks) only the reactor, [JarvisState.status] (the state word)
 /// only the bars. Everything else notifies the page through the JarvisState itself.
 library;
 
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -19,6 +20,23 @@ class Question {
   final String token, question;
 }
 
+/// A short note for the bubble above the dock (F172): what an action did. A new object each time, so the same
+/// words twice still show twice.
+class Notice {
+  Notice(this.text, {this.failed = false, this.plain = false});
+  final String text;
+  final bool failed; // it went wrong: a red light
+  final bool plain; // neither done nor wrong (you said no): no light
+}
+
+/// A screenshot the PC sent because you asked for one (v1.32, D177). Kept in memory only: gone when the app closes.
+class Picture {
+  Picture(this.jpeg, this.caption, this.at);
+  final Uint8List jpeg;
+  final String caption; // "Workspace 2", "Chrome", "Your screen"
+  final double at; // seconds since 1970, from the PC
+}
+
 /// What the screen shows, kept up to date from the PC's events.
 class JarvisState extends ChangeNotifier {
   String state = 'off'; // idle | listening | thinking | working | speaking | confirm …
@@ -26,7 +44,11 @@ class JarvisState extends ChangeNotifier {
   String heard = ''; // your words (partial while you talk, then what was heard)
   bool spoken = false; // the words in [heard] were said, not typed
   String reply = ''; // Jarvis's reply as it is spoken, clause by clause
-  String result = ''; // the last action's result ("Opened Chrome on workspace 3")
+  final notice = ValueNotifier<Notice?>(null); // the last action's result, for the note bubble (F172)
+  // the PC's clipboard text, sent because you asked for it (D179); home.dart puts it on the phone's clipboard
+  final clipboardIn = ValueNotifier<String?>(null);
+  // an inbox item the PC sent live (D179): home.dart adds it to the bell, or shows it when the app is in front
+  final inboxIn = ValueNotifier<Map<String, dynamic>?>(null);
   final level = ValueNotifier<double>(0); // loudness of Jarvis's voice (only the reactor listens)
   final status = ValueNotifier<String>('off'); // the same as [state], for the top bar and the dock
   String userName = ''; // for "Good evening, …"
@@ -36,6 +58,7 @@ class JarvisState extends ChangeNotifier {
   double? firstWordsMs; // the last turn's time to first spoken words
   final List<Question> questions = [];
   final List<Map<String, dynamic>> turns = []; // finished turns, oldest first (the Chat page)
+  final List<Picture> pictures = []; // screenshots sent to this phone, oldest first (the Chat page; at most 10)
 
   /// Apply one event from the PC.
   void handle(Map<String, dynamic> e) {
@@ -80,13 +103,35 @@ class JarvisState extends ChangeNotifier {
         level.value = ((e['value'] as num?) ?? 0).toDouble();
         return; // the reactor listens to it directly: nothing else redraws
       case 'action':
-        result = e['message'] as String? ?? '';
+        // "Opened Chrome", "Okay, I won't.", an error …: shown in the note bubble, which hides by itself (F172).
+        // A question ("asked") has its own card, so it gets no bubble.
+        final message = e['message'] as String? ?? '';
+        final status = e['status'] as String? ?? '';
+        if (message.isNotEmpty && status != 'asked') {
+          notice.value = Notice(message, failed: (status == 'failed' || status == 'denied') && message != "Okay, I won't.",
+              plain: message == "Okay, I won't.");
+        }
+        return; // nothing else on the page changes
       case 'turn_done':
         _addTurn(e);
       case 'confirm':
         questions.add(Question(e['token'] as String, e['question'] as String));
       case 'confirm_done':
         questions.removeWhere((q) => q.token == e['token']);
+      case 'clipboard':
+        // only this phone gets it (its own link, like a picture); never kept anywhere else
+        // through null first, so the same text asked for twice still reaches the phone's clipboard twice
+        clipboardIn.value = null;
+        clipboardIn.value = e['text'] as String? ?? '';
+        return;
+      case 'inbox':
+        if (e['item'] is Map) inboxIn.value = Map<String, dynamic>.from(e['item'] as Map); // a new map: always heard
+        return;
+      case 'picture':
+        // only this phone gets it (the PC sends it on this link alone); 10 kept, so memory stays small
+        pictures.add(Picture(base64Decode(e['jpeg'] as String), e['caption'] as String? ?? 'Screenshot',
+            ((e['at'] as num?) ?? 0).toDouble()));
+        if (pictures.length > 10) pictures.removeAt(0);
       default:
         return;
     }

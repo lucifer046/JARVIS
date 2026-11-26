@@ -2,6 +2,189 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER 2026-11-25 night, using the phone app (logged in updates/v1/v1.32.md)
+
+### F184 — Files: the phone's Back closed Files instead of going up a folder · fixed 2026-11-25
+- **Seen:** the owner: going back a folder needed the small Up arrow; the phone's Back should step back like a file
+  manager does, and leave only from the top.
+- **What changed:** `files.dart` wraps the screen in `PopScope`: inside a folder Back goes up one; at a folder's top
+  it leaves Files.
+- **Test:** `files_test.dart` "the phone's Back goes up a folder, and leaves Files only at the top".
+
+### F183 — Files: the folder pills' names sat at the top of the pills · fixed 2026-11-25
+- **Seen:** the owner: "the text on the buttons are not centered" on the Files page.
+- **Found:** the pill (a `Surface` with a fixed height) held a bare `Text`, which was stretched to the pill's height
+  and drew its words at the top. (The other fixed-height surfaces hold a Row or a Center: checked.)
+- **What changed:** the name is in a `Center`.
+- **Test:** `files_test.dart` "the folder pills' names are centred in them" (the line's own height, then its centre).
+
+### F182 — Volume and mute from Jarvis went to the speaker filter, not the speaker the bar and keys use · fixed 2026-11-25
+- **Seen:** the owner: the phone's volume buttons changed the loudness, but the top bar's speaker showed another
+  number; a mute from the phone could not be undone with the keyboard's mute key, and the bar didn't show it.
+- **Found:** the default sink here is a DSP filter in front of the speakers (`effect_input.laptop_speaker_studio`).
+  Jarvis set the default sink's volume and mute (`wpctl … @DEFAULT_AUDIO_SINK@`), i.e. the filter's own level, while
+  Omarchy's keys, bar and popup resolve through the filter to the real output (`omarchy-audio-output-sink`) and
+  change that with `pactl`. So two volumes and two mutes existed. The filter was left at 40 % by earlier requests.
+- **What changed:** `hands/media.py` asks `omarchy-audio-output-sink` for the real speaker and uses `pactl` on it
+  (volume, mute, reading both); without Omarchy, the default speaker through `wpctl` as before. A step up never pulls a
+  level above 100 % (the keys go to 150 %) down to 100. The microphone is unchanged.
+- **Test:** `test_hands.py` "volume and mute change the real speaker the keys and bar use", "volume up never lowers a
+  speaker above 100". **Live:** 21:0x, Jarvis volume -10 / +10 moved the real speaker 52 -> 42 -> 52 %; a Jarvis mute
+  was undone by `omarchy-audio-output-volume-xl mute-toggle` (the keyboard's key).
+
+## FROM THE LIVE TEST ON THE PHONE 2026-11-25, 20:07-20:45 (v1.32 part 3; logged in updates/v1/v1.32.md)
+
+### F181 — The status card's music line said "something" (and showed paused music) · fixed 2026-11-25
+- **Seen:** the on-phone live test, 20:42: "♪ something" on the Your PC card.
+- **Found:** `cmd_pc_status` kept whatever followed the colon in `media.now_playing()`, which says "something" when
+  the player gives no title, and also for "Paused in …".
+- **What changed:** only "Playing in …" shows; with no title, the player's name ("Chrome").
+- **Test:** `test_phone_part2.py` "the music line" (a title, no title, paused).
+
+### F180 — TalkBack read every button's label twice · fixed 2026-11-25
+- **Seen:** the screen's accessibility tree on the phone (uiautomator, 20:21): "Volume up, Volume up", "Phone, Phone",
+  "Home, Home", "Hold to talk, Hold or tap to talk".
+- **Found:** `PressButton`, the segmented control / tab bar and the talk bar set a `Semantics` label, and the words
+  drawn inside were read as well.
+- **What changed:** the drawn content sits in `ExcludeSemantics`; the label is said once. **Live:** 20:25, each
+  label once.
+- **Test:** `screens_test.dart` "a button says its label once to TalkBack".
+
+### F179 — Two note bubbles at once, on top of each other · fixed 2026-11-25
+- **Seen:** adb screenshot 20:22 during the clipboard test: "Sent your clipboard to your phone (41 …)" and "Copied
+  from your PC" overlapping.
+- **Found:** both notes came in the same frame; `hideBubble` removed the older one only if it had been drawn
+  (`mounted`), and it hadn't been yet.
+- **What changed:** the older bubble is always removed when a newer one comes.
+- **Test:** `notes_test.dart` "two notes in the same frame: only the newer shows".
+
+### F178 — The note bubble's text was in the phone's own font · fixed 2026-11-25
+- **Seen:** adb screenshot 20:17: the "Reminder" bubble in Xiaomi's handwriting-like system font, not Inter.
+- **Found:** `widgets.dart _NoteBubble` set `DefaultTextStyle(style: TextStyle(...))`, which replaces the inherited
+  style; on the top overlay (outside every page) that left no font family, so Android's default was used.
+- **What changed:** the bubble's style is the theme's `bodyMedium` with its own size and colour on top.
+- **Test:** `notes_test.dart` "the bubble uses the app's font, not the phone's".
+
+### F177 — A reminder while the app was open never reached the bell · fixed 2026-11-25
+- **Seen:** reading the inbox code during the live test: the app read the inbox only when it connected, so anything
+  that happened while it stayed connected (open, or in the background with the link up) waited for a reconnect; and
+  a question answered live showed again in the inbox.
+- **What changed:** each alert is sent at once to every connected app (an "inbox" message, `PhoneServer.send` with
+  device None, any thread). An app in front shows it in the note bubble and counts it seen (a question has its card
+  already, so no bubble); in the background it adds to the bell's count. The alert code moved from `ipc/phone.py`
+  into `ipc/phone_inbox.py` (`Alerts`), and one thread-safe `send()` replaces the two copies in `send_picture` /
+  `send_clipboard` (`phone.py` 527 -> 474 lines).
+- **Test:** `test_phone_part2.py` "a new inbox item reaches an open app live"; `inbox_test.dart` "an item that
+  arrives while the app is in front counts as seen", "an inbox event from the PC reaches the state". **Live:** a
+  15 s timer at 20:17 showed "Reminder" in the bubble on the open app.
+
+### F176 — Home's quick buttons sat in a pale band with hard edges · fixed 2026-11-25
+- **Seen:** adb screenshot 20:07: a flat, dot-less rectangle around the quick buttons, cut straight at its right and
+  bottom edges.
+- **Found:** the sideways scroller clips what it holds to its own rectangle, so the buttons' soft shadows (7 px at the
+  sides, 11 below) were cut off along it.
+- **What changed:** `QuickButtons` makes the scroller 10 px wider on each side (an `OverflowBox`) and 14 px taller,
+  with matching padding, so the shadows fit inside while the buttons still line up with the cards.
+- **Test:** `home_cards_test.dart` "the buttons' shadows have room inside their scroller". **Live:** 20:17, no band.
+
+## FROM THE OWNER AND THE LOGS 2026-11-25 evening, trying screen peek on the phone (logged in updates/v1/v1.32.md)
+
+### F175 — Phone: mid-swipe, Home and Chat poked past the sheet's rounded corners · fixed 2026-11-25
+- **Seen:** the owner held a swipe between Home and Chat (adb screenshot 17:49): both pages were cut by straight
+  lines at the sheet's left and right edges, and their content (the Both switch, a Chat bubble, the titles) showed
+  inside the four rounded corners. It should feel like only the card's content changes.
+- **Found:** `home.dart` put the pages in a plain `ClipRect` (F152: a rounded clip measured 1.2 ms a frame on this
+  GPU), so the clip's square corners reached past the sheet's round ones. At rest the 16 px margins hide this; in a
+  swipe the content moves across the corners.
+- **What changed:** `SlideClip` cuts the pages to the sheet's rounded shape (`rSheet`) while they slide and turns
+  the clip off at rest (the PageView's own rectangle is enough then). It is the same `ClipRRect` both ways, only its
+  clip changes, so the pages are never rebuilt; only the clip redraws with the swipe.
+- **Test:** `screens_test.dart` "mid-swipe the pages are cut to the sheet's rounded corners; at rest, no clip".
+  **Live check by the owner:** hold a swipe halfway.
+
+### F174 — Phone Home: the Phone / PC / Both switch poked past the sheet's corners and scrolled out of sight · fixed 2026-11-25
+- **Seen:** the owner's Home screen (adb screenshot 17:45): the switch at the end of the page sat over the sheet's
+  rounded bottom corners, cut by a straight line there; while scrolling (a long reply) it slid down under the sheet's
+  edge and hid.
+- **Found:** Home was one `ListView` with the switch as its last item, inside the sheet's plain rectangular clip
+  (kept on purpose for speed, F152). Anything scrolled to the bottom was cut by that rectangle, which reaches into
+  the rounded corners, and a long last turn pushed the switch below the fold.
+- **What changed:** `pages.dart HomePage`: only the part above the switch scrolls (greeting, reactor, state, a
+  question, the last turn); "Jarvis answers on" and the switch (`_SayOn`) are fixed at the sheet's bottom, 16 px in
+  from its edges (inside the corners). The list ends in an 18 px fade to the sheet's colour, not a hard cut. The
+  switch no longer redraws with every event (it listens to its own value only).
+- **Test:** `screens_test.dart` "a long reply scrolls above the switch, which stays put" (16 px clear of the
+  bottom, unmoved after a scroll).
+
+### F173 — Phone Settings: "Fingerprint cancelled" was plain text at the very bottom · fixed 2026-11-25
+- **Seen:** the owner: pressing back at a fingerprint prompt (a Settings change) shows "Fingerprint cancelled,
+  nothing was approved." as text at the very bottom of the screen: "looking so unprofessional"; it should be a
+  bubble in the app's skeuomorphic look, like F172's.
+- **Found:** `settings.dart SettingsScreen` drew `SettingsData.note` ("Saved" or the error) as a plain centred line
+  under the list; F172 had only moved Home's notes. A cancelled fingerprint was also shown red, as a fault.
+- **What changed:** `SettingsData.notice` replaces the note and its timer; `SettingsScreen` shows it in the note
+  bubble (the screen on top only). The bubble itself is now the app's dark bar surface (`Surface` `Kind.choc`: lit
+  top edge, one soft shadow) with a small sunken lamp holding the light. `SignerError.cancelled`: your own back press
+  is a plain bubble (no red light), on Home and in Settings. The pairing screen's failure text stays (it explains a
+  failed step next to "Try again").
+- **Test:** `notes_test.dart` (the bubble in every character, light and dark, each lamp; Settings' cancelled
+  fingerprint is a bubble that hides itself); `settings_test.dart` (a cancel is plain, not failed).
+
+### F172 — Phone: results and errors were plain text that stayed on Home · fixed 2026-11-25
+- **Seen:** the owner: a decline ("Okay, I won't."), an error or any other result "used to show as text only" at
+  the bottom; they want a bubble that hides by itself.
+- **Found:** `pages.dart _LastTurn` drew the last action's result as a plain line under "Last turn", always with a
+  green tick (even for "Okay, I won't." and failures), and it stayed until the next action; the phone's own errors
+  (`home.dart _error`) were a red note on Home that stayed until the next success.
+- **What changed:** one note bubble (`widgets.dart showBubble`): a dark rounded pill above the dock with a green
+  light (done), a red one (failed) or none (your own no), rising in and fading out after 2.5-6 s (longer text
+  stays longer), replaced by a newer note, hidden sooner by a tap, read by TalkBack, still with reduced motion.
+  Action results (`JarvisState.notice`), the phone's errors, "Copied" and the picture viewer's Save note all use
+  it; the result line and the red Home note are gone. A question gets no bubble (it has its card).
+- **Test:** `mobile/test/notes_test.dart` (the notice per status; shows, is replaced, hides by itself);
+  `picture_test.dart` (the Save note hides by itself).
+
+### F171 — Phone: no reply sound while a Bluetooth headset is connected · fixed 2026-11-25
+- **Seen:** the owner: with a Bluetooth headset connected the app's replies are silent; only after disconnecting
+  it do they play (on the phone).
+- **Found (adb, the phone's audio policy):** at 15:43 the app's recording used a Bluetooth input (a dynamic device
+  id), at 17:10 without the headset the built-in mic. The `record` plugin's default `manageBluetooth: true` starts
+  the headset's call link (SCO) while Talk is held; Android suspends the headset's music link (A2DP shows as
+  SUPPRESSED) meanwhile, and the reply track (usage "assistant", made once at start) is routed there, so the reply
+  right after the release played into a suspended link.
+- **What changed:** `voice.dart micConfig` sets `manageBluetooth: false` (the phone's own mic listens; the headset
+  stays on its music link), and `MainActivity.kt` plays the reply as media (speech), which always follows the
+  phone's current output: the headset when it is connected, the speaker after it goes.
+- **Test:** `notes_test.dart` "the mic never takes over a Bluetooth headset". **Live check by the owner:** with
+  the headset on, a reply plays in it.
+
+### F170 — A phone's "Yes, and with a screenshot." was dropped as Jarvis's own echo · fixed 2026-11-25
+- **Seen:** 17:11:05 heard "Yes, and with a screenshot." from the phone; no turn followed (turns.jsonl: tier
+  `echo`, no reply).
+- **Found:** `conversation._voice_turn` ran hands-free's loose echo check (`is_echo`: 60 % of the words in a reply
+  of the last 15 s) on every voice turn while hands-free was on, the phone's too. The long reply just before held
+  "yes", "and", "with", "a", "screenshot". The check is about the PC's own mic hearing its speakers; the phone's mic
+  is another device.
+- **What changed:** the loose check is skipped for a phone (`remote:`) turn; the strict one (F23) still runs.
+- **Test:** `test_screen_peek.py` "a phone answer is not dropped as echo" (the PC's voice still is).
+
+### F169 — "Give me the screenshot of my screen, what's happening there" answered in words, no picture · fixed 2026-11-25
+- **Seen:** 17:10:27 from the phone "Give me the screenshot of my screen what's happening there I want to see" ->
+  agent -> Claude used `screen` op peek with send false: a long spoken description, no picture. "Show me the
+  screenshot of workspace 4." (a rule) worked at 17:13. The owner: "what's on my screen … just give me the
+  screenshot and tell me" type requests only tell.
+- **Found:** the peek rules matched whole sentences only, so a longer sentence went to Claude; Claude's tool text
+  didn't say a screenshot request must send, and a peek could not both send and describe.
+- **What changed:** (1) `rules._loose_peek`: "send/give/share/show me a screenshot" or "screenshot of my screen"
+  anywhere in a sentence sends the picture (with the workspace if one is named); "what's happening", "what's on",
+  "tell me", "describe", "explain" in it also describes it (`tell`). Left to Claude when the sentence asks for more
+  (paste, email, save …). (2) `screen_peek.send` with `tell`: one picture (one switch), sent, then described as
+  "look" is (private window / "never" = titles; at "ask" the picture is sent first, then Jarvis asks). (3) Claude's
+  screen tool: `tell`, and "whenever the user asks for a screenshot, a picture, or to see the screen, send must
+  be true".
+- **Test:** `test_screen_peek.py` (the owner's two sentences and a workspace one as rules; paste / a cat picture not;
+  send and tell: one grab, sent and described; at "ask"; a private window).
+
 ## FROM THE OWNER 2026-11-25 (F166 logged in updates/v1/v1.33.md, F167 and F168 in v1.32.md)
 
 ### F168 — "End this meet" said "Left the call", but nothing was pressed · fixed 2026-11-25

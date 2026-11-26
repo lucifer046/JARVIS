@@ -60,9 +60,15 @@ TOOLS = [
           "screen agent: Jarvis looks at the whole screen, moves the real pointer and clicks step by step until the "
           "goal is reached (Chrome's share chooser, an icon with no words, a button on a tab the user opened, any "
           "app). Use it when click_text or the browser can't find the thing; goal in plain words, e.g. 'click the "
-          "Join now button' or 'search lofi beats in the YouTube search box'.",
-          {"op": _enum("describe", "read", "copy_text", "click_text", "screenshot", "agent"), "text": STR,
-           "goal": STR, "ordinal": NUM, "what": _enum("screen", "window", "region")}, ["op"]),
+          "Join now button' or 'search lofi beats in the YouTube search box'. op peek = look at a workspace "
+          "(workspace 1-10) or one window (app: its name, e.g. chrome), even one that isn't on screen: send false = "
+          "say in words what is happening there (nothing is sent); send true = send the picture to the user's "
+          "phone; send true and tell true = send it and also say what is on it. Whenever the user asks for a "
+          "screenshot, a picture, or to see the screen, send must be true (add tell true if they also ask what is "
+          "happening or to tell them). op screenshot saves a file on the PC instead.",
+          {"op": _enum("describe", "read", "copy_text", "click_text", "screenshot", "agent", "peek"), "text": STR,
+           "goal": STR, "ordinal": NUM, "what": _enum("screen", "window", "region"), "workspace": STR, "app": STR,
+           "send": BOOL, "tell": BOOL}, ["op"]),
     _tool("media", "Control the media player that is playing (music, video).",
           {"op": _enum("play", "pause", "toggle", "next", "previous")}, ["op"]),
     _tool("sound", "Set the speaker or microphone volume ('40', '+10', '-10') or mute/unmute it.",

@@ -57,6 +57,7 @@ from jarvis.services import (
     history,
     learning,
     screen_agent,
+    screen_peek,
     speaking,
     whatsapp,
     whatsapp_reply,
@@ -296,7 +297,8 @@ class Conversation:
             await self.speak("Sorry, I didn't catch that.")
             return
         # Jarvis heard its own words: hands-free's echo ledger, and (F23) push-to-talk while it spoke on speakers
-        echo = self.handsfree.on and self.handsfree.is_echo(heard.text)
+        # F170: never for a phone: its mic is not the PC's, and "yes, and with a screenshot" was dropped as echo
+        echo = self.handsfree.on and not origin.startswith("remote:") and self.handsfree.is_echo(heard.text)
         left = "" if echo else self.handsfree.without_echo(heard.text)
         if not left:
             self.bus.publish("log", level="info", text="ignored my own voice (echo)")
@@ -363,9 +365,14 @@ class Conversation:
             await self.speak(f"I can't answer that right now: {orchestrator.unavailable(decision.action == 'sonnet')}.")
 
     async def _act_rule(self, decision, origin: str) -> None:
-        """One rule's action. "Click X" tries the page's tree, then OCR, then the screen agent (F39, v1.30)."""
+        """One rule's action. "Click X" tries the page's tree, then OCR, then the screen agent (F39, v1.30). A screen
+        peek, and "take a screenshot" said on the phone (sent to it, not saved on the PC: D177), is screen_peek's."""
         if decision.action == "screen.click":
             await self.report(await screen_agent.click(self, decision.args, origin))
+            return
+        if decision.action == "screen.peek" or (decision.action == "screenshot.take" and origin.startswith("remote:")):
+            given = decision.args if decision.action == "screen.peek" else {"send": True}
+            await self.report(await screen_peek.run(self, given, origin))
             return
         await self.act(Action(decision.action, decision.args, origin))
 

@@ -15,6 +15,16 @@ import 'package:record/record.dart';
 const micRate = 16000; // what the PC's Listener expects (16 kHz mono 16-bit, like its own mic)
 const replyRate = 24000; // what the PC sends (jarvis/audio/network.py PHONE_RATE)
 
+/// How the mic records: 16 kHz mono PCM with the phone's own clean-up, as on a call.
+///
+/// manageBluetooth false (F171): the plugin's default switched a Bluetooth headset into its call mode (SCO) while
+/// you held Talk, and Android mutes the headset's music channel then, which is where the reply plays: the reply was
+/// silent until the headset was disconnected. Now the phone's own mic listens and the headset stays on music, so
+/// the reply plays in the headset like any app's sound.
+const micConfig = RecordConfig(
+    encoder: AudioEncoder.pcm16bits, sampleRate: micRate, numChannels: 1, echoCancel: true, noiseSuppress: true,
+    androidConfig: AndroidRecordConfig(manageBluetooth: false));
+
 /// The microphone, streamed as raw 16-bit PCM.
 class Mic {
   final _recorder = AudioRecorder();
@@ -25,9 +35,7 @@ class Mic {
 
   /// Open the mic; each chunk of PCM goes to onPcm (the PC re-cuts it into 50 ms pieces).
   Future<void> start(void Function(Uint8List pcm) onPcm) async {
-    final pcm = await _recorder.startStream(const RecordConfig(
-        encoder: AudioEncoder.pcm16bits, sampleRate: micRate, numChannels: 1,
-        echoCancel: true, noiseSuppress: true)); // the phone's own clean-up, as on a call
+    final pcm = await _recorder.startStream(micConfig);
     _stream = pcm.listen(onPcm);
   }
 

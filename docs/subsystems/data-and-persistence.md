@@ -40,6 +40,8 @@ Override: `JARVIS_HOME=/some/path` moves the whole folder (external drive, Synct
 | **Recipes** (replayable browser runs, keyed by site + role + accessible name) | `learning.db` `recipes` | repeat tasks run in ~3 s with no model |
 | **Background tasks** (research, backups: title, status, progress; the last 20 finished) | `data/tasks.json` (0600, D162) | a restart keeps the list; a task cut off by it shows "interrupted" |
 | **Paired phones** (id, name, model, token hash, approval key, confirmed, revoked, last seen; v1.28) | `data/devices.json` (0600, D163) | who may reach Jarvis from a phone; the token itself is never stored |
+| **Clipboard to a phone, per phone** (`clipboard_sync` in each device's record; v1.32) | `data/devices.json` (0600, D180) | the switch only; the copied text itself is kept in memory, never on disk |
+| **The phone's inbox** (the last 50 alerts: id, time, kind, title only; v1.32) | `data/phone-inbox.json` (0600, D179) | what happened while the phone app was closed; ids keep growing across restarts |
 | **Phone listener certificate** (self-signed EC, 10 years) | `config/phone-cert.pem` + `config/phone-key.pem` (key 0600) | the phone pins its fingerprint; deleting them means pairing again |
 | **Files sent from a phone** before they are taken | `cache/uploads/` | `files.receive` moves each to `~/Downloads/From phone/` |
 | **Deadlines** (study tools, D161) | `memory.db` as dated `event` memories + a reminder in the timers file | the briefing and recall see them; the reminder survives a restart |

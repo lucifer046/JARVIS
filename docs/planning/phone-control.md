@@ -148,6 +148,9 @@ same Bus events; nothing new is computed for the phone.
 - Honest limit: someone who has the unlocked phone AND the owner's fingerprint can do what the owner can.
 
 ### 6.8 Alerts when the app is closed
+*As built (v1.32, D179): not built. Push alerts need the ntfy app on the phone, which the owner declined; what
+happened while the app was closed is shown under the app's bell instead (an inbox, `ipc/phone_inbox.py`,
+[phone-app-part2.md](phone-app-part2.md) §6.8). The title-only ntfy push code stays, unused while no topic is set.*
 - Through **ntfy**, which Jarvis already uses for phone push (D67/D152) **[my call]**; no Google push service. The
   app registers with ntfy through **UnifiedPush** (the ntfy app as the distributor), so alerts arrive as the Jarvis
   app's own notifications; the builder may fall back to the plain ntfy app with a link that opens Jarvis.
@@ -155,6 +158,7 @@ same Bus events; nothing new is computed for the phone.
   paired. **Title only**, never message text, file names or page content. Push can't send commands back.
 
 ### 6.9 Files on the PC
+*App side built in v1.32 (D179): the Files screen, from the menu ([phone-app-part2.md](phone-app-part2.md) §6.4).*
 - Folders the phone may see: `phone.file_folders` (default Documents, Downloads, Pictures, Desktop) **[my call]**;
   never hidden folders or `~/.jarvis`; every path is resolved and checked to stay inside (no `..`, no symlink out).
 - Browse and download (with resume) are reads. Upload is a gate action (`change`) into `Downloads/From phone/`.
@@ -167,8 +171,13 @@ same Bus events; nothing new is computed for the phone.
 - While the phone looks, the PC shows it (a notification and "phone viewing" on the companion). The screen agent's rule
   applies: a password manager, bank, payment or sign-in window is never sent. The first view in a session needs the
   fingerprint **[my call]**: the screen can show anything.
+- **Screen peek (v1.32, D177; [screen-peek.md](screen-peek.md)):** an asked-for screenshot ("send me a screenshot of
+  workspace 2", "take a screenshot" from the phone) needs no fingerprint and no yes; it comes as a `picture` message on
+  the asking phone's link only (`PhoneServer.send_picture`, never the bus) and opens full screen with Save / Share.
+  A private window is sent too (the owner's answer). The live view above is unchanged.
 
 ### 6.11 Quick buttons
+*Built in v1.32 (D179): two rows on Home, plus the two clipboard buttons.*
 The PC sends the list (config `phone.quick_buttons`), the app only draws it. Defaults **[my call]**: volume up / down /
 mute, play-pause and next, "what's running", "who messaged me", "what's due", lock the PC, screenshot, standby. Each
 button is just a command, through the same gate.
@@ -190,6 +199,8 @@ button is just a command, through the same gate.
   UnifiedPush's; release build. Targets are measured on the real phone, never assumed.
 
 ## 8. Extra ideas [owner: "add your ideas"] — proposed, each its own small step after the core
+*Built in v1.32 (D179): Share to Jarvis, clipboard both ways, the widget and tile, the PC status card, the offline
+banner ([phone-app-part2.md](phone-app-part2.md)). Find my phone and the rest stay for later.*
 | Idea | What it does | When |
 |---|---|---|
 | **Share to Jarvis** | Any app → Share → Jarvis: a link, text, photo or file goes to the PC ("summarise this", saved to `From phone`) | first version |
