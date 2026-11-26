@@ -12,9 +12,11 @@ import 'package:material_ui/material_ui.dart';
 
 import 'orb.dart';
 import 'pc.dart';
+import 'picture.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'controls.dart';
+import 'home_cards.dart';
 import 'widgets.dart';
 
 // ---------- small helpers ----------
@@ -51,7 +53,8 @@ class _Heading extends StatelessWidget {
   }
 }
 
-/// A coloured note inside the sheet: amber for "PC unreachable", red for an error.
+/// A coloured note inside a page: red for an error (the pairing screen). "PC unreachable" is frame.dart's
+/// OfflineBanner (D179).
 class Note extends StatelessWidget {
   const Note(this.text, {super.key, this.error = false, this.light = true});
   final String text;
@@ -79,21 +82,40 @@ class Note extends StatelessWidget {
 /// The Home page. It listens to the JarvisState itself, so a change redraws only this page (F151); the reactor
 /// listens to the loudness on its own; the Phone / PC / Both switch only to where the reply plays (F152).
 class HomePage extends StatelessWidget {
-  const HomePage({super.key, required this.jarvis, required this.link, required this.online, required this.error,
-      required this.sayOn, required this.onSayOn, required this.onAnswer, required this.talking,
-      required this.micLevel});
+  const HomePage({super.key, required this.jarvis, required this.link, required this.online, required this.sayOn, required this.onSayOn, required this.onAnswer, required this.talking,
+      required this.micLevel, this.onAsk});
   final JarvisState jarvis;
   final PcLink link;
   final bool online;
-  final ValueListenable<String> error, sayOn;
+  final ValueListenable<String> sayOn;
   final ValueListenable<bool> talking;
   final void Function(String) onSayOn;
   final Future<void> Function(Question q, bool yes) onAnswer;
   final ValueListenable<double> micLevel;
+  final Future<void> Function(String text)? onAsk; // the quick buttons' words, run as if typed (D179)
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-      listenable: Listenable.merge([jarvis, talking, error]),
+  Widget build(BuildContext context) => Column(children: [
+        // F174: only the part above the switch scrolls. It used to be one list with the switch at its end, so a long
+        // reply pushed the switch down out of sight, and while scrolling it slid across the sheet's rounded bottom
+        // corners (the sheet clips with a plain rectangle, F152), poking out past them.
+        Expanded(child: Stack(children: [
+          _scrolling(),
+          // a soft edge where the list meets the switch, instead of a hard cut through a card
+          Positioned(left: 0, right: 0, bottom: 0, height: 18, child: IgnorePointer(child: DecoratedBox(
+            decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                colors: [_sheet(context).withValues(alpha: 0), _sheet(context)])),
+          ))),
+        ])),
+        _SayOn(sayOn: sayOn, onSayOn: onSayOn),
+      ]);
+
+  /// The sheet's colour under the dots (the middle of its two, as the sheet's tile paints it).
+  static Color _sheet(BuildContext context) => Color.lerp(Look.of(context).sheetA, Look.of(context).sheetB, 0.5)!;
+
+  /// Everything above the switch: greeting, reactor, state, a question, the last turn. Scrolls when it is too tall.
+  Widget _scrolling() => ListenableBuilder(
+      listenable: Listenable.merge([jarvis, talking]),
       builder: (context, _) {
         final look = Look.of(context);
         final now = DateTime.now();
@@ -126,82 +148,82 @@ class HomePage extends StatelessWidget {
               ]),
             ],
             const SizedBox(height: 16),
+            // D179: the PC's one-tap buttons, two rows that scroll sideways
+            if (online && onAsk != null && link.quickButtons.isNotEmpty) ...[
+              QuickButtons(key: const ValueKey('quick'), buttons: link.quickButtons, onAsk: onAsk!,
+                  extras: clipboardExtras(context, post: link.post, deviceId: link.info.deviceId)),
+              const SizedBox(height: 14),
+            ],
             // a question that arrives rises in (the only thing on the page that animates in)
             for (final q in jarvis.questions) ...[
               Rise(key: ValueKey(q.token), child: QuestionCard(q, onAnswer: onAnswer)),
               const SizedBox(height: 12),
             ],
-            if (!online) ...[_OfflineNote(link), const SizedBox(height: 12)],
-            if (error.value.isNotEmpty) ...[Note(error.value, error: true), const SizedBox(height: 12)],
-            if (_lastTurn(jarvis, live: mine || state == 'listening') case final turn?) ...[
-              turn,
-              const SizedBox(height: 16),
+            ?_lastTurn(jarvis, live: mine || state == 'listening'),
+            // D179: the PC's battery, CPU, memory, tasks and music; keyed so it keeps its numbers and its timer
+            // when a question card above it comes and goes
+            if (online) ...[
+              const SizedBox(height: 14),
+              StatusCard(key: const ValueKey('status'), fetch: () => link.post('pc_status')),
             ],
-            Padding(padding: const EdgeInsets.only(left: 4, bottom: 8), child: Text('Jarvis answers on',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: look.ink2))),
-            ValueListenableBuilder<String>(
-              valueListenable: sayOn,
-              builder: (context, where, _) => Seg<String>(
-                choices: const [
-                  Choice('phone', 'Phone', Icons.smartphone_rounded),
-                  Choice('pc', 'PC', Icons.computer_rounded),
-                  Choice('both', 'Both', Icons.devices_rounded),
-                ],
-                value: where,
-                onChanged: onSayOn,
-              ),
-            ),
           ],
         );
       });
+}
+
+/// "Jarvis answers on" Phone / PC / Both, fixed at the bottom of Home's sheet (F174). Kept 16 px in from the
+/// sheet's edges, inside its rounded corners; only the switch itself redraws when you pick (F152).
+class _SayOn extends StatelessWidget {
+  const _SayOn({required this.sayOn, required this.onSayOn});
+  final ValueListenable<String> sayOn;
+  final void Function(String) onSayOn;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        Padding(padding: const EdgeInsets.only(left: 4, bottom: 8), child: Text('Jarvis answers on',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: look.ink2))),
+        ValueListenableBuilder<String>(
+          valueListenable: sayOn,
+          builder: (context, where, _) => Seg<String>(
+            choices: const [
+              Choice('phone', 'Phone', Icons.smartphone_rounded),
+              Choice('pc', 'PC', Icons.computer_rounded),
+              Choice('both', 'Both', Icons.devices_rounded),
+            ],
+            value: where,
+            onChanged: onSayOn,
+          ),
+        ),
+      ]),
+    );
+  }
 }
 
 /// The "Last turn" card: the turn happening now, or else the newest one in the PC's history (so Home is not
 /// half empty after the app restarts, F153); null when there is none yet.
 Widget? _lastTurn(JarvisState jarvis, {required bool live}) {
   if (jarvis.heard.isNotEmpty || jarvis.reply.isNotEmpty) {
-    return _LastTurn(heard: jarvis.heard, reply: jarvis.reply, result: jarvis.result, when: '',
+    return _LastTurn(heard: jarvis.heard, reply: jarvis.reply, when: '',
         who: live ? 'YOU · NOW' : jarvis.spoken ? 'YOU · SPOKEN' : 'YOU · TYPED');
   }
   for (final t in jarvis.turns.reversed) {
     final text = (t['text'] as String?) ?? '', reply = (t['reply'] as String?) ?? '';
     if (text.isEmpty && reply.isEmpty) continue;
-    return _LastTurn(heard: text, reply: reply, result: '', when: clock(t['at'] as num?),
+    return _LastTurn(heard: text, reply: reply, when: clock(t['at'] as num?),
         who: t['kind'] == 'voice' ? 'YOU · SPOKEN' : 'YOU · TYPED');
   }
   return null;
 }
 
-/// "PC unreachable": the light off, when it was last seen, and the Tailscale hint away from home (F149).
-class _OfflineNote extends StatelessWidget {
-  const _OfflineNote(this.link);
-  final PcLink link;
-
-  @override
-  Widget build(BuildContext context) {
-    final seen = link.lastSeen;
-    final words = switch (link.state) {
-      LinkState.connecting => 'Connecting to the PC…',
-      LinkState.removed => 'This phone was removed on the PC. Forget this PC and pair again.',
-      _ => 'PC unreachable${seen == null ? '' : ' (last seen ${TimeOfDay.fromDateTime(seen).format(context)})'}. '
-          'Nothing is queued: say it again once it is back.'
-          '${link.info.tailscale == null ? '' : ' Not on your home Wi-Fi? Turn on Tailscale on this phone.'}',
-    };
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Note(words, light: link.state == LinkState.connecting),
-      if (link.state == LinkState.offline) ...[
-        const SizedBox(height: 10),
-        Center(child: PressButton(label: 'Try again', height: 42, onTap: link.connect)),
-      ],
-    ]);
-  }
-}
-
-/// The last turn: what you said, what Jarvis answered, and what it did; [when] is its time for an older turn.
+/// The last turn: what you said and what Jarvis answered; [when] is its time for an older turn. (What an action
+/// did shows in the note bubble above the dock, which hides by itself: F172.)
 class _LastTurn extends StatelessWidget {
-  const _LastTurn({required this.heard, required this.reply, required this.result, required this.who,
-      required this.when});
-  final String heard, reply, result, who, when;
+  const _LastTurn({required this.heard, required this.reply, required this.who, required this.when});
+  final String heard, reply, who, when;
 
   @override
   Widget build(BuildContext context) {
@@ -232,14 +254,6 @@ class _LastTurn extends StatelessWidget {
             if (reply.isNotEmpty) said('JARVIS', reply, muted: true),
           ],
         )),
-        if (result.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Row(children: [
-            Icon(Icons.check_rounded, size: 18, color: look.green),
-            const SizedBox(width: 8),
-            Expanded(child: Text(result, style: TextStyle(fontSize: 12.5, color: look.ink2))),
-          ]),
-        ],
       ]),
     ));
   }
@@ -279,8 +293,8 @@ class QuestionCard extends StatelessWidget {
 
 // ---------- Chat ----------
 
-/// One line of the chat: your words or Jarvis's, with the time.
-typedef _Line = ({String text, bool mine, bool spoken, String when});
+/// One line of the chat: your words or Jarvis's, with the time; or a screenshot the PC sent (D177).
+typedef _Line = ({String text, bool mine, bool spoken, String when, Picture? picture});
 
 /// The conversation: the PC's recent turns (history), then the turn happening now. Newest at the bottom, and only
 /// the bubbles on screen are built (F151). Pull down at the top to reload; "Latest" jumps back down; hold a bubble
@@ -314,24 +328,38 @@ class _ChatPageState extends State<ChatPage> {
     super.dispose();
   }
 
-  /// The lines to show, newest first (the list is reversed).
+  /// The lines to show, newest first (the list is reversed). Screenshots sit among the turns by time; one that came
+  /// during the turn still going on shows after that turn's words.
   List<_Line> _lines() {
     final jarvis = widget.jarvis;
-    final lines = <_Line>[];
+    final timed = <(double, _Line)>[];
     for (final t in jarvis.turns) {
       final text = (t['text'] as String?) ?? '';
       final reply = (t['reply'] as String?) ?? '';
-      final when = clock(t['at'] as num?);
-      if (text.isNotEmpty) lines.add((text: text, mine: true, spoken: t['kind'] == 'voice', when: when));
-      if (reply.isNotEmpty) lines.add((text: reply, mine: false, spoken: false, when: when));
+      final at = ((t['at'] as num?) ?? 0).toDouble();
+      final when = clock(at);
+      if (text.isNotEmpty) {
+        timed.add((at, (text: text, mine: true, spoken: t['kind'] == 'voice', when: when, picture: null)));
+      }
+      if (reply.isNotEmpty) timed.add((at, (text: reply, mine: false, spoken: false, when: when, picture: null)));
     }
+    final lastAt = timed.isEmpty ? 0.0 : timed.last.$1;
+    final newer = <_Line>[]; // pictures after the last finished turn: they belong to the turn now
+    for (final p in jarvis.pictures) {
+      final line = (text: p.caption, mine: false, spoken: false, when: clock(p.at), picture: p);
+      p.at > lastAt ? newer.add(line) : timed.add((p.at, line));
+    }
+    timed.sort((a, b) => a.$1.compareTo(b.$1)); // stable: a turn's words stay before its reply
+    final lines = [for (final t in timed) t.$2];
     // the turn now, until it is finished and arrives in the history
     final last = jarvis.turns.isEmpty ? null : jarvis.turns.last['text'];
     if (jarvis.heard.isNotEmpty && jarvis.heard != last) {
-      lines.add((text: jarvis.heard, mine: true, spoken: jarvis.spoken, when: 'now'));
-      if (jarvis.reply.isNotEmpty) lines.add((text: jarvis.reply, mine: false, spoken: false, when: 'now'));
+      lines.add((text: jarvis.heard, mine: true, spoken: jarvis.spoken, when: 'now', picture: null));
+      if (jarvis.reply.isNotEmpty) {
+        lines.add((text: jarvis.reply, mine: false, spoken: false, when: 'now', picture: null));
+      }
     }
-    return lines.reversed.toList();
+    return [...lines, ...newer].reversed.toList();
   }
 
   /// Pulled far enough past the top and let go: reload the history from the PC.
@@ -377,7 +405,8 @@ class _ChatPageState extends State<ChatPage> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(14, 6, 14, 16),
               itemCount: lines.length,
-              itemBuilder: (context, i) => Padding(padding: const EdgeInsets.only(top: 10), child: _Bubble(lines[i])),
+              itemBuilder: (context, i) => Padding(padding: const EdgeInsets.only(top: 10),
+                  child: lines[i].picture != null ? PictureBubble(lines[i].picture!) : _Bubble(lines[i])),
             ),
           ),
           // "Latest": back to the newest message after scrolling up
@@ -400,22 +429,11 @@ class _Bubble extends StatelessWidget {
   const _Bubble(this.line);
   final _Line line;
 
-  /// Copy the bubble's text, with a buzz and a short note at the bottom.
+  /// Copy the bubble's text, with a buzz and a short note bubble above the dock.
   void _copy(BuildContext context) {
     Clipboard.setData(ClipboardData(text: line.text));
     HapticFeedback.mediumImpact();
-    final look = Look.of(context);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text('Copied', style: TextStyle(color: look.onChoc)),
-        backgroundColor: look.barA,
-        behavior: SnackBarBehavior.floating,
-        // above the dock and the tab bar, never over them (F153)
-        margin: const EdgeInsets.fromLTRB(90, 0, 90, 150),
-        duration: const Duration(milliseconds: 1200),
-        shape: const StadiumBorder(),
-      ));
+    showBubble(context, 'Copied');
   }
 
   @override

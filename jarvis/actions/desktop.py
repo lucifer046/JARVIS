@@ -432,14 +432,61 @@ def _restore_clipboard(_args: dict, before: str) -> None:
     keymouse.copy(before)
 
 
+CLIPBOARD_MAX = 100_000  # characters, each way between the PC and a phone (D179)
+
+
+def _copy(args: dict) -> str:
+    """Put text on the PC's clipboard (also the phone's "Send clipboard to PC"), at most CLIPBOARD_MAX."""
+    text = str(args.get("text", ""))
+    if len(text) > CLIPBOARD_MAX:
+        raise ValueError(f"that text is too long for the clipboard (over {CLIPBOARD_MAX:,} characters)")
+    return keymouse.copy(text)
+
+
 register(Spec(
     kind="clipboard.copy", title="Copy text to the clipboard", risk="change",
-    run=lambda a: keymouse.copy(str(a.get("text", ""))),
+    run=_copy,
     describe=lambda a: f"copy \"{_short(a.get('text', ''))}\" to the clipboard",
     verify=lambda a, _: tools.DRY_RUN is not None or _eventually(lambda: keymouse.clipboard() == a.get("text")),
     snapshot=lambda a: keymouse.clipboard(), undo=_restore_clipboard,
     args={"text": "the text"},
     example={"text": "copied by the Jarvis usertest"},
+))
+
+# ---------- the PC's clipboard to a phone (v1.32, D179) ----------
+
+# Set by main.py from the phone listener (actions may not import ipc/): send(device_id, text) -> bool,
+# connected() -> set of device ids with a live link. None while phone access is off.
+PHONE: dict = {"send": None, "connected": None}
+
+
+def clipboard_to_phone(args: dict) -> str:
+    """Send the PC's clipboard text to a phone: args["device"], or the one phone connected. The text goes on that
+    phone's own link only (never the bus) and is never logged: it may be a password, which is also why a phone
+    must give its fingerprint first (policy.PHONE_ALWAYS_ASK)."""
+    connected = PHONE["connected"]() if PHONE["connected"] else set()
+    device = str(args.get("device") or "")
+    if not device:
+        if len(connected) != 1:
+            raise RuntimeError("No phone is connected" if not connected else
+                               "More than one phone is connected: ask from the phone that should get it")
+        device = next(iter(connected))
+    text = keymouse.clipboard()
+    if not text:
+        raise RuntimeError("Your PC's clipboard is empty (or holds a picture, which isn't sent)")
+    if len(text) > CLIPBOARD_MAX:
+        raise RuntimeError(f"Your PC's clipboard is too long to send (over {CLIPBOARD_MAX:,} characters)")
+    if PHONE["send"] is None or not PHONE["send"](device, text):
+        raise RuntimeError("No phone is connected to get it")
+    return f"Sent your clipboard to your phone ({len(text)} characters)."
+
+
+register(Spec(
+    kind="clipboard.to_phone", title="Send the PC's clipboard to your phone", risk="change",
+    run=clipboard_to_phone,
+    describe=lambda a: "send your PC's clipboard to your phone",  # never the text itself
+    args={"device": "(optional) the phone's id; else the one phone connected"},
+    example={},
 ))
 
 register(Spec(

@@ -46,7 +46,8 @@ class _PressButtonState extends State<PressButton> {
           HapticFeedback.selectionClick();
           widget.onTap!();
         },
-        child: AnimatedScale(
+        // the label above is what TalkBack says; the words drawn inside would be read a second time (live test)
+        child: ExcludeSemantics(child: AnimatedScale(
           scale: _down ? 0.96 : 1,
           duration: motion(context, fast),
           curve: ease,
@@ -63,7 +64,7 @@ class _PressButtonState extends State<PressButton> {
               ]),
             ),
           ),
-        ),
+        )),
       ),
     );
   }
@@ -170,12 +171,13 @@ class _Slider<T> extends StatelessWidget {
                     HapticFeedback.selectionClick();
                     onChanged(c.value);
                   },
-                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  // the label above is what TalkBack says; the drawn words would be read twice (live test 11-25)
+                  child: ExcludeSemantics(child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                     Icon(c.icon, size: 18, color: c.value == value ? on : off),
                     const SizedBox(width: 6),
                     Flexible(child: Text(c.label, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13,
                         fontWeight: FontWeight.w500, color: c.value == value ? on : off))),
-                  ]),
+                  ])),
                 ),
               )),
           ])),

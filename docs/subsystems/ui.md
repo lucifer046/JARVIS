@@ -181,7 +181,8 @@ Excluded: Electron/Tauri (RAM, §7), SPA frameworks with a runtime build, any CD
 > QR (addresses, port, certificate fingerprint, a one-time code valid **120 s**, one try); the phone pins the
 > self-signed certificate's SHA-256; both screens show a 6-digit check and the PC confirms. Each phone has a device
 > token (stored hashed) and an approval key (in the Android Keystore behind the fingerprint): a phone's yes to a
-> question counts only with that signature (`POST /api/answer`). Phones may send only the commands in `PHONE_OK`;
+> question counts only with that signature (`POST /api/answer`). Phones may send only the commands in `PHONE_OK`
+> (v1.32, D179, adds `pc_status` for the status card and `inbox` for the bell);
 > origin `remote:<device-id>`. Files, screen and voice frames: [phone-control.md](../planning/phone-control.md).
 - **Single source of truth stays the daemon.** The Web UI contains no business logic: it renders state by **revision number** (drops older revisions) and sends the same commands as `jarvis-ctl` (`talk`, `cancel`, `answer yes|no <token>`, `set …`, `ask <text>`). The latched-pre-boot-read bug (Kayra) is avoided by "subscribe, then re-read".
 - **Bind:** `127.0.0.1` by default. LAN/phone access is an explicit toggle (`ui.remote = off|lan|tailscale`), off until paired.

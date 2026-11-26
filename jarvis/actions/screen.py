@@ -8,6 +8,10 @@ Clicking by visible text (Kayra's rules): the whole phrase, a fresh look every t
 picture), exactly one match or you say which one ("the second Save"), never Jarvis's own overlay,
 and a click on a risky word ("Send", "Delete", "Pay" …) always asks first, at every safety level.
 
+screen.peek (v1.32, D177) takes a picture of a workspace or one window for services/screen_peek.py: risk "read"
+because the screen ends exactly as it was (it switches there and straight back), so it never asks, at any level.
+The picture stays in memory (PEEKS, collected once by the service) and never reaches the audit log.
+
 screen.point (v1.30, D141) is the screen agent's click: a point the agent found by looking at the screen. The
 pointer glides there so you can see it, then clicks. It names what it presses (the agent's label), so the same
 risky-word rule applies; a point with no label always asks. Only the screen agent (services/screen_agent.py)
@@ -207,4 +211,40 @@ register(Spec(
     describe=lambda a: f"take a screenshot of the {a.get('what', 'screen')}",
     args={"what": "screen | window | region (you drag a box)"},
     example={"what": "window"},
+))
+
+
+# ---------- screen peek (v1.32, D177) ----------
+
+PEEKS: dict = {}  # ticket -> screen.Peek, collected once by services/screen_peek.py (the gate returns only words)
+
+
+def _peek(args: dict) -> str:
+    """Take the picture (hands/screen.peek); keep it under the caller's ticket; say what was taken."""
+    from jarvis.actions import share  # a sibling module; only asked whether a share is running
+
+    sharing = bool(share.STATE.get("sharing") or share.STATE.get("starting"))
+    found = screen.peek(str(args.get("workspace") or ""), str(args.get("app") or ""),
+                        "png" if args.get("fmt") == "png" else "jpeg", sharing)
+    if args.get("ticket"):
+        PEEKS[str(args["ticket"])] = found
+    if not found.image:
+        return f"{found.caption[:1].upper() + found.caption[1:]} is empty."
+    return f"Took a picture of {found.caption} ({len(found.image) // 1024} KB)."
+
+
+def _peek_words(args: dict) -> str:
+    """'look at workspace 2' / 'look at Chrome' / 'look at the screen', for the audit and the companion."""
+    if args.get("app"):
+        return f"look at {args['app']}"
+    return f"look at workspace {args['workspace']}" if args.get("workspace") else "look at the screen"
+
+
+register(Spec(
+    kind="screen.peek", title="Look at a workspace or a window", risk="read",
+    run=_peek, describe=_peek_words,
+    args={"workspace": "1-10 (optional)", "app": "a window's app or title words (optional)",
+          "fmt": "optional: jpeg (the phone) | png (Claude)",
+          "ticket": "optional: where the picture is kept for the caller"},
+    example={},  # the screen as it is now: nothing switches, the picture is dropped
 ))

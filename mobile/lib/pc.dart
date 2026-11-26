@@ -19,6 +19,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 const _tryTimeout = Duration(milliseconds: 1500); // each address gets 1.5 s before the other is tried
+const _fileTimeout = Duration(seconds: 15); // a file transfer's start over mobile data may take a while
 const _pingEvery = Duration(seconds: 15);
 const _maxBackoff = Duration(seconds: 15);
 
@@ -199,6 +200,88 @@ class PcLink extends ChangeNotifier {
         body: args);
     if (body['ok'] != true) throw StateError((body['error'] ?? 'HTTP $status').toString());
     return body['result'];
+  }
+
+  // ---------- files (v1.32, D179) ----------
+
+  /// The URL of one files route, every part encoded (names may hold spaces, "#", "?" or any letters).
+  Uri _filesUrl(List<String> segments, [Map<String, String>? query]) {
+    final url = base;
+    if (url == null) throw StateError('The PC is not reachable right now.');
+    return Uri.parse(url).replace(pathSegments: segments, queryParameters: query);
+  }
+
+  /// GET /files/{folder}?path=: the rows of one PC folder ({name, dir, size, modified}); "" folder = the list of
+  /// shared folders ({folders: [...]}).
+  Future<dynamic> files(String folder, [String path = '']) async {
+    final url = folder.isEmpty ? _filesUrl(['files']) : _filesUrl(['files', folder], {'path': path});
+    final (status, body) = await request(_client, 'GET', url, token: info.token);
+    if (body['ok'] != true) throw StateError((body['error'] ?? 'HTTP $status').toString());
+    return body['result'];
+  }
+
+  /// Download one PC file into [target], reporting (bytes so far, total). A connection that breaks midway is picked
+  /// up where it stopped (an HTTP range), up to 3 tries; the file is complete when this returns.
+  Future<void> download(String folder, String path, File target,
+      {void Function(int got, int total)? onProgress}) async {
+    final url = _filesUrl(['files', folder, 'download'], {'path': path});
+    for (var attempt = 0; attempt < 3; attempt++) {
+      var have = await target.exists() ? await target.length() : 0;
+      final req = await _client.getUrl(url).timeout(_fileTimeout);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${info.token}');
+      if (have > 0) req.headers.set(HttpHeaders.rangeHeader, 'bytes=$have-');
+      final res = await req.close().timeout(_fileTimeout);
+      if (res.statusCode != 200 && res.statusCode != 206) {
+        final text = await res.transform(utf8.decoder).join();
+        final error = (text.isNotEmpty ? jsonDecode(text) : {})['error'];
+        throw StateError('${error ?? 'The PC refused the download (HTTP ${res.statusCode}).'}');
+      }
+      if (res.statusCode == 200) have = 0; // the PC sent it all again: start the file over
+      final total = res.contentLength < 0 ? -1 : have + res.contentLength;
+      final sink = target.openWrite(mode: have > 0 ? FileMode.append : FileMode.write);
+      try {
+        await for (final chunk in res) {
+          sink.add(chunk);
+          have += chunk.length;
+          onProgress?.call(have, total);
+        }
+        await sink.close();
+        if (total < 0 || have >= total) return;
+      } on IOException {
+        await sink.close(); // a cut connection (Wi-Fi to mobile data …): keep what came and ask for the rest
+      }
+    }
+    throw StateError('The download kept breaking off. Try again: it continues where it stopped.');
+  }
+
+  /// Send one phone file to the PC (POST /files/upload, multipart field "file"), reporting (bytes sent, total).
+  /// It lands in ~/Downloads/From phone/ through the PC's gate; returns what the PC said.
+  Future<String> upload(File file, String name, {void Function(int sent, int total)? onProgress}) async {
+    final url = _filesUrl(['files', 'upload']);
+    final boundary = 'jarvis-${DateTime.now().microsecondsSinceEpoch}';
+    // the name is percent-encoded inside the quotes: the PC decodes it (phone_files.upload)
+    final head = utf8.encode('--$boundary\r\nContent-Disposition: form-data; name="file"; '
+        'filename="${Uri.encodeComponent(name).replaceAll('%20', ' ')}"\r\n'
+        'Content-Type: application/octet-stream\r\n\r\n');
+    final tail = utf8.encode('\r\n--$boundary--\r\n');
+    final size = await file.length();
+    final req = await _client.postUrl(url).timeout(_fileTimeout);
+    req.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${info.token}');
+    req.headers.contentType = ContentType('multipart', 'form-data', parameters: {'boundary': boundary});
+    req.contentLength = head.length + size + tail.length;
+    req.add(head);
+    var sent = 0;
+    await for (final chunk in file.openRead()) {
+      req.add(chunk);
+      sent += chunk.length;
+      onProgress?.call(sent, size);
+    }
+    req.add(tail);
+    final res = await req.close();
+    final text = await res.transform(utf8.decoder).join();
+    final body = text.isNotEmpty ? jsonDecode(text) as Map<String, dynamic> : <String, dynamic>{};
+    if (body['ok'] != true) throw StateError('${body['error'] ?? body['result'] ?? 'HTTP ${res.statusCode}'}');
+    return '${body['result']}';
   }
 
   /// Close for good (the app forgets this PC, or shuts down).

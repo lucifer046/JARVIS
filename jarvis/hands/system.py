@@ -158,18 +158,37 @@ def ip_address() -> str:
             return "You're not connected to a network."
 
 
-def cpu_load() -> str:
-    """CPU use over a short sample of /proc/stat (0.2 s)."""
+def _cpu_busy() -> float:
+    """Percent of CPU time busy over a short sample of /proc/stat (0.2 s)."""
     def sample() -> tuple[int, int]:
         """(idle, total) jiffies since boot."""
-        numbers = [int(n) for n in _read(Path("/proc/stat")).splitlines()[0].split()[1:]]
-        return numbers[3] + numbers[4], sum(numbers)
+        jiffies = [int(n) for n in _read(Path("/proc/stat")).splitlines()[0].split()[1:]]
+        return jiffies[3] + jiffies[4], sum(jiffies)
 
     idle1, total1 = sample()
     time.sleep(0.2)
     idle2, total2 = sample()
-    busy = 100 * (1 - (idle2 - idle1) / max(1, total2 - total1))
-    return f"The CPU is {busy:.0f} % busy across {os.cpu_count()} cores."
+    return 100 * (1 - (idle2 - idle1) / max(1, total2 - total1))
+
+
+def cpu_load() -> str:
+    """CPU use over a short sample of /proc/stat (0.2 s)."""
+    return f"The CPU is {_cpu_busy():.0f} % busy across {os.cpu_count()} cores."
+
+
+def numbers() -> dict:
+    """The PC's state as numbers for the phone's status card (v1.32, D179): battery % and charging (None when the
+    PC has no battery), CPU busy % and memory used %. Takes ~0.2 s (the CPU sample): call it off the event loop."""
+    cells = sorted(POWER_SUPPLY.glob("BAT*"))
+    level = _read(cells[0] / "capacity") if cells else ""
+    state = _read(cells[0] / "status").lower() if cells else ""
+    info = dict(re.findall(r"^(\w+):\s+(\d+)", _read(Path("/proc/meminfo")), re.M))
+    total = int(info.get("MemTotal", 0))
+    used = 100 * (total - int(info.get("MemAvailable", total))) / max(1, total)
+    return {"battery": int(level) if level.isdigit() else None,
+            # "Full" counts as charging: it is plugged in
+            "charging": state in ("charging", "full") if cells else None,
+            "cpu": round(_cpu_busy()), "memory": round(used)}
 
 
 def top_process(by: str = "cpu") -> str:

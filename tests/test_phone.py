@@ -130,6 +130,9 @@ def test_the_phone_settings_have_their_defaults():
     assert config.get("phone.enabled") is False and config.get("phone.port") == 8766
     buttons = config.get("phone.quick_buttons")
     assert {"label": "Volume up", "text": "volume up"} in buttons and all(b["label"] and b["text"] for b in buttons)
+    # the owner, 11-25: an Unmute beside Mute, and every button's words are a rule (instant, no brain)
+    labels = [b["label"] for b in buttons]
+    assert labels.index("Unmute") == labels.index("Mute") + 1
     assert paths.config_file().exists()
 
 

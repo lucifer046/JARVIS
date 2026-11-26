@@ -20,9 +20,12 @@ Routes:
   POST /api/<command>   the same commands as the web UI, from an allowlist (PHONE_OK)
   GET  /ws              live events (the web UI's), plus voice: see `on_text` / `on_binary`
   files and the screen: ipc/phone_files.py
+A screen peek's picture (D177) goes only to the phone it is for, as a "picture" message on that link
+(send_picture), never through the bus.
 """
 
 import asyncio
+import base64
 import contextlib
 import json
 import socket
@@ -32,13 +35,13 @@ from dataclasses import dataclass, field
 
 from aiohttp import WSMsgType, web
 
-from jarvis.actions import gate, notes, policy
+from jarvis.actions import gate, policy
 from jarvis.audio.handsfree import Tap
 from jarvis.audio.network import PhoneSink
 from jarvis.core import config, log, tasks
 from jarvis.core.events import Bus
 from jarvis.hands import timers
-from jarvis.ipc import devices, phone_files
+from jarvis.ipc import devices, phone_clipboard, phone_files, phone_inbox
 from jarvis.ipc.web import read_json
 
 logger = log.get("phone")
@@ -49,17 +52,19 @@ PHONE_OK = {"ping", "status", "ask", "say", "stop", "cancel", "do", "undo", "act
             "task_cancel", "settings", "set", "today", "ram", "brains", "earcon", "fresh", "switch", "wrong",
             "audition", "memories", "research_list", "research_get", "diagnosis", "whatsapp_unread",
             # v1.32 part 1 (D175): the phone's Settings screen
-            "settings_schema", "vocab", "handsfree", "whatsapp", "whatsapp_sent", "whatsapp_check"}
+            "settings_schema", "vocab", "handsfree", "whatsapp", "whatsapp_sent", "whatsapp_check",
+            # the rest of v1.32 (D179): the status card on Home, the inbox under the bell
+            "pc_status", "inbox",
+            # D180: the clipboard switch may be turned OFF from the phone; on needs the fingerprint (SIGNED_OK)
+            "clipboard_sync"}
 # D175: changes the PC keeps for the owner alone; from a phone only through POST /api/signed, with a fingerprint
 # signature over exactly that command and its arguments (run with origin "signed:<device id>", gate.by_owner)
-SIGNED_OK = {"level", "whatsapp_mode", "whatsapp_periodic", "whatsapp_limits"}
+SIGNED_OK = {"level", "whatsapp_mode", "whatsapp_periodic", "whatsapp_limits", "clipboard_sync"}
 RATE_PER_MIN = 120  # requests a minute per phone; more get 429 (a stuck or stolen app can't flood Jarvis)
 MIC_CHUNK = 1600  # bytes = 50 ms of 16 kHz 16-bit mono: the chunk size the Listener expects
 ANSWER_WAIT_S = 1.0  # how long /api/answer waits for the result before replying (the rest comes as events)
 REBIND_S = 60  # how often the addresses are checked (Tailscale coming up, a new Wi-Fi address)
-ALERT_GAP_S = 30  # at most one alert of each kind this often
 DEVICE = phone_files.DEVICE  # the logged-in phone, set by guard() on each request
-ALERTS = {"confirm": "Jarvis needs your yes", "phone_pairing": "A new phone is pairing"}  # bus event -> title
 
 
 # ---------- one phone's live connection ----------
@@ -93,7 +98,8 @@ class PhoneServer:
         self.sites: dict[str, web.SockSite] = {}
         self.jobs: list[asyncio.Task] = []
         self.calls: dict[str, deque] = {}  # device id -> times of its recent requests (rate limit)
-        self.sent: dict[str, float] = {}  # alert kind -> when it was last pushed
+        self.clipboard = phone_clipboard.Feed()  # D180: the PC's clipboard for phones that switched it on
+        self.alerts = phone_inbox.Alerts(self)  # questions, reminders, tasks -> the inbox, the open app, a push
         self.viewing: dict[str, float] = {}  # device id -> until when it may see the screen (phone_files.py)
         self.claim_n = 0  # counts claims of the voice: a late release from an older turn can't undo a newer one
         self.loop: asyncio.AbstractEventLoop | None = None
@@ -105,7 +111,7 @@ class PhoneServer:
         app = web.Application(middlewares=[self.guard], client_max_size=phone_files.UPLOAD_MAX)
         app.add_routes([web.post("/api/pair", self.pair), web.get("/api/hello", self.hello),
                         web.post("/api/answer", self.answer), web.post("/api/signed", self.signed),
-                        *phone_files.routes(self),
+                        *phone_files.routes(self), phone_clipboard.route(self, phone_files.DEVICE),
                         web.post("/api/{command}", self.command), web.get("/ws", self.websocket)])
         if self.revoked not in devices.REVOKED:
             devices.REVOKED.append(self.revoked)
@@ -143,9 +149,9 @@ class PhoneServer:
         if self.runner is None:
             self.runner = web.AppRunner(self.app(), access_log=None)  # no access log: tokens never reach a file
             await self.runner.setup()
-            self.jobs = [asyncio.create_task(self.rebind_loop()), asyncio.create_task(self.alerts())]
-            tasks.ON_FINISH.append(self.task_finished)
-            timers.ON_DUE.append(self.timer_due)
+            self.jobs = [asyncio.create_task(self.rebind_loop()), asyncio.create_task(self.alerts.watch())]
+            tasks.ON_FINISH.append(self.alerts.task_finished)
+            timers.ON_DUE.append(self.alerts.timer_due)
         await self.bind()
         return sorted(self.sites)
 
@@ -188,10 +194,11 @@ class PhoneServer:
         for job in self.jobs:
             job.cancel()
         self.jobs = []
+        await self.clipboard.stop()
         with contextlib.suppress(ValueError):
-            tasks.ON_FINISH.remove(self.task_finished)
+            tasks.ON_FINISH.remove(self.alerts.task_finished)
         with contextlib.suppress(ValueError):
-            timers.ON_DUE.remove(self.timer_due)
+            timers.ON_DUE.remove(self.alerts.timer_due)
         for site in self.sites.values():
             await site.stop()
         self.sites = {}
@@ -221,6 +228,28 @@ class PhoneServer:
     def connected(self) -> set[str]:
         """The ids of phones with a live connection now."""
         return {link.device.id for link in self.links}
+
+    def send(self, device_id: str | None, message: dict) -> bool:
+        """One message on the phone links only, never on the bus (the web UI, the socket and other phones never get
+        it): to that phone, or to every phone with device_id None. Safe from any thread (actions and timers run on
+        worker threads; an asyncio queue is not thread-safe). False when no such phone is connected."""
+        links = [link for link in self.links if device_id in (None, link.device.id) and not link.ws.closed]
+        text = json.dumps({"v": 1, **message})
+        for link in links:  # the same phone may have two links for a moment while it reconnects
+            if self.loop:
+                self.loop.call_soon_threadsafe(link.out.put_nowait, text)
+            else:  # not started (tests): the caller is on the only thread there is
+                link.out.put_nowait(text)
+        return bool(links)
+
+    def send_picture(self, device_id: str, caption: str, jpeg: bytes) -> bool:
+        """A screen peek's picture to that one phone (D177, services/screen_peek.py)."""
+        return self.send(device_id, {"event": "picture", "caption": caption, "at": round(time.time(), 3),
+                                     "jpeg": base64.b64encode(jpeg).decode()})
+
+    def send_clipboard(self, device_id: str, text: str) -> bool:
+        """The PC's clipboard to that one phone (D179, the clipboard.to_phone action); never logged."""
+        return self.send(device_id, {"event": "clipboard", "text": text})
 
     def revoked(self, device_id: str) -> None:
         """devices.revoke() hook: cut that phone's live connection at once (not at its next request)."""
@@ -447,45 +476,3 @@ class PhoneServer:
         if self.conv.outputs.phone is link.sink:
             link.sink.stop()
             self.release(link)
-
-    # ---------- alerts while the app is closed ----------
-
-    async def alerts(self) -> None:
-        """Questions, reminders and new pairings -> a title-only push, when no phone is connected."""
-        events = self.bus.subscribe()
-        try:
-            while True:
-                event = await events.get()
-                title = ALERTS.get(str(event.get("event", "")))
-                if title:
-                    await self.push(event["event"], title)
-        finally:
-            self.bus.unsubscribe(events)
-
-    def timer_due(self, timer) -> None:
-        """timers.ON_DUE hook (the timer's thread): a timer or reminder is due -> "Reminder", never its words."""
-        if self.loop:
-            with contextlib.suppress(RuntimeError):
-                asyncio.run_coroutine_threadsafe(self.push("timer", "Reminder"), self.loop)
-
-    def task_finished(self, view: dict) -> None:
-        """tasks.ON_FINISH hook (a worker thread): a background task ended -> an alert."""
-        title = "Task finished" if view.get("status") == "done" else "Task failed"
-        if self.loop and view.get("status") in ("done", "failed"):
-            with contextlib.suppress(RuntimeError):
-                asyncio.run_coroutine_threadsafe(self.push("task", title), self.loop)
-
-    async def push(self, kind: str, title: str) -> bool:
-        """Send one alert through ntfy: TITLE ONLY (never message text, names or page content). Sent only when a
-        confirmed phone exists, none is connected, the topic is set, and not the same kind in the last 30 s."""
-        if self.links or not any(d["confirmed"] for d in devices.listing()) or not config.secret("NTFY_TOPIC"):
-            return False
-        if time.monotonic() - self.sent.get(kind, -ALERT_GAP_S) < ALERT_GAP_S:
-            return False
-        self.sent[kind] = time.monotonic()
-        try:
-            await asyncio.get_running_loop().run_in_executor(None, notes.send_push, title, "Jarvis")
-        except Exception as error:  # no network: the app shows the question when it next connects
-            logger.info("phone alert not sent: %s", error)
-            return False
-        return True

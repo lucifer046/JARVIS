@@ -331,7 +331,8 @@ def test_own_windows_are_never_targets(hypr):
     assert all(w.address != "0xa" for w in hyprland.windows())
 
 
-def test_volume_relative_capped_verified_and_undone(runner):
+def test_volume_relative_capped_verified_and_undone(runner, monkeypatch):
+    monkeypatch.setattr(tools, "have", lambda program: False)  # no Omarchy: the default speaker through wpctl
     state = {"volume": 0.95}
 
     def wpctl(args, timeout, stdin):
@@ -347,6 +348,54 @@ def test_volume_relative_capped_verified_and_undone(runner):
     assert outcome.message == "Volume 100." and state["volume"] == 1.0  # never above 100 %
     run(gate.undo())
     assert state["volume"] == 0.95
+
+
+class FakeSpeakers:
+    """pactl and Omarchy's sink resolver over two sinks: a DSP filter in front (the default) and the real speaker
+    under it, each with its own volume and mute (the owner's PC, 11-25)."""
+    REAL, FILTER = "alsa_output.pci-0000_65_00.6.analog-stereo", "effect_input.laptop_speaker_studio"
+
+    def __init__(self):
+        self.sinks = {self.REAL: [40, False], self.FILTER: [100, False]}
+
+    def __call__(self, args, timeout, stdin):
+        out = ""
+        if args[0] == "omarchy-audio-output-sink":
+            out = self.REAL
+        elif args[:2] == ["pactl", "get-sink-volume"]:
+            out = f"Volume: front-left: 26214 /  {self.sinks[args[2]][0]}% / -23.88 dB"
+        elif args[:2] == ["pactl", "get-sink-mute"]:
+            out = f"Mute: {'yes' if self.sinks[args[2]][1] else 'no'}"
+        elif args[:2] == ["pactl", "set-sink-volume"]:
+            self.sinks[args[2]][0] = int(args[3].rstrip("%"))
+        elif args[:2] == ["pactl", "set-sink-mute"]:
+            self.sinks[args[2]][1] = args[3] == "1"
+        else:
+            raise AssertionError(args)
+        return SimpleNamespace(returncode=0, stdout=out, stderr="")
+
+
+def test_volume_and_mute_change_the_real_speaker_the_keys_and_bar_use(monkeypatch):
+    """Live 11-25: Jarvis changed the DSP filter's level and mute (the default sink), so the top bar showed another
+    number and the keyboard's mute key (which toggles the real speaker) could not unmute it."""
+    speakers = FakeSpeakers()
+    monkeypatch.setattr(tools, "EXEC", speakers)
+    monkeypatch.setattr(tools, "have", lambda program: program == "omarchy-audio-output-sink")
+    assert media.set_volume("50") == 50
+    media.set_mute(True)
+    assert speakers.sinks == {FakeSpeakers.REAL: [50, True], FakeSpeakers.FILTER: [100, False]}
+    assert media.audio() == (50, True)
+    assert media.set_volume("+10") == 60 and speakers.sinks[FakeSpeakers.REAL] == [60, False]  # unmutes too
+
+
+def test_volume_up_never_lowers_a_speaker_above_100(monkeypatch):
+    """The keys go to 150 %: "volume up" at 120 % must not drop it to the old 100 % cap."""
+    speakers = FakeSpeakers()
+    speakers.sinks[FakeSpeakers.REAL][0] = 120
+    monkeypatch.setattr(tools, "EXEC", speakers)
+    monkeypatch.setattr(tools, "have", lambda program: program == "omarchy-audio-output-sink")
+    assert media.set_volume("+10") == 120
+    assert media.set_volume("-10") == 110
 
 
 def test_brightness_never_below_minimum(runner, monkeypatch):

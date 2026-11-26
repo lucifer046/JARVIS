@@ -383,7 +383,7 @@ def test_alerts_are_titles_only_and_only_when_the_app_is_closed(monkeypatch):
 
     async def check(client, server, conv):
         pair()
-        alerts = asyncio.create_task(server.alerts())
+        alerts = asyncio.create_task(server.alerts.watch())
         await asyncio.sleep(0)
         question = [Action("shell.run", {"command": "true"}, "voice")]
         conv.gate.ask(question, "Send 'secret plan' to Asha?", "voice")  # no topic yet: nothing
@@ -393,7 +393,7 @@ def test_alerts_are_titles_only_and_only_when_the_app_is_closed(monkeypatch):
         await asyncio.sleep(0.05)
         conv.gate.ask(question, "Again?", "voice")  # the same kind within 30 s: nothing
         await asyncio.sleep(0.05)
-        server.sent.clear()
+        server.alerts.sent.clear()
         ws = await client.ws_connect("/ws", headers=auth(pair("two")["token"]))
         await ws.receive_json()
         conv.gate.ask(question, "While the app is open?", "voice")  # a phone is connected: nothing

@@ -5,6 +5,7 @@
     screen.find(words, "send", ordinal=1)         # where "Send" is, in screen coordinates
     screen.save_screenshot("screen")              # a picture you asked for (kept, and on the clipboard)
     screen.screen_shot()                          # the focused screen with a grid, for the screen agent (v1.30)
+    screen.peek(workspace="2", fmt="jpeg")        # another workspace or one window, for the phone (v1.32, D177)
 
 How text is read (D55): `grim` takes only the focused window, at 2 image pixels per screen point
 (sharp text on a normal screen; this laptop is already 2.25×), then the picture is turned grey
@@ -18,6 +19,7 @@ text is never written to a log. Jarvis's own overlay is never read or clicked.
 import csv
 import io
 import re
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -374,3 +376,113 @@ def phone_picture(width: int = 1080) -> tuple[bytes, str]:
         return file.read_bytes(), ""
     finally:
         file.unlink(missing_ok=True)
+
+
+# ---------- screen peek: another workspace or one window (v1.32, D177) ----------
+
+PEEK_WIDTH = {"jpeg": 1080, "png": 1024}  # the phone's picture (~150 KB at q70); the picture Claude reads
+FRAME_WAIT_S = 0.04  # after the switch, before grim: the new workspace's first frame (measured: usertests/screen.py)
+_PEEK_LOCK = threading.Lock()  # two peeks never mix their switches
+
+
+@dataclass
+class Peek:
+    """One peek, kept in memory only (never written to disk or a log)."""
+    image: bytes  # the picture (JPEG for the phone, PNG for Claude); b"" when nothing was taken
+    caption: str  # what it shows, for the answer: "workspace 2", "Chrome"
+    titles: list  # "app: title" of each window it shows, for Claude and the no-brain answer
+    private: str = ""  # the title of a private window on it ('' when none)
+    switched: bool = False  # True when Jarvis switched there and back
+    ms: dict | None = None  # timings: switch, capture, back (the usertest prints them)
+
+
+def _shown() -> dict:
+    """Workspace name -> the monitor showing it now (one entry per monitor)."""
+    return {str((m.get("activeWorkspace") or {}).get("name", "")): m for m in hyprland.ask("monitors")}
+
+
+def _pick_window(app: str) -> hyprland.Window:
+    """The one window whose app or title has these words. Minimized: refused (it isn't drawn); several on
+    different workspaces: asks which; none: says so."""
+    words = app.lower().strip()
+    found = [w for w in hyprland.windows(hidden=True) if words in f"{w.app} {w.title}".lower()]
+    if not found:
+        raise LookupError(f"I can't find a window for {app}")
+    places = sorted({w.workspace for w in found})
+    if len(places) > 1:
+        raise LookupError(f"{app} is open on workspaces {' and '.join(places)}. Which one?")
+    window = found[0]  # most recently used first
+    if window.workspace.startswith("special:"):
+        raise PermissionError(f"{app} is minimized, so I can't see it")
+    return window
+
+
+def peek(workspace: str = "", app: str = "", fmt: str = "jpeg", sharing: bool = False) -> Peek:
+    """A picture of a workspace (switched to and straight back when it isn't on screen), of one window (`app`),
+    or of the screen as it is (neither). fmt: "jpeg" for the phone, "png" for Claude.
+    Refuses (PermissionError) a locked PC, a minimized window, and switching during a screen share (`sharing`:
+    the call would see the other workspace). The caller decides what to do with a private window (Peek.private).
+    Always switches back, refocuses the same window and restores the slide, whatever fails in between."""
+    if hyprland.locked():
+        raise PermissionError("your PC is locked, so I can't see it")
+    shown = _shown()
+    here = next((name for name, m in shown.items() if m.get("focused")), "")
+    window = _pick_window(app) if app else None
+    target = window.workspace if window else (str(workspace) if workspace else here)
+    # the window is named with the owner's own words ("Chrome"): its class may be "google-chrome"
+    caption = app.strip()[:1].upper() + app.strip()[1:] if window else (
+        "your screen" if target == here and not workspace else f"workspace {target}")
+    on_it = [w for w in hyprland.windows() if w.workspace == target]
+    if not on_it and not window:
+        return Peek(b"", caption, [])  # an empty workspace: nothing to switch to or show
+    shows = [window] if window else on_it
+    titles = [f"{w.app.split('.')[-1]}: {w.title[:60]}" for w in shows]
+    private = private_window(shows)
+    monitor = shown.get(target)
+    switch = monitor is None  # not on any monitor now: switch the focused one there and back
+    if switch and sharing:
+        raise PermissionError("you're sharing your screen, so I won't switch workspaces now")
+    monitor = monitor or shown[here]
+    w, h = round(monitor["width"] / monitor["scale"]), round(monitor["height"] / monitor["scale"])
+    x, y = monitor["x"], monitor["y"]
+    if window:  # just that window (cropped to the monitor it is drawn on)
+        x, y, w, h = window.box
+    scale = PEEK_WIDTH[fmt] / w if not window else min(PEEK_WIDTH[fmt] / w, 1.0)
+    with _PEEK_LOCK:
+        image, ms = _switch_and_grab(target if switch else "", here, (x, y, w, h), scale, fmt)
+    return Peek(image, caption, titles, private, switch, ms)
+
+
+def _switch_and_grab(target: str, home: str, area: tuple, scale: float, fmt: str) -> tuple[bytes, dict]:
+    """(picture, timings): switch to `target` (unless ''), wait a frame, grim the area, switch back to `home` and
+    refocus the window that was in front. The way back is in `finally`: an error never leaves you elsewhere."""
+    started = time.monotonic()
+    ms: dict = {}
+    front = hyprland.active() if target else None
+    slide = None
+    folder = paths.runtime_dir()  # RAM (the runtime folder); the file is deleted at once
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    file = folder / f"peek-{time.time_ns()}.{fmt}"
+    try:
+        if target:
+            slide = hyprland.workspace_slide()
+            hyprland.set_workspace_slide(slide, False)
+            hyprland.go_to_workspace(target)
+            time.sleep(FRAME_WAIT_S)
+            ms["switch"] = round((time.monotonic() - started) * 1000)
+        x, y, w, h = area
+        quality = ["-q", "70"] if fmt == "jpeg" else []
+        tools.read(["grim", "-s", f"{scale:.4f}", "-t", fmt, *quality, "-g", f"{x},{y} {w}x{h}", str(file)],
+                   timeout=10)
+        ms["capture"] = round((time.monotonic() - started) * 1000)
+        return file.read_bytes(), ms
+    finally:
+        file.unlink(missing_ok=True)
+        if target:
+            try:
+                hyprland.go_to_workspace(home)
+                if front and front.workspace == home:
+                    hyprland.focus(front)
+            finally:
+                hyprland.set_workspace_slide(slide, True)
+            ms["back"] = round((time.monotonic() - started) * 1000)

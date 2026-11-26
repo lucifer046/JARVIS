@@ -109,7 +109,7 @@ uv run ruff check .
 
 ## Build status
 
-Jarvis is built step by step, from [BUILD-ORDER](docs/overview/BUILD-ORDER.md). **v1.1 to v1.27 are done (plus the hearing upgrade; in v1.26 KDE Connect was deferred by the owner); v1.30 (the screen agent) is done in code; the gesture accuracy upgrade is done (tuned on your recorded hand); v1.28 (phone access, PC side), v1.31 (the phone app, part 1) and v1.33 (its redesign in the web UI's look, with its own icon) are done; next are v1.32 (the app, part 2) and v1.29.** Every finished step has its own log in [updates/v1](updates/v1/README.md).
+Jarvis is built step by step, from [BUILD-ORDER](docs/overview/BUILD-ORDER.md). **v1.1 to v1.27 are done (plus the hearing upgrade; in v1.26 KDE Connect was deferred by the owner); v1.30 (the screen agent) is done in code; the gesture accuracy upgrade is done (tuned on your recorded hand); v1.28 (phone access, PC side), v1.31 (the phone app, part 1), v1.33 (its redesign in the web UI's look, with its own icon) and v1.32 (the app, part 2: Settings, screen peek, Files, clipboard, Share to Jarvis, widget and tile, the inbox; your try on the phone pending) are built; next is v1.29.** Every finished step has its own log in [updates/v1](updates/v1/README.md).
 
 | Milestone | Steps | State |
 |---|---|---|
@@ -120,7 +120,7 @@ Jarvis is built step by step, from [BUILD-ORDER](docs/overview/BUILD-ORDER.md). 
 | **M4 Hands-free** | v1.16 wake word · v1.17 voice-lock safety · v1.18 desktop companion | done |
 | **M5 Browser and WhatsApp** | v1.19 WhatsApp assistant · hearing upgrade (two engines, Hinglish) · v1.20 browser transport · v1.21 screen-share · v1.22 browser agent · v1.23 site skills | done (screen share still to be tried in a real call) |
 | **M6 Intelligence** | v1.24 long-term memory · v1.25 proactive, research, scenes · v1.26 system services · v1.27 hand gesture | all done (v1.26: KDE Connect deferred) |
-| **M7 Ship** | v1.28 phone access (PC side) · v1.31, v1.33, v1.32 the phone app · v1.29 ship it · v1.30 screen agent | v1.28 done; v1.31 done (works on your phone over Wi-Fi); v1.33 done (the redesign); v1.30 done in code (live try pending); v1.32, v1.29 not started |
+| **M7 Ship** | v1.28 phone access (PC side) · v1.31, v1.33, v1.32 the phone app · v1.29 ship it · v1.30 screen agent | v1.28 done; v1.31 done (works on your phone over Wi-Fi); v1.33 done (the redesign); v1.30 done in code (live try pending); v1.32 built (your try pending); v1.29 not started |
 
 v1 is complete when v1.29 is done. Then v2 starts.
 
@@ -178,6 +178,6 @@ Imports only go one way: `core` → `audio` → `stt`, `tts` → `hands`, `brows
 | **Start here (developers)** | [AGENTS.md](AGENTS.md) (rules) · [BLUEPRINT](docs/overview/BLUEPRINT.md) (whole design) · [BUILD-ORDER](docs/overview/BUILD-ORDER.md) · [updates/](updates/v1/README.md) (what was built) |
 | **Overview** | [decisions](docs/overview/decisions.md) (every decision) · [comparisons](docs/overview/comparisons.md) · [walkthrough-and-performance](docs/overview/walkthrough-and-performance.md) |
 | **Subsystems** | [stt](docs/subsystems/stt.md) · [tts](docs/subsystems/tts.md) · [brain](docs/subsystems/brain.md) · [localbrain](docs/subsystems/localbrain.md) · [browser](docs/subsystems/browser.md) · [whatsapp](docs/subsystems/whatsapp.md) · [hands](docs/subsystems/hands.md) · [safety](docs/subsystems/safety.md) · [memory](docs/subsystems/memory.md) · [ui](docs/subsystems/ui.md) · [companion](docs/subsystems/companion.md) · [screen-share](docs/subsystems/screen-share.md) · [data-and-persistence](docs/subsystems/data-and-persistence.md) · [ops](docs/subsystems/ops.md) |
-| **Planning** | [automation-catalog](docs/planning/automation-catalog.md) · [kayra-fixes-ledger](docs/planning/kayra-fixes-ledger.md) · [dev-testing](docs/planning/dev-testing.md) · [phone-app-redesign](docs/planning/phone-app-redesign.md) |
+| **Planning** | [automation-catalog](docs/planning/automation-catalog.md) · [kayra-fixes-ledger](docs/planning/kayra-fixes-ledger.md) · [dev-testing](docs/planning/dev-testing.md) · [phone-app-redesign](docs/planning/phone-app-redesign.md) · [phone-app-part2](docs/planning/phone-app-part2.md) |
 | **Future** | [backlog-ideas](docs/future/backlog-ideas.md) · [jarvis-features](docs/future/jarvis-features.md) · [remote-control-future](docs/future/remote-control-future.md) · [mobile-app-flutter](docs/future/mobile-app-flutter.md) |
 | **Archive** | [kayra-gesture](archive/kayra-gesture/README.md): Kayra hand-gesture code held verbatim; integrated in v1.27 as `jarvis/services/gesture/` ([gesture.md](docs/subsystems/gesture.md)); its tests and hand model are used from here |

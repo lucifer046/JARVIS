@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Words Android shows outside the app (v1.32, D179): the widget picker and the quick-settings tile. -->
+<resources>
+    <string name="widget_talk_description">One tap opens Jarvis already listening</string>
+    <string name="tile_talk">Jarvis</string>
+</resources>

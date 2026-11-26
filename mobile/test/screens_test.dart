@@ -9,6 +9,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jarvis_phone/state.dart';
 import 'package:jarvis_phone/orb.dart';
+import 'package:jarvis_phone/android.dart';
+import 'package:jarvis_phone/home.dart';
 import 'package:jarvis_phone/pages.dart';
 import 'package:jarvis_phone/pc.dart';
 import 'package:jarvis_phone/theme.dart';
@@ -78,6 +80,13 @@ void main() {
     expect([s.brain, s.firstWordsMs], ['Claude', 640.4]); // the brain from the tier, not the speech engine
   });
 
+  testWidgets('a button says its label once to TalkBack (live test 11-25: "Volume up, Volume up")', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(inApp(Center(child: PressButton(label: 'Volume up', icon: Icons.volume_up, onTap: () {}))));
+    expect(tester.getSemantics(find.byType(PressButton)).label, 'Volume up');
+    semantics.dispose();
+  });
+
   testWidgets('the segmented control picks a new value, and not the one already chosen', (tester) async {
     final picked = <String>[];
     await tester.pumpWidget(inApp(Center(child: SizedBox(width: 300, child: Seg<String>(
@@ -129,6 +138,23 @@ void main() {
     position.value = 0.5;
     await tester.pump();
     expect(tester.getTopLeft(knob).dx - at0, closeTo(75, 0.5)); // half of one 150 px slot (312 - 2 x 6 padding)
+  });
+
+  testWidgets('mid-swipe the pages are cut to the sheet\'s rounded corners; at rest, no clip (F175)', (tester) async {
+    final position = ValueNotifier<double>(0);
+    final field = TextEditingController(text: 'kept');
+    await tester.pumpWidget(inApp(SlideClip(position: position, child: TextField(controller: field))));
+    final state = tester.state(find.byType(TextField));
+    ClipRRect clip() => tester.widget<ClipRRect>(find.byType(ClipRRect).first);
+    expect(clip().clipBehavior, Clip.none);
+    position.value = 0.4;
+    await tester.pump();
+    expect(clip().clipBehavior, Clip.antiAlias);
+    expect(clip().borderRadius, BorderRadius.circular(rSheet));
+    position.value = 1;
+    await tester.pump();
+    expect(clip().clipBehavior, Clip.none);
+    expect(tester.state(find.byType(TextField)), same(state)); // the pages were never rebuilt from scratch
   });
 
   test('loudness reaches only the reactor; typed words show at once', () {
@@ -191,13 +217,82 @@ void main() {
       ..handle({'event': 'snapshot', 'rev': 1, 'state': 'idle'})
       ..setTurns([{'text': 'open whatsapp', 'reply': 'WhatsApp is open.', 'kind': 'voice', 'at': 1795500000,
         'tier': 'rule'}]);
-    await tester.pumpWidget(inApp(HomePage(jarvis: s, link: link, online: true, error: ValueNotifier(''),
+    await tester.pumpWidget(inApp(HomePage(jarvis: s, link: link, online: true,
         sayOn: ValueNotifier('phone'), onSayOn: (_) {}, onAnswer: (q, yes) async {}, talking: ValueNotifier(false),
         micLevel: ValueNotifier(0))));
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('WhatsApp is open.'), findsOneWidget);
     expect(find.text('YOU · SPOKEN'), findsOneWidget);
     expect(find.text('Fast rule'), findsOneWidget); // the brain chip, in words
+    await link.close();
+  });
+
+  testWidgets('Home: a long reply scrolls above the Phone / PC / Both switch, which stays put (F174)', (tester) async {
+    final link = fakeLink();
+    final s = JarvisState()
+      ..handle({'event': 'snapshot', 'rev': 1, 'state': 'idle'})
+      ..setTurns([{'text': 'tell me a long story', 'reply': List.filled(60, 'and then it went on').join(' '),
+        'kind': 'voice', 'at': 1795500000, 'tier': 'claude'}]);
+    // the size of Home's sheet on the owner's phone (about 340 x 520 logical px)
+    await tester.pumpWidget(inApp(Center(child: SizedBox(width: 340, height: 520, child: HomePage(jarvis: s,
+        link: link, online: true, sayOn: ValueNotifier('phone'), onSayOn: (_) {}, onAnswer: (q, yes) async {},
+        talking: ValueNotifier(false), micLevel: ValueNotifier(0))))));
+    await tester.pump(const Duration(seconds: 1));
+    final sheet = tester.getRect(find.byType(HomePage));
+    final before = tester.getRect(find.text('Both'));
+    // the switch is fully on the sheet, 16 px clear of its bottom edge, where the rounded corners are
+    expect(before.bottom, lessThanOrEqualTo(sheet.bottom - 16));
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.getRect(find.text('Both')), before); // the list scrolled; the switch did not move
+    // ... and the list really moved
+    expect(tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels, greaterThan(100));
+    await link.close();
+  });
+
+  testWidgets('the offline banner says since when, and Try again reconnects (D179)', (tester) async {
+    final link = fakeLink()..lastSeen = DateTime(2026, 11, 25, 17, 45);
+    await tester.pumpWidget(inApp(Column(children: [OfflineBanner(link: link)])));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('PC unreachable'), findsOneWidget);
+    expect(find.textContaining('5:45'), findsOneWidget);
+    expect(find.textContaining('Tailscale'), findsOneWidget); // the PC has a Tailscale address: the hint shows
+    await tester.tap(find.text('Try again'));
+    expect(link.state, LinkState.connecting);
+    await link.close();
+  });
+
+  testWidgets('the offline banner takes no room while the PC answers (D179)', (tester) async {
+    final link = fakeLink()..state = LinkState.online;
+    await tester.pumpWidget(inApp(Column(children: [OfflineBanner(link: link)])));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('PC unreachable'), findsNothing);
+    expect(tester.getSize(find.byType(OfflineBanner)).height, 0);
+    await link.close();
+  });
+
+  testWidgets('a talk launch starts listening once online (D179)', (tester) async {
+    final link = fakeLink()..state = LinkState.connecting;
+    var started = 0;
+    final done = listenWhenOnline(link, () => started++);
+    await tester.pump(const Duration(seconds: 1));
+    expect(started, 0); // still connecting
+    link.state = LinkState.online;
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(await done, isTrue);
+    expect(started, 1);
+    await link.close();
+  });
+
+  testWidgets('a talk launch while offline never opens the mic later (D179)', (tester) async {
+    final link = fakeLink(); // offline
+    var started = 0;
+    final done = listenWhenOnline(link, () => started++);
+    await tester.pump(const Duration(seconds: 6));
+    expect(await done, isFalse);
+    link.state = LinkState.online; // the PC comes back much later
+    await tester.pump(const Duration(seconds: 6));
+    expect(started, 0);
     await link.close();
   });
 
@@ -233,7 +328,7 @@ void main() {
       ..handle({'event': 'snapshot', 'rev': 1, 'state': 'speaking', 'user_name': 'Alex', 'safety_level': 'task'})
       ..handle({'event': 'heard', 'text': 'open whatsapp'})
       ..handle({'event': 'caption', 'who': 'jarvis', 'text': 'WhatsApp is open.', 'part': 0});
-    await tester.pumpWidget(inApp(HomePage(jarvis: s, link: link, online: true, error: ValueNotifier(''),
+    await tester.pumpWidget(inApp(HomePage(jarvis: s, link: link, online: true,
         sayOn: ValueNotifier('phone'), onSayOn: (_) {}, onAnswer: (q, yes) async {}, talking: ValueNotifier(false),
         micLevel: ValueNotifier(0))));
     await tester.pump(const Duration(seconds: 1));
@@ -245,15 +340,14 @@ void main() {
     await link.close();
   });
 
-  testWidgets('Home offline: the reactor is off and the note says what to do', (tester) async {
+  testWidgets('Home offline: the reactor is off (the banner above the sheet says what to do, D179)', (tester) async {
     final link = fakeLink();
     await tester.pumpWidget(inApp(HomePage(jarvis: JarvisState(), link: link, online: false,
-        error: ValueNotifier(''), sayOn: ValueNotifier('phone'), onSayOn: (_) {}, onAnswer: (q, yes) async {},
+        sayOn: ValueNotifier('phone'), onSayOn: (_) {}, onAnswer: (q, yes) async {},
         talking: ValueNotifier(false), micLevel: ValueNotifier(0))));
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('Not connected'), findsOneWidget);
-    expect(find.textContaining('Turn on Tailscale'), findsOneWidget);
-    expect(find.text('Try again'), findsOneWidget);
+    expect(find.text('Try again'), findsNothing); // not inside the page any more: OfflineBanner, on every page
     await link.close();
   });
 
