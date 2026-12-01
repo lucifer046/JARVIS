@@ -16,7 +16,7 @@ from jarvis.actions.gate import Outcome
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.core import log
-from jarvis.services import history
+from jarvis.services import coding, history
 
 logger = log.get("learning")
 
@@ -25,15 +25,15 @@ WHY = {  # how each brain came to answer, in words (for "why did you do that?")
     "rule": "That matches one of my built-in commands, so I didn't need to think about it.",
     "learned": "Claude answered that sentence the same way three times before, so I've learned it and did it "
                "straight away, without asking Claude.",
-    "classifier": "My local model recognised it as a simple command, so I didn't need to ask Claude.",
     "claude": "I asked Claude, and Claude decided what to do.",
     "sonnet": "It needed harder thinking, so I asked Claude Sonnet, the stronger model.",
+    "coding": "It was about your coding agents, so my coding desk answered: Claude in a conversation of its own.",
     "groq": "Claude couldn't answer just then, so Groq's model answered instead.",
-    "local": "Claude couldn't answer just then, so the local model on this computer answered.",
     "agent": "I tried my brains, but none of them could answer it.",
+    "talk": "You were talking straight to a coding agent, so I passed your words to it.",
     "placeholder": "None of my brains could answer it, so I told you why.",
 }
-MODELS = ("claude", "sonnet", "groq", "local")  # tiers where a model brain answered
+MODELS = ("claude", "sonnet", "coding", "groq")  # tiers where a model brain answered
 NOT_EXPLAINED = {"why", "wrong", "repeat", "cancel", "ping", "status"}  # control words "why?" looks past
 
 
@@ -41,6 +41,7 @@ NOT_EXPLAINED = {"why", "wrong", "repeat", "cancel", "ping", "status"}  # contro
 
 def acted(conv, action: Action, outcome: Outcome) -> None:
     """Note one finished action in the current turn (for "why", learning) and for follow-ups ("close it")."""
+    coding.follow(conv, action, outcome)  # v1.34: a prompt to a coding agent: say when it's done
     if outcome.status == "done":
         orchestrator.acted_on(action.kind, action.args)
     if conv.current is None:
@@ -60,8 +61,8 @@ def after_turn(conv, record: dict, status: str) -> None:
     raw, text = record.get("raw_actions") or [], record.get("text") or ""
     if record.get("tier") == "learned" and text:
         orchestrator.learned_used(text, status == "done" and bool(raw) and raw[0][2] == "done")
-    # Claude and the classifier teach the fast path (D49); a backup brain's choice isn't trusted enough
-    elif (record.get("tier") in ("claude", "sonnet", "classifier") and status == "done" and len(raw) == 1
+    # Claude teaches the fast path (D49); a backup brain's choice isn't trusted enough
+    elif (record.get("tier") in ("claude", "sonnet") and status == "done" and len(raw) == 1
           and raw[0][2] == "done"):
         row = orchestrator.learn(text, raw[0][0], raw[0][1])  # "done" straight from submit = no question asked
         if row and row["learned"] and row["hits"] == row["needed"]:
@@ -109,10 +110,9 @@ async def wrong(conv, origin: str, turn_id: str | None = None) -> str:
                                             "tier": turn.get("tier"), "origin": origin, "verdict": "wrong"})
     conv.bus.publish("feedback", turn=turn.get("id"), verdict="wrong")
     tier = turn.get("tier")
-    if tier in ("learned", "classifier"):  # blocking also keeps the classifier away from this sentence
+    if tier == "learned":
         orchestrator.learned_block(turn["text"])
-        what = "I've dropped that shortcut" if tier == "learned" else "My local model got that wrong"
-        reply = f"Sorry. {what}, so Claude will handle that sentence next time."
+        reply = "Sorry. I've dropped that shortcut, so Claude will handle that sentence next time."
     elif tier in MODELS:
         orchestrator.learned_block(turn["text"])  # never learn an answer you called wrong
         orchestrator.note(f"The user said your answer to \"{turn['text']}\" was wrong.")

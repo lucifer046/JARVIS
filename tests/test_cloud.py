@@ -93,7 +93,7 @@ def test_bad_calls_and_find_action():
 def test_every_tool_maps_to_registered_kinds():
     for tool in tools.TOOLS:
         assert tool["name"] in tools.NAMES and tool["inputSchema"]["type"] == "object"
-    assert 15 <= len(tools.TOOLS) <= 25  # D52
+    assert 15 <= len(tools.TOOLS) <= 26  # D52; 26 since coding_agent (D182)
 
 
 def test_result_text_for_claude():

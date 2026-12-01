@@ -265,13 +265,18 @@ async def stop_everything(conv, origin: str) -> str:
 
 # ---------- the free-mode countdown (D128, D129) ----------
 
-async def countdown(conv, words: str, quiet: bool = False) -> bool:
+async def countdown(conv, words: str, quiet: bool = False, shown: bool = False) -> bool:
     """D128, safety level "free": say what is about to happen, then wait COUNTDOWN_S. "Stop" or any key press
     (both call cancel()) stops it. True = go ahead. Runs in whichever task submitted the action (a brain's
     tool call arrives outside the turn), so it waits on an event, not on the turn being cancelled.
-    quiet (F103, a screen share): only "Okay, sir." is said; "stop" still cancels it during the wait."""
+    quiet (F103, a screen share): only "Okay, sir." is said; "stop" still cancels it during the wait.
+    shown (D182, a prompt to a coding agent): nothing is said; the words are shown on the bubble, the web and the
+    phone for COUNTDOWN_S, so the owner reads them and says "stop" if they're wrong."""
     conv.countdown_stop.clear()
-    await conv.speak("Okay, sir." if quiet else f"{words}. Say stop to cancel.")
+    if shown:
+        conv.bus.publish("caption", who="jarvis", text=f"{words} — in {COUNTDOWN_S:g} s. Say stop to cancel.")
+    else:
+        await conv.speak("Okay, sir." if quiet else f"{words}. Say stop to cancel.")
     try:
         await asyncio.wait_for(conv.countdown_stop.wait(), COUNTDOWN_S)
         return False

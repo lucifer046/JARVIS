@@ -133,7 +133,7 @@ A local web app served by the daemon, opened in the default browser by `jarvis u
 | **Research & reports** | rendered markdown reports, sources, save/export | ✅ |
 | **Diagnostics** | `jarvis doctor`, service health, mic health, GPU/RAM/CPU, benchmark & eval results, usertests runner | ✅ |
 | **Automations & skills** | catalogue of actions/skills with enable/disable, trigger editor (routines, schedules), try-it box | ➕ |
-| **Devices / Phone** | paired devices, QR pairing, revoke, KDE Connect link, push-notification (ntfy/Telegram) settings | ✅ (D71) |
+| **Devices / Phone** | paired devices, QR pairing, revoke, push-notification (ntfy/Telegram) settings | ✅ (D71) |
 | **HUD page** | full-screen "Jarvis" arc-reactor view: orb + tiles (time, weather, next event, CPU/GPU/battery, tasks, captions) — also the wall-display / second-monitor mode | ➕ (D72) |
 | **Updates / About** | version, update check, changelog, licences | ➕ |
 

@@ -42,6 +42,5 @@ M0: first-run wizard (skeleton), harness · M1: command bar, correction capture,
 | Google API read lane | unread count, calendar, briefing without a browser tab | M | M5 |
 | Local notes search | FTS index of your documents and PDFs | M | M6 |
 | Study tools | "quiz me on this PDF", deadline tracker (events with expiry in memory) | M | M6 |
-| KDE Connect phone link | phone notifications, clipboard, find my phone | S | M6 |
 | Phone push | "task done" to your phone via ntfy or a Telegram bot (title only, no content) | S | M6 |
 **Marked for later, not scheduled (D45):** power-aware local model (battery → unload after idle, classify in the cloud).

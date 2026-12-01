@@ -3,6 +3,8 @@
      then show the same 6 digits, and Confirm lets the phone in. The QR is drawn as SVG squares from the daemon's
      rows of 0/1 (no v-html). Everything here is PC only: a phone can never pair, confirm or remove phones. -->
 <script setup>
+// D186: also shown as a tab inside Settings, then without its own big title
+defineProps({ inside: Boolean });
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import Icon from "../components/Icon.vue";
 import Seg from "../components/Seg.vue";
@@ -86,7 +88,7 @@ onUnmounted(() => { clearInterval(ticker); clearInterval(refresher); });
 
 <template>
   <div class="page">
-    <div class="head"><div><h1>Devices</h1>
+    <div class="head"><div><h1 v-if="!inside">Devices</h1>
       <p class="muted">Control Jarvis from your Android phone, at home and anywhere through Tailscale.</p></div></div>
     <p v-if="error" class="chip down err" role="alert">{{ error }}</p>
     <div class="cols">

@@ -12,7 +12,7 @@ import os
 import re
 from collections.abc import Callable
 
-from jarvis.actions import diagnose, memory, registry, research
+from jarvis.actions import agent_jobs, day, diagnose, memory, registry, research
 from jarvis.actions import gate as gate_module
 from jarvis.actions.policy import LEVELS
 from jarvis.actions.registry import Action
@@ -180,6 +180,10 @@ class Commands(WhatsAppCommands, DeviceCommands):
         key, value = args.get("key"), args.get("value")
         if key == "safety.level":
             return {key: await self.cmd_level({"level": value}, origin)}
+        if origin.startswith("remote:") and day.loosens(key, value):
+            # D183, the no-cheat rule: once today's work time is used up, a phone loosens the limit only with the
+            # owner's fingerprint (the `worklimit` command through /api/signed)
+            raise PermissionError("your work time is used up today: loosening the limit needs your fingerprint")
         config.set_value(key, value)
         self.conv.apply_setting(key, value)
         logger.info("setting %s = %r (from %s)", key, value, origin)
@@ -191,6 +195,17 @@ class Commands(WhatsAppCommands, DeviceCommands):
         return {"settings": config.load(), "voices": VOICES,
                 "voice_names": {slot: name for slot, (name, _) in VOICE_NAMES.items()},  # D178: "M1" -> "Edwin"
                 "levels": list(LEVELS), "secrets": {name: bool(config.secret(name)) for name in SECRET_NAMES}}
+
+    async def cmd_worklimit(self, args: dict, origin: str) -> dict:
+        """key=worktime.… value=… one work-limit setting (D183): what the phone sends signed with the fingerprint
+        when a change would loosen today's used-up limit; otherwise the same as `set`"""
+        if not str(args.get("key", "")).startswith("worktime."):
+            raise ValueError("worklimit changes only the worktime settings")
+        return await self.cmd_set(args, origin)  # signed: origin "signed:<id>", which the no-cheat check lets through
+
+    async def cmd_day(self, args: dict, origin: str) -> dict:
+        """today at the PC (v1.35, D183): work_s, study_s, other_s, limit_s, enabled, on, reached, snoozes_left"""
+        return day.status()
 
     async def cmd_settings_schema(self, args: dict, origin: str) -> list:
         """what each setting is (kind, choices, range, a help line, protected): the phone's Advanced section"""
@@ -265,6 +280,10 @@ class Commands(WhatsAppCommands, DeviceCommands):
         self.conv.bus.publish("log", level="info", text=said)
         return said
 
+    async def cmd_agents(self, args: dict, origin: str) -> dict:
+        """the coding agents (v1.34): each with its state, and the latest prompts with their answers"""
+        return await asyncio.get_running_loop().run_in_executor(None, agent_jobs.overview)
+
     async def cmd_brains(self, args: dict, origin: str) -> list:
         """each model brain (Claude, Sonnet, Groq, local) and whether it can answer now, or why not"""
         return orchestrator.brains()
@@ -320,7 +339,8 @@ class Commands(WhatsAppCommands, DeviceCommands):
         playing = "" if not found_music else (found_music.group(1) if found_music.group(2) == "something"
                                               else found_music.group(2))
         running = sum(1 for t in tasks.listing() if t.get("status") == "running")
-        return {**found, "playing": playing, "tasks": running, "level": str(config.get("safety.level"))}
+        return {**found, "playing": playing, "tasks": running, "level": str(config.get("safety.level")),
+                "day": day.status()}  # v1.35: the card's work line
 
     async def cmd_clipboard_sync(self, args: dict, origin: str) -> str:
         """on=true|false the PC's clipboard to this phone automatically (D180); on needs the fingerprint"""

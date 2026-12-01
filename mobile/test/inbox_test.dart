@@ -59,11 +59,11 @@ void main() {
   });
 
   testWidgets('the bell shows the unseen count', (tester) async {
-    await tester.pumpWidget(inApp(TopBar(state: 'idle', initial: 'L', via: 'Wi-Fi', waiting: false, unseen: 3,
-        onMenu: () {}, onBell: () {})));
+    await tester.pumpWidget(inApp(TopBar(state: 'idle', via: 'Wi-Fi', waiting: false, unseen: 3,
+        onBell: () {})));
     expect(find.text('3'), findsOneWidget);
-    await tester.pumpWidget(inApp(TopBar(state: 'idle', initial: 'L', via: 'Wi-Fi', waiting: false, unseen: 0,
-        onMenu: () {}, onBell: () {})));
+    await tester.pumpWidget(inApp(TopBar(state: 'idle', via: 'Wi-Fi', waiting: false, unseen: 0,
+        onBell: () {})));
     expect(find.text('0'), findsNothing);
   });
 

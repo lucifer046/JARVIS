@@ -1,5 +1,6 @@
-/// Tests for Home's cards (v1.32, D179): the quick buttons send their words; the PC status card shows the PC's
-/// numbers, hides what the PC doesn't have, and asks again every 30 s only while Home is the page shown.
+/// Tests for Home's quick buttons and the PC tab's cards (v1.32, D179; D185): the quick buttons send their words,
+/// the first few on Home and the rest under More; the status cards show the PC's numbers and today, hide what the
+/// PC doesn't have, and ask again every 30 s only while the PC tab is shown.
 library;
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -7,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:jarvis_phone/controls.dart';
 import 'package:jarvis_phone/home_cards.dart';
+import 'package:jarvis_phone/pc_page.dart';
 import 'package:jarvis_phone/state.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -30,30 +32,25 @@ void main() {
     expect(asked, ['volume up', 'lock the screen']);
   });
 
-  testWidgets('the buttons\' shadows have room inside their scroller, and the buttons line up with the cards',
+  testWidgets('Home shows the first four buttons; More opens all of them and runs the one tapped (D185)',
       (tester) async {
-    // live test 11-25: the sideways scroller cut the shadows off in a hard rectangle (a pale band on the sheet)
-    await tester.pumpWidget(inApp(ListView(padding: const EdgeInsets.all(16), children: [
-      QuickButtons(buttons: const [{'label': 'Mute', 'text': 'mute'}, {'label': 'Pause', 'text': 'pause'}],
-          onAsk: (t) async {}),
-    ])));
-    final scroller = tester.getRect(find.byType(SingleChildScrollView));
-    final button = tester.getRect(find.byType(PressButton).first);
-    expect(button.left, 16); // where the cards start
-    expect(scroller.left, lessThanOrEqualTo(button.left - 8)); // the shadow's sides (7 px)
-    expect(scroller.bottom - tester.getRect(find.byType(PressButton).last).bottom, greaterThanOrEqualTo(12));
+    final asked = <String>[];
+    final buttons = [for (final w in ['Mute', 'Pause', 'Next', 'Lock', 'Standby', 'Screenshot']) {'label': w, 'text': w.toLowerCase()}];
+    await tester.pumpWidget(inApp(QuickButtons(buttons: buttons, onAsk: (text) async => asked.add(text))));
+    expect(find.text('Lock'), findsOneWidget);
+    expect(find.text('Standby'), findsNothing); // the fifth waits under More
+    await tester.tap(find.text('More'));
+    await tester.pumpAndSettle();
+    expect(find.text('Quick buttons'), findsOneWidget);
+    await tester.tap(find.text('Standby'));
+    await tester.pumpAndSettle();
+    expect(asked, ['standby']);
+    expect(find.text('Quick buttons'), findsNothing); // the sheet closed
   });
 
-  testWidgets('quick buttons end with the extras the app adds', (tester) async {
-    var tapped = 0;
-    await tester.pumpWidget(inApp(QuickButtons(
-      buttons: const [{'label': 'Mute', 'text': 'mute'}],
-      onAsk: (text) async {},
-      extras: [QuickExtra('Send clipboard to PC', Icons.content_paste_go_rounded, () async => tapped++)],
-    )));
-    await tester.tap(find.text('Send clipboard to PC'));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(tapped, 1);
+  testWidgets('no More button when every button fits', (tester) async {
+    await tester.pumpWidget(inApp(QuickButtons(buttons: const [{'label': 'Mute', 'text': 'mute'}], onAsk: (t) async {})));
+    expect(find.text('More'), findsNothing);
   });
 
   testWidgets('the status card shows numbers and hides what the PC lacks', (tester) async {
@@ -75,6 +72,24 @@ void main() {
     expect(find.text('2'), findsOneWidget); // running tasks
   });
 
+  test('the work line: against the limit, time up, limit off, nothing before any work (v1.35)', () {
+    expect(workLine({'on': true, 'reached': false, 'work_s': 7800, 'limit_s': 10800}), 'Work 2 h 10 m of 3 h 0 m');
+    expect(workLine({'on': true, 'reached': true, 'work_s': 12000, 'limit_s': 10800}), 'Work 3 h 20 m: time is up');
+    expect(workLine({'on': false, 'work_s': 2400}), 'Work 40 m');
+    expect(workLine({'on': false, 'work_s': 20}), '');
+  });
+
+  testWidgets('the Today card shows work against the limit, with its bar, and study (D185)', (tester) async {
+    await tester.pumpWidget(inApp(StatusCard(fetch: () async =>
+        {..._status, 'day': {'on': true, 'reached': true, 'work_s': 12000, 'limit_s': 10800, 'study_s': 2400}})));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('YOUR PC NOW'), findsOneWidget);
+    expect(find.text('TODAY'), findsOneWidget);
+    expect(find.text('Work 3 h 20 m: time is up'), findsOneWidget);
+    expect(find.text('Study 40 m'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+  });
+
   testWidgets('the status card asks every 30 s only while Home is shown', (tester) async {
     var calls = 0;
     final shown = ValueNotifier<bool>(true);
@@ -87,11 +102,11 @@ void main() {
     )));
     await tester.pump(const Duration(seconds: 31));
     expect(calls, 2); // at once, then after 30 s
-    shown.value = false; // Chat is the page now
+    shown.value = false; // another tab is shown now
     await tester.pump(); // drawn first (pump(d) moves the clock before it draws)
     await tester.pump(const Duration(seconds: 61));
     expect(calls, 2);
-    shown.value = true; // back on Home: fresh numbers at once
+    shown.value = true; // back on the PC tab: fresh numbers at once
     await tester.pump(const Duration(seconds: 1));
     expect(calls, 3);
     await tester.pumpWidget(const SizedBox()); // the timer stops with the card
@@ -101,7 +116,39 @@ void main() {
     await tester.pumpWidget(inApp(StatusCard(fetch: () async => throw StateError('offline'))));
     await tester.pump(const Duration(seconds: 1));
     expect(tester.takeException(), isNull);
-    expect(find.text('Your PC'), findsNothing);
+    expect(find.text('YOUR PC NOW'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the agents card shows each agent and reads one when tapped', (tester) async {
+    final read = <String>[];
+    await tester.pumpWidget(inApp(AgentsCard(
+      fetch: () async => {
+        'agents': [
+          {'key': 'w1:p1', 'label': 'Claude Code in site', 'status': 'working', 'state': 'is working'},
+          {'key': 'pid:9', 'label': 'Claude Code in Jarvis', 'status': 'blocked', 'state': 'is waiting for you'},
+        ],
+      },
+      read: (key) async {
+        read.add(key);
+        return {'status': 'done', 'message': 'Claude Code in site said: Done.'};
+      },
+    )));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('CODING AGENTS'), findsOneWidget);
+    expect(find.text('working'), findsOneWidget);
+    expect(find.text('waiting for you'), findsOneWidget);
+    await tester.tap(find.text('Claude Code in site'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(read, ['w1:p1']);
+    expect(find.text('Claude Code in site said: Done.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox()); // the timer stops with the card
+  });
+
+  testWidgets('the agents card is hidden while no agent runs', (tester) async {
+    await tester.pumpWidget(inApp(AgentsCard(fetch: () async => {'agents': []}, read: (key) async => {})));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('CODING AGENTS'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -121,14 +168,16 @@ Map<String, String?> fakeClipboard(WidgetTester tester, [String? text]) {
   return clip;
 }
 
-/// A page with the two clipboard buttons on a fake PC; returns the PC's calls.
+/// A page with the two clipboard buttons (as the PC tab draws them) on a fake PC; returns the PC's calls.
 Future<List<(String, Map<String, dynamic>)>> clipboardPage(WidgetTester tester) async {
   final calls = <(String, Map<String, dynamic>)>[];
-  await tester.pumpWidget(inApp(Builder(builder: (context) => QuickButtons(buttons: const [], onAsk: (t) async {},
-      extras: clipboardExtras(context, deviceId: 'dev1', post: (command, args) async {
-        calls.add((command, args));
-        return {'status': 'done', 'message': 'ok'};
-      })))));
+  await tester.pumpWidget(inApp(Builder(builder: (context) => Column(children: [
+    for (final c in clipboardActions(context, deviceId: 'dev1', post: (command, args) async {
+      calls.add((command, args));
+      return {'status': 'done', 'message': 'ok'};
+    }))
+      PressButton(label: c.label, icon: c.icon, onTap: c.onTap),
+  ]))));
   return calls;
 }
 

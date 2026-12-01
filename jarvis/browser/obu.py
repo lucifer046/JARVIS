@@ -152,13 +152,15 @@ def call(directory: str, args: list[str], timeout: float = 15.0) -> dict | list:
     return command([*args, "--session-id", SESSION, "--socket", socket_of(directory)], timeout)
 
 
-def launch(directory: str, browser: str = "chrome") -> None:
+def launch(directory: str, browser: str = "chrome", urls: list[str] | tuple = ()) -> None:
     """Open a new window of that profile on the browser's own new-tab page (no address is given, so no extra
-    tab: F155). Chrome starts when it isn't running. Raises Unavailable when the browser isn't installed."""
+    tab: F155), or with `urls` as its tabs (v1.35: your work tabs, opened again). Chrome starts when it isn't
+    running. Raises Unavailable when the browser isn't installed."""
     program = shutil.which(BROWSERS.get(browser, browser))
     if not program:
         raise Unavailable(f"{browser} isn't installed")
-    LAUNCH([program, f"--profile-directory={directory}"])  # F45: only the asked profile is ever launched
+    # F45: only the asked profile is ever launched; the addresses are plain arguments (no shell)
+    LAUNCH([program, f"--profile-directory={directory}", *[str(u) for u in urls]])
 
 
 def ensure(directory: str, browser: str = "chrome", wait_s: float = CONNECT_WAIT_S) -> None:

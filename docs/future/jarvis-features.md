@@ -33,7 +33,7 @@ Legend: ✅ already in the blueprint · ➕ new (added now) · 🕒 later · ⛔
 - **Ambient readouts**: optional HUD tiles — time, weather, next calendar event, CPU/GPU/battery, active task progress — populated from existing services, **no new data collection**.
 - **Interrupt-friendly**: barge-in ("stop", "never mind") and "continue" resume ([backlog-ideas](backlog-ideas.md)).
 - **Names**: assistant name and wake word are config (`assistant.name`). You wrote "kyra" in this message and "Kaira" earlier; the project is now named **Jarvis** — it's one config value to change.
-- **Added 2026-11-12 (D67):** earcons for instant commands (a system that says "Done, sir." after every volume change gets tiring; a soft tone does not) · follow-up window so a conversation continues without the wake word · it gets faster the more you use it (learned fast path, D49) · only answers to your voice in hands-free (speaker verification) · reaches your phone through KDE Connect and push notices long before the remote app exists.
+- **Added 2026-11-12 (D67):** earcons for instant commands (a system that says "Done, sir." after every volume change gets tiring; a soft tone does not) · follow-up window so a conversation continues without the wake word · it gets faster the more you use it (learned fast path, D49) · only answers to your voice in hands-free (speaker verification) · reaches your phone through push notices long before the remote app exists.
 
 ## 3. Guardrails (the "reality check" part)
 - Proactive ≠ pushy: the scoring/cooldown/safety-gate design stays; HUD alerts are the default, spoken alerts only when idle and not in a call.

@@ -11,7 +11,7 @@ Contents:
 4. [What you can say](#4-what-you-can-say)
 5. [Words that control Jarvis itself](#5-words-that-control-jarvis-itself)
 6. [Safety: questions, undo, levels](#6-safety-questions-undo-levels)
-7. [The brains: Claude, Sonnet, local model, backups](#7-the-brains)
+7. [The brains: Claude and Sonnet](#7-the-brains)
 8. [Hands-free mode](#8-hands-free-mode)
 9. [Teaching Jarvis](#9-teaching-jarvis)
 10. [The web UI, the character and the bar panel](#10-the-web-ui-the-character-and-the-bar-panel)
@@ -41,7 +41,7 @@ works day to day:
   memory ("remember that …"), morning briefings, phone access. Claude will say plainly when it can't do
   something; it never pretends.
 - **Starting:** Jarvis **starts by itself at every login** (installed 2026-11-16 for the beta; section 2).
-- **Cost:** commands handled by rules, learned shortcuts and the local classifier cost nothing. Claude
+- **Cost:** commands handled by rules and learned shortcuts cost nothing. Claude
   turns use your Claude plan's limits (about 4.5 k tokens per request).
 
 Before you rely on hands-free, do these once: `python run.py enrol` (your voice), and
@@ -69,9 +69,6 @@ All commands are run in the Jarvis folder (`~/Documents/Jarvis`).
 | Use an update | say "restart yourself" (asks first), press "Restart to update" in the web UI, or `python run.py restart`. The companion's bubble says when newer code is on disk; a running request is never cut short |
 | Check the machine | `python run.py doctor` |
 | Watch everything live | `python run.py ctl watch` (in another terminal) |
-
-Optional before starting: open **LM Studio** and load **gemma-4-e4b** if you want the fast local
-classifier and the offline backup brain. Jarvis uses it only while it is loaded.
 
 ---
 
@@ -111,8 +108,7 @@ WhatsApp reply) is sent exactly as spoken.
 
 ## 4. What you can say
 
-These are understood instantly (no AI). Other wordings usually work too: the local classifier or Claude
-handle them.
+These are understood instantly (no AI). Other wordings usually work too: Claude handles them.
 
 **Apps and windows**
 - "open Chrome", "launch Files", "switch to Obsidian", "close Chrome" *(asks)*
@@ -231,7 +227,29 @@ handle them.
   "study mode" runs it (each step through the safety gate). "List my scenes", "delete the study scene".
 - **Research:** "research the best budget earbuds under 2000" → Jarvis reads the top pages in a tab of its own and
   writes a report with sources (Research page); it tells you when it's ready (a minute or two).
-- `routines.proactive = true` → Jarvis speaks up about a low battery, a full disk or a hot CPU (once an hour each).
+- **Speaking up by itself** (v1.35; `routines.proactive = true`, or Settings → Day): a morning greeting with the
+  briefing at your first time at the PC (when no briefing time is set), "welcome back" with what came in while you
+  were away, a break after 90 minutes without a pause, a note after 1 AM, an offer after the same action fails three
+  times, battery / disk / heat warnings, and habits (D186: an app you usually open about now, once a day each, e.g.
+  "Sir, you usually open WhatsApp around this time."; learnt from the last two weeks, at least 4 days in the same
+  hour). "Not now" right after one quiets that kind for the day; three times in
+  a week switches it off (back on in Settings → Day, or on the phone under Speaking up).
+
+**Work limit** (v1.35; work = your **Work** Chrome profile, WhatsApp never counts)
+- "turn on the work limit" (or Settings → Day, or the phone's Work and study) → once 3 hours of work are done today
+  (`worktime.limit_minutes`), Jarvis says "Sir, your work time is up. Now you have to study." and again every
+  10 minutes while a Work window is in front. Fifteen minutes before, a heads-up. The limit starts again at midnight.
+- "how long have I worked today?", "how much did I study today?" (the **Study** profiles count as study, and so
+  does a page in any other profile whose title has a study word: "lecture", "live session", "tutorial", "course",
+  "lesson", "NPTEL"; change the words in Settings → Day or the phone's Work and study).
+- "give me twenty more minutes" (twice a day). "Turn off the work limit for today", "set my work limit to 4 hours".
+- Half an hour past the limit Jarvis offers to put your work tabs away (yes or no); "put my work away" does it at
+  any time, and "reopen my work tabs" brings them back. Only the Work profile's windows close; WhatsApp stays.
+- **No cheating:** once the time is used up, loosening the limit (switching it off, more minutes, taking a profile
+  off the work list, excluding a site) asks yes or no at every level (on the phone: your fingerprint), and "not now"
+  doesn't hush the work reminder. A study word never turns a Work page into study.
+- Overview's **Today at the PC** card and the phone's PC tab (**Today**) show the time; `python usertests/day.py` shows
+  what the window in front counts as.
 
 **Your PC and Jarvis itself**
 - "why is my PC so slow?" → real checks (CPU, memory, swap, disk, disk waits, heat, power profile, failed
@@ -279,25 +297,29 @@ handle them.
   access". Jarvis then listens for paired phones only on this PC's Wi-Fi and Tailscale addresses (port 8766), never
   on the internet. For mobile data or another Wi-Fi, Tailscale must be running on the PC and the phone, signed in
   to the same account: install the Tailscale app on the phone, sign in, and keep it on (Android shows a key icon).
-  Without it the phone connects only on the home Wi-Fi; the Devices page and `phone list` say so (F149).
-- If the PC's firewall (ufw) is on, it must let phones in once; the Devices page and `python run.py phone list`
+  Without it the phone connects only on the home Wi-Fi; Settings → Devices and `phone list` say so (F149).
+- If the PC's firewall (ufw) is on, it must let phones in once; Settings → Devices and `python run.py phone list`
   show the two `sudo ufw allow …` commands when it blocks them (F146).
-- Pair: Devices page → "Pair a phone" (or `python run.py phone pair`), scan the QR with the app within 2 minutes,
+- Pair: Settings → Devices → "Pair a phone" (or `python run.py phone pair`), scan the QR with the app within 2 minutes,
   check that both screens show the same 6 digits, then confirm on the PC.
 - From the phone you can say or type anything you would at the PC; the reply plays on the phone, the PC or both.
   Anything risky asks on the phone and needs your fingerprint (a spoken "yes" on the phone is not enough).
-- "turn off phone access" stops it at once; "forget my phone" removes every paired phone; the Devices page removes
+- "turn off phone access" stops it at once; "forget my phone" removes every paired phone; Settings → Devices removes
   one. `python run.py phone list` shows them.
 - With the app closed, the phone gets short alerts through ntfy ("Jarvis needs your yes", "Reminder", "Task
   finished"): titles only, never the message itself. Needs the ntfy topic in Settings → keys.
 - Install the app: plug the phone in by USB with USB debugging on, then `python usertests/phone_app.py --install`
   (or copy `mobile/build/app/outputs/flutter-apk/app-release.apk` to the phone and open it). Needs Android 11+ and a
   fingerprint set up.
-- In the app, on Home: the whole bar at the bottom is the mic: hold it and talk, or tap once, talk, tap again;
-  its edge lights up with your voice. While Jarvis talks or works, a round Stop appears at its left. On Chat: type
-  in "Ask Jarvis anything…" and press the arrow (it becomes Stop while Jarvis is busy), or use the round mic knob
-  beside it. Pick where the reply plays (Phone / PC / Both) on Home. A question shows as a card (and the
-  bell gets a red dot): No at once, Yes with your fingerprint. Going to the home screen while talking drops what
+- The app has four tabs at the bottom (D185), each with one job: **Home** (talk and answer: the reactor, a question
+  waiting for you first, your last turn with which brain answered and how fast, and a few quick buttons), **Chat**
+  (the whole conversation), **PC** (your PC now, today's work and study, coding agents, a screenshot, the clipboard)
+  and **Files** (your PC's folders). The top bar says Jarvis's state and how the phone reaches the PC, with
+  Settings (gear) and the inbox (bell).
+- The bar at the bottom is the same on every tab: the first button picks where the reply plays (tap: phone → PC →
+  both; the icon shows which), then "Ask Jarvis anything…" with its arrow (Stop while Jarvis is busy), then the
+  round mic knob: hold it and talk, or tap once, talk, tap again; its ring lights up with your voice. A question
+  shows as a card on Home (and the bell gets a red dot): No at once, Yes with your fingerprint. Going to the home screen while talking drops what
   you were saying (nothing runs). What an action did ("Opened Chrome", "Okay, I won't.", an error) shows for a few
   seconds in a small bubble above the bar: a green light when it worked, a red one when it didn't; tap it to hide
   it sooner. With a Bluetooth headset connected, the reply plays in the headset (the phone's own mic listens).
@@ -308,13 +330,16 @@ handle them.
 - **More on the phone** (v1.32, D179):
   - **PC unreachable:** a banner under the top bar on every page says since when, with **Try again** (and the
     Tailscale hint away from home). Nothing you say meanwhile is kept for later.
-  - **Home:** the quick buttons (two rows; swipe sideways; the list is changed in the web UI's Settings) and a card
-    with your PC's battery, CPU, memory, music and running tasks (refreshed every 30 s while Home is open).
-  - **Files:** menu → **Files on your PC**. Pick Documents, Downloads, Pictures or Desktop; tap a folder to go in,
-    **Up** to go back; tap a file to download it into the phone's **Download/Jarvis** (a broken download continues),
+  - **Home:** the first four quick buttons, and **More** for all of them (the list is `phone.quick_buttons` on the
+    PC).
+  - **PC tab:** your PC's battery, CPU, memory, running tasks and music; **Today** (work against your limit, with a
+    bar, and study); the coding agents while one runs; **Send me a screenshot**; the two clipboard buttons.
+    Refreshed every 30 s while the tab is open.
+  - **Files tab:** pick Documents, Downloads, Pictures or Desktop; tap a folder to go in,
+    **Up** (or Back) to go back; tap a file to download it into the phone's **Download/Jarvis** (a broken download continues),
     then **Open** or **Share**; hold a file to move it to the PC's trash (Jarvis asks first); **Send to PC** puts a
     phone file in the PC's Downloads/From phone.
-  - **Clipboard:** "Send clipboard to PC" and "Get PC clipboard" at the end of the quick buttons; or say "send my
+  - **Clipboard:** "Send clipboard to PC" and "Get PC clipboard" on the PC tab; or say "send my
     clipboard to my phone". Getting the PC's clipboard always needs your fingerprint from the phone (it may hold a
     password). Text only.
   - **Share to Jarvis:** in any app, Share → **Jarvis**. For a link or text: Summarise, Open on PC, Save as note, or
@@ -330,15 +355,18 @@ handle them.
     clipboard in the background).
   - **Inbox:** the bell. A number on it counts what happened while the app was closed (reminders, finished tasks,
     questions, a new phone pairing; titles only); tap it to see them and any question waiting.
-- **Settings on the phone** (v1.32 part 1): the gear in the top bar (or Settings in the menu). Voice, Hearing (with
-  the names Jarvis must hear right), Brain, WhatsApp, Safety, Routines, Look, Advanced (every other setting, with a
-  help line) and This phone. A change is saved at once; a change made on the PC shows on the phone at once. The
+- **Settings on the phone** (v1.32 part 1, regrouped in D184): the gear in the top bar.
+  Four headings: **Jarvis** (Voice; Hearing, with the names Jarvis must hear right; Hands-free, with hand gestures;
+  Brain), **Your day** (Work and study; Speaking up; Routines: briefing, wrap-up, study reminder), **Your PC**
+  (WhatsApp; Safety and privacy, with the screen-picture choices; Desktop character) and **This phone** (light or
+  dark, clipboard, the PC, Forget this PC; Advanced: every other setting, with a help line). A change is saved at
+  once; a change made on the PC shows on the phone at once. The
   safety level, WhatsApp group modes, watching and limits ask for your fingerprint first (the PC refuses them
   without it). API keys and phone access are changed at the PC only.
 - The app looks like the web UI and takes your desktop character's colours (change the character on the PC and the
-  phone follows). Light or dark follows the phone; to pin one, tap your initial (top left) → Look. The same menu
-  shows the PC's addresses and has "Forget this PC". The Chat tab shows your recent conversation, spoken turns
-  marked "spoken": swipe left and right between Home and Chat, Back on Chat returns to Home, pull Chat down at the
+  phone follows). Light or dark follows the phone; to pin one: Settings → This phone → Look. The Chat tab shows
+  your recent conversation, spoken turns marked "spoken": swipe left and right between the tabs, Back on any tab
+  returns to Home (in Files, it goes up a folder first), pull Chat down at the
   top to reload it, hold a message to copy it, and "Latest" jumps back to the newest. What you type shows at once;
   the phone buzzes briefly when your request is done and more strongly when it failed.
 - Feels slow on the phone? With it plugged in by USB and the app open: `python usertests/phone_frames.py
@@ -361,8 +389,33 @@ handle them.
 
 **Local model** (v1.26 part 4; LM Studio)
 - "which local model is loaded", "load qwen model" / "switch the local model to gemma" (the other model is unloaded
-  first), "unload the local model", "how fast is my local model". Jarvis's local backup brain uses Gemma: while
-  another model is loaded it is off, and Jarvis says so.
+  first), "unload the local model", "how fast is my local model". This only manages LM Studio: no local model
+  answers as Jarvis's brain (D181).
+
+**Coding agents** (v1.34; Claude Code and Codex in herdr, and Claude Code in any terminal; what is built and what
+is still open: [coding-agents.md](planning/coding-agents.md))
+- "what are my agents doing", "what's Claude Code doing", "is Codex done": each agent and its state (working,
+  waiting for you, ready, finished).
+- "what did Claude Code say", "read me what the agent in site said": its last answer. A long one is on the Chat
+  page; Jarvis speaks only the start. If the agent is waiting for you, Jarvis reads its question and never answers it.
+- "show me Claude Code", "go to Codex on portfolio project": herdr's window comes up on that agent (opened if needed).
+- "open Claude Code in Jarvis", "start a new Codex session in my portfolio site project": a new herdr tab and a new
+  session (one task = one session). With a task in one sentence ("have Claude Code add dark mode to my site"),
+  Claude works out the project. Projects are looked for in `agents.roots` (`~/Documents`, `~/Projects`).
+- "tell Claude Code to use blue instead", "tell it to add tests", "ask Codex what the error means": a prompt.
+  **At safety level free** the words are shown for 3 seconds (say "stop" to cancel); **at task or ask** Jarvis
+  reads them back and sends them on your yes.
+- Jarvis says when the agent is done ("Claude Code in site finished: …") or reads you its question. It never
+  answers an agent's own questions, including "Do you trust this folder?".
+- "stop Claude Code" (it keeps the session), "close that job" (only jobs Jarvis started).
+- "connect me to Claude Code": everything you say goes to it until "back to Jarvis".
+- Say "Claude Code" or "Codex" (or "the agent"): plain "Claude" means the Claude Desktop app.
+- Requests about agents that need thinking go to the **coding desk**: Claude in a conversation of its own, which
+  only manages agents. Jarvis's everyday conversation never fills up with code talk.
+- When Claude Code waits for your permission, Jarvis says what it wants to run ("It wants to run Bash: npm install")
+  and leaves the answer to you.
+- **Agents page** in the web UI (tab "Agents") and an **Agents card** on the phone's Home: each agent, its state,
+  and what it said last.
 
 **Dry run** (a preview of what Jarvis would do)
 - "dry run on" (or "preview mode", "just tell me what you would do"): from now on Jarvis only says what each request
@@ -437,9 +490,9 @@ Claude answers and acts through the same tools and safety gate.
 
 ## 6. Safety: questions, undo, levels
 
-Every action goes through **one safety gate**, whoever suggested it (a rule, the local model, Claude).
+Every action goes through **one safety gate**, whoever suggested it (a rule, a learned shortcut, Claude).
 
-**Safety levels** (Safety page, "set safety to …", or `python run.py ctl level task`):
+**Safety levels** (Settings → Safety, "set safety to …", or `python run.py ctl level task`):
 - **ask**: every change asks first. Questions about your PC, switching windows or workspaces, volume and
   brightness never ask.
 - **task** *(default)*: ordinary changes just happen. Closing an app or window, sleep and Wi-Fi off ask.
@@ -473,7 +526,7 @@ or `python run.py ctl yes` / `ctl no`. A question lasts 5 minutes and approves e
 If the last thing can't be undone (a closed window, a typed text), Jarvis says so rather than undoing
 something older.
 
-**Everything is logged:** Safety page → Audit log (what, who asked, decision, reason; never the
+**Everything is logged:** Settings → Safety → Audit log (what, who asked, decision, reason; never the
 contents of what was typed).
 
 ---
@@ -484,10 +537,8 @@ Jarvis picks the fastest one that can answer:
 
 1. **Control words and instant rules**: under 1 ms (sections 4 and 5).
 2. **Learned shortcuts**: sentences Claude answered the same way 3 times (Memory page).
-3. **Local classifier**: only while **gemma-4-e4b is loaded in LM Studio**. Reworded or misheard
-   simple commands in ~0.5 s ("could you turn it up a bit", "kill the wifi").
-4. **Claude Haiku**: everything else, through your `claude` login. ~1 s to the first words.
-5. **Claude Sonnet**: hard requests ("think step by step", "solve this") or when Haiku hands it over. Turn it
+3. **Claude Haiku**: everything else, through your `claude` login. ~1 s to the first words.
+4. **Claude Sonnet**: hard requests ("think step by step", "solve this") or when Haiku hands it over. Turn it
    off in Settings → Brain → Sonnet (or `python run.py ctl set brain.sonnet false`): Haiku then does
    everything, the screen agent included.
    Jarvis says "Let me think about that.", speaks a short answer, and puts the full worked answer on
@@ -495,9 +546,10 @@ Jarvis picks the fastest one that can answer:
    - For a hard question **about your screen** ("solve the question on my screen") it asks *"Send a
      picture of … to Claude?"*: only your yes sends it (Settings → *Picture of your window*: ask /
      always / never).
-6. **Backup brains**: if Claude can't answer (usage limit, no internet), **Groq** answers (add a free key
-   in Settings → API keys) or **the local model** (if loaded). Settings → *Who can answer now* shows
-   which are ready.
+In v1 **only Claude answers** (D181, 2026-11-26). If Claude can't answer (usage limit, no internet), Jarvis
+says why; rules and shortcuts keep working. **Groq** is built as a backup but paused: to turn it on later,
+`python run.py ctl set brain.groq true` (and add a free key in Settings → API keys). The local model is no
+longer a brain. Settings → *Who can answer now* shows which are ready.
 
 Ask **"why did you do that?"** any time to hear which brain answered and why.
 
@@ -561,17 +613,16 @@ refused, because the video could have said it. Press **Super+Y** or click **Yes*
 ## 10. The web UI, the character and the bar panel
 
 **Web UI**: `python run.py ui`, **Super+Shift+J**, "Jarvis" in the app launcher, or right-click the bar icon. It
-opens in its own Chrome window (no tabs) at `http://jarvis.localhost:8765`, already logged in. Tabs at the bottom.
+opens in its own Chrome window (no tabs) at `http://jarvis.localhost:8765`, already logged in. Five groups in the
+tab bar at the bottom (D186); a group with several pages has a small switch at the top of the page.
 
-| Page | Use it for |
-|---|---|
-| Overview | Jarvis's state, last exchange, today's numbers, open questions and latest actions, hands-free / dictation chips |
-| Chat | Type to Jarvis; see spoken turns; fix misheard words; Sonnet's full answers |
-| Timeline | Speed of every turn and who answered; export CSV |
-| History | Search everything you ever asked; *Ask again*; *Wrong*; export JSON |
-| Memory | Learned shortcuts (Remove) and corrected names |
-| Safety | Safety level, waiting questions, undo, what Jarvis can do, audit log |
-| Settings | Voice (try all 10), hearing and names, brains, screen picture, hands-free, API keys, your name, light / dark look, colours |
+| Group | Pages | Use it for |
+|---|---|---|
+| Overview | Overview | Jarvis's state, last exchange, today's numbers and work time, open questions and latest actions |
+| Talk | Chat · History · Speed | Type to Jarvis, fix misheard words; search everything you asked (*Ask again*, *Wrong*, export); the speed of every turn and who answered (export CSV) |
+| Work | Agents · Research · Browser · Tasks | Coding agents; research reports; Chrome profiles; background tasks and diagnostics |
+| Memory | Memory | What Jarvis remembers, learned shortcuts, corrected names |
+| Settings | Voice · Hearing · Brain · Day · WhatsApp · Safety · Devices · You & keys | Everything you set; **Safety** (level, waiting questions, undo, audit log, screen pictures) and **Devices** (your phone) are tabs here now |
 
 The left rail has quick buttons: talk, stop, text-only, undo, standby, hands-free, type.
 
@@ -625,8 +676,8 @@ Change settings in the web UI, by voice (voice, speed, safety level), or with
 | `stt.keep_open_s` | 30 | seconds the cloud connection stays open after you speak, so the next answer starts at once (0 = close at once; no audio is sent while it waits) |
 | `brain.enabled` | true | any AI brain at all |
 | `brain.model` / `effort` / `persona` | haiku / low / jarvis | Claude's model, effort, manner (jarvis / plain) |
-| `brain.providers` | claude, groq, local | the order brains are tried |
-| `brain.classifier` | true | the local classifier (when gemma is loaded) |
+| `brain.providers` | claude, groq | the order brains are tried |
+| `brain.groq` | false | Groq as the backup brain (paused in v1: Claude only, D181) |
 | `privacy.screen_to_cloud` | ask | may Sonnet see a picture of your window: ask / always / never |
 | `handsfree.follow_up_s` | 6 | follow-up window (0 = off) |
 | `handsfree.verify_voice`, `voice_accept`, `voice_reject` | true, 0.55, 0.40 | your-voice check and its thresholds |
@@ -650,7 +701,7 @@ Change settings in the web UI, by voice (voice, speed, safety level), or with
 **What leaves your laptop:** your voice only while you talk (to AssemblyAI and Groq; in hands-free, only after
 "Jarvis"); requests the rules can't answer (to Claude, or Groq if Claude can't); a picture of your
 window only after your yes. Everything else (rules, the voice, the wake word, the voice check, OCR,
-the local model) stays on the laptop.
+LM Studio) stays on the laptop.
 
 ---
 
@@ -662,12 +713,12 @@ the local model) stays on the laptop.
 | Super+Z does nothing | Is Jarvis running (`systemctl --user status jarvis`)? The character is grey and asleep when it isn't: `systemctl --user restart jarvis`. Re-add keys: `python setup.py --desktop`. |
 | It hears me wrong | Speak right after the key; add names to your list; "no, I said …"; check the mic: `python usertests/stt.py`. To measure in your voice: `python usertests/stt.py --record`, then `--phrases` (each turn's two results are also in `~/.jarvis/data/hearing.jsonl`). |
 | "I can't answer that right now: …" | It says why (Claude not installed / switched off / limit reached). Settings → *Who can answer now*. |
-| Claude usage limit | Load gemma in LM Studio or add a Groq key; rules and shortcuts keep working. |
+| Claude usage limit | Rules and shortcuts keep working; Claude is back when the limit resets (Groq is paused in v1, D181). |
 | Hands-free doesn't wake | `python usertests/handsfree.py --live 30` and watch for "HEARD jarvis"; speak closer. |
 | Hands-free refuses to start | It says why: a Bluetooth headset mic (switch to the laptop mic) or missing models (`python setup.py`). |
 | My commands are refused in hands-free | Your voice scored as "not you": `python run.py enrol --test`; re-enrol in your usual spot. |
 | Sound devices wrong after a crash | Start Jarvis once: it puts them back. Or pick your output in the sound menu. |
-| Something odd happened | "why did you do that?", the History page, the Safety page's audit log, `~/.jarvis/logs/jarvis.log`. |
+| Something odd happened | "why did you do that?", the History page, the audit log (Settings → Safety), `~/.jarvis/logs/jarvis.log`. |
 | General check | `python run.py doctor` |
 
 ---
@@ -692,4 +743,4 @@ the local model) stays on the laptop.
 `set <key> <value>`, `handsfree [on|off]`, `fresh`, `today`, `ram`, `open_ui [page=…]`, `shutdown`, `help` (lists every command).
 
 **Hand-run checks** (`python usertests/<name>.py --help`): `stt`, `tts`, `hands`, `screen`, `brain`,
-`learning`, `classifier`, `handsfree`, `companion`, `daemon`, `ui`, `foundation`, `actions`, `voice_loop`.
+`learning`, `agents`, `handsfree`, `companion`, `daemon`, `ui`, `foundation`, `actions`, `voice_loop`.

@@ -1,7 +1,8 @@
-/// The Settings sections that are plain settings (v1.32 part 1, D175): Voice, Hearing, Brain, Safety, Routines,
-/// Look and This phone. Each is a column of rows from settings.dart; every change goes to the PC at once
-/// (SettingsData.set), and the safety level needs the fingerprint (SettingsData.signed). WhatsApp and Advanced
-/// are in settings_more.dart.
+/// The Settings sections that are plain settings (v1.32 part 1, D175; regrouped in D184): Voice, Hearing,
+/// Hands-free, Brain, Safety and privacy, Desktop character and This phone. Each is a column of rows from
+/// settings.dart; every change goes to the PC at once (SettingsData.set), and the safety level needs the fingerprint
+/// (SettingsData.signed). The "Your day" sections are in settings_day.dart; WhatsApp and Advanced in
+/// settings_more.dart.
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -108,7 +109,7 @@ class VoiceSection extends StatelessWidget {
 
 // ---------- Hearing ----------
 
-/// The speech engines, how you start talking, and the names Jarvis must hear right.
+/// How Jarvis turns your speech into words: which engine wins, and the names it must hear right.
 class HearingSection extends StatelessWidget {
   const HearingSection(this.d, {super.key});
   final SettingsData d;
@@ -119,11 +120,6 @@ class HearingSection extends StatelessWidget {
           ChoiceRow<String>(label: 'Whose words win', help: 'Groq hears Hindi and Hinglish too',
               choices: const [Choice('groq', 'Groq', Icons.translate_outlined), Choice('cloud', 'Cloud', Icons.cloud_outlined)],
               value: '${d['stt.primary'] ?? 'groq'}', onChanged: (v) => d.set('stt.primary', v)),
-          SwitchRow(label: 'Hands-free', help: 'Paused for now (D176): use the talk button or Super+Z', value: d.handsFree,
-              onChanged: (v) async {
-                await d.run('handsfree', {'on': v});
-                d.handsFree = await d.post('handsfree') == 'on';
-              }),
         ]),
         Group('Names Jarvis must hear right', [
           WordsRow(label: 'Names', help: 'People, groups and words Jarvis keeps mishearing', words: d.vocab,
@@ -135,9 +131,36 @@ class HearingSection extends StatelessWidget {
       ]);
 }
 
+// ---------- Hands-free ----------
+
+/// Ways to give Jarvis a command without the keyboard: listening for "Jarvis" and hand gestures with the camera.
+/// D184: the gestures were in Routines, where nothing else was about controlling the PC.
+class HandsFreeSection extends StatelessWidget {
+  const HandsFreeSection(this.d, {super.key});
+  final SettingsData d;
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        Group('Listening', [
+          SwitchRow(label: 'Hands-free', help: 'Paused for now (D176): use the talk button or Super+Z', value: d.handsFree,
+              onChanged: (v) async {
+                await d.run('handsfree', {'on': v});
+                d.handsFree = await d.post('handsfree') == 'on';
+              }),
+        ]),
+        Group('Hand gestures', [
+          SwitchRow(label: 'Hand gestures', help: 'Move and click with your hand in front of the camera',
+              value: _on(d['gesture.enabled']), onChanged: (v) => d.set('gesture.enabled', v)),
+          TextRow(label: 'Camera', help: '0 = the first camera', number: true, short: true, check: checkWhole(0, 9),
+              value: '${d['gesture.camera_index'] ?? 0}', onSave: (v) => d.set('gesture.camera_index', int.parse(v))),
+        ]),
+      ]);
+}
+
 // ---------- Brain ----------
 
-/// Model brains, Claude's model, effort and manner, Sonnet, screen pictures, memory, and who can answer now.
+/// Claude: on or off, model, effort, manner and Sonnet; memory; and who can answer now. Screen pictures are in
+/// Safety and privacy (D184).
 class BrainSection extends StatelessWidget {
   const BrainSection(this.d, {super.key});
   final SettingsData d;
@@ -161,16 +184,10 @@ class BrainSection extends StatelessWidget {
             value: '${d['brain.persona'] ?? 'jarvis'}', onChanged: (v) => d.set('brain.persona', v)),
         SwitchRow(label: 'Sonnet for hard requests', help: 'Off: Haiku does everything',
             value: d['brain.sonnet'] != false, onChanged: (v) => d.set('brain.sonnet', v)),
+      ]),
+      Group('Memory', [
         SwitchRow(label: 'Memory', help: 'Remembered facts go with each request',
             value: d['memory.enabled'] != false, onChanged: (v) => d.set('memory.enabled', v)),
-      ]),
-      Group('Pictures of your screen', [
-        ChoiceRow<String>(label: 'To Claude', choices: const [Choice('ask', 'Ask', Icons.help_outline_rounded),
-          Choice('always', 'Always', Icons.check_rounded), Choice('never', 'Never', Icons.block_outlined)],
-            value: '${d['privacy.screen_to_cloud'] ?? 'ask'}', onChanged: (v) => d.set('privacy.screen_to_cloud', v)),
-        ChoiceRow<String>(label: 'Screen agent', help: 'Ask after each start, or never ask',
-            choices: const [Choice('ask', 'Ask', Icons.help_outline_rounded), Choice('allow', "Don't ask", Icons.check_rounded)],
-            value: '${d['privacy.screen_agent'] ?? 'ask'}', onChanged: (v) => d.set('privacy.screen_agent', v)),
       ]),
       Group('Who can answer now', [
         for (final b in d.brains)
@@ -192,7 +209,7 @@ class BrainSection extends StatelessWidget {
 
 // ---------- Safety ----------
 
-/// The safety level: changed only with the fingerprint (D175), and undo.
+/// The safety level (changed only with the fingerprint, D175), what may see your screen, and undo.
 class SafetySection extends StatelessWidget {
   const SafetySection(this.d, {super.key});
   final SettingsData d;
@@ -218,6 +235,15 @@ class SafetySection extends StatelessWidget {
         Text(_what[level] ?? '', style: TextStyle(fontSize: 13, height: 1.4, color: look.ink2)),
         const SizedBox(height: 8),
       ]),
+      // D184: moved here from Brain: both are about who sees your screen
+      Group('Pictures of your screen', [
+        ChoiceRow<String>(label: 'To Claude', choices: const [Choice('ask', 'Ask', Icons.help_outline_rounded),
+          Choice('always', 'Always', Icons.check_rounded), Choice('never', 'Never', Icons.block_outlined)],
+            value: '${d['privacy.screen_to_cloud'] ?? 'ask'}', onChanged: (v) => d.set('privacy.screen_to_cloud', v)),
+        ChoiceRow<String>(label: 'Screen agent', help: 'Ask after each start, or never ask',
+            choices: const [Choice('ask', 'Ask', Icons.help_outline_rounded), Choice('allow', "Don't ask", Icons.check_rounded)],
+            value: '${d['privacy.screen_agent'] ?? 'ask'}', onChanged: (v) => d.set('privacy.screen_agent', v)),
+      ]),
       Group('Undo', [
         Row2(label: 'Undo the last action', help: 'Puts back what can be put back (a moved window, a setting …)',
             control: PressButton(label: 'Undo', icon: Icons.undo_rounded, onTap: () => d.run('undo'))),
@@ -226,53 +252,24 @@ class SafetySection extends StatelessWidget {
   }
 }
 
-// ---------- Routines ----------
+// ---------- Desktop character ----------
 
-/// The morning briefing and evening wrap-up, proactive warnings, the study reminder and hand gestures.
-class RoutinesSection extends StatelessWidget {
-  const RoutinesSection(this.d, {super.key});
+/// The character on the PC's desktop and how it shows. The phone's own light or dark look is in This phone (D184).
+class CharacterSection extends StatelessWidget {
+  const CharacterSection(this.d, {super.key});
   final SettingsData d;
 
   @override
   Widget build(BuildContext context) => Column(children: [
-        Group('Briefing and wrap-up', [
-          TextRow(label: 'Morning briefing at', help: 'Blank: only when you ask', check: checkTime, short: true,
-              value: '${d['routines.briefing_at'] ?? ''}', onSave: (v) => d.set('routines.briefing_at', v)),
-          TextRow(label: 'Evening wrap-up at', help: 'Blank: only when you ask', check: checkTime, short: true,
-              value: '${d['routines.wrapup_at'] ?? ''}', onSave: (v) => d.set('routines.wrapup_at', v)),
-          SwitchRow(label: 'Read Gmail in the briefing', value: _on(d['routines.briefing_mail']),
-              onChanged: (v) => d.set('routines.briefing_mail', v)),
-          SwitchRow(label: "Read today's Calendar", value: _on(d['routines.briefing_calendar']),
-              onChanged: (v) => d.set('routines.briefing_calendar', v)),
-        ]),
-        Group('Speaking up', [
-          SwitchRow(label: 'Warnings', help: 'A low battery, a full disk or a hot CPU',
-              value: _on(d['routines.proactive']), onChanged: (v) => d.set('routines.proactive', v)),
-          TextRow(label: 'Study reminder hour', help: '0-23, on the day before a deadline', number: true, short: true,
-              check: checkWhole(0, 23), value: '${d['study.remind_hour'] ?? 18}',
-              onSave: (v) => d.set('study.remind_hour', int.parse(v))),
-          SwitchRow(label: 'Hand gestures', help: 'With the camera', value: _on(d['gesture.enabled']),
-              onChanged: (v) => d.set('gesture.enabled', v)),
-        ]),
-      ]);
-}
-
-// ---------- Look ----------
-
-/// The desktop character and how it shows, and this phone's light or dark look.
-class LookSection extends StatelessWidget {
-  const LookSection(this.d, {super.key});
-  final SettingsData d;
-
-  @override
-  Widget build(BuildContext context) => Column(children: [
-        Group('Desktop character', [
+        Group('Character', [
           ChoiceRow<String>(label: 'Character', help: "The phone's colours follow it", choices: [
             for (final c in characters) Choice(c, '${c[0].toUpperCase()}${c.substring(1)}', Icons.pets_outlined)],
               value: '${d['companion.character'] ?? 'jarvis'}', onChanged: (v) => d.set('companion.character', v)),
           ChoiceRow<String>(label: 'Size', choices: const [Choice('small', 'Small', Icons.photo_size_select_small),
             Choice('medium', 'Medium', Icons.crop_square_rounded), Choice('large', 'Large', Icons.photo_size_select_large)],
               value: '${d['companion.size'] ?? 'medium'}', onChanged: (v) => d.set('companion.size', v)),
+        ]),
+        Group('How it shows', [
           SwitchRow(label: 'Show it', value: d['companion.enabled'] != false,
               onChanged: (v) => d.set('companion.enabled', v)),
           SwitchRow(label: 'Speech bubble', value: d['companion.bubble'] != false,
@@ -282,18 +279,13 @@ class LookSection extends StatelessWidget {
           SwitchRow(label: 'Visible in screen shares', value: _on(d['companion.show_in_shares']),
               onChanged: (v) => d.set('companion.show_in_shares', v)),
         ]),
-        Group('This phone', [
-          ListenableBuilder(listenable: looks, builder: (context, _) => ChoiceRow<String>(label: 'Light or dark',
-              choices: const [Choice('system', 'Phone', Icons.brightness_auto_outlined),
-                Choice('light', 'Light', Icons.light_mode_outlined), Choice('dark', 'Dark', Icons.dark_mode_outlined)],
-              value: looks.pin, onChanged: looks.setPin)),
-        ]),
       ]);
 }
 
 // ---------- This phone ----------
 
-/// The PC this phone is paired with, how it reaches it, and forgetting it. API keys and phone access are PC-only.
+/// This phone's light or dark look, the PC's clipboard here, the PC it is paired with, and forgetting it. API keys
+/// and phone access are PC-only.
 class PhoneSection extends StatelessWidget {
   const PhoneSection({super.key, this.link, this.onForget, this.data});
   final PcLink? link;
@@ -304,6 +296,13 @@ class PhoneSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final info = link?.info;
     return Column(children: [
+      // the phone's own look (kept on the phone, not the PC): moved here from Look (D184)
+      Group('Look', [
+        ListenableBuilder(listenable: looks, builder: (context, _) => ChoiceRow<String>(label: 'Light or dark',
+            choices: const [Choice('system', 'Phone', Icons.brightness_auto_outlined),
+              Choice('light', 'Light', Icons.light_mode_outlined), Choice('dark', 'Dark', Icons.dark_mode_outlined)],
+            value: looks.pin, onChanged: looks.setPin)),
+      ]),
       if (data != null && info != null) Group('Clipboard', [ClipboardSyncRow(data!, info: info)]),
       Group('The PC', [
         ReadOnlyRow(label: 'Wi-Fi address', value: info?.lan ?? '-', why: 'Found when you paired'),
@@ -316,11 +315,32 @@ class PhoneSection extends StatelessWidget {
       ]),
       if (onForget != null)
         PressButton(label: 'Forget this PC', icon: Icons.link_off_rounded, onTap: () async {
+          // D185: the one place left to forget the PC (the menu that also had it is gone), so it asks first
+          if (!await _sure(context)) return;
+          if (!context.mounted) return;
           Navigator.of(context).popUntil((route) => route.isFirst);
           await onForget!();
         }),
     ]);
   }
+}
+
+/// "Forget this PC?": true only on Forget (pairing again is needed afterwards).
+Future<bool> _sure(BuildContext context) async {
+  final look = Look.of(context);
+  return await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          backgroundColor: look.cardA,
+          title: Text('Forget this PC?', style: TextStyle(color: look.ink)),
+          content: Text('This phone will need to be paired again.', style: TextStyle(color: look.ink2)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: Text('Keep', style: TextStyle(color: look.ink))),
+            TextButton(onPressed: () => Navigator.pop(c, true), child: Text('Forget', style: TextStyle(color: look.red))),
+          ],
+        ),
+      ) ??
+      false;
 }
 
 // ---------- the PC's clipboard on this phone (D180) ----------

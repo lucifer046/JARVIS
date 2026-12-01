@@ -85,7 +85,7 @@ weekly activity summary · "like this song"/"what was the last song" · follow-u
 - **Learned fast path (D49):** rows marked T1 are promoted to T0 per sentence once the same wording has produced the same verified ALLOW-class action 3 times.
 - **Follow-ups (D65, M2):** "close it / move it / same for the other one" use the last resolved target — this closes the §3 gap "follow-ups acting on a remembered window address".
 - **Backends on this machine (D42):** Do-Not-Disturb = `omarchy-toggle-notification-silencing` (no `mako`); media = MPRIS over D-Bus, `playerctl` installed as fallback.
-- **New rows (D67):** dictation mode (family B, M2) · mic health check (family G, M1) · local notes search over your documents (family H, M6) · phone link through KDE Connect: notifications, clipboard, find my phone (family D, M6) · phone push when a task finishes (family F, M6).
+- **New rows (D67):** dictation mode (family B, M2) · mic health check (family G, M1) · local notes search over your documents (family H, M6) · phone push when a task finishes (family F, M6).
 - **Probes (D65):** the `usertests/08_hands` probes for these rows are generated from the action registry (dev-testing.md §7b).
 
 ---

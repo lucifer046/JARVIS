@@ -16,6 +16,10 @@ the action runs on a signed yes. At "task" and "ask" a phone's risky actions ask
 fingerprint). "deny" is never done. Shell commands get their own analysis first (D62): an allowlist of read-only
 commands runs, a deny list never runs, and anything unknown asks (counts down at "free").
 The level you choose, "free" too, stays after a restart (D150, owner's choice).
+READ_BACK (D182, owner's rule 2026-11-26): a prompt to a coding agent is shown for COUNTDOWN_S at "free" (nothing
+spoken: the owner reads it on a screen and says "stop" if it's wrong) and read back as a question at task and ask.
+D186 (owner, 2026-11-26): from the phone at "free" it is the same 3-second showing (on the phone too, where Stop
+cancels it), not a fingerprint: nothing is spoken at the PC, so D174's reason for the fingerprint doesn't apply.
 """
 
 import shlex
@@ -23,6 +27,7 @@ from dataclasses import dataclass
 
 from jarvis.actions.registry import Action, Spec
 
+READ_BACK = ("agent.start", "agent.prompt")  # D182: words a coding agent will act on: read back or shown first
 LEVELS = ("ask", "task", "free")
 PROTECTED_SETTINGS = {"safety.level"}  # only you change these (UI, ctl, a spoken control word) — never an action
 PROTECTED_SECTIONS = ("phone.",)  # v1.28 (D163): every phone setting too (who may reach Jarvis, which folders)
@@ -47,6 +52,9 @@ FILES_ALWAYS_ASK = {"files.trash", "files.organize", "files.move"}
 # D179: asked from a phone, these need the owner's yes at every level (at "free" the fingerprint): the PC's clipboard
 # may hold a password, and a copied device token must not be able to read it
 PHONE_ALWAYS_ASK = {"clipboard.to_phone"}
+# D183, the no-cheat rule: these are "always" only while they would loosen a used-up work limit (actions/day.py),
+# and then they ask yes or no at every level: no countdown at "free" that runs by itself
+LIMIT_KINDS = {"jarvis.setting", "worktime.today_off"}
 # … and a click that spends money: these words in what is clicked (Send, Delete, Post … only count down at "free")
 MONEY_WORDS = {"pay", "buy", "purchase", "order", "checkout", "subscribe", "donate", "payment"}
 
@@ -68,9 +76,10 @@ class Verdict:
 def classify(action: Action, spec: Spec, level: str) -> Verdict:
     """ALLOW / COUNTDOWN / FINGERPRINT / CONFIRM / DENY for `action` at safety `level` (ask | task | free)."""
     verdict = _classify(action, spec, level)
-    if verdict.decision == "COUNTDOWN" and action.origin.startswith("remote:"):
+    if verdict.decision == "COUNTDOWN" and action.origin.startswith("remote:") and spec.kind not in READ_BACK:
         # D174: a phone's countdown would be spoken at the PC, where nobody may hear it; the owner's fingerprint on
-        # the phone stands in for it (the phone opens its prompt by itself; no yes-or-no question)
+        # the phone stands in for it (the phone opens its prompt by itself; no yes-or-no question). D186: a coding-agent
+        # prompt keeps its silent 3-second showing instead (nothing is spoken; the phone shows it, with Stop)
         return Verdict("FINGERPRINT", f"{verdict.reason}; from the phone: your fingerprint, no question")
     return verdict
 
@@ -103,6 +112,12 @@ def _classify(action: Action, spec: Spec, level: str) -> Verdict:
         return Verdict("CONFIRM", "the PC's clipboard may hold a password, so your fingerprint first")
     if spec.kind in FILES_ALWAYS_ASK and risk != "read":  # D174: your files are deleted or moved: asks at every level
         return Verdict("CONFIRM", f"{spec.title}: deleting or moving your files always asks")
+    if spec.kind in READ_BACK:  # D182: the owner checks the exact words an agent will act on
+        if level == "free":
+            return Verdict("COUNTDOWN", "safety level 'free': shown for 3 s, and 'stop' cancels it")
+        return Verdict("CONFIRM", "a prompt to a coding agent is read back first")
+    if risk == "always" and spec.kind in LIMIT_KINDS:
+        return Verdict("CONFIRM", "your work time is used up today: loosening the limit asks first")
     if risk == "always":
         # D174: Send, Delete, Post … only count down at "free" (not for WhatsApp's own auto runner: it keeps a draft)
         if level == "free" and not money_words(action) and action.origin != "whatsapp":

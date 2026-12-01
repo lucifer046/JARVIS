@@ -365,7 +365,7 @@ def cmd_replay(which: str, run: bool) -> int:
         now = orchestrator.decide(turn["text"])
         then_said = f"{turn.get('tier')} {turn.get('action') or ''}".strip()
         now_said = f"{now.tier} {now.action}".strip() + (f" {json.dumps(now.args)}" if now.args else "")
-        if now.tier == "agent" and turn.get("tier") in ("claude", "sonnet", "groq", "local", "agent"):
+        if now.tier == "agent" and turn.get("tier") in ("claude", "sonnet", "coding", "groq", "agent"):
             same = (now.action == "sonnet") == (turn.get("tier") == "sonnet")  # which model answered isn't a change
         else:
             same = (turn.get("tier"), turn.get("action") or "") == (now.tier, now.action)

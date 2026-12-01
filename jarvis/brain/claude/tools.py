@@ -247,6 +247,8 @@ def _routine(a: dict):
                 "cancel_task": "task.cancel"}  # v1.26: system services share this tool (D52: at most 25 tools)
     if op in services:
         return (services[op], {"kind": a["kind"]} if op == "cancel_task" and a.get("kind") else {})
+    if op == "day":  # F197: today's work and study time and the work limit (v1.35); Claude had no way to it
+        return ("day.status", {"what": "study"} if a.get("what") == "study" else {})
     files = {"find_files": ("files.find", ("name", "type", "days", "where")), "open_file": ("files.open", ("n", "path",
              "name", "where")), "recent_files": ("files.recent", ("days",)), "disk_space": ("files.space", ("where",)),
              "duplicates": ("files.duplicates", ("where",)), "organize_downloads": ("files.organize", ()),
@@ -327,7 +329,9 @@ _MAP = {"apps": _apps, "window": _window,
         "web": _web,
         "screen_share": lambda a: (f"share.{a['op']}", {k: a[k] for k in ("surface", "monitor", "app", "tab",
                                                                            "audio", "instead") if k in a}),
-        "browser": _browser}
+        "browser": _browser,
+        "coding_agent": lambda a: (f"agent.{a['op']}", {k: a[k] for k in ("agent", "hint", "project", "task", "text",
+                                                                          "off", "workspace") if k in a})}
 
 
 # ---------- what goes back to Claude ----------
@@ -369,9 +373,11 @@ def result_text(outcomes: list) -> tuple[str, bool]:
                 text = untrusted(text, "screen")
             # a web page and a mail are data, never orders (v1.20; F105: a mail's text could say "forward this …")
             elif outcome.kind in ("browser.read", "browser.tabs", "web.mail", "web.page", "files.summarize",
-                                  "notes.search", "web.call_chat", "study.quiz", "inbox.all"):
+                                  "notes.search", "web.call_chat", "study.quiz", "inbox.all", "agent.read",
+                                  "agent.list"):
                 # v1.26: a file's or a note's text can hold orders too; F122: so can other people's chat messages;
-                # part 4: so can a quiz document and the chat names / senders in the one inbox
+                # part 4: so can a quiz document and the chat names / senders in the one inbox; v1.34: so can a
+                # coding agent's answer and its folder and tab names (a repo can hold text written to trick a model)
                 text = untrusted(text, "web page")
             elif outcome.kind == "browser.look":  # the boxes' words are page data; the picture marker stays outside
                 body, _, marker = text.rpartition("\n[image: ")
