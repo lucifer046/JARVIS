@@ -5,10 +5,10 @@
   python usertests/brain.py --mcp                             check the tool server answers (no call)
   python usertests/brain.py --brains                          which brains could answer now, and why not (no call)
   python usertests/brain.py --brain sonnet "solve 17 x 23 step by step"   ask Sonnet (T3) directly
-  python usertests/brain.py --brain local "turn on night light"  the LM Studio backup brain (loads the model)
-  python usertests/brain.py --brain groq "hello"              the Groq backup brain (needs a Groq key)
+  python usertests/brain.py --brain groq "hello"              the Groq backup brain (needs a Groq key and
+                                                              brain.groq on: paused in v1, D181)
 
-The backup brains' tool calls are printed, never run (this check changes nothing on the computer).
+The backup brain's tool calls are printed, never run (this check changes nothing on the computer).
 
 Each question uses a little of your Claude plan. Tools only work while the Jarvis daemon runs (the
 brain's tool server reaches the daemon's safety gate); without it, Claude is told nothing was done.
@@ -91,11 +91,11 @@ def main() -> int:
     parser.add_argument("--show", action="store_true", help="print the system prompt and command line")
     parser.add_argument("--mcp", action="store_true", help="check the tool server (no Claude call)")
     parser.add_argument("--brains", action="store_true", help="which brains could answer now (no call)")
-    parser.add_argument("--brain", choices=["claude", "sonnet", "groq", "local"], default="claude",
+    parser.add_argument("--brain", choices=["claude", "sonnet", "groq"], default="claude",
                         help="which brain to ask (default claude = Haiku)")
     args = parser.parse_args()
     report = Report(f"Model brain: {args.brain} (v1.12, v1.14)",
-                    requires="claude CLI logged in | a Groq key | LM Studio running, by --brain")
+                    requires="claude CLI logged in | a Groq key and brain.groq on, by --brain")
     if args.show:
         command = agent.Claude().command()
         prompt_at = command.index("--system-prompt") + 1

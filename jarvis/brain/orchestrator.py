@@ -3,14 +3,15 @@
 This is the ONLY brain file the rest of Jarvis imports (AGENTS.md §3). Each brain is connected here,
 tried fastest first:
   T0  fastpath/     control words (v1.7), exact desktop rules (v1.10), learned (v1.13)    < 1 ms
-  T1  local/        LM Studio classifier (v1.15): reworded simple commands -> actions      ~0.4 s
   T2  claude/       Haiku agent with tools (v1.12)                                         1-4 s
   T3  claude/       Sonnet, a separate process for hard requests (v1.14)                    several s
-      chat_api.py   the backup brains when Claude can't answer: Groq, then the local model (v1.14)
+      claude/       the coding desk: its own process for coding-agent requests (v1.34, D182)  1-4 s
+      chat_api.py   Groq, the backup brain when Claude can't answer (v1.14; paused in v1, D181)
 Which model brain answers, and who is resting after a failure, is decided by router.py.
+In v1 only Claude answers (D181): the local model is no longer a brain (the T1 classifier and the
+local backup brain were removed), and Groq waits paused until the owner turns it on.
 
-The conversation uses: decide() for every request, then classify() when decide() found no rule;
-speculate() with each live partial transcript (D50); warm() at key-down; think() for a model turn;
+The conversation uses: decide() for every request; warm() at key-down; think() for a model turn;
 interrupt() on "stop" / barge-in; tool_actions() + tool_result() when a brain calls a tool;
 acted_on() after every action (for follow-ups like "close it"); learn() / learned_*() for the
 learned fast path (D49).
@@ -22,14 +23,14 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from jarvis.actions import browser, memory, routines
+from jarvis.actions import agent_jobs, browser, memory, routines
 from jarvis.actions.registry import Action
 from jarvis.brain import router
 from jarvis.brain.chat_api import ChatAgent, ProviderError
 from jarvis.brain.claude import tools as claude_tools
-from jarvis.brain.claude.agent import FULL_MARK, BrainError, Claude, Vision, oneshot
+from jarvis.brain.claude.agent import BrainError, Claude, Vision, oneshot
+from jarvis.brain.claude.prompts import FULL_MARK
 from jarvis.brain.fastpath import control, hinglish, learned, rules
-from jarvis.brain.local import classifier
 from jarvis.core import config, log
 from jarvis.hands import hyprland
 from jarvis.hands import tools as hand_tools
@@ -45,21 +46,18 @@ __all__ = ["BrainError", "FULL_MARK"]  # used by the conversation through this f
 @dataclass
 class Decision:
     """Who answers a request, and with what."""
-    tier: str  # "control" | "rule" | "learned" (T0) | "classifier" (T1a) | "agent" (a model brain) | "placeholder"
+    tier: str  # "control" | "rule" | "learned" (T0) | "agent" (a model brain) | "placeholder"
     action: str  # control: cancel, yes … ; rule/learned: an action kind or "say"; agent: "sonnet" when hard
     text: str  # the request as heard or typed
     arg: str = ""  # extra detail for some control words: the corrected name for "correct"
     args: dict = field(default_factory=dict)  # rule: the action's arguments ("say": {"text": reply})
-    actions: list = field(default_factory=list)  # classifier: the typed Actions it found (1-3); rule: the parts
-    # of a request with several commands ("workspace 5 pe jao aur WhatsApp kholo"), run in order (D132)
-    speculative: bool = False  # classifier: the answer was ready from the live partial transcript (D50)
+    actions: list = field(default_factory=list)  # rule: the parts of a request with several commands
+    # ("workspace 5 pe jao aur WhatsApp kholo"), run in order (D132)
 
 
 # the brains (made on first use), news for them, the last thing acted on, and who is answering now
-_STATE: dict = {"claude": None, "sonnet": None, "groq": None, "local": None, "notes": [], "target": None,
-                "answering": None, "focus": {},  # focus: name -> (text, until), see focus()
-                "partial": "", "guessing": None, "guess": None}  # speculation (D50): latest partial, its task, result
-SETTLE_S = 0.25  # a partial unchanged this long is worth classifying early (D50)
+_STATE: dict = {"claude": None, "sonnet": None, "coding": None, "groq": None, "notes": [], "target": None,
+                "answering": None, "focus": {}}  # focus: name -> (text, until), see focus()
 FOLLOW_UP_S = 120  # "close it" means the last window/app Jarvis acted on, for this long after the action
 # T3 triggers you can say (brain.md §1); Haiku's escalate tool is the other way in
 HARD = re.compile(r"\b(?:think (?:harder|hard|carefully|properly|it through)|step by step|solve (?:this|it|that|"
@@ -83,7 +81,7 @@ def decide(text: str) -> Decision:
     found = _hinglish_or_parts(text) or _scene(text)
     if isinstance(found, Decision):
         return found
-    hard = is_hard(text)  # the local classifier (T1a) is asked next, by classify(): it needs a network call
+    hard = is_hard(text)
     return Decision("placeholder" if unavailable(hard) else "agent", "sonnet" if hard else "", text)
 
 
@@ -135,64 +133,13 @@ def _scene(text: str) -> Decision | None:
     return Decision("rule", actions[0].kind, text, args=actions[0].args, actions=actions if len(actions) > 1 else [])
 
 
-# ---------- T1a: the local classifier ----------
-
-def classifier_on() -> bool:
-    """Is the local classifier switched on (brain.enabled and brain.classifier)?"""
-    return bool(config.get("brain.enabled")) and bool(config.get("brain.classifier"))
+# D182: a request about the coding agents goes to the coding desk, so Jarvis's own context never fills with code talk
+CODING = re.compile(r"\b(?:claude code|cloud code|codex|coding agents?|agents?|herdr)\b")
 
 
-async def classify(decision: Decision) -> Decision:
-    """T1a: a request no rule knew, tried on the local classifier. Returns a "classifier" Decision with
-    its actions, or `decision` unchanged (not a simple command, a hard request, or the model isn't loaded).
-
-    If speculation (D50) already classified exactly these words from the live transcript, that result
-    is used instead of asking again.
-    """
-    if (decision.tier not in ("agent", "placeholder") or decision.action == "sonnet" or not classifier_on()
-            or learned.blocked(decision.text)):  # "that was wrong" about this sentence: not the classifier again
-        return decision
-    key, guess = control.normalise(decision.text), _STATE["guess"]
-    speculative = guess is not None and guess[0] == key
-    if speculative:
-        actions = await asyncio.shield(guess[1])
-    else:
-        actions = await classifier.classify(decision.text)
-    _STATE["guess"] = None
-    if not actions:
-        return decision
-    return Decision("classifier", actions[0].kind, decision.text, actions=actions, speculative=speculative)
-
-
-def speculate(partial: str) -> None:
-    """A new live partial transcript (D50): classify it early once it stops changing for SETTLE_S.
-
-    At most one guess runs at a time; the final text uses it only if the words are exactly the same.
-    """
-    _STATE["partial"] = partial
-    if classifier_on() and (_STATE["guessing"] is None or _STATE["guessing"].done()):
-        _STATE["guessing"] = asyncio.get_running_loop().create_task(_guess())
-
-
-async def _guess() -> None:
-    """Wait for the partial to settle, then classify it if no rule knows it (the result is kept in "guess")."""
-    while True:
-        text = _STATE["partial"]
-        await asyncio.sleep(SETTLE_S)
-        if _STATE["partial"] == text:
-            break
-    decision = decide(text)
-    key = control.normalise(text)
-    if decision.tier == "agent" and decision.action != "sonnet" and (not _STATE["guess"] or _STATE["guess"][0] != key):
-        _STATE["guess"] = (key, asyncio.ensure_future(classifier.classify(text)))
-
-
-def forget_guess() -> None:
-    """A new turn begins (key-down): drop the last turn's speculation."""
-    _STATE["partial"], _STATE["guess"] = "", None
-    if _STATE["guessing"] is not None:
-        _STATE["guessing"].cancel()
-        _STATE["guessing"] = None
+def is_coding(text: str) -> bool:
+    """Is the request about the coding agents (the coding desk answers it)?"""
+    return bool(CODING.search(control.normalise(text)))
 
 
 def is_hard(text: str) -> bool:
@@ -223,18 +170,18 @@ def brains() -> list[dict]:
 def _brain(name: str):
     """The brain object for a provider (made on first use): a Claude process or a chat-API agent."""
     if _STATE[name] is None:
-        _STATE[name] = Claude(hard=name == "sonnet") if name in ("claude", "sonnet") else ChatAgent(name)
+        _STATE[name] = Claude(hard=name == "sonnet", coding=name == "coding") if name in router.SAME_PLAN \
+            else ChatAgent(name)
     return _STATE[name]
 
 
 def _processes() -> list[Claude]:
     """The Claude processes that exist (Haiku and Sonnet)."""
-    return [_STATE[n] for n in ("claude", "sonnet") if _STATE[n] is not None]
+    return [_STATE[n] for n in router.SAME_PLAN if _STATE[n] is not None]
 
 
 async def warm() -> None:
     """Key-down (D47): start the Haiku process while you are still talking. Errors wait for the turn."""
-    forget_guess()
     if not router.unavailable("claude"):
         try:
             await _brain("claude").warm()
@@ -252,7 +199,7 @@ async def think(text: str, run_tool, hard: bool = False, picture: bytes | None =
     Raises BrainError when none could answer, or when one failed halfway (never spliced, never repeated).
     """
     reasons, limited = [], True
-    for provider in [only] if only else router.chain(hard):
+    for provider in [only] if only else router.chain(hard, coding=not hard and is_coding(text)):
         why = router.unavailable(provider)
         if why:
             reasons.append(why)
@@ -286,9 +233,11 @@ async def think(text: str, run_tool, hard: bool = False, picture: bytes | None =
 async def _ask(provider: str, text: str, run_tool, picture: bytes | None):
     """One brain's events for one request."""
     brain = _brain(provider)
-    # F92: hyprctl twice and a memory search: in a worker thread, never on the event loop
-    snap = await asyncio.get_running_loop().run_in_executor(None, snapshot, text)
-    if provider in ("claude", "sonnet"):
+    # F92: hyprctl twice and a memory search: in a worker thread, never on the event loop. The coding desk gets
+    # the agents and the recent prompts and answers instead (D182: input and output only)
+    snap = await asyncio.get_running_loop().run_in_executor(None, coding_snapshot if provider == "coding" else snapshot,
+                                                            text)
+    if provider in router.SAME_PLAN:
         carry = ""
         if provider == "sonnet" and _STATE["claude"] is not None and _STATE["claude"].recent:
             carry = "Earlier in this conversation (with the quicker model):\n" + "\n".join(
@@ -352,7 +301,7 @@ def sonnet_on() -> bool:
 
 
 def answering() -> str | None:
-    """The brain answering right now (claude, sonnet, groq, local), or None."""
+    """The brain answering right now (claude, sonnet, coding, groq), or None."""
     return _STATE["answering"]
 
 
@@ -390,8 +339,7 @@ async def housekeeping() -> None:
 
 
 async def close() -> None:
-    """Daemon shutdown: end the Claude processes and any guess still running."""
-    forget_guess()
+    """Daemon shutdown: end the Claude processes."""
     for process in _processes():
         await process.close()
 
@@ -399,7 +347,7 @@ async def close() -> None:
 def tool_actions(name: str, given: dict):
     """A brain's tool call -> typed Actions (or a plain answer for find_action). Raises on a bad call.
 
-    The actions carry the answering brain as their origin (claude, sonnet, groq, local: the audit log).
+    The actions carry the answering brain as their origin (claude, sonnet, groq: the audit log).
     """
     return claude_tools.to_actions(name, given, _STATE["answering"] or "claude")
 
@@ -484,6 +432,14 @@ def tone(text: str) -> str:
     if HURRIED.search(text):
         return "tone: the user is in a hurry; one short sentence"
     return ""
+
+
+def coding_snapshot(_text: str = "") -> str:
+    """What the coding desk should know now (D182): the time, the agents and their states, the agent used last,
+    and the latest prompts with the agents' short answers. Agents' words are data (marked untrusted)."""
+    lines = agent_jobs.context()
+    return (f"<snapshot>time: {time.strftime('%A %d %B %Y, %H:%M')}\n"
+            + (untrusted(lines, "coding agents") if lines else "no coding agents are running") + "</snapshot>")
 
 
 def snapshot(text: str = "") -> str:

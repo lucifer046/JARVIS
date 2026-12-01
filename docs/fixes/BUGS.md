@@ -2,6 +2,126 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE FIRST LIVE DAY OF THE WORK LIMIT 2026-11-26 (logged in updates/v1/v1.35.md)
+
+### F198 — The screensaver was counted as time at the PC · fixed 2026-11-26
+- **Seen:** `data/day/2026-11-26.json`: "screensaver" 330 s under other.
+- **Found:** Omarchy's screensaver is a window (class `org.omarchy.screensaver`). It came to the front after the owner
+  left, so the watcher took it as "something changed" and counted 5 more minutes (and the break timer kept running).
+- **What changed:** `proactive._present` returns away for the screensaver, before the change check, so the away
+  begins at the last real change.
+- **Test:** `test_proactive.py` "the screensaver is away, not time at the PC".
+
+### F197 — Claude said "I don't have a work-time tracker" and gave the uptime · fixed 2026-11-26
+- **Seen:** `turns.jsonl` 16:52:04: "I need to know how long I was working today." → Claude, tools memory and
+  computer_info, reply "I don't have a work-time tracker, sir. The laptop has been on for 3 hours 53 minutes …".
+- **Found:** Claude's tools had no way to `day.status`; only `find_action` could have found it, and it didn't look.
+- **What changed:** the `routine` tool has `op day` (what = study) → `day.status`, its text says Jarvis tracks work and
+  study time itself ("never guess from uptime"), and the work-limit actions are named under run_action.
+- **Test:** `test_day.py` "Claude can read the day itself".
+
+### F196 — "Tell me what's my current work time?" was not a rule · fixed 2026-11-26
+- **Seen:** log 16:51:50 and 16:52:04: both questions went to Claude (`-> agent`); the first got the clock time back
+  ("It's 4:51 in the afternoon, sir. Do you want to know how long you've been working …").
+- **Found:** the status rule wanted the question alone: no "tell me" / "i need to know" lead-in, no "current", no
+  "how long i was working" (the word order after a lead-in), no "how many hours", no "how much work time is left".
+- **What changed:** `day_rules` drops a "tell me / let me know / i need to know / do you know" lead-in, takes both
+  word orders, "current / total", "so far", "how many hours / minutes" and the "left" questions; study the same.
+- **Test:** `test_day.py` the owner's two sentences and three more in the rule table; "tell me a joke" stays no rule.
+
+### F195 — A YouTube lecture in the Personal profile counted as "other", not study · fixed 2026-11-26
+- **Seen:** `usertests/day.py` 15:23: "(803) DL Gen AI - Live Session Week 5 - YouTube" in Personal read as other.
+  The owner watches most lectures in Personal, so study time stayed near zero.
+- **Found:** study was decided by the profile alone (`worktime.study_profiles`).
+- **What changed:** `day.kind_of` also takes the window title: a title with one of `worktime.study_words` (or its
+  plural) is study in any profile except Work. Editable in Settings → Day and the phone's Work limit group.
+- **Test:** `test_day.py` "a lecture counts as study by its title but never in Work".
+
+### F194 — The no-cheat rule missed taking Work off the work-profile list · fixed 2026-11-26
+- **Seen:** reading `day.loosens` while adding F195: only `worktime.enabled` and `worktime.limit_minutes` were
+  checked, so after the limit a phone or a spoken set could empty `worktime.profiles` or exclude a work site freely.
+- **What changed:** `day.loosens` counts a work profile removed or a site added to `worktime.exclude` as loosening,
+  so it asks (fingerprint on the phone) like switching the limit off.
+- **Test:** `test_day.py` "the no-cheat rule once the limit is used up".
+
+## FROM THE OWNER 2026-11-26, the first try of coding agents (logged in updates/v1/v1.34.md)
+
+### F193 — "Open Claude Code in … folder" became a job with a task Claude made up · fixed 2026-11-26
+- **Seen:** `agents.json` 02:09: the task "Open the Northwend E-mail template in the Documents folder" was sent to
+  the new Claude Code, though the owner only asked to open Claude Code in that folder.
+- **Found:** the tool text said "task = the first prompt in their words" but not that opening a project is no task.
+- **What changed:** the `coding_agent` text: "task ONLY when they said what the agent should do; opening a project
+  is not a task: leave it out".
+- **Test:** `test_agents.py` locks the sentence.
+
+### F192 — Claude searched files three times before starting a job (≈5 s more) · fixed 2026-11-26
+- **Seen:** log 02:09:03-02:09:19: three `files.find` before `agent.start`; 15 s for the whole request.
+- **Found:** the tool text didn't say Jarvis finds the project folder itself, so Claude looked for it first.
+- **What changed:** the `coding_agent` text: "project = the name as they said it; Jarvis finds the folder itself:
+  never search for it first".
+- **Test:** `test_agents.py` locks the sentence.
+
+### F191 — "Close my agents": a close of the owner's own session was counted down before being refused · fixed 2026-11-26
+- **Seen:** log 02:12:22: a second `agent.close` was counted down (spoken, 7 s) and the owner said stop.
+- **Found:** `agent.close` refuses a session Jarvis didn't start only when it runs, after the countdown.
+- **What changed:** `agent.close` has a `check` (F190): only a job Jarvis started passes; the others are refused
+  at once ("… is yours, so I left it open").
+- **Test:** `test_agents.py` "closing your own session is refused before any countdown".
+
+### F190 — A start that could never run was counted down (or asked) first · fixed 2026-11-26
+- **Seen:** log 01:49:07 and 01:58:30: the 3 s countdown ran, then "I can't find a project called …".
+- **Found:** the gate asks or counts down before running, and only running finds the project missing.
+- **What changed:** `Spec.check` (can it run at all?); the gate runs it before a question, a countdown or a
+  fingerprint and fails at once when it can't. `agent.start` checks its project and workspace, `agent.prompt` its
+  agent (running, not waiting for your own answer).
+- **Test:** `test_agents.py` "a start that cannot run fails before the countdown".
+
+### F189 — "Open Claude Code in workspace 4 and in Claude Code open my Northwend email template folder …" · fixed 2026-11-26
+- **Seen:** log 01:58:30: the instant rule took "workspace 4 and in claude code open northwend email template" as the
+  project's name.
+- **Found:** the start rule's project words were everything after "in"; two requests in one sentence (the window on
+  workspace 4, the project) can't be one project name. `agent.start` also had no way to place the agent's window.
+- **What changed:** the start rule leaves project words with "and", "then", "workspace", "open" … to Claude;
+  `agent.start` takes `workspace` (herdr's window is moved there and shown, `herdr.move_to`); the read-back says it
+  ("start Claude Code in ~/Documents/northwind_email_template on workspace 4"); Claude's tool has `workspace`.
+- **Test:** `test_agents.py` "two requests in one sentence go to Claude with a workspace".
+
+### F188 — "Open Claude Code in Northwend email folder which is in documents folder" found no project · fixed 2026-11-26
+- **Seen:** log 01:49:10: "I can't find a project called northwend email folder which is in documents …", after
+  the 3 s countdown. The folder is `~/Documents/northwind_email_template`.
+- **Found:** the spoken words were compared whole: "folder which is in documents" stayed in the name, and
+  "Northwend" is one letter off "northwind". The read-back also showed the words, not the folder.
+- **What changed:** `agents.project` drops "folder", "which is in <place>" …; a named place ("in documents") picks
+  the root; each spoken word may match a word of the folder's name closely (ratio ≥ 0.8). The read-back names the
+  folder found ("start Claude Code in ~/Documents/northwind_email_template").
+- **Test:** `test_agents.py` "a spoken project name with where it is and a small misspelling". **Live:** the
+  sentence from the log now finds `~/Documents/northwind_email_template`.
+
+### F187 — The warm Claude process was stopped as "unused for 10 minutes" 14 s after it started · fixed 2026-11-26
+- **Seen:** log 01:48:52 started at key-down, 01:49:06 "claude stopped: unused for 10 minutes", while the owner
+  was still talking (14.6 s of audio). 82 such stops in the log, many of them right after a start.
+- **Found:** `Claude.warm()` starts the process but `last_used` stays 0 until a request, so the next once-a-minute
+  check sees it as idle since boot. A request after a long sentence then waits for a cold start (~5 s).
+- **What changed:** `Claude._start` sets `last_used` (brain/claude/agent.py).
+- **Test:** `test_failover.py` "a warmed process is not idle at once".
+
+### F186 — "What my agents are doing?" was not an instant rule · fixed 2026-11-26
+- **Seen:** log 01:14 and 01:15: the words went to Claude (tier agent), which then called `coding_agent`.
+- **Found:** the rule wanted "what are my agents doing"; speech often drops or moves "are".
+- **What changed:** `agent_rules._LIST` accepts "what (are / 're) my agents (are) doing".
+- **Test:** `test_agents.py` "rule for spoken word orders".
+
+### F185 — "Your agents are doing nothing" while Claude Code was busy in a terminal · fixed 2026-11-26
+- **Seen:** the owner, 01:15: Jarvis said no coding agents run, while a Claude Code session was working in
+  `~/Documents/Jarvis`.
+- **Found:** part 1 only asked herdr; that session runs in an ordinary terminal, so herdr had no agents.
+- **What changed:** new `hands/claude_sessions.py` finds every interactive Claude Code session from its own files
+  (`~/.claude/sessions/<pid>.json`: folder, status busy/idle; `~/.claude/projects/…/<session>.jsonl`: the last
+  prompt and answer, read from its end only). Jarvis's own brain processes (entrypoint `sdk-cli`) are left out;
+  sessions inside herdr are listed once.
+- **Test:** `test_agents.py` (5 new, a fake `~/.claude`; conftest keeps every test away from the real one).
+  **Live:** "Claude Code in Jarvis is working, on Delegating work to Jarvis and ClawDuckstop." (4.6 ms).
+
 ## FROM THE OWNER 2026-11-25 night, using the phone app (logged in updates/v1/v1.32.md)
 
 ### F184 — Files: the phone's Back closed Files instead of going up a folder · fixed 2026-11-25
@@ -396,18 +516,6 @@ Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.json
   seen, so the next failure shows what Meet drew instead. Files: `browser/share.py`, `actions/share.py`.
 - **Test:** `test_share.py` "on meet's join screen it says join first"; "no share button ends at once" now checks
   the buttons in the trace.
-
-### F156 — Groq's mishearing beat the cloud's right words on a long request · deferred 2026-11-24
-- **Seen:** 22:21:28 the cloud heard "open chrome on work profile and open claude desktop on workspace 2"; Groq
-  heard "… open Claw Desktop on Workspace tool." and the referee kept Groq's (`Groq first (english)`). Claude
-  then said there is no app called "Claw Desktop", so Claude Desktop never opened.
-- **Found:** `stt/whisper.py choose_groq_first` keeps Groq's English text unless only the cloud's words are a known
-  rule. This request is not one rule ("open X on workspace N" goes to Claude), so nothing tipped it to the cloud.
-  Also "claude desktop" is not an app name to `apps.find` (the app is called "Claude"; its program is
-  `claude-desktop`).
-- **Why deferred:** changing who wins between the two ears affects every long request and needs measuring on
-  `data/hearing.jsonl` first, not one turn. Quick help now: add "Claude Desktop" to `~/.jarvis/config/vocab.txt`
-  so Groq is given the word.
 
 ### F155 — "Open Chrome with my work profile" also opened a Google tab · fixed 2026-11-24
 - **Seen:** 22:21:59 `browser.open` with `url https://www.google.com`; the owner: "why is it opening Google if I
@@ -1422,14 +1530,6 @@ Found 2026-11-20 20:36 to 20:38 (first live try after the F1–F20 fixes; owner'
 - **Seen:** `data/turns.jsonl` 2026-11-20 20:36 to 20:38: every turn has origin "cli", while the log says "turn from voice". The Timeline/History then show the wrong source.
 - **Likely cause:** the turn record is begun with the default origin (`conversation.py begin(..., origin="cli")`) somewhere on the voice path.
 - **Files:** `jarvis/services/conversation.py`. **Test:** a voice turn is saved with origin "voice".
-
-### F25 — "It crashed" after the restart: cause not found yet · deferred 2026-11-21
-- **Deferred 2026-11-21:** asked the owner what crashed; they don't remember. The crash-animation log line (below) stays, so the next sighting can be matched to its cause; reopen then.
-- **What changed (2026-11-21, second pass):** every crash animation is now a log line (`mishap (the character crashes its head): kind, turn '…'`), so the next "it crashed" can be matched to its cause. What the log already shows for 20:36-20:38: two "Sorry, I didn't catch that" (cloud gave nothing, F16) and failed turns, each a crash animation; F15 and F16 now remove most of those. Still need the owner to say what crashed. Test: `test_every_crash_animation_is_logged` (test_conversation).
-- **Seen:** owner's report 2026-11-20 after the 20:36 restart. **Jarvis itself did not crash:** running since 20:36:02, 0 restarts, no ERROR or traceback in the log, no core dump today. What the log does show: (1) 20:38:21 the WhatsApp extension disconnected (the WhatsApp window closed or reloaded); (2) 20:35:44 to 20:35:53 the extension connected and disconnected 4 times in 10 s (before the restart: the extension being reloaded?); (3) three turns ended `cancelled` and two with "Sorry, I didn't catch that", which makes the desktop character do its crash animation (D111).
-- **Update 2026-11-20 night:** probably the crash animation after `cancelled` turns (see F33): five turns between 22:52 and 22:58 ended `cancelled` although they worked. Confirm with the owner.
-- **Update 2026-11-21:** a `cancelled` turn does not trigger the crash animation (only `mishap` events: nothing heard, refused, failed), so the F33 guess was wrong. Still waiting for the owner.
-- **Next step:** ask the owner what crashed (the WhatsApp window, the desktop character, the overlay, or Jarvis's voice stopping), then add the sighting here.
 
 ### F26 — "Close the app in workspace 5" has no idea what runs in workspace 5, and offers to close the owner's own Claude Code session · fixed 2026-11-21
 - **What changed (2026-11-21, second pass):** the owner asked for it after all. (1) `hands/apps.py protected`: the Claude app (class "anthropic"/"claude": workspace 5 runs `com.anthropic.Claude`) and a terminal whose title says claude are never closed; `close_windows` refuses them, whatever asked; moving/focusing them still works. (2) `app.close` takes `workspace` (only that app's windows there) and a new `windows.close_workspace` (floor, asks) closes everything on a workspace except protected windows and `keep` apps. (3) Questions name the windows and the workspace. (4) `windows.list` shows titles and marks protected windows, and Claude is told to look first and ask which when several fit. Test: `test_the_claude_session_is_never_closed_and_a_workspace_close_names_what_goes` (test_hands). **Not tried live yet.**

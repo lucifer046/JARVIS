@@ -63,7 +63,7 @@ Adds network RTT both ways (typically 30–200 ms over a good path) plus audio u
 Desktop build stable (M0–M8 acceptance met), usertests green, share/browser benchmarks at target, persistence/export proven. Then: M-R1 gateway + PWA over private network (status, text, approvals); M-R2 phone voice in/out; M-R3 native app + push; M-R4 hardening review.
 
 ### 8b. Interim phone link (approved 2026-11-12, D67 — M6, not part of remote control)
-Two small pieces give phone awareness without a gateway: **KDE Connect** (phone notifications on the PC, shared clipboard, find my phone, phone as media remote; local network only) and **one-way push** for "task done / confirmation waiting" via ntfy (self-hostable) or a Telegram bot. Push carries a title only, never message text, page content or file names, and it cannot send commands back — approving anything from the phone still waits for the real gateway and its security model (§5). Both go through the single `notify()` fan-out from §3.
+One small piece gives phone awareness without a gateway (KDE Connect was planned too and dropped by the owner, D186): **one-way push** for "task done / confirmation waiting" via ntfy (self-hostable) or a Telegram bot. Push carries a title only, never message text, page content or file names, and it cannot send commands back — approving anything from the phone still waits for the real gateway and its security model (§5). It goes through the single `notify()` fan-out from §3.
 
 ---
 

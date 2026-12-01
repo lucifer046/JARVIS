@@ -1,6 +1,7 @@
 """The MCP server Claude Code starts for the cloud brain: Jarvis's grouped tools, relayed to the daemon.
 
-    python -m jarvis.brain.claude.mcp_server      (started by the claude CLI, never by hand)
+    python -m jarvis.brain.claude.mcp_server               (started by the claude CLI, never by hand)
+    python -m jarvis.brain.claude.mcp_server coding_agent  only these tools (the coding desk, v1.34)
 
 MCP over stdio is newline-delimited JSON-RPC 2.0 with three methods that matter here: initialize,
 tools/list and tools/call. That is small enough to write with the standard library, so Jarvis does
@@ -63,8 +64,9 @@ def take_picture(text: str) -> tuple[str, str | None]:
     return text[:found.start()], picture
 
 
-def answer(request: dict) -> dict | None:
-    """The JSON-RPC reply to one request, or None for a notification (no id: nothing to answer)."""
+def answer(request: dict, only: frozenset = frozenset()) -> dict | None:
+    """The JSON-RPC reply to one request, or None for a notification (no id: nothing to answer).
+    only: when given, the only tools listed AND callable (a process given fewer tools can't call the others)."""
     method, rid = request.get("method"), request.get("id")
     if rid is None:
         return None  # e.g. notifications/initialized
@@ -72,10 +74,13 @@ def answer(request: dict) -> dict | None:
         result = {"protocolVersion": (request.get("params") or {}).get("protocolVersion", "2025-06-18"),
                   "capabilities": {"tools": {}}, "serverInfo": {"name": "jarvis", "version": "1"}}
     elif method == "tools/list":
-        result = {"tools": TOOLS}
+        result = {"tools": [t for t in TOOLS if not only or t["name"] in only]}
     elif method == "tools/call":
         params = request.get("params") or {}
-        text, failed = relay(str(params.get("name", "")), params.get("arguments") or {})
+        if only and str(params.get("name", "")) not in only:
+            text, failed = f"error: the tool {params.get('name')} isn't available here", True
+        else:
+            text, failed = relay(str(params.get("name", "")), params.get("arguments") or {})
         text, picture = take_picture(text)
         content = [{"type": "text", "text": text}]
         if picture:  # v1.22: browser look's annotated screenshot, as an image Claude can see
@@ -89,7 +94,9 @@ def answer(request: dict) -> dict | None:
 
 
 def main() -> None:
-    """Read requests from stdin until Claude Code closes it; answer each on stdout."""
+    """Read requests from stdin until Claude Code closes it; answer each on stdout. Tool names given on the command
+    line are the only ones offered (the coding desk: coding_agent)."""
+    only = frozenset(sys.argv[1:])
     for line in sys.stdin:
         if not line.strip():
             continue
@@ -97,7 +104,7 @@ def main() -> None:
             request = json.loads(line)
         except ValueError:
             continue  # not JSON: nothing sensible to answer
-        reply = answer(request)
+        reply = answer(request, only)
         if reply is not None:
             sys.stdout.write(json.dumps(reply) + "\n")
             sys.stdout.flush()

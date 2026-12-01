@@ -7,9 +7,8 @@
     localmodel.speed  {}        two tiny requests to the loaded model; the second is the warm number (tokens a second)
 
 Everything goes through LM Studio's own `lms` command (an argument list, a timeout) and its local server; nothing
-here costs money or leaves the computer. Without LM Studio installed every action says "unavailable". Loading a
-model other than brain.local_model is allowed, but Jarvis's local backup brain and the T1a classifier use only
-brain.local_model, so the answer says when they are off because of it.
+here costs money or leaves the computer. Without LM Studio installed every action says "unavailable". These
+actions only manage LM Studio for you: no local model answers as Jarvis's brain (D181).
 """
 
 import json
@@ -20,13 +19,14 @@ import urllib.request
 from pathlib import Path
 
 from jarvis.actions.registry import Spec, register
-from jarvis.core import config
 from jarvis.hands import tools
 
 LIST_S = 20  # seconds for `lms ls` / `lms ps` (the first call may start LM Studio's background service)
 LOAD_S = 240  # loading 6 GB into the GPU can take a while on a cold disk
 SPEED_S = 60  # one speed request at most
 SPEED_PROMPT = "Count from 1 to 40, numbers only, separated by spaces."
+# LM Studio's own local server (its default address); was the brain.local_url setting until D181
+LM_STUDIO_URL = "http://localhost:1234/v1"
 POST = None  # tests put a fake here: (url, body dict, timeout) -> the parsed JSON reply
 
 
@@ -74,14 +74,6 @@ def _named(key: str, models: list[dict]) -> str:
     return model["name"] + (" (it can see images)" if model["vision"] else "")
 
 
-def _backup_note(key: str) -> str:
-    """A line when the model now loaded isn't the one Jarvis's local backup brain uses (brain.local_model)."""
-    mine = str(config.get("brain.local_model") or "")
-    if not mine or key == mine:
-        return ""
-    return f" Jarvis's local backup brain uses {mine}, so it stays off until that model is loaded again."
-
-
 # ---------- the actions ----------
 
 def _status(_args: dict) -> str:
@@ -116,7 +108,7 @@ def _load(args: dict) -> str:
         tools.change([lms(), "unload", "--all"], timeout=LIST_S)
     tools.change([lms(), "load", model["key"], "-y"], timeout=LOAD_S)
     gone = f"Unloaded {', '.join(_named(k, models).split(' (')[0] for k in now)}. " if now else ""
-    return f"{gone}Loaded {_named(model['key'], models)}.{_backup_note(model['key'])}"
+    return f"{gone}Loaded {_named(model['key'], models)}."
 
 
 def _check_load(args: dict, _result) -> bool:
@@ -158,7 +150,7 @@ def _speed(_args: dict) -> str:
     now = loaded()
     if not now:
         raise LookupError("no local model is loaded: say \"load gemma\" first")
-    url = str(config.get("brain.local_url")).rstrip("/") + "/chat/completions"
+    url = LM_STUDIO_URL + "/chat/completions"
     body = {"model": now[0], "messages": [{"role": "user", "content": SPEED_PROMPT}], "temperature": 0,
             "max_tokens": 120, "reasoning_effort": "none", "stream": False}
     timings = []

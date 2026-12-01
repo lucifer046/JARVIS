@@ -27,8 +27,7 @@ def summarise(record: dict, status: str) -> dict | None:
         return None  # a plain `say`, or a turn cancelled before it began
     marks = record["marks"]
     summary = {key: record.get(key) for key in ("id", "at", "origin", "kind", "text", "tier", "action", "reply",
-                                                "engine", "confidence", "repaired", "tools", "actions",
-                                                "speculative")}
+                                                "engine", "confidence", "repaired", "tools", "actions")}
     summary["status"] = status
     summary["ms"] = {"heard": marks.get("heard"), "decided": marks.get("decided"),
                      "first_text": marks.get("first_text"), "brain_done": marks.get("brain_done"),
@@ -87,7 +86,7 @@ def search(query: str = "", before: str | None = None, limit: int = 50) -> list[
 
 def today() -> dict:
     """Today's numbers for the bar panel's Brain page (v1.18): requests, which brain answered them
-    (tier: rule, learned, classifier, claude, sonnet, groq, local …), actions run and the median time
+    (tier: rule, learned, claude, sonnet, groq …), actions run and the median time
     to the first words. Turns where nothing was heard don't count."""
     midnight = time.mktime(time.localtime()[:3] + (0, 0, 0, 0, 0, -1))
     turns = [t for t in read_jsonl("turns.jsonl") if (t.get("at") or 0) >= midnight and t.get("text")]

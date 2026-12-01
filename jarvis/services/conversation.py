@@ -18,6 +18,8 @@ from collections import deque
 from dataclasses import asdict
 
 from jarvis.actions import (  # noqa: F401  (importing registers them)
+    agent_jobs,
+    agents,
     browser,
     browser_agent,
     browser_recipes,
@@ -52,6 +54,7 @@ from jarvis.core.events import Bus, VoiceState
 from jarvis.hands import hyprland, media, timers
 from jarvis.services import (
     brain_turn,
+    coding,
     controls,
     dictation,
     history,
@@ -111,7 +114,7 @@ class Conversation:
         self.later: dict[str, list] = {}  # F34: question token -> the request's steps that run after its yes
         self.countdown_stop = asyncio.Event()  # D128: set by "stop" or a key press during a countdown
         # D128 (services/controls.py); quiet = F103's short "Okay, sir."
-        self.gate.countdown = lambda words, quiet=False: controls.countdown(self, words, quiet)
+        self.gate.countdown = lambda words, quiet=False, shown=False: controls.countdown(self, words, quiet, shown)
         self.handsfree = HandsFree(self)
         self.whatsapp = None  # the WhatsApp extension's link (whatsapp/channel.py), set by the daemon (main.py)
         builtin.SETTING_HOOKS[:] = [self._setting_changed]  # one conversation per daemon
@@ -326,6 +329,8 @@ class Conversation:
         if await whatsapp_reply.handle(self, text, origin, unsure):
             self.mark("decided", text=text, tier="whatsapp", action="reply")
             return
+        if await coding.handle(self, text, origin, unsure):  # v1.34 talk mode: the words go to a coding agent
+            return
         if self.dictating and origin == "voice":  # dictation: typed where the cursor is, not obeyed
             await dictation.dictate(self, text, origin)
             return
@@ -335,11 +340,9 @@ class Conversation:
         if origin in ("voice", "guest") and decision.tier in ("agent", "placeholder") \
                 and await self._unclear_words(text):
             return
-        if decision.tier in ("agent", "placeholder"):  # no rule knew it: the local classifier (T1a) may
-            decision = await orchestrator.classify(decision)
         if not (decision.tier == "control" and decision.action in ("yes", "no")):
             self.unsure_heard = (0.0, "")  # F143: anything else said meanwhile drops the "Did you say …?"
-        self.mark("decided", text=text, tier=decision.tier, action=decision.action, speculative=decision.speculative)
+        self.mark("decided", text=text, tier=decision.tier, action=decision.action)
         self.bus.publish("turn", origin=origin, text=text, tier=decision.tier, action=decision.action)
         logger.info("turn from %s: %r -> %s %s", origin, text, decision.tier, decision.action)
         if decision.tier == "control":  # harmless, so they act even when the hearing was unsure
@@ -354,9 +357,6 @@ class Conversation:
             await self.act_in_order(decision.actions, origin)  # D132: "X aur Y" = the parts in order
         elif decision.tier in ("rule", "learned") and (not unsure or registry.get(decision.action).risk == "read"):
             await self._act_rule(decision, origin)  # the gate decides; questions are harmless
-        elif decision.tier == "classifier" and (not unsure or all(
-                registry.get(a.kind).risk == "read" for a in decision.actions)):
-            await self.act_in_order(decision.actions, origin)  # one by one (Kayra: never concurrently)
         elif unsure:  # layer L5: low confidence -> ask instead of acting; a yes runs it (F143)
             await self.ask_heard(text)
         elif decision.tier == "agent":  # T2/T3: a model brain answers; its tool calls come back through the gate
@@ -456,9 +456,8 @@ class Conversation:
         return message
 
     def _partial(self, text: str) -> None:
-        """A live partial transcript: show it, and let the classifier start guessing early (D50)."""
+        """A live partial transcript: show it on the screens while you are still talking."""
         self.bus.publish("partial", text=text)
-        orchestrator.speculate(text)
 
     def _gate_event(self, event: str, **data) -> None:
         """Pass gate events to the UIs and keep the 'confirm' state in step with open questions."""

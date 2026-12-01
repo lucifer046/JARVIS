@@ -168,17 +168,22 @@ void main() {
     await pc.server.close(force: true);
   });
 
-  // ---------- the Files screen ----------
+  // ---------- the Files tab (D185) ----------
 
-  /// The Files screen on a fake PC; waits for real network answers (runAsync) between taps.
+  /// What the phone's Back does on the Files tab (home.dart asks it first): up a folder, or null at the top.
+  final back = ValueNotifier<VoidCallback?>(null);
+
+  /// The Files tab, open, on a fake PC; waits for real network answers (runAsync) between taps.
   Future<FakeFilesPc> openFiles(WidgetTester tester, {JarvisState? jarvis}) async {
     FlutterSecureStorage.setMockInitialValues({});
     final pc = FakeFilesPc();
     await tester.runAsync(pc.start);
     final link = (await tester.runAsync(() async => pc.link()))!; // its HttpClient in the real zone
+    link.state = LinkState.online; // the tab asks for the folders only while the PC answers
+    back.value = null;
     await tester.runAsync(() async {
-      await tester.pumpWidget(inApp(FilesScreen(link: link, jarvis: jarvis ?? JarvisState(),
-          onAnswer: (q, yes) async {})));
+      await tester.pumpWidget(inApp(Scaffold(body: FilesPage(link: link, jarvis: jarvis ?? JarvisState(),
+          onAnswer: (q, yes) async {}, page: ValueNotifier('files'), back: back))));
       await Future<void>.delayed(const Duration(milliseconds: 600));
     });
     await tester.pump();
@@ -197,21 +202,20 @@ void main() {
     await tester.runAsync(() => pc.server.close(force: true));
   });
 
-  testWidgets('the phone\'s Back goes up a folder, and leaves Files only at the top (the owner, 11-25)',
+  testWidgets('the phone\'s Back goes up a folder, and goes to Home only at the top (the owner, 11-25; D185)',
       (tester) async {
     final pc = await openFiles(tester);
+    expect(back.value, isNull); // at the top: Back goes to Home
     await tapReal(tester, find.text('Taxes 2026'));
     expect(find.text('Documents / Taxes 2026'), findsOneWidget);
-    // Android's Back, as a file manager does it
+    // Android's Back, as a file manager does it (home.dart calls this while the Files tab is open)
     await tester.runAsync(() async {
-      await tester.binding.handlePopRoute();
+      back.value!();
       await Future<void>.delayed(const Duration(milliseconds: 700));
     });
     await tester.pump();
-    expect(find.byType(FilesScreen), findsOneWidget); // still open
     expect(pc.rawPaths.last, endsWith('/files/Documents?path')); // back at the folder's top
-    final pop = find.byType(PopScope<Object?>);
-    expect(tester.widget<PopScope<Object?>>(pop.first).canPop, isTrue); // at the top: the next Back leaves Files
+    expect(back.value, isNull); // the next Back goes to Home
     await tester.runAsync(() => pc.server.close(force: true));
   });
 

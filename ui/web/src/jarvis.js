@@ -28,6 +28,7 @@ export const jarvis = reactive({
   character: "jarvis", // the desktop character (companion.character): the web UI's colours follow it
   pairing: null, // v1.28: a phone that just sent its pairing code {device_id, name, model, check} (Devices page)
   devicesAt: 0, // bumped when a phone pairs or starts viewing the screen (the Devices page reloads)
+  day: null, // v1.35: today at the PC {work_s, study_s, other_s, limit_s, enabled, on, reached}, every 30 s
 });
 
 // small page-to-page wishes: which Settings section to show (Memory's "Your name list" opens Hearing)
@@ -146,6 +147,8 @@ function handle(e) {
     jarvis.devicesAt = Date.now();
   } else if (kind === "phone_viewing") {
     jarvis.devicesAt = Date.now();
+  } else if (kind === "day") {
+    jarvis.day = e; // the day watcher's numbers (Overview's Today card, Settings → Day)
   } else if (kind === "setting") {
     jarvis.settingAt = Date.now();
     if (e.key === "muted") jarvis.muted = !!e.value;
@@ -290,6 +293,7 @@ export function clock(seconds) {
 // who answered a turn -> its colour (theme tokens, so the colours suit light and dark)
 export const TIER_COLOURS = { control: "var(--amber)", action: "var(--coral)", placeholder: "var(--ink-2)",
                               local: "var(--mint)", claude: "var(--blue)", sonnet: "var(--blue-deep)", groq: "var(--violet)",
+                              coding: "var(--blue)", talk: "var(--taupe)",
                               rule: "var(--green)", learned: "var(--mint)", agent: "var(--taupe)", dictation: "var(--taupe)",
                               classifier: "var(--mint)", whatsapp: "var(--green)" };
 
@@ -298,6 +302,7 @@ export const TIER_COLOURS = { control: "var(--amber)", action: "var(--coral)", p
 export const TIER_WORDS = { control: "Control word", rule: "Instant rule", learned: "Learned shortcut",
                             classifier: "Local model", local: "Local model", claude: "Claude", sonnet: "Claude (deep)",
                             groq: "Groq", agent: "Asked you first", placeholder: "No brain", whatsapp: "WhatsApp",
+                            coding: "Claude (coding desk)", talk: "Talk mode",
                             echo: "Own voice", action: "Action", dictation: "Dictation", other: "Not heard" };
 export const tierName = (tier) => TIER_WORDS[tier || "other"] || tier;
 

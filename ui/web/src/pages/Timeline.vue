@@ -55,7 +55,7 @@ function exportCsv() {
 <template>
   <div class="page">
     <div class="head">
-      <div><h1>Timeline</h1><p class="muted">How fast Jarvis hears you, decides, and starts answering.</p></div>
+      <div><h1>Speed</h1><p class="muted">How fast Jarvis hears you, decides, and starts answering.</p></div>
       <div class="tools"><Seg v-model="range" :options="RANGES" />
         <button class="btn dark" @click="exportCsv" :disabled="!turns.length"><Icon name="download" :size="16" />Export CSV</button></div>
     </div>

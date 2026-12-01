@@ -186,7 +186,8 @@ button is just a command, through the same gate.
 - **Screens:** Home (orb, push-to-talk, text bar, captions and reply, the phone/PC/both switch, Stop, question cards),
   Screen, Files, Quick buttons, Settings (addresses, device name, default output, voice, theme, "forget this PC").
   *As built (v1.32 part 1, D175):* Settings holds nine sections, Jarvis's settings like the web UI's plus Advanced
-  from the PC's schema; see [phone-settings.md](phone-settings.md).
+  from the PC's schema; regrouped into twelve sections under four headings in D184; see
+  [phone-settings.md](phone-settings.md).
 - **Look:** the Jarvis character colours from the web UI (`skins.css`), dark by default, the orb drawn with one
   `CustomPainter`, large touch targets, haptics on talk / send, the phone's reduce-motion setting respected.
 - **Packages (each justified in the update log):** `web_socket_channel`, `record` (mic PCM), `flutter_soloud` or
@@ -206,7 +207,7 @@ banner ([phone-app-part2.md](phone-app-part2.md)). Find my phone and the rest st
 | **Share to Jarvis** | Any app → Share → Jarvis: a link, text, photo or file goes to the PC ("summarise this", saved to `From phone`) | first version |
 | **Clipboard both ways** | "Send my clipboard to the phone" / a phone button "send clipboard to PC" | first version |
 | **Home-screen widget + quick-settings tile** | One tap opens the app already listening | first version |
-| **PC status card** | Battery, CPU, what's running, Jarvis's state, on the app's Home | first version |
+| **PC status card** | Battery, CPU, what's running, Jarvis's state; on the app's PC tab since D185 | first version |
 | **Find my phone** | "Jarvis, find my phone" on the PC makes the phone ring (a push) | later |
 | **Offline banner** | "PC unreachable" with the last-seen time; nothing is queued (a command that changes things is never kept for later) | first version |
 | Wake word on the phone, Wake-on-LAN, location-based actions | | later, separately |

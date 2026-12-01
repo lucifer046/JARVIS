@@ -44,7 +44,7 @@ class FakeLms:
 
 @pytest.fixture
 def lms(monkeypatch):
-    """LM Studio with Gemma loaded (brain.local_model is Gemma by default)."""
+    """LM Studio with Gemma loaded."""
     fake = FakeLms(["google/gemma-4-e4b"])
     monkeypatch.setattr(tools, "EXEC", fake)
     monkeypatch.setattr(local_model, "lms", lambda: "lms")
@@ -59,12 +59,12 @@ def test_the_status_says_what_is_loaded_and_whether_it_sees_images(lms):
         "No local model is loaded. Downloaded: Qwen3.5 9B, Gemma 4 E4B."
 
 
-def test_loading_unloads_the_others_first_and_says_the_backup_brain_is_off(lms):
-    """An 8 GB GPU holds one 8-9B model: the others go first. Jarvis's backup brain uses Gemma, so it says so."""
+def test_loading_unloads_the_others_first(lms):
+    """An 8 GB GPU holds one 8-9B model: the others go first. No brain note: the local model is no brain (D181)."""
     said = registry.get("localmodel.load").run({"name": "qwen"})
     assert lms.calls[-2:] == ["unload --all", "load qwen/qwen3.5-9b -y"]
     assert said.startswith("Unloaded Gemma 4 E4B. Loaded Qwen3.5 9B (it can see images).")
-    assert "backup brain uses google/gemma-4-e4b" in said
+    assert "backup brain" not in said
     assert registry.get("localmodel.load").verify({"name": "qwen"}, said)
     assert registry.get("localmodel.load").run({"name": "qwen"}) == "Qwen3.5 9B (it can see images) is already loaded."
 

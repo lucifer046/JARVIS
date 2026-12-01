@@ -437,7 +437,7 @@ def test_closing_counts_down_at_free_and_a_terminal_asks_at_task(hypr):
                          "focusHistoryID": 3, "mapped": True})
     said, go = [], {"ahead": True}
 
-    async def countdown(words, quiet=False):
+    async def countdown(words, quiet=False, shown=False):
         said.append(words)
         return go["ahead"]
 

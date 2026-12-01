@@ -1,6 +1,6 @@
-"""Routines in the background (v1.25): the briefing and wrap-up at their set times, proactive alerts, the
-announcements of finished research, and (v1.26) the daily backup of Jarvis's databases (D61). One loop, one check
-a minute; started by main.py.
+"""Routines in the background (v1.25): the briefing and wrap-up at their set times, the announcements of finished
+research, and (v1.26) the daily backup of Jarvis's databases (D61). One loop, one check a minute; started by main.py.
+The proactive alerts moved to services/proactive.py in v1.35 (D183), with everything else Jarvis says by itself.
 
 Everything said by itself goes through the conversation's `may_speak_unprompted()` (standby, a call, a turn in
 progress: shown, not spoken), exactly like a due timer. Nothing here acts on the machine.
@@ -42,8 +42,8 @@ async def announce(conv, text: str) -> None:
 
 
 async def run(conv) -> None:
-    """The loop: briefing and wrap-up at their times (once a day, never again if missed by more than the day),
-    proactive alerts when switched on. Cancelled at shutdown."""
+    """The loop: briefing and wrap-up at their times (once a day, never again if missed by more than the day).
+    Cancelled at shutdown."""
     loop = asyncio.get_running_loop()
     # what the actions layer can't import itself: the instant-command check for scenes, the brain for research
     routines.CHECK_STEP = orchestrator.is_instant
@@ -54,7 +54,6 @@ async def run(conv) -> None:
     # a routine whose time already passed when Jarvis starts is not said late (a 07:30 briefing at 11:00)
     done = {key: time.strftime("%Y-%m-%d") for key in ("routines.briefing_at", "routines.wrapup_at")
             if str(config.get(key) or "") and time.strftime("%H:%M") >= str(config.get(key))}
-    alert_state: dict = {}
     while True:
         await asyncio.sleep(TICK_S)
         now = time.localtime()
@@ -66,8 +65,5 @@ async def run(conv) -> None:
             if now.tm_hour >= 3 and done.get("backup") != time.strftime("%Y-%m-%d", now):  # D61: once a day
                 done["backup"] = time.strftime("%Y-%m-%d", now)
                 logger.info("daily backup: %s", await loop.run_in_executor(None, diagnose.backup))
-            if config.get("routines.proactive"):
-                for text in await loop.run_in_executor(None, routines.alerts, alert_state):
-                    await announce(conv, text)
         except Exception as error:  # a routine failing must never stop the loop
             logger.warning("routine failed: %s", error)

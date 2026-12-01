@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jarvis_phone/android.dart';
 import 'package:jarvis_phone/pc.dart';
 import 'package:jarvis_phone/settings.dart';
+import 'package:jarvis_phone/settings_day.dart';
 import 'package:jarvis_phone/settings_more.dart';
 import 'package:jarvis_phone/settings_pages.dart';
 import 'package:jarvis_phone/signer.dart';
@@ -25,6 +26,10 @@ class FakePc {
         'safety': {'level': 'task'},
         'stt': {'engine': 'auto', 'primary': 'groq'},
         'brain': {'enabled': true, 'model': 'haiku'},
+        'worktime': {'enabled': true, 'limit_minutes': 180, 'profiles': ['Work'], 'study_words': ['lecture']},
+        'routines': {'proactive': true},
+        'proactive': {'kinds': ['greeting', 'break'], 'break_minutes': 90},
+        'gesture': {'enabled': false, 'camera_index': 0},
         'companion': {'character': 'jarvis', 'size': 'medium'},
         'phone': {'enabled': true},
       },
@@ -115,17 +120,72 @@ void main() {
     expect((d2.notice.value!.failed, d2.notice.value!.plain), (false, true)); // your own choice: no red light
   });
 
-  testWidgets('the list shows the nine sections with what is set now', (tester) async {
+  test('a work-limit change refused for the fingerprint goes again, signed (v1.35, D183)', () async {
+    final pc = FakePc();
+    final d = await loaded(pc);
+    await d.setWork('worktime.repeat_minutes', 5); // tightening: a plain set
+    expect(pc.calls.last.$1, 'set');
+    expect(d['worktime.repeat_minutes'], 5);
+    final refusing = FakePc()..fail.add('set');
+    final stub = SettingsData((command, [args = const {}]) async {
+      if (command == 'set') throw StateError('your work time is used up today: loosening the limit needs your fingerprint');
+      return refusing.post(command, args);
+    }, sign: fakeSign());
+    await stub.load();
+    await stub.setWork('worktime.enabled', false);
+    final (command, args) = refusing.calls.last;
+    expect(command, 'signed');
+    expect(jsonDecode(args['payload'] as String), {'command': 'worklimit', 'args': {'key': 'worktime.enabled', 'value': false}});
+    expect(stub['worktime.enabled'], false);
+  });
+
+  testWidgets('the list shows the sections under their four headings with what is set now (D184)', (tester) async {
     final d = await loaded(FakePc());
     await tester.pumpWidget(inApp(SettingsPage(data: d)));
     await tester.pumpAndSettle();
-    for (final title in ['Voice', 'Hearing', 'Brain', 'WhatsApp', 'Safety', 'Routines', 'Look', 'Advanced',
-        'This phone']) {
+    for (final heading in ['JARVIS', 'YOUR DAY', 'YOUR PC', 'THIS PHONE']) {
+      expect(find.text(heading), findsOneWidget, reason: heading);
+    }
+    for (final title in ['Voice', 'Hearing', 'Hands-free', 'Brain', 'Work and study', 'Speaking up', 'Routines',
+        'WhatsApp', 'Safety and privacy', 'Desktop character', 'This phone', 'Advanced']) {
+      await tester.scrollUntilVisible(find.text(title), 200);
       expect(find.text(title), findsOneWidget, reason: title);
     }
-    expect(find.text('Male 1 · 1.00×'), findsOneWidget);
-    expect(find.text('Task'), findsOneWidget);
-    expect(find.text('3 settings'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Edwin · 1.00×'), -200);
+    expect(find.text('Edwin · 1.00×'), findsOneWidget); // the Phonon voice's own name
+    expect(find.text('3 h of work a day'), findsOneWidget);
+    expect(find.text('2 of 7 kinds on'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Every setting · 3'), 200);
+    expect(find.text('Task · screen pictures: ask'), findsOneWidget);
+  });
+
+  testWidgets('each setting is in the section it belongs to: gestures in Hands-free, work in Work and study (D184)',
+      (tester) async {
+    final pc = FakePc();
+    final d = await loaded(pc);
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [HandsFreeSection(d)]))));
+    expect(find.text('Hand gestures'), findsWidgets);
+    await tester.tap(find.byType(Switch).last);
+    await tester.pump();
+    expect(pc.calls.last.$1, 'set');
+    expect(pc.calls.last.$2, {'key': 'gesture.enabled', 'value': true});
+
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WorkSection(d)]))));
+    for (final group in ['Work limit', 'Once the time is up', 'What counts as work', 'What counts as study']) {
+      expect(find.text(group), findsOneWidget, reason: group);
+    }
+    expect(find.text('Hand gestures'), findsNothing);
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [RoutinesSection(d)]))));
+    expect(find.text('Hand gestures'), findsNothing);
+    expect(find.text('Daily work limit'), findsNothing);
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [BrainSection(d)]))));
+    expect(find.text('Pictures of your screen'), findsNothing); // moved to Safety and privacy
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [SafetySection(d)]))));
+    expect(find.text('Pictures of your screen'), findsOneWidget);
+  });
+
+  test('the work limit in the list reads as hours and minutes', () {
+    expect((hoursAndMinutes(180), hoursAndMinutes(150), hoursAndMinutes(45)), ('3 h', '2 h 30 min', '45 min'));
   });
 
   testWidgets('a voice tile sets the voice; a name is added to the whole list', (tester) async {
@@ -229,5 +289,24 @@ void main() {
     expect(checkTime('8am'), isNotNull);
     expect(checkNumber({'kind': 'int', 'min': 1, 'max': 5}, '3'), isNull);
     expect(checkNumber({'kind': 'int', 'min': 1, 'max': 5}, '3.5'), 'A whole number');
+  });
+
+  testWidgets('Forget this PC asks first; Keep forgets nothing (D185: the menu that also had it is gone)',
+      (tester) async {
+    var forgot = 0;
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [
+      PhoneSection(onForget: () async => forgot++),
+    ]))));
+    await tester.tap(find.text('Forget this PC'));
+    await tester.pumpAndSettle();
+    expect(find.text('Forget this PC?'), findsOneWidget);
+    await tester.tap(find.text('Keep'));
+    await tester.pumpAndSettle();
+    expect(forgot, 0);
+    await tester.tap(find.text('Forget this PC'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Forget'));
+    await tester.pumpAndSettle();
+    expect(forgot, 1);
   });
 }

@@ -1,10 +1,12 @@
-/// The frame around the pages (v1.33, D168): the web UI's top bar, readout line and dock, laid out for a phone.
+/// The frame around the pages (v1.33, D168; one dock everywhere since D185): the web UI's top bar and dock, laid
+/// out for a phone.
 ///
-/// TopBar: your initial (opens the menu), Jarvis's state with a small reactor, how the phone reaches the PC, the
-/// bell. Readout: the link and the last reply's speed. Dock: on Home one wide talk bar (with Stop while Jarvis is
-/// busy), on Chat the "Ask Jarvis anything…" pill and the round talk knob; the talk control's ring of lights fills
-/// with your voice. PageBackground: the page behind everything. OfflineBanner: "PC unreachable" on every page.
-/// The menu under your initial is in menu.dart. home.dart puts them together.
+/// TopBar: Jarvis's state with a small reactor, how the phone reaches the PC, Settings and the bell. Dock, the same
+/// on every tab: where the reply plays (phone / PC / both), the "Ask Jarvis anything…" pill (Send, or Stop while
+/// Jarvis is busy) and the round talk knob, whose ring of lights fills with your voice. PageBackground: the page
+/// behind everything. OfflineBanner: "PC unreachable" on every page. home.dart puts them together.
+/// D185 removed the menu under your initial (its parts were all in Settings → This phone too, and Files is a tab)
+/// and the readout line under the sheet (the link is in the top bar; a reply's speed is on Home's last reply).
 library;
 
 import 'dart:math';
@@ -50,7 +52,8 @@ class _BackgroundPainter extends CustomPainter {
   bool shouldRepaint(_BackgroundPainter old) => old.top != top || old.bottom != bottom || old.glow != glow;
 }
 
-/// A light round knob on a dark bar (your initial, the bell): 40 px to see, 48 px to touch (Android's minimum).
+/// A light round knob on a dark bar (Settings, the bell, where replies play): 40 px to see, 48 px to touch
+/// (Android's minimum).
 class _Knob extends StatelessWidget {
   const _Knob({required this.child, required this.label, required this.onTap});
   final Widget child;
@@ -70,14 +73,15 @@ class _Knob extends StatelessWidget {
       );
 }
 
-/// The dark bar at the top: your initial (opens the menu), Jarvis's state with a small reactor, the bell.
+/// The dark bar at the top: Jarvis's state with a small reactor (said here once, for every page), how the phone
+/// reaches the PC, Settings and the bell.
 class TopBar extends StatelessWidget {
-  const TopBar({super.key, required this.state, required this.initial, required this.via, required this.waiting,
-      required this.onMenu, required this.onBell, this.onSettings, this.unseen = 0});
-  final String state, initial, via;
+  const TopBar({super.key, required this.state, required this.via, required this.waiting, required this.onBell,
+      this.onSettings, this.unseen = 0});
+  final String state, via;
   final bool waiting; // a question waits: the bell gets its red dot
   final int unseen; // D179: inbox items you haven't seen: a count on the bell
-  final VoidCallback onMenu, onBell;
+  final VoidCallback onBell;
   final VoidCallback? onSettings; // v1.32 (D175): the gear opens Settings
 
   @override
@@ -86,11 +90,8 @@ class TopBar extends StatelessWidget {
     return Surface(
       kind: Kind.choc,
       height: 58,
-      padding: const EdgeInsets.symmetric(horizontal: 5), // the knobs' 4 px of touch margin make it 9 to the eye
+      padding: const EdgeInsets.fromLTRB(14, 0, 5, 0), // the knobs' 4 px of touch margin make it 9 to the eye
       child: Row(children: [
-        _Knob(label: 'Menu', onTap: onMenu, child: Text(initial.isEmpty ? 'J' : initial.characters.first.toUpperCase(),
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.knobInk))),
-        const SizedBox(width: 6),
         Orb(state: state, size: 28),
         const SizedBox(width: 9),
         Expanded(child: Text(stateWords(state), overflow: TextOverflow.ellipsis,
@@ -176,105 +177,33 @@ class OfflineBanner extends StatelessWidget {
       );
 }
 
-/// The small monospace line under the sheet: the link's light and the last reply's speed (the address and the
-/// safety level are shown elsewhere, once).
-class Readout extends StatelessWidget {
-  const Readout({super.key, required this.link, required this.jarvis});
-  final PcLink link;
-  final JarvisState jarvis;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    final seen = link.lastSeen;
-    final style = monoStyle(look, size: 11);
-    final ms = jarvis.firstWordsMs;
-    final (led, words) = switch (link.state) {
-      LinkState.online => (const Led(), 'link ok'),
-      LinkState.connecting => (Led(colour: look.amber), 'connecting…'),
-      _ => (const Led(off: true), seen == null ? 'no link' : 'no link · last seen ${TimeOfDay.fromDateTime(seen).format(context)}'),
-    };
-    return SizedBox(
-      height: 16,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Row(children: [
-          led,
-          const SizedBox(width: 7),
-          Text(words, style: style),
-          const Spacer(),
-          if (ms != null && link.state == LinkState.online)
-            Text('first words ${(ms / 1000).toStringAsFixed(1)} s', style: style),
-        ]),
-      ),
-    );
-  }
-}
-
-/// The dock: the "Ask Jarvis anything…" pill (with a small reactor and send / stop) and the talk knob.
-/// Only the parts that change redraw (F151): the small reactor and the Send/Stop button follow [status] and the
-/// typed text; the text box itself never rebuilds while you type; the knob's ring repaints from [micLevel] alone.
+/// The dock, the same on every tab (D185): where the reply plays, the "Ask Jarvis anything…" pill (with a small
+/// reactor and Send / Stop) and the talk knob. Only the parts that change redraw (F151): the small reactor and the
+/// Send/Stop button follow [status] and the typed text; the text box itself never rebuilds while you type; the
+/// knob's ring repaints from [micLevel] alone.
 class Dock extends StatelessWidget {
-  const Dock({super.key, required this.page, required this.status, required this.online, required this.talking,
-      required this.text, required this.micLevel, required this.onSend, required this.onStop,
+  const Dock({super.key, required this.status, required this.online, required this.talking, required this.text,
+      required this.micLevel, required this.sayOn, required this.onSayOn, required this.onSend, required this.onStop,
       required this.onTalkDown, required this.onTalkUp});
-  final ValueListenable<String> page; // the open page: Home gets the wide talk bar, Chat the text bar and knob
   final ValueListenable<String> status; // Jarvis's state
   final ValueListenable<bool> talking; // the mic is open
+  final ValueListenable<String> sayOn; // where the reply plays: phone | pc | both
+  final void Function(String) onSayOn;
   final bool online;
   final TextEditingController text;
   final ValueListenable<double> micLevel;
   final VoidCallback onSend, onStop, onTalkDown, onTalkUp;
 
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([talking, page]),
-        // the two layouts cross-fade when the page changes (a short fade, nothing slides or resizes)
-        builder: (context, _) => AnimatedSwitcher(
-          duration: motion(context, fast),
-          child: page.value == 'chat'
-              ? KeyedSubtree(key: const ValueKey('chat'), child: _build(context, talking.value))
-              : KeyedSubtree(key: const ValueKey('home'), child: _home(context, talking.value)),
-        ),
-      );
+  // phone -> PC -> both -> phone: a tap moves on one (it was a three-way switch pinned under Home)
+  static const _next = {'phone': 'pc', 'pc': 'both', 'both': 'phone'};
+  static const _icons = {'phone': Icons.smartphone_rounded, 'pc': Icons.computer_rounded, 'both': Icons.devices_rounded};
+  static const _words = {'phone': 'on this phone', 'pc': 'on the PC', 'both': 'on the phone and the PC'};
 
-  /// Home: the whole dock is the talk bar, so it is easy to hit without looking (hold to talk, or tap to start and
-  /// tap again to send). While Jarvis is busy a round Stop slides in at its left.
-  Widget _home(BuildContext context, bool talking) {
-    final look = Look.of(context);
-    return Surface(
-      kind: Kind.choc,
-      height: 66,
-      padding: const EdgeInsets.all(6),
-      child: Row(children: [
-        ValueListenableBuilder<String>(
-          valueListenable: status,
-          builder: (context, s, _) {
-            final busy = online && const {'thinking', 'working', 'speaking'}.contains(s);
-            return AnimatedSize(
-              duration: motion(context, mid),
-              curve: slide,
-              child: busy
-                  ? Padding(padding: const EdgeInsets.only(right: 8), child: Semantics(
-                      button: true,
-                      label: 'Stop',
-                      child: GestureDetector(
-                        onTap: onStop,
-                        behavior: HitTestBehavior.opaque,
-                        child: SizedBox(width: 54, height: 54, child: Center(child: Surface(kind: Kind.knob,
-                            width: 46, height: 46, child: Center(child: Icon(Icons.stop_rounded, size: 22,
-                                color: look.red))))),
-                      ),
-                    ))
-                  : const SizedBox(height: 54),
-            );
-          },
-        ),
-        Expanded(child: _TalkControl(talking: talking, online: online, micLevel: micLevel, onDown: onTalkDown,
-            onUp: onTalkUp, wide: true)),
-      ]),
-    );
-  }
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+        valueListenable: talking,
+        builder: (context, talking, _) => _build(context, talking),
+      );
 
   /// The pill is 52 px high with round ends of the same radius; the arrow's 40 px circle sits centred in the right
   /// end, 6 px from the edge all round (F153: the pill used to take the arrow's own height, so they touched).
@@ -285,6 +214,20 @@ class Dock extends StatelessWidget {
       height: 66,
       padding: const EdgeInsets.all(6),
       child: Row(children: [
+        // where the reply plays: the icon says which; a tap changes it and the note bubble says to what
+        ValueListenableBuilder<String>(
+          valueListenable: sayOn,
+          builder: (context, where, _) => _Knob(
+            label: 'Replies play ${_words[where]}. Tap to change',
+            onTap: () {
+              final next = _next[where] ?? 'phone';
+              onSayOn(next);
+              showBubble(context, 'Replies play ${_words[next]}', tone: Tone.plain);
+            },
+            child: Icon(_icons[where] ?? Icons.smartphone_rounded, size: 20, color: look.knobInk),
+          ),
+        ),
+        const SizedBox(width: 2),
         Expanded(child: Surface(
           kind: Kind.well,
           fill: look.well,
@@ -338,13 +281,12 @@ class Dock extends StatelessWidget {
 }
 
 /// The talk control: a machined cap in a ring of lights that fills with your voice; it sinks while the mic is
-/// open. Round (54 px, the Chat dock) or [wide] (the whole Home dock, with its words on it): the same parts, the
-/// ring simply follows the cap's shape. Raw pointer events, so the mic opens on the press itself (no gesture delay
-/// clipping the first word).
+/// open. 54 px round, at the right end of the dock on every tab. Raw pointer events, so the mic opens on the press
+/// itself (no gesture delay clipping the first word).
 class _TalkControl extends StatelessWidget {
   const _TalkControl({required this.talking, required this.online, required this.micLevel, required this.onDown,
-      required this.onUp, this.wide = false});
-  final bool talking, online, wide;
+      required this.onUp});
+  final bool talking, online;
   final ValueListenable<double> micLevel;
   final VoidCallback onDown, onUp;
 
@@ -362,7 +304,7 @@ class _TalkControl extends StatelessWidget {
         enabled: online,
         label: talking ? 'Stop talking and send' : 'Hold to talk',
         child: ExcludeSemantics(child: Container( // the label above is what TalkBack says (no second reading)
-          width: wide ? double.infinity : 54,
+          width: 54,
           height: 54,
           decoration: BoxDecoration(borderRadius: BorderRadius.circular(27), boxShadow: [
             if (talking) BoxShadow(color: look.mint.withValues(alpha: 0.5), blurRadius: 16, spreadRadius: -2),
@@ -373,22 +315,10 @@ class _TalkControl extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.all(4),
               child: AnimatedScale(
-                scale: talking ? (wide ? 0.98 : 0.93) : 1, // pressed in
+                scale: talking ? 0.93 : 1, // pressed in
                 duration: motion(context, fast),
                 curve: ease,
-                child: Surface(kind: Kind.knob, padding: EdgeInsets.symmetric(horizontal: wide ? 16 : 0),
-                    child: Center(child: !wide ? icon : Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    icon,
-                    const SizedBox(width: 10),
-                    // shortens with "…" when Stop takes room beside the bar, never overflows
-                    Flexible(child: Text(
-                        !online ? 'Not connected' : talking ? 'Listening… let go or tap to send' : 'Hold or tap to talk',
-                        maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: ink))),
-                  ],
-                ))),
+                child: Surface(kind: Kind.knob, child: Center(child: icon)),
               ),
             ),
           ),
@@ -399,7 +329,7 @@ class _TalkControl extends StatelessWidget {
 }
 
 /// The ring of lights round the talk control: lights along its rounded outline, lit from the top middle clockwise
-/// up to your loudness (0..1) in mint while talking, the rest faint. 24 round a knob, more along the wide bar.
+/// up to your loudness (0..1) in mint while talking, the rest faint. 24 round the knob.
 /// Each light is a small rounded rectangle at a spot worked out once per size (F152: drawn as cut-out pieces of the
 /// outline, Impeller had to cut ~70 outlines into triangles 20 times a second).
 class _RingPainter extends CustomPainter {

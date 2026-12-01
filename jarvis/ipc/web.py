@@ -34,7 +34,8 @@ COOKIE = "jarvis_token"
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; "
        "font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 HOST = "jarvis.localhost"  # the friendly name (D101); browsers map every *.localhost name to this computer
-PAGES = ("home", "chat", "timeline", "history", "memory", "safety", "settings", "devices")  # web UI pages (App.vue)
+# web UI pages that can be opened straight on (App.vue; "agents": v1.34)
+PAGES = ("home", "chat", "timeline", "history", "memory", "safety", "settings", "devices", "agents")
 CHROMES = ("google-chrome-stable", "google-chrome", "chromium", "brave")  # the first one installed opens the app window
 NOT_BUILT = ("The Jarvis web UI isn't built yet.\n\nBuild it with:  python setup.py   (needs Node.js)\n"
              "or by hand:      cd ui/web && npm install && npm run build\n")

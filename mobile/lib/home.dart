@@ -1,7 +1,10 @@
-/// The main screen (v1.31, redesigned in v1.33, D168): the web UI's frame laid out for a phone, and what it does.
+/// The main screen (v1.31, redesigned in v1.33, D168; four tabs since D185): the web UI's frame laid out for a
+/// phone, and what it does.
 ///
-/// Top bar, the sheet with the open page (Home or Chat, pages.dart), the readout line, the dock (the "Ask Jarvis
-/// anything…" pill and the talk knob, at the bottom where the thumb is) and the tab bar; the parts are in
+/// Top bar, the sheet with the open tab, the dock (where the reply plays, the "Ask Jarvis anything…" pill and the
+/// talk knob, the same on every tab, at the bottom where the thumb is) and the tab bar. The four tabs each have one
+/// job: Home (talk and answer, pages.dart), Chat (the conversation, pages.dart), PC (its status, today, agents,
+/// screenshot and clipboard, pc_page.dart) and Files (the PC's folders, files.dart). The frame's parts are in
 /// frame.dart, the state they show in state.dart. This file does the work: talking, typing, stopping, answering.
 /// Push-to-talk: hold the knob (or tap to start, tap again to send). The mic is open only while the knob is down
 /// or lit, and closes at once when the app goes to the background.
@@ -23,8 +26,8 @@ import 'files.dart';
 import 'frame.dart';
 import 'home_cards.dart';
 import 'inbox.dart';
-import 'menu.dart';
 import 'pages.dart';
+import 'pc_page.dart';
 import 'pc.dart';
 import 'picture.dart';
 import 'settings.dart';
@@ -47,7 +50,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
-  static const _pageNames = ['home', 'chat'];
+  static const _pageNames = ['home', 'chat', 'pc', 'files'];
   final jarvis = JarvisState();
   late final settings = SettingsData(link.post); // v1.32 (D175): the Settings screens' data, kept while the app runs
   final mic = Mic();
@@ -56,7 +59,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final _text = TextEditingController();
   final _pages = PageController();
   final _pagePos = ValueNotifier<double>(0); // the pages' scroll position: the tab knob follows a swipe
-  final _page = ValueNotifier<String>('home'); // the open page: home | chat
+  final _page = ValueNotifier<String>('home'); // the open tab: home | chat | pc | files
+  final _filesBack = ValueNotifier<VoidCallback?>(null); // Files inside a folder: Back goes up first
   final _sayOn = ValueNotifier<String>('phone'); // where the reply plays: phone | pc | both
   final _talking = ValueNotifier<bool>(false); // the mic is open
   final List<StreamSubscription> _subs = [];
@@ -110,6 +114,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     mic.stop();
     player.close();
     _pages.dispose();
+    _filesBack.dispose();
     super.dispose();
   }
 
@@ -265,10 +270,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _answer(Question(e['token'] as String, e['question'] as String), true);
   }
 
-  /// The Files screen (D179), over Home; a trash question asked there is answered there.
-  void _openFiles() => Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => FilesScreen(link: link, jarvis: jarvis, onAnswer: _answer)));
-
   /// Yes needs the fingerprint: the Keystore key signs exactly this question. No needs nothing.
   Future<void> _answer(Question q, bool yes) async {
     await _try(() async {
@@ -283,7 +284,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
   }
 
-  /// Phone / PC / Both: only the switch itself redraws (it slides on its own).
+  /// Phone / PC / Both, from the dock's first button: only that button redraws.
   void _setSayOn(String where) {
     _sayOn.value = where;
     link.send({'type': 'say_on', 'where': where});
@@ -374,10 +375,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 Rise(child: RepaintBoundary(child: ListenableBuilder(
                   listenable: Listenable.merge([jarvis, _inbox]),
                   builder: (context, _) => TopBar(
-                    state: online ? jarvis.state : 'off', initial: jarvis.userName, via: via,
+                    state: online ? jarvis.state : 'off', via: via,
                     waiting: jarvis.questions.isNotEmpty, unseen: _inbox.unseen,
-                    onMenu: () => showMenuSheet(context, link, widget.onForget, onSettings: _openSettings,
-                        onFiles: _openFiles),
                     onSettings: _openSettings, onBell: () => showInboxSheet(context, _inbox, jarvis, _answer)),
                 ))),
                 OfflineBanner(link: link), // D179: on every page, under the top bar
@@ -389,26 +388,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   // on this GPU (F152), is off.
                   child: SlideClip(
                     position: _pagePos,
-                    // swipe between the pages; both stay built, so a swipe back is instant
+                    // swipe between the tabs; the one beside the open one is kept built, so a swipe is instant
                     child: PageView(
                       controller: _pages,
                       allowImplicitScrolling: true,
                       onPageChanged: (i) => _page.value = _pageNames[i], // no rebuild here: mid-slide (F152)
                       children: [
                         _Shown(page: _page, name: 'home', child: HomePage(jarvis: jarvis, link: link, onAsk: _ask,
-                            online: online, sayOn: _sayOn, onSayOn: _setSayOn, onAnswer: _answer,
-                            talking: _talking, micLevel: micLevel)),
+                            online: online, onAnswer: _answer, talking: _talking, micLevel: micLevel)),
                         _Shown(page: _page, name: 'chat', child: ChatPage(jarvis: jarvis, onReload: _loadHistory)),
+                        _Shown(page: _page, name: 'pc', child: PcPage(link: link, online: online, onAsk: _ask)),
+                        _Shown(page: _page, name: 'files', child: FilesPage(link: link, jarvis: jarvis,
+                            onAnswer: _answer, page: _page, back: _filesBack)),
                       ],
                     ),
                   ),
                 )))),
-                const SizedBox(height: 6),
-                ListenableBuilder(listenable: jarvis,
-                    builder: (context, _) => Readout(link: link, jarvis: jarvis)),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Rise(index: 2, child: RepaintBoundary(child: Dock(
-                  page: _page, status: jarvis.status, online: online, talking: _talking, text: _text, micLevel: micLevel,
+                  status: jarvis.status, online: online, talking: _talking, text: _text, micLevel: micLevel,
+                  sayOn: _sayOn, onSayOn: _setSayOn,
                   onSend: _send, onStop: _stop, onTalkDown: _pressDown, onTalkUp: _pressUp,
                 ))),
                 Rise(index: 3, child: _TabsArea(page: _page, position: _pagePos, onGo: _go)),
@@ -418,15 +417,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ),
       ),
     );
-    // Back on Chat goes to Home; on Home it leaves the app as usual. Only this listens to the page (the screen is
-    // passed in already built, so a page change rebuilds nothing else).
+    // Back on another tab goes to Home (inside a Files folder: up one folder first); on Home it leaves the app as
+    // usual. Only this listens to the tab (the screen is passed in already built, so a change rebuilds nothing else).
     return ValueListenableBuilder<String>(
       valueListenable: _page,
       child: screen,
       builder: (context, page, child) => PopScope(
         canPop: page == 'home',
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _go('home');
+          if (didPop) return;
+          final up = _filesBack.value;
+          if (_page.value == 'files' && up != null) {
+            up();
+          } else {
+            _go('home');
+          }
         },
         child: child!,
       ),
@@ -479,6 +484,8 @@ class _TabsArea extends StatelessWidget {
                   choices: const [
                     Choice('home', 'Home', Icons.home_outlined),
                     Choice('chat', 'Chat', Icons.chat_bubble_outline_rounded),
+                    Choice('pc', 'PC', Icons.computer_rounded),
+                    Choice('files', 'Files', Icons.folder_open_rounded),
                   ],
                   value: value,
                   position: position,

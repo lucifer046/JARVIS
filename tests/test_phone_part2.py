@@ -57,7 +57,8 @@ def test_pc_status_is_allowed_from_a_phone(sysfs, monkeypatch):
     config.set_value("safety.level", "task")
     assert "pc_status" in phone.PHONE_OK
     status = asyncio.run(Commands(quiet_conversation(), lambda: {}, asyncio.Event()).cmd_pc_status({}, "remote:abc"))
-    assert set(status) == {"battery", "charging", "cpu", "memory", "playing", "tasks", "level"}
+    assert set(status) == {"battery", "charging", "cpu", "memory", "playing", "tasks", "level", "day"}
+    assert status["day"]["work_s"] == 0 and not status["day"]["on"]  # v1.35: the card's work line
     assert (status["battery"], status["charging"], status["tasks"], status["level"]) == (55, False, 1, "task")
     assert status["playing"] == "Song by Artist"
 
