@@ -9,6 +9,8 @@
 // queued at once (barge-in). It replaces a PCM plugin that no longer built (D166). Media, not "assistant" (F171):
 // media always follows the phone's current output, so a Bluetooth headset plays it like music, and the phone's
 // speaker after the headset goes.
+// micBusy (F220): Android gives the mic to a call (a phone call, Meet, a WhatsApp call) and sends any other app
+// silence with no error, so the app asks first, and again once it records, and says so instead of sending silence.
 // The "jarvis/android" channel (v1.32, D179) is the rest of the Android-only work, done here instead of with
 // plugins: save a downloaded file into Download/Jarvis (MediaStore, no permission on Android 10+), open or share
 // it, let you pick a phone file to send to the PC (copied into the app's cache first), and hand over what another
@@ -29,6 +31,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.IntentCompat
 import java.io.File
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Build
@@ -71,6 +74,7 @@ class MainActivity : FlutterFragmentActivity() {
         super.onCreate(savedInstanceState)
         // a restored activity (Android brought the app back) gets its old launch intent again: already handled
         if (savedInstanceState == null) keepShare(intent)
+        forgetClipboardSync()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -115,6 +119,7 @@ class MainActivity : FlutterFragmentActivity() {
                 "play" -> { play(call.argument<ByteArray>("pcm")!!); result.success(null) }
                 "stop" -> { stopPlayer(); result.success(null) }
                 "close" -> { closePlayer(); result.success(null) }
+                "micBusy" -> result.success(micBusy())
                 else -> result.notImplemented()
             }
         }
@@ -127,15 +132,6 @@ class MainActivity : FlutterFragmentActivity() {
                 "pickFile" -> pick(result)
                 "takeShared" -> takeShared(result)
                 "takeTalk" -> { result.success(talk); talk = false }
-                // D180: the PC's clipboard on this phone (ClipboardSync.kt)
-                "clipboardSyncStart" -> {
-                    SyncStore.save(this, org.json.JSONObject(call.argument<Map<String, Any?>>("details")!!))
-                    askForNotifications()
-                    ClipboardSyncService.start(this)
-                    result.success(null)
-                }
-                "clipboardSyncStop" -> { SyncStore.off(this); ClipboardSyncService.stop(this); result.success(null) }
-                "clipboardSyncOn" -> result.success(SyncStore.isOn(this))
                 else -> result.notImplemented()
             }
         }
@@ -158,6 +154,16 @@ class MainActivity : FlutterFragmentActivity() {
     // ---------- the reply player ----------
 
     /** One streaming AudioTrack for the PC's reply (mono 16-bit at `rate`), playing as soon as audio arrives. */
+    /// F220: is the mic taken by a call? True while the phone is in a call mode (a phone call, or a VoIP app such as
+    /// Meet or WhatsApp in communication mode), or when Android is silencing this app's own recording. Android
+    /// lists only this app's recordings here, so any silenced one is ours.
+    private fun micBusy(): Boolean {
+        val audio = getSystemService(AudioManager::class.java) ?: return false
+        val callModes = setOf(AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION,
+            AudioManager.MODE_CALL_SCREENING)
+        return audio.mode in callModes || audio.activeRecordingConfigurations.any { it.isClientSilenced }
+    }
+
     private fun startPlayer(rate: Int) {
         if (track != null) return
         val minimum = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -190,11 +196,15 @@ class MainActivity : FlutterFragmentActivity() {
         track = null
     }
 
-    /** Android 13+: ask once to show notifications (the clipboard service's quiet one); it runs either way. */
-    private fun askForNotifications() {
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
-            android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 33)
+    /** D192: the clipboard service (D180) is gone; wipe what it left on this phone: its saved addresses and
+     *  encrypted token, its Keystore key and its notification channel. Each is a no-op once done. */
+    private fun forgetClipboardSync() {
+        try {
+            deleteSharedPreferences("clipboard_sync")
+            keyStore().deleteEntry("jarvis-clipboard-sync")
+            getSystemService(android.app.NotificationManager::class.java)?.deleteNotificationChannel("clipboard_sync")
+        } catch (_: Exception) {
+            // nothing there, or the Keystore is busy: it is tried again at the next start
         }
     }
 

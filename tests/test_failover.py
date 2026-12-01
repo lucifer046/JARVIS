@@ -303,6 +303,7 @@ def test_haiku_escalates_to_sonnet_and_the_full_answer_is_shown(monkeypatch):
     assert "Working" not in captions  # the full answer is shown, never read aloud
     shown = next(e for e in events if e["event"] == "answer")
     assert shown["text"] == "## Working\n6 x 7 = 42" and Path(shown["file"]).stat().st_mode & 0o777 == 0o600
+    assert shown["reader"] is True and "The full answer is on your screen." in captions  # D214: the reader opens
     assert turn["tier"] == "sonnet"
 
 

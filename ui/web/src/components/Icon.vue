@@ -51,6 +51,10 @@ const PATHS = {
   phone: ["M8.5 3h7a1.5 1.5 0 0 1 1.5 1.5v15a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 19.5v-15A1.5 1.5 0 0 1 8.5 3z",
     "M10.5 18h3"],
   // an open hand (the gesture switch): four fingers, a thumb and the palm
+  // the answer reader (D214): earlier / newer answer, copy
+  left: ["M15 6l-6 6 6 6"],
+  right: ["M9 6l6 6-6 6"],
+  copy: ["M9 9h10v10H9z", "M5 15V5h10"],
   hand: ["M8 12V6.5a1.5 1.5 0 0 1 3 0V11", "M11 10.5V5a1.5 1.5 0 0 1 3 0v6", "M14 10.5V6.5a1.5 1.5 0 0 1 3 0V14",
     "M8 12.5V10a1.5 1.5 0 0 0-3 0v4.5a6.5 6.5 0 0 0 6.5 6.5h.5a5 5 0 0 0 5-5v-2"],
 };

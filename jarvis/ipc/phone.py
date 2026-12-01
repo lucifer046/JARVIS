@@ -41,7 +41,7 @@ from jarvis.audio.network import PhoneSink
 from jarvis.core import config, log, tasks
 from jarvis.core.events import Bus
 from jarvis.hands import timers
-from jarvis.ipc import devices, phone_clipboard, phone_files, phone_inbox
+from jarvis.ipc import devices, phone_files, phone_inbox
 from jarvis.ipc.web import read_json
 
 logger = log.get("phone")
@@ -57,13 +57,19 @@ PHONE_OK = {"ping", "status", "ask", "say", "stop", "cancel", "do", "undo", "act
             "settings_schema", "vocab", "handsfree", "whatsapp", "whatsapp_sent", "whatsapp_check",
             # the rest of v1.32 (D179): the status card on Home, the inbox under the bell
             "pc_status", "inbox",
+            # D190: the toggle tiles on Home (speaker and mic mute, play / pause), read-only; the taps are "do"
+            "quick_state",
             # v1.35 (D183): today's work and study time; worklimit = a work-limit setting (signed when it loosens)
             "day", "worklimit",
-            # D180: the clipboard switch may be turned OFF from the phone; on needs the fingerprint (SIGNED_OK)
-            "clipboard_sync"}
+            # D207: what is running (study mode, focus), for the line under Home's greeting; read-only
+            "modes"}
+# D192: no clipboard between the PC and the phone any more (D179's buttons and D180's automatic copy were removed)
 # D175: changes the PC keeps for the owner alone; from a phone only through POST /api/signed, with a fingerprint
 # signature over exactly that command and its arguments (run with origin "signed:<device id>", gate.by_owner)
-SIGNED_OK = {"level", "whatsapp_mode", "whatsapp_periodic", "whatsapp_limits", "clipboard_sync", "worklimit"}
+SIGNED_OK = {"level", "whatsapp_mode", "whatsapp_periodic", "whatsapp_limits", "worklimit"}
+# F199: how long a stop waits for a phone to answer the close (aiohttp: 10 s each; an asleep phone never answers),
+# and for open requests (aiohttp: 60 s). A stop took 36 s with the phone app open
+CLOSE_WAIT_S, SHUTDOWN_WAIT_S = 2.0, 1.0
 RATE_PER_MIN = 120  # requests a minute per phone; more get 429 (a stuck or stolen app can't flood Jarvis)
 MIC_CHUNK = 1600  # bytes = 50 ms of 16 kHz 16-bit mono: the chunk size the Listener expects
 ANSWER_WAIT_S = 1.0  # how long /api/answer waits for the result before replying (the rest comes as events)
@@ -102,7 +108,6 @@ class PhoneServer:
         self.sites: dict[str, web.SockSite] = {}
         self.jobs: list[asyncio.Task] = []
         self.calls: dict[str, deque] = {}  # device id -> times of its recent requests (rate limit)
-        self.clipboard = phone_clipboard.Feed()  # D180: the PC's clipboard for phones that switched it on
         self.alerts = phone_inbox.Alerts(self)  # questions, reminders, tasks -> the inbox, the open app, a push
         self.viewing: dict[str, float] = {}  # device id -> until when it may see the screen (phone_files.py)
         self.claim_n = 0  # counts claims of the voice: a late release from an older turn can't undo a newer one
@@ -115,7 +120,7 @@ class PhoneServer:
         app = web.Application(middlewares=[self.guard], client_max_size=phone_files.UPLOAD_MAX)
         app.add_routes([web.post("/api/pair", self.pair), web.get("/api/hello", self.hello),
                         web.post("/api/answer", self.answer), web.post("/api/signed", self.signed),
-                        *phone_files.routes(self), phone_clipboard.route(self, phone_files.DEVICE),
+                        *phone_files.routes(self),
                         web.post("/api/{command}", self.command), web.get("/ws", self.websocket)])
         if self.revoked not in devices.REVOKED:
             devices.REVOKED.append(self.revoked)
@@ -151,7 +156,8 @@ class PhoneServer:
             return []
         self.loop = asyncio.get_running_loop()
         if self.runner is None:
-            self.runner = web.AppRunner(self.app(), access_log=None)  # no access log: tokens never reach a file
+            # no access log: tokens never reach a file; F199: open requests get SHUTDOWN_WAIT_S at a stop
+            self.runner = web.AppRunner(self.app(), access_log=None, shutdown_timeout=SHUTDOWN_WAIT_S)
             await self.runner.setup()
             self.jobs = [asyncio.create_task(self.rebind_loop()), asyncio.create_task(self.alerts.watch())]
             tasks.ON_FINISH.append(self.alerts.task_finished)
@@ -193,12 +199,11 @@ class PhoneServer:
 
     async def stop(self) -> None:
         """Close every phone connection and stop listening (phone access off, or shutdown)."""
-        for link in list(self.links):
-            await link.ws.close()
+        # F199: all at once, each waiting at most CLOSE_WAIT_S for its phone (one after another took 2 s a phone)
+        await asyncio.gather(*(link.ws.close() for link in list(self.links)), return_exceptions=True)
         for job in self.jobs:
             job.cancel()
         self.jobs = []
-        await self.clipboard.stop()
         with contextlib.suppress(ValueError):
             tasks.ON_FINISH.remove(self.alerts.task_finished)
         with contextlib.suppress(ValueError):
@@ -250,10 +255,6 @@ class PhoneServer:
         """A screen peek's picture to that one phone (D177, services/screen_peek.py)."""
         return self.send(device_id, {"event": "picture", "caption": caption, "at": round(time.time(), 3),
                                      "jpeg": base64.b64encode(jpeg).decode()})
-
-    def send_clipboard(self, device_id: str, text: str) -> bool:
-        """The PC's clipboard to that one phone (D179, the clipboard.to_phone action); never logged."""
-        return self.send(device_id, {"event": "clipboard", "text": text})
 
     def revoked(self, device_id: str) -> None:
         """devices.revoke() hook: cut that phone's live connection at once (not at its next request)."""
@@ -383,11 +384,14 @@ class PhoneServer:
     async def websocket(self, request: web.Request) -> web.WebSocketResponse:
         """Live events out (a snapshot first), voice both ways. Closed at once if the phone is revoked."""
         self.loop = asyncio.get_running_loop()
-        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=1 << 20)
+        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=1 << 20, timeout=CLOSE_WAIT_S)  # F199
         await ws.prepare(request)
         link = Link(request[DEVICE], ws)
         link.sink = PhoneSink(link.out.put_nowait, self.conv.outputs.rate)
         self.links.add(link)
+        # D198 part 20: where the app connected from (services/presence.py keeps it only when it is the home network;
+        # "phone_" events stay on the PC: never sent to a phone)
+        self.bus.publish("phone_seen", device=link.device.id, address=request.remote or "")
         events = self.bus.subscribe()
         writer = asyncio.create_task(self.write(link))
         forward = asyncio.create_task(self.forward(link, events))

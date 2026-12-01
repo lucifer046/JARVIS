@@ -12,6 +12,7 @@ from jarvis.brain.claude import tools as claude_tools
 from jarvis.brain.fastpath import rules
 from jarvis.browser import obu, page, profiles
 from jarvis.core import config
+from jarvis.hands import hyprland
 
 # ---------- fakes ----------
 
@@ -409,6 +410,17 @@ def test_a_profile_without_open_browser_use_is_refused(chrome):
         registry.get("browser.open").run({"url": "example.com", "profile": "study"})
 
 
+def test_a_plain_window_opens_in_a_profile_without_open_browser_use(chrome, monkeypatch):
+    """F216 (11-27 18:21): "open chrome on study profile" failed twice; a window is only a Chrome launch."""
+    launched = []
+    monkeypatch.setattr(obu, "LAUNCH", launched.append)
+    window = hyprland.Window(address="0xnew", app="google-chrome", title="New Tab", workspace="1", floating=False,
+                             fullscreen=0, pinned=False, recent=0)
+    monkeypatch.setattr(hyprland, "windows", lambda: [window] if launched else [])
+    assert registry.get("browser.open").run({"profile": "study"}) == "Opened Chrome in Chrome (Study)."
+    assert launched and launched[0][1].startswith("--profile-directory=")
+
+
 def test_read_gives_cleaned_text_or_numbered_elements(chrome):
     registry.get("browser.open").run({"url": "example.com"})
     text = registry.get("browser.read").run({})
@@ -587,7 +599,7 @@ def test_the_speech_engine_expects_profile_names_and_gmail_folders(tmp_path):
     chrome_profiles(tmp_path)
     terms = actions.spoken_terms()
     assert "Work profile" in terms and "Personal profile" in terms and "All Mail" in terms
-    assert "Study profile" not in terms  # no Open Browser Use there: Jarvis can't open it anyway
+    assert "Study profile" in terms  # F216: no Open Browser Use there, but a plain window still opens in it
 
 
 def test_claiming_an_owners_tab_names_the_group_jarvis_first(chrome):

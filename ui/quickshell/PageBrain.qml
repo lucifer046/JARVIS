@@ -13,7 +13,6 @@ Column {
   enabled: p.alive
   opacity: enabled ? 1 : 0.5
 
-  Text { text: "BRAIN"; color: p.fg; font.family: p.font; font.pixelSize: Style.font.subtitle; font.bold: true }
 
   Choice {
     width: parent.width

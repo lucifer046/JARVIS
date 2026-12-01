@@ -1,138 +1,205 @@
-/// Home's quick buttons (v1.32, D179; one row and a "More" sheet since D185) and the clipboard both ways.
+/// Home's remote and its keypad (D207; the quick buttons of v1.32, D179, D185, D187, D188, D190).
 ///
-///   QuickButtons(buttons: link.quickButtons, onAsk: (text) => link.post('ask', {'text': text}))
-///   clipboardActions(context, post: link.post, deviceId: id)   // the PC tab's two clipboard buttons
-///   takeClipboard(context, text)                               // the PC sent its clipboard
+///   Remote(buttons: link.quickButtons, onAsk: (text) => link.post('ask', {'text': text}), online: online,
+///       fetchState: () => link.post('quick_state'), onDo: (kind, args) => …,     // sound, mic, music (D190)
+///       noLockUntil: jarvis.noLockUntil, onNoLock: (on) => …)                     // No-lock, in the keypad (D188)
 ///
-/// The quick buttons are the PC's list (`phone.quick_buttons`, changed in the web UI, in its order): the first few
-/// on Home, all of them in the "More" sheet. A tap runs the button's words exactly as if typed, and the result
-/// comes back in the note bubble. The PC's status and the coding agents moved to the PC tab (pc_page.dart, D185).
+/// Five round keys, each with a short name under it: Play/pause, Mute and Mute mic (the app's own switches: each
+/// shows what a tap will do and is lit while the thing is playing or muted, asked from the PC every 15 s while Home
+/// is shown and right after a tap), then the first of the PC's buttons (`phone.quick_buttons`, in its order), then
+/// More. More opens the keypad: every PC button grouped under Media, PC and Ask by its words, and No-lock (lit
+/// while on, with when it ends). A PC button runs its words exactly as if typed; the result comes back in the note
+/// bubble. Offline every key is off (nothing is queued for later, D179).
 library;
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'controls.dart';
+import 'pc_page.dart' show Polling;
 import 'theme.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 // ---------- quick buttons ----------
-
-/// A button the app itself adds (the clipboard buttons on the PC tab, part C).
-class QuickExtra {
-  QuickExtra(this.label, this.icon, this.onTap);
-  final String label;
-  final IconData icon;
-  final Future<void> Function() onTap;
-}
 
 /// An icon for a button from its words ("volume up" -> a speaker); a small dot when none fits.
 IconData quickIcon(String words) {
   final w = words.toLowerCase();
   for (final (key, icon) in const [
-    ('volume up', Icons.volume_up_rounded), ('volume down', Icons.volume_down_rounded),
-    ('mute', Icons.volume_off_rounded), ('pause', Icons.pause_rounded), ('play', Icons.play_arrow_rounded),
-    ('next', Icons.skip_next_rounded), ('lock', Icons.lock_rounded), ('screenshot', Icons.screenshot_monitor_rounded),
-    ('standby', Icons.bedtime_rounded), ('messag', Icons.chat_bubble_outline_rounded), ('due', Icons.event_rounded),
-    ('running', Icons.memory_rounded),
+    ('volume up', AppIcons.volume), ('volume down', AppIcons.volumeDown), ('mute', AppIcons.volumeOff),
+    ('pause', AppIcons.pause), ('play', AppIcons.play), ('next', AppIcons.next), ('lock', AppIcons.lock),
+    ('screenshot', AppIcons.screenshot), ('standby', AppIcons.sleep), ('messag', AppIcons.chat),
+    ('due', AppIcons.calendar), ('running', AppIcons.cpu),
   ]) {
     if (w.contains(key)) return icon;
   }
-  return Icons.circle_outlined;
+  return AppIcons.dot;
 }
 
-/// The one-tap buttons on Home (D185): the first [shown] of the PC's list in one block, then "More" when there are
-/// others, which opens all of them in a sheet. Before, a dozen buttons were two rows scrolling sideways, with the
-/// clipboard buttons tacked on the end; those are on the PC tab now.
-class QuickButtons extends StatelessWidget {
-  const QuickButtons({super.key, required this.buttons, required this.onAsk, this.shown = 4});
-  final List<Map<String, dynamic>> buttons;
+/// Which keypad group a PC button belongs to, by its words: Media, PC or Ask.
+String keypadGroup(Map<String, dynamic> button) {
+  final w = '${button['text']} ${button['label']}'.toLowerCase();
+  if (RegExp(r'play|pause|song|next|previous|volume|music|mute').hasMatch(w)) return 'Media';
+  if (RegExp(r'lock|standby|sleep|screenshot|running|workspace|shut|restart').hasMatch(w)) return 'PC';
+  return 'Ask';
+}
+
+/// Home's remote (D207): five round keys and the keypad behind More.
+class Remote extends StatefulWidget {
+  const Remote({super.key, required this.buttons, required this.onAsk, required this.fetchState, required this.onDo,
+      required this.online, this.noLockUntil = 0, this.onNoLock});
+  final List<Map<String, dynamic>> buttons; // the PC's list, in its order
   final Future<void> Function(String text) onAsk;
-  final int shown;
+  final Future<dynamic> Function() fetchState; // `quick_state`: speaker_muted, mic_muted, playing
+  final Future<void> Function(String kind, Map<String, dynamic> args) onDo; // a toggle's gate action
+  final bool online;
+  final double noLockUntil; // when the PC's No-lock mode ends (epoch seconds; 0 or past = off)
+  final Future<void> Function(bool on)? onNoLock; // null: no No-lock key in the keypad
 
-  /// One of the PC's buttons; [then] runs after the tap (closing the sheet).
-  Widget _button(Map<String, dynamic> b, {VoidCallback? then}) => PressButton(
-      label: '${b['label']}', icon: quickIcon('${b['text']} ${b['label']}'),
-      onTap: () {
-        then?.call();
-        onAsk('${b['text']}');
-      });
+  @override
+  State<Remote> createState() => _RemoteState();
+}
 
-  /// Every button in a sheet from the bottom; a tap closes it and runs the button.
-  Future<void> _more(BuildContext context) => showModalBottomSheet<void>(
+class _RemoteState extends State<Remote> with WidgetsBindingObserver, Polling {
+  @override
+  Duration get every => const Duration(seconds: 15); // a mute key pressed at the PC shows here soon after
+  Map<String, dynamic> _state = const {}; // the PC's last answer; a missing or null value shows the plain look
+
+  /// Ask the PC how the sound, the mic and the music are; a failure keeps what is shown.
+  @override
+  Future<void> poll() async {
+    if (!widget.online) return;
+    try {
+      final found = await widget.fetchState();
+      if (mounted && found is Map) setState(() => _state = Map<String, dynamic>.from(found));
+    } catch (_) {
+      // offline: the banner says so; the keys keep their last look
+    }
+  }
+
+  /// A toggle key was tapped: show the new state at once, run the action, then show what the PC really did.
+  Future<void> _flip(String key, String kind, Map<String, dynamic> args) async {
+    setState(() => _state = {..._state, key: _state[key] != true});
+    try {
+      await widget.onDo(kind, args);
+    } finally {
+      await poll();
+    }
+  }
+
+  /// One of the app's own switches: [key]'s state on = playing or muted (then lit); the name says what a tap does.
+  Widget _toggle(String key, {required String toOff, required String toOn, required IconData offIcon,
+      required IconData onIcon, required String kind, required Map<String, dynamic> Function(bool on) args}) {
+    final on = _state[key] == true;
+    return _RoundKey(label: on ? toOff : toOn, icon: on ? onIcon : offIcon, lit: on,
+        onTap: widget.online ? () => _flip(key, kind, args(on)) : null);
+  }
+
+  /// The No-lock key (D188): lit while on, with the time it turns itself off.
+  Widget _noLock(VoidCallback close) {
+    // the PC's clock and the phone's agree closely enough to tell "still on" from "over" here
+    final until = DateTime.fromMillisecondsSinceEpoch((widget.noLockUntil * 1000).round());
+    final on = until.isAfter(DateTime.now());
+    final clock = '${until.hour.toString().padLeft(2, '0')}:${until.minute.toString().padLeft(2, '0')}';
+    return PressButton(stacked: true, strong: on, label: on ? 'No-lock till $clock' : 'No-lock', icon: AppIcons.noLock,
+        onTap: widget.online ? () {
+          close();
+          widget.onNoLock!(!on);
+        } : null);
+  }
+
+  /// The keypad: every PC button under Media, PC and Ask (No-lock with the PC ones); a tap closes it and runs it.
+  Future<void> _keypad(BuildContext context) => showModalBottomSheet<void>(
         context: context,
         backgroundColor: Colors.transparent,
         isScrollControlled: true,
-        builder: (sheet) => SafeArea(child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Surface(kind: Kind.sheet, padding: const EdgeInsets.fromLTRB(16, 16, 16, 18), child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Quick buttons', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Look.of(sheet).ink)),
-              const SizedBox(height: 4),
-              Text('They are set on the PC (phone.quick_buttons in the settings file).',
-                  style: TextStyle(fontSize: 12.5, color: Look.of(sheet).ink3)),
-              const SizedBox(height: 14),
-              Flexible(child: SingleChildScrollView(child: Wrap(spacing: 8, runSpacing: 10, children: [
-                for (final b in buttons) _button(b, then: () => Navigator.pop(sheet)),
-              ]))),
-            ],
-          )),
-        )),
+        builder: (sheet) {
+          final look = Look.of(sheet);
+          void close() => Navigator.pop(sheet);
+          final groups = <String, List<Widget>>{'Media': [], 'PC': [], 'Ask': []};
+          for (final b in widget.buttons) {
+            groups[keypadGroup(b)]!.add(PressButton(stacked: true, label: '${b['label']}',
+                icon: quickIcon('${b['text']} ${b['label']}'), onTap: widget.online ? () {
+                  close();
+                  widget.onAsk('${b['text']}');
+                } : null));
+          }
+          if (widget.onNoLock != null) groups['PC']!.insert(0, _noLock(close));
+          return SafeArea(child: Padding(
+            padding: const EdgeInsets.all(10),
+            // F250: the side margin is inside the scrolling part, so the keys' shadows are not cut at its edges
+            child: Surface(kind: Kind.popup, padding: const EdgeInsets.fromLTRB(0, 16, 0, 18), child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Text('Quick buttons',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: look.ink))),
+                Flexible(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  for (final MapEntry(key: name, value: tiles) in groups.entries)
+                    if (tiles.isNotEmpty) ...[
+                      Padding(padding: const EdgeInsets.fromLTRB(4, 16, 4, 8), child: Text(name,
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: look.ink2))),
+                      evenGrid(tiles, 3),
+                    ],
+                ]))),
+              ],
+            )),
+          ));
+        },
       );
 
   @override
   Widget build(BuildContext context) {
-    if (buttons.isEmpty) return const SizedBox.shrink();
-    final first = buttons.take(shown).toList();
-    return Wrap(spacing: 8, runSpacing: 10, children: [
-      for (final b in first) _button(b),
-      if (buttons.length > shown)
-        PressButton(label: 'More', icon: Icons.more_horiz_rounded, onTap: () => _more(context)),
+    final first = widget.buttons.isEmpty ? null : widget.buttons.first;
+    // More only when the keypad holds something the remote doesn't show
+    final more = widget.buttons.length > 1 || widget.onNoLock != null && widget.buttons.isNotEmpty;
+    // each key takes an equal share of the row, so five fit any phone width (a fixed width cut "Lock the PC")
+    return Row(children: [
+      _toggle('playing', toOff: 'Pause', toOn: 'Play', offIcon: AppIcons.play, onIcon: AppIcons.pause,
+          kind: 'media.control', args: (playing) => {'op': playing ? 'pause' : 'play'}),
+      _toggle('speaker_muted', toOff: 'Unmute', toOn: 'Mute', offIcon: AppIcons.volume, onIcon: AppIcons.volumeOff,
+          kind: 'volume.mute', args: (muted) => {'on': !muted}),
+      _toggle('mic_muted', toOff: 'Unmute mic', toOn: 'Mute mic', offIcon: AppIcons.mic, onIcon: AppIcons.micOff,
+          kind: 'mic.mute', args: (muted) => {'on': !muted}),
+      if (first != null)
+        _RoundKey(label: '${first['label']}', icon: quickIcon('${first['text']} ${first['label']}'),
+            onTap: widget.online ? () => widget.onAsk('${first['text']}') : null),
+      if (more) _RoundKey(label: 'More', icon: AppIcons.more, onTap: () => _keypad(context)),
     ]);
   }
 }
 
-// ---------- the clipboard both ways (part C, D179) ----------
+/// One key of the remote: a round raised key with its icon, its name under it; lit (the strong look) while on.
+class _RoundKey extends StatelessWidget {
+  const _RoundKey({required this.label, required this.icon, required this.onTap, this.lit = false});
+  final String label;
+  final IconData icon;
+  final VoidCallback? onTap; // null = off (offline)
+  final bool lit;
 
-/// The two clipboard buttons (on the PC tab since D185): "Send clipboard to PC" (the phone's text onto the
-/// PC's clipboard, the gate's clipboard.copy) and "Get PC clipboard" (clipboard.to_phone for this phone: the PC asks
-/// first, so a question card follows; the text then arrives as a "clipboard" message, see [takeClipboard]).
-List<QuickExtra> clipboardActions(BuildContext context,
-    {required Future<dynamic> Function(String command, Map<String, dynamic> args) post, required String deviceId}) {
-  /// Say how it went in the note bubble (a failure in red).
-  Future<void> run(Future<String?> Function() work) async {
-    try {
-      final said = await work();
-      if (said != null && context.mounted) showBubble(context, said, tone: Tone.done);
-    } catch (error) {
-      if (context.mounted) showBubble(context, error is StateError ? error.message : '$error', tone: Tone.failed);
-    }
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Expanded(child: Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        // only as tall as the key and its name (F249: a full-height column left the keys mid-card)
+        child: ExcludeSemantics(child: Opacity(opacity: onTap == null ? 0.45 : 1, child: Column(
+            mainAxisSize: MainAxisSize.min, children: [
+          Surface(kind: lit ? Kind.strong : Kind.btn, width: 52, height: 52,
+              child: Center(child: Icon(icon, size: 21, color: lit ? look.strongInk : look.ink))),
+          const SizedBox(height: 6),
+          // a long name ("Lock the PC") shrinks a little to fit its share instead of being cut
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: FittedBox(fit: BoxFit.scaleDown,
+              child: Text(label, maxLines: 1, textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: look.ink2)))),
+        ]))),
+      ),
+    ));
   }
-
-  return [
-    QuickExtra('Send clipboard to PC', Icons.content_paste_go_rounded, () => run(() async {
-      final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
-      if (text.isEmpty) {
-        if (context.mounted) showBubble(context, "Your phone's clipboard is empty");
-        return null;
-      }
-      if (text.length > clipboardMax) throw StateError('That text is too long to send (over 100,000 characters).');
-      await post('do', {'kind': 'clipboard.copy', 'args': {'text': text}});
-      return 'Copied to your PC (${text.length} characters)';
-    })),
-    QuickExtra('Get PC clipboard', Icons.content_paste_rounded, () => run(() async {
-      await post('do', {'kind': 'clipboard.to_phone', 'args': {'device': deviceId}});
-      return null; // the question card, then the text itself, say the rest
-    })),
-  ];
-}
-
-const clipboardMax = 100000; // characters, each way (the PC refuses more too)
-
-/// The PC sent its clipboard (a "clipboard" message): onto the phone's clipboard, with a note.
-Future<void> takeClipboard(BuildContext context, String text) async {
-  await Clipboard.setData(ClipboardData(text: text));
-  if (context.mounted) showBubble(context, 'Copied from your PC', tone: Tone.done);
 }

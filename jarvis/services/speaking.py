@@ -161,7 +161,7 @@ async def report(conv, outcome) -> None:
             orchestrator.note("The command's output (the user saw it on screen; summarise it only if asked):\n"
                               + orchestrator.untrusted(outcome.message))
             await conv.speak("Done. The output is on the Chat page; ask me if you want a summary.")
-        elif outcome.kind == "agent.read" and (short := agents.brief(outcome.message))[1]:
+        elif outcome.kind in ("agent.read", "claudedesktop.read") and (short := agents.brief(outcome.message))[1]:
             # v1.34: a coding agent's long answer is shown in full; only its first sentences are spoken
             conv.bus.publish("answer", text=outcome.message)
             await conv.speak(short[0] + " The rest is on the Chat page.")

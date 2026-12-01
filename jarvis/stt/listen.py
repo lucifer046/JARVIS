@@ -67,6 +67,14 @@ class Heard:
     cloud: str = ""  # what AssemblyAI alone heard (before the referee), for the measurement
     second: dict = field(default_factory=dict)  # Groq Whisper's answer: text, language, ms, junk (D132)
     referee: str = ""  # why this text was chosen ("both agree", "the cloud heard nothing" …)
+    offline: bool = False  # F215: nothing heard because no speech service could be reached (no network)
+
+
+def no_network(error: BaseException) -> bool:
+    """F215: is this error "the internet can't be reached" (DNS failed, host unreachable), not slow or refused?
+    A timeout is an OSError too since Python 3.11, but it means slow, not offline. A plain ConnectionError is what
+    cloud.py and whisper.py raise when a service refuses (a bad key), so it is not offline either."""
+    return isinstance(error, OSError) and not isinstance(error, TimeoutError) and type(error) is not ConnectionError
 
 
 def _quiet(pcm: bytes | bytearray) -> bool:
@@ -260,6 +268,7 @@ class Listener:
         heard.timings["mic_open"] = getattr(self.source, "opened_ms", None)
         self.source = None
         words: list[dict] | None = None
+        cloud_offline = False  # F215: the cloud failed because the network is down
         loud_enough = (heard.mic.get("peak_db") or -99) > SPEECH_PEAK_DB  # quieter all through = nobody spoke
 
         # 1. the cloud, if it was asked for and is (or becomes) connected in time
@@ -282,6 +291,7 @@ class Listener:
                     words = result["words"]
             except Exception as error:  # no network, refused, dropped, too slow: Groq's text (if any) is used
                 heard.note = f"cloud failed ({type(error).__name__}: {error})"
+                cloud_offline = no_network(error)
                 # F16: the type too (a TimeoutError has no text, and the log line was blank, 11-19 17:06)
                 logger.warning("cloud speech failed: %s: %s", type(error).__name__, error)
                 self.connecting.cancel()
@@ -291,6 +301,8 @@ class Listener:
         # 1b. the second ear and the referee (D132)
         if second:
             words = await self._referee(heard, second, words)
+        # F215: nothing heard and no engine could be reached: the turn says "unavailable", not "didn't catch that"
+        heard.offline = not heard.text and cloud_offline and (second is None or heard.second.get("offline", False))
 
         # 2. names and confidence (layers L4 + L5)
         heard.raw = heard.text
@@ -380,7 +392,7 @@ class Listener:
                                time.perf_counter() - self.released)
             else:
                 logger.warning("Groq Whisper failed: %s: %s", type(error).__name__, error)
-            answer = None
+            answer = {"offline": True} if not slow and no_network(error) else None  # F215
         heard.timings["second_wait"] = round((time.perf_counter() - start) * 1000, 1)
         heard.second = answer or {}
         pick = whisper.choose_groq_first(cloud_text, confidence, answer, self.is_command) if groq_first \

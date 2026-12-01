@@ -70,7 +70,17 @@ const KINDS = [{ value: "greeting", label: "Morning greeting", note: "at your fi
                { value: "late", label: "Late nights", note: "still at the PC after 1 AM" },
                { value: "failing", label: "Repeated failures", note: "the same action failing three times" },
                { value: "system", label: "Battery, disk, heat", note: "once an hour each" },
-               { value: "habit", label: "Habits", note: "an app you usually open about now, once a day each" }];
+               { value: "habit", label: "Habits", note: "an app you usually open about now, once a day each" },
+               // v1.36 (D198, docs/planning/proactive-jarvis.md)
+               { value: "messages", label: "Important messages", note: "said at once from the people below; others counted after a call" },
+               { value: "sleep", label: "Sleep estimate", note: "Monday morning, when your nights average under the hours below" },
+               { value: "care", label: "Meals and eyes", note: "a missed lunch or dinner; the eye break below, when it's on" },
+               { value: "review", label: "Weekly review", note: "Sunday evening: your week's work and study, next week's deadlines" },
+               { value: "leaving", label: "Before you leave", note: "before a shutdown or lock: agents still working, a share, reminders" },
+               { value: "routine", label: "Routines", note: "your usual morning setup; commands you repeat, as one" },
+               { value: "screen", label: "Errors on screen", note: "reads a terminal or editor showing an error (off at first)" },
+               { value: "presence", label: "Leaving and arriving", note: "your phone on the home Wi-Fi: lock when you leave, welcome home" },
+               { value: "study", label: "Study push", note: "behind your study goal: a push and a focus session offered" }];
 const kinds = computed(() => speak.value.kinds || []);
 function toggleKind(kind) {
   const now = kinds.value.includes(kind) ? kinds.value.filter((k) => k !== kind) : [...kinds.value, kind];
@@ -102,10 +112,16 @@ function toggleKind(kind) {
                @change="(e) => setList('worktime.profiles', e.target.value)" /></label>
         <label>Chrome profiles that are study<input class="field" :value="(work.study_profiles || []).join(', ')"
                @change="(e) => setList('worktime.study_profiles', e.target.value)" /></label>
-        <label>Words in a title that make it study (any profile but Work)<input class="field"
+        <label>Words in a title or a playing video's channel that make it study (any profile but Work)<input class="field"
                :value="(work.study_words || []).join(', ')" @change="(e) => setList('worktime.study_words', e.target.value)" /></label>
         <label>Sites that never count as work<input class="field" :value="(work.exclude || []).join(', ')"
                @change="(e) => setList('worktime.exclude', e.target.value)" /></label>
+        <label>Study goal (minutes a day; 0 = none)<input class="field" type="number" min="0" max="960"
+               :value="work.study_goal_minutes" @change="(e) => setNumber('worktime.study_goal_minutes', e.target.value, 0, 960)" /></label>
+        <label>Study goal done by<input class="field" type="time" :value="work.study_by"
+               @change="(e) => set('worktime.study_by', e.target.value)" /></label>
+        <label>Push me again every (minutes, while behind)<input class="field" type="number" min="10" max="120"
+               :value="work.study_push_minutes" @change="(e) => setNumber('worktime.study_push_minutes', e.target.value, 10, 120)" /></label>
       </div>
       <p class="faint small">The limit starts again at midnight. Once it is used up, Jarvis reminds you while work is in
         front. "Give me twenty more minutes" works twice a day; loosening the limit asks first (on the phone: your fingerprint).</p>
@@ -125,18 +141,33 @@ function toggleKind(kind) {
       <div class="fields">
         <label>Suggest a break after (minutes)<input class="field" type="number" min="30" max="240" :value="speak.break_minutes"
                @change="(e) => setNumber('proactive.break_minutes', e.target.value, 30, 240)" /></label>
+        <label>Important people (as their notifications name them)<input class="field"
+               :value="(speak.important_people || []).join(', ')" @change="(e) => setList('proactive.important_people', e.target.value)" /></label>
+        <label>Words that make any message urgent<input class="field" :value="(speak.urgent_words || []).join(', ')"
+               @change="(e) => setList('proactive.urgent_words', e.target.value)" /></label>
+        <label>Focus mode lasts (minutes, when you don't say)<input class="field" type="number" min="5" max="240"
+               :value="speak.focus_minutes" @change="(e) => setNumber('proactive.focus_minutes', e.target.value, 5, 240)" /></label>
+        <label>Mention my sleep under (hours a night)<input class="field" type="number" min="3" max="12"
+               :value="speak.sleep_hours" @change="(e) => setNumber('proactive.sleep_hours', e.target.value, 3, 12)" /></label>
+        <label>Meal times, e.g. 13:00, 20:30 (blank: learned)<input class="field" :value="(speak.meal_hours || []).join(', ')"
+               @change="(e) => setList('proactive.meal_hours', e.target.value)" /></label>
+        <label>Eye break every (minutes, 0 = off)<input class="field" type="number" min="0" max="120"
+               :value="speak.eyes_minutes" @change="(e) => setNumber('proactive.eyes_minutes', e.target.value, 0, 120)" /></label>
       </div>
-      <p class="faint small">"Not now" right after one quiets that kind for the day; three times in a week turns it off here.</p>
+      <p class="faint small">"Not now" right after one quiets that kind for the day; three times in a week turns it off here.
+        During a call, a screen share, a film full screen, focus mode or while you're away, Jarvis holds what it would
+        say and tells you all of it together afterwards.</p>
     </section>
 
     <!-- ---------- briefing and wrap-up ---------- -->
     <section class="card">
       <h2>Briefing and wrap-up</h2>
       <div class="fields">
-        <label>Morning briefing at (blank: at your first time at the PC)<input class="field" type="time"
-               :value="routines.briefing_at" @change="(e) => set('routines.briefing_at', e.target.value)" /></label>
-        <label>Evening wrap-up at (blank: only when asked)<input class="field" type="time"
-               :value="routines.wrapup_at" @change="(e) => set('routines.wrapup_at', e.target.value)" /></label>
+        <!-- D201: a time (HH:MM) or a word; blank means the default (09:00, 22:30), so the words switch them off -->
+        <label>Morning briefing at (HH:MM, or "first" for your first time at the PC)<input class="field"
+               placeholder="09:00" :value="routines.briefing_at" @change="(e) => set('routines.briefing_at', e.target.value.trim())" /></label>
+        <label>Evening wrap-up at (HH:MM, or "off" for only when you ask)<input class="field"
+               placeholder="22:30" :value="routines.wrapup_at" @change="(e) => set('routines.wrapup_at', e.target.value.trim())" /></label>
       </div>
       <div class="ctl"><span class="label">Read Gmail's unread count</span>
         <Seg :model-value="!!routines.briefing_mail" :options="ON_OFF" @update:model-value="(v) => set('routines.briefing_mail', v)" /></div>

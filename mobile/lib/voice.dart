@@ -5,6 +5,7 @@
 ///
 /// Plain PCM both ways (no codec on either side): 32 kB/s up and 48 kB/s down, fine on mobile data.
 /// The mic is open only between start() and stop(); Android shows its own mic indicator meanwhile.
+/// During a call Android gives the mic to the call and this app only silence (F220): micBusy() asks first.
 library;
 
 import 'dart:async';
@@ -66,3 +67,18 @@ class Player {
   /// Release the audio output (the screen closes).
   Future<void> close() => _channel.invokeMethod('close');
 }
+
+/// F220: is the phone's mic taken by a call (Meet, WhatsApp, a phone call)? Android then gives this app only
+/// silence, with no error. False when Android can't say (the check must never block talking).
+Future<bool> micBusy() async {
+  try {
+    return await const MethodChannel('jarvis/audio').invokeMethod<bool>('micBusy') ?? false;
+  } on PlatformException {
+    return false;
+  } on MissingPluginException {
+    return false;
+  }
+}
+
+/// F220: the words said when a call has the mic.
+const micBusyWords = 'A call is using your mic, so I can\'t hear you. Type here instead.';

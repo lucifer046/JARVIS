@@ -161,27 +161,29 @@ def backup(file: Path) -> None:
         shutil.copy2(file, file.with_name(f"{file.name}.bak.{int(time.time())}"))
 
 
+def keys_lua() -> Path:
+    """Where Jarvis writes your keyboard shortcuts (jarvis/hands/shortcuts.py; setup.py can't import Jarvis)."""
+    return config_toml().with_name("keys.lua")
+
+
 def key_lines() -> list[str]:
-    """The Hyprland lines Jarvis adds: Super+Z talk, Super+A stop everything (D130), Super+Y yes (v1.17, D63:
-    confirms a risky question while music or a video plays, when a spoken "yes" isn't accepted), Super+Shift+J the
-    web UI (v1.18,
-    D101), and a rule that keeps the companion out of screen shares (v1.18, D64: Hyprland draws a black
-    box over these surfaces in a share or recording, never over your own screen). The rule is the global
-    JARVIS_NO_SHARE so Jarvis can switch it live, and it reads companion.show_in_shares from config.toml
-    when Hyprland loads it, so a config reload keeps your choice."""
-    jarvis = f"{VENV_PYTHON} {ROOT / 'run.py'}"
-    return [f'o.bind("SUPER + Z", "Jarvis: talk (press again to send)", "{jarvis} ctl talk toggle")',
-            f'o.bind("SUPER + A", "Jarvis: stop everything now", "{jarvis} ctl stop")',
-            f'o.bind("SUPER + Y", "Jarvis: yes (answer the open question)", "{jarvis} ctl yes")',
-            f'o.bind("SUPER + SHIFT + J", "Jarvis: open the web UI", "{jarvis} ui")',
+    """The Hyprland lines Jarvis adds: one that loads Jarvis's keyboard shortcuts from keys.lua (D218: Super+Z talk,
+    Super+A stop everything, Super+Y yes, Super+Shift+J the web UI, Super+Shift+R the answer reader, each changeable
+    in the web UI's Settings -> Shortcuts; Jarvis writes the file and reloads it live), and a rule that keeps the
+    companion out of screen shares (v1.18, D64: Hyprland draws a black box over these surfaces in a share or
+    recording, never over your own screen). The rule is the global JARVIS_NO_SHARE so Jarvis can switch it live, and
+    it reads companion.show_in_shares from config.toml when Hyprland loads it, so a config reload keeps your choice.
+    pcall: before Jarvis has written keys.lua the first time, the missing file is skipped quietly."""
+    return [f"pcall(dofile, {json.dumps(str(keys_lua()))})  -- Jarvis's shortcuts (Settings -> Shortcuts)",
             'JARVIS_NO_SHARE = hl.layer_rule({ match = { namespace = "^jarvis-(overlay|bubble)$" }, '
             'no_screen_share = true, enabled = not (function() local f = io.open(' + json.dumps(str(config_toml()))
             + ') if not f then return false end local t = f:read("a") f:close() '
             'return t:find("show_in_shares%s*=%s*true") ~= nil end)() })']
 
 
+# every line Jarvis has ever added (the four fixed keys before D218 too, so an update replaces them)
 OUR_KEYS = ('o.bind("SUPER + Z", "Jarvis', 'o.bind("SUPER + A", "Jarvis', 'o.bind("SUPER + Y", "Jarvis',
-            'o.bind("SUPER + SHIFT + J", "Jarvis',
+            'o.bind("SUPER + SHIFT + J", "Jarvis', "pcall(dofile, ",
             'hl.layer_rule({ match = { namespace = "^jarvis-', "JARVIS_NO_SHARE = hl.layer_rule(")
 
 
@@ -197,8 +199,8 @@ def add_keys(lines: list[str]) -> tuple[list[str], list[str]]:
     while end < len(lines) and lines[end].startswith(OUR_KEYS):
         end += 1
     missing = [key for key in key_lines() if not any(line.startswith(key.split(", ")[0]) for line in lines)]
-    names = [key.split('"')[1].replace("SUPER + ", "Super+").replace("SHIFT + ", "Shift+")
-             if key.startswith("o.bind") else "the no-screen-share rule" for key in missing]
+    names = ["your shortcuts (keys.lua)" if key.startswith("pcall(dofile") else "the no-screen-share rule"
+             for key in missing]
     return lines[:end] + missing + lines[end:], names
 
 
@@ -224,8 +226,8 @@ def launcher_entry() -> str:
 
 
 def install_desktop() -> None:
-    """The keys (Super+Z talk, Super+Y yes, Super+Shift+J web UI), the no-screen-share rule, the bar panel
-    and the app-launcher entry. Safe to run again."""
+    """The keys (keys.lua, D218: Super+Z talk, Super+Y yes, Super+Shift+J web UI … changeable in Settings), the
+    no-screen-share rule, the bar panel and the app-launcher entry. Safe to run again."""
     # 1. the keys: appended to your bindings.lua (backed up first), then validated by Hyprland
     lines = HYPR_BINDINGS.read_text().splitlines() if HYPR_BINDINGS.exists() else []
     new, added = add_keys(lines)
@@ -257,7 +259,8 @@ def install_desktop() -> None:
     # 3. "Jarvis" in the app launcher
     LAUNCHER.parent.mkdir(parents=True, exist_ok=True)
     LAUNCHER.write_text(launcher_entry())
-    print("Desktop ready: Super+Z to talk (again to send), Super+Y = yes, Super+Shift+J = web UI; the Jarvis\n"
+    print("Desktop ready: Super+Z to talk (again to send), Super+Y = yes, Super+Shift+J = web UI, Super+Shift+R =\n"
+          "the answer reader (change them in Settings -> Shortcuts); the Jarvis\n"
           "icon is in your bar (click it for the panel), and \"Jarvis\" is in the app launcher.")
 
 

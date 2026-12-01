@@ -6,6 +6,7 @@ A blank value in the file means "not set", so the default is used (Kayra lesson)
 
 import getpass
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -14,6 +15,9 @@ import tomlkit
 from jarvis.core import paths
 
 # Every setting Jarvis knows, with its default. New steps add their own section here.
+# v1.36 (D198): the proactive kinds of part 2 of the proactive Jarvis (screen is left out: off unless you add it)
+V136_KINDS = ["messages", "agents", "jobs", "health", "security", "deadline", "calendar", "sleep", "care", "review",
+              "leaving", "routine", "presence"]
 DEFAULTS = {
     "assistant": {"name": "Jarvis"},
     "user": {"name": ""},  # how Jarvis greets you; blank = your login name
@@ -54,8 +58,9 @@ DEFAULTS = {
               "providers": ["claude", "groq"], "sonnet_effort": "medium",
               "groq_model": "openai/gpt-oss-120b", "sonnet": True, "groq": False},
     # agents (v1.34, D182): default = the coding agent for new jobs ("" = Omarchy's default, else Claude Code);
-    # roots = where your projects are: a spoken project name is matched against the folders directly inside these
-    "agents": {"default": "", "roots": ["~/Documents", "~/Projects"]},
+    # roots = where your projects are: a spoken project name is matched against the folders directly inside these;
+    # home = where a job with no project works ("open Claude Code and check my system's logs", F203)
+    "agents": {"default": "claude", "roots": ["~/Documents", "~/Projects"], "home": "~"},
     # handsfree (v1.17): verify_voice = only your enrolled voice may act (python run.py enrol);
     # voice_accept / voice_reject: the speaker-check bands (see audio/voiceprint.py); follow_up_s: seconds
     # Jarvis keeps listening after an answer without the wake word (0 = off)
@@ -67,39 +72,63 @@ DEFAULTS = {
     # browser (v1.20, D16/D18): profile = the Chrome profile used when a request names none (folder or name;
     # "Default" = Personal, the owner's choice); obu_path = the open-browser-use program (blank: Auren's copy,
     # then PATH); heartbeat_s = how often connected profiles are checked (connect/disconnect is logged)
-    "browser": {"profile": "Default", "obu_path": "", "heartbeat_s": 20},
+    "browser": {"profile": "Default", "obu_path": "~/.local/share/auren/obu/open-browser-use", "heartbeat_s": 20},
     # memory (v1.24, D66): enabled = recalled memories go with each brain turn; recall = how many at most
     "memory": {"enabled": True, "recall": 5},
-    # routines (v1.25): briefing_at / wrapup_at = "HH:MM" to say them by themselves ("" = only when asked);
+    # routines (v1.25): briefing_at / wrapup_at = "HH:MM" to say them by themselves (D201, the owner's choice: 09:00
+    # and 22:30 by default; briefing_at "first" = at your first time at the PC, wrapup_at "off" = only when asked;
+    # a blank value means the default, so those words are how to switch the fixed times off);
     # briefing_mail / briefing_calendar = the briefing reads Gmail's unread count / today's Calendar in Chrome;
     # proactive = Jarvis speaks up by itself (v1.35, D183: the kinds below; before, only battery, disk and heat)
-    "routines": {"briefing_at": "", "wrapup_at": "", "briefing_mail": False, "briefing_calendar": False,
+    "routines": {"briefing_at": "09:00", "wrapup_at": "22:30", "briefing_mail": False, "briefing_calendar": False,
                  "proactive": False},
     # proactive (v1.35, D183): kinds = what Jarvis may bring up by itself (greeting = the briefing at your first
     # activity of the day, when no briefing time is set; welcome; break; late; failing; system = battery, disk,
     # heat; habit = an app you usually open about now, D186); break_minutes = time at the PC without a 5-minute
-    # pause before a break is suggested
-    "proactive": {"kinds": ["greeting", "welcome", "break", "late", "failing", "system", "habit"], "break_minutes": 90},
+    # pause before a break is suggested; hold_max_hours (v1.36, D198) = what was held at a bad moment (a call, a share,
+    # away) is still said afterwards up to this long; focus_minutes = a focus session's length when none is said.
+    # v1.36 kinds (docs/planning/proactive-jarvis.md §4): messages, agents, jobs, health, security, deadline,
+    # calendar, sleep, care, review, leaving, routine, presence (and screen, off unless you add it); a kind not built
+    # yet does nothing. kinds_version: see upgrade()
+    "proactive": {"kinds": ["greeting", "welcome", "break", "late", "failing", "system", "habit", *V136_KINDS,
+                            "study"],
+                  "break_minutes": 90, "hold_max_hours": 3, "focus_minutes": 45, "kinds_version": 4,
+                  # part 3: messages from these people (as their notifications name them) are said at once, and any
+                  # message with one of these words
+                  "important_people": ["Mom", "Dad"], "urgent_words": ["urgent", "asap", "call me", "emergency"],
+                  # part 4: a coding agent waiting for your answer / working with nothing new this many minutes
+                  "agent_wait_minutes": 3, "agent_stuck_minutes": 15,
+                  # part 5: a finished download this big (megabytes) or bigger is said
+                  "download_mb": 50,
+                  # part 13: the weekly sleep estimate is said only when the nights average under this many hours
+                  "sleep_hours": 7,
+                  # part 14: your meal times (D201: 13:30 and 20:30; empty = learned from when you step away); the
+                  # 20-20-20 eye reminder every this many minutes at the PC (0 = off)
+                  "meal_hours": ["13:30", "20:30"], "eyes_minutes": 0},
     # worktime (v1.35, D183): the daily work limit. Work = Chrome windows of these profiles, except the excluded
     # sites (WhatsApp runs in the Work profile but is not work); study_profiles are counted as study, and so is any
-    # other window whose title has one of study_words (a lecture on YouTube in Personal). The limit
+    # other window whose title has one of study_words (a lecture on YouTube in Personal), and so is a video playing
+    # behind an "other" window whose title or channel has one (F201: watched together over Meet). The limit
     # starts again at midnight; after it, the reminder repeats every repeat_minutes while work is in front, and at
     # offer_after_minutes past it Jarvis offers to put the work tabs away (0 = never)
     "worktime": {"enabled": False, "limit_minutes": 180, "repeat_minutes": 10, "profiles": ["Work"],
                  "study_profiles": ["Study", "Study 2"], "exclude": ["web.whatsapp.com"], "offer_after_minutes": 30,
-                 "study_words": ["lecture", "live session", "tutorial", "course", "lesson", "nptel"]},
+                 "study_words": ["lecture", "live session", "tutorial", "course", "lesson", "nptel"],
+                 # v1.36 (D200): the daily study goal and the push while you are behind it (services/study_push.py):
+                 # study_goal_minutes of study by study_by ("HH:MM"; 0 = no goal), a push every study_push_minutes
+                 "study_goal_minutes": 120, "study_by": "22:00", "study_push_minutes": 30},
     # notes (v1.26): folder = where your notes are ("" = every .md / .txt / .org file in Documents and ~/Notes)
-    "notes": {"folder": ""},
+    "notes": {"folder": "Documents"},
     # phone (v1.26, v1.28 D163): ntfy_server for phone notifications; the topic itself is a key (NTFY_TOPIC), like
     # a password. enabled: phone access at all (off by default; only you switch it, never an action); port: the
     # phone listener's HTTPS port, on the LAN and Tailscale addresses only; file_folders: the home folders a
     # paired phone may browse; quick_buttons: the phone app's one-tap buttons, each one typed words (run as "ask")
     "phone": {"ntfy_server": "https://ntfy.sh", "enabled": False, "port": 8766,
               "file_folders": ["Documents", "Downloads", "Pictures", "Desktop"],
+              # D190: no Mute / Unmute / Play / Pause pairs here: the app has one toggle tile for each of the
+              # sound, the mic and the music, showing what a tap will do
               "quick_buttons": [{"label": "Volume up", "text": "volume up"},
                                 {"label": "Volume down", "text": "volume down"},
-                                {"label": "Mute", "text": "mute"}, {"label": "Unmute", "text": "unmute"},
-                                {"label": "Pause", "text": "pause"}, {"label": "Play", "text": "play"},
                                 {"label": "Next song", "text": "next song"},
                                 {"label": "What's running", "text": "what's running"},
                                 {"label": "Who messaged me", "text": "who messaged me"},
@@ -107,14 +136,72 @@ DEFAULTS = {
                                 {"label": "Lock the PC", "text": "lock the screen"},
                                 {"label": "Screenshot", "text": "take a screenshot"},
                                 {"label": "Standby", "text": "standby"}]},
+    # no_lock (D188): hours = how long No-lock mode stays on before it turns itself off (the PC then locks and
+    # sleeps normally again)
+    "no_lock": {"hours": 4},
     # study (v1.26 part 4): remind_hour = the hour (0-23) on the day BEFORE a deadline when Jarvis reminds you
     "study": {"remind_hour": 18},
+    # study_mode (v1.37, D203; times D212): a session that keeps you on study (actions/study_mode.py). minutes = its
+    # length when none is said; a window that isn't study in front for warn_after_minutes gets a first warning, then
+    # one every warn_every_minutes; still drifting at close_after_minutes, it is put away (a tab saved and emptied,
+    # any other window hidden until the end); break_minutes = "give me a break"; allowed_apps = apps (window class,
+    # lowercase) that count as study besides the study profiles, study words and documents
+    "study_mode": {"minutes": 120, "warn_after_minutes": 2, "warn_every_minutes": 3, "close_after_minutes": 10,
+                   "break_minutes": 10, "allowed_apps": ["obsidian", "anki", "com.github.xournalpp.xournalpp"]},
+    # whatsapp (D204): open_at_start = when Jarvis starts (you log in), or "Watch my groups" is switched on, and your
+    # WhatsApp assistant is set up and watching (F244: never while "Watch my groups" is off), the WhatsApp app is
+    # opened out of sight on the first empty workspace from start_workspace_from (up to 10), so the
+    # extension can work without WhatsApp on your main screens. An open WhatsApp window is never moved
+    "whatsapp": {"open_at_start": True, "start_workspace_from": 5},
     # gesture (v1.27, D153): hand gesture control, OFF unless you say "turn on hand gestures". enabled = start it
     # with Jarvis; camera_index = which camera (0 = the first). Any of Kayra's GESTURE_* settings can be added here
     # in lowercase without the prefix (click_threshold, sensitivity, cursor_max_speed …), and the glide's (D154):
     # motion glide | kayra, pointer_mode absolute | relative, spring_hz, band_px … (docs/subsystems/gesture.md)
     "gesture": {"enabled": False, "camera_index": 0},
+    # keyboard shortcuts (D218): Hyprland's way of writing them ("SUPER + SHIFT + R"); "off" = that one off. Changed in
+    # the web UI's Settings -> Shortcuts, which checks them (hands/shortcuts.py) and gives them to Hyprland at once.
+    # Keep these in step with shortcuts.ACTIONS' defaults
+    "keys": {"talk": "SUPER + Z", "stop": "SUPER + A", "yes": "SUPER + Y", "web_ui": "SUPER + SHIFT + J",
+             "reader": "SUPER + SHIFT + R"},
 }
+
+# kinds added to a saved proactive.kinds list once, by version: 2 = v1.36's (D198), 3 = the study push (D200);
+# 4 adds no kind: it fills FILLED below (D201)
+KIND_VERSIONS = {2: V136_KINDS, 3: ["study"], 4: []}
+# D201: settings that used to be blank by default and now have a value; a saved config whose value is still blank
+# (never set) gets the default once, at version 4. A value you set is never touched
+FILLED = ["agents.default", "browser.obu_path", "routines.briefing_at", "routines.wrapup_at",
+          "proactive.important_people", "proactive.meal_hours", "notes.folder"]
+
+
+def upgrade() -> list[str]:
+    """Once, at start (main.py): a saved proactive.kinds list gets each newer version's kinds added (the owner asked
+    for them: D198, D200), the settings still blank get their new defaults (D201), and kinds_version is raised so it
+    never happens again: a kind you turn off, or a field you clear, later stays that way. Returns what was added (kinds
+    and setting keys; [] when there was nothing to do)."""
+    file = paths.config_file()
+    if not file.exists():
+        return []
+    doc = tomlkit.parse(file.read_text(encoding="utf-8"))
+    table = doc.get("proactive")
+    newest = max(KIND_VERSIONS)
+    if table is None or "kinds" not in table or int(table.get("kinds_version", 1) or 1) >= newest:
+        return []
+    have = int(table.get("kinds_version", 1) or 1)
+    wanted = [kind for version, kinds in sorted(KIND_VERSIONS.items()) if version > have for kind in kinds]
+    added = [kind for kind in dict.fromkeys(wanted) if kind not in table["kinds"]]
+    table["kinds"] = [*table["kinds"], *added]
+    if have < 4:  # D201: the settings still blank in the saved file get their new default
+        for key in FILLED:
+            section, name = key.split(".")
+            saved = doc.get(section)
+            if saved is not None and name in saved and saved[name] in ("", []):
+                saved[name] = DEFAULTS[section][name]
+                added.append(key)
+    table["kinds_version"] = newest
+    paths.write_text_atomic(file, tomlkit.dumps(doc))
+    return added
+
 
 HEADER = """# Jarvis settings. Edit freely; comments are kept.
 # A blank value ("") means "use the default".
@@ -139,6 +226,13 @@ def get(key: str):
     """get("voice.name") -> "M1". Raises KeyError for an unknown setting."""
     section, name = _split(key)
     return load()[section][name]
+
+
+def clock(key: str) -> str:
+    """A time setting as "HH:MM", or '' when it isn't a time: D201's words "first" (the briefing at your first time
+    at the PC) and "off" (the wrap-up only when asked) mean no fixed time."""
+    value = str(get(key) or "").strip()
+    return value if re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value) else ""
 
 
 def _split(key: str) -> tuple[str, str]:

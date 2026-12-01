@@ -1,4 +1,4 @@
-<!-- Coding agents (v1.34 part 3, D182): Claude Code and Codex in herdr, and Claude Code in any terminal. Each agent with
+<!-- Coding agents (v1.34 part 3, D182; D195): Claude Code and Codex, each in its own terminal window. Each agent with
      its state (working, waiting for you, ready), and the latest prompts Jarvis sent with the start of each answer
      (input and output only). Every button is an agent.* action through the safety gate ("do"), the same as saying
      it: Read, Show, Stop, and Close for a job Jarvis started. Agents' words are shown as text, never as HTML. -->
@@ -39,7 +39,7 @@ onUnmounted(() => clearInterval(timer));
 <template>
   <div class="page">
     <div class="head"><div><h1>Coding agents</h1>
-      <p class="muted">Claude Code and Codex, in herdr or any terminal. Say “open Claude Code in my site”,
+      <p class="muted">Claude Code and Codex, each in its own terminal window. Say “open Claude Code in my site”,
         “tell it to add dark mode”, or “connect me to Claude Code”.</p></div>
       <button class="btn" @click="load"><Icon name="undo" :size="15" />Refresh</button></div>
     <div class="cols">
@@ -50,9 +50,9 @@ onUnmounted(() => clearInterval(timer));
             <i class="led" :style="{ '--led': LEDS[a.status] || 'var(--ink-3)', '--led-glow': 'transparent' }"></i>
             <div class="what">
               <b class="clip" :title="a.label">{{ a.label }}</b>
-              <span class="faint small clip">{{ a.folder }} · {{ a.where === "herdr" ? "herdr" : "a terminal" }}<span
-                v-if="a.own"> · started by Jarvis</span></span>
-              <span v-if="a.waiting_for" class="small wait">Waiting for {{ a.waiting_for }}: answer it in its window.</span>
+              <span class="faint small clip">{{ a.folder }}<span v-if="a.own"> · started by Jarvis</span></span>
+              <span v-if="a.waiting_for" class="small wait">{{ a.waiting_for === "trust" ? "Asking whether you trust its folder"
+                : `Waiting for ${a.waiting_for}` }}: answer it in its window, or say your pick.</span>
             </div>
             <span class="chip" :class="CHIPS[a.status]">{{ a.state.replace(/^is |^has /, "") }}</span>
             <div class="buttons">

@@ -110,7 +110,7 @@ class WhatsAppCommands:
         if args.get("group"):
             said = await whatsapp.summary(self.conv, str(args["group"]))
         else:
-            said = await whatsapp.check(self.conv)
+            said = await whatsapp.check(self.conv, held=True)  # F254: with what waits for the round-up
         return said + whatsapp_reply.offer(whatsapp.LAST.get("groups") or [])
 
     async def cmd_whatsapp_mode(self, args: dict, origin: str) -> dict:
@@ -135,7 +135,20 @@ class WhatsAppCommands:
         settings = community.set_periodic(args.get("enabled") in (True, "true", 1, "on"), int(args.get("minutes", 5)))
         await whatsapp.watch(settings["periodic"]["enabled"])  # on: starts within the minute; off: stops now
         logger.info("WhatsApp periodic checks %s (from %s)", "on" if settings["periodic"]["enabled"] else "off", origin)
+        if settings["periodic"]["enabled"]:
+            # F244: a check by itself never opens WhatsApp (F38), so with no window open it would never run; switching
+            # on opens it out of sight, as at start. In the background: the switch answers at once
+            asyncio.create_task(self._open_whatsapp_for_watching())
         return {"periodic": settings["periodic"]}
+
+    async def _open_whatsapp_for_watching(self) -> None:
+        """F244: open WhatsApp out of sight after "Watch my groups" was switched on; log what happened."""
+        from jarvis.services import whatsapp_window
+
+        try:
+            logger.info("WhatsApp for watching: %s", await whatsapp_window.open_at_start(self.conv))
+        except Exception:  # no Hyprland, a broken settings file: the switch itself still worked
+            logger.exception("WhatsApp for watching failed")
 
     async def cmd_whatsapp_limits(self, args: dict, origin: str) -> dict:
         """limits={…} change auto mode's limits, always-ask topics and people, messages read per group (yours only)"""

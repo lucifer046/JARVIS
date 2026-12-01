@@ -5,20 +5,25 @@
 /// settings_more.dart.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'android.dart';
 import 'controls.dart';
 import 'pc.dart';
 import 'settings.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 bool _on(Object? v) => v == true;
 
 /// "08:00", "" or a wrong time: null when it is a time (or blank), else what is wrong.
 String? checkTime(String v) =>
     v.isEmpty || RegExp(r'^([01]\d|2[0-3]):[0-5]\d$').hasMatch(v) ? null : 'Write the time as HH:MM, e.g. 08:00';
+
+/// D201: a time, or one [word] that means "no fixed time" ("first" for the briefing, "off" for the wrap-up).
+String? Function(String) checkTimeOr(String word) =>
+    (v) => v.trim().toLowerCase() == word ? null : (checkTime(v) == null ? null : 'HH:MM, e.g. 09:00, or "$word"');
 
 /// A whole number from [min] to [max]: null when it is one, else what is wrong.
 String? Function(String) checkWhole(int min, int max) => (v) {
@@ -56,12 +61,12 @@ class VoiceSection extends StatelessWidget {
         height: 52,
         padding: const EdgeInsets.only(left: 14, right: 4),
         child: Row(children: [
-          if (on) ...[Icon(Icons.check_rounded, size: 16, color: ink), const SizedBox(width: 6)],
+          if (on) ...[Icon(AppIcons.check, size: 16, color: ink), const SizedBox(width: 6)],
           Expanded(child: Text(d.voiceNames[v] ?? voiceName(v), overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: ink))),
           IconButton(tooltip: 'Hear ${voiceName(v)}', visualDensity: VisualDensity.compact,
               onPressed: () => d.run('audition', {'voice': v}),
-              icon: Icon(Icons.play_circle_outline_rounded, size: 24, color: on ? look.strongInk : look.ink2)),
+              icon: Icon(AppIcons.playCircle, size: 24, color: on ? look.strongInk : look.ink2)),
         ]),
       ),
     );
@@ -118,7 +123,7 @@ class HearingSection extends StatelessWidget {
   Widget build(BuildContext context) => Column(children: [
         Group('Speech', [
           ChoiceRow<String>(label: 'Whose words win', help: 'Groq hears Hindi and Hinglish too',
-              choices: const [Choice('groq', 'Groq', Icons.translate_outlined), Choice('cloud', 'Cloud', Icons.cloud_outlined)],
+              choices: const [Choice('groq', 'Groq', AppIcons.language), Choice('cloud', 'Cloud', AppIcons.cloud)],
               value: '${d['stt.primary'] ?? 'groq'}', onChanged: (v) => d.set('stt.primary', v)),
         ]),
         Group('Names Jarvis must hear right', [
@@ -172,15 +177,15 @@ class BrainSection extends StatelessWidget {
       Group('Claude', [
         SwitchRow(label: 'Model brains', help: 'Off: instant rules only', value: d['brain.enabled'] != false,
             onChanged: (v) => d.set('brain.enabled', v)),
-        ChoiceRow<String>(label: 'Model', choices: const [Choice('haiku', 'Haiku', Icons.flash_on_outlined),
-          Choice('sonnet', 'Sonnet', Icons.auto_awesome_outlined)],
+        ChoiceRow<String>(label: 'Model', choices: const [Choice('haiku', 'Haiku', AppIcons.bolt),
+          Choice('sonnet', 'Sonnet', AppIcons.brain)],
             value: '${d['brain.model'] ?? 'haiku'}', onChanged: (v) => d.set('brain.model', v)),
         ChoiceRow<String>(label: 'Effort', help: 'How long Claude thinks', choices: const [
-          Choice('low', 'Quick', Icons.speed_outlined), Choice('medium', 'Medium', Icons.timelapse_outlined),
-          Choice('high', 'Thorough', Icons.hourglass_bottom_outlined)],
+          Choice('low', 'Quick', AppIcons.speed), Choice('medium', 'Medium', AppIcons.hourglass),
+          Choice('high', 'Thorough', AppIcons.hourglass)],
             value: '${d['brain.effort'] ?? 'low'}', onChanged: (v) => d.set('brain.effort', v)),
-        ChoiceRow<String>(label: 'Manner', choices: const [Choice('jarvis', 'Jarvis', Icons.face_outlined),
-          Choice('plain', 'Plain', Icons.notes_outlined)],
+        ChoiceRow<String>(label: 'Manner', choices: const [Choice('jarvis', 'Jarvis', AppIcons.face),
+          Choice('plain', 'Plain', AppIcons.notes)],
             value: '${d['brain.persona'] ?? 'jarvis'}', onChanged: (v) => d.set('brain.persona', v)),
         SwitchRow(label: 'Sonnet for hard requests', help: 'Off: Haiku does everything',
             value: d['brain.sonnet'] != false, onChanged: (v) => d.set('brain.sonnet', v)),
@@ -228,8 +233,8 @@ class SafetySection extends StatelessWidget {
     return Column(children: [
       Group('Safety level', [
         ChoiceRow<String>(label: 'Level', help: 'Changing it needs your fingerprint',
-            choices: const [Choice('ask', 'Ask', Icons.help_outline_rounded),
-              Choice('task', 'Task', Icons.task_alt_rounded), Choice('free', 'Free', Icons.bolt_outlined)],
+            choices: const [Choice('ask', 'Ask', AppIcons.question),
+              Choice('task', 'Task', AppIcons.done), Choice('free', 'Free', AppIcons.bolt)],
             value: level,
             onChanged: (v) => v == level ? null : d.signed('level', {'level': v}, 'Set the safety level to ${v[0].toUpperCase()}${v.substring(1)}')),
         Text(_what[level] ?? '', style: TextStyle(fontSize: 13, height: 1.4, color: look.ink2)),
@@ -237,16 +242,16 @@ class SafetySection extends StatelessWidget {
       ]),
       // D184: moved here from Brain: both are about who sees your screen
       Group('Pictures of your screen', [
-        ChoiceRow<String>(label: 'To Claude', choices: const [Choice('ask', 'Ask', Icons.help_outline_rounded),
-          Choice('always', 'Always', Icons.check_rounded), Choice('never', 'Never', Icons.block_outlined)],
+        ChoiceRow<String>(label: 'To Claude', choices: const [Choice('ask', 'Ask', AppIcons.question),
+          Choice('always', 'Always', AppIcons.check), Choice('never', 'Never', AppIcons.block)],
             value: '${d['privacy.screen_to_cloud'] ?? 'ask'}', onChanged: (v) => d.set('privacy.screen_to_cloud', v)),
         ChoiceRow<String>(label: 'Screen agent', help: 'Ask after each start, or never ask',
-            choices: const [Choice('ask', 'Ask', Icons.help_outline_rounded), Choice('allow', "Don't ask", Icons.check_rounded)],
+            choices: const [Choice('ask', 'Ask', AppIcons.question), Choice('allow', "Don't ask", AppIcons.check)],
             value: '${d['privacy.screen_agent'] ?? 'ask'}', onChanged: (v) => d.set('privacy.screen_agent', v)),
       ]),
       Group('Undo', [
         Row2(label: 'Undo the last action', help: 'Puts back what can be put back (a moved window, a setting …)',
-            control: PressButton(label: 'Undo', icon: Icons.undo_rounded, onTap: () => d.run('undo'))),
+            control: PressButton(label: 'Undo', icon: AppIcons.undo, onTap: () => d.run('undo'))),
       ]),
     ]);
   }
@@ -263,10 +268,10 @@ class CharacterSection extends StatelessWidget {
   Widget build(BuildContext context) => Column(children: [
         Group('Character', [
           ChoiceRow<String>(label: 'Character', help: "The phone's colours follow it", choices: [
-            for (final c in characters) Choice(c, '${c[0].toUpperCase()}${c.substring(1)}', Icons.pets_outlined)],
+            for (final c in characters) Choice(c, '${c[0].toUpperCase()}${c.substring(1)}', AppIcons.pet)],
               value: '${d['companion.character'] ?? 'jarvis'}', onChanged: (v) => d.set('companion.character', v)),
-          ChoiceRow<String>(label: 'Size', choices: const [Choice('small', 'Small', Icons.photo_size_select_small),
-            Choice('medium', 'Medium', Icons.crop_square_rounded), Choice('large', 'Large', Icons.photo_size_select_large)],
+          ChoiceRow<String>(label: 'Size', choices: const [Choice('small', 'Small', AppIcons.sizeSmall),
+            Choice('medium', 'Medium', AppIcons.sizeMedium), Choice('large', 'Large', AppIcons.sizeLarge)],
               value: '${d['companion.size'] ?? 'medium'}', onChanged: (v) => d.set('companion.size', v)),
         ]),
         Group('How it shows', [
@@ -284,13 +289,14 @@ class CharacterSection extends StatelessWidget {
 
 // ---------- This phone ----------
 
-/// This phone's light or dark look, the PC's clipboard here, the PC it is paired with, and forgetting it. API keys
+/// This phone's light or dark look, where replies play (D207), the PC it is paired with, and forgetting it. API keys
 /// and phone access are PC-only.
 class PhoneSection extends StatelessWidget {
-  const PhoneSection({super.key, this.link, this.onForget, this.data});
+  const PhoneSection({super.key, this.link, this.onForget, this.sayOn, this.onSayOn});
   final PcLink? link;
   final Future<void> Function()? onForget;
-  final SettingsData? data; // for the clipboard switch's signed change (D180)
+  final ValueListenable<String>? sayOn; // where replies play: phone | pc | both (kept per connection by home.dart)
+  final void Function(String)? onSayOn;
 
   @override
   Widget build(BuildContext context) {
@@ -299,11 +305,19 @@ class PhoneSection extends StatelessWidget {
       // the phone's own look (kept on the phone, not the PC): moved here from Look (D184)
       Group('Look', [
         ListenableBuilder(listenable: looks, builder: (context, _) => ChoiceRow<String>(label: 'Light or dark',
-            choices: const [Choice('system', 'Phone', Icons.brightness_auto_outlined),
-              Choice('light', 'Light', Icons.light_mode_outlined), Choice('dark', 'Dark', Icons.dark_mode_outlined)],
+            choices: const [Choice('system', 'Phone', AppIcons.followPhone),
+              Choice('light', 'Light', AppIcons.sun), Choice('dark', 'Dark', AppIcons.moon)],
             value: looks.pin, onChanged: looks.setPin)),
       ]),
-      if (data != null && info != null) Group('Clipboard', [ClipboardSyncRow(data!, info: info)]),
+      // D207: it was the old dock's first button; the dock now has only the tabs and the talk knob
+      if (sayOn != null && onSayOn != null)
+        Group('Replies', [
+          ValueListenableBuilder<String>(valueListenable: sayOn!, builder: (context, where, _) => ChoiceRow<String>(
+              label: 'Where replies play',
+              choices: const [Choice('phone', 'This phone', AppIcons.phone), Choice('pc', 'PC', AppIcons.pc),
+                Choice('both', 'Both', AppIcons.devices)],
+              value: where, onChanged: onSayOn!)),
+        ]),
       Group('The PC', [
         ReadOnlyRow(label: 'Wi-Fi address', value: info?.lan ?? '-', why: 'Found when you paired'),
         ReadOnlyRow(label: 'Tailscale', value: info?.tailscale ?? 'none', why: 'Reaches the PC away from home'),
@@ -314,7 +328,7 @@ class PhoneSection extends StatelessWidget {
         ReadOnlyRow(label: 'Phone access', value: 'PC only', why: 'Who may reach Jarvis is changed at the PC'),
       ]),
       if (onForget != null)
-        PressButton(label: 'Forget this PC', icon: Icons.link_off_rounded, onTap: () async {
+        PressButton(label: 'Forget this PC', icon: AppIcons.unlink, onTap: () async {
           // D185: the one place left to forget the PC (the menu that also had it is gone), so it asks first
           if (!await _sure(context)) return;
           if (!context.mounted) return;
@@ -341,60 +355,4 @@ Future<bool> _sure(BuildContext context) async {
         ),
       ) ??
       false;
-}
-
-// ---------- the PC's clipboard on this phone (D180) ----------
-
-/// "Copy from my PC automatically": everything you copy on the PC lands on this phone's clipboard, even with the
-/// app closed (a small background service with a quiet notification). On needs the fingerprint, because every copy
-/// goes there (copies from password managers and private windows are skipped); off doesn't.
-class ClipboardSyncRow extends StatefulWidget {
-  const ClipboardSyncRow(this.d, {super.key, required this.info});
-  final SettingsData d;
-  final PcInfo info;
-
-  @override
-  State<ClipboardSyncRow> createState() => _ClipboardSyncRowState();
-}
-
-class _ClipboardSyncRowState extends State<ClipboardSyncRow> {
-  bool _on = false, _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    clipboardSyncOn().then((on) {
-      if (mounted) setState(() => _on = on);
-    });
-  }
-
-  /// On: the fingerprint, the PC's yes, then the service. Off: tell the PC, stop the service.
-  Future<void> _switch(bool on) async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      if (on) {
-        if (await widget.d.signed('clipboard_sync', {'on': true}, 'Copy everything from your PC to this phone')) {
-          await clipboardSyncStart(syncDetails(widget.info));
-          _on = true;
-        }
-      } else {
-        await widget.d.run('clipboard_sync', {'on': false});
-        await clipboardSyncStop(); // stopped on the phone even if the PC could not be told
-        _on = false;
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => SwitchRow(
-        label: 'Copy from my PC automatically',
-        help: 'What you copy on the PC lands here, even with the app closed (a quiet notification shows it runs). '
-            'Passwords and private windows are skipped. On a Xiaomi, also allow Jarvis Autostart and set its '
-            'battery saver to "No restrictions" (Settings → Apps → Jarvis).',
-        value: _on,
-        onChanged: _busy ? null : _switch,
-      );
 }

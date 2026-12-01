@@ -82,6 +82,12 @@ def reset() -> None:
     _RESTING.clear()
 
 
+def resting_until(provider: str) -> float:
+    """When a resting brain may answer again (0.0 when it isn't resting): v1.36 part 7 says a long rest out loud."""
+    until, _why = _RESTING.get(provider, (0.0, ""))
+    return until if until > time.time() else 0.0
+
+
 def status() -> list[dict]:
     """Every brain in the chain with its state: {name, label, ok, why}."""
     return [{"name": p, "label": NAMES[p], "ok": not unavailable(p), "why": unavailable(p)}

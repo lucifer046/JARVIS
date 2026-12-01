@@ -172,6 +172,26 @@ def test_open_a_group_and_close_it_but_never_a_private_chat(tmp_path):
     run_page(tmp_path, steps)
 
 
+def test_a_read_closes_the_chat_it_opened_but_not_the_owners(tmp_path):
+    """F237: after a read the chat it opened is closed, so a later message there isn't marked read while nobody
+    looks. A chat the owner had open stays; another chat the owner had open is not opened again."""
+    async def steps(page):
+        read = (await page.ask("read", group="Events Team", count=70))["result"]
+        assert read["messages"] and "chat_left_open" not in read
+        assert await page.evaluate("openName") == "" and await page.evaluate("window.escapes") == 1
+        await page.ask("open_group", group="Tech Wing")  # the owner is in Tech Wing
+        await page.ask("read", group="Tech Wing", count=70)
+        assert await page.evaluate("openName") == "Tech Wing"
+        await page.ask("read", group="Events Team", count=70)  # Jarvis reads another group
+        assert await page.evaluate("openName") == ""  # Events Team closed; Tech Wing is not opened again
+        search = "[data-testid='chat-list-search-container'] input"
+        await page.evaluate(f"document.querySelector({json.dumps(search)}).focus(); true")
+        await page.ask("read", group="Tech Wing", count=70)  # the cursor left in the search box doesn't stop it
+        assert await page.evaluate("openName") == ""
+
+    run_page(tmp_path, steps)
+
+
 HIDDEN_LAYERS = """(() => {
   const d = document.createElement('div');
   d.setAttribute('role', 'dialog'); d.style.display = 'none'; d.innerHTML = '<button>x</button>';
@@ -200,6 +220,18 @@ def test_an_invisible_popup_layer_does_not_stop_close_chat(tmp_path):
     run_page(tmp_path, steps)
 
 
+def test_a_new_message_popup_does_not_keep_the_chat_open(tmp_path):
+    """F239 (11-29 22:53): a read's chat stayed open: "a WhatsApp window is open (its buttons: Rekha : <group>)".
+    A new message's small popup in a corner is not a window over the chat, so the chat still closes."""
+    async def steps(page):
+        await page.evaluate("fakeNewMessagePopup(); true")
+        answer = await page.ask("read", group="Events Team", count=5)
+        assert "chat_left_open" not in answer.get("result", {}), answer
+        assert await page.evaluate("openName") == "" and await page.evaluate("window.escapes") == 1
+
+    run_page(tmp_path, steps)
+
+
 def test_a_window_left_by_a_delete_is_cancelled_before_the_chat_closes(tmp_path):
     """F137 (11-23 15:53): "close the chat" refused because a delete's window was still on the page. A window with
     its own Cancel button is cancelled (nothing chosen in it), then the chat closes."""
@@ -221,7 +253,8 @@ def test_a_send_types_checks_sends_and_confirms_with_the_tick(tmp_path):
         sent = (await page.ask("send", group="Events Team", text="We start at 5"))["result"]
         assert sent["status"] == "sent" and sent["checked"] and sent["id"].startswith("3EB0")
         assert await page.evaluate("CHATS['Events Team'].messages.at(-1).text") == "We start at 5"
-        assert await page.evaluate("window.escapes") == 0
+        # F237: Escape only once, after the send, to close the chat it opened
+        assert await page.evaluate("window.escapes") == 1 and await page.evaluate("openName") == ""
 
     run_page(tmp_path, steps)
 
@@ -239,13 +272,14 @@ def test_lines_are_kept_and_a_quoted_reply_is_checked_by_its_own_words(tmp_path)
 
 def test_text_you_are_typing_is_never_touched(tmp_path):
     async def steps(page):
-        await page.ask("read", group="Events Team", count=5)  # open it
+        await page.ask("open_group", group="Events Team")  # the owner has it open
         await page.evaluate("document.querySelector(\"[data-testid='conversation-compose-box-input']\")"
                             ".textContent = 'my half-written note'")
         answer = await page.ask("send", group="Events Team", text="hello")
         assert "unsent text" in answer["error"]
         assert await page.evaluate("document.querySelector(\"[data-testid='conversation-compose-box-input']\")"
                                    ".textContent") == "my half-written note"
+        assert await page.evaluate("openName") == "Events Team"  # the owner's own open chat stays open (F237)
 
     run_page(tmp_path, steps)
 
@@ -263,7 +297,7 @@ def test_a_dry_run_types_checks_and_clears_without_sending(tmp_path):
 
 # ---------- deleting ----------
 
-def test_delete_for_everyone_through_select_mode_and_never_escape(tmp_path):
+def test_delete_for_everyone_through_select_mode_and_escape_only_to_close(tmp_path):
     async def steps(page):
         sent = (await page.ask("send", group="Events Team", text="oops"))["result"]
         newest = (await page.ask("last_own", group="Events Team"))["result"]
@@ -271,8 +305,9 @@ def test_delete_for_everyone_through_select_mode_and_never_escape(tmp_path):
         done = (await page.ask("delete_own", group="Events Team", message=sent["id"], text="oops"))["result"]
         assert done == {"id": sent["id"], "deleted": True}
         assert await page.evaluate("CHATS['Events Team'].messages.at(-1).deleted") is True
-        assert await page.evaluate("window.escapes") == 0
-        assert await page.evaluate("!!document.querySelector(\"[data-testid='conversation-compose-box-input']\")")
+        # never Escape inside a command (it would close the chat mid-way); once after each of the three (F237)
+        assert await page.evaluate("window.escapes") == 3
+        assert await page.evaluate("openName") == "" and await page.evaluate("selectMode") is False
 
     run_page(tmp_path, steps)
 
@@ -285,6 +320,7 @@ def test_never_someone_elses_message_nor_one_with_other_words(tmp_path):
         answer = await page.ask("delete_own", group="Events Team", message="A3", text="something else")
         assert "can't find your message" in answer["error"]  # yours, but not the words read back
         assert await page.evaluate("CHATS['Events Team'].messages.filter(m => m.deleted).length") == 0
+        assert await page.evaluate("openName") == ""  # a command that failed closes its chat too (F237)
 
     run_page(tmp_path, steps)
 
@@ -315,7 +351,8 @@ def test_edit_your_own_message_in_place(tmp_path):
         last = json.loads(await page.evaluate("JSON.stringify(CHATS['Events Team'].messages.at(-1))"))
         assert last["id"] == sent["id"] and last["text"] == "Rahul, make the reel" and last["edited"]
         assert await page.evaluate("CHATS['Events Team'].messages.filter(m => m.deleted).length") == 0
-        assert await page.evaluate("!document.querySelector('#edit')") and await page.evaluate("window.escapes") == 0
+        # the edit window is closed with its own button; Escape only after the send and the edit (F237)
+        assert await page.evaluate("!document.querySelector('#edit')") and await page.evaluate("window.escapes") == 2
         answer = await page.ask("edit_own", group="Events Team", message="A1",
                                 text="Can I share the screenshot of the chat?", new="hacked")
         assert "can't find your message" in answer["error"]  # Asha's message: never edited

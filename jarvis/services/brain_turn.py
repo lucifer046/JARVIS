@@ -28,7 +28,7 @@ from jarvis.brain import orchestrator
 from jarvis.core import config, log, paths
 from jarvis.hands import screen
 from jarvis.hands import tools as hand_tools
-from jarvis.services import learning, screen_agent, screen_peek, speaking, whatsapp
+from jarvis.services import delivery, learning, screen_agent, screen_peek, speaking, whatsapp
 from jarvis.stt import whisper
 
 logger = log.get("brain")
@@ -48,8 +48,18 @@ async def think(conv, text: str, origin: str, hard: bool = False, only: str | No
         orchestrator.note("The user spoke Hindi. The same words in Hindi script (use them for Hindi names such as "
                           "songs and films: search them in English letters, quote them in Devanagari): "
                           + orchestrator.untrusted(hindi, "speech"))
+    # F258: what Jarvis said by itself lately ("something new is listening on port 5173"), so "what's listening on
+    # those boards?" is understood even in a fresh brain process after a restart (told for this turn only)
+    orchestrator.focus("said_lately", delivery.lately_line(), 120)
     about_screen = orchestrator.wants_screen(text) if about_screen is None else about_screen
     hard = hard and orchestrator.sonnet_on()  # D148: Sonnet paused -> Haiku, with no "picture for Sonnet" question
+    # F263: the system prompt alone left the full answer to the model, which once skipped it. Only for the brain that
+    # writes it: Sonnet, or Haiku while Sonnet is paused (with Sonnet on, Haiku escalates instead)
+    if orchestrator.is_study(text) and (hard or not orchestrator.sonnet_on()):
+        orchestrator.note(f"This is a study question: after the short spoken answer, write {orchestrator.FULL_MARK} "
+                          "and the full explanation for the reader (the concept in detail, the intuition, worked "
+                          "examples, common mistakes; if the user asked for the concept only, don't give the "
+                          "answer to their own question).")
     setting = str(config.get("privacy.screen_to_cloud"))
     if hard and about_screen and setting != "never":
         try:  # taken now, while the window you mean is in front; kept in memory, sent only if allowed
@@ -127,6 +137,9 @@ async def answer(conv, text: str, hard: bool = False, picture: bytes | None = No
         with contextlib.suppress(RuntimeError):  # F30: closed now, not whenever it is garbage-collected
             await stream.aclose()
     if split.full.strip():
+        if not reply.replace(ACK, "").strip():  # F265: only the full answer came: say its gist, not just "on screen"
+            if said := gist(split.full):
+                await conv.speak(said)
         await _show_full(conv, text, split.full.strip())
     escalation = (conv.current or {}).pop("escalate", None)
     if escalation:  # Haiku handed it over: Sonnet answers now (it may also ask to see your window)
@@ -201,12 +214,37 @@ class FullAnswer:
         return "" if self.past_mark else held
 
 
+GIST_HEADING = re.compile(r"^(?:#+\s*|\*\*)(?:summary|the answer|answer|in short|result|so)\b", re.I)
+
+
+def gist(full: str) -> str:
+    """One or two sentences to say when the brain wrote only the full answer (F265, 12-01: three answers in a row
+    were only "The full answer is on your screen."): its summary or answer part if it has one, else its first
+    paragraph; markdown and LaTeX marks taken out, at most 300 characters. '' when there is no plain text."""
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", full) if b.strip()]
+    pick = ""
+    for index, block in enumerate(blocks):
+        if GIST_HEADING.match(block):
+            head, _, body = block.partition("\n")  # "## Summary\ntext" or "**Answer:** text" in one block
+            pick = body or (head if head.startswith("**") else "") or (blocks[index + 1] if index + 1 < len(blocks)
+                                                                      else "")
+            break
+    if not pick:  # the first paragraph of plain text (not a heading, list, table, code or a display formula)
+        pick = next((b for b in blocks if not b.startswith(("#", "```", "|", "-", "* ", "$$", "1."))), "")
+    plain = re.sub(r"\\[a-zA-Z]+", "", pick)  # \frac, \mathbb … are not words
+    plain = " ".join(re.sub(r"[*#`$_{}]", "", plain).split())
+    sentences = re.split(r"(?<=[.!?])\s+", plain)
+    return " ".join(sentences[:2])[:300].strip()
+
+
 async def _show_full(conv, request: str, full: str) -> None:
-    """Save the full answer (~/.jarvis/data/answers, private) and show it on the Chat page."""
+    """Save the full answer (~/.jarvis/data/answers, private) and show it: in the answer reader, docked on the right
+    of the screen with its formulas (D214, ipc/reader.py opens it on reader=True), and on the Chat page."""
     file = paths.folder("data") / "answers" / time.strftime("answer-%Y%m%d-%H%M%S.md")
     paths.write_text_atomic(file, f"# {request}\n\n{full}\n")
-    conv.bus.publish("answer", text=speaking.shown(full), file=str(file))  # F120: English letters on screen
-    await conv.speak("The full answer is on the Chat page.")
+    # F120: English letters on screen
+    conv.bus.publish("answer", text=speaking.shown(full), file=str(file), reader=True)
+    await conv.speak("The full answer is on your screen.")
 
 
 # ---------- tool calls ----------
@@ -326,6 +364,10 @@ async def _run_step(conv, name: str, given: dict) -> tuple[str, bool]:
     try:
         found = orchestrator.tool_actions(name, given)
     except (ValueError, LookupError, KeyError, TypeError) as error:
+        # F240: a call the tool can't turn into actions was told only to the brain, so the log never said why a
+        # turn failed. The op and the argument names are logged, never the values (they may be your words)
+        logger.warning("tool %s (%s) could not run: %s: %s (op %r, args %s)", name, orchestrator.answering(),
+                       type(error).__name__, error, (given or {}).get("op", ""), sorted(given or {}))
         return f"error: {error}", True
     if isinstance(found, str):  # find_action (or an escalation that isn't possible): a plain answer
         return found, False

@@ -19,8 +19,10 @@ import json
 import os
 import re
 
+from jarvis.core import log
 from jarvis.hands import tools
 
+logger = log.get("media")
 MIN_BRIGHTNESS = 5  # never darker than this by voice: a black screen is hard to fix by voice
 MPRIS = "org.mpris.MediaPlayer2"
 
@@ -68,18 +70,35 @@ def player_command(op: str, player: str = "") -> str:
     return player
 
 
+def playing() -> bool:
+    """Is any media player playing right now? (The phone's Play / Pause tile, D190.)"""
+    return any(status(p) == "Playing" for p in players())
+
+
+def _track(player: str) -> tuple[str, str]:
+    """(title, artist) of what a player has; a YouTube video's artist is its channel ("WEB II"). "" when missing."""
+    meta = _property(player, "Metadata")
+    title = re.search(r"'xesam:title': <'((?:[^'\\]|\\.)*)'>", meta)
+    artist = re.search(r"'xesam:artist': <\['((?:[^'\\]|\\.)*)'", meta)
+    return (title.group(1) if title else ""), (artist.group(1) if artist else "")
+
+
 def now_playing() -> str:
     """What is playing, in words."""
     found = players()
     if not found:
         return "Nothing is playing."
     player = next((p for p in found if status(p) == "Playing"), found[0])
-    meta = _property(player, "Metadata")
-    title = re.search(r"'xesam:title': <'((?:[^'\\]|\\.)*)'>", meta)
-    artist = re.search(r"'xesam:artist': <\['((?:[^'\\]|\\.)*)'", meta)
+    title, artist = _track(player)
     app = re.search(r"'([^']*)'", _property(player, "Identity", MPRIS))
-    what = (title.group(1) if title else "something") + (f" by {artist.group(1)}" if artist else "")
+    what = (title or "something") + (f" by {artist}" if artist else "")
     return f"{status(player)} in {app.group(1) if app else 'a player'}: {what}."
+
+
+def playing_track() -> tuple[str, str]:
+    """(title, artist) of the media playing right now, in any window or tab; ("", "") when nothing plays."""
+    player = next((p for p in players() if status(p) == "Playing"), None)
+    return _track(player) if player else ("", "")
 
 
 # ---------- volume and microphone (wpctl) ----------
@@ -151,17 +170,35 @@ def mic_in_use() -> bool:
 
     Used to keep Jarvis quiet during calls (automation-catalog N). Read from PipeWire's object list.
     """
+    return bool(mic_user())
+
+
+# the app last seen recording ('' = none): a change is logged once, so the log says who held the mic (F233)
+_MIC = {"user": ""}
+
+
+def mic_user() -> str:
+    """The name of the other app recording from a microphone now, '' when none (or when it can't be told)."""
     try:
         objects = json.loads(tools.read(["pw-dump"], timeout=3))
     except (RuntimeError, ValueError):
-        return False  # can't tell: don't block Jarvis on it
+        return ""  # can't tell: don't block Jarvis on it
+    user = ""
     for item in objects:
         info = item.get("info") or {}
         props = info.get("props") or {}
-        if (str(props.get("media.class", "")).startswith("Stream/Input/Audio") and info.get("state") == "running"
-                and str(props.get("application.process.id", "")) != str(os.getpid())):
-            return True
-    return False
+        pid = props.get("application.process.id")
+        # F233: a mic filter (the "Clean Mic" denoiser) has its own capture stream: passive, with no process id.
+        # It runs whenever anything records, Jarvis's push-to-talk included, so it is never a call by itself
+        if (not str(props.get("media.class", "")).startswith("Stream/Input/Audio") or info.get("state") != "running"
+                or props.get("node.passive") or pid is None or str(pid) == str(os.getpid())):
+            continue
+        user = str(props.get("application.name") or props.get("application.process.binary") or "an app")
+        break
+    if user != _MIC["user"]:
+        logger.info(f"mic in use by {user}" if user else f"mic free again (was {_MIC['user']})")
+        _MIC["user"] = user
+    return user
 
 
 # ---------- brightness ----------

@@ -92,8 +92,9 @@ def cmd_restart() -> int:
 
     def systemctl(*words: str) -> subprocess.CompletedProcess:
         """One `systemctl --user` command, with a time limit."""
+        # F199: longer than systemd's own stop limit (90 s), so a slow stop is never reported as a failed restart
         return subprocess.run(["systemctl", "--user", *words, "jarvis.service"], capture_output=True, text=True,
-                              timeout=30)
+                              timeout=120)
     try:
         if systemctl("is-active").stdout.strip() != "active":
             print("Jarvis isn't running as a service. Start it with: python run.py")
@@ -399,11 +400,14 @@ def ctl_args(cmd: str, rest: list[str]) -> dict:
     if cmd == "set":
         if len(rest) != 2:
             raise SystemExit("usage: ctl set <key> <value>   e.g. ctl set voice.name F2")
+        # F217: "ctl set key=worktime.study_words value=[…]" (the `ctl do` style) was refused as the unknown
+        # setting 'key=worktime.study_words' (11-21 and 11-26); the names are dropped so both styles work
+        key, raw = rest[0].removeprefix("key="), rest[1].removeprefix("value=")
         try:
-            value = json.loads(rest[1])  # 1.2 -> number, true -> bool, otherwise text
+            value = json.loads(raw)  # 1.2 -> number, true -> bool, otherwise text
         except json.JSONDecodeError:
-            value = rest[1]
-        return {"key": rest[0], "value": value}
+            value = raw
+        return {"key": key, "value": value}
     return {}
 
 

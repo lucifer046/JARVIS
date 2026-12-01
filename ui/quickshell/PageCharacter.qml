@@ -12,7 +12,6 @@ Column {
   property var p                    // the panel (Panel.qml)
   spacing: Style.space(12)
 
-  Text { text: "CHARACTER"; color: p.fg; font.family: p.font; font.pixelSize: Style.font.subtitle; font.bold: true }
 
   Row {         // the characters, live
     id: cards
@@ -40,7 +39,7 @@ Column {
           height: Style.space(84)
           Loader {
             id: previewLoader
-            active: p.opened && p.page === 1      // only animates while you look at it
+            active: p.opened && p.page === 2      // only animates while you look at it (page 2 since D202)
             anchors.centerIn: parent
             source: p.characterFile(card.modelData.kind)
             onLoaded: { item.u = Math.floor(preview.height / 19 * 2) / 2; item.sleepAnimation = false }

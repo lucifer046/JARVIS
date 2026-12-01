@@ -4,6 +4,7 @@ Chrome, Open Browser Use and Hyprland are faked; nothing touches the desktop."""
 
 import asyncio
 import json
+import os
 import time
 from datetime import date, timedelta
 from types import SimpleNamespace
@@ -61,6 +62,34 @@ def test_a_chrome_window_is_matched_to_its_profile_by_the_tab_title(chrome):
     assert day.chrome_profile(window("Something else - Google Chrome")) == ("", "")
 
 
+def session(directory: str, *titles: str, age_s: float = 0) -> None:
+    """A Chrome profile's saved session (Sessions/Session_…), with these tab titles in it the way Chrome writes them
+    (UTF-16), between some other bytes; `age_s` back-dates the file."""
+    folder = profiles.config_home() / "google-chrome" / directory / "Sessions"
+    folder.mkdir(parents=True, exist_ok=True)
+    file = folder / "Session_13400000000000000"
+    file.write_bytes(b"SNSS\x03\x00" + b"\x00\x01".join(t.encode("utf-16-le") for t in titles) + b"\x00\x00")
+    stamp = time.time() - age_s
+    os.utime(file, (stamp, stamp))
+
+
+def test_a_profile_without_the_extension_is_told_by_chrome_s_saved_session(chrome, monkeypatch):
+    """F256: Study had no Open Browser Use, so its windows (ChatGPT for an assignment) counted as other time. Chrome
+    saves each profile's tab titles in its session file: that says the window is Study's."""
+    only_work = [{"directory": "Profile 1", "displayName": "Work", "socketPath": "/x"}]  # Study has no extension
+    monkeypatch.setattr(obu, "connected", lambda: only_work)
+    session("Profile 2", "Explain algorithms", "DBMS notes")
+    session("Default", "YouTube")
+    assert day.chrome_profile(window("Explain algorithms - Google Chrome")) == ("Study", "")
+    assert day.kind_of(*day.chrome_profile(window("Explain algorithms - Google Chrome"))) == "study"
+    # the same title saved in two profiles: the one that saved most recently is the one in use
+    session("Default", "Explain algorithms", age_s=600)
+    assert day.chrome_profile(window("Explain algorithms - Google Chrome"))[0] == "Study"
+    # a tab the extension knows keeps its answer (with its site); a title nowhere stays unknown
+    assert day.chrome_profile(window("Council agenda - Google Docs - Google Chrome")) == ("Work", "docs.google.com")
+    assert day.chrome_profile(window("Nowhere at all - Google Chrome")) == ("", "")
+
+
 def test_work_study_and_other_whatsapp_is_never_work(chrome):
     assert day.kind_of("Work", "docs.google.com") == "work"
     assert day.kind_of("work", "web.whatsapp.com") == "other"  # WhatsApp runs in the Work profile, but isn't work
@@ -81,6 +110,37 @@ def test_a_lecture_counts_as_study_by_its_title_but_never_in_work():
     config.set_value("worktime.study_words", [])
     assert day.kind_of("Personal", "www.youtube.com", lecture) == "other"
 
+
+
+def test_a_lecture_playing_is_found_by_its_title_or_its_channel(monkeypatch):
+    """F201: the playing video (any tab, any window) is study when its title or channel has a study word."""
+    from jarvis.hands import media, tools
+    track = {"now": ("MAD 2 fetch API ( Frontend - Backend )", "WEB II")}
+    monkeypatch.setattr(media, "playing_track", lambda: track["now"])
+    assert not day.lecture_playing()  # "WEB II" isn't a study word yet
+    config.set_value("worktime.study_words", ["lecture", "WEB II"])
+    assert day.lecture_playing()  # the channel
+    track["now"] = ("Week 3 Lecture 2", "Some University")
+    assert day.lecture_playing()  # the title
+    track["now"] = ("", "")
+    assert not day.lecture_playing()  # nothing plays
+
+    def no_bus():
+        raise tools.Unavailable("gdbus isn't installed")
+    monkeypatch.setattr(media, "playing_track", no_bus)
+    assert not day.lecture_playing()
+
+
+def test_the_playing_track_is_read_from_the_player_that_plays(monkeypatch):
+    from jarvis.hands import media
+    meta = ("({'xesam:title': <'MAD 2 fetch API'>, 'xesam:artist': <['WEB II']>, 'mpris:length': <int64 4900>},)")
+    answers = {"PlaybackStatus": {"p.paused": "(<'Paused'>,)", "p.playing": "(<'Playing'>,)"}}
+    monkeypatch.setattr(media, "players", lambda: ["p.paused", "p.playing"])
+    monkeypatch.setattr(media, "_property", lambda player, name, interface="": meta if name == "Metadata"
+                        else answers[name][player])
+    assert media.playing_track() == ("MAD 2 fetch API", "WEB II")
+    monkeypatch.setattr(media, "players", lambda: ["p.paused"])
+    assert media.playing_track() == ("", "")
 
 def test_look_asks_chrome_again_only_when_the_window_changes(chrome, monkeypatch):
     front = {"w": window("Council agenda - Google Docs - Google Chrome")}
@@ -134,6 +194,39 @@ def test_status_limit_and_spoken_times():
     assert day.status()["reached"]
     assert "your work time is up" in registry.get("day.status").run({})
     assert day.spoken(3900) == "1 hour 5 minutes" and day.spoken(7200) == "2 hours"
+
+
+def test_the_last_seven_days_are_kept_and_told():
+    """D205: each of the last 7 days (today last) from the saved day files, for the screens and by voice."""
+    day.forget_loaded()
+    folder = paths.folder("data") / "day"
+    folder.mkdir(parents=True, exist_ok=True)
+    yesterday = date.today() - timedelta(days=1)
+    folder.joinpath(f"{yesterday.isoformat()}.json").write_text(json.dumps({"work": 3600, "study": 5400, "other": 60}))
+    six_ago = date.today() - timedelta(days=6)
+    folder.joinpath(f"{six_ago.isoformat()}.json").write_text(json.dumps({"work": 0, "study": 1800}))
+    seven_ago = date.today() - timedelta(days=7)  # one day too old for the week
+    folder.joinpath(f"{seven_ago.isoformat()}.json").write_text(json.dumps({"work": 9999, "study": 9999}))
+    day.add("study", 600)
+    week = day.week()
+    assert [d["date"] for d in week] == [(date.today() - timedelta(days=b)).isoformat() for b in range(6, -1, -1)]
+    assert week[-1]["study_s"] == 600 and week[-2] == {"date": yesterday.isoformat(), "day": yesterday.strftime("%a"),
+                                                       "work_s": 3600, "study_s": 5400, "other_s": 60}
+    assert week[0]["study_s"] == 1800 and week[1]["work_s"] == 0  # a day without a file is 0
+    assert day.status()["week"] == week  # the screens get it with today's numbers
+    status = registry.get("day.status")
+    said = status.run({"what": "week"})
+    assert said.startswith("The last 7 days: Today: under a minute of work and 10 minutes of study; Yesterday: "
+                           "1 hour of work and 1 hour 30 minutes of study;")
+    assert f"{six_ago.strftime('%A')}: no work or study" not in said  # it had study
+    assert said.endswith("In all, 1 hour of work and 2 hours 10 minutes of study.")
+    assert status.run({"day": "yesterday"}) == "Yesterday: 1 hour of work and 1 hour 30 minutes of study."
+    assert status.run({"what": "study", "day": six_ago.strftime("%A").lower()}) == \
+        f"{six_ago.strftime('%A')}: 30 minutes of study."
+    today_name = date.today().strftime("%A")
+    assert status.run({"day": today_name.lower()}).startswith("Today: ")  # "monday" on a Monday is today
+    assert "last 7 days" in status.run({"day": "someday"})
+    assert status.run({"day": "today"}).startswith("Today: ")  # "today" is the usual answer
 
 
 # ---------- the work limit's actions ----------
@@ -230,6 +323,17 @@ def test_not_now_quiets_a_kind_for_the_day_and_the_third_time_turns_it_off(monke
     ("how many hours have I worked today", ("day.status", {})),
     ("How much work time is left?", ("day.status", {})),
     ("tell me how long I have been studying", ("day.status", {"what": "study"})),
+    ("What's my today's work time?", ("day.status", {})),  # F218 (11-27 13:51)
+    ("what's my today's study time", ("day.status", {"what": "study"})),
+    # D205: the last 7 days, all or one
+    ("How much did I study this week?", ("day.status", {"what": "week"})),
+    ("how long have I worked each day this week", ("day.status", {"what": "week"})),
+    ("how much did I study in the last 7 days", ("day.status", {"what": "week"})),
+    ("show me my weekly record", ("day.status", {"what": "week"})),
+    ("this week's study time", ("day.status", {"what": "week"})),
+    ("How long did I work yesterday?", ("day.status", {"day": "yesterday"})),
+    ("how much did I study on Monday", ("day.status", {"what": "study", "day": "monday"})),
+    ("how many hours did I work last friday", ("day.status", {"day": "friday"})),
     ("Give me twenty more minutes", ("worktime.snooze", {})),
     ("snooze the work limit", ("worktime.snooze", {})),
     ("set my work limit to 4 hours", ("jarvis.setting", {"key": "worktime.limit_minutes", "value": 240})),
@@ -261,3 +365,8 @@ def test_claude_can_read_the_day_itself():
     assert [(a.kind, a.args) for a in tools.to_actions("routine", {"op": "day"})] == [("day.status", {})]
     study = tools.to_actions("routine", {"op": "day", "what": "study"})
     assert [(a.kind, a.args) for a in study] == [("day.status", {"what": "study"})]
+    # D205: the last 7 days, or one of them
+    week = tools.to_actions("routine", {"op": "day", "what": "week"})
+    assert [(a.kind, a.args) for a in week] == [("day.status", {"what": "week"})]
+    monday = tools.to_actions("routine", {"op": "day", "what": "study", "day": "monday"})
+    assert [(a.kind, a.args) for a in monday] == [("day.status", {"what": "study", "day": "monday"})]

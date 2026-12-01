@@ -53,11 +53,11 @@ void main() {
       page = context;
       return const SizedBox();
     })));
-    showBubble(page, 'Sent your clipboard to your phone');
-    showBubble(page, 'Copied from your PC'); // before the first was ever drawn
+    showBubble(page, 'Volume set to 40');
+    showBubble(page, 'Screenshot sent'); // before the first was ever drawn
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Sent your clipboard to your phone'), findsNothing);
-    expect(find.text('Copied from your PC'), findsOneWidget);
+    expect(find.text('Volume set to 40'), findsNothing);
+    expect(find.text('Screenshot sent'), findsOneWidget);
     hideBubble();
     await tester.pump();
   });

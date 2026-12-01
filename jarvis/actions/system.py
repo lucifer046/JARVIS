@@ -10,8 +10,10 @@ first with a 3-second "stop" at safety level free).
 """
 
 import time
+from datetime import datetime
 
 from jarvis.actions.registry import NO_UNDO, Spec, register
+from jarvis.core import config
 from jarvis.hands import media, system, timers, tools
 
 VERIFY_WAIT_S = 2.0  # Bluetooth, Wi-Fi and players can take a moment to report their new state
@@ -167,6 +169,30 @@ _toggle_spec("bluetooth.set", "Bluetooth on or off", "Bluetooth", system.bluetoo
 register(Spec(
     kind="session.lock", title="Lock the screen", risk="change",
     run=lambda a: system.power("lock"), describe=lambda a: "lock the screen", example={},
+))
+
+def _no_lock(args: dict) -> str:
+    """Turn No-lock mode on (for `hours`, or no_lock.hours) or off; the reply says until when."""
+    if not _on(args):
+        system.set_no_lock(False)
+        return "No-lock is off. Your PC locks and sleeps normally again."
+    until = system.set_no_lock(True, float(args.get("hours") or config.get("no_lock.hours")))
+    when = datetime.fromtimestamp(until).strftime("%H:%M") if until else "the set time"
+    return f"No-lock is on until {when}. The screensaver still runs, but the PC won't lock or sleep by itself."
+
+
+register(Spec(
+    # D188: while you are away, the PC never locks by itself and never sleeps (a locked PC is out of Jarvis's reach),
+    # until it is turned off or no_lock.hours pass. The screensaver still runs; Jarvis closes it when it needs the
+    # screen. "Lock the PC" still locks. "change": it can be undone, and it ends by itself
+    kind="session.no_lock", title="No-lock mode on or off", risk="change",
+    run=_no_lock,
+    describe=lambda a: f"turn No-lock mode {'on' if _on(a) else 'off'}",
+    verify=lambda a, _: tools.DRY_RUN is not None or (system.no_lock_until() > 0) == _on(a),
+    snapshot=lambda a: system.no_lock_until() > 0,
+    undo=lambda a, was_on: system.set_no_lock(was_on, float(config.get("no_lock.hours"))),
+    args={"on": "true or false", "hours": "how long it stays on (optional; no_lock.hours by default)"},
+    example={"on": False},
 ))
 
 register(Spec(

@@ -6,7 +6,11 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jarvis_phone/frame.dart';
 import 'package:jarvis_phone/inbox.dart';
+import 'package:jarvis_phone/pages.dart';
+import 'package:jarvis_phone/icons.dart';
 import 'package:jarvis_phone/state.dart';
+import 'package:jarvis_phone/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'screens_test.dart' show inApp;
 
@@ -59,24 +63,104 @@ void main() {
   });
 
   testWidgets('the bell shows the unseen count', (tester) async {
-    await tester.pumpWidget(inApp(TopBar(state: 'idle', via: 'Wi-Fi', waiting: false, unseen: 3,
+    await tester.pumpWidget(inApp(TopBar(state: 'idle', waiting: false, unseen: 3, dark: false, onTheme: () {}, onThemeHold: () {},
         onBell: () {})));
     expect(find.text('3'), findsOneWidget);
-    await tester.pumpWidget(inApp(TopBar(state: 'idle', via: 'Wi-Fi', waiting: false, unseen: 0,
+    await tester.pumpWidget(inApp(TopBar(state: 'idle', waiting: false, unseen: 0, dark: false, onTheme: () {}, onThemeHold: () {},
         onBell: () {})));
     expect(find.text('0'), findsNothing);
   });
 
-  testWidgets('the sheet lists questions first, then items newest first with their times', (tester) async {
-    final inbox = Inbox(fetch: () async => items([3, 4]));
-    await tester.runAsync(inbox.load);
-    final jarvis = JarvisState()..questions.add(Question('t1', 'Close Chrome?'));
-    await tester.pumpWidget(inApp(InboxSheet(inbox: inbox, jarvis: jarvis, onAnswer: (q, yes) async {})));
+  // ---------- the sheet (D207): a waiting slip, days, folded repeats, tints, the question's words ----------
+
+  final now = DateTime(2026, 11, 30, 10);
+  double at(DateTime t) => t.millisecondsSinceEpoch / 1000;
+  Map<String, dynamic> question(int id, DateTime t, String words) =>
+      {'id': id, 'at': at(t), 'kind': 'confirm', 'title': 'Jarvis needs your yes', 'detail': words};
+  Map<String, dynamic> reminder(int id, DateTime t) => {'id': id, 'at': at(t), 'kind': 'timer', 'title': 'Reminder'};
+  final yesterday = [
+    question(1, DateTime(2026, 11, 29, 13, 0), 'Close 3 windows on workspace 2?'),
+    question(2, DateTime(2026, 11, 29, 14, 30), 'Shut down the PC?'),
+    question(3, DateTime(2026, 11, 29, 16, 31), 'Delete the old backup?'),
+    question(4, DateTime(2026, 11, 29, 17, 45), 'Send the message to the group?'),
+  ];
+  final today = [reminder(5, DateTime(2026, 11, 30, 0, 30)), reminder(6, DateTime(2026, 11, 30, 3, 0))];
+
+  test('items are grouped by day, newest day first, and the same kind folds into one row', () {
+    final days = inboxDays([...yesterday, ...today].reversed.toList(), now); // newest first, as the inbox keeps them
+    expect([for (final (day, _) in days) day], ['Today', 'Yesterday']);
+    expect([for (final r in days[0].$2) (r.kind, r.items.length)], [('timer', 2)]);
+    expect([for (final r in days[1].$2) (r.kind, r.items.length)], [('confirm', 4)]);
+  });
+
+  Widget sheet(List<Map<String, dynamic>> list, {JarvisState? jarvis, int? fresh}) {
+    final inbox = Inbox(fetch: () async => list)..items = list.reversed.toList();
+    return inApp(InboxSheet(inbox: inbox, jarvis: jarvis ?? JarvisState(), onAnswer: (q, yes) async {}, fresh: fresh,
+        now: () => now));
+  }
+
+  testWidgets('a folded row shows the count and the time span, and opens to each question', (tester) async {
+    await tester.pumpWidget(sheet(yesterday));
     await tester.pump();
-    final question = tester.getTopLeft(find.text('Close Chrome?')).dy;
-    final newest = tester.getTopLeft(find.text('Reminder 4')).dy;
-    final older = tester.getTopLeft(find.text('Reminder 3')).dy;
-    expect(question < newest && newest < older, isTrue);
+    expect(find.text('4×'), findsOneWidget);
+    expect(find.textContaining('13:00 – 17:45'), findsOneWidget);
+    expect(find.text('Shut down the PC?'), findsNothing); // folded
+    await tester.tap(find.text('4×'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Close 3 windows on workspace 2?'), findsOneWidget);
+    expect(find.text('Shut down the PC?'), findsOneWidget);
+  });
+
+  testWidgets('a single question shows what was asked', (tester) async {
+    await tester.pumpWidget(sheet([question(9, DateTime(2026, 11, 30, 9), 'Close 3 windows on workspace 2?')]));
+    await tester.pump();
+    expect(find.text('Close 3 windows on workspace 2?'), findsOneWidget);
+    expect(find.byIcon(AppIcons.question), findsOneWidget);
+  });
+
+  testWidgets('a question still waiting sits on top as a slip, above the first day', (tester) async {
+    final jarvis = JarvisState()..questions.add(Question('t1', 'Close Chrome?'));
+    await tester.pumpWidget(sheet(today, jarvis: jarvis));
+    await tester.pump();
+    expect(find.byType(ApprovalSlip), findsOneWidget);
+    expect(tester.getTopLeft(find.text('Close Chrome?')).dy, lessThan(tester.getTopLeft(find.text('Today')).dy));
+  });
+
+  testWidgets('the header says how many are new', (tester) async {
+    await tester.pumpWidget(sheet(today, fresh: 3));
+    expect(find.text('3 new'), findsOneWidget);
+    await tester.pumpWidget(sheet(today, fresh: 0));
+    expect(find.textContaining(' new'), findsNothing);
+  });
+
+  testWidgets('fifty items draw; a long question wraps', (tester) async {
+    final many = [for (var i = 1; i <= 50; i++) question(i, DateTime(2026, 11, 30 - i % 9, 9 + i % 12),
+        'Close all 14 windows on workspace 2 except Chrome, the terminal and the music player, then lock the screen?')];
+    await tester.pumpWidget(inApp(MediaQuery(data: const MediaQueryData(size: Size(360, 780)), child: sheet(many))));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets("the list reaches the sheet's sides, so the cards' shadows are not cut off (F250)", (tester) async {
+    await tester.pumpWidget(sheet(yesterday));
+    await tester.pump();
+    final list = tester.getRect(find.byType(ListView));
+    final card = tester.getRect(find.ancestor(of: find.text('4×'), matching: find.byType(Surface)).first);
+    expect(card.left - list.left, 16); // the margin is inside the scrolling list, where shadows can show
+    expect(list.right - card.right, 16);
+  });
+
+  testWidgets('the inbox sheet has no shadow and no rounded clip: both cost the phone most of its frames (F252)',
+      (tester) async {
+    await tester.pumpWidget(sheet(yesterday));
+    await tester.pump();
+    expect(find.descendant(of: find.byType(InboxSheet), matching: find.byType(ClipRRect)), findsNothing);
+    final popup = tester.widget<Surface>(find.descendant(of: find.byType(InboxSheet), matching: find.byType(Surface))
+        .first);
+    expect(popup.kind, Kind.popup);
+    final box = tester.widget<Container>(find.descendant(of: find.byWidget(popup), matching: find.byType(Container))
+        .first);
+    expect((box.decoration as BoxDecoration).boxShadow ?? [], isEmpty);
   });
 
   testWidgets('an empty inbox says so', (tester) async {

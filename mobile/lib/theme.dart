@@ -150,6 +150,12 @@ class LookChoice extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The top bar's switch (D207): from the look shown now ([nowDark]) to the other one, kept as this phone's choice.
+  void flip(bool nowDark) => setPin(nowDark ? 'light' : 'dark');
+
+  /// A long press on the switch (D207): follow the phone's own light or dark setting again.
+  void followPhone() => setPin('system');
+
   void setCharacter(String? value) {
     final next = characters.contains(value) ? value! : 'jarvis';
     if (next == character) return;

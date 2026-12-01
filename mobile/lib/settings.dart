@@ -11,6 +11,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'controls.dart';
@@ -23,6 +24,7 @@ import 'signer.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 // ---------- the data ----------
 
@@ -178,65 +180,68 @@ class Section {
 /// The sections under their headings (D184). One rule decides where a setting goes: a section holds only what
 /// you would look for under its name, and each group inside it is one question ("what counts as work?"). Before,
 /// Routines held the briefing, the work limit, speaking up, the study reminder and hand gestures together.
-List<(String, List<Section>)> sections(PcLink? link, Future<void> Function()? onForget) => [
+List<(String, List<Section>)> sections(PcLink? link, Future<void> Function()? onForget,
+        {ValueListenable<String>? sayOn, void Function(String)? onSayOn}) => [
       ('Jarvis', [
-        Section(Icons.record_voice_over_outlined, 'Voice',
+        Section(AppIcons.voice, 'Voice',
             (d) => '${d['voice.name'] is String ? d.voiceNames[d['voice.name']] ?? voiceName(d['voice.name'] as String) : '-'} · '
                 '${((d['voice.speed'] as num?) ?? 1).toStringAsFixed(2)}×${d['voice.enabled'] == false ? ' · text only' : ''}',
             (d) => VoiceSection(d)),
-        Section(Icons.hearing_outlined, 'Hearing', (d) => '${_cap(d['stt.primary'])} first · ${d.vocab.length} '
+        Section(AppIcons.ear, 'Hearing', (d) => '${_cap(d['stt.primary'])} first · ${d.vocab.length} '
             '${d.vocab.length == 1 ? 'name' : 'names'}', (d) => HearingSection(d)),
-        Section(Icons.back_hand_outlined, 'Hands-free',
+        Section(AppIcons.hand, 'Hands-free',
             (d) => '${d.handsFree ? 'Listening' : 'Talk button'} · gestures ${d['gesture.enabled'] == true ? 'on' : 'off'}',
             (d) => HandsFreeSection(d)),
-        Section(Icons.psychology_outlined, 'Brain',
+        Section(AppIcons.brain, 'Brain',
             (d) => d['brain.enabled'] == false ? 'Model brains off' : 'Claude ${_cap(d['brain.model'])}'
                 '${d['memory.enabled'] == false ? ' · no memory' : ''}',
             (d) => BrainSection(d)),
       ]),
       ('Your day', [
-        Section(Icons.work_history_outlined, 'Work and study',
+        Section(AppIcons.work, 'Work and study',
             (d) => d['worktime.enabled'] == true
                 ? '${hoursAndMinutes((d['worktime.limit_minutes'] as num?)?.toInt() ?? 180)} of work a day'
                 : 'No work limit',
             (d) => WorkSection(d)),
-        Section(Icons.campaign_outlined, 'Speaking up', (d) {
+        Section(AppIcons.announce, 'Speaking up', (d) {
           if (d['routines.proactive'] != true) return 'Only when asked';
           final n = (d['proactive.kinds'] as List?)?.length ?? 0;
-          return '$n of ${SpeakingUpSection.kinds.length} kinds on';
+          return '$n of ${SpeakingUpSection.kindCount} kinds on';
         }, (d) => SpeakingUpSection(d)),
-        Section(Icons.schedule_outlined, 'Routines',
-            (d) => '${d['routines.briefing_at'] ?? ''}'.isEmpty ? 'Briefing at your first time at the PC'
-                : 'Briefing ${d['routines.briefing_at']}',
+        Section(AppIcons.clock, 'Routines',
+            (d) => RegExp(r'^\d\d:\d\d$').hasMatch('${d['routines.briefing_at'] ?? ''}')
+                ? 'Briefing ${d['routines.briefing_at']}' : 'Briefing at your first time at the PC',
             (d) => RoutinesSection(d)),
       ]),
       ('Your PC', [
-        Section(Icons.chat_outlined, 'WhatsApp', (d) {
+        Section(AppIcons.chat, 'WhatsApp', (d) {
           final groups = (d.whatsapp['groups'] as List?)?.length ?? 0;
           final watching = (d.whatsapp['periodic'] as Map?)?['enabled'] == true;
           return '${watching ? 'Watching' : 'Not watching'} · $groups ${groups == 1 ? 'group' : 'groups'}';
         }, (d) => WhatsAppSection(d)),
-        Section(Icons.shield_outlined, 'Safety and privacy',
+        Section(AppIcons.shield, 'Safety and privacy',
             (d) => '${_cap(d['safety.level'])} · screen pictures: ${d['privacy.screen_to_cloud'] ?? 'ask'}',
             (d) => SafetySection(d)),
-        Section(Icons.pets_outlined, 'Desktop character',
+        Section(AppIcons.pet, 'Desktop character',
             (d) => d['companion.enabled'] == false ? 'Hidden'
                 : '${_cap(d['companion.character'])} · ${_cap(d['companion.size'])}',
             (d) => CharacterSection(d)),
       ]),
       ('This phone', [
-        Section(Icons.smartphone_outlined, 'This phone', (d) => link?.info.lan ?? 'Paired',
-            (d) => PhoneSection(link: link, onForget: onForget, data: d)),
-        Section(Icons.tune_outlined, 'Advanced', (d) => 'Every setting · ${d.schema.length}', (d) => AdvancedSection(d)),
+        Section(AppIcons.phone, 'This phone', (d) => link?.info.lan ?? 'Paired',
+            (d) => PhoneSection(link: link, onForget: onForget, sayOn: sayOn, onSayOn: onSayOn)),
+        Section(AppIcons.tune, 'Advanced', (d) => 'Every setting · ${d.schema.length}', (d) => AdvancedSection(d)),
       ]),
     ];
 
 /// The Settings screen: the sections as a list; tapping one opens it. Reads everything from the PC on open.
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, required this.data, this.link, this.onForget});
+  const SettingsPage({super.key, required this.data, this.link, this.onForget, this.sayOn, this.onSayOn});
   final SettingsData data;
   final PcLink? link;
   final Future<void> Function()? onForget;
+  final ValueListenable<String>? sayOn; // where replies play (D207: moved here from the dock)
+  final void Function(String)? onSayOn;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -252,7 +257,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final list = sections(widget.link, widget.onForget);
+    final list = sections(widget.link, widget.onForget, sayOn: widget.sayOn, onSayOn: widget.onSayOn);
     return SettingsScreen(
       title: 'Settings',
       data: widget.data,
@@ -290,7 +295,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       Text(widget.data.loaded ? s.summary(widget.data) : '…', overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 13, color: look.ink3)),
                     ])),
-                    Icon(Icons.chevron_right_rounded, color: look.ink3),
+                    Icon(AppIcons.right, color: look.ink3),
                   ]),
                 ),
               ),
@@ -347,7 +352,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             padding: const EdgeInsets.fromLTRB(10, 10, 16, 6),
             child: Row(children: [
               IconButton(tooltip: 'Back', onPressed: () => Navigator.of(context).maybePop(),
-                  icon: Icon(Icons.arrow_back_rounded, color: look.ink)),
+                  icon: Icon(AppIcons.arrowLeft, color: look.ink)),
               const SizedBox(width: 4),
               Expanded(child: Text(title, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700,
                   letterSpacing: -0.4, color: look.ink))),
@@ -428,7 +433,8 @@ class SwitchRow extends StatelessWidget {
   }
 }
 
-/// A choice: the segmented switch for up to three short options, round buttons in rows for more.
+/// A choice: the segmented switch for up to three short options; for more, pills in even rows (D189: every pill of
+/// the row the same size, as many columns as the longest word allows).
 class ChoiceRow<T> extends StatelessWidget {
   const ChoiceRow({super.key, required this.label, this.help = '', required this.choices, required this.value,
       required this.onChanged});
@@ -439,23 +445,13 @@ class ChoiceRow<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context);
     final short = choices.length <= 3 && choices.every((c) => c.label.length <= 9);
     return Row2(label: label, help: help, control: short
         ? Seg<T>(choices: choices, value: value, onChanged: onChanged)
-        : Wrap(spacing: 8, runSpacing: 8, children: [
+        : LayoutBuilder(builder: (context, box) => evenGrid([
             for (final c in choices)
-              GestureDetector(
-                onTap: () => onChanged(c.value),
-                child: Surface(
-                  kind: c.value == value ? Kind.strong : Kind.btn,
-                  radius: 999,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                  child: Text(c.label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
-                      color: c.value == value ? look.strongInk : look.ink)),
-                ),
-              ),
-          ]));
+              ChoicePill(label: c.label, chosen: c.value == value, onTap: () => onChanged(c.value)),
+          ], fitColumns([for (final c in choices) c.label], box.maxWidth))));
   }
 }
 
@@ -514,7 +510,7 @@ class _TextRowState extends State<TextRow> {
       )),
     );
     final tick = IconButton(tooltip: 'Save ${widget.label}', onPressed: _save, visualDensity: VisualDensity.compact,
-        icon: Icon(Icons.check_rounded, color: look.ink2));
+        icon: Icon(AppIcons.check, color: look.ink2));
     final help = _wrong ?? widget.help;
     if (widget.short) {
       return Row2(label: widget.label, help: help, inline: true, error: _wrong != null,
@@ -571,7 +567,7 @@ class _WordsRowState extends State<WordsRow> {
             child: TextField(controller: _text, onSubmitted: (_) => _add(), style: TextStyle(fontSize: 14, color: look.ink),
                 decoration: InputDecoration(border: InputBorder.none, isDense: true, hintText: 'Add …',
                     hintStyle: TextStyle(color: look.ink3))))),
-        IconButton(tooltip: 'Add to ${widget.label}', onPressed: _add, icon: Icon(Icons.add_rounded, color: look.ink)),
+        IconButton(tooltip: 'Add to ${widget.label}', onPressed: _add, icon: Icon(AppIcons.plus, color: look.ink)),
       ]),
     ]));
   }
@@ -593,5 +589,5 @@ class ReadOnlyRow extends StatelessWidget {
 }
 
 /// The [Choice] list for plain string options ("low" -> "Low").
-List<Choice<String>> wordChoices(List<String> values, [IconData icon = Icons.circle_outlined]) =>
+List<Choice<String>> wordChoices(List<String> values, [IconData icon = AppIcons.dot]) =>
     [for (final v in values) Choice(v, _cap(v), icon)];

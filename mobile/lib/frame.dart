@@ -13,6 +13,7 @@ import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'orb.dart';
@@ -21,6 +22,7 @@ import 'state.dart';
 import 'theme.dart';
 import 'controls.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 /// The page behind everything: the web's soft glow at the top over a light-to-dark wash.
 class PageBackground extends StatelessWidget {
@@ -55,10 +57,11 @@ class _BackgroundPainter extends CustomPainter {
 /// A light round knob on a dark bar (Settings, the bell, where replies play): 40 px to see, 48 px to touch
 /// (Android's minimum).
 class _Knob extends StatelessWidget {
-  const _Knob({required this.child, required this.label, required this.onTap});
+  const _Knob({required this.child, required this.label, required this.onTap, this.onLongPress});
   final Widget child;
   final String label;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress; // the theme switch: follow the phone again (D207)
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -66,6 +69,7 @@ class _Knob extends StatelessWidget {
         label: label,
         child: GestureDetector(
           onTap: onTap,
+          onLongPress: onLongPress,
           behavior: HitTestBehavior.opaque,
           child: SizedBox(width: 48, height: 48, child: Center(
               child: Surface(kind: Kind.knob, width: 40, height: 40, child: Center(child: child)))),
@@ -73,16 +77,19 @@ class _Knob extends StatelessWidget {
       );
 }
 
-/// The dark bar at the top: Jarvis's state with a small reactor (said here once, for every page), how the phone
-/// reaches the PC, Settings and the bell.
+/// The dark bar at the top: Jarvis's state with a small reactor (said here once, for every page) and a status
+/// light, then three knobs: the light/dark switch (D207), Settings and the bell. No connection words: the offline
+/// banner under the bar says what is wrong when the PC can't be reached (D207 took "Wi-Fi"/"Tailscale" out).
 class TopBar extends StatelessWidget {
-  const TopBar({super.key, required this.state, required this.via, required this.waiting, required this.onBell,
-      this.onSettings, this.unseen = 0});
-  final String state, via;
+  const TopBar({super.key, required this.state, required this.waiting, required this.onBell, this.onSettings,
+      this.unseen = 0, required this.dark, required this.onTheme, required this.onThemeHold});
+  final String state;
   final bool waiting; // a question waits: the bell gets its red dot
   final int unseen; // D179: inbox items you haven't seen: a count on the bell
   final VoidCallback onBell;
   final VoidCallback? onSettings; // v1.32 (D175): the gear opens Settings
+  final bool dark; // the look shown now: a moon offers dark, a sun offers light
+  final VoidCallback onTheme, onThemeHold; // flip light / dark; a long press follows the phone again
 
   @override
   Widget build(BuildContext context) {
@@ -94,20 +101,29 @@ class TopBar extends StatelessWidget {
       child: Row(children: [
         Orb(state: state, size: 28),
         const SizedBox(width: 9),
-        Expanded(child: Text(stateWords(state), overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: look.onChoc))),
-        // how the phone reaches the PC: said here only (F153: it was also a chip and in the readout)
-        Text(via, style: monoStyle(look, colour: look.onChoc2)),
+        // the state word and its status light take all the room left, so the knobs sit at the right end (two
+        // flexible parts here split the spare room and left a gap after the bell: live test 11-30)
+        Expanded(child: Row(children: [
+          Flexible(child: Text(stateWords(state), overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: look.onChoc))),
+          const SizedBox(width: 7),
+          // the status light: green while the PC answers, dim when it doesn't
+          Container(width: 6, height: 6, decoration: BoxDecoration(shape: BoxShape.circle,
+              color: state == 'off' ? look.ledOff : look.green,
+              boxShadow: state == 'off' ? null : [BoxShadow(color: look.green.withValues(alpha: 0.7), blurRadius: 6)])),
+        ])),
+        _Knob(label: dark ? 'Switch to light' : 'Switch to dark', onTap: onTheme, onLongPress: onThemeHold,
+            child: Icon(dark ? AppIcons.sun : AppIcons.moon, size: 19, color: look.knobInk)),
         const SizedBox(width: 6),
         if (onSettings != null) ...[
-          _Knob(label: 'Settings', onTap: onSettings!, child: Icon(Icons.settings_outlined, size: 20, color: look.knobInk)),
+          _Knob(label: 'Settings', onTap: onSettings!, child: Icon(AppIcons.settings, size: 20, color: look.knobInk)),
           const SizedBox(width: 6),
         ],
         _Knob(label: waiting ? 'A question is waiting' : unseen > 0 ? '$unseen new in the inbox' : 'Inbox',
             onTap: onBell, child: Stack(
           clipBehavior: Clip.none,
           children: [
-            Icon(Icons.notifications_none_rounded, size: 20, color: look.knobInk),
+            Icon(AppIcons.bell, size: 20, color: look.knobInk),
             if (waiting) Positioned(right: -1, top: -1, child: Container(width: 9, height: 9,
                 decoration: BoxDecoration(shape: BoxShape.circle, color: look.red,
                     border: Border.all(color: look.knobA, width: 2)))),
@@ -177,112 +193,116 @@ class OfflineBanner extends StatelessWidget {
       );
 }
 
-/// The dock, the same on every tab (D185): where the reply plays, the "Ask Jarvis anything…" pill (with a small
-/// reactor and Send / Stop) and the talk knob. Only the parts that change redraw (F151): the small reactor and the
-/// Send/Stop button follow [status] and the typed text; the text box itself never rebuilds while you type; the
-/// knob's ring repaints from [micLevel] alone.
+/// The dock (D207, "Dock A"): one dark bar at the bottom with Home and Chat, the talk knob raised over its middle,
+/// then PC and Files. It replaced D185's two bars (the ask pill and the tab bar): typing lives on the Chat page and
+/// where replies play is in Settings → This phone. The open tab's icon glows in the reactor colour with a short
+/// light under it; the light follows a swipe between pages frame by frame ([position]), the rest redraws only when
+/// the page settles ([page]). The knob keeps D185's behaviour (press and hold to talk, a tap for a tapped turn).
 class Dock extends StatelessWidget {
-  const Dock({super.key, required this.status, required this.online, required this.talking, required this.text,
-      required this.micLevel, required this.sayOn, required this.onSayOn, required this.onSend, required this.onStop,
-      required this.onTalkDown, required this.onTalkUp});
+  const Dock({super.key, required this.page, required this.position, required this.onGo, required this.status,
+      required this.online, required this.talking, required this.micLevel, required this.onTalkDown,
+      required this.onTalkUp});
+  final ValueListenable<String> page; // the open page: home | chat | pc | files
+  final ValueListenable<double> position; // the pages' scroll position (0 = Home … 3 = Files)
+  final void Function(String) onGo; // a tab tapped, the open one too (Chat then opens the keyboard)
   final ValueListenable<String> status; // Jarvis's state
-  final ValueListenable<bool> talking; // the mic is open
-  final ValueListenable<String> sayOn; // where the reply plays: phone | pc | both
-  final void Function(String) onSayOn;
   final bool online;
-  final TextEditingController text;
+  final ValueListenable<bool> talking; // the mic is open
   final ValueListenable<double> micLevel;
-  final VoidCallback onSend, onStop, onTalkDown, onTalkUp;
+  final VoidCallback onTalkDown, onTalkUp;
 
-  // phone -> PC -> both -> phone: a tap moves on one (it was a three-way switch pinned under Home)
-  static const _next = {'phone': 'pc', 'pc': 'both', 'both': 'phone'};
-  static const _icons = {'phone': Icons.smartphone_rounded, 'pc': Icons.computer_rounded, 'both': Icons.devices_rounded};
-  static const _words = {'phone': 'on this phone', 'pc': 'on the PC', 'both': 'on the phone and the PC'};
+  static const _tabs = [('home', 'Home', AppIcons.home), ('chat', 'Chat', AppIcons.chat),
+    ('pc', 'PC', AppIcons.pc), ('files', 'Files', AppIcons.folder)];
+  static const _gap = 78.0; // the room in the middle of the bar for the knob
+
+  /// The middle of tab [i] on a bar [width] wide (two tabs, the knob's gap, two tabs).
+  static double _centre(int i, double width) {
+    final tab = (width - _gap) / 4;
+    return i < 2 ? tab * (i + 0.5) : tab * (i + 0.5) + _gap;
+  }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
-        valueListenable: talking,
-        builder: (context, talking, _) => _build(context, talking),
-      );
-
-  /// The pill is 52 px high with round ends of the same radius; the arrow's 40 px circle sits centred in the right
-  /// end, 6 px from the edge all round (F153: the pill used to take the arrow's own height, so they touched).
-  Widget _build(BuildContext context, bool talking) {
+  Widget build(BuildContext context) {
     final look = Look.of(context);
-    return Surface(
-      kind: Kind.choc,
-      height: 66,
-      padding: const EdgeInsets.all(6),
-      child: Row(children: [
-        // where the reply plays: the icon says which; a tap changes it and the note bubble says to what
-        ValueListenableBuilder<String>(
-          valueListenable: sayOn,
-          builder: (context, where, _) => _Knob(
-            label: 'Replies play ${_words[where]}. Tap to change',
-            onTap: () {
-              final next = _next[where] ?? 'phone';
-              onSayOn(next);
-              showBubble(context, 'Replies play ${_words[next]}', tone: Tone.plain);
-            },
-            child: Icon(_icons[where] ?? Icons.smartphone_rounded, size: 20, color: look.knobInk),
-          ),
-        ),
-        const SizedBox(width: 2),
-        Expanded(child: Surface(
-          kind: Kind.well,
-          fill: look.well,
-          height: 52,
-          radius: 26,
-          padding: const EdgeInsets.only(left: 13),
-          child: Row(children: [
-            ValueListenableBuilder<String>(valueListenable: status,
-                builder: (context, s, _) => Orb(state: online ? s : 'off', size: 26)),
-            const SizedBox(width: 10),
-            Expanded(child: TextField(
-              controller: text,
-              enabled: online && !talking,
-              textInputAction: TextInputAction.send,
-              onSubmitted: (_) => onSend(),
-              style: TextStyle(color: look.onChoc, fontSize: 15),
-              decoration: InputDecoration.collapsed(
-                hintText: talking ? 'Listening… let go to send' : 'Ask Jarvis anything…',
-                hintStyle: TextStyle(color: look.onChoc2, fontSize: 15),
-              ),
-            )),
-            ListenableBuilder(
-              listenable: Listenable.merge([status, text]),
-              builder: (context, _) {
-                // Stop while Jarvis is busy and nothing is typed, else Send
-                final stop = const {'thinking', 'working', 'speaking'}.contains(status.value) && text.text.trim().isEmpty;
-                return Semantics(
-                  button: true,
-                  label: stop ? 'Stop' : 'Send',
-                  child: GestureDetector(
-                    onTap: online ? (stop ? onStop : onSend) : null,
-                    behavior: HitTestBehavior.opaque,
-                    // the whole 52 px round end is the touch area; the circle is centred in it
-                    child: SizedBox(width: 52, height: 52, child: Center(child: Container(
-                      width: 40, height: 40,
-                      decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: 0.08)),
-                      child: Icon(stop ? Icons.stop_rounded : Icons.arrow_forward_rounded, size: 20,
-                          color: online ? look.onChoc : look.onChoc2.withValues(alpha: 0.5)),
-                    ))),
-                  ),
-                );
+    return SizedBox(
+      height: 92, // the bar is 70 high; the knob rises 22 above it
+      child: Stack(clipBehavior: Clip.none, alignment: Alignment.bottomCenter, children: [
+        Surface(
+          kind: Kind.choc,
+          height: 70,
+          child: LayoutBuilder(builder: (context, box) => Stack(children: [
+            // the open tab's light: follows the swipe exactly (it alone repaints while the pages slide)
+            ValueListenableBuilder<double>(
+              valueListenable: position,
+              builder: (context, p, light) {
+                final at = p.clamp(0.0, 3.0), low = at.floor(), high = at.ceil();
+                final x = _centre(low, box.maxWidth) + (_centre(high, box.maxWidth) - _centre(low, box.maxWidth)) * (at - low);
+                return Positioned(left: x - 9, bottom: 7, child: light!);
               },
+              child: Container(key: const ValueKey('tab-light'), width: 18, height: 3, decoration: BoxDecoration(
+                  color: look.reactor, borderRadius: BorderRadius.circular(2),
+                  boxShadow: [BoxShadow(color: look.reactorGlow, blurRadius: 6)])),
             ),
-          ]),
+            ValueListenableBuilder<String>(
+              valueListenable: page,
+              builder: (context, open, _) => Row(children: [
+                for (final (i, (name, label, icon)) in _tabs.indexed) ...[
+                  if (i == 2) const SizedBox(width: _gap),
+                  Expanded(child: _Tab(label: label, icon: icon, open: open == name, onTap: () => onGo(name))),
+                ],
+              ]),
+            ),
+          ])),
+        ),
+        Positioned(top: 0, child: ValueListenableBuilder<bool>(
+          valueListenable: talking,
+          builder: (context, talking, _) => _TalkControl(talking: talking, online: online, micLevel: micLevel,
+              onDown: onTalkDown, onUp: onTalkUp),
         )),
-        const SizedBox(width: 8),
-        _TalkControl(talking: talking, online: online, micLevel: micLevel, onDown: onTalkDown, onUp: onTalkUp),
       ]),
     );
   }
 }
 
+/// One tab of the dock: its icon over its name; the open one's icon in the reactor colour with a soft glow.
+class _Tab extends StatelessWidget {
+  const _Tab({required this.label, required this.icon, required this.open, required this.onTap});
+  final String label;
+  final IconData icon;
+  final bool open;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Semantics(
+      button: true,
+      selected: open,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        // the label above is what TalkBack says; the drawn words would be read twice (live test 11-25)
+        child: ExcludeSemantics(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(icon, size: 22, color: open ? look.reactor : look.onChoc2,
+              shadows: open ? [Shadow(color: look.reactorGlow, blurRadius: 10)] : null),
+          const SizedBox(height: 4),
+          Text(label, maxLines: 1, overflow: TextOverflow.fade, softWrap: false,
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: open ? look.onChoc : look.onChoc2)),
+          const SizedBox(height: 6), // room for the light under the open tab
+        ])),
+      ),
+    );
+  }
+}
+
 /// The talk control: a machined cap in a ring of lights that fills with your voice; it sinks while the mic is
-/// open. 54 px round, at the right end of the dock on every tab. Raw pointer events, so the mic opens on the press
-/// itself (no gesture delay clipping the first word).
+/// open. 62 px round with a dark collar and a thin reactor-coloured ring (D207), raised over the dock's middle.
+/// Raw pointer events, so the mic opens on the press itself (no gesture delay clipping the first word); offline it
+/// does nothing (nothing is ever queued for later, D179).
 class _TalkControl extends StatelessWidget {
   const _TalkControl({required this.talking, required this.online, required this.micLevel, required this.onDown,
       required this.onUp});
@@ -294,19 +314,23 @@ class _TalkControl extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final ink = !online ? look.knobInk.withValues(alpha: 0.4) : talking ? look.green : look.knobInk;
-    final icon = Icon(talking ? Icons.mic_rounded : Icons.mic_none_rounded, size: 22, color: ink);
+    final icon = Icon(AppIcons.mic, size: 24, color: ink);
     return Listener(
-      onPointerDown: (_) => onDown(),
-      onPointerUp: (_) => onUp(),
+      onPointerDown: online ? (_) => onDown() : null,
+      onPointerUp: online ? (_) => onUp() : null,
       behavior: HitTestBehavior.opaque,
       child: Semantics(
         button: true,
         enabled: online,
         label: talking ? 'Stop talking and send' : 'Hold to talk',
         child: ExcludeSemantics(child: Container( // the label above is what TalkBack says (no second reading)
-          width: 54,
-          height: 54,
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(27), boxShadow: [
+          width: 72,
+          height: 72,
+          padding: const EdgeInsets.all(5),
+          // the dark collar that sets the knob into the bar, with a thin reactor-coloured ring round it
+          decoration: BoxDecoration(shape: BoxShape.circle, color: look.barB,
+              border: Border.all(color: look.reactor.withValues(alpha: 0.38), width: 1.5), boxShadow: [
+            BoxShadow(color: look.shadow(0.30, 0.55), blurRadius: 12, offset: const Offset(0, 6)),
             if (talking) BoxShadow(color: look.mint.withValues(alpha: 0.5), blurRadius: 16, spreadRadius: -2),
           ]),
           child: CustomPaint(

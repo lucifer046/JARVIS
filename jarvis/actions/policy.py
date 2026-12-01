@@ -27,10 +27,13 @@ from dataclasses import dataclass
 
 from jarvis.actions.registry import Action, Spec
 
-READ_BACK = ("agent.start", "agent.prompt")  # D182: words a coding agent will act on: read back or shown first
+# D182: words a coding agent will act on are read back or shown first; D191: so are words typed into Claude Desktop;
+# F212: so is the choice picked in an agent's question (it may be "Yes, I trust this folder")
+READ_BACK = ("agent.start", "agent.prompt", "agent.answer", "claudedesktop.prompt")
 LEVELS = ("ask", "task", "free")
 PROTECTED_SETTINGS = {"safety.level"}  # only you change these (UI, ctl, a spoken control word) — never an action
-PROTECTED_SECTIONS = ("phone.",)  # v1.28 (D163): every phone setting too (who may reach Jarvis, which folders)
+PROTECTED_SECTIONS = ("phone.", "keys.")  # v1.28 (D163): every phone setting too (who may reach Jarvis, which
+# folders); D218: your keyboard shortcuts (they belong to the PC in front of you)
 
 
 def protected(key) -> bool:
@@ -41,6 +44,12 @@ def protected(key) -> bool:
 SHELL_ALLOW = {"ls", "cat", "head", "tail", "wc", "df", "du", "free", "uptime", "date", "whoami", "pwd", "echo",
                "uname", "which", "ps", "lsblk", "lscpu", "nproc", "hostname", "id", "env", "printenv", "file",
                "stat", "find", "grep", "sensors", "nvidia-smi", "ip", "ss"}
+# F208 (log 2026-11-27 01:22): looking at crashes and logs is read-only too, but only these subcommands and never
+# these options (coredumpctl debug/dump write or start a debugger; journalctl --vacuum… deletes logs)
+SHELL_READ_ONLY_SUB = {"coredumpctl": {"list", "info"}}
+SHELL_WRITE_OPTIONS = {"coredumpctl": ("-o", "--output"),
+                       "journalctl": ("--vacuum", "--rotate", "--flush", "--sync", "--relinquish", "--smart-relinquish",
+                                      "--setup-keys", "--update-catalog")}
 # Kayra's hard denies + obvious damage: never run, whatever the level
 SHELL_DENY = {"rm", "rmdir", "dd", "mkfs", "shred", "kill", "pkill", "killall", "shutdown", "reboot", "poweroff",
               "halt", "sudo", "su", "doas", "pkexec", "chmod", "chown", "systemctl", "passwd", "crontab", "mount",
@@ -49,9 +58,6 @@ SHELL_META = set(";|&><`$(){}\\\n")  # pipes, redirects, substitution: commands 
 
 # D174 (owner's rule, F166): what still asks yes or no at "free". Deleting or moving files ("from my file system")…
 FILES_ALWAYS_ASK = {"files.trash", "files.organize", "files.move"}
-# D179: asked from a phone, these need the owner's yes at every level (at "free" the fingerprint): the PC's clipboard
-# may hold a password, and a copied device token must not be able to read it
-PHONE_ALWAYS_ASK = {"clipboard.to_phone"}
 # D183, the no-cheat rule: these are "always" only while they would loosen a used-up work limit (actions/day.py),
 # and then they ask yes or no at every level: no countdown at "free" that runs by itself
 LIMIT_KINDS = {"jarvis.setting", "worktime.today_off"}
@@ -108,8 +114,6 @@ def _classify(action: Action, spec: Spec, level: str) -> Verdict:
         # question can only be answered by a key or a button (Super Y, Yes on the overlay, or Super Z + "yes"):
         # someone else talking near the mic still can't change anything, because a guest's "yes" is refused.
         return Verdict("CONFIRM", "voice not recognised: a key or a button must answer")
-    if spec.kind in PHONE_ALWAYS_ASK and action.origin.startswith("remote:"):
-        return Verdict("CONFIRM", "the PC's clipboard may hold a password, so your fingerprint first")
     if spec.kind in FILES_ALWAYS_ASK and risk != "read":  # D174: your files are deleted or moved: asks at every level
         return Verdict("CONFIRM", f"{spec.title}: deleting or moving your files always asks")
     if spec.kind in READ_BACK:  # D182: the owner checks the exact words an agent will act on
@@ -153,4 +157,7 @@ def shell_risk(command: str) -> tuple[str, str]:
         return "deny", f"'{program}' is on the deny list"
     if program in SHELL_ALLOW and not any(w in ("-delete", "-exec", "--delete") for w in words):
         return "read", f"'{program}' is a read-only command"
+    if program in SHELL_WRITE_OPTIONS and not any(w.startswith(SHELL_WRITE_OPTIONS[program]) for w in words[1:]) \
+            and (program not in SHELL_READ_ONLY_SUB or (len(words) > 1 and words[1] in SHELL_READ_ONLY_SUB[program])):
+        return "read", f"'{program}' only reads here"
     return "floor", f"'{program}' isn't on the read-only list, so it asks"

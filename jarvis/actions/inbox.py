@@ -10,7 +10,8 @@ Three sources, each read only where it is already open (reading an inbox never o
 The notification log is a `dbus-monitor` process started by the daemon (start()/stop() from main.py): it watches
 the desktop's Notify calls and keeps only the app, the sender (the notification's title) and the time, in memory.
 A message's text is never kept or logged; the body is looked at only to tell which website a Chrome notification
-came from. Replying stays with each app's own tools (WhatsApp send asks first; Gmail compose).
+came from and (v1.36 part 3, D198) whether it holds one of proactive.urgent_words: only that yes / no is
+kept. Replying stays with each app's own tools (WhatsApp send asks first; Gmail compose).
 """
 
 import collections
@@ -23,7 +24,7 @@ from collections.abc import Iterator
 from jarvis.actions import whatsapp
 from jarvis.actions.registry import Spec, register
 from jarvis.browser import obu, profiles
-from jarvis.core import log
+from jarvis.core import config, log
 from jarvis.hands import tools
 
 logger = log.get("inbox")
@@ -37,7 +38,7 @@ MESSAGING = (("whatsapp", "WhatsApp"), ("telegram", "Telegram"), ("signal", "Sig
              ("linkedin", "LinkedIn"), ("thunderbird", "email"), ("geary", "email"), ("evolution", "email"),
              ("mail.google.com", "Gmail"), ("gmail", "Gmail"))
 WATCH = ["dbus-monitor", "--session", "interface='org.freedesktop.Notifications',member='Notify'"]
-NOTES: collections.deque = collections.deque(maxlen=KEEP)  # {"at", "app", "who"}; newest last
+NOTES: collections.deque = collections.deque(maxlen=KEEP)  # {"at", "app", "who", "urgent"}; newest last
 LAUNCH = subprocess.Popen  # how the watcher is started (tests replace it: they never start desktop programs)
 _WATCHER: dict = {"proc": None}
 
@@ -78,7 +79,15 @@ def _read(proc: subprocess.Popen) -> None:
     for app_name, title, first_line in parse(proc.stdout):
         app = app_of(app_name, first_line)
         if app and app_name.lower() != "jarvis" and title.strip():
-            NOTES.append({"at": time.time(), "app": app, "who": re.sub(r"\s+", " ", title).strip()[:40]})
+            NOTES.append({"at": time.time(), "app": app, "who": re.sub(r"\s+", " ", title).strip()[:40],
+                          "urgent": urgent(f"{title} {first_line}")})
+
+
+def urgent(text: str) -> bool:
+    """Does a notification's title or first line hold one of proactive.urgent_words ("urgent", "call me" …)?
+    Whole words only, so "emergency" is not found in "emergencybrake"."""
+    lowered = " ".join(re.sub(r"[^\w\s]", " ", text.lower()).split())
+    return any(re.search(rf"\b{re.escape(word.lower())}\b", lowered) for word in config.get("proactive.urgent_words"))
 
 
 def start() -> bool:

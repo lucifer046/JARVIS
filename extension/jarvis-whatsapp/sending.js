@@ -16,7 +16,8 @@
 //   - the typed text is read back from the box (its words and lines) before Send; a difference clears it;
 //   - once Send was pressed this never throws: it answers what it saw ("unconfirmed" + a detail), so Jarvis
 //     says "it may have been sent" instead of "failed" (a "failed" invites a second, duplicate send);
-//   - no Escape key is ever sent to the page: in WhatsApp it also closes the open chat.
+//   - no Escape key is sent during a send: in WhatsApp it also closes the open chat. (content.js closes the
+//     chat on purpose once the send is over, F237.)
 // Lesson from the first live sends (2026-11-16): WhatsApp draws icons as words ("wds-ic-send-filled") and its
 // own messages carry other test ids than received ones, so controls are found by icon words too, and texts are
 // compared by their letters and digits only (emoji, quote styles and *bold* marks don't matter).

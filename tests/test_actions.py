@@ -31,6 +31,10 @@ def test_policy_table(risk, level, expected):
     ("rm -rf /", "deny"), ("sudo pacman -Syu", "deny"), ("/usr/bin/kill 1", "deny"),
     ("ls | wc", "deny"), ("echo $(whoami)", "deny"), ("cat x > y", "deny"), ("", "deny"),
     ("find / -delete", "floor"), ("touch /tmp/x", "floor"), ("git status", "floor"),
+    # F208 (log 2026-11-27 01:22): a crash check needed the fingerprint; only reading crashes and logs is read-only
+    ("coredumpctl list --since=-1d", "read"), ("coredumpctl info 10295", "read"), ("journalctl -b -p err", "read"),
+    ("journalctl", "read"), ("coredumpctl debug 10295", "floor"), ("coredumpctl dump -o core", "floor"),
+    ("coredumpctl", "floor"), ("journalctl --vacuum-time=1d", "floor"), ("journalctl --rotate", "floor"),
 ])
 def test_shell_analysis(command, risk):
     assert policy.shell_risk(command)[0] == risk

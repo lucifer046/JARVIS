@@ -298,10 +298,12 @@ h2 { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
   height: 32px; padding: 0 14px; border-radius: var(--r-pill); font-size: 13px; font-weight: 500;
   color: var(--ink-2); transition: color var(--mid) var(--ease); white-space: nowrap;
 }
-.seg button.on { color: var(--strong-ink); }
+.seg button.on { color: var(--ink); }
+/* D213 (the phone's switch): the chosen option is a light raised key on the sunken track, not a dark thumb */
 .seg .thumb {
   position: absolute; top: 4px; bottom: 4px; border-radius: var(--r-pill);
-  background: linear-gradient(180deg, var(--strong-a), var(--strong-b)); box-shadow: var(--shadow-choc);
+  background: linear-gradient(180deg, var(--btn-a), var(--btn-b));
+  box-shadow: 0 1px 0 var(--cream-edge) inset, 0 1px 3px rgba(var(--shade), 0.25);
   transition: left var(--slide), width var(--slide); /* stops exactly on the option (F162) */
 }
 

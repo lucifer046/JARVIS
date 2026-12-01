@@ -125,7 +125,9 @@ def test_the_digest_says_mentions_first_and_counts_the_rest():
     assert whatsapp.spoken_name("𝘊𝘶𝘭𝘵𝘶𝘳𝘢𝘭 𝘊𝘰𝘳𝘦 𝘛𝘦𝘢𝘮 • 2026–27") == "Cultural Core Team"
 
 
-def test_check_reads_only_groups_with_news_and_never_sends(monkeypatch):
+def test_check_reads_only_groups_with_news_and_never_sends(monkeypatch, caplog):
+    import logging
+
     from jarvis.brain import orchestrator
     from jarvis.services import whatsapp
 
@@ -145,6 +147,7 @@ def test_check_reads_only_groups_with_news_and_never_sends(monkeypatch):
     class Conv:
         whatsapp = link
 
+    caplog.set_level(logging.INFO, logger="jarvis")
     said = asyncio.run(whatsapp.check(Conv()))
     # the offer to reply is said after the digest (services/whatsapp.py _in_background)
     assert said == "2 new messages in 1 group. 1 needs you. Events Team: Confirm the venue?"
@@ -153,6 +156,9 @@ def test_check_reads_only_groups_with_news_and_never_sends(monkeypatch):
     assert asked[1][1]["count"] == 70  # unread + context, up to the setting
     assert "--- new ---" in sent[0] and sent[0].count("[m") == 29
     assert whatsapp.LAST["groups"][0]["items"][0]["message_id"] == "false_x_29"
+    # F246: the log says what kinds of items were found (why nothing was sent), with no names or text
+    assert any("29 messages read, 1 items (1 needs_you)" in r.getMessage() for r in caplog.records
+               if r.levelno == logging.INFO)
 
 
 def test_what_did_i_miss_finds_the_group_by_spoken_words(monkeypatch):
@@ -482,3 +488,75 @@ def test_an_open_whatsapp_window_is_never_brought_forward(monkeypatch):
     assert asyncio.run(whatsapp.open_app(Conv())) == "" and submitted == []
     clients.clear()
     assert asyncio.run(whatsapp.open_app(Conv())) == "" and submitted == ["app.open"]
+
+
+def test_whatsapp_opens_at_start_on_the_first_empty_far_workspace(monkeypatch):
+    """D204 (owner, 2026-11-29): at start WhatsApp opens out of sight on the first empty workspace from 5; not when
+    the assistant isn't set up, when it is already open or connected, or when switched off."""
+    from jarvis.core import config
+    from jarvis.hands import hyprland
+    from jarvis.services import whatsapp_window
+
+    submitted = []
+
+    class Gate:
+        async def submit(self, action):
+            submitted.append((action.kind, action.args, action.origin))
+            said = "WhatsApp is open on workspace 6, out of sight."
+            return type("Outcome", (), {"status": "done", "message": said})()
+
+    class Conv:
+        gate, whatsapp = Gate(), None
+
+    clients = [{"address": f"0x{n}", "class": "kitty", "title": "t", "workspace": {"name": str(n)}, "mapped": True}
+               for n in (1, 2, 5, 7)]
+    monkeypatch.setattr(hyprland, "SEND", lambda command: json.dumps(clients) if command == "j/clients" else "[]")
+    assert asyncio.run(whatsapp_window.open_at_start(Conv())) == "the WhatsApp assistant isn't set up"
+    setup_groups()
+    assert asyncio.run(whatsapp_window.open_at_start(Conv())) == "watch my groups is off"  # F244: nothing to open for
+    assert submitted == []
+    community.set_periodic(True, 5)
+    assert asyncio.run(whatsapp_window.open_at_start(Conv())).startswith("WhatsApp is open on workspace 6")
+    assert submitted == [("app.open", {"name": "WhatsApp", "workspace": "6", "quiet": True}, "whatsapp")]
+    clients.append({"address": "0xa", "class": "chrome-web.whatsapp.com__-Profile_1", "title": "WhatsApp",
+                    "workspace": {"name": "3"}, "mapped": True})
+    assert asyncio.run(whatsapp_window.open_at_start(Conv())) == "already open"  # never moved
+    clients.pop()
+    Conv.whatsapp = type("Link", (), {"connected": True})()
+    assert asyncio.run(whatsapp_window.open_at_start(Conv())) == "already connected"
+    Conv.whatsapp = None
+    config.set_value("whatsapp.open_at_start", False)
+    assert asyncio.run(whatsapp_window.open_at_start(Conv())) == "off"
+    assert len(submitted) == 1
+    assert whatsapp_window.far_workspace(5) == "6" and whatsapp_window.far_workspace(11) == "10"
+
+
+def test_switching_watch_my_groups_on_opens_whatsapp_out_of_sight(monkeypatch):
+    """F244: a check by itself never opens WhatsApp, so "Watch my groups" switched on with no window open would
+    never check anything; switching it on opens WhatsApp as at start, and switching it off opens nothing."""
+    from jarvis.ipc import whatsapp_commands
+    from jarvis.services import whatsapp, whatsapp_window
+
+    opened = []
+
+    async def fake_open(conv):
+        opened.append(conv)
+        return "WhatsApp is open on workspace 6, out of sight."
+
+    async def no_watch(enabled):
+        return None
+
+    monkeypatch.setattr(whatsapp_window, "open_at_start", fake_open)
+    monkeypatch.setattr(whatsapp, "watch", no_watch)
+    setup_groups()
+    commands = whatsapp_commands.WhatsAppCommands()
+    commands.conv = "the conversation"
+
+    async def flip(enabled):
+        answer = await commands.cmd_whatsapp_periodic({"enabled": enabled, "minutes": 5}, "cli")
+        await asyncio.sleep(0)  # the open runs in the background
+        return answer
+
+    assert asyncio.run(flip(False)) == {"periodic": {"enabled": False, "minutes": 5}} and opened == []
+    asyncio.run(flip(True))
+    assert opened == ["the conversation"]

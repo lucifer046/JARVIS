@@ -1,11 +1,11 @@
-/// The app's own Android code (v1.32, D179, D180), through the "jarvis/android" channel (MainActivity.kt): files,
-/// whether the app was opened from the widget or the tile to start listening, and the clipboard service.
+/// The app's own Android code (v1.32, D179), through the "jarvis/android" channel (MainActivity.kt): files,
+/// and whether the app was opened from the widget or the tile to start listening. (D180's clipboard service was
+/// removed in D192: the app runs only while it is open.)
 ///
 ///   final uri = await saveToDownloads(cachePath, 'report.pdf', 'application/pdf');   // -> Download/Jarvis
 ///   await openFile(uri, 'application/pdf');  await shareFile(uri, 'application/pdf');
 ///   final picked = await pickFile();                                               // null if none was picked
 ///   if (await takeTalk()) listenWhenOnline(link, startTalking);                    // the widget or the tile
-///   await clipboardSyncStart(syncDetails(link.info));                             // the PC's clipboard (D180)
 ///
 /// Each is a replaceable function, so the tests run without Android (as picture.dart's Save and Share).
 library;
@@ -101,25 +101,3 @@ Future<bool> listenWhenOnline(PcLink link, void Function() start, {Duration wait
   start();
   return true;
 }
-
-// ---------- the PC's clipboard on this phone (D180) ----------
-
-/// Is the clipboard service switched on (MainActivity → ClipboardSync.kt)?
-Future<bool> Function() clipboardSyncOn = () async {
-  try {
-    return await _channel.invokeMethod<bool>('clipboardSyncOn') ?? false;
-  } on MissingPluginException {
-    return false; // not on Android (tests)
-  }
-};
-
-/// Switch it on with what it needs to reach the PC on its own (kept encrypted by Kotlin), and start it.
-Future<void> Function(Map<String, dynamic> details) clipboardSyncStart =
-    (details) => _call(() => _channel.invokeMethod<void>('clipboardSyncStart', {'details': details}));
-
-/// Switch it off: the service stops and forgets its copy of the details.
-Future<void> Function() clipboardSyncStop = () => _call(() => _channel.invokeMethod<void>('clipboardSyncStop'));
-
-/// What the clipboard service needs from the pairing (the same pinned certificate and token as the app).
-Map<String, dynamic> syncDetails(PcInfo info) => {'lan': info.lan, 'tailscale': info.tailscale, 'port': info.port,
-      'fingerprint': info.fingerprint, 'token': info.token, 'last': info.last};

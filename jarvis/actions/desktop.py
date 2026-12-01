@@ -46,10 +46,12 @@ def _target(args: dict) -> hyprland.Window:
 
 register(Spec(
     kind="app.open", title="Open or switch to an app", risk="change",
-    run=lambda a: apps.open_app(_app(a), str(a.get("workspace") or "")),
-    describe=lambda a: f"open {a.get('name')}" + (f" on workspace {a['workspace']}" if a.get("workspace") else ""),
+    run=lambda a: apps.open_app(_app(a), str(a.get("workspace") or ""), bool(a.get("quiet"))),
+    describe=lambda a: f"open {a.get('name')}" + (f" on workspace {a['workspace']}" if a.get("workspace") else "")
+    + (", out of sight" if a.get("quiet") else ""),
     args={"name": "app name as in the launcher, or files / terminal / browser",
-          "workspace": "optional: put its window on this workspace (1-10) and go there"},
+          "workspace": "optional: put its window on this workspace (1-10) and go there",
+          "quiet": "optional, with a workspace: open it there out of sight; you stay where you are (D204)"},
     example={"name": "calculator"},
 ))
 
@@ -147,6 +149,12 @@ def _close_all(args: dict) -> str:
         raise RuntimeError(f"{names} {'is' if len(left) == 1 else 'are'} still open (asking you to save?){stop}")
     said = f"Closed {len(closed)} window{'s' if len(closed) != 1 else ''}." if closed else "Nothing was open."
     if then:
+        # F209: a window going away is not its app being done (Chrome saves its session after): wait for every
+        # closed app to quit, or a shutdown kills it halfway and Chrome brings all the tabs back next time
+        if busy := apps.wait_exited(closed):
+            names = _app_counts(busy)
+            raise RuntimeError(f"{said} {names} {'is' if len(busy) == 1 else 'are'} still quitting, so I didn't "
+                               f"{then[1].replace(' the computer', '')}; ask again in a moment")
         return said + " " + system.power(str(args["then"]))
     return said
 
@@ -432,11 +440,11 @@ def _restore_clipboard(_args: dict, before: str) -> None:
     keymouse.copy(before)
 
 
-CLIPBOARD_MAX = 100_000  # characters, each way between the PC and a phone (D179)
+CLIPBOARD_MAX = 100_000  # characters: more is refused (a pasted book, not a copy)
 
 
 def _copy(args: dict) -> str:
-    """Put text on the PC's clipboard (also the phone's "Send clipboard to PC"), at most CLIPBOARD_MAX."""
+    """Put text on the PC's clipboard, at most CLIPBOARD_MAX."""
     text = str(args.get("text", ""))
     if len(text) > CLIPBOARD_MAX:
         raise ValueError(f"that text is too long for the clipboard (over {CLIPBOARD_MAX:,} characters)")
@@ -451,42 +459,6 @@ register(Spec(
     snapshot=lambda a: keymouse.clipboard(), undo=_restore_clipboard,
     args={"text": "the text"},
     example={"text": "copied by the Jarvis usertest"},
-))
-
-# ---------- the PC's clipboard to a phone (v1.32, D179) ----------
-
-# Set by main.py from the phone listener (actions may not import ipc/): send(device_id, text) -> bool,
-# connected() -> set of device ids with a live link. None while phone access is off.
-PHONE: dict = {"send": None, "connected": None}
-
-
-def clipboard_to_phone(args: dict) -> str:
-    """Send the PC's clipboard text to a phone: args["device"], or the one phone connected. The text goes on that
-    phone's own link only (never the bus) and is never logged: it may be a password, which is also why a phone
-    must give its fingerprint first (policy.PHONE_ALWAYS_ASK)."""
-    connected = PHONE["connected"]() if PHONE["connected"] else set()
-    device = str(args.get("device") or "")
-    if not device:
-        if len(connected) != 1:
-            raise RuntimeError("No phone is connected" if not connected else
-                               "More than one phone is connected: ask from the phone that should get it")
-        device = next(iter(connected))
-    text = keymouse.clipboard()
-    if not text:
-        raise RuntimeError("Your PC's clipboard is empty (or holds a picture, which isn't sent)")
-    if len(text) > CLIPBOARD_MAX:
-        raise RuntimeError(f"Your PC's clipboard is too long to send (over {CLIPBOARD_MAX:,} characters)")
-    if PHONE["send"] is None or not PHONE["send"](device, text):
-        raise RuntimeError("No phone is connected to get it")
-    return f"Sent your clipboard to your phone ({len(text)} characters)."
-
-
-register(Spec(
-    kind="clipboard.to_phone", title="Send the PC's clipboard to your phone", risk="change",
-    run=clipboard_to_phone,
-    describe=lambda a: "send your PC's clipboard to your phone",  # never the text itself
-    args={"device": "(optional) the phone's id; else the one phone connected"},
-    example={},
 ))
 
 register(Spec(
