@@ -10,6 +10,7 @@ from __future__ import annotations  # type hints below name classes that are imp
 import asyncio
 import contextlib
 import fcntl
+import importlib
 import os
 import shutil
 import signal
@@ -21,6 +22,7 @@ import time
 from jarvis import __version__, cli
 from jarvis.core import config, log, paths
 from jarvis.core.events import Bus, VoiceState
+from jarvis.ipc import reader
 from jarvis.ipc import socket as ipc
 
 # Only light modules are imported at the top: `python run.py ctl …` (the hotkey) goes through this
@@ -83,21 +85,26 @@ class Daemon:
 
     async def run(self) -> int:
         """Start every part, wait until asked to stop, then shut down in one place. Returns the exit code."""
-        from jarvis.actions import desktop, inbox, registry
+        from jarvis.actions import inbox, registry
         from jarvis.actions import share as share_actions
         from jarvis.actions import whatsapp as whatsapp_actions
+        from jarvis.hands import shortcuts
         from jarvis.ipc import devices
         from jarvis.ipc.devices import DeviceCommands
         from jarvis.ipc.phone import PhoneServer
         from jarvis.ipc.web import WebUI
         from jarvis.services import browser as browser_service
-        from jarvis.services import controls, proactive, screen_agent, screen_peek
+        from jarvis.services import care, controls, proactive, screen_agent, screen_peek
         from jarvis.services import routines as routines_service
         from jarvis.services import whatsapp as whatsapp_service
         from jarvis.services.gesture import host as gesture_host
 
         # 1. one Jarvis at a time; Ctrl+C / SIGTERM (systemd) both mean "stop"
         lock = take_lock()
+        # D198, D200: a saved proactive.kinds list gets the new kinds once (a kind you turn off stays off); D201: the
+        # settings still blank in your config get their new defaults once (a value you set is never touched)
+        if added := config.upgrade():
+            logger.info("config upgraded, added: %s", ", ".join(added))
         # D150 (owner's choice, replaces D128's reset): the safety level you chose is kept across restarts, free too
         logger.info("safety level: %s (kept from before the restart)", config.get("safety.level"))
         self.state.update(running=True, starting=True)
@@ -123,22 +130,34 @@ class Daemon:
         daily = asyncio.create_task(routines_service.run(self.conversation))  # v1.25: briefing, wrap-up, backup
         # v1.35 (D183): the day watcher, the work limit and everything else Jarvis says by itself
         watcher = asyncio.create_task(proactive.run(self.conversation))
+        # D198 part 16: before a shutdown, a sleep or a lock, the gate asks what is still going on
+        self.conversation.gate.before_leaving = care.leaving_note
         inbox.start()  # v1.26 part 4: other apps' message notifications (sender and app only) for "who messaged me"
+        # D218: your keyboard shortcuts (Settings -> Shortcuts) written to keys.lua and loaded in Hyprland
+        keys = asyncio.create_task(asyncio.to_thread(shortcuts.apply))
+        keys.add_done_callback(lambda task: logger.info("shortcuts at start: %s", task.result()))
         web = WebUI(self.commands, self.bus, self.snapshot, int(config.get("ui.port")))
         try:
             port = await web.start()
         except Exception as error:
             logger.error("web UI did not start: %s", error)
             web, port = None, None
-        # 3. ears, voice, safety gate (the voice model loads in the background)
+        # D214: a full worked answer opens the answer reader, docked on the right of the screen
+        reading = asyncio.create_task(reader.watch(self.bus)) if port else None
+        # 3. ears, voice, safety gate (the voice model loads in the background). F236: the sound library's first
+        #    import took 2 s from a cold disk on the event loop (11-28); it is loaded in a thread first, so the
+        #    socket and the web UI keep answering meanwhile, and Speaker.start finds it ready
+        with contextlib.suppress(Exception):  # no sound library: Speaker.start says so, as before
+            await loop.run_in_executor(None, importlib.import_module, "sounddevice")
         self.conversation.start()
+        # 3a. D204: WhatsApp opened out of sight at start, for the extension (only when the assistant is set up)
+        whatsapp_start = asyncio.create_task(self._whatsapp_at_start())
         # 3b. phone access (v1.28, D163): its own HTTPS listener on the LAN and Tailscale addresses, only when
         #     phone.enabled is on; "turn off phone access" and the Devices page switch it
         phone = PhoneServer(self.commands, self.bus, self.snapshot, self.conversation)
         DeviceCommands.PHONE["server"] = phone
         controls.PHONE.update(switch=phone.switch, forget=devices.revoke_all)
         screen_peek.PHONE.update(send=phone.send_picture, connected=phone.connected)  # D177: pictures to the phone
-        desktop.PHONE.update(send=phone.send_clipboard, connected=phone.connected)  # D179: the clipboard to the phone
         try:
             bound = await phone.start()
             if bound:
@@ -171,25 +190,29 @@ class Daemon:
             self.commands[name] = refuse_while_stopping
         sd_notify("STOPPING=1")
         self.state.update(stopping=True)
-        await self.conversation.close()
+        began = time.monotonic()
+        await stop_step("conversation", self.conversation.close())
         if gesture_host.running():  # v1.27: the camera is released (its light goes out) before Jarvis exits
             await asyncio.to_thread(gesture_host.switch, False, self.bus.publish)
         with contextlib.suppress(Exception):  # phones first: their connections close before the web UI's
-            await phone.stop()
+            await stop_step("phone listener", phone.stop())
         DeviceCommands.PHONE["server"] = None
         controls.PHONE.update(switch=None, forget=None)
         if web:
-            await web.stop()
+            await stop_step("web UI", web.stop())
         if overlay and overlay.poll() is None:
             overlay.terminate()
         server.close()
         inbox.stop()
-        await self.whatsapp.stop()
+        await stop_step("WhatsApp", self.whatsapp.stop())
         monitor.cancel()
         stalls_stop.set()
         beat.cancel()
         daily.cancel()
         watcher.cancel()
+        if reading:
+            reading.cancel()
+        whatsapp_start.cancel()  # a stop within its first 20 s opens nothing
         with contextlib.suppress(Exception):  # F93: leave no debugger attached in Chrome; never block the stop
             await asyncio.wait_for(browser_service.end_all(), 5)
         with contextlib.suppress(asyncio.CancelledError):
@@ -202,7 +225,7 @@ class Daemon:
             await watcher
         ipc.socket_path().unlink(missing_ok=True)
         lock.close()
-        logger.info("jarvis stopped")
+        logger.info("jarvis stopped in %.1f s", time.monotonic() - began)
         print("Jarvis stopped.")
         return 0
 
@@ -224,6 +247,17 @@ class Daemon:
             self.update_waiting = True
             logger.info("Jarvis's code was updated on disk; restart to use it (python run.py restart)")
             self.bus.publish("update_waiting")
+
+    async def _whatsapp_at_start(self) -> None:
+        """D204: open WhatsApp out of sight a little after start (services/whatsapp_window.py); log what happened."""
+        # 20 s: at login Chrome may bring WhatsApp back by itself, and its extension then connects; either one
+        # means there is nothing to open
+        from jarvis.services import whatsapp_window  # late, like main's other imports: no work at import time
+        await asyncio.sleep(20)
+        try:
+            logger.info("WhatsApp at start: %s", await whatsapp_window.open_at_start(self.conversation))
+        except Exception:  # a broken settings file must not stop Jarvis
+            logger.exception("WhatsApp at start failed")
 
     async def watch_loop_lag(self) -> None:
         """Every 100 ms, check the event loop wasn't blocked; warn above LAG_WARN_MS (D59).
@@ -281,6 +315,22 @@ def watch_stalls(thread_id: int, stop) -> None:
         if beat and beat != dumped and time.monotonic() - beat > STALL_DUMP_MS / 1000:
             dumped = beat
             logger.warning(stall_report(thread_id, time.monotonic() - beat))
+
+
+STEP_LIMIT_S = 10.0  # F199: no part may hold up the stop longer than this (systemd kills Jarvis at 90 s)
+
+
+async def stop_step(name: str, work, limit: float = STEP_LIMIT_S) -> None:
+    """One step of the shutdown, given at most `limit` seconds; a step over 0.5 s is logged with its time, so a
+    slow stop says which part held it up (F199: a 36 s stop left nothing in the log)."""
+    started = time.monotonic()
+    try:
+        await asyncio.wait_for(work, limit)
+    except TimeoutError:
+        logger.warning("stop: %s still busy after %g s, left behind", name, limit)
+    took = time.monotonic() - started
+    if took > 0.5:
+        logger.info("stop: %s took %.1f s", name, took)
 
 
 async def refuse_while_stopping(args: dict, origin: str):

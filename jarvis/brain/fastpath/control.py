@@ -45,6 +45,11 @@ PHRASES = {
                                 "checking my whatsapp", "the checking")] + ["don't check", "dont check",
                                                                             "don't check whatsapp"],
     "panic": ["stop everything", "emergency stop", "abort everything", "stop all"],
+    # D218: the answer reader again (it also opens by itself for a full answer; the key is Settings -> Shortcuts)
+    "reader": [f"{verb} {what}" for verb in ("open", "show", "show me", "bring back", "open up")
+               for what in ("the answer", "the answer panel", "the answer reader", "the reader", "the panel",
+                            "the full answer", "my last answer", "the last answer", "the answers", "answer panel")]
+              + ["answer panel", "answer reader"],
     "safety_ask": ["set safety to ask", "safety ask", "safety level ask", "ask mode", "ask before everything"],
     "safety_task": ["set safety to task", "safety task", "safety level task", "task mode", "normal safety"],
     "safety_free": ["set safety to free", "safety free", "safety level free", "free mode"],

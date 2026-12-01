@@ -2,16 +2,18 @@ import QtQuick
 import qs.Commons
 import qs.Ui
 
-// The bar panel's Home page (Panel.qml): the live character (click it to talk, again to send, while busy
-// to stop; while Jarvis is off, to start it), status, Yes/No while a question waits, the quick switches and the last exchange.
-// Rows for the keyboard (Panel.qml pageRows): 0 the character, [1 Yes/No while asking], then the switches.
+// The bar panel's Home page (Panel.qml; D202's design): the live character (click it to talk, again to send, while
+// busy to stop; while Jarvis is off, to start it) with a live line (your words as you speak, what Jarvis is doing)
+// and the follow-up countdown, Yes/No while a question waits, the Today block (TodayCard.qml), the quick switches
+// and the last exchange. The status itself is in the panel's header only.
+// Rows for the keyboard (Panel.qml pageRows): 0 the character, [1 Yes/No while asking], focus, [held], switches.
 Column {
   id: page
   property var p                    // the panel (Panel.qml): state, actions, cursor
-  readonly property int quickRow: p.awaiting ? 2 : 1
-  spacing: Style.space(12)
-
-  Text { text: "HOME"; color: p.fg; font.family: p.font; font.pixelSize: Style.font.subtitle; font.bold: true }
+  readonly property int focusRow: p.awaiting ? 2 : 1
+  readonly property int heldRow: focusRow + 1
+  readonly property int quickRow: focusRow + (p.heldCount > 0 ? 2 : 1)
+  spacing: Style.space(14)
 
   Rectangle {     // the live character · name · status
     id: heroCard
@@ -59,24 +61,28 @@ Column {
       anchors.verticalCenter: parent.verticalCenter
       spacing: Style.space(3)
       Text { text: p.character.name; color: p.fg; font.family: p.font; font.pixelSize: Style.font.subtitle; font.bold: true }
-      Text {
+      Text {   // the live line: what you are saying, what Jarvis is doing or saying, else how to talk
         width: parent.width
-        text: p.statusText.toUpperCase()
-        textFormat: Text.PlainText
-        color: p.mood === "off" ? p.dim : (p.mood === "idle" && !p.awaiting ? Qt.darker(p.fg, 1.3) : Color.accent)
+        text: p.mood === "listening" && p.jarvis.partial ? "“" + p.jarvis.partial + "”"
+              : p.mood === "working" && p.jarvis.doing ? p.jarvis.doing
+              : p.mood === "speaking" && p.jarvis.caption ? p.jarvis.caption
+              : p.hintText
+        textFormat: Text.PlainText        // speech: never markup
+        color: p.mood === "listening" || p.busy ? p.fg : p.dim
         font.family: p.font
         font.pixelSize: Style.font.caption
-        font.bold: true
-        font.letterSpacing: 1.2
+        font.italic: p.mood === "listening" && p.jarvis.partial !== ""
+        wrapMode: Text.Wrap
+        maximumLineCount: 2
         elide: Text.ElideRight
       }
-      Text {
-        width: parent.width
-        text: !p.alive ? (p.serviceActive ? "Starting…" : "Click to start") : p.busy ? "Click to stop" : p.mood === "listening" ? "Click to send" : "Click to talk"
-        color: p.dim
-        font.family: p.font
-        font.pixelSize: Style.font.caption
-        elide: Text.ElideRight
+      Rectangle {   // the follow-up window: Jarvis still listens without "Jarvis" until it runs out
+        id: follow
+        visible: p.followLeft > 0
+        width: parent.width * Math.min(1, p.followLeft / Math.max(1, p.jarvis.followSeconds))
+        height: Style.space(2)
+        radius: 1
+        color: Color.accent
       }
     }
 
@@ -101,7 +107,7 @@ Column {
     Choice {
       width: parent.width
       title: "WAITING FOR YOUR ANSWER"
-      options: [{ value: "yes", label: "Yes", icon: "󰄬" }, { value: "no", label: "No", icon: "󰅖" }]
+      options: [{ value: "yes", label: "Yes", icon: "󰄬", tip: "y" }, { value: "no", label: "No", icon: "󰅖", tip: "n" }]
       foreground: p.fg; fontFamily: p.font
       cursorIndex: p.has(1) ? p.cursorCol : -1
       onPicked: function(v) { p.answer(v === "yes") }
@@ -120,9 +126,11 @@ Column {
     }
   }
 
+  TodayCard { p: page.p; width: parent.width; focusRow: page.focusRow; heldRow: page.heldRow; visible: page.p.alive }
+
   Choice {
     width: parent.width
-    title: "QUICK SWITCHES"
+    title: "SWITCHES"
     options: p.asOptions(p.quickActions)
     foreground: p.fg; fontFamily: p.font
     cursorIndex: p.has(page.quickRow) ? p.cursorCol : -1

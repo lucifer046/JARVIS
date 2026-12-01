@@ -16,6 +16,7 @@ services/whatsapp_reply.py (the reply loop), which this file uses for the loop's
 
 import asyncio
 import re
+import time
 
 from jarvis.actions import whatsapp as wa_actions
 from jarvis.actions.registry import Action
@@ -243,3 +244,19 @@ async def open_or_close(conv, op: str, spoken: str, origin: str) -> tuple[str, b
     if outcome.status == "asked":  # F19: "NOT DONE YET …", so a later step of the request waits for the answer
         return orchestrator.tool_result([outcome])
     return outcome.message, outcome.status != "done"
+
+
+# ---------- what was sent today (moved from services/whatsapp.py, size limit) ----------
+
+def sent_today() -> str:
+    """What Jarvis sent in WhatsApp today, as plain lines for Claude to read out."""
+    sent = wa_actions.sent_today()
+    if not sent:
+        return "Jarvis sent nothing in WhatsApp today."
+    lines = [f"{time.strftime('%H:%M', time.localtime(s['at']))} to {spoken_name(s['group'])}: \"{s['text']}\""
+             + (" (by itself, auto mode)" if s.get("auto") else "") + (" (deleted)" if s["deleted"] else "")
+             for s in sent]
+    auto = sum(1 for s in sent if s.get("auto"))  # D131: the day's summary says what went out by itself
+    groups = len({s["group"] for s in sent})
+    return (f"Sent today ({len(sent)}, in {groups} group{'s' if groups != 1 else ''}; {auto} by itself, "
+            f"{len(sent) - auto} you approved):\n" + "\n".join(lines))

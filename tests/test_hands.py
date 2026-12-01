@@ -148,6 +148,9 @@ def run(coroutine):
     ("set the volume to forty five percent", "volume.set", {"level": "45"}),
     ("turn it up", "volume.set", {"level": "+10"}),
     ("unmute the mic", "mic.mute", {"on": False}),
+    ("turn on my mic", "mic.mute", {"on": False}),  # F219 (11-26 22:47): went to Claude
+    ("Turn on my microphone.", "mic.mute", {"on": False}),
+    ("turn my mic off", "mic.mute", {"on": True}),
     ("turn off wi-fi", "wifi.off", {}),
     ("enable bluetooth", "bluetooth.set", {"on": True}),
     ("do not disturb on", "dnd.set", {"on": True}),

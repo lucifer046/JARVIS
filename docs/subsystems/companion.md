@@ -70,7 +70,7 @@ most (hands-free, voice, safety level, brains). Both must work with the web UI a
 | **text only** (v1.7) | mouth closed, captions only | the caption |
 
 **3.3 The bar icon + panel** (Auren's `Panel.qml`, split by page):
-- **Home page** also gets the **"Open full web UI"** button (the owner's request, 2026-11-16).
+- The full web UI opens from the footer's globe button (the owner's request, 2026-11-16; on Home until D202).
 - **Icon:** a tiny version of the character: bar colour when idle, character colour + bobbing when
   active, dim when off, a dot when a question waits. Click = panel, right-click = talk / open web UI
   (decide, §10). `omarchy-shell jarvis.assistant toggle` from a key.
@@ -78,12 +78,30 @@ most (hands-free, voice, safety level, brains). Both must work with the web UI a
 
 | Page | What |
 |---|---|
-| **Home** | live character (click to talk), status, Yes / No + the question, last exchange; switches: hands-free, text only, standby, stop |
+| **Home** | live character (click or `t` to talk) with a live line (your words as you speak, what Jarvis is doing) and the follow-up countdown; Yes / No + the question; **Today** (D202, `TodayCard.qml`): work against the limit, study against the goal with a tick where you should be by now ("behind 25m"), focus (Start / Stop), what was held ("Say them"), the next deadline, the coding agents (a dot: working, waiting for you); switches: hands-free, gestures, text only, standby, fresh, stop; last exchange |
+| **Speaking up** | (D202, `PageSpeaking.qml`) speak up on / off, the 22 proactive kinds in the phone's groups, the study goal |
 | **Character** | Jarvis / Panda / Owl / Penguin as live previews (D111; was Jarvis / Auren / Veyra / plain orb); bubble on/off; sleep animation; idle fade; size; reset place; "voice follows character" |
-| **Voice** | the 10 voices (click = sample), speed, quality, mute |
-| **Listening** | push-to-talk / hands-free; voice enrolled or not (+ how to enrol); follow-up seconds; the speech engine |
+| **Voice** | the 10 voices (click = sample), speed; push-to-talk / hands-free; voice enrolled or not (+ how to enrol); follow-up seconds; the speech engine (D202 joined the old Listening page here) |
 | **Brain** | who can answer now (Claude, Sonnet, Groq, local, classifier); model, effort, manner; picture of your window ask/always/never; safety level ask/task/free |
-| **Open** | **"Open full web UI"** (opens it in Google Chrome, already logged in, at the friendly address in §3.4), plus History, Memory, Settings straight to their page |
+
+D202's design (2026-11-29, the owner: "go ahead with designing a new UI"): the status is shown **once**, as a chip
+in the header (a lit, breathing dot while Jarvis listens, works, speaks or waits; `StatusChip.qml`); no Close button
+(Esc, or clicking outside); the old **Open** page's buttons and on / off, restart and the log are the footer's **icon
+buttons**, wide rectangles four to a row with the icon and its name (Turn on/off, Restart, Web UI, Log, History,
+Memory, Settings; 2026-12-01, the owner had to hover small icon squares to tell them apart; `Choice.qml`'s
+`columns`). A sixth page, **Phone** (`PagePhone.qml`, 2026-12-01, the owner's request), does what the web UI's
+Devices tab does: phone access on / off, Pair a phone (the QR drawn on a white card from the daemon's rows, the
+6-digit check with Confirm / Refuse from the `phone_pairing` event, now in `JarvisLink.qml`), and the paired phones
+with Remove; the same PC-only commands (`devices`, `phone_pair`, `device_confirm`, `device_revoke`,
+`phone_access`). The panel runs inside the
+Omarchy bar, which keeps the plugin files it loaded: after changing them run `omarchy-restart-shell`; the plugin
+reload, `omarchy-shell shell rescanPlugins`, reuses the cached files and is not enough), over a **key line** like a terminal program's: `hjkl move · ⏎ select · t talk · f focus · y/n answer ·
+s stop · m held · 1-6 pages · esc`. Secondary text is the main colour at 72 % (readable on dark themes); the accent
+marks state only (dots, the pace tick, borders), and important words are bold. Animations stop with Omarchy's
+`Style.reduceMotion`. The **bar icon** (`BarIcon.qml`) adds a small number when something waits for you (held
+things, an agent waiting) and a thin line under the character while a focus session runs; its tooltip has a
+second line (work, study, focus, held). The Today block comes from the daemon's `panel` command
+(`ipc/panel_commands.py`, every 10 s while the panel is open, 30 s while closed); `held` says what was held.
 
 **3.4 A friendly address for the web UI** (instead of `http://127.0.0.1:8765`):
 - **`http://jarvis.localhost:8765`.** Any name ending in `.localhost` always means "this computer" (RFC 6761):

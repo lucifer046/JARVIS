@@ -74,12 +74,13 @@ onUnmounted(() => watcher?.disconnect());
                transition: color var(--mid) var(--ease), transform var(--fast) var(--ease); }
 .keys button:hover:not(:disabled):not(.on) { color: var(--ink); }
 .keys button:active:not(:disabled) { transform: scale(0.9); }
-.keys button.on { color: var(--strong-ink); }
+.keys button.on { color: var(--ink); }
 .keys button:disabled { opacity: 0.35; cursor: default; }
-/* the lit thumb under the current number: it glides and stops exactly on it (F162: no spring), an LED glow under */
+/* the thumb under the current number: a light key on the sunken track, like the segmented switch (D213); it glides
+   and stops exactly on it (F162: no spring) */
 .thumb { position: absolute; top: 3px; bottom: 3px; border-radius: var(--r-pill);
-         background: linear-gradient(180deg, var(--strong-a), var(--strong-b));
-         box-shadow: var(--shadow-choc), 0 0 0 1px var(--led-glow);
+         background: linear-gradient(180deg, var(--btn-a), var(--btn-b));
+         box-shadow: 0 1px 0 var(--cream-edge) inset, 0 1px 3px rgba(var(--shade), 0.25);
          transition: left var(--slide), width var(--slide), opacity var(--mid); }
 /* the count fades to its new value (F162: it used to roll up) */
 .roll-enter-active { transition: opacity 160ms ease-out; }

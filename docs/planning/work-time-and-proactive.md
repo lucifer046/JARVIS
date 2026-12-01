@@ -62,10 +62,14 @@ a safe moment to speak, a model only to word a line); its size and scoring formu
   (["web.whatsapp.com"]): the WhatsApp web-app window, and a WhatsApp tab in a normal Work window (by its url).
 - `study` = a window of a profile in `worktime.study_profiles` (["Study", "Study 2"]), or a window of any other
   profile (not Work) whose title has one of `worktime.study_words`: the owner watches most lectures on YouTube in
-  Personal (added 2026-11-26 after the first live day).
+  Personal (added 2026-11-26 after the first live day). Also study: a window that would be `other` while media
+  plays whose title or channel (MPRIS artist: a YouTube video's channel) has a study word (F201, 2026-11-27: a
+  lecture watched together over Meet keeps the call in front); and that window stays study while a call goes on
+  (another app on the mic) after the lecture pauses or ends (F253, 2026-11-30). Work stays work whatever plays.
 - Time counts only while you are not away. The totals go to `~/.jarvis/data/day/YYYY-MM-DD.json`
   (`{"work": s, "study": s, "apps": {"Code": s, …}, "snoozed": n, "switched": false}`), written once a minute,
-  kept 60 days. A new file starts at 00:00, so the limit restarts at midnight.
+  kept 60 days. A new file starts at 00:00, so the limit restarts at midnight. The last 7 of them go out with
+  every status and can be asked for by voice (D205, 2026-11-29).
 - It publishes a `day` event (the bus), so the web UI and the phone show "Work today: 2 h 10 m of 3 h" live.
 
 ## 4. The work-time limit (the ladder)
@@ -138,6 +142,7 @@ by itself). **Not** protected: the phone may change them (see question 4).
 | `worktime.study_profiles` | ["Study", "Study 2"] | counted as study |
 | `worktime.study_words` | ["lecture", "live session", "tutorial", "course", "lesson", "nptel"] | a title with one (or its plural) is study, outside Work |
 | `worktime.offer_after_minutes` | 30 | when Jarvis offers the study switch (0 = never) |
+| `worktime.study_goal_minutes`, `worktime.study_by`, `worktime.study_push_minutes` | 120, 22:00, 30 | D200 (2026-11-29): the daily study goal and the push while you are behind it ([proactive-jarvis.md](proactive-jarvis.md), `services/study_push.py`) |
 | `routines.proactive` | (kept) | now means the whole proactive Jarvis |
 | `proactive.kinds` | all of §5 | which kinds may speak |
 

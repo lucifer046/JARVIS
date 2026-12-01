@@ -45,6 +45,10 @@ COMMAND = re.compile(r"^(open|close|read|summari[sz]e|check|go to|switch|show|gi
 NO_REMINDERS = re.compile(r"\b(skip|no|don'?t|without|forget|drop)\b.*\b(deadlines?|reminders?|remind)")
 WHATS_NEXT = re.compile(r"\b(what'?s next|what is next|next (one|item|message|thing)|go on|carry on|continue|"
                         r"tell me (the )?(next|rest|deadlines?|items?|them)|go through them)\b")
+# F245: after "Shall I write a reply?" for a message that needs you: a plain yes or "write it" means Jarvis writes it
+# ("write" alone too: words() drops an "it" at the end)
+WRITE_IT = re.compile(r"^((yes|yeah|yep|sure|okay|ok|haan|please)( please)?|(yes |sure |okay |ok )?(please )?(you )?"
+                      r"(write|draft|frame)( it| one| that| a reply| something)?( for me)?( please)?)$")
 YES_REMIND = re.compile(r"\b(remind me|set (a |the )?reminders?|(yes|yeah|sure|okay|ok)\b.*\b(remind|deadline))")
 
 

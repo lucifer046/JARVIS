@@ -237,6 +237,22 @@ def test_no_local_engine_runs_when_the_cloud_fails(monkeypatch):
         __import__("jarvis.stt.local")
 
 
+def test_no_internet_is_said_as_unavailable_not_unheard(monkeypatch):
+    """F215 (11-28 03:45): with DNS down both engines failed and seven turns got "Sorry, I didn't catch that".
+    A network failure marks the turn offline; a service's refusal (a bad key) does not."""
+    import socket
+
+    class NoNetwork(fake_cloud("")):
+        async def open(self):
+            """Fail like a lookup with no internet."""
+            raise socket.gaierror(-3, "Temporary failure in name resolution")
+
+    heard = run_turn(monkeypatch, NoNetwork)
+    assert heard.text == "" and heard.offline
+    assert not run_turn(monkeypatch, fake_cloud("", fail=True)).offline  # refused: not offline
+    assert not listen.no_network(TimeoutError()) and listen.no_network(OSError(101, "Network is unreachable"))
+
+
 def test_listener_reports_a_broken_mic(monkeypatch):
     monkeypatch.setattr(listen, "CloudSession", fake_cloud("x"))
 

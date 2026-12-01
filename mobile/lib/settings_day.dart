@@ -1,5 +1,6 @@
 /// The "Your day" Settings sections (D184): Work and study, Speaking up and Routines. Before, all three and the
-/// hand gestures sat in one Routines screen; each is its own screen now, with only what belongs to it.
+/// hand gestures sat in one Routines screen; each is its own screen now, with only what belongs to it. Speaking up
+/// has every v1.36 kind and setting (D198), the same as the web Settings → Day page.
 ///
 /// Work-limit changes go through [SettingsData.setWork]: once today's work time is used up, the PC refuses a change
 /// that loosens the limit (switching it off, more minutes, a profile off the work list, a site excluded) and the
@@ -55,11 +56,22 @@ class WorkSection extends StatelessWidget {
           WordsRow(label: 'Sites that never count', help: 'Even in a work profile (WhatsApp)',
               words: _words(d, 'worktime.exclude'), onChanged: (l) => d.setWork('worktime.exclude', l)),
         ]),
+        // D200: the daily study goal; Jarvis pushes you while you are behind it (Speaking up → Study push)
+        Group('Study goal', [
+          TextRow(label: 'Minutes of study a day', help: '0 = no goal', number: true, short: true,
+              check: checkWhole(0, 960), value: '${d['worktime.study_goal_minutes'] ?? 120}',
+              onSave: (v) => d.set('worktime.study_goal_minutes', int.parse(v))),
+          TextRow(label: 'Done by', help: 'HH:MM', check: checkTime, short: true,
+              value: '${d['worktime.study_by'] ?? '22:00'}', onSave: (v) => d.set('worktime.study_by', v)),
+          TextRow(label: 'Push me again every', help: 'Minutes, while you are behind', number: true, short: true,
+              check: checkWhole(10, 120), value: '${d['worktime.study_push_minutes'] ?? 30}',
+              onSave: (v) => d.set('worktime.study_push_minutes', int.parse(v))),
+        ]),
         // study never loosens the limit (a Work page is never study), so a plain set
         Group('What counts as study', [
           WordsRow(label: 'Study Chrome profiles', help: 'Their windows count as study',
               words: _words(d, 'worktime.study_profiles'), onChanged: (l) => d.set('worktime.study_profiles', l)),
-          WordsRow(label: 'Study words', help: 'A page titled with one counts as study, in any profile but Work',
+          WordsRow(label: 'Study words', help: 'A page titled with one, or a video playing from a channel named with one, counts as study (not Work)',
               words: _words(d, 'worktime.study_words'), onChanged: (l) => d.set('worktime.study_words', l)),
         ]),
       ]);
@@ -67,15 +79,29 @@ class WorkSection extends StatelessWidget {
 
 // ---------- Speaking up ----------
 
-/// What Jarvis brings up by itself (D183): the master switch, each kind, and when a break is suggested.
+/// What Jarvis brings up by itself (D183, and v1.36's 20 parts, D198): the master switch, each kind in the plan's
+/// groups, and the numbers and lists those kinds use.
 class SpeakingUpSection extends StatelessWidget {
   const SpeakingUpSection(this.d, {super.key});
   final SettingsData d;
 
-  // the proactive kinds (proactive.kinds on the PC) and their names here
-  static const kinds = [('greeting', 'Morning greeting'), ('welcome', 'Welcome back'), ('break', 'Breaks'),
-    ('late', 'Late nights'), ('failing', 'Repeated failures'), ('system', 'Battery, disk, heat'),
-    ('habit', 'Habits')];
+  // the proactive kinds (proactive.kinds on the PC) and their names here, grouped as in
+  // docs/planning/proactive-jarvis.md §4; "screen" is off until you switch it on
+  static const groups = [
+    ('What Jarvis brings up', [('greeting', 'Morning greeting'), ('welcome', 'Welcome back'), ('break', 'Breaks'),
+      ('late', 'Late nights'), ('failing', 'Repeated failures'), ('system', 'Battery, disk, heat'),
+      ('habit', 'Habits')]),
+    ('Watching for you', [('messages', 'Important messages'), ('agents', 'Coding agents'),
+      ('jobs', 'Downloads and installs finished'), ('health', "Jarvis's own health"), ('security', 'Security watch')]),
+    ('The day ahead', [('deadline', 'Deadlines coming up'), ('calendar', 'Lectures and meetings')]),
+    ('Looking after you', [('sleep', 'Sleep estimate'), ('care', 'Meals and eyes'), ('review', 'Weekly review'),
+      ('leaving', 'Before you leave'), ('presence', 'Leaving and arriving (phone)')]),
+    ('Suggestions', [('routine', 'Morning setup and repeated commands'), ('screen', 'Errors on screen')]),
+    ('Study', [('study', 'Push me when I am behind my study goal')]),
+  ];
+
+  /// How many kinds there are (the Settings list shows "12 of 22 kinds on").
+  static final int kindCount = groups.fold(0, (n, group) => n + group.$2.length);
 
   bool _kindOn(String kind) => (d['proactive.kinds'] as List? ?? const []).contains(kind);
 
@@ -95,17 +121,40 @@ class SpeakingUpSection extends StatelessWidget {
             'for the day', value: on, onChanged: (v) => d.set('routines.proactive', v)),
       ]),
       // the kinds can't be changed while the master switch is off: they would do nothing
-      Group('What Jarvis brings up', [
-        for (final (kind, label) in kinds)
-          SwitchRow(label: label, value: _kindOn(kind), onChanged: on ? (v) => _setKind(kind, v) : null),
+      for (final (title, kinds) in groups)
+        Group(title, [
+          for (final (kind, label) in kinds)
+            SwitchRow(label: label, value: _kindOn(kind), onChanged: on ? (v) => _setKind(kind, v) : null),
+        ]),
+      Group('Breaks and focus', [
+        _minutes('Suggest a break after', 'Minutes at the PC without a pause', 'proactive.break_minutes', 90, 30, 240),
+        _minutes('Focus mode lasts', "Minutes, when you don't say", 'proactive.focus_minutes', 45, 5, 240),
+        _minutes('Eye break every', 'Minutes at the PC; 0 = off', 'proactive.eyes_minutes', 0, 0, 120),
+        WordsRow(label: 'Meal times', help: 'HH:MM, e.g. 13:00; none = learned from your breaks',
+            words: _words(d, 'proactive.meal_hours'), onChanged: (l) => d.set('proactive.meal_hours', l)),
+        _minutes('Mention my sleep under', 'Hours a night (the Monday estimate)', 'proactive.sleep_hours', 7, 3, 12),
       ]),
-      Group('Breaks', [
-        TextRow(label: 'Suggest a break after', help: 'Minutes at the PC without a pause', number: true, short: true,
-            check: checkWhole(30, 240), value: '${d['proactive.break_minutes'] ?? 90}',
-            onSave: (v) => d.set('proactive.break_minutes', int.parse(v))),
+      Group('Messages', [
+        WordsRow(label: 'Important people', help: 'As their notifications name them: said at once',
+            words: _words(d, 'proactive.important_people'), onChanged: (l) => d.set('proactive.important_people', l)),
+        WordsRow(label: 'Urgent words', help: 'A message with one is said at once, from anyone',
+            words: _words(d, 'proactive.urgent_words'), onChanged: (l) => d.set('proactive.urgent_words', l)),
+      ]),
+      Group('Agents, downloads and holding', [
+        _minutes('Agent waiting for you', 'Minutes before it is said (and sent here)', 'proactive.agent_wait_minutes',
+            3, 1, 60),
+        _minutes('Agent looks stuck after', 'Minutes with nothing new', 'proactive.agent_stuck_minutes', 15, 5, 120),
+        _minutes('Downloads from', 'Megabytes: smaller ones are never said', 'proactive.download_mb', 50, 1, 100000),
+        _minutes('Keep what was held for', 'Hours, during a call or while you are away', 'proactive.hold_max_hours',
+            3, 1, 12),
       ]),
     ]);
   }
+
+  /// One whole-number setting with its range (the PC checks the same range again).
+  Widget _minutes(String label, String help, String key, int fallback, int low, int high) => TextRow(
+      label: label, help: help, number: true, short: true, check: checkWhole(low, high),
+      value: '${d[key] ?? fallback}', onSave: (v) => d.set(key, int.parse(v)));
 }
 
 // ---------- Routines ----------
@@ -118,16 +167,18 @@ class RoutinesSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(children: [
         Group('Morning briefing', [
-          TextRow(label: 'Briefing at', help: 'Blank: at your first time at the PC', check: checkTime, short: true,
-              value: '${d['routines.briefing_at'] ?? ''}', onSave: (v) => d.set('routines.briefing_at', v)),
+          TextRow(label: 'Briefing at', help: 'HH:MM, or "first" for your first time at the PC',
+              check: checkTimeOr('first'), short: true, value: '${d['routines.briefing_at'] ?? '09:00'}',
+              onSave: (v) => d.set('routines.briefing_at', v.trim().toLowerCase() == 'first' ? 'first' : v)),
           SwitchRow(label: 'Read Gmail', value: _on(d['routines.briefing_mail']),
               onChanged: (v) => d.set('routines.briefing_mail', v)),
           SwitchRow(label: "Read today's Calendar", value: _on(d['routines.briefing_calendar']),
               onChanged: (v) => d.set('routines.briefing_calendar', v)),
         ]),
         Group('Evening wrap-up', [
-          TextRow(label: 'Wrap-up at', help: 'Blank: only when you ask', check: checkTime, short: true,
-              value: '${d['routines.wrapup_at'] ?? ''}', onSave: (v) => d.set('routines.wrapup_at', v)),
+          TextRow(label: 'Wrap-up at', help: 'HH:MM, or "off" for only when you ask', check: checkTimeOr('off'),
+              short: true, value: '${d['routines.wrapup_at'] ?? '22:30'}',
+              onSave: (v) => d.set('routines.wrapup_at', v.trim().toLowerCase() == 'off' ? 'off' : v)),
         ]),
         Group('Study deadlines', [
           TextRow(label: 'Reminder hour', help: '0-23, on the day before a deadline', number: true, short: true,

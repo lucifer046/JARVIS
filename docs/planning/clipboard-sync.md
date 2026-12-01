@@ -1,5 +1,8 @@
 # clipboard-sync.md — the PC's clipboard on the phone, automatically (design, 2026-11-25)
 
+> **Removed 2026-11-27 (D192).** The owner uses another app to connect the phone and the PC; the Jarvis app
+> is only for controlling Jarvis and runs nothing in the background. This plan is kept as a record of what was built.
+
 Status: **built 2026-11-25** (the owner: "this is something what I want … plan it and implement it"). Decision
 **D180**. Follows [phone-app-part2.md](phone-app-part2.md) §6.5 (the clipboard by button, D179).
 

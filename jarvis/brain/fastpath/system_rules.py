@@ -122,6 +122,13 @@ def _admin(t: str):
     if re.fullmatch(r"(?:run a |do a )?security (?:check|scan|audit)|(?:check|scan) (?:my )?(?:system |computer |"
                     r"laptop )?(?:security|for security problems)|is my (?:computer|laptop|system) secure", t):
         return "system.security", {}
+    # F259: "what's listening on port 5173?", "what is on port 8080", "which ports are open"
+    if found := re.fullmatch(r"(?:check )?(?:what(?: is|'s)?|who(?: is|'s)?) (?:listening|running) on port (\d+)|"
+                             r"what(?: is|'s) (?:on|using) port (\d+)", t):
+        return "system.ports", {"port": next(g for g in found.groups() if g)}
+    if re.fullmatch(r"(?:which|what) ports are (?:open|listening)|(?:list|show) (?:the |my )?open ports|"
+                    r"what(?: is|'s) listening(?: on my (?:computer|laptop|network))?", t):
+        return "system.ports", {}
     if found := re.fullmatch(r"(?:search|look in|check) my notes (?:for|about) (.+)|what do my notes say about (.+)|"
                              r"find (.+) in my notes", t):
         return "notes.search", {"query": next(g for g in found.groups() if g)}

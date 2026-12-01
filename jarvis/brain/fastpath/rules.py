@@ -203,6 +203,9 @@ def _power(t: str):
         return "power.action", {"op": "restart"}
     if re.fullmatch(rf"(?:put {COMPUTER} to sleep|suspend(?: {COMPUTER})?|sleep {COMPUTER})", t):
         return "power.action", {"op": "sleep"}
+    # D188: No-lock mode: "turn on no lock", "no-lock mode off" (before "lock …", which it would never match anyway)
+    if found := re.fullmatch(r"(?:turn |switch )?(on|off) no ?-?lock(?: mode)?|no ?-?lock(?: mode)? (on|off)", t):
+        return "session.no_lock", {"on": (found.group(1) or found.group(2)) == "on"}
     if re.fullmatch(rf"lock(?: the screen| my screen| {COMPUTER}| it)?", t):
         return "session.lock", {}
     if found := re.fullmatch(r"(?:switch to |set |use |go to )?(?:the )?(performance|balanced|power saver|battery "
@@ -293,6 +296,10 @@ def _media(t: str):
         return "volume.mute", {"on": not t.startswith("un")}
     if found := re.fullmatch(r"(un)?mute (?:the |my )?(?:mic|microphone)", t):
         return "mic.mute", {"on": not found.group(1)}
+    # F219 (11-26 22:47): "turn on my mic" went to Claude; a mic turned on is a mic NOT muted
+    if found := re.fullmatch(r"(?:turn|switch) (on|off) (?:the |my )?(?:mic|microphone)|"
+                             r"(?:turn|switch) (?:the |my )?(?:mic|microphone) (on|off)", t):
+        return "mic.mute", {"on": (found.group(1) or found.group(2)) == "off"}
     if re.fullmatch(r"(?:brightness up|brighter|make (?:it|the screen) brighter|increase (?:the )?brightness|"
                     r"turn (?:the )?brightness up)", t):
         return "brightness.set", {"level": "+10"}
@@ -419,10 +426,7 @@ SHORTCUTS = {"copy": "ctrl+c", "copy that": "ctrl+c", "copy this": "ctrl+c", "pa
 
 
 def _input(t: str, original: str):
-    """Rule group 3d: typing, shortcuts, clicking and scrolling (and the clipboard to the phone, D179)."""
-    if re.fullmatch(r"(?:send|give|share) (?:me )?(?:my |the )?(?:pc'?s |computer'?s )?clipboard"
-                    r"(?: (?:to|on) (?:my |the )?phone)?", t) and "phone" in t:
-        return "clipboard.to_phone", {}
+    """Rule group 3d: typing, shortcuts, clicking and scrolling."""
     if t in SHORTCUTS:
         return "input.keys", {"keys": SHORTCUTS[t]}
     if t.startswith("type ") and (text := re.sub(r"^\W*(?:\w+\W+){0,3}?type\s+", "", original, flags=re.I)):

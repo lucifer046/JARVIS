@@ -57,8 +57,9 @@ Rules:
 - Write summary and question_for_you in short, plain English (understand English, Hindi and Hinglish). When a \
 message is in Hindi or Hinglish, don't translate its key words: quote them as said, written in Devanagari, so \
 they are read out in Hindi (Karan says "ये तो एकदम मज़ेदार idea है").
-- draft_reply is in the language of the message answered: English -> English, Hindi -> Hindi, Hinglish -> \
-Hinglish in English letters. Leave it empty when you can't write a good one.
+- draft_reply is ALWAYS in plain English, whatever language the message is in (the owner's choice, D215: \
+never Hindi or Hinglish, not even in English letters). Keep the tone and emoji habits of the ME lines. Leave it \
+empty when you can't write a good one.
 - confidence is 0..1: how sure you are of the category.
 - deadline: when a new message gives {name} (or the whole group) something to do or attend by a time (a meeting, \
 a submission, a call), fill what (a few words, English) and due (YYYY-MM-DD HH:MM, local time; today is {today}). \
@@ -139,6 +140,18 @@ def deadline_of(item: dict) -> dict:
     return {"deadline_what": " ".join(str(found["what"]).split())[:120], "deadline_due": due}
 
 
+def time_of(ids: dict, short: str) -> str:
+    """A message's WhatsApp time, or (F261) the time of the nearest message before it in the chat. A photo, sticker or
+    GIF has no time in the page's markup, so its reply was never allowed out by itself ("only messages from the
+    last 6 hours"). The message before it is older or the same age, so its time is a safe bound, never a guess:
+    if that one is recent enough, this one is too. '' when no message before it has a time."""
+    order = list(ids)
+    for key in reversed(order[:order.index(short) + 1]):
+        if found := str(ids[key].get("time") or ""):
+            return found
+    return ""
+
+
 def parse_sorting(answer: str, ids: dict) -> dict:
     """The model's JSON -> {summary, items}. A broken answer gives an empty sort, never a guess."""
     match = re.search(r"\{.*\}", answer, re.S)  # the JSON, without any code fence around it
@@ -158,7 +171,7 @@ def parse_sorting(answer: str, ids: dict) -> dict:
                       "language": str(item.get("language") or ""), "reason": str(item.get("reason") or ""),
                       "confidence": float(item.get("confidence") or 0),
                       # what auto mode's limits look at (part 6): the message's time and words, kept in memory only
-                      "time": str(message.get("time") or ""), "text": str(message.get("text") or "")[:500],
+                      "time": time_of(ids, item["id"]), "text": str(message.get("text") or "")[:500],
                       **deadline_of(item)})  # part 7: something to do by a time (a reminder offer)
     return {"summary": str(data.get("summary") or ""), "items": items, "sorted": bool(data)}
 
@@ -187,7 +200,8 @@ def digest(groups: list[dict]) -> str:
     new = sum(g["new"] for g in groups)
     needs = [(g, i) for g in groups for i in g["items"] if i["category"] in ("needs_you", "needs_info")]
     needs.sort(key=lambda pair: not pair[1]["mentions_you"])  # tags and replies to you first
-    can = sum(i["category"] == "can_answer" for g in groups for i in g["items"])
+    # F254: a reply auto mode already sent (and said) isn't counted again in an hourly round-up
+    can = sum(i["category"] == "can_answer" and not i.get("sent") for g in groups for i in g["items"])
     fyi = sum(i["category"] == "fyi" for g in groups for i in g["items"])
     unsorted = [g for g in groups if not g["sorted"]]
     parts = [f"{new} new message{'s' if new != 1 else ''} in {len(groups)} group{'s' if len(groups) != 1 else ''}."]
@@ -206,6 +220,14 @@ def digest(groups: list[dict]) -> str:
     if unsorted:
         parts.append(f"I couldn't sort {', '.join(spoken_name(g['name']) for g in unsorted)}.")
     return " ".join(parts)
+
+
+def urgent_text(groups: list[dict]) -> str:
+    """F254: what a check by itself says at once: only the messages that tag the owner and need them, no counts
+    (the rest waits for the hourly round-up)."""
+    lines = [needs_line(g, i) for g in groups for i in g["items"]]
+    more = f" And {len(lines) - SPOKEN_ITEMS} more." if len(lines) > SPOKEN_ITEMS else ""
+    return " ".join(sentence(line) for line in lines[:SPOKEN_ITEMS]) + more
 
 
 # ---------- loop items and reminder offers (used by services/whatsapp_reply.py) ----------

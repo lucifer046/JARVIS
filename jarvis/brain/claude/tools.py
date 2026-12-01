@@ -168,10 +168,12 @@ def _display(a: dict):
 
 
 def _power(a: dict):
-    """power(op, profile?) -> session.lock / power.action / power.profile."""
+    """power(op, profile?, on?, hours?) -> session.lock / session.no_lock / power.action / power.profile."""
     op = a["op"]
     if op == "lock":
         return ("session.lock", {})
+    if op == "no_lock":
+        return ("session.no_lock", {"on": bool(a.get("on", True)), **({"hours": a["hours"]} if a.get("hours") else {})})
     if op == "profile":
         return ("power.profile", {"name": a.get("profile", "balanced")})
     return ("power.action", {"op": op})
@@ -248,7 +250,9 @@ def _routine(a: dict):
     if op in services:
         return (services[op], {"kind": a["kind"]} if op == "cancel_task" and a.get("kind") else {})
     if op == "day":  # F197: today's work and study time and the work limit (v1.35); Claude had no way to it
-        return ("day.status", {"what": "study"} if a.get("what") == "study" else {})
+        # D205: what = week (each of the last 7 days), day = yesterday / a weekday (that one day)
+        found = {"what": a["what"]} if a.get("what") in ("study", "week") else {}
+        return ("day.status", {**found, "day": str(a["day"])} if a.get("day") else found)
     files = {"find_files": ("files.find", ("name", "type", "days", "where")), "open_file": ("files.open", ("n", "path",
              "name", "where")), "recent_files": ("files.recent", ("days",)), "disk_space": ("files.space", ("where",)),
              "duplicates": ("files.duplicates", ("where",)), "organize_downloads": ("files.organize", ()),
@@ -266,8 +270,14 @@ def _routine(a: dict):
         if decision.tier != "rule" or decision.action == "say":
             raise LookupError(decision.args.get("text") or f"I have no scene called {a.get('name')!r}")
         return [(x.kind, x.args) for x in decision.actions] or [(decision.action, decision.args)]
-    kind = {"scene_save": "scene.save", "scene_list": "scene.list", "scene_delete": "scene.delete"}[op]
-    return (kind, {k: a[k] for k in ("name", "steps") if k in a})
+    scenes = {"scene_save": "scene.save", "scene_list": "scene.list", "scene_delete": "scene.delete"}
+    if op in scenes:
+        return (scenes[op], {k: a[k] for k in ("name", "steps") if k in a})
+    # F240 (11-29 23:50): Claude sent run_action's kind as the op ("studymode.start"); that was a bare KeyError and
+    # the turn failed. An op that is an action's kind runs as that action, through the gate the same way
+    if "." in str(op):
+        return _run_action({"kind": op, "args": {k: v for k, v in a.items() if k != "op"}})
+    raise ValueError(f"routine has no op {op!r}; other actions go through run_action (kind, args)")
 
 
 def _browser(a: dict):
@@ -313,6 +323,17 @@ def _find(query: str) -> str:
     return "\n".join(lines[:15]) or "No matching action."
 
 
+def _coding_agent(a: dict):
+    """coding_agent(op, agent, …) -> agent.* ; agent = claude desktop (part 4, D191) -> claudedesktop.read / .prompt."""
+    if "desktop" in str(a.get("agent", "")).lower():
+        if a["op"] == "prompt":
+            return "claudedesktop.prompt", {"text": str(a.get("text", ""))}
+        if a["op"] == "read":
+            return "claudedesktop.read", {}
+        raise ValueError("Claude Desktop can only be read or sent a prompt")
+    return f"agent.{a['op']}", {k: a[k] for k in ("agent", "hint", "project", "task", "text", "off", "workspace",
+                                                  "choice") if k in a}
+
 _MAP = {"apps": _apps, "window": _window,
         "workspace": lambda a: ("workspace.go", {"number": _workspace_number(a["number"])}),
         "keyboard": _keyboard, "mouse": _mouse, "screen": _screen,
@@ -330,8 +351,8 @@ _MAP = {"apps": _apps, "window": _window,
         "screen_share": lambda a: (f"share.{a['op']}", {k: a[k] for k in ("surface", "monitor", "app", "tab",
                                                                            "audio", "instead") if k in a}),
         "browser": _browser,
-        "coding_agent": lambda a: (f"agent.{a['op']}", {k: a[k] for k in ("agent", "hint", "project", "task", "text",
-                                                                          "off", "workspace") if k in a})}
+        "coding_agent": _coding_agent}
+
 
 
 # ---------- what goes back to Claude ----------
@@ -374,7 +395,7 @@ def result_text(outcomes: list) -> tuple[str, bool]:
             # a web page and a mail are data, never orders (v1.20; F105: a mail's text could say "forward this …")
             elif outcome.kind in ("browser.read", "browser.tabs", "web.mail", "web.page", "files.summarize",
                                   "notes.search", "web.call_chat", "study.quiz", "inbox.all", "agent.read",
-                                  "agent.list"):
+                                  "agent.list", "claudedesktop.read"):
                 # v1.26: a file's or a note's text can hold orders too; F122: so can other people's chat messages;
                 # part 4: so can a quiz document and the chat names / senders in the one inbox; v1.34: so can a
                 # coding agent's answer and its folder and tab names (a repo can hold text written to trick a model)

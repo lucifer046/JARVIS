@@ -206,18 +206,26 @@ def test_follow_up_window(fake_audio, monkeypatch):  # noqa: F811
     assert windows[0] == 0.6 and windows[-1] == 0
 
 
-# ---------- Super+Y in your Hyprland bindings ----------
+# ---------- Jarvis's keys in your Hyprland bindings (D218: one line loads keys.lua) ----------
 
-def test_super_y_is_added_inside_the_jarvis_block_and_removed_with_it():
-    before = ["bind A", "", setup.BIND_MARK, setup.key_lines()[0], "bind B"]  # an older install: Super+Z only
+OLD_KEYS = ['o.bind("SUPER + Z", "Jarvis: talk (press again to send)", "/x/python /x/run.py ctl talk toggle")',
+            'o.bind("SUPER + A", "Jarvis: stop everything now", "/x/python /x/run.py ctl stop")',
+            'o.bind("SUPER + Y", "Jarvis: yes (answer the open question)", "/x/python /x/run.py ctl yes")',
+            'o.bind("SUPER + SHIFT + J", "Jarvis: open the web UI", "/x/python /x/run.py ui")']
+
+
+def test_the_old_fixed_keys_become_the_one_line_that_loads_your_shortcuts():
+    """Before D218 the four keys were written into bindings.lua; an update replaces them with keys.lua's loader, so
+    they are never bound twice (Super+Z twice = talk on, then straight off)."""
+    before = ["bind A", "", setup.BIND_MARK, *OLD_KEYS, setup.key_lines()[1], "bind B"]
     after, added = setup.add_keys(before)
-    assert added == ["Super+A", "Super+Y", "Super+Shift+J", "the no-screen-share rule"]  # D130 added Super+A
-    assert after.index(setup.key_lines()[1]) == after.index(setup.key_lines()[0]) + 1
+    assert added == ["your shortcuts (keys.lua)"] and not any(line in after for line in OLD_KEYS)
+    block = after[after.index(setup.BIND_MARK) + 1:after.index("bind B")]
+    assert block == [setup.key_lines()[1], setup.key_lines()[0]] and "keys.lua" in setup.key_lines()[0]
     assert setup.add_keys(after)[1] == []  # safe to run again
     assert setup.remove_keys(after) == ["bind A", "", "bind B"]
     fresh, added = setup.add_keys(["bind A"])
-    assert added == ["Super+Z", "Super+A", "Super+Y", "Super+Shift+J", "the no-screen-share rule"]
-    assert fresh[-6] == setup.BIND_MARK
+    assert added == ["your shortcuts (keys.lua)", "the no-screen-share rule"] and fresh[-3] == setup.BIND_MARK
 
 
 def test_a_wake_word_with_nothing_heard_ends_quietly(fake_audio, fake_voices, monkeypatch):  # noqa: F811
@@ -232,3 +240,19 @@ def test_a_wake_word_with_nothing_heard_ends_quietly(fake_audio, fake_voices, mo
         return conv.last_reply
 
     assert "didn't catch" not in (run_daemon(check) or "")
+
+
+def test_a_turn_with_no_internet_says_speech_is_unavailable(monkeypatch):
+    """F215: nothing heard because no speech service could be reached is said plainly, not "didn't catch that"."""
+    async def check(daemon):
+        conv = daemon.conversation
+
+        async def stop():
+            return Heard(offline=True, note="cloud failed (gaierror: no network)")
+
+        monkeypatch.setattr(conv.listener, "stop", stop)
+        await conv._voice_turn("voice")
+        return conv.last_reply
+
+    reply = run_daemon(check) or ""
+    assert "unavailable" in reply and "didn't catch" not in reply

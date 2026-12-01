@@ -40,9 +40,9 @@ that community is untouchable (§4). More communities or single chats can be add
 | When | v1.19, one step before the general browser transport (later steps renumbered +1) |
 | Scope | One community, chosen by the owner; only the groups the owner has joined in it |
 | Model | **Claude Haiku** (through `claude -p`, like the v1.12 brain) |
-| The owner's dictated replies | Claude may **fix the grammar** (and match the chat's language); always read back first |
-| Language | Understand English, Hindi and Hinglish (Hindi written in English letters). Reply in the language of the message answered: English → English, Hindi → Hindi, Hinglish → Hinglish in English letters |
-| Blue ticks | Fine: opening a group to read it marks it read |
+| The owner's dictated replies | Claude may **fix the grammar** (in the language the owner spoke, never translated; D215); always read back first |
+| Language | Understand English, Hindi and Hinglish (Hindi written in English letters). Replies Jarvis writes are **always in English** (D215, 2026-12-01; was: the language of the message answered) |
+| Blue ticks | Fine: opening a group to read it marks it read. The chat is closed again after (F237, D204), so a later message isn't marked read while nobody looks |
 | Community name | **Never in the code base.** Typed (or picked) in the web UI and saved in a private file in `~/.jarvis/config/`, never committed (§5) |
 | Name matching | Exact match first, then a font-insensitive match; the owner can paste the name with its fancy font (§4) |
 
@@ -122,8 +122,8 @@ usertests/whatsapp.py           hand-run checks;  tests/test_whatsapp.py + a fak
 As built (2026-11-17): WhatsApp's message ids no longer start with `true_`, so a message is the owner's when its
 bubble carries a tick or clock label ("Sent", "Delivered", "Read", "Pending") or the outgoing tail (`isOwn` in
 `content.js`). Icons are drawn as words ("wds-ic-send-filled"); controls are found by test id, icon word, then
-English/Hindi words. Escape is never pressed (it closes the open chat). Files (2026-11-23): `content.js` (reading,
-opening, closing), `sending.js` (send, @mentions), `editing.js` (delete_own, edit_own), `probe.js` (the probes).
+English/Hindi words. Escape is never pressed inside a command (it closes the open chat); it is pressed on purpose once a command is over, to close the chat it opened (F237, D204). A popup drawn over the open chat stops that close (Escape would close it instead); a small popup that leaves the chat clear, such as a new message's, does not (F239). Files (2026-11-23; closing.js 2026-11-30): `content.js` (reading,
+opening), `closing.js` (closing chats, noticing windows), `sending.js` (send, @mentions), `editing.js` (delete_own, edit_own), `probe.js` (the probes).
 A message whose menu doesn't open is found again and tried once more (F136). Any group-naming command is refused by the
 daemon AND the extension unless the group is confirmed (or, for the usertest's test commands only, the owner's test
 chat). `react` and `poll` are not built (the owner's choice).
@@ -158,8 +158,9 @@ Each message comes back as data: `id, group, sender (as shown), from_me, time, t
 4. **Spoken digest** (English, short): "14 new in Core Team. 3 need you: Events asks if Friday's
    venue is confirmed; … I can answer 4. 7 are updates." Details on the web UI review list.
 5. **Needs-you loop**, one item at a time (offered at the end of the digest: "Shall we go through
-   them?"; "reply to them" starts it later): Jarvis says the question → "What should I send?" → the
-   owner answers (voice or typed) → Claude fixes grammar and matches the chat's language → the gate
+   them?"; "reply to them" starts it later): Jarvis says the question → "Shall I write a reply? Say
+   yes, tell me what to send, or skip." (F245: a yes or "write it" has Jarvis write it from the chat) → the
+   owner answers (voice or typed) → Claude fixes grammar (the owner's language kept, D215) → the gate
    reads it back → "yes" → `send(..., reply_to=that message)` → checks it was sent → next item.
    "Skip", "later", "stop" and "no" work at any point; new words while asked replace the draft. A clear
    request for Jarvis ("open X group", "close WhatsApp": a command verb first and something Jarvis works on)
@@ -204,6 +205,13 @@ ends in silence. "Stop" / "cancel" stops it.
   chat, short, with a light touch of humour when the mood is casual, never in serious moments, never inventing facts.
 - **Watch my groups** (Settings, one On/Off switch): On = a check every 5 minutes by itself (the first within a
   minute), replying in `auto` groups; Off = it stops at once. Quiet hours, standby and talking to Jarvis pause it.
+- **When a check by itself speaks (F254, D210):** at once only for a message that tags you (or replies to you) and
+  that only you can answer (`needs_you` / `needs_info`), and for its own auto replies ("I replied …", undo has a
+  time limit). Everything else is kept in memory and said as one round-up at most once an hour, counting all it
+  found since the last one; a round-up of only chatter is dropped. "Check my WhatsApp" says what is waiting too.
+  F255, D211: the moment is the delivery router's: a focus session (and study mode, which runs one), a screen
+  share or a film holds the round-up and the auto-reply reports until it is over; the tag still cuts through
+  focus and a film (never a call or a share).
 
 - **Beta plan:** 2–3 days with every group on `read`, comparing Jarvis's sorting with what the
   owner would have done; then `draft`; then `auto` group by group, the owner's choice. The owner's
@@ -219,6 +227,9 @@ ends in silence. "Stop" / "cancel" stops it.
   - never in the announcements group;
   - never at quiet hours;
   - never when Claude's confidence is low;
+  - only for a message from the last `max_age_hours`. A photo, sticker or GIF has no time on the page, so it takes
+    the time of the message before it (older or the same age, a safe bound; F261); with none before it, no auto
+    reply. A reply held back is logged with the limit that held it;
   - never when the message mentions money, marks, exams, complaints or anything on the owner's
     "always ask" list. Those become `needs_you`.
 - **Kill switch:** "stop WhatsApp" stops the current check, puts every group back to `draft` and switches
@@ -243,8 +254,9 @@ everyone"), and a way to send messages. So:
 
 ## 10. Language
 - Claude reads English, Hindi and Hinglish (Hindi typed in English letters) well; no translation step.
-- Replies follow the message answered: English → English; Hindi → Hindi; Hinglish → Hinglish in
-  English letters, matching the chat's tone. The owner's dictated replies are polished the same way.
+- Replies Jarvis writes (drafts, auto replies, "send something funny") are **always in plain English**,
+  matching the chat's tone (D215, 2026-12-01; before, they followed the message's language). The owner's
+  dictated replies are polished for grammar only, in the language they were spoken in.
 - Jarvis's voice speaks English only, so the **digest and questions are summarised in English**;
   quoted Hindi words are read in English letters. Hindi heard by speech recognition can be misheard,
   which is why every reply is read back (and can also be typed in the web Chat page).
@@ -376,7 +388,7 @@ everyone"), and a way to send messages. So:
 - **Part 5** (2026-11-16, D104): replies.
   - `jarvis/actions/whatsapp.py`: `whatsapp.send` and `whatsapp.delete_own`, both `floor` (always asked: the
     question is the read-back); `SENT` = today's sends in memory; `use()` links the gate to the channel.
-  - `jarvis/services/whatsapp_reply.py`: the needs-you loop (offer → item → "What should I send?" → Haiku polish →
+  - `jarvis/services/whatsapp_reply.py`: the needs-you loop (offer → item → "Shall I write a reply?" → Haiku polish →
     read-back → yes / no / skip / later), "reply to them", and "undo that" → delete for everyone (2 minutes, asked).
   - `extension/jarvis-whatsapp/sending.js`: `send` (exact group, optional quoted reply, empty-box check, typed text
     read back, postcondition = a new message of yours with a tick) and `delete_own` (own messages only).
@@ -406,6 +418,14 @@ everyone"), and a way to send messages. So:
 - **Never pulled to the front** (F131, 2026-11-23): when the extension isn't connected (e.g. just after Jarvis
   restarts) and the WhatsApp window is already open, Jarvis waits for the extension (up to 45 s) instead of
   "opening" WhatsApp, which would bring it forward and switch your workspace. Only a closed WhatsApp is started.
+- **Chats closed again, WhatsApp out of sight at start** (F237, D204, 2026-11-29): every command that opens a chat
+  to do its work (read, send, delete, edit, last message, probe, clear) closes it afterwards, done or failed;
+  a chat you already had open stays open, another one you had open is not opened again, and "open X" stays open.
+  When Jarvis starts and the assistant is set up, the WhatsApp app opens on the first empty workspace from
+  `whatsapp.start_workspace_from` (5) to 10, without taking you there; an open WhatsApp is never moved
+  (`whatsapp.open_at_start` switches it; `python usertests/whatsapp.py --at-start` shows where). Extension 0.1.44.
+  F244, D208 (2026-11-30): only while "Watch my groups" is on; switching it on opens WhatsApp the same way, since a
+  check by itself never opens it (F38) and would otherwise never run.
 - **WhatsApp on another workspace** (F130, 2026-11-23): Chrome gives a hidden window no frames, so WhatsApp can't
   draw more of a scrolled list. "What's new in X" reads only that group's row (no scan of every chat); a full check
   reads only the chat rows already drawn (the most recent chats) and says so. With WhatsApp in view the whole list
@@ -470,6 +490,8 @@ everyone"), and a way to send messages. So:
   dictated message waiting for a yes, with how to correct it (op send again with the whole corrected text).
 - "Skip / stop / cancel the check" is a control word that really stops it; Claude's tool has `op stop`.
 - The sorting instructions, JSON parsing and digest live in `services/whatsapp_sort.py` (split for size).
+- Opening WhatsApp's window (when the extension needs a page, and out of sight at start, D204) lives in
+  `services/whatsapp_window.py` (split for size, 2026-11-29).
 
 ### 18.8 Auto mode in real time, questions Jarvis can't answer, your WhatsApp name (D131, 2026-11-21)
 - **Your WhatsApp name is read from your account,** never typed in (owner's wish: no name in the code or the
@@ -505,4 +527,5 @@ back before it goes).
 
 **One switch (F77, D144):** "Watch my groups" in the web UI switches both kinds of checks by themselves: the periodic
 check every 5 minutes and the real-time check soon after new messages in auto groups. Off = no checks and nothing
-said about WhatsApp unless you ask; what a check kept for later is dropped when you switch it off.
+said about WhatsApp unless you ask; what a check kept for later (and the hourly round-up, F254) is dropped when you
+switch it off.

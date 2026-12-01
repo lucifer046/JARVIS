@@ -23,6 +23,7 @@ import 'signer.dart';
 import 'theme.dart';
 import 'controls.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 const _storage = FlutterSecureStorage();
 const _key = 'pc';
@@ -246,7 +247,7 @@ class _PairScreenState extends State<PairScreen> {
               if (_message.isNotEmpty) ...[const SizedBox(height: 16), Note(_message, error: true)],
               if (_step == 'failed') ...[
                 const SizedBox(height: 16),
-                PressButton(label: 'Scan again', icon: Icons.qr_code_scanner_rounded, strong: true, onTap: _again),
+                PressButton(label: 'Scan again', icon: AppIcons.qr, strong: true, onTap: _again),
               ],
               const SizedBox(height: 20),
               Text('Mobile data works only when Tailscale runs on this phone and on the PC.',

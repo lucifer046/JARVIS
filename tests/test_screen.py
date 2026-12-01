@@ -241,6 +241,26 @@ def test_mic_in_use_ignores_jarvis(monkeypatch):
     assert media.mic_in_use()  # another app: a call
 
 
+def test_a_mic_filter_is_not_a_call(monkeypatch):
+    """F233: the Clean Mic denoiser's own capture stream (passive, no process id) runs whenever anything records."""
+    import os
+
+    def pw_dump(streams: list[dict]):
+        """A PipeWire object list with one running recording stream per props dict."""
+        return json.dumps([{"info": {"state": "running", "props": {"media.class": "Stream/Input/Audio", **props}}}
+                           for props in streams])
+
+    jarvis = {"application.process.id": os.getpid()}
+    clean_mic = {"node.name": "clean_mic_capture", "node.passive": True}
+    meet = {"application.process.id": 4321, "application.name": "Google Chrome"}
+    monkeypatch.setattr(tools, "EXEC", lambda a, t, s: SimpleNamespace(returncode=0, stderr="",
+                                                                       stdout=pw_dump([jarvis, clean_mic])))
+    assert not media.mic_in_use()  # Jarvis listening through Clean Mic: no call
+    monkeypatch.setattr(tools, "EXEC", lambda a, t, s: SimpleNamespace(returncode=0, stderr="",
+                                                                       stdout=pw_dump([clean_mic, meet])))
+    assert media.mic_user() == "Google Chrome"  # a real call still counts, and the log can say who
+
+
 def test_standby_keeps_timers_quiet(monkeypatch):
     from jarvis.core.events import Bus, VoiceState
     from jarvis.services.conversation import Conversation
@@ -317,3 +337,57 @@ def test_claude_reads_the_screen_in_full():
     from jarvis.brain.claude import tools as claude_tools
 
     assert claude_tools.to_actions("screen", {"op": "read"})[0].args == {"full": True}
+
+
+# ---------- F264: the window's own picture, so the answer reader on top can't hide it ----------
+
+QUIZ = {"address": "0xq", "class": "google-chrome", "title": "Week 7 quiz", "at": [12, 36], "size": [1256, 752],
+        "stableId": "1800000d", "workspace": {"name": "1"}, "focusHistoryID": 1, "mapped": True, "visible": True}
+READER = {"address": "0xr", "class": "chrome-jarvis.localhost__reader-Default", "title": "Answers", "at": [156, 48],
+          "size": [420, 560], "stableId": "18000020", "workspace": {"name": "1"}, "focusHistoryID": 0,
+          "mapped": True, "visible": True}
+
+
+def fake_hyprland(monkeypatch, active):
+    from jarvis.hands import hyprland
+    answers = {"activewindow": active, "clients": [QUIZ, READER], "layers": {}}
+    monkeypatch.setattr(hyprland, "ask", answers.__getitem__)
+    monkeypatch.setattr(hyprland, "wake_screen", lambda: False)
+
+
+def test_the_window_is_read_from_its_own_picture_and_the_reader_never_hides_it(monkeypatch):
+    """12-01 12:40: "which option is correct" read the quiz with the reader floating over its options. The window's
+    own picture (grim -T) has nothing on top; it comes at the window's own scale (2.25 here), measured."""
+    fake_hyprland(monkeypatch, READER)  # the reader has the focus (its grip was just used): the quiz is read
+    calls = []
+
+    def run(args, timeout=None, stdin=None):
+        calls.append(args[:3])
+        if args[0] == "grim":
+            Path(args[-1]).write_bytes(b"P6\n2826 1692\n255\n" + bytes(2826 * 1692 * 3))
+            return ""
+        return tsv(("B.", 95, 400, 450, 45, 45, 1), ("Pixel", 95, 470, 450, 110, 45, 1))
+    monkeypatch.setattr(tools, "read", run)
+    words, title = hands_screen.read_window(paragraphs=True)
+    assert title == "Week 7 quiz" and calls[0] == ["grim", "-T", "1800000d"]
+    # 400 image pixels / 2.25 + the window's corner 12 = 190: under the reader (156-576), still read for a brain
+    assert [(w.text, round(w.x), round(w.y)) for w in words] == [("B.", 190, 236), ("Pixel", 221, 236)]
+    clickable, _ = hands_screen.read_window()  # to CLICK: a word under the reader would land on the reader
+    assert clickable == []
+
+
+def test_an_old_grim_falls_back_to_the_screen_area(monkeypatch):
+    fake_hyprland(monkeypatch, QUIZ)
+    calls = []
+
+    def run(args, timeout=None, stdin=None):
+        calls.append(args[:3])
+        if args[0] == "grim" and args[1] == "-T":
+            raise RuntimeError("grim: invalid option -- 'T'")
+        if args[0] == "grim":
+            Path(args[-1]).write_bytes(b"P6\n2512 1504\n255\n" + bytes(2512 * 1504 * 3))
+            return ""
+        return tsv(("Next", 95, 2000, 1400, 80, 30, 1))
+    monkeypatch.setattr(tools, "read", run)
+    words, _ = hands_screen.read_window(paragraphs=True)
+    assert calls[1] == ["grim", "-s", "2"] and [(w.text, w.x) for w in words] == [("Next", 1012.0)]

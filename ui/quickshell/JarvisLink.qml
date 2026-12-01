@@ -40,6 +40,7 @@ Item {
   property bool enrolled: false                 // your voice is enrolled (the speaker check is on)
   property var prefs: ({})                      // the [companion] settings (character, bubble, fade …)
   property var questions: []                    // open yes/no questions: [{token, question}], newest last
+  property var pairing: null                    // a phone sent its pairing code: {device_id, name, model, check} (Phone page)
   readonly property var question: questions.length ? questions[questions.length - 1] : null
   property double lastActivity: Date.now()      // for fading when idle
 
@@ -107,6 +108,8 @@ Item {
       if (heard === "") heard = e.text                    // typed requests show too
     } else if (e.event === "caption") {
       caption = e.part > 0 ? caption + " " + e.text : e.text
+    } else if (e.event === "phone_pairing") {           // v1.28: both screens show the same 6 digits; you confirm
+      pairing = {device_id: e.device_id, name: e.name || "", model: e.model || "", check: e.check || ""}
     } else if (e.event === "update_waiting") {          // F88: newer code on disk is used only after a restart
       caption = "I was updated. Say \"restart yourself\" to use the new code."
     } else if (e.event === "level") {

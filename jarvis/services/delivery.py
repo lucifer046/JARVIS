@@ -1,0 +1,328 @@
+"""The delivery router (v1.36 part 1, D198): everything Jarvis says by itself goes out through here.
+
+    await delivery.deliver(conv, Item("agents", "Claude Code needs you, sir.", "urgent", phone=AGENT_TITLE))
+    await delivery.tick(conv, away)          # services/proactive.py, every look: a busy moment ended -> one summary
+    await delivery.messages(conv, away)      # part 3, every look: a message from someone important -> said now
+    delivery.take()                          # the welcome back takes what was held while you were away
+    await delivery.polish(facts, line)       # Haiku words several facts; the written line when it can't
+
+Each Item has an urgency, and the moment decides what happens to it:
+  urgent   shown at once and spoken, unless you are in a call or sharing your screen (your words would be heard
+           there) or away; then it is held, and its phone title (if it has one) goes to the phone at once
+  normal   spoken now when you are free; held otherwise (a call, a share, a full-screen video, a focus session,
+           standby, a turn that runs on, or away; a focus session is actions/focus.py)
+  low      shown now, never spoken on its own: held for the next summary
+What is held is said as ONE summary when the moment is over: "While you were in the call: Claude Code finished in
+Jarvis, and the timer went off." Low items held for LOW_WAIT_S while you are free get a "By the way, sir" summary.
+Items older than proactive.hold_max_hours, or past their own keep_s (a break suggestion is stale after a call), are
+left out of the words. The held queue lives in memory only (a restart forgets it; each part's own state does not).
+
+Part 3, important-only messages: a messaging notification (actions/inbox.py records the app, the sender and
+whether it held an urgent word, never the text) from someone in proactive.important_people, or with an urgent
+word, is said at once ("A message from Mom on WhatsApp, sir."). Anyone else's is not said while you are at the PC
+and free (you saw the banner); while you are busy or away it is held and counted in the summary ("3 messages came in
+on WhatsApp").
+
+F258, "said lately": what Jarvis said by itself (an alert, a summary) is kept in ~/.jarvis/data/said-lately.json
+(the newest LATELY_SIZE, for LATELY_KEEP_S), so a question about it later ("what's listening on those ports?") is
+understood: the brain sees the lines in its snapshot, and an Item's `terms` ("port", "5173") go to the speech
+engine as hints, so "ports" isn't heard as "boards". A file, not memory: the 2026-12-01 question came after a
+restart.
+
+The phone gets a TITLE only (D179), and only one of PHONE_TITLES: never a message, an agent's words or a name.
+Nothing here acts on the machine.
+"""
+
+import asyncio
+import json
+import re
+import time
+from dataclasses import dataclass, field
+
+from jarvis.actions import focus, inbox, share
+from jarvis.brain import orchestrator
+from jarvis.core import config, log, paths
+from jarvis.hands import hyprland, media
+
+logger = log.get("delivery")
+URGENCIES = ("urgent", "normal", "low")
+LOW_WAIT_S = 30 * 60  # low items wait this long for a busy moment to end before they get their own summary
+SHOWN = 4  # a summary names at most this many items; the rest are on the Chat page
+LATELY_SIZE = 5  # F258: the things said by itself that the brain and the speech hints hear about
+LATELY_KEEP_S = 12 * 3600  # an alert at midnight is still "that port" the next morning (the 12-01 case)
+FOCUS_OVER = "Focus time's over, sir."
+# the phone titles Jarvis may send (title only, D179); ipc/phone_inbox.py passes on only these
+AGENT_TITLE, ALERT_TITLE, OFFER_TITLE = "A coding agent needs you", "Jarvis has an alert", "Jarvis has a question"
+PHONE_TITLES = {AGENT_TITLE, ALERT_TITLE, OFFER_TITLE}
+# why now is not a good moment -> how a summary afterwards begins
+OPENINGS = {"in a call": "While you were in the call", "sharing your screen": "While you were sharing your screen",
+            "full screen": "While you were watching", "focus": "During your focus time",
+            "away": "While you were away", "standby": "While I was on standby", "busy": "By the way, sir",
+            "": "By the way, sir"}
+
+
+@dataclass
+class Item:
+    """One thing Jarvis would like to say by itself."""
+    kind: str  # its proactive kind ("agents", "system" …): for the log, "not now" and the summary
+    text: str  # the sentence said when it goes out on its own
+    urgency: str = "normal"  # urgent | normal | low
+    brief: str = ""  # its few words inside a summary ("Claude Code finished in Jarvis"); the text when ''
+    phone: str = ""  # one of PHONE_TITLES, when it should reach you away from the PC
+    keep_s: float = 0.0  # stale after this long when held (0 = proactive.hold_max_hours)
+    group: str = ""  # items of one group are counted in a summary ("3 messages came in on WhatsApp"): the app
+    terms: tuple = ()  # F258: words you may say back about it ("port", "5173"): speech hints for a while
+    at: float = field(default_factory=time.time)
+
+
+# urgent cuts through these; never a call or a share (your words would be heard there), standby or away
+URGENT_THROUGH = ("focus", "full screen", "busy")
+
+# held Items; the last busy reason; a focus just ran out; the newest notification already looked at (part 3)
+STATE: dict = {"held": [], "why": "", "focus_over": False, "notes_at": 0.0}
+
+
+# ---------- the moment ----------
+
+def _fullscreen_media() -> bool:
+    """The window shown full screen is the one playing (a film, a lecture): not the moment to talk. Music playing
+    behind a full-screen editor doesn't count."""
+    try:
+        front = hyprland.active()
+        if not front or front.fullscreen != 2:
+            return False
+        found = re.match(r"Playing in (.+?):", media.now_playing())
+    except Exception:  # no Hyprland or no session bus: can't tell, so not full screen
+        return False
+    player, app = (found.group(1).lower() if found else ""), front.app.lower()
+    return bool(player) and (player in app or app in player)
+
+
+async def why_not(conv, away: bool = False) -> str:
+    """'' when Jarvis may speak now, else why not: standby, in a call, busy (a turn ran on for a minute: the
+    conversation's own check), sharing your screen, focus, full screen, away."""
+    if found := await conv.may_speak_unprompted():
+        return found
+    if share.STATE.get("sharing") or share.STATE.get("starting"):
+        return "sharing your screen"
+    if focus.active():
+        return "focus"
+    if away:
+        return "away"
+    if await asyncio.get_running_loop().run_in_executor(None, _fullscreen_media):
+        return "full screen"
+    return ""
+
+
+def may_say(why: str, urgency: str) -> bool:
+    """May something of this urgency be said now, given why_not's reason ('' = free)? The one rule, also used by
+    WhatsApp's checks by themselves (F255), so focus and study mode hold the same things everywhere."""
+    return not why or (urgency == "urgent" and why in URGENT_THROUGH)
+
+
+# ---------- the words ----------
+
+POLISH_PROMPT = ("You are Jarvis, a calm, courteous assistant with a little dry wit, speaking aloud to the user, "
+                 "whom you call \"sir\". Say the facts you are given in at most two short sentences. Keep every fact "
+                 "and number, add nothing, no lists, no markdown. Reply with the sentences only.")
+
+
+async def polish(facts: str, fallback: str) -> str:
+    """Haiku words the facts as Jarvis would (the greeting, the welcome, the weekly review: the lines that carry
+    several facts); the written line when there is no brain or the reply is odd (too long, a list, markdown)."""
+    if not config.get("brain.enabled"):
+        return fallback
+    try:
+        text = (await asyncio.wait_for(orchestrator.ask_once(POLISH_PROMPT, facts), 15)).strip()
+    except Exception as error:  # resting, offline, slow: the written line is good enough
+        logger.info("wording by Haiku skipped: %s", error)
+        return fallback
+    sentences = len(re.findall(r"[.!?](?:\s|$)", text))
+    if not text or len(text) > 300 or sentences > 3 or re.search(r"[*#`\[\]<>]|\n", text):
+        return fallback
+    return text
+
+
+# ---------- out ----------
+
+async def deliver(conv, item: Item, away: bool = False) -> str:
+    """Say, show or hold one Item, as its urgency and the moment say. Returns what happened: said | held."""
+    if item.urgency not in URGENCIES:
+        raise ValueError(f"unknown urgency {item.urgency!r}")
+    conv.bus.publish("caption", who="jarvis", text=item.text)  # on the screens at once, whatever happens next
+    if item.urgency == "low":
+        return hold(conv, item, "low")
+    why = await why_not(conv, away)
+    if not may_say(why, item.urgency):
+        if item.phone and (why == "away" or item.urgency == "urgent"):
+            conv.bus.publish("nudge_phone", title=item.phone)
+        STATE["why"] = why or STATE["why"]
+        return hold(conv, item, why)
+    await _speak(conv, item.text)
+    remember([item])
+    return "said"
+
+
+def hold(conv, item: Item, why: str) -> str:
+    """Keep an Item for the next summary."""
+    STATE["held"].append(item)
+    conv.bus.publish("held", kind=item.kind, count=len(STATE["held"]))
+    logger.info("held %s (%s): %s", item.kind, why, item.text)
+    return "held"
+
+
+async def _speak(conv, text: str) -> None:
+    """The question earcon gets attention; then the words."""
+    if conv.speech:
+        await conv.speech.earcon("question")
+    await conv.speak(text)
+
+
+# ---------- the summary ----------
+
+def take(now: float | None = None) -> list[Item]:
+    """Everything held that is still worth saying (and empty the queue): oldest first, stale ones left out."""
+    now = now or time.time()
+    longest = float(config.get("proactive.hold_max_hours") or 3) * 3600
+    held, STATE["held"] = STATE["held"], []
+    return [i for i in held if now - i.at <= min(i.keep_s or longest, longest)]
+
+
+def summary(items: list[Item], opening: str) -> tuple[str, str]:
+    """(the spoken summary, the whole list for the Chat page or ''). Urgent items first, at most SHOWN named."""
+    ordered = sorted(items, key=lambda i: URGENCIES.index(i.urgency))
+    counted = {g: sum(1 for i in items if i.group == g) for g in dict.fromkeys(i.group for i in ordered if i.group)}
+    briefs = list(dict.fromkeys(  # the same thing once; a group once, counted (part 3)
+        (i.brief or i.text).rstrip(".") if not i.group or counted[i.group] == 1
+        else f"{counted[i.group]} messages came in on {i.group}" for i in ordered))
+    named = briefs[:SHOWN]
+    more = len(briefs) - len(named)
+    if more:
+        named.append(f"{more} more thing{'s' if more != 1 else ''} on the Chat page")
+    # briefs are written as they should sound after the colon ("Claude Code finished in Jarvis", "the timer went off")
+    words = named[0] if len(named) == 1 else ", ".join(named[:-1]) + ", and " + named[-1]
+    return f"{opening}: {words}.", ("\n".join(f"- {b}" for b in briefs) if more else "")
+
+
+async def release(conv, why: str, extra: list[str] | None = None, opening: str = "") -> bool:
+    """Say everything held as one summary (plus `extra` briefs from the caller). False when nothing was left."""
+    items = take()
+    briefs = [Item("extra", b) for b in (extra or [])]
+    if not items and not briefs:
+        return False
+    spoken, full = summary(items + briefs, opening or OPENINGS.get(why, OPENINGS[""]))
+    if full:
+        conv.bus.publish("answer", text=full)
+    conv.bus.publish("released", count=len(items), why=why)
+    logger.info("released %d held (%s)", len(items), why)
+    conv.bus.publish("caption", who="jarvis", text=spoken)
+    await _speak(conv, spoken)
+    remember(items)
+    return True
+
+
+# ---------- said lately (F258) ----------
+
+def _lately_file():
+    """~/.jarvis/data/said-lately.json (0600)."""
+    return paths.folder("data") / "said-lately.json"
+
+
+def lately(now: float | None = None) -> list[dict]:
+    """What Jarvis said by itself in the last LATELY_KEEP_S, oldest first: [{at, text, terms}]. A damaged file
+    gives [] (it is only a hint)."""
+    now = now or time.time()
+    try:
+        found = json.loads(_lately_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [e for e in found if isinstance(e, dict) and now - float(e.get("at", 0)) <= LATELY_KEEP_S][-LATELY_SIZE:]
+
+
+def remember(items: list[Item]) -> None:
+    """Keep the Items just said (with when they were said), the newest LATELY_SIZE."""
+    if not items:
+        return
+    now = time.time()
+    new = [{"at": now, "text": i.text, "terms": list(i.terms)} for i in items]
+    try:
+        paths.write_text_atomic(_lately_file(), json.dumps((lately(now) + new)[-LATELY_SIZE:], ensure_ascii=False))
+    except OSError as error:  # a full disk never stops Jarvis speaking
+        logger.warning("said-lately not saved: %s", error)
+
+
+def lately_line(now: float | None = None) -> str:
+    """The brain's snapshot line: "Jarvis said by itself lately: (00:35) Something new is listening on port …".
+    '' when nothing was said."""
+    said = lately(now)
+    if not said:
+        return ""
+    lines = "; ".join(f"({time.strftime('%H:%M', time.localtime(e['at']))}) {e['text']}" for e in said)
+    return ("Jarvis said by itself lately (the user's words may be about these; speech may mishear them, e.g. "
+            f"\"boards\" for \"ports\"): {lines}")
+
+
+def lately_terms() -> list[str]:
+    """The speech hints from what was said lately, newest first."""
+    return list(dict.fromkeys(t for e in reversed(lately()) for t in e.get("terms") or [] if t))
+
+
+async def tick(conv, away: bool) -> None:
+    """Every look (services/proactive.py): when a busy moment is over, say what was held during it. Coming back
+    from away is the welcome's job (proactive._welcome takes the held items itself). Part 2: a focus session whose
+    time ran out is said to be over, with what was held during it."""
+    if focus.ran_out():
+        STATE["focus_over"] = True
+    if not STATE["held"] and not STATE["focus_over"]:
+        STATE["why"] = ""
+        return
+    why = await why_not(conv, away)
+    if why:
+        STATE["why"] = why
+        return
+    was, STATE["why"] = STATE["why"], ""
+    if STATE["focus_over"]:
+        STATE["focus_over"] = False
+        if not await release(conv, "focus", opening="Focus time's over, sir. During your focus time"):
+            conv.bus.publish("caption", who="jarvis", text=FOCUS_OVER)
+            await _speak(conv, FOCUS_OVER)
+        return
+    oldest = min(i.at for i in STATE["held"])
+    if (was and was != "away") or time.time() - oldest >= LOW_WAIT_S:
+        await release(conv, was)
+
+
+# ---------- part 3: important-only messages ----------
+
+def important(who: str) -> bool:
+    """Is a notification's sender one of proactive.important_people? A name matches as whole words ("Mom" matches
+    "Mom ❤", not "Momo")."""
+    lowered = who.lower()
+    return any(re.search(rf"\b{re.escape(str(name).lower())}\b", lowered)
+               for name in config.get("proactive.important_people") if str(name).strip())
+
+
+async def messages(conv, away: bool) -> None:
+    """The messaging notifications that came since the last look: important or urgent ones said (held at a bad
+    moment), anyone else's held only while you are busy or away. Off with the `messages` kind."""
+    if not config.get("routines.proactive") or "messages" not in (config.get("proactive.kinds") or []):
+        STATE["notes_at"] = time.time()  # switched on later: never a burst of old messages
+        return
+    new = [n for n in list(inbox.NOTES) if n.get("at", 0) > STATE["notes_at"]]
+    if not new:
+        return
+    STATE["notes_at"] = max(n["at"] for n in new)
+    why = ""
+    for note in new:
+        who, app = str(note.get("who") or "someone"), str(note.get("app") or "a message app")
+        if note.get("urgent") or important(who):
+            urgency = "urgent" if note.get("urgent") else "normal"
+            await deliver(conv, Item("messages", f"A message from {who} on {app}, sir.", urgency,
+                                     brief=f"a message from {who} on {app}",
+                                     phone=ALERT_TITLE if urgency == "urgent" else ""), away)
+            continue
+        why = why or await why_not(conv, away)
+        if why:  # busy or away: counted in the summary afterwards (at the PC and free, you saw the banner)
+            STATE["why"] = why
+            hold(conv, Item("messages", f"A message on {app}.", "low", brief=f"a message came in on {app}",
+                             group=app), why)

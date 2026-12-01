@@ -6,6 +6,7 @@
     debugger_silenced()     -> is --silent-debugger-extension-api in ~/.config/chrome-flags.conf? (F119, D155)
     debugger_extensions(p)  -> ["Open Browser Use", …]: extensions in a profile that may use Chrome's debugger
     default()               -> the browser.profile setting ("Default" = Personal, the owner's choice 2026-11-21)
+    holding("DBMS notes")   -> the Chrome profile whose saved session has a tab of that title (F256), or None
 
 Profiles are read from each browser's own `Local State` file every time (nothing about them is stored in the
 code or the config; Kayra's privacy rule). Questions name windows by profile ("Work or Personal?", Kayra B4).
@@ -59,6 +60,32 @@ def every() -> list[Profile]:
             name = str(cache[directory].get("name") or directory)
             found.append(Profile(browser, directory, name, has_obu(root / directory)))
     return found
+
+
+def holding(title: str) -> Profile | None:
+    """The Chrome profile with a tab of this title, from Chrome's own saved sessions (F256), or None.
+
+    The day watcher asks Open Browser Use first, but a profile without the extension (the owner's Study) can't
+    answer there. Chrome saves each profile's open tabs, titles included (UTF-16), in its newest
+    Sessions/Session_… file within seconds of a change. Several profiles may have the title (a page open in two,
+    or an old tab still in the file): the profile that saved most recently is the one in use. Read only; a few
+    hundred KB per profile, and only when the window in front or its title changed.
+    """
+    wanted = title.strip().encode("utf-16-le")
+    if not wanted:
+        return None
+    best: tuple[float, Profile] | None = None
+    root = config_home() / FOLDERS["chrome"]
+    for profile in (p for p in every() if p.browser == "chrome"):
+        try:
+            # Chrome names the files by time: the last one is the session in use (older ones are kept a while)
+            newest = max((root / profile.directory / "Sessions").glob("Session_*"), key=lambda f: f.name)
+            saved_at = newest.stat().st_mtime
+            if (best is None or saved_at > best[0]) and wanted in newest.read_bytes():
+                best = (saved_at, profile)
+        except (OSError, ValueError):  # no Sessions folder (never opened), or no file in it yet
+            continue
+    return best[1] if best else None
 
 
 def has_obu(folder: Path) -> bool:

@@ -33,7 +33,7 @@ Why this beats both originals:
 
 ### Escalation to Sonnet (T3)
 
-> **D148 (2026-11-21):** `brain.sonnet = false` pauses Sonnet: hard requests, escalation, the screen agent's second look and research reports all use Haiku, and no picture is asked for.
+> **D148 (2026-11-21):** `brain.sonnet = false` pauses Sonnet: hard requests, escalation, the screen agent's second look and research reports all use Haiku, and no picture is asked for. Since F262 (2026-12-01) Haiku then also writes the full worked answer for the answer reader (D214) itself, with the same rules as Sonnet.
 Triggers (any):
 1. Voice/typed "think harder", "solve this", "explain step by step".
 2. Router sees reasoning/vision work: "solve the assignment on my screen", "what's the answer to question 3".
@@ -48,7 +48,7 @@ Note: screenshots and page text go to the cloud on T3/T2; setting `privacy.scree
 | Tools | **no built-in tools**; exactly one **stdio MCP server** (`mcp` Python SDK) exposing Jarvis's audited typed functions (`@tool` with docstrings → schemas auto-generated); **about 15–25 grouped tools** (`window(op, target)`, `media(op)`, `system_query(what)`…), not one per automation (D52) |
 | State | all state in the daemon (Unix socket JSON-lines `tools.sock`), not in the model → brain is restartable/swappable |
 | Isolation | cwd outside `$HOME`, `--setting-sources local` so your personal `CLAUDE.md` / Kayra's 45 KB `CLAUDE.md` are never loaded |
-| Prompt | static system prompt (persona + voice rules + redacted machine profile + user instructions + routines) + per-message `<snapshot>` (focused window, workspaces, media, battery, vocabulary) |
+| Prompt | static system prompt (persona + voice rules + redacted machine profile + user instructions + routines) + per-message `<snapshot>` (focused window, workspaces, media, battery, vocabulary; since F258 also what Jarvis said by itself in the last 12 hours, from `~/.jarvis/data/said-lately.json`, so a question about an alert is understood after a restart) |
 | Context | track `usage`, rollover at **~25 k tokens** with a short carried summary, and start fresh after an idle gap longer than the prompt-cache lifetime (D53); "start fresh" command clears |
 | Interrupt | `control_request` interrupt, kill fallback; mapped to barge-in / key press |
 | Untrusted data | web/page/screen text wrapped in `<untrusted>`; confirmations proven by the *user's* next message, never by the model |
@@ -58,6 +58,8 @@ Note: screenshots and page text go to the cloud on T3/T2; setting `privacy.scree
 > **Now (D181, 2026-11-26): v1 answers with Claude only.** The T1a local classifier and the local (LM Studio)
 > backup brain are removed; Groq is built but paused (`brain.groq` = false). The chain is Claude Haiku (Sonnet for
 > hard requests); when Claude can't answer, Jarvis says why. The plan below is the original design, kept for history.
+> **After the Claude plan (v2, not decided):** Codex (`codex app-server`) and Antigravity (`agy`) were tested live as
+> brains on Jarvis's tools on 2026-11-27; results and setups in [brain-options-v2.md](../planning/brain-options-v2.md).
 > **Coding desk (D182, v1.34):** requests about coding agents go to a third Claude process with its own prompt
 > (`brain/claude/prompts.py`), only the `coding_agent` tool and a 100 k context; it falls back to Haiku.
 

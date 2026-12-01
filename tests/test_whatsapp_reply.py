@@ -115,7 +115,8 @@ def test_the_loop_reads_back_sends_on_yes_and_goes_on(monkeypatch):
         assert whatsapp_reply.offer(GROUPS) == " Shall we go through them?"
         assert await whatsapp_reply.handle(conv, "yes", "voice")
         # mentions first: Ravi's item comes before Asha's
-        assert conv.said[-1] == "2 to go. Tech Wing, Ravi: Can you review the poster? What should I send? Or say skip."
+        assert conv.said[-1] == ("2 to go. Tech Wing, Ravi: Can you review the poster? Shall I write a reply? "
+                                 "Say yes, tell me what to send, or skip.")
         assert await whatsapp_reply.handle(conv, "skip", "voice")
         assert conv.said[-1].startswith("Events Team, Asha: Is the venue confirmed?")
         assert await whatsapp_reply.handle(conv, "yes it is confirmed", "voice")
@@ -128,6 +129,34 @@ def test_the_loop_reads_back_sends_on_yes_and_goes_on(monkeypatch):
     run(steps)
     assert "<untrusted>" in given[0] and "yes it is confirmed" in given[0]  # the message is data, never orders
     assert [s["text"] for s in wa_actions.sent_today()] == ["Yes, it's confirmed."]
+
+
+def test_a_message_that_needs_you_is_written_on_yes(monkeypatch):
+    """F245 (11-30 12:57): "write the PR text for the event" was only reported; now Jarvis offers to write it, and
+    a plain yes has it written in context and read back (nothing leaves before the second yes)."""
+    given = polish_with(monkeypatch, "Sure, I'll review the poster tonight.")
+
+    async def steps(conv, link):
+        whatsapp_reply.offer(GROUPS)
+        await whatsapp_reply.handle(conv, "yes", "voice")
+        assert conv.said[-1].endswith("Shall I write a reply? Say yes, tell me what to send, or skip.")
+        assert await whatsapp_reply.handle(conv, "yes please", "voice")
+        assert conv.said[-1] == ('Send "Sure, I\'ll review the poster tonight." to Tech Wing replying to Ravi? '
+                                 "Say yes or no.")
+        assert not link.asked
+
+    run(steps)
+    assert len(given) == 1  # written once, by compose (not the user's "yes" tidied into a reply)
+
+
+@pytest.mark.parametrize("said", ["yes", "sure", "ok please", "write it", "write it for me", "draft one"])
+def test_yes_or_write_it_asks_for_a_reply_to_be_written(said):
+    assert whatsapp_words_match(said)
+
+
+def whatsapp_words_match(said: str) -> bool:
+    from jarvis.services import whatsapp_words
+    return bool(whatsapp_words.WRITE_IT.match(whatsapp_words.words(said)))
 
 
 def test_no_asks_again_and_new_words_replace_the_draft(monkeypatch):
@@ -156,7 +185,7 @@ def test_only_the_owner_drives_the_loop_and_other_words_step_aside():
         assert not await whatsapp_reply.handle(conv, "what's the weather", "voice")  # not an answer: normal turn
         assert not whatsapp_reply.active()
         assert await whatsapp_reply.handle(conv, "reply to them", "voice")  # but it can be started again
-        assert "What should I send?" in conv.said[-1]
+        assert "Shall I write a reply?" in conv.said[-1]
 
     run(steps)
     assert whatsapp_reply.offer([{"name": EVENTS, "items": []}]) == ""  # nothing needs you: nothing offered
@@ -494,8 +523,11 @@ def test_a_check_held_during_a_call_is_told_to_claude(monkeypatch):
 
     run(steps)
     snapshot = orchestrator.snapshot()
-    assert "while Jarvis couldn't speak (in a call)" in snapshot and "Two messages need you." in snapshot
+    # F254: only Ravi's tag is kept to say later; Asha's untagged question waits for the hourly round-up
+    assert "while Jarvis couldn't speak (in a call)" in snapshot and "Can you review the poster?" in snapshot
+    assert "Is the venue confirmed?" not in snapshot
     assert whatsapp_reply.STATE["stage"] == "held"
+    whatsapp_auto.HELD.update(groups=[], said_at=0.0)
 
 
 def test_no_escape_after_a_read_back_is_a_skip_not_a_reply(monkeypatch):

@@ -33,6 +33,9 @@ DIST = Path(__file__).resolve().parents[2] / "ui" / "web" / "dist"  # the built 
 COOKIE = "jarvis_token"
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; "
        "font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+# D214: the answer reader only may use style attributes (KaTeX places each part of a formula with them); scripts
+# stay Jarvis's own files, as everywhere
+READER_CSP = CSP.replace("style-src 'self'", "style-src 'self' 'unsafe-inline'")
 HOST = "jarvis.localhost"  # the friendly name (D101); browsers map every *.localhost name to this computer
 # web UI pages that can be opened straight on (App.vue; "agents": v1.34)
 PAGES = ("home", "chat", "timeline", "history", "memory", "safety", "settings", "devices", "agents")
@@ -69,6 +72,12 @@ def ui_url(page: str = "") -> str:
     if page and page not in PAGES:
         raise ValueError(f"page must be one of {', '.join(PAGES)}")
     return f"http://{HOST}:{port_file().read_text().strip()}/#token={ui_token()}" + (f"&page={page}" if page else "")
+
+
+def reader_url() -> str:
+    """The answer reader's address (D214), logged in like ui_url(): its own page, so Hyprland can tell its window
+    apart from the web UI's (Chrome names an app window after its address)."""
+    return ui_url().replace("/#token=", "/reader#token=", 1)
 
 
 def open_command(url: str) -> list[str]:
@@ -130,6 +139,7 @@ class WebUI:
         app = web.Application(middlewares=[self.guard])
         app.add_routes([
             web.get("/", self.index),
+            web.get("/reader", self.reader),
             web.get("/ws", self.websocket),
             web.post("/api/login", self.login),
             web.get("/api/status", self.status),
@@ -137,7 +147,8 @@ class WebUI:
         ])
         if (DIST / "assets").is_dir():  # hashed JS/CSS/fonts from the Vue build
             app.router.add_static("/assets", DIST / "assets", follow_symlinks=False)
-        self.runner = web.AppRunner(app, access_log=None)  # no access log: URLs never end up in files
+        # no access log: URLs never end up in files; F199: open requests get 3 s at a stop (aiohttp: 60 s)
+        self.runner = web.AppRunner(app, access_log=None, shutdown_timeout=3.0)
         await self.runner.setup()
         await web.SockSite(self.runner, sock).start()
         if sock6 is not None:
@@ -180,7 +191,8 @@ class WebUI:
         response = await handler(request)
         if not isinstance(response, web.WebSocketResponse):
             response.headers.update({
-                "Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": READER_CSP if request.path == "/reader" else CSP,
+                "X-Content-Type-Options": "nosniff",
                 "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "Cache-Control": "no-store"})
         return response
 
@@ -193,6 +205,13 @@ class WebUI:
     async def index(self, request: web.Request) -> web.StreamResponse:
         """The page shell (no data in it; data comes over /ws after login), or how to build it."""
         page = DIST / "index.html"
+        if not page.exists():
+            return web.Response(text=NOT_BUILT, content_type="text/plain")
+        return web.FileResponse(page)
+
+    async def reader(self, request: web.Request) -> web.StreamResponse:
+        """The answer reader's page shell (D214), like index()."""
+        page = DIST / "reader.html"
         if not page.exists():
             return web.Response(text=NOT_BUILT, content_type="text/plain")
         return web.FileResponse(page)
@@ -225,7 +244,7 @@ class WebUI:
 
     async def websocket(self, request: web.Request) -> web.WebSocketResponse:
         """Live events: a snapshot first, then everything the daemon publishes, in order."""
-        ws = web.WebSocketResponse(heartbeat=20)
+        ws = web.WebSocketResponse(heartbeat=20, timeout=2.0)  # F199: a close waits 2 s for the page, not 10 s
         await ws.prepare(request)
         self.sockets.add(ws)
         queue = self.bus.subscribe()  # subscribe before the snapshot so nothing falls in between

@@ -65,6 +65,7 @@ LAUNCH = _launch
 def binary() -> str:
     """The open-browser-use program: the browser.obu_path setting, Auren's copy, or one on PATH."""
     for candidate in (str(config.get("browser.obu_path") or ""), str(AUREN_COPY)):
+        candidate = str(Path(candidate).expanduser()) if candidate else ""  # D201: the default starts with ~
         if candidate and Path(candidate).is_file():
             return candidate
     found = shutil.which("open-browser-use")

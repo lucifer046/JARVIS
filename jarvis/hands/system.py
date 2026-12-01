@@ -8,17 +8,24 @@ Questions are answered from /sys and /proc (about 1 ms, no process started) wher
 kernel already has the answer; only "what's using my CPU" asks `ps`.
 Power: shutdown / restart / sleep ask first, or are said first at safety level free (actions/system.py, D129). Kayra's
 power-target rule lives in the brain rules: "shut down" alone is never taken to mean the computer.
+
+No-lock mode (D188): system.set_no_lock(True) keeps the PC from locking by itself or sleeping for a few hours, so
+Jarvis can still work while you are away; the screensaver keeps running (hyprland.wake_screen closes it when Jarvis
+needs the screen). Both of its parts end by themselves at the set time, even if Jarvis stops.
 """
 
 import os
 import re
 import shutil
+import signal
 import socket
+import subprocess
 import time
 from datetime import datetime
 from pathlib import Path
 
-from jarvis.hands import tools
+from jarvis.core import log, paths
+from jarvis.hands import timers, tools
 
 POWER_SUPPLY = Path("/sys/class/power_supply")
 HWMON = Path("/sys/class/hwmon")
@@ -65,17 +72,120 @@ def bluetooth_devices() -> list[str]:
 # ---------- power and session ----------
 
 def power(op: str) -> str:
-    """lock | sleep | shutdown | restart. Returns what is happening, in words."""
+    """lock | sleep | shutdown | restart. Returns what is happening, in words.
+    "lock" locks even in No-lock mode (you asked for it; only the automatic lock is skipped)."""
     if op == "lock":
         if tools.have("omarchy-system-lock"):
             tools.change(["omarchy-system-lock"])
         else:
             tools.change(["loginctl", "lock-session"])
         return "Locked."
+    if op == "sleep" and no_lock_until():  # No-lock's sleep block would refuse the sleep you asked for
+        set_no_lock(False)
     command, words = {"sleep": ("suspend", "Going to sleep."), "shutdown": ("poweroff", "Shutting down."),
                       "restart": ("reboot", "Restarting.")}[op]
     tools.change(["systemctl", command])
     return words
+
+
+# ---------- No-lock mode (D188) ----------
+# Two parts, and both end by themselves at the set time, so a crash or a forgotten switch never leaves the PC open:
+# 1. a flag file in the runtime folder. The desktop's idle plugin (~/.config/omarchy/plugins/alex.idle) reads it
+#    before its automatic lock and skips the lock while line 1 (the end, epoch seconds) is in the future.
+#    Line 2 is the process id of the sleep block, so a restarted Jarvis can still end it.
+# 2. a sleep block: `systemd-inhibit … sleep <seconds>`. Omarchy locks the screen before every suspend, so a PC that
+#    sleeps wakes up locked; while the block runs the PC can't sleep and closing the lid does nothing.
+
+NO_LOCK_WHO = "Jarvis No-lock"  # how the sleep block names itself (`systemd-inhibit --list` shows it)
+LAUNCH = subprocess.Popen  # tests replace it: they never start a real sleep block
+_BLOCK: dict = {"proc": None}  # the block this Jarvis started (waited for when ended, so it leaves no zombie)
+
+
+def no_lock_file() -> Path:
+    """The flag the idle plugin reads: $XDG_RUNTIME_DIR/jarvis/no-lock (wiped at logout)."""
+    return paths.runtime_dir() / "no-lock"
+
+
+def _no_lock_lines() -> list[str]:
+    """The flag file's lines ([] when there is none)."""
+    try:
+        return no_lock_file().read_text().split()
+    except OSError:
+        return []
+
+
+def no_lock_until() -> float:
+    """When No-lock mode ends (epoch seconds); 0 when it is off or its time has passed."""
+    try:
+        until = float(_no_lock_lines()[0])
+    except (IndexError, ValueError):
+        return 0.0
+    return until if until > time.time() else 0.0
+
+
+def set_no_lock(on: bool, hours: float = 4) -> float:
+    """Turn No-lock mode on for `hours` (on again = the hours start over) or off. Returns when it ends (0 = off).
+    A reminder at the end says it is over (on the desktop, aloud and on the phone)."""
+    if tools.DRY_RUN is not None:
+        tools.DRY_RUN.append(f"no-lock {'on for ' + format(hours, 'g') + ' h' if on else 'off'}: "
+                             f"{'write' if on else 'remove'} {no_lock_file()}, "
+                             f"{'start' if on else 'end'} the systemd-inhibit sleep block")
+        return 0.0
+    # 1. end what runs now: the old sleep block and the flag, then the old end reminder
+    old = no_lock_until()
+    _end_sleep_block()
+    no_lock_file().unlink(missing_ok=True)
+    if old:
+        _reminder(lambda: timers.cancel(due=old))
+    if not on:
+        return 0.0
+    # 2. the sleep block, which ends by itself after `seconds` (sleep is its child; killed as one group)
+    if not tools.have("systemd-inhibit"):
+        raise tools.Unavailable("systemd-inhibit isn't installed")
+    seconds = max(60, round(float(hours) * 3600))
+    block = LAUNCH(["systemd-inhibit", "--what=sleep:handle-lid-switch", f"--who={NO_LOCK_WHO}",
+                    "--why=Jarvis works while you are away", "--mode=block", "sleep", str(seconds)],
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                   start_new_session=True)
+    _BLOCK["proc"] = block
+    # 3. the flag, then the reminder at the same moment (a whole second, so the reminder can be found again by it)
+    until = float(int(time.time()) + seconds)
+    no_lock_file().parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    no_lock_file().write_text(f"{int(until)}\n{block.pid}\n")
+    _reminder(lambda: timers.add(until, "No-lock mode is over: your PC locks and sleeps normally again"))
+    log.get("hands").info("no-lock on until %s", datetime.fromtimestamp(until).strftime("%H:%M"))
+    return until
+
+
+def _reminder(change) -> None:
+    """Set or cancel the end reminder. Best effort: the mode itself never fails on it (the flag and the sleep
+    block end by themselves anyway)."""
+    try:
+        change()
+    except OSError as error:
+        log.get("hands").warning("no-lock end reminder not changed: %s", error)
+
+
+def _end_sleep_block() -> None:
+    """End the sleep block named in the flag file, but only if that process id is still our systemd-inhibit (a
+    number the system gave to another program since is left alone: never kill by guess)."""
+    lines = _no_lock_lines()
+    pid = int(lines[1]) if len(lines) > 1 and lines[1].isdigit() else 0
+    try:
+        command = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+    except OSError:
+        command = ""  # already gone
+    if pid and "systemd-inhibit" in command and NO_LOCK_WHO in command:
+        try:
+            os.killpg(pid, signal.SIGTERM)  # its own session (start_new_session): the block and its sleep
+        except OSError:
+            pass
+    proc, _BLOCK["proc"] = _BLOCK["proc"], None
+    if proc is not None and proc.pid == pid:
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
 
 
 PROFILES = {"performance": "performance", "balanced": "balanced", "power saver": "power-saver",
@@ -118,14 +228,22 @@ def battery() -> str:
     return text
 
 
-def cpu_temperature() -> str:
-    """CPU temperature from the kernel's hardware sensors."""
+def _cpu_milli() -> int | None:
+    """The CPU sensor's reading in thousandths of a degree, or None when there is no CPU sensor."""
     for sensor in sorted(HWMON.glob("hwmon*")):
         if _read(sensor / "name") in CPU_SENSORS:
             milli = _read(sensor / "temp1_input")
             if milli.isdigit():
-                return f"The CPU is at {int(milli) // 1000} °C."
-    raise tools.Unavailable("no CPU temperature sensor found")
+                return int(milli)
+    return None
+
+
+def cpu_temperature() -> str:
+    """CPU temperature from the kernel's hardware sensors."""
+    milli = _cpu_milli()
+    if milli is None:
+        raise tools.Unavailable("no CPU temperature sensor found")
+    return f"The CPU is at {milli // 1000} °C."
 
 
 def memory() -> str:
@@ -178,7 +296,8 @@ def cpu_load() -> str:
 
 def numbers() -> dict:
     """The PC's state as numbers for the phone's status card (v1.32, D179): battery % and charging (None when the
-    PC has no battery), CPU busy % and memory used %. Takes ~0.2 s (the CPU sample): call it off the event loop."""
+    PC has no battery), CPU busy % and memory used %, and (D207) heat: the CPU's temperature in whole degrees (None
+    without a sensor). Takes ~0.2 s (the CPU sample): call it off the event loop."""
     cells = sorted(POWER_SUPPLY.glob("BAT*"))
     level = _read(cells[0] / "capacity") if cells else ""
     state = _read(cells[0] / "status").lower() if cells else ""
@@ -188,7 +307,8 @@ def numbers() -> dict:
     return {"battery": int(level) if level.isdigit() else None,
             # "Full" counts as charging: it is plugged in
             "charging": state in ("charging", "full") if cells else None,
-            "cpu": round(_cpu_busy()), "memory": round(used)}
+            "cpu": round(_cpu_busy()), "memory": round(used),
+            "heat": None if (milli := _cpu_milli()) is None else round(milli / 1000)}
 
 
 def top_process(by: str = "cpu") -> str:

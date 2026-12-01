@@ -12,15 +12,17 @@ import os
 import re
 from collections.abc import Callable
 
-from jarvis.actions import agent_jobs, day, diagnose, memory, registry, research
+from jarvis.actions import agent_jobs, day, diagnose, focus, memory, registry, research, study_mode
 from jarvis.actions import gate as gate_module
 from jarvis.actions.policy import LEVELS
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.core import config, log, paths, tasks
-from jarvis.hands import media, system
-from jarvis.ipc import phone_clipboard, phone_inbox
+from jarvis.hands import media, shortcuts, system
+from jarvis.ipc import phone_inbox
 from jarvis.ipc.devices import DeviceCommands
+from jarvis.ipc.panel_commands import PanelCommands
+from jarvis.ipc.reader import ReaderCommands
 from jarvis.ipc.whatsapp_commands import WhatsAppCommands
 from jarvis.services import browser as browser_service
 from jarvis.services import controls, history, learning, speaking
@@ -33,12 +35,13 @@ from jarvis.whatsapp.channel import Channel
 SWITCHES = {"text_only": ("mute_voice", "unmute_voice"), "standby": ("standby", "wake"),
             "gestures": ("gesture_on", "gesture_off")}  # v1.27: the companion panel's Gestures button
 # API keys the web UI may set (write-only: their values are never sent back to any client)
-SECRET_NAMES = ("ASSEMBLYAI_API_KEY", "GROQ_API_KEY", "ANTHROPIC_API_KEY", "NTFY_TOPIC")  # NTFY_TOPIC: v1.26
+# NTFY_TOPIC: v1.26; CALENDAR_ICS (v1.36 part 10): your Google Calendar's secret iCal address
+SECRET_NAMES = ("ASSEMBLYAI_API_KEY", "GROQ_API_KEY", "ANTHROPIC_API_KEY", "NTFY_TOPIC", "CALENDAR_ICS")
 
 logger = log.get("commands")
 
 
-class Commands(WhatsAppCommands, DeviceCommands):
+class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands):
     """The command table: name -> handler. Built by the daemon, served by ipc/socket.py and ipc/web.py."""
 
     def __init__(self, conversation: Conversation, snapshot: Callable[[], dict], stop: asyncio.Event,
@@ -184,8 +187,13 @@ class Commands(WhatsAppCommands, DeviceCommands):
             # D183, the no-cheat rule: once today's work time is used up, a phone loosens the limit only with the
             # owner's fingerprint (the `worklimit` command through /api/signed)
             raise PermissionError("your work time is used up today: loosening the limit needs your fingerprint")
+        if str(key).startswith("keys."):  # D218: a usable, free shortcut, written Hyprland's way (or ValueError)
+            value = shortcuts.check(str(key).removeprefix("keys."), str(value or ""))
         config.set_value(key, value)
         self.conv.apply_setting(key, value)
+        if str(key).startswith("keys."):  # D218: Hyprland gets the new key now, not at the next login
+            if (loaded := await asyncio.to_thread(shortcuts.apply)) != "ok":
+                logger.warning("shortcuts: %s", loaded)
         logger.info("setting %s = %r (from %s)", key, value, origin)
         return {key: config.get(key)}
 
@@ -212,6 +220,13 @@ class Commands(WhatsAppCommands, DeviceCommands):
         from jarvis.ipc import settings_schema  # here: only the phone asks for it
 
         return settings_schema.schema()
+
+    async def cmd_shortcuts(self, args: dict, origin: str) -> dict:
+        """your keyboard shortcuts (D218): [{name, keys, default, does}] and whether Hyprland loads them (installed)"""
+        return {"installed": await asyncio.to_thread(shortcuts.installed),
+                "keys": [{"name": name, "keys": keys, "default": shortcuts.ACTIONS[name][0],
+                          "does": shortcuts.ACTIONS[name][1].removeprefix("Jarvis: ")}
+                         for name, keys in shortcuts.current().items()]}
 
     async def cmd_set_secret(self, args: dict, origin: str) -> str:
         """name=… value=… store an API key in ~/.jarvis/config/secrets.env (empty value removes it)"""
@@ -342,15 +357,26 @@ class Commands(WhatsAppCommands, DeviceCommands):
         return {**found, "playing": playing, "tasks": running, "level": str(config.get("safety.level")),
                 "day": day.status()}  # v1.35: the card's work line
 
-    async def cmd_clipboard_sync(self, args: dict, origin: str) -> str:
-        """on=true|false the PC's clipboard to this phone automatically (D180); on needs the fingerprint"""
-        kind, _, device_id = origin.partition(":")
-        if kind not in ("remote", "signed") or not device_id:
-            raise PermissionError("only a paired phone turns this on or off, for itself")
-        on = bool(args.get("on"))
-        if on and kind != "signed":  # every copy, passwords included, would go there: the owner's finger first
-            raise PermissionError("turning this on needs your fingerprint")
-        return phone_clipboard.switch(device_id, on)
+    async def cmd_modes(self, args: dict, origin: str) -> dict:
+        """what is running for the phone's Home line (D207): study_until, focus_until (epoch s, 0 = not running)"""
+        study = round(float(study_mode.load().get("until") or 0)) if study_mode.active() else 0
+        return {"study_until": study, "focus_until": round(focus.until()) if focus.active() else 0}
+
+    async def cmd_quick_state(self, args: dict, origin: str) -> dict:
+        """what the phone's toggle tiles show (D190): speaker_muted, mic_muted, playing (true / false, or null when
+        the PC can't tell, e.g. no player running)"""
+        def read(look) -> bool | None:
+            """One state; None instead of an error (the tile then shows its plain look)."""
+            try:
+                return bool(look())
+            except Exception:  # no sound server, no session bus, a tool missing
+                return None
+
+        def all_three() -> dict:
+            """The three reads (a few ms each: pactl / wpctl and one D-Bus call per player)."""
+            return {"speaker_muted": read(lambda: media.audio(media.SPEAKER)[1]),
+                    "mic_muted": read(lambda: media.audio(media.MIC)[1]), "playing": read(media.playing)}
+        return await asyncio.get_running_loop().run_in_executor(None, all_three)
 
     async def cmd_inbox(self, args: dict, origin: str) -> list:
         """the phone's inbox under the bell (D179): items newer than after=<id>, titles only, oldest first"""

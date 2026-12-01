@@ -8,7 +8,11 @@
     screen.peek(workspace="2", fmt="jpeg")        # another workspace or one window, for the phone (v1.32, D177)
 
 How text is read (D55): `grim` takes only the focused window, at 2 image pixels per screen point
-(sharp text on a normal screen; this laptop is already 2.25×), then the picture is turned grey
+(sharp text on a normal screen; this laptop is already 2.25×). F264: the window's OWN picture (`grim -T`, its
+toplevel id), not the screen where it sits, so a window on top (the answer reader beside the hover bot) can't hide
+part of it (12-01: a quiz's options were under the reader); it comes at the window's own scale (2.25 here). When
+the focused window is Jarvis's own (you just resized the reader), the window you used before it is read. Then the
+picture is turned grey
 and, on a dark theme, inverted to dark-on-light — Tesseract reads that ~40 % faster with the same
 accuracy (measured on your screen). Tesseract runs on the CPU, ~0.5–0.8 s per window.
 
@@ -56,26 +60,56 @@ class Word:
 
 # ---------- taking pictures ----------
 
-def _area() -> tuple[int, int, int, int, str]:
-    """(x, y, width, height, title) of the focused window, or of the focused screen if none."""
+def _own(client: dict) -> bool:
+    """Is this window one of Jarvis's own (the answer reader, the web UI)?"""
+    return any(name in str(client.get("class", "")).lower() for name in hyprland.OWN_CLASSES)
+
+
+def _target() -> dict | None:
+    """The window to read: the focused one, or (F264) when that is Jarvis's own, the one used before it on the same
+    workspace (clicking the reader's grip focuses the reader, but "the question on my screen" is the window under)."""
     window = hyprland.ask("activewindow")
-    if isinstance(window, dict) and window.get("address"):
+    if not (isinstance(window, dict) and window.get("address")):
+        return None
+    if not _own(window):
+        return window
+    here = str((window.get("workspace") or {}).get("name", ""))
+    others = [c for c in hyprland.ask("clients") if c.get("mapped", True) and not c.get("hidden") and not _own(c)
+              and str((c.get("workspace") or {}).get("name", "")) == here]
+    return min(others, key=lambda c: int(c.get("focusHistoryID", 99)), default=window)
+
+
+def _area(with_id: bool = False) -> tuple:
+    """(x, y, width, height, title) of the window to read (_target), or of the focused screen if none; with_id adds
+    the window's toplevel id for `grim -T` ('' for the screen)."""
+    window = _target()
+    if window is not None:
         (x, y), (w, h) = window["at"], window["size"]
-        return x, y, w, h, str(window.get("title", ""))
+        found = (x, y, w, h, str(window.get("title", "")))
+        return (*found, str(window.get("stableId") or "")) if with_id else found
     monitor = next((m for m in hyprland.ask("monitors") if m.get("focused")), None)
     if monitor is None:
         raise tools.Unavailable("no screen found")
-    return (monitor["x"], monitor["y"], round(monitor["width"] / monitor["scale"]),
-            round(monitor["height"] / monitor["scale"]), "the screen")
+    found = (monitor["x"], monitor["y"], round(monitor["width"] / monitor["scale"]),
+             round(monitor["height"] / monitor["scale"]), "the screen")
+    return (*found, "") if with_id else found
 
 
-def _grab(x: int, y: int, w: int, h: int, file: Path) -> None:
-    """grim: the area x,y w×h (screen points) at SCALE pixels per point, as a PPM file."""
+def _grab(x: int, y: int, w: int, h: int, file: Path, ident: str = "") -> bool:
+    """grim, as a PPM file: the window's own picture when its toplevel id is known (F264: nothing on top of it is
+    in it; True), else the screen area x,y w×h at SCALE pixels per point (False)."""
+    if ident:
+        try:
+            tools.read(["grim", "-T", ident, "-t", "ppm", str(file)], timeout=10)
+            return True
+        except RuntimeError:  # an older grim or compositor: the screen area, as before
+            pass
     tools.read(["grim", "-s", str(SCALE), "-g", f"{x},{y} {w}x{h}", "-t", "ppm", str(file)], timeout=10)
+    return False
 
 
-def _prepare(ppm: Path, pgm: Path) -> None:
-    """Colour PPM -> grey PGM, inverted when the picture is mostly dark (dark theme, D55)."""
+def _prepare(ppm: Path, pgm: Path) -> int:
+    """Colour PPM -> grey PGM, inverted when the picture is mostly dark (dark theme, D55). Returns its width."""
     import numpy as np  # loaded only when reading the screen (numpy comes with the speech models)
 
     data = ppm.read_bytes()
@@ -85,6 +119,7 @@ def _prepare(ppm: Path, pgm: Path) -> None:
     if grey.mean() < 128:
         grey = 255 - grey
     pgm.write_bytes(b"P5\n%d %d\n255\n" % (width, height) + grey.astype(np.uint8).tobytes())
+    return width
 
 
 # ---------- reading ----------
@@ -95,32 +130,38 @@ def read_window(paragraphs: bool = False) -> tuple[list[Word], str]:
     Tesseract's reading order, so a side panel (a call's chat) comes out as one block instead of its lines being
     mixed with the rest of the window. The default (--psm 11, sparse text) finds lone buttons and labels best,
     which is what clicking by text needs."""
-    x, y, w, h, title = _area()
+    hyprland.wake_screen()  # D188: the screensaver would be in the picture
+    x, y, w, h, title, ident = _area(with_id=True)
     folder = paths.folder("cache") / "screen"
     folder.mkdir(exist_ok=True)
     stamp = f"{time.time_ns()}"
     ppm, pgm = folder / f"{stamp}.ppm", folder / f"{stamp}.pgm"
     try:
-        _grab(x, y, w, h, ppm)
-        _prepare(ppm, pgm)
+        own_picture = _grab(x, y, w, h, ppm, ident)
+        width = _prepare(ppm, pgm)
         tsv = tools.read(["tesseract", str(pgm), "stdout", "--psm", "3" if paragraphs else "11", "-l", "eng", "tsv"],
                          timeout=OCR_TIMEOUT_S)
     finally:
         ppm.unlink(missing_ok=True)
         pgm.unlink(missing_ok=True)
-    return [word for word in parse_tsv(tsv, x, y) if not _on_overlay(word)], title
+    # the window's own picture comes at its own scale (2.25 here), the screen area at SCALE: measured, not assumed
+    words = parse_tsv(tsv, x, y, width / w if own_picture and w else SCALE)
+    if own_picture and paragraphs:  # read for a brain: nothing of Jarvis is in the window's own picture
+        return words, title
+    # a screen area may show Jarvis's overlay; and a word to CLICK must never sit under Jarvis's overlay or reader
+    return [word for word in words if not _on_overlay(word)], title
 
 
-def parse_tsv(tsv: str, left: float, top: float) -> list[Word]:
-    """Tesseract's TSV -> Words in screen coordinates (image pixels / SCALE + the area's corner)."""
+def parse_tsv(tsv: str, left: float, top: float, scale: float = SCALE) -> list[Word]:
+    """Tesseract's TSV -> Words in screen coordinates (image pixels / scale + the area's corner)."""
     words = []
     for row in csv.DictReader(io.StringIO(tsv), delimiter="\t", quoting=csv.QUOTE_NONE):
         text = (row.get("text") or "").strip()
         confidence = float(row.get("conf") or -1)
         if not text or confidence < MIN_CONFIDENCE:
             continue
-        words.append(Word(text, confidence, left + int(row["left"]) / SCALE, top + int(row["top"]) / SCALE,
-                          int(row["width"]) / SCALE, int(row["height"]) / SCALE,
+        words.append(Word(text, confidence, left + int(row["left"]) / scale, top + int(row["top"]) / scale,
+                          int(row["width"]) / scale, int(row["height"]) / scale,
                           (int(row["block_num"]), int(row["par_num"]), int(row["line_num"]))))
     return words
 
@@ -135,14 +176,21 @@ def _on_overlay(word: Word) -> bool:
 
 
 def _overlay_boxes() -> list[tuple[int, int, int, int]]:
-    """Where Jarvis's overlay is on screen (from Hyprland's layer list)."""
+    """Where Jarvis's overlay and its own windows are on screen (Hyprland's layer and window lists)."""
     try:
         layers = hyprland.ask("layers")
     except (tools.Unavailable, RuntimeError):
         return []
-    return [(layer["x"], layer["y"], layer["w"], layer["h"]) for monitor in layers.values()
-            for level in monitor.get("levels", {}).values() for layer in level
-            if str(layer.get("namespace", "")).startswith(OWN_LAYER) and layer.get("namespace") not in SEE_THROUGH]
+    boxes = [(layer["x"], layer["y"], layer["w"], layer["h"]) for monitor in layers.values()
+             for level in monitor.get("levels", {}).values() for layer in level
+             if str(layer.get("namespace", "")).startswith(OWN_LAYER) and layer.get("namespace") not in SEE_THROUGH]
+    # F264: and Jarvis's own windows in view (the answer reader): a click there would land on Jarvis
+    try:
+        clients = hyprland.ask("clients")
+    except (tools.Unavailable, RuntimeError):
+        clients = []
+    return boxes + [(*c["at"], *c["size"]) for c in clients if isinstance(c, dict) and _own(c)
+                    and c.get("visible", True) and not c.get("hidden") and "at" in c and "size" in c]
 
 
 def lines(words: list[Word], reading_order: bool = False) -> list[str]:
@@ -191,12 +239,20 @@ def window_picture() -> tuple[bytes, str]:
 
     Kept in memory only: the file grim writes is deleted at once, nothing is saved.
     """
-    x, y, w, h, title = _area()
+    hyprland.wake_screen()  # D188: the screensaver would be in the picture
+    x, y, w, h, title, ident = _area(with_id=True)
     folder = paths.folder("cache") / "screen"
     folder.mkdir(exist_ok=True)
     file = folder / f"{time.time_ns()}.png"
     try:
-        tools.read(["grim", "-s", "1", "-g", f"{x},{y} {w}x{h}", str(file)], timeout=10)
+        try:  # F264: the window's own picture, so the reader on top can't hide the question
+            if not ident:
+                raise RuntimeError("no toplevel id")
+            # the window's own picture is at the screen's scale (2.25 here): back to 1 pixel per point, as before
+            scale = next((float(m.get("scale") or 1) for m in hyprland.ask("monitors") if m.get("focused")), 1.0)
+            tools.read(["grim", "-T", ident, "-s", f"{1 / scale:.4f}", str(file)], timeout=10)
+        except RuntimeError:
+            tools.read(["grim", "-s", "1", "-g", f"{x},{y} {w}x{h}", str(file)], timeout=10)
         return file.read_bytes(), title
     finally:
         file.unlink(missing_ok=True)
@@ -253,6 +309,7 @@ def screen_shot() -> Shot:
     """The focused screen, PICTURE_WIDTH pixels wide, with a labelled grid so the model reads positions off the
     picture instead of guessing them (Auren's lesson). Points map back to the pointer's own layout points
     (Shot.to_screen), so a 2.25x screen has no scaling error. Kept in memory; the file is deleted."""
+    hyprland.wake_screen()  # D188: the screensaver would be in the picture
     import numpy as np  # loaded only when the agent looks
 
     monitor, shown = screen_windows()
@@ -337,6 +394,7 @@ def on_own_layer(x: int, y: int) -> bool:
 
 def save_screenshot(what: str = "screen") -> Path:
     """screen | window | region (you drag a box). Saved in ~/.jarvis/data/screenshots and copied."""
+    hyprland.wake_screen()  # D188: the screensaver would be in the picture
     folder = paths.folder("data") / "screenshots"
     folder.mkdir(exist_ok=True)
     file = folder / time.strftime("screenshot-%Y%m%d-%H%M%S.png")
@@ -364,6 +422,7 @@ def phone_picture(width: int = 1080) -> tuple[bytes, str]:
     """(JPEG bytes, "") of the focused screen, `width` pixels wide, for a paired phone; or (b"", title) when a
     private window (password manager, bank, payment, sign-in) is showing: then nothing is taken at all.
     Kept in memory only: grim's file (in the runtime folder) is deleted at once."""
+    hyprland.wake_screen()  # D188: the screensaver would be in the picture
     monitor, shown = screen_windows()
     private = private_window(shown)
     if private:
@@ -423,6 +482,7 @@ def peek(workspace: str = "", app: str = "", fmt: str = "jpeg", sharing: bool = 
     Refuses (PermissionError) a locked PC, a minimized window, and switching during a screen share (`sharing`:
     the call would see the other workspace). The caller decides what to do with a private window (Peek.private).
     Always switches back, refocuses the same window and restores the slide, whatever fails in between."""
+    hyprland.wake_screen()  # D188: the screensaver would be in the picture
     if hyprland.locked():
         raise PermissionError("your PC is locked, so I can't see it")
     shown = _shown()

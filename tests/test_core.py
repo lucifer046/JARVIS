@@ -91,3 +91,10 @@ def test_doctor_runs(temp_jarvis_home):
     cli.start()
     checks = cli.doctor_checks()
     assert any(what == "config.toml parses" and status == cli.OK for status, what, _ in checks)
+
+
+def test_ctl_set_takes_both_styles():
+    """F217 (11-26 23:49): "ctl set key=worktime.study_words value=[…]" was refused as an unknown setting."""
+    assert cli.ctl_args("set", ["voice.speed", "1.2"]) == {"key": "voice.speed", "value": 1.2}
+    assert cli.ctl_args("set", ["key=worktime.study_words", 'value=["lecture"]']) == \
+        {"key": "worktime.study_words", "value": ["lecture"]}

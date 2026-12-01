@@ -16,7 +16,7 @@ from jarvis.actions import share
 from jarvis.actions.gate import Outcome
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
-from jarvis.core import config, log
+from jarvis.core import config, log, paths
 from jarvis.hands import keymouse
 from jarvis.services import brain_turn, dictation, learning, whatsapp, whatsapp_direct, whatsapp_reply
 from jarvis.services.gesture import host as gesture_host
@@ -71,6 +71,12 @@ async def run(conv, action: str, origin: str, arg: str = "") -> None:
         conv.bus.publish("log", level="info", text="WhatsApp stopped: auto groups back to draft")
         await conv.speak(f"WhatsApp stopped. {was_auto} auto group{'s' if was_auto != 1 else ''} back to drafts."
                          if was_auto else "WhatsApp stopped. No group was sending by itself.")
+    elif action == "reader":  # D218: ipc/reader.py opens it (services can't import ipc: the bus carries it)
+        if any((paths.folder("data") / "answers").glob("answer-*.md")):
+            conv.bus.publish("reader_open", origin=origin)
+            await conv.speak("Here's your last answer.")
+        else:
+            await conv.speak("There's no full answer yet. Ask me to explain something.")
     elif action == "panic":  # safety.md §4b: drop everything (the same as Super+A, D130)
         await conv.stop_everything(origin)
     elif action == "undo":
@@ -217,7 +223,16 @@ async def answer(conv, yes: bool, origin: str, token: str | None = None, signed:
                           "again with the changed words.")
         await conv.speak("Okay, not sent. What should I change?")
         return outcomes
+    # F208 (log 2026-11-27 01:22): a command Claude asked to run ("why is Antigravity crashing?" -> coredumpctl) was
+    # run on your yes, but what it means was said only in the next, unrelated turn. A long output (one that would be
+    # shown, not spoken: speaking.report, F13) is shown, and Claude explains it now (shell.run comes only from
+    # Claude's shell tool). A short one is still simply said
+    output = [o for o in outcomes if yes and o.kind == "shell.run" and o.status == "done"
+              and (len(o.message) > 160 or "\n" in o.message)]
     for outcome in outcomes:
+        if outcome in output:
+            conv.bus.publish("answer", text=outcome.message)
+            continue
         await conv.report(outcome)
     if asked:  # the WhatsApp reply loop's read-back: it goes on, whether you spoke or pressed a button
         await whatsapp_reply.after_answer(conv, asked.token, yes, outcomes, origin)
@@ -227,6 +242,10 @@ async def answer(conv, yes: bool, origin: str, token: str | None = None, signed:
         else:
             orchestrator.note("The later steps of that request were not done (the first step didn't happen).")
             await conv.speak("So I didn't do the rest of that request either.")
+    if output:
+        orchestrator.note("The command you asked for ran. Answer the user's request with its output now:\n"
+                          + orchestrator.untrusted("\n".join(o.message for o in output)))
+        await brain_turn.think(conv, "Yes.", origin)
     return outcomes
 
 

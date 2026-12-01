@@ -11,7 +11,8 @@ The loop goes through two kinds of items, drafts first:
            one, or later?" ("send all" = ONE question for all of them: the owner's choice each time, D103 #6)
   needs    a `needs_you` message. When the sorter suggested a reply (D114): "Sir, should I send this reply: '…'?
            Or if you have something to reply, please speak it." (yes sends it; your own words replace it).
-           Without a suggestion: "What should I send?", and your next words are the reply
+           Without a suggestion: "Shall I write a reply? Say yes, tell me what to send, or skip." (F245): a yes
+           or "write it" has Jarvis write it from the chat; any other words are the reply
 Stages: offer -> (batch) -> reply -> confirm -> next item. In every stage: "skip" (next item), "later" / "stop" /
 "cancel" (ends the loop), "no" (another try); new words while asked replace the reply. A clear request for Jarvis
 ("open X group", "close WhatsApp") is not a reply: the loop steps aside, and "reply to them" resumes it.
@@ -355,6 +356,8 @@ async def _dictated(conv, text: str, origin: str) -> None:
     something funny", "you decide": D108). Then the gate reads it back and asks."""
     item = current()
     style = whatsapp_compose.style_asked(text)
+    if not style and item["kind"] == "needs" and not item.get("draft") and phrases.WRITE_IT.match(phrases.words(text)):
+        style = "contextual"  # F245: the yes to "Shall I write a reply?"
     if style:
         try:
             written = await whatsapp_compose.compose(item, style, text, item["context"], item["group"])
@@ -466,8 +469,8 @@ async def _next(conv, origin: str) -> None:
         await conv.speak(said)
         await _ask(conv, item, item["draft"], origin, f"Sir, should I send this reply: \"{item['draft']}\"? "
                                                      "Or if you have something to reply, please speak it.")
-    else:
-        await conv.speak(f"{said} What should I send? Or say skip.")
+    else:  # F245 (11-30): a request like "write the PR text" was only reported; Jarvis offers to write it
+        await conv.speak(f"{said} Shall I write a reply? Say yes, tell me what to send, or skip.")
 
 
 async def _remind_answer(conv, origin: str, control: str) -> bool:

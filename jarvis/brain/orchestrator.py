@@ -23,7 +23,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from jarvis.actions import agent_jobs, browser, memory, routines
+from jarvis.actions import agent_jobs, agents, browser, memory, routines
 from jarvis.actions.registry import Action
 from jarvis.brain import router
 from jarvis.brain.chat_api import ChatAgent, ProviderError
@@ -57,7 +57,9 @@ class Decision:
 
 # the brains (made on first use), news for them, the last thing acted on, and who is answering now
 _STATE: dict = {"claude": None, "sonnet": None, "coding": None, "groq": None, "notes": [], "target": None,
-                "answering": None, "focus": {}}  # focus: name -> (text, until), see focus()
+                "answering": None, "focus": {},  # focus: name -> (text, until), see focus()
+                "desk_asked": 0.0}  # F205: until when an answer goes back to the coding desk that asked
+DESK_ANSWER_S = 90  # how long the coding desk's question stays open ("which project?" ... "it's workspace 2")
 FOLLOW_UP_S = 120  # "close it" means the last window/app Jarvis acted on, for this long after the action
 # T3 triggers you can say (brain.md §1); Haiku's escalate tool is the other way in
 HARD = re.compile(r"\b(?:think (?:harder|hard|carefully|properly|it through)|step by step|solve (?:this|it|that|"
@@ -110,6 +112,13 @@ def is_instant(sentence: str) -> bool:
     return isinstance(found, Decision) and found.tier == "rule"
 
 
+def step_action(sentence: str, origin: str = "cli") -> Action | None:
+    """One instant command as its Action ("go to workspace 2" -> workspace.go {number: 2}); None when it isn't one
+    (or only says something). A scene's steps and v1.36's suggested routines (services/suggest.py) both use it."""
+    part = rules.match(sentence, last_target())
+    return Action(part[0], part[1], origin) if part and part[0] != "say" else None
+
+
 _SCENE = re.compile(r"(?:run|start|begin|activate|switch to|go into|enter)? ?(?:the |my )?(.+?) (?:mode|scene|routine)|"
                     r"(?:run|start) (?:the )?(?:scene|routine) (.+)")
 
@@ -126,15 +135,14 @@ def _scene(text: str) -> Decision | None:
         return None
     actions = []
     for step in steps:
-        part = rules.match(step, last_target())
-        if not part or part[0] == "say":
+        if (action := step_action(step)) is None:
             return Decision("rule", "say", text, args={"text": f"The {name} scene has a step I can't do now: {step}."})
-        actions.append(Action(part[0], part[1]))
+        actions.append(action)
     return Decision("rule", actions[0].kind, text, args=actions[0].args, actions=actions if len(actions) > 1 else [])
 
 
 # D182: a request about the coding agents goes to the coding desk, so Jarvis's own context never fills with code talk
-CODING = re.compile(r"\b(?:claude code|cloud code|codex|coding agents?|agents?|herdr)\b")
+CODING = re.compile(r"\b(?:claude code|cloud code|codex|anti ?gravity|agy|coding agents?|agents?)\b")
 
 
 def is_coding(text: str) -> bool:
@@ -142,14 +150,42 @@ def is_coding(text: str) -> bool:
     return bool(CODING.search(control.normalise(text)))
 
 
+def _to_desk(text: str) -> bool:
+    """Does this turn go to the coding desk: words about the agents, (F205, log 2026-11-27 01:23) the answer
+    to a question the coding desk asked just before ("It's workspace 2" has no agent word; used once), or (F212)
+    the answer to an agent's question Jarvis said in the last few minutes."""
+    answering = time.monotonic() < _STATE["desk_asked"]
+    _STATE["desk_asked"] = 0.0
+    # F212: Jarvis just said an agent's question ("trust this folder? 1: No 2: Yes"): "yes, trust it" answers it
+    return is_coding(text) or answering or bool(agents.asked())
+
+
 def is_hard(text: str) -> bool:
     """Does the request ask for harder thinking (T3, Sonnet)?"""
     return bool(HARD.search(control.normalise(text)))
 
 
+# F263: a study question (the answer reader should get the full explanation): "explain the concept", "this question",
+# "how does the variance matter", "how to calculate", "what is the difference between"
+STUDY = re.compile(r"\b(?:explain|concept|assignment|homework|quiz|exam|question|derive|calculate|intuition|"
+                   r"(?:how|why) (?:does|do|is|are|did|the)\b.*\b(?:work|matter|matters|happen|differ)|"
+                   r"what is the difference|difference between)\b")
+
+
+def is_study(text: str) -> bool:
+    """Does the request sound like a study question (a full answer in the reader is wanted)?"""
+    return bool(STUDY.search(control.normalise(text)))
+
+
 def wants_screen(text: str) -> bool:
     """Is this a hard request about what is on the screen (Sonnet may need a picture)?"""
     return is_hard(text) and bool(SCREEN.search(control.normalise(text)))
+
+
+def resting_until() -> float:
+    """When Claude, Jarvis's everyday brain, may answer again after a rest (0.0 when it isn't resting): v1.36 part 7
+    says a long rest out loud."""
+    return router.resting_until("claude")
 
 
 def unavailable(hard: bool = False) -> str:
@@ -199,7 +235,7 @@ async def think(text: str, run_tool, hard: bool = False, picture: bytes | None =
     Raises BrainError when none could answer, or when one failed halfway (never spliced, never repeated).
     """
     reasons, limited = [], True
-    for provider in [only] if only else router.chain(hard, coding=not hard and is_coding(text)):
+    for provider in [only] if only else router.chain(hard, coding=not hard and _to_desk(text)):
         why = router.unavailable(provider)
         if why:
             reasons.append(why)
@@ -209,11 +245,16 @@ async def think(text: str, run_tool, hard: bool = False, picture: bytes | None =
         _STATE["answering"] = provider
         try:
             yield ("provider", provider)
+            said = []
             async with contextlib.aclosing(_ask(provider, text, run_tool, picture)) as events:  # F30: see _ask
                 async for kind, value in events:
                     started = started or kind in ("text", "tool")
+                    if kind == "text":
+                        said.append(str(value))
                     yield (kind, value)
             router.succeeded(provider)
+            if provider == "coding" and "?" in "".join(said):  # F205: its question's answer comes back to it
+                _STATE["desk_asked"] = time.monotonic() + DESK_ANSWER_S
             return
         except (BrainError, ProviderError, hand_tools.Unavailable, OSError) as error:
             kind = error.kind if isinstance(error, ProviderError) else (

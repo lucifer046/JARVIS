@@ -297,3 +297,70 @@ def test_a_failure_or_refusal_makes_the_character_crash_but_your_own_no_does_not
     assert _report(Outcome("denied", "I won't do that: it is blocked.")) == ["refused"]
     assert _report(Outcome("failed", "Okay, I won't.")) == []
     assert _report(Outcome("done", "Opened Firefox.")) == []
+
+
+# ---------- the bar panel's new design (D202) ----------
+
+def test_the_panel_command_gives_the_today_block(monkeypatch):
+    """`ctl panel`: today's numbers, the study pace, focus, held, the next deadline and the agents (names only)."""
+    from jarvis.actions import agents, day, focus, study
+    from jarvis.hands.coding_agents import Agent
+    from jarvis.ipc import panel_commands
+    from jarvis.services import delivery
+    day.forget_loaded()
+    day.today().update(work=2 * 3600, study=40 * 60, active_from=time.time() - 3600)
+    monkeypatch.setattr(agents, "live", lambda: [Agent("", "codex", "blocked", "/home/me/site", pid=5)])
+    monkeypatch.setattr(focus, "active", lambda now=None: True)
+    monkeypatch.setattr(focus, "until", lambda: time.time() + 600)
+    monkeypatch.setattr(study, "upcoming", lambda days: [{"text": "DBMS exam " + "x" * 100, "valid_until": 2e9}])
+    delivery.STATE["held"].append(delivery.Item("agents", "x"))
+    found = panel_commands.panel_state()
+    assert found["day"]["work_s"] == 7200 and found["held"] == 1 and found["focus_until"] > time.time()
+    assert found["study"]["goal_s"] == config.get("worktime.study_goal_minutes") * 60
+    assert found["next"]["text"].startswith("DBMS exam") and len(found["next"]["text"]) == 80
+    assert found["agents"] == [{"label": "Codex in site", "status": "blocked", "trust": False}]
+
+
+def test_held_says_what_was_held_and_forgets_it():
+    from jarvis.ipc.panel_commands import PanelCommands
+    from jarvis.services import delivery
+
+    class Conv:
+        def __init__(self):
+            self.bus, self.spoken, self.started = Bus(), [], []
+
+        async def cancel(self, origin):
+            pass
+
+        async def speak(self, text):
+            self.spoken.append(text)
+
+        def begin(self, work, origin, kind):
+            self.started.append(asyncio.ensure_future(work))
+
+    commands = PanelCommands()
+    commands.conv = Conv()
+    delivery.STATE["held"].append(delivery.Item("agents", "x", brief="Codex finished in site"))
+
+    async def scenario():
+        words = await commands.cmd_held({}, "cli")
+        await asyncio.gather(*commands.conv.started)
+        return words, await commands.cmd_held({}, "cli")
+
+    words, again = asyncio.run(scenario())
+    assert words == "Held for you: Codex finished in site." and commands.conv.spoken == [words]
+    assert again == "Nothing is held."
+
+
+def test_the_panel_pages_match_their_files_and_speech_stays_plain_text():
+    panel = (UI / "Panel.qml").read_text()
+    for page in ("PageHome", "PageSpeaking", "PageCharacter", "PageVoice", "PageBrain"):
+        assert f"{page} {{ id:" in panel and (UI / f"{page}.qml").is_file(), page
+    assert "PageListening" not in panel and "PageOpen" not in panel  # joined Voice / moved to the footer
+    assert not (UI / "PageListening.qml").exists() and not (UI / "PageOpen.qml").exists()
+    # the deadline and the agents' names in the Today block, and the live line, are never read as markup
+    today, home = (UI / "TodayCard.qml").read_text(), (UI / "PageHome.qml").read_text()
+    assert today.count("textFormat: Text.PlainText") >= 2 and "RichText" not in today + home
+    # the shortcuts never take the kit's own keys (h j k l move, x deletes)
+    keys = panel[panel.index("function shortcut(key)"):panel.index("function shortcut(key)") + 700]
+    assert not any(f'case "{k}"' in keys for k in "hjklx")

@@ -10,21 +10,25 @@ import time
 
 import pytest
 
+from jarvis.actions import focus
 from jarvis.actions import whatsapp as wa_actions
 from jarvis.brain import orchestrator
 from jarvis.hands import timers
-from jarvis.services import whatsapp, whatsapp_learn, whatsapp_reply
+from jarvis.services import delivery, whatsapp, whatsapp_auto, whatsapp_learn, whatsapp_reply
 from jarvis.whatsapp import community
 from tests.test_whatsapp_reply import EVENTS, run
 
 
 @pytest.fixture(autouse=True)
-def fresh_state():
-    """No loop, no sends; a demo community with one draft group."""
+def fresh_state(monkeypatch):
+    """No loop, no sends; a demo community with one draft group; no film playing full screen (never the real
+    window's state)."""
+    monkeypatch.setattr(delivery, "_fullscreen_media", lambda: False)
     whatsapp_reply.end()
     wa_actions.SENT.clear()
     community.confirm("Demo Council", [{"name": EVENTS}, {"name": "Tech Wing"}])
     community.set_mode(EVENTS, "draft")
+    whatsapp_auto.HELD.update(groups=[], said_at=0.0)  # F254: no round-up left from another test
     yield
     whatsapp_reply.end()
     wa_actions.SENT.clear()
@@ -183,6 +187,123 @@ def test_a_check_nobody_asked_for_is_quiet_when_nothing_is_new():
     conv = Conv()
     asyncio.run(whatsapp._in_background(conv, nothing(), periodic=True))
     assert conv.said == []
+
+
+# ---------- F254: a check by itself speaks at most once an hour, a tag that needs you at once ----------
+
+class Speaker:
+    """The parts of the conversation a check by itself uses; what it says is written down."""
+
+    def __init__(self):
+        self.turn, self.said = None, []
+
+    async def speak(self, text):
+        self.said.append(text)
+
+    def begin(self, work, origin="cli", kind="turn"):
+        self.turn = asyncio.get_running_loop().create_task(work)
+
+    async def may_speak_unprompted(self):
+        return ""  # free to speak
+
+
+def group(name: str, *items: dict, new: int = 1) -> dict:
+    """One sorted group as a check keeps it in LAST."""
+    return {"name": name, "label": "group 1", "new": new, "items": list(items), "summary": "", "sorted": True,
+            "context": []}
+
+
+def by_itself(conv, groups: list[dict]) -> None:
+    """Run one check by itself (periodic or real-time) that found these groups."""
+    async def found():
+        whatsapp.LAST.update(at=time.time(), groups=groups)
+        return whatsapp.digest(groups) if groups else "Nothing new in your WhatsApp groups."
+    asyncio.run(whatsapp._in_background(conv, found(), periodic=True))
+
+
+def test_checks_by_themselves_say_their_news_once_an_hour():
+    """F254 (owner 11-30: "it announces very frequently", digests at 17:04, 17:22, 17:28 …): what isn't urgent waits
+    for one round-up an hour, of everything found since the last one."""
+    conv = Speaker()
+    whatsapp_auto.HELD["said_at"] = time.time()  # a round-up was just said
+    by_itself(conv, [group(EVENTS, item(1, "fyi"))])
+    by_itself(conv, [group("Tech Wing", item(2, "needs_you")), group(EVENTS, item(3, "fyi"))])
+    assert conv.said == []  # nothing said within the hour
+    whatsapp_auto.HELD["said_at"] = time.time() - whatsapp_auto.ANNOUNCE_EVERY_S - 1  # the hour has passed
+    by_itself(conv, [])  # even a check that found nothing new says the round-up
+    assert len(conv.said) == 2  # the round-up, then the offer to go through what needs you
+    assert conv.said[0].startswith("WhatsApp: 3 new messages in 2 groups. 1 needs you.")
+    assert "2 are updates" in conv.said[0]
+    assert whatsapp_auto.HELD["groups"] == []
+    by_itself(conv, [group(EVENTS, item(4, "fyi"))])
+    assert len(conv.said) == 2  # the next hour has started
+
+
+def test_a_tag_that_only_you_can_answer_is_said_at_once():
+    """F254: a message that tags the owner and needs them is said in the same minute; the rest still waits."""
+    conv = Speaker()
+    whatsapp_auto.HELD["said_at"] = time.time()
+    tagged = item(1, "needs_you", mentions_you=True, question="Can you book the hall?")
+    by_itself(conv, [group(EVENTS, tagged, item(2, "fyi"), new=2)])
+    assert "tagged you in" in conv.said[0] and "Can you book the hall?" in conv.said[0]
+    assert "updates" not in conv.said[0] and "new message" not in conv.said[0]  # only the tag
+    assert [i["category"] for g in whatsapp_auto.HELD["groups"] for i in g["items"]] == ["fyi"]
+    conv.said.clear()
+    by_itself(conv, [group(EVENTS, item(3, "can_answer", mentions_you=True, draft="Done!"))])
+    assert conv.said == []  # a tag Jarvis can answer itself is no reason to speak
+
+
+def test_a_round_up_of_only_chatter_is_not_said():
+    """F254: "10 new messages, nothing needs you" every hour is no use: only ignore items are dropped quietly."""
+    conv = Speaker()
+    by_itself(conv, [group(EVENTS, item(1, "ignore"), item(2, "ignore"), new=10)])
+    assert conv.said == [] and whatsapp_auto.HELD["groups"] == []
+
+
+def test_a_check_you_ask_for_includes_what_was_held():
+    """F254: "check my WhatsApp" must not say "nothing new" while a round-up is waiting (those messages are
+    summarised already, so the check itself finds nothing after them)."""
+    whatsapp_auto.HELD["said_at"] = time.time()
+    by_itself(Speaker(), [group(EVENTS, item(1, "needs_you"))])
+
+    class Link:
+        connected = True
+
+        async def request(self, cmd, args=None, timeout=0, test=False):
+            assert cmd == "unread"
+            return {"groups": []}
+
+    class Conv:
+        whatsapp = Link()
+
+    said = asyncio.run(whatsapp.check(Conv(), held=True))
+    assert said.startswith("1 new message in 1 group. 1 needs you.")
+    assert whatsapp_auto.HELD["groups"] == [] and whatsapp.LAST["groups"][0]["name"] == EVENTS
+
+
+def test_focus_and_study_mode_hold_the_round_up_but_not_a_tag(monkeypatch):
+    """F255 (owner 11-30: "in focus mode it's still telling me the notifications"): at 20:09, three minutes into a
+    focus session, a check by itself said its digest; it never asked about focus (study mode runs one too)."""
+    monkeypatch.setattr(focus, "active", lambda now=None: True)
+    conv = Speaker()
+    by_itself(conv, [group(EVENTS, item(1, "fyi"))])  # the round-up is due (none said since the start)
+    assert conv.said == [] and whatsapp_auto.HELD["groups"]  # held for after the session
+    tagged = item(2, "needs_you", mentions_you=True, question="Can you book the hall?")
+    by_itself(conv, [group(EVENTS, tagged)])
+    assert len(conv.said) == 2 and "tagged you in" in conv.said[0]  # high priority: said even in focus
+    assert "Shall we go through them?" in conv.said[1]
+    assert [i["category"] for g in whatsapp_auto.HELD["groups"] for i in g["items"]] == ["fyi"]
+    monkeypatch.setattr(focus, "active", lambda now=None: False)  # the session is over
+    by_itself(conv, [])
+    assert conv.said[2].startswith("WhatsApp: 2 new messages in 1 group.")
+
+
+def test_watch_off_drops_the_waiting_round_up():
+    """F254 with F77: after "Watch my groups" is off, nothing about WhatsApp is said unasked."""
+    whatsapp_auto.HELD["said_at"] = time.time()
+    by_itself(Speaker(), [group(EVENTS, item(1, "fyi"))])
+    asyncio.run(whatsapp.watch(False))
+    assert whatsapp_auto.HELD["groups"] == []
 
 
 # ---------- v1.10's reminder day words (fixed in v1.19) ----------

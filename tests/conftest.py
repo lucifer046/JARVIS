@@ -30,7 +30,44 @@ def temp_jarvis_home(tmp_path, monkeypatch):
     from jarvis.hands import claude_sessions
 
     # never your real Claude Code sessions (F185): an empty ~/.claude of the test's own
-    monkeypatch.setattr(claude_sessions, "home", lambda: tmp_path / "claude-home")
+    monkeypatch.setattr(claude_sessions, "home", lambda: tmp_path / "claude-home" / ".claude")
+    from jarvis.hands import antigravity_sessions, codex_sessions, coding_agents
+
+    # nor your real Codex sessions or running agents (D195): no processes, an empty ~/.codex
+    monkeypatch.setattr(codex_sessions, "home", lambda: tmp_path / "claude-home" / ".codex")
+    monkeypatch.setattr(antigravity_sessions, "home", lambda: tmp_path / "claude-home" / ".gemini" / "agy")
+    monkeypatch.setattr(coding_agents, "processes", lambda: [])
+    from jarvis.actions import agents
+
+    # the agent used last, talk mode and a question Jarvis said belong to the previous test
+    agents.STATE.update(last="", talk="", asked=("", 0.0))
+    from jarvis.services import delivery
+
+    # D198: what the delivery router held belongs to the previous test
+    delivery.STATE.update(held=[], why="", focus_over=False, notes_at=0.0)
+    from jarvis.actions import share
+
+    # F228: a screen share a test left on would hold every later test's spoken line ("sharing your screen")
+    share.STATE.update(sharing=None, dnd_set=False, starting=False, stop=False)
+    from jarvis.actions import sysadmin
+    from jarvis.services import watch_jobs
+
+    watch_jobs.AGENTS.clear()  # and what the background watchers remember
+    watch_jobs.JOBS.update(files=None, pending={}, terminals={})
+    watch_jobs.BATTERY.update(rates=[], said=set())
+    watch_jobs.HEALTH.update(checked=0.0, misses=0, down=False, brain=0.0)
+    monkeypatch.setattr(watch_jobs, "online", lambda: True)  # never a real connection from a test
+    watch_jobs.SECURITY.update(usb=None, ports=None, away_since=0.0, checked=0.0, unlocks=0)
+    monkeypatch.setattr(watch_jobs, "USB", tmp_path / "usb")  # never this PC's devices, ports or journal
+    monkeypatch.setattr(sysadmin, "NET_TABLES", (tmp_path / "tcp", tmp_path / "tcp6"))
+    monkeypatch.setattr(watch_jobs, "failed_unlocks", lambda since: 0)
+    from jarvis.services import day_ahead
+
+    day_ahead.CAL.update(text="", fetched=0.0, offered=set())  # the calendar fetched by the previous test
+    from jarvis.actions import routines
+
+    monkeypatch.setattr(routines, "POWER_SUPPLY", tmp_path / "power_supply")  # never this laptop's battery
+    monkeypatch.setattr(watch_jobs, "downloads", lambda: tmp_path / "Downloads")  # never your real Downloads
     from jarvis.brain.fastpath import learned
 
     learned._CACHE = None  # the learned-sentence cache belongs to the previous test's data folder
@@ -86,6 +123,18 @@ def no_desktop(monkeypatch):
         """The notification watcher (dbus-monitor) is a desktop program: never started by a test."""
         raise tools.Unavailable("tests never watch desktop notifications")
     monkeypatch.setattr(inbox, "LAUNCH", no_watcher)
+    from jarvis.hands import system
+
+    def no_block(args, **kwargs):
+        """No-lock's sleep block (systemd-inhibit) changes the machine: never started by a test (D188)."""
+        raise tools.Unavailable("tests never block sleep")
+    monkeypatch.setattr(system, "LAUNCH", no_block)
+    from jarvis.ipc import reader
+
+    def no_window(args):
+        """The answer reader is a real browser window (D214): never opened by a test."""
+        raise tools.Unavailable("tests never open the answer reader")
+    monkeypatch.setattr(reader, "LAUNCH", no_window)
     yield
     timers.stop()  # a test that started timers must not leave countdown threads behind
     # a Conversation registers these hooks; one left over would point at a finished test's event loop
@@ -117,27 +166,28 @@ def no_desktop(monkeypatch):
     tasks._STATE["file"] = None  # and the list is read again from the next test's data folder
 
 
-# ---------- coding agents (v1.34): fakes shared by test_agents.py and test_agent_jobs.py ----------
+# ---------- coding agents (v1.34, D195): fakes shared by the agent tests ----------
 
 @pytest.fixture
 def fake(monkeypatch):
-    """The fake herdr (tests/fake_agents.py) with two agents: Claude Code idle in site, Codex waiting for you."""
-    from jarvis.hands import herdr, tools
-    from tests.fake_agents import FakeHerdr
+    """A fake desk (tests/fake_agents.py): Claude Code idle in site and Codex in Jarvis, each in its own terminal
+    window; starting a job opens a fake terminal. No process, window or key of yours is touched."""
+    from jarvis.actions import agent_jobs
+    from tests.fake_agents import FakeDesk
 
-    herdr_ = FakeHerdr()
-    monkeypatch.setattr(tools, "EXEC", herdr_)
-    monkeypatch.setattr(herdr, "SETTLE_S", 0)  # no waiting for a real TUI to draw
-    return herdr_
+    monkeypatch.setattr(agent_jobs, "TRUST_DRAWN_S", 0)  # no real TUI to wait for
+    monkeypatch.setattr(agent_jobs, "TRUST_TAKEN_S", 0.3)
+    monkeypatch.setattr(agent_jobs, "AGY_TRUST_FIRST_S", 0)
+    monkeypatch.setattr(agent_jobs, "AGY_TRUST_EVERY_S", 0.05)
+    monkeypatch.setattr(agent_jobs, "AGY_TRUST_MAX_S", 0.3)
+    return FakeDesk(monkeypatch)
 
 
 @pytest.fixture
 def sessions(monkeypatch):
-    """A fake ~/.claude with live processes: no herdr, start times that match, nothing inside herdr."""
-    from jarvis.hands import claude_sessions, tools
-    from tests.fake_agents import FakeHerdr
+    """A fake ~/.claude with live processes (pids under 900 run; their start times match), and no other agents."""
+    from jarvis.hands import claude_sessions, coding_agents
 
-    monkeypatch.setattr(tools, "EXEC", FakeHerdr(fail="error: could not connect to the herdr socket"))
-    monkeypatch.setattr(claude_sessions, "_start_time", lambda pid: "77" if pid < 900 else "")
-    monkeypatch.setattr(claude_sessions, "_inside_herdr", lambda pid: pid == 800)
+    monkeypatch.setattr(coding_agents, "started", lambda pid: "77" if pid < 900 else "")
+    monkeypatch.setattr(coding_agents, "has_tty", lambda pid: True)
     return claude_sessions.home()

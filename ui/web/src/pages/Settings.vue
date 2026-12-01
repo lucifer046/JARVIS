@@ -3,6 +3,7 @@
        Hearing: speech engine, push-to-talk or hands-free | the names Jarvis must hear right
        Brain: model brains, model, effort, manner, the screen picture (v1.12), screen agent looks (v1.30) | who can answer now (v1.14)
        WhatsApp: SettingsWhatsApp.vue (v1.19)
+       Shortcuts: Jarvis's keyboard shortcuts, each changeable (SettingsKeys.vue, D218)
        You & keys: the desktop character (on/off and which one, v1.18; picking it here = the bar panel's switch);
                    API keys (write-only: the page only learns whether a key is set) | your name, the light / dark
                    look (D117) and the colours (D123)
@@ -17,6 +18,7 @@ import { api, jarvis, look, paged, setSkin, setTheme, ui } from "../jarvis.js";
 import Devices from "./Devices.vue";
 import Safety from "./Safety.vue";
 import SettingsDay from "./SettingsDay.vue";
+import SettingsKeys from "./SettingsKeys.vue";
 import SettingsWhatsApp from "./SettingsWhatsApp.vue";
 
 // a section to the right of the current one slides in from the right
@@ -25,7 +27,8 @@ const sectionTurn = ref("turn-on");
 // of their own; they are tabs here now, like the phone's "Safety and privacy" and "This phone".
 const SECTIONS = [{ value: "voice", label: "Voice" }, { value: "hearing", label: "Hearing" }, { value: "brain", label: "Brain" },
                   { value: "day", label: "Day" }, { value: "whatsapp", label: "WhatsApp" }, { value: "safety", label: "Safety" },
-                  { value: "devices", label: "Devices" }, { value: "you", label: "You & keys" }];
+                  { value: "devices", label: "Devices" }, { value: "shortcuts", label: "Shortcuts" },
+                  { value: "you", label: "You & keys" }];
 const data = reactive({ settings: {}, voices: [], voice_names: {}, secrets: {}, vocab: [], brains: [] });
 const keyInput = reactive({});
 const newName = ref("");
@@ -72,7 +75,8 @@ const namePages = paged(vocab, 30);
 
 const KEY_LABELS = { ASSEMBLYAI_API_KEY: "AssemblyAI (hearing)", GROQ_API_KEY: "Groq (backup brain, v1.14)",
                      ANTHROPIC_API_KEY: "Anthropic API (optional, later)",
-                     NTFY_TOPIC: "ntfy topic (phone notifications, v1.26)" };
+                     NTFY_TOPIC: "ntfy topic (phone notifications, v1.26)",
+                     CALENDAR_ICS: "Google Calendar's secret iCal address (lecture and meeting prep, v1.36)" };
 const ON_OFF = [{ value: true, label: "On" }, { value: false, label: "Off" }];
 const MODELS = [{ value: "haiku", label: "Haiku" }, { value: "sonnet", label: "Sonnet" }];
 const EFFORTS = [{ value: "low", label: "Quick" }, { value: "medium", label: "Medium" }, { value: "high", label: "Thorough" }];
@@ -217,6 +221,9 @@ async function handsFree(on) {
 
       <!-- ---------- devices: your phone (D186: was a page of its own) ---------- -->
       <Devices v-else-if="ui.settingsTab === 'devices'" key="devices" inside />
+
+      <!-- ---------- keyboard shortcuts (D218) ---------- -->
+      <SettingsKeys v-else-if="ui.settingsTab === 'shortcuts'" key="shortcuts" @saved="flash" />
 
       <!-- ---------- you & keys ---------- -->
       <div v-else key="you" class="stack">

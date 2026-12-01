@@ -1,9 +1,12 @@
 /// The controls (v1.33, D168; split out of widgets.dart for F150/F151): the pill button that dips when pressed,
-/// the segmented control and the tab bar, in the web UI's look.
+/// the segmented control and the tab bar, in the web UI's look; and the even grid every group of buttons sits in
+/// (D189: buttons side by side always share one width and one height).
 ///
 /// Their sliding light stops exactly on the option you pick (F150: an ease-out curve with no overshoot, never a
 /// spring), and the tab bar's knob can follow a swipe between pages frame by frame.
 library;
+
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -14,14 +17,19 @@ import 'widgets.dart';
 
 /// A pill button that dips when pressed: plain (Kind.btn) or the strong one of a group (Kind.strong).
 /// Only its scale changes on a press (F151: the surface itself is never redrawn for it).
+/// [stacked] makes it a rounded tile with the icon above a two-line label, for even grids (Home's quick buttons):
+/// it then fills the width its parent gives it.
 class PressButton extends StatefulWidget {
   const PressButton({super.key, required this.label, required this.onTap, this.icon, this.strong = false,
-      this.height = 48});
+      this.height = 48, this.stacked = false, this.own = false});
   final String label;
   final IconData? icon;
   final VoidCallback? onTap; // null = disabled
   final bool strong;
+  // D207: your own action (Yes, Send): a dark raised key in light looks, the look's strong colour in dark ones
+  final bool own;
   final double height;
+  final bool stacked;
 
   @override
   State<PressButton> createState() => _PressButtonState();
@@ -33,7 +41,8 @@ class _PressButtonState extends State<PressButton> {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final colour = widget.strong ? look.strongInk : look.ink;
+    final darkKey = widget.own && !look.dark; // light looks draw your own action as a dark key
+    final colour = darkKey ? look.onChoc : (widget.strong || widget.own) ? look.strongInk : look.ink;
     return Semantics(
       button: true,
       enabled: widget.onTap != null,
@@ -53,8 +62,8 @@ class _PressButtonState extends State<PressButton> {
           curve: ease,
           child: Opacity(
             opacity: widget.onTap == null ? 0.5 : 1,
-            child: Surface(
-              kind: widget.strong ? Kind.strong : Kind.btn,
+            child: widget.stacked ? _tile(colour) : Surface(
+              kind: _kind(look),
               height: widget.height,
               padding: const EdgeInsets.symmetric(horizontal: 18),
               child: Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
@@ -68,18 +77,98 @@ class _PressButtonState extends State<PressButton> {
       ),
     );
   }
+
+  /// The surface: your own action dark (light looks) or strong (dark looks); a lit toggle strong; else a light key.
+  Kind _kind(Look look) => widget.own ? (look.dark ? Kind.strong : Kind.choc) : widget.strong ? Kind.strong : Kind.btn;
+
+  /// The [PressButton.stacked] look: a rounded tile, icon on top, the label under it in up to two lines
+  /// (a pill is too narrow for "Who messaged me" when three share a row). F251: the icon and the label's first line
+  /// sit at the same height in every tile, so a row with a two-line name ("What's running") stays level.
+  Widget _tile(Color colour) => Surface(
+        kind: _kind(Look.of(context)),
+        radius: 20,
+        height: 78,
+        padding: EdgeInsets.fromLTRB(8, widget.icon != null ? 13 : 0, 8, 0),
+        child: Column(mainAxisAlignment: widget.icon != null ? MainAxisAlignment.start : MainAxisAlignment.center,
+            children: [
+          if (widget.icon != null) ...[Icon(widget.icon, size: 22, color: colour), const SizedBox(height: 6)],
+          Text(widget.label, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12.5, height: 1.15, fontWeight: FontWeight.w600, color: colour)),
+        ]),
+      );
+}
+
+// ---------- even rows of buttons (D187, D189) ----------
+
+/// [tiles] in rows of [columns], every tile the same width (and, given the same height, the same size). A short
+/// last row keeps that width (empty space on its right) instead of stretching its tiles.
+Widget evenGrid(List<Widget> tiles, int columns, {double gap = 8}) => Column(mainAxisSize: MainAxisSize.min, children: [
+      for (var i = 0; i < tiles.length; i += columns) ...[
+        if (i > 0) SizedBox(height: gap),
+        Row(children: [
+          for (var j = i; j < i + columns; j++) ...[
+            if (j > i) SizedBox(width: gap),
+            Expanded(child: j < tiles.length ? tiles[j] : const SizedBox.shrink()),
+          ],
+        ]),
+      ],
+    ]);
+
+/// How many equal columns fit [labels] in [width] (at most [most]), balanced so the rows are as even as they can
+/// be: 5 choices are rows of 3 and 2, never 4 and 1. A label's width is guessed from its letters (13 px text is
+/// about 7 px a letter, plus the pill's padding); a word that is still too long ends in "…".
+int fitColumns(List<String> labels, double width, {int most = 4, double gap = 8}) {
+  if (labels.isEmpty) return 1;
+  final widest = labels.map((l) => l.length).reduce(max) * 7.0 + 20;
+  final fit = ((width + gap) / (widest + gap)).floor().clamp(1, min(most, labels.length));
+  final rows = (labels.length / fit).ceil();
+  return (labels.length / rows).ceil();
+}
+
+/// One option among several that are not a [Seg] (more than three, or long words): a pill lit when chosen. Laid out
+/// by [evenGrid], so every pill of a group has the same size (D189; before, each was as wide as its own word).
+class ChoicePill extends StatelessWidget {
+  const ChoicePill({super.key, required this.label, required this.chosen, required this.onTap});
+  final String label;
+  final bool chosen;
+  final VoidCallback onTap;
+
+  static const height = 40.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Semantics(
+      button: true,
+      selected: chosen,
+      label: label,
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: ExcludeSemantics(child: Surface(
+          kind: chosen ? Kind.strong : Kind.btn,
+          height: height,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Center(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: chosen ? look.strongInk : look.ink))),
+        )),
+      ),
+    );
+  }
 }
 
 /// One choice of a [Seg] or a [Tabs] bar.
 class Choice<T> {
-  const Choice(this.value, this.label, this.icon);
+  const Choice(this.value, this.label, [this.icon]);
   final T value;
   final String label;
-  final IconData icon;
+  final IconData? icon; // none: the label alone (the PC page's Today | Week, D207)
 }
 
-/// The web's segmented control: a sunk-in track with the chosen option lit in the strong colour; the light slides
-/// to the option you tap and stops exactly on it.
+/// The segmented control: a sunk-in track with the chosen option on a light raised key (D207: it was lit in the
+/// strong colour, a cyan pill); the key slides to the option you tap and stops exactly on it.
 class Seg<T> extends StatelessWidget {
   const Seg({super.key, required this.choices, required this.value, required this.onChanged});
   final List<Choice<T>> choices;
@@ -92,34 +181,13 @@ class Seg<T> extends StatelessWidget {
     return _Slider<T>(
       choices: choices, value: value, onChanged: onChanged, height: 44,
       track: (child) => Surface(kind: Kind.well, radius: 999, padding: const EdgeInsets.all(4), child: child),
-      thumb: const Surface(kind: Kind.strong),
-      on: look.strongInk, off: look.ink2,
+      thumb: const Surface(kind: Kind.btn),
+      on: look.ink, off: look.ink3,
     );
   }
 }
 
-/// The dark tab bar at the bottom with a light knob under the open page. With [position] (the pages' scroll
-/// position, 0.0 = first page, 1.0 = second) the knob follows your finger while you swipe between pages.
-class Tabs<T> extends StatelessWidget {
-  const Tabs({super.key, required this.choices, required this.value, required this.onChanged, this.position});
-  final List<Choice<T>> choices;
-  final T value;
-  final void Function(T) onChanged;
-  final ValueListenable<double>? position;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    return _Slider<T>(
-      choices: choices, value: value, onChanged: onChanged, height: 54, position: position,
-      track: (child) => Surface(kind: Kind.choc, radius: 999, padding: const EdgeInsets.all(6), child: child),
-      thumb: const Surface(kind: Kind.knob),
-      on: look.knobInk, off: look.onChoc2,
-    );
-  }
-}
-
-/// What [Seg] and [Tabs] share: equal slots, a thumb under the chosen one, a tap picks.
+/// What [Seg] is built on (D207 removed the tab bar that shared it): equal slots, a thumb under the chosen one, a tap picks.
 /// The thumb slides with an ease-out curve that never passes its target (F150), or follows [position] exactly.
 class _Slider<T> extends StatelessWidget {
   const _Slider({required this.choices, required this.value, required this.onChanged, required this.height,
@@ -173,10 +241,15 @@ class _Slider<T> extends StatelessWidget {
                   },
                   // the label above is what TalkBack says; the drawn words would be read twice (live test 11-25)
                   child: ExcludeSemantics(child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Icon(c.icon, size: 18, color: c.value == value ? on : off),
-                    const SizedBox(width: 6),
-                    Flexible(child: Text(c.label, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13,
-                        fontWeight: FontWeight.w500, color: c.value == value ? on : off))),
+                    if (c.icon != null) ...[
+                      Icon(c.icon, size: 18, color: c.value == value ? on : off),
+                      const SizedBox(width: 6),
+                    ],
+                    // F251 (owner, 11-30): four folders cut "Documents" to "Docume…"; a long name now shrinks a
+                    // little to fit its slot instead (never below about 80 % of its size in a four-way switch)
+                    Flexible(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: FittedBox(
+                        fit: BoxFit.scaleDown, child: Text(c.label, maxLines: 1, style: TextStyle(fontSize: 13,
+                        fontWeight: FontWeight.w500, color: c.value == value ? on : off))))),
                   ])),
                 ),
               )),

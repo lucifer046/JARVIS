@@ -81,7 +81,8 @@ def test_sd_notify(tmp_path, monkeypatch):
 
 
 def test_desktop_install_and_undo(tmp_path, monkeypatch):
-    """The Super+Z line is added once (with a backup) and removed cleanly; other lines are untouched."""
+    """The line that loads Jarvis's shortcuts (keys.lua, D218) is added once (with a backup) and removed cleanly;
+    other lines are untouched."""
     bindings = tmp_path / "bindings.lua"
     bindings.write_text('o.bind("SUPER + B", "Browser", { launch = "chromium" })\n')
     monkeypatch.setattr(setup, "HYPR_BINDINGS", bindings)
@@ -93,7 +94,7 @@ def test_desktop_install_and_undo(tmp_path, monkeypatch):
     setup.install_desktop()
     setup.install_desktop()  # second run changes nothing
     text = bindings.read_text()
-    assert text.count('o.bind("SUPER + Z"') == 1 and "ctl talk toggle" in text
+    assert text.count("pcall(dofile, ") == 1 and "keys.lua" in text
     assert list(tmp_path.glob("bindings.lua.bak.*"))  # backup made before the change
     assert (tmp_path / "plugins" / "jarvis.assistant").is_symlink()
     assert ["omarchy", "plugin", "enable", "jarvis.assistant"] in commands

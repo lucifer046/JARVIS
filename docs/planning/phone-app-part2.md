@@ -1,5 +1,7 @@
 # phone-app-part2.md — the rest of v1.32: the phone app's remaining features (design, 2026-11-25)
 
+> **Note (2026-11-27, D192):** the clipboard both ways (§6.5) was removed; the rest of this plan stands.
+
 Status: **built 2026-11-25** (approved the same day; build plan [phone-app-part2-build.md](phone-app-part2-build.md); log in [v1.32.md](../../updates/v1/v1.32.md)). Follows [phone-control.md](phone-control.md) §6.8–§6.11, §7 and
 §8. Parts 1 and 2 of v1.32 (Settings, D175; screen peek, D177) are done. Decision to record when built: **D179**.
 
