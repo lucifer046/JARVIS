@@ -138,7 +138,7 @@ Each part: **when** it speaks, **what** it says (an example), **where** the fact
 ### Focus: protecting your attention
 
 **1. The delivery router, and hold-and-deliver** · kind: (always on) · *the foundation* · **built 2026-11-28**
-- **What:** every Item has an urgency. The router looks at the moment: in a call (the mic used by another app),
+- **What:** every Item has an urgency. The router looks at the moment: in a call (a real one, D219: a call app on the mic, or the browser on it with a call open; never the Claude app's dictation),
   sharing the screen (`share.STATE`), a full-screen window playing media, a focus session (part 2), away (v1.35's
   watcher), standby, or a turn in progress.
   - **urgent** (a battery about to die, an agent waiting for you, a security event): shown at once; spoken unless
@@ -146,8 +146,8 @@ Each part: **when** it speaks, **what** it says (an example), **where** the fact
   - **normal** (most things): spoken now when you are free; otherwise **held**.
   - **low** (a job finished, a message from someone not marked important): held for the next summary.
 - **Release:** when the busy moment ends (the call ends, the share stops, you come back), everything held is said
-  as **one** summary: "While you were in the call: Claude Code finished in Jarvis, and two WhatsApp messages came
-  in." Held items older than 3 hours are dropped from the words (still on the Chat page). The v1.35 welcome becomes
+  as **one** summary: "While you were in the call on Meet, 13:17 to 14:40: Claude Code finished in Jarvis, and two
+  WhatsApp messages came in (1 from Asha and 1 from Ravi)." (F272: which call, when, and which chats.) Held items older than 3 hours are dropped from the words (still on the Chat page). The v1.35 welcome becomes
   part of this summary.
 - **Built as:** `services/delivery.py`: `Item`, `context()`, `deliver()`, the held queue, `release()`;
   `proactive._say` and `routines.announce` call `deliver()`. Published as `held` / `released` bus events (the web

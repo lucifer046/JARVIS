@@ -1,8 +1,8 @@
 """Screen actions (family L): what's on screen, read it out, copy its text, click a word, screenshots.
 
 Importing this module registers them with the gate. Everything is read from the focused window
-with OCR (hands/screen.py), so it works in any app — and stays on this computer. Understanding a
-picture (an error, a chart) needs a vision model and arrives with the brains (v1.12 / v1.15).
+with OCR (hands/screen.py), so it works in any app — and stays on this computer. Claude reads the window
+from its picture instead when pictures may be sent (F278): OCR loses code, options and what is marked.
 
 Clicking by visible text (Kayra's rules): the whole phrase, a fresh look every time (never an old
 picture), exactly one match or you say which one ("the second Save"), never Jarvis's own overlay,
@@ -21,7 +21,11 @@ makes these; Claude's run_action can't (brain/claude/tools.py).
 import time
 
 from jarvis.actions.registry import Spec, register
+from jarvis.browser import look
+from jarvis.core import config, log, paths
 from jarvis.hands import hyprland, keymouse, screen, tools
+
+logger = log.get("screen")
 
 SPOKEN_WORDS = 80  # "read this to me" (an instant rule, spoken as it is) reads at most this many words
 FULL_WORDS = 1500  # F122: a brain gets this many (it picks the part asked for, e.g. the chat, and says that)
@@ -57,6 +61,8 @@ def _read_out(args: dict) -> str:
     """The window's text: up to SPOKEN_WORDS words when it is spoken as it is, or (full=true, a brain asked) up to
     FULL_WORDS, one line per line so a side panel's paragraphs stay together. F122 (11-22 19:50): Claude got only
     the first 80 words of a whole Meet window and said the chat was "cut off"."""
+    if args.get("picture") and (seen := _picture()):
+        return seen
     found, _title = _read(paragraphs=bool(args.get("full")))
     if not found:
         return "I can't read any text there."
@@ -70,6 +76,26 @@ def _read_out(args: dict) -> str:
         return "\n".join(text)
     words = " ".join(found).split()
     return " ".join(words[:SPOKEN_WORDS]) + (" … and more." if len(words) > SPOKEN_WORDS else "")
+
+
+def _picture() -> str:
+    """F278: the focused window as a picture for Claude: "[image: …]" at the end, the marker the MCP server turns
+    into an image (as for browser look). '' = read its text instead: pictures aren't set to "always"
+    (privacy.screen_to_cloud), the window is private (password manager, bank, sign-in …), or no picture came."""
+    if str(config.get("privacy.screen_to_cloud")) != "always":
+        return ""
+    window = screen._target() or {}
+    title = str(window.get("title", ""))
+    if screen.PRIVATE_WINDOW.search(f"{window.get('class', '')} {title}"):
+        return ""
+    try:
+        image, _title = screen.window_picture("jpeg")
+    except (tools.Unavailable, RuntimeError, OSError) as error:
+        logger.warning("no window picture, reading its text instead: %s", error)
+        return ""
+    path = look.image_file(image, paths.runtime_dir() / "looks")
+    return f"A picture of the window \"{title[:80]}\" is attached. Read it exactly, small text and marks too." \
+           f"\n[image: {path}]"
 
 
 def _copy_text(_args: dict) -> str:
@@ -88,7 +114,9 @@ register(Spec(
 
 register(Spec(
     kind="screen.read", title="Read the screen's text aloud", risk="read",
-    run=_read_out, describe=lambda a: "read the screen", args={"full": "optional: true = all the text (for a brain)"},
+    run=_read_out, describe=lambda a: "read the screen", args={"full": "optional: true = all the text (for a brain)",
+                                                                "picture": "optional: true = its picture instead, "
+                                                                           "when allowed (for Claude)"},
     example={},
 ))
 

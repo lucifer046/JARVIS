@@ -168,7 +168,7 @@ Command palette (`Ctrl+K`) to run any action/setting; global search; keyboard-fi
 > **Revised 2026-11-16 (D85): Vue 3 + Vite**, built to static files in `ui/web/dist/` and served by the daemon; design and animations supplied by you at v1.8; UI memory budget 300–400 MB. The table below (htmx + Alpine, no build step) is superseded.
 
 ### Original plan — light, no build step (D70)
-> **As built (v1.4, D83):** server = `aiohttp` inside the daemon (`jarvis/ipc/web.py`), on `127.0.0.1:8765` (setting `ui.port`; a free port if busy, written to `$XDG_RUNTIME_DIR/jarvis/ui-port`). Login token in `~/.jarvis/config/ui-token` (0600), opened by `python run.py ui` as `/#token=…`, swapped for an HttpOnly SameSite=Strict cookie. The v1.4 page is plain JS (no library yet): `ui/web/index.html`, `app.js`, `style.css`. Alpine needs `unsafe-eval` under our CSP, so v1.8 uses Alpine's CSP build.
+> **As built (v1.4, D83):** server = `aiohttp` inside the daemon (`jarvis/ipc/web.py`), on `127.0.0.1:28653` (setting `ui.port`; a free port if busy, written to `$XDG_RUNTIME_DIR/jarvis/ui-port`). Login token in `~/.jarvis/config/ui-token` (0600), opened by `python run.py ui` as `/#token=…`, swapped for an HttpOnly SameSite=Strict cookie. The v1.4 page is plain JS (no library yet): `ui/web/index.html`, `app.js`, `style.css`. Alpine needs `unsafe-eval` under our CSP, so v1.8 uses Alpine's CSP build.
 | Concern | Choice | Why |
 |---|---|---|
 | Served by | the daemon's own HTTP server (`aiohttp`/`starlette` in the **UI/IPC worker**, not the event loop's hot path, D59) | one process, no extra service |

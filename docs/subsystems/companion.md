@@ -103,14 +103,14 @@ things, an agent waiting) and a thin line under the character while a focus sess
 second line (work, study, focus, held). The Today block comes from the daemon's `panel` command
 (`ipc/panel_commands.py`, every 10 s while the panel is open, 30 s while closed); `held` says what was held.
 
-**3.4 A friendly address for the web UI** (instead of `http://127.0.0.1:8765`):
-- **`http://jarvis.localhost:8765`.** Any name ending in `.localhost` always means "this computer" (RFC 6761):
+**3.4 A friendly address for the web UI** (instead of `http://127.0.0.1:28653`):
+- **`http://jarvis.localhost:28653`.** Any name ending in `.localhost` always means "this computer" (RFC 6761):
   Chrome maps it to the laptop itself without asking DNS, and this laptop's resolver already answers
   `jarvis.localhost` with `::1`. No hosts file and no root needed. It is as safe as `127.0.0.1`: nobody
   can register a `.localhost` name, so the server's DNS-rebinding check simply adds this one name.
   Changes: allow `jarvis.localhost:<port>` in the Host/Origin check, listen on `::1` as well as
   `127.0.0.1`, and make `ui_url()` use it (the login cookie is per address, so you log in once there).
-- **Without the `:8765`**: possible only by serving on port 80, which needs root or a system-wide
+- **Without the `:28653`**: possible only by serving on port 80, which needs root or a system-wide
   proxy. Not worth it; the app window below hides the address anyway.
 - **"Open in Chrome" as its own window:** `google-chrome --app=<address>` opens the web UI as an app
   window (no tabs, no address bar, its own icon in the window list), like Omarchy's web apps. A
@@ -177,7 +177,7 @@ faded; sleep animation optional (Auren: ~6 %). Nothing animates while the charac
 5. Sleep animation on by default (~6 % CPU) or off?
 6. Keep the plain orb as an option, or remove it?
 7. Anything from Auren's panel to add (e.g. a "fresh conversation" button for Claude)?
-8. ~~App window or tab~~ **decided 2026-11-16: a Chrome app window at `http://jarvis.localhost:8765`,
+8. ~~App window or tab~~ **decided 2026-11-16: a Chrome app window at `http://jarvis.localhost:28653`,
    plus a "Jarvis" app-launcher entry** (owner: "go with your suggestion"). Still open: which Chrome
    profile (Default, or Profile 1 where WhatsApp is), and whether to add a key (e.g. Super+Shift+J).
 

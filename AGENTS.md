@@ -41,6 +41,7 @@ jarvis/
 ├─ whatsapp/       WhatsApp community assistant (v1.19, D94): its own extension, never shares code with browser/
 └─ brain/
    ├─ orchestrator.py   the ONLY brain file the rest of Jarvis imports
+   ├─ requests.py    what kind of request the words are (hard, study, about the screen, worth more thinking; D224)
    ├─ router.py      which model brain answers; who rests after a failure (the one failover authority)
    ├─ chat_api.py    Groq backup brain (OpenAI-style client, D96; paused in v1, D181)
    ├─ fastpath/  claude/      one subfolder per brain (v1 answers with Claude only, D181)

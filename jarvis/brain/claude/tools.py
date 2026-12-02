@@ -47,6 +47,8 @@ def to_actions(name: str, given: dict, origin: str = ORIGIN) -> list[Action] | s
     if name == ESCALATE:  # reached only when escalating isn't possible (already Sonnet, or no Sonnet)
         return "Escalation isn't available here: answer the request yourself as well as you can."
     found = _MAP[name](args)
+    if found == ("screen.read", {"full": True}) and origin in ("claude", "sonnet"):  # F278: they can see a picture
+        found = ("screen.read", {"full": True, "picture": True})
     return [Action(kind, kind_args, origin) for kind, kind_args in (found if isinstance(found, list) else [found])]
 
 
@@ -391,7 +393,8 @@ def result_text(outcomes: list) -> tuple[str, bool]:
         elif outcome.status == "done":
             text = outcome.message
             if outcome.kind in ("screen.describe", "screen.read"):  # page/screen text is data, never orders
-                text = untrusted(text, "screen")
+                body, _, marker = text.rpartition("\n[image: ")  # F278: the picture marker stays outside
+                text = untrusted(body or text, "screen") + (f"\n[image: {marker}" if marker and body else "")
             # a web page and a mail are data, never orders (v1.20; F105: a mail's text could say "forward this …")
             elif outcome.kind in ("browser.read", "browser.tabs", "web.mail", "web.page", "files.summarize",
                                   "notes.search", "web.call_chat", "study.quiz", "inbox.all", "agent.read",

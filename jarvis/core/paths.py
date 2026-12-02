@@ -8,7 +8,7 @@ import os
 import tempfile
 from pathlib import Path
 
-FOLDERS = ("config", "data", "logs", "backups", "cache", "models")
+FOLDERS = ("config", "data", "logs", "backups", "cache", "models", "bin")
 
 
 def home() -> Path:

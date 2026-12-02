@@ -51,7 +51,7 @@ from jarvis.brain import orchestrator
 from jarvis.browser import obu
 from jarvis.core import config, log
 from jarvis.core.events import Bus, VoiceState
-from jarvis.hands import hyprland, media, timers
+from jarvis.hands import hyprland, timers
 from jarvis.hands.system import no_lock_until
 from jarvis.services import (
     brain_turn,
@@ -512,12 +512,12 @@ class Conversation:
     async def may_speak_unprompted(self) -> str:
         """'' if Jarvis may speak now without being asked, else why not (automation-catalog N).
 
-        Not in standby, not while another app records the mic (a call), and never over a turn:
-        a turn in progress is waited for (up to a minute).
+        Not in standby, not in a call (F271: a real one, delivery.call_with; not just the mic in use), and never
+        over a turn: a turn in progress is waited for (up to a minute).
         """
         if self.standby:
             return "standby"
-        if await asyncio.get_running_loop().run_in_executor(None, media.mic_in_use):
+        if await asyncio.get_running_loop().run_in_executor(None, delivery.call_with):
             return "in a call"
         for _ in range(120):
             if not (self.turn and not self.turn.done()) and not self.listener.listening:

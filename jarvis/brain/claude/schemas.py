@@ -54,8 +54,10 @@ TOOLS = [
     _tool("mouse", "Click (optionally at x,y screen points) or scroll the mouse wheel.",
           {"op": _enum("click", "double_click", "right_click", "scroll"), "x": NUM, "y": NUM,
            "direction": _enum("up", "down")}, ["op"]),
-    _tool("screen", "Look at the focused window with OCR (a call's chat: use web op call action chat): describe it, "
-          "read its text, copy its text, click "
+    _tool("screen", "Look at the focused window (a call's chat: use web op call action chat): op read = see the "
+          "whole window (its picture, or its text when pictures aren't allowed): use it for ANY question about what "
+          "is on the screen; "
+          "describe it in a line, copy its text, click "
           "visible words (ordinal 2 = the second match, -1 = the last), or save a screenshot. op agent (goal) = the "
           "screen agent: Jarvis looks at the whole screen, moves the real pointer and clicks step by step until the "
           "goal is reached (Chrome's share chooser, an icon with no words, a button on a tab the user opened, any "
@@ -214,7 +216,8 @@ TOOLS = [
           "scheduled/spam/all/label <name>, read back; site calendar "
           "name today/week/agenda, read back; site drive name recent/home); op youtube on the open video (action "
           "speed/seek/at/pause/play/skip_ad/captions, value); op call in the open call (action mute/unmute/camera_off/"
-          "camera_on/leave/admit/hand/end_all = 'end the meet/call': ends it for everyone (a guest just leaves); "
+          "camera_on/leave/admit/hand/end_all; leave = 'leave / end the meet (for me)'; end_all only when the user "
+          "says 'for everyone' or 'for all'); "
           "action chat = every message in the "
           "call's chat word for word: use it to read a Meet/Zoom chat box, never screen OCR); op mail opens ONE "
           "Gmail mail and "

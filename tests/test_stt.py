@@ -154,6 +154,16 @@ def test_listener_cloud_path_repairs_unsure_names(monkeypatch):
     assert listen.CloudSession.made.keyterms == ["Rekha Verma", "IIKT"]  # vocab sent as keyterms
 
 
+def test_a_fairly_sure_cloud_turn_is_not_read_back(monkeypatch):
+    """F268 (12-01 16:05): "just go ahead" at 0.74 got "Did you say: just go ahead?". A second UNSURE_BELOW (0.8, for
+    waiting on Groq) had overwritten the 0.55 one; the wait has its own name now."""
+    heard = run_turn(monkeypatch, fake_cloud("just go ahead", confidence=0.74))
+    assert heard.engine == "cloud" and not heard.unsure
+    assert listen.UNSURE_BELOW == 0.55 and listen.WAIT_LONGER_BELOW == 0.8
+    from jarvis.brain.fastpath import control
+    assert control.match("Just go ahead.") == "yes"  # and the words themselves are a yes
+
+
 def test_known_group_names_are_added_to_the_keyterms(monkeypatch):
     """F1: "All Zonal Coordinators" was heard as "personal coordinators": the group names go to the cloud too,
     after your own vocabulary, and a failing name source never stops listening."""

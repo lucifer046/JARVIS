@@ -15,14 +15,17 @@ Chrome's box opens INSIDE the call's window, so no page click and no new-window 
 15:51-15:57: five shares stuck there). It is read with OCR on this computer (hands/screen.py, tesseract; nothing
 leaves the PC, so it works with privacy.screen_to_cloud = never) and clicked with the real pointer: the tab's title
 for a tab share, then the "Share" word on the same line as "Cancel" (the box's buttons; Meet's own "Share screen"
-button has no Cancel beside it).
+button has no Cancel beside it). Chrome already selects the screen a share asks for, so Share is all it needs; its
+Cancel and Share are filled, rounded buttons OCR can't read in a whole window, so they are read one by one (F277).
 """
 
+import itertools
 import re
 import time
 from dataclasses import dataclass
 
-from jarvis.hands import hyprland, keymouse, screen
+from jarvis.core import paths
+from jarvis.hands import hyprland, keymouse, screen, tools
 
 PRIVATE = ("telegram", "signal", "whatsapp", "keepassxc", "bitwarden", "1password", "thunderbird", "discord",
            "slack", "proton", "mail")  # apps whose window on a shared screen deserves a warning
@@ -33,6 +36,12 @@ SURFACES = ("screen",)
 ONLY_SCREEN = "For now I can only share your entire screen. Say \"share my entire screen\" for that."
 TITLE_WORDS = 3  # a tab is found in Chrome's box by the first words of its title (the box cuts long titles)
 BUTTON_GAP = 400  # F100: Share is at most this far (screen points) beside Cancel, at the same height
+# F277: Chrome's box, measured on a real picture (points): the button row is the one of "Choose a different screen"
+ROW_WIDTH = 700  # the buttons are at most this far right of those words
+EDGE_UP = 10  # this far above the middle of the row a button shows only its fill (above the text, inside the button)
+TEXT_UP = 9  # the text is within this of the middle
+BUTTON_MIN = 40  # a flat stretch narrower than this is no button
+SAME_GREY = 8  # two greys closer than this are the same colour
 REDRAW_S = 0.4  # after picking a tab, the box enables Share a moment later: read again after this
 
 
@@ -199,6 +208,74 @@ def tab_point(words: list, title: str) -> tuple[int, int] | None:
     return None
 
 
+def button_words(grey, words: list, left: float, top: float, scale: float) -> list:
+    """F277: the words in Chrome's filled buttons, as screen Words. Tesseract reads a filled, rounded button in a
+    whole window as noise ("et", "(D)"), so each button is found by its flat colour on the row of "Choose a different
+    screen" and read alone as dark text on white (either theme).
+    grey: the window's picture (rows of 0-255); left, top: its corner in points; scale: pixels a point.
+    [] when that row isn't in the window: nothing is guessed."""
+    import numpy as np  # loaded only when reading the screen (as in hands/screen.py)
+
+    # 1. the row: "different" and "screen" side by side
+    different = next((w for w in words if screen._clean(w.text) == "different"), None)
+    beside = next((w for w in words if different is not None and screen._clean(w.text) == "screen"
+                   and abs(w.centre[1] - different.centre[1]) <= EDGE_UP), None)
+    if beside is None:
+        return []
+    row = round((different.centre[1] - top) * scale)
+    start = round((beside.x + beside.w - left) * scale)
+    line = grey[max(0, row - round(EDGE_UP * scale)), start:start + round(ROW_WIDTH * scale)].astype(int)
+    # 2. the flat stretches on it; the first is the box's own background
+    edges = [0, *(np.flatnonzero(np.abs(np.diff(line)) > SAME_GREY) + 1).tolist(), len(line)]
+    runs = [(a, b) for a, b in itertools.pairwise(edges) if b - a >= BUTTON_MIN * scale]
+    background = int(line[0]) if len(line) else 0
+    found = []
+    for a, b in runs:
+        fill = int(line[(a + b) // 2])
+        if abs(fill - background) <= SAME_GREY:
+            continue
+        # 3. this button alone: how far each pixel is from the fill, as dark on white, with a white margin
+        half, margin = round(TEXT_UP * scale), 20
+        text = np.abs(grey[row - half:row + half, start + a:start + b].astype(int) - fill)
+        page = 255 - text * 255 // max(1, int(text.max()))
+        page = np.pad(page, margin, constant_values=255).astype(np.uint8)
+        found += screen.parse_tsv(_read_line(page), left + (start + a - margin) / scale,
+                                  top + (row - half - margin) / scale, scale)
+    return found
+
+
+def _read_line(page) -> str:
+    """Tesseract's TSV for a picture of one line of text. The picture is deleted straight after."""
+    folder = paths.folder("cache") / "screen"
+    folder.mkdir(exist_ok=True)
+    file = folder / f"button-{time.time_ns()}.pgm"
+    try:
+        file.write_bytes(b"P5\n%d %d\n255\n" % (page.shape[1], page.shape[0]) + page.tobytes())
+        return tools.read(["tesseract", str(file), "stdout", "--psm", "7", "-l", "eng", "tsv"],
+                          timeout=screen.OCR_TIMEOUT_S)
+    finally:
+        file.unlink(missing_ok=True)
+
+
+def read_buttons(words: list) -> list:
+    """button_words() of the focused window now. A word under Jarvis's own overlay is left out (never clicked)."""
+    import numpy as np
+
+    x, y, w, h, _title, ident = screen._area(with_id=True)
+    folder = paths.folder("cache") / "screen"
+    folder.mkdir(exist_ok=True)
+    ppm = folder / f"buttons-{time.time_ns()}.ppm"
+    try:
+        own_picture = screen._grab(x, y, w, h, ppm, ident)
+        _magic, size, _maxval, pixels = ppm.read_bytes().split(b"\n", 3)
+    finally:
+        ppm.unlink(missing_ok=True)
+    width, height = map(int, size.split())
+    grey = np.frombuffer(pixels, np.uint8, width * height * 3).reshape(height, width, 3).mean(axis=2)
+    scale = width / w if own_picture and w else screen.SCALE
+    return [word for word in button_words(grey, words, x, y, scale) if not screen._on_overlay(word)]
+
+
 # the words Chrome's box is made of: only these are written to the trace (never names or chat from the call page)
 BOX_VOCABULARY = {"choose", "what", "to", "share", "cancel", "entire", "screen", "window", "chrome", "tab", "also",
                   "audio", "system"}
@@ -229,7 +306,7 @@ def answer_box(target: Target) -> str:
         done.append("picked the tab")
         time.sleep(REDRAW_S)  # Share is enabled only now; read again for its place once it is drawn
         words, _title = screen.read_window()
-    point = share_point(words)
+    point = share_point(words) or share_point(read_buttons(words))  # F277: OCR rarely reads the buttons
     if point is None:
         return "Chrome's box: " + (", ".join(done) + "; " if done else "") + "no Share button seen" + box_words(words)
     keymouse.click("left", *point)

@@ -20,7 +20,7 @@ committed utterance
   │     ├─ chat / question ─────► local chat (offline) or Haiku (default online)
   │     ├─ novel / multi-step / browser / "do this on the page" ─► T2
   │     └─ hard reasoning (assignment on screen, math, code, long analysis) ─► T3
-  T2  Haiku 5.5 agent loop (claude -p, MCP tools, low effort)       Auren brain
+  T2  Haiku 5.5 agent loop (claude -p, MCP tools, low effort, medium for complex requests: D224)       Auren brain
   T3  Sonnet 5.5 agent (on-demand process, higher effort)           escalation
   │
   ▼

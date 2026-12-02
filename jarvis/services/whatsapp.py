@@ -452,10 +452,12 @@ async def _tell(conv, text: str, groups: list[dict], offer: list[dict], quiet: b
     offered = whatsapp_reply.offer(offer).strip() if offer else ""
     if offered:
         said = await say(conv, offered) and said
+        delivery.remember([delivery.Item("whatsapp", f"WhatsApp: {offered}", terms=whatsapp_reply.TERMS)])  # F269
     if text or offered:
         logger.info("digest %s", "said" if said else "interrupted")
         check_state(f"The WhatsApp check finished at {time.strftime('%H:%M')}. Jarvis said"
-                    f"{'' if said else ' (cut off before the end; tell the user if they ask)'}: {text} {offered}")
+                    f"{'' if said else ' (cut off before the end; tell the user if they ask)'}: {text} {offered}"
+                    f"{whatsapp_reply.waiting()}")  # F266: the drafts themselves, so "which reply?" has an answer
 
 
 async def watch(enabled: bool) -> None:

@@ -138,3 +138,11 @@ def test_a_spoken_yes_while_the_screens_yes_is_sending_is_not_taken_as_words(mon
         assert "closed" not in conv.said[-1]  # no "That question has closed": the loop goes on by itself
 
     run(steps)
+
+
+def test_a_reply_jarvis_writes_goes_through_the_question_and_adds_no_orders():
+    """F267 (12-01 16:05): Claude wrote a WhatsApp reply in its own answer ("Shall I send it, sir?"), so "just go
+    ahead" had no question to answer; and the reply added "send it before then", which the owner never said."""
+    from jarvis.brain.claude import prompts
+    assert "Never write a WhatsApp reply in your own answer" in prompts.system_prompt()
+    assert "Never tell people what to do, or by when" in whatsapp_compose.COMPOSE_SYSTEM

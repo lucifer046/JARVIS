@@ -49,6 +49,7 @@ CODING_ROLLOVER_TOKENS = 100_000
 CODING_TOOLS = ("coding_agent",)  # the only tool the coding process gets (mcp_server allow-list)
 CARRY_EXCHANGES = 3  # exchanges carried into a fresh process after a rollover
 INTERRUPT_GRACE_S = 2.0  # after asking Claude to stop, kill the process if it hasn't within this
+THINK_EFFORT = "medium"  # D224: Haiku's effort for a complex request; everything else runs at brain.effort (low)
 LIMIT_WORDS = ("usage limit", "rate limit", "limit reached", "quota", "too many requests")
 
 
@@ -79,6 +80,7 @@ class Claude:
         self.carry = ""  # earlier exchanges to prepend to the first message after a rollover
         self.interrupted = False
         self.unfinished = False  # a request was abandoned (barge-in) before its "result" line was read
+        self.effort = ""  # the effort the running process has now (D224)
         self.stale = False  # a brain setting changed: restart before the next request
         self.readers: list[asyncio.Task] = []
 
@@ -89,10 +91,26 @@ class Claude:
                                          "args": ["-m", "jarvis.brain.claude.mcp_server", *only]}}}
         return [*CLAUDE, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                 "--include-partial-messages", "--model", self.model(),
-                "--effort", str(config.get("brain.sonnet_effort" if self.hard else "brain.effort")),
+                "--effort", self.base_effort(),
                 "--system-prompt", coding_prompt() if self.coding else system_prompt(self.hard),
                 "--tools", "", "--mcp-config", json.dumps(mcp), "--strict-mcp-config",
                 "--allowedTools", "mcp__jarvis", "--setting-sources", "local", "--no-session-persistence"]
+
+    def base_effort(self) -> str:
+        """The effort the process starts with: the owner's setting."""
+        return str(config.get("brain.sonnet_effort" if self.hard else "brain.effort"))
+
+    def _set_effort(self, wanted: str) -> None:
+        """D224: switch the running process to this effort before the next message, only when it differs. A control
+        request (~9 ms, measured 12-02): the process, its conversation and its prompt cache all stay. Its reply is
+        skipped by _events like any other line."""
+        if wanted == self.effort:
+            return
+        request = {"type": "control_request", "request_id": f"effort-{time.time_ns()}",
+                   "request": {"subtype": "apply_flag_settings", "settings": {"effortLevel": wanted}}}
+        self.proc.stdin.write((json.dumps(request) + "\n").encode())
+        logger.info("claude effort %s -> %s", self.effort, wanted)
+        self.effort = wanted
 
     def model(self) -> str:
         """The model name for the command line: sonnet for the T3 process, else the brain.model setting."""
@@ -127,7 +145,7 @@ class Claude:
         self.proc = await asyncio.create_subprocess_exec(
             *self.command(), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE, cwd=folder, env=env, limit=8 * 2**20)  # one stream line can be big
-        self.context_tokens = 0
+        self.context_tokens, self.effort = 0, self.base_effort()
         # F187: a process warmed at key-down counts as used now; with last_used still 0 the next idle check
         # stopped it as "unused for 10 minutes" while the owner was still talking (log 2026-11-26 01:49)
         self.last_used = time.monotonic()
@@ -141,12 +159,14 @@ class Claude:
 
     # ---------- asking ----------
 
-    async def ask(self, text: str, snapshot: str = "", picture: bytes | None = None, carry: str = ""):
+    async def ask(self, text: str, snapshot: str = "", picture: bytes | None = None, carry: str = "",
+                  think: bool = False):
         """Send one request; yield ("text", piece) as the reply streams, ("tool", (name, input)) per tool
         call, and finally ("done", info). Raises BrainError if Claude can't answer.
 
         picture: a PNG sent with the request (Sonnet, after your yes). carry: earlier conversation
-        handed over from another process (Haiku's recent exchanges, when Sonnet takes over).
+        handed over from another process (Haiku's recent exchanges, when Sonnet takes over). think: a complex
+        request, answered at THINK_EFFORT (never below the owner's own setting), D224.
         """
         async with self.lock:
             if self.context_tokens > (CODING_ROLLOVER_TOKENS if self.coding else ROLLOVER_TOKENS):
@@ -172,6 +192,7 @@ class Claude:
             line = {"type": "user", "message": {"role": "user", "content": content}}
             started, said = time.perf_counter(), []
             try:
+                self._set_effort(THINK_EFFORT if think and self.base_effort() == "low" else self.base_effort())
                 self.proc.stdin.write((json.dumps(line) + "\n").encode())
                 await self.proc.stdin.drain()
                 self.unfinished = True

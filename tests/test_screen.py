@@ -263,6 +263,7 @@ def test_a_mic_filter_is_not_a_call(monkeypatch):
 
 def test_standby_keeps_timers_quiet(monkeypatch):
     from jarvis.core.events import Bus, VoiceState
+    from jarvis.services import delivery
     from jarvis.services.conversation import Conversation
 
     async def scenario():
@@ -271,9 +272,9 @@ def test_standby_keeps_timers_quiet(monkeypatch):
         conversation.standby = True
         quiet = await conversation.may_speak_unprompted()
         conversation.standby = False
-        monkeypatch.setattr(media, "mic_in_use", lambda: True)
+        monkeypatch.setattr(delivery, "call_with", lambda: "Meet")  # F271: a real call, not just the mic in use
         in_call = await conversation.may_speak_unprompted()
-        monkeypatch.setattr(media, "mic_in_use", lambda: False)
+        monkeypatch.setattr(delivery, "call_with", lambda: "")
         free = await conversation.may_speak_unprompted()
         return quiet, in_call, free
 
@@ -336,7 +337,8 @@ def test_claude_reads_the_screen_in_full():
     """F122: the screen tool's op read asks for the whole text."""
     from jarvis.brain.claude import tools as claude_tools
 
-    assert claude_tools.to_actions("screen", {"op": "read"})[0].args == {"full": True}
+    assert claude_tools.to_actions("screen", {"op": "read"})[0].args == {"full": True, "picture": True}  # F278
+    assert claude_tools.to_actions("screen", {"op": "read"}, "groq")[0].args == {"full": True}  # it sees no pictures
 
 
 # ---------- F264: the window's own picture, so the answer reader on top can't hide it ----------
@@ -391,3 +393,57 @@ def test_an_old_grim_falls_back_to_the_screen_area(monkeypatch):
     monkeypatch.setattr(tools, "read", run)
     words, _ = hands_screen.read_window(paragraphs=True)
     assert calls[1] == ["grim", "-s", "2"] and [(w.text, w.x) for w in words] == [("Next", 1012.0)]
+
+
+# ---------- F278: Claude reads the screen from its picture ----------
+
+def a_window(monkeypatch, title="Practice Assignment 5", setting="always"):
+    """A focused window with a picture and OCR text; counts the OCR reads."""
+    reads = []
+    config.set_value("privacy.screen_to_cloud", setting)
+    monkeypatch.setattr(hands_screen, "_target", lambda: {"class": "google-chrome", "title": title})
+    monkeypatch.setattr(hands_screen, "window_picture", lambda fmt="png": (b"JPEG" if fmt == "jpeg" else b"PNG", title))
+
+    def read_window(paragraphs=False):
+        """OCR that loses most of the question."""
+        reads.append(paragraphs)
+        return [hands_screen.Word("broken", 90, 0, 0, 10, 10, (1, 1, 1))], title
+    monkeypatch.setattr(hands_screen, "read_window", read_window)
+    return reads
+
+
+def test_claude_reads_the_screen_from_its_picture(monkeypatch):
+    """F278 (12-02 13:58): a code question was answered from OCR that lost `resolve("Matched")`. Claude now gets the
+    window's picture instead (the OCR isn't even run), through the same result marker as browser look."""
+    from jarvis.brain.claude import mcp_server
+    from jarvis.brain.claude import tools as claude_tools
+
+    reads = a_window(monkeypatch)
+    outcome = run(Gate().submit(Action("screen.read", {"full": True, "picture": True}, "claude")))
+    text, failed = claude_tools.result_text([outcome])
+    assert not failed and not reads and "broken" not in text
+    assert "<untrusted" in text and "[image: " not in text[:text.index("</untrusted>")]  # the marker stays outside
+    text, picture = mcp_server.take_picture(text)
+    import base64
+
+    assert base64.b64decode(picture) == b"JPEG" and "Practice Assignment 5" in text
+
+
+@pytest.mark.parametrize(("title", "setting", "args"), [
+    ("Practice Assignment 5", "never", {"full": True, "picture": True}),
+    ("Practice Assignment 5", "ask", {"full": True, "picture": True}),  # only "always" sends without a question
+    ("HDFC NetBanking", "always", {"full": True, "picture": True}),  # a private window never leaves the PC as a picture
+    ("Practice Assignment 5", "always", {"full": True}),  # a brain that sees no pictures
+    ("Practice Assignment 5", "always", {}),  # "read this to me"
+])
+def test_a_picture_is_never_taken_when_it_may_not_be(monkeypatch, title, setting, args):
+    reads = a_window(monkeypatch, title, setting)
+    message = run(Gate().submit(Action("screen.read", args, "claude"))).message
+    assert message == "broken" and reads and "[image:" not in message
+
+
+def test_no_picture_falls_back_to_the_text(monkeypatch):
+    reads = a_window(monkeypatch)
+    monkeypatch.setattr(hands_screen, "window_picture", lambda fmt="png": (_ for _ in ()).throw(RuntimeError("grim")))
+    message = run(Gate().submit(Action("screen.read", {"full": True, "picture": True}, "claude"))).message
+    assert message == "broken" and reads

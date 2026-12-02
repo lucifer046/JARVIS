@@ -45,7 +45,9 @@ GRACE_S = 0.25  # D132: after Groq answers, the cloud gets this much longer to s
 SECOND_WAIT_S = 1.5  # F85: with the cloud's text in hand, Groq is waited for at most this long after release
 # F124 (11-21 20:39): "Maths ki class kal subah hai" (9.8 s, cloud 0.72) came from Groq at 1.6 s and was
 # dropped for the cloud's "send a maths". When the cloud is unsure (Hindi it can't hear scores low), wait longer
-UNSURE_WAIT_S, UNSURE_BELOW = 3.0, 0.8
+# (F268: its own name. It was `UNSURE_BELOW` too, which overwrote the 0.55 above, so every cloud-only turn under 0.8
+# was read back: "just go ahead" at 0.74 got "Did you say: just go ahead?")
+UNSURE_WAIT_S, WAIT_LONGER_BELOW = 3.0, 0.8
 #   (131 turns on 11-21: median 0.46 s, 99 % within 0.87 s, one over 1.5 s; a hang used to cost the full 3 s)
 QUIET_TAIL_S = 0.25  # F48: the last 0.25 s before the key came up already quiet = you had finished: no tail
 QUIET_GAP_S = 0.15  # F48: otherwise the tail ends at the first 0.15 s of quiet (at most stt.tail_s)
@@ -380,7 +382,7 @@ class Listener:
         slow = False
         try:
             if cloud_text:  # F85: the cloud has words, so a slow Groq is not waited for past SECOND_WAIT_S
-                budget = UNSURE_WAIT_S if confidence is None or confidence < UNSURE_BELOW else SECOND_WAIT_S
+                budget = UNSURE_WAIT_S if confidence is None or confidence < WAIT_LONGER_BELOW else SECOND_WAIT_S
                 left = max(0.2, budget - (start - self.released))
                 answer = await asyncio.wait_for(asyncio.shield(second), left)
             else:  # nothing else heard words: Groq gets its full stt.second_timeout_s

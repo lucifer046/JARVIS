@@ -168,6 +168,9 @@ Each message comes back as data: `id, group, sender (as shown), from_me, time, t
    the words, its known mishearings of "skip" ("Escape", "Es que", "Esquipa", "It's good") count as skip (D112).
 6. **Can-answer items:** handled by the group's mode (§8): `auto` sends what passes every limit (no countdown;
    what was sent is said afterwards, D114), then `draft` (and auto's leftovers) are offered: "send all, one by one, or later?".
+   "Which reply is ready?" / "read me the draft" is one by one (F266), and Claude's note about the check lists the
+   drafts themselves, so it can answer too. A reply Jarvis writes for you is always asked through `op send`, never
+   offered in Claude's own words (F267).
    Order after a check: digest → auto sends → the offer. "Reply that …" or "send a message to X saying …"
    works at any time through Claude's `whatsapp` tool (op `send`); the gate always reads it back first.
 7. At the end: what was sent, what was skipped, what is still waiting.

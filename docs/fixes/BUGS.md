@@ -2,6 +2,173 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER AND THE LOG, 2026-12-02 13:56 (questions on the screen)
+
+### F278 — A question on the screen is answered from broken OCR text; Haiku never gets the picture · fixed 2026-12-02
+- **Seen:** 13:56, 13:58 and 13:59: Claude called `screen.read` (OCR). The 13:58 answer: "I could not fully verify the
+  argument values because the call is cut off on screen" (it was not). The answers don't say which option was marked.
+- **Found:** on the owner's screenshot (resized to the screen's size) the same OCR loses `resolve("Matched");`,
+  `some("abhi",`, `}).then(pass`, the indentation, most option letters and the marked option. The picture path exists,
+  but `orchestrator._ask` gives a picture only to Sonnet and `brain_turn.think` takes one only when `hard` and Sonnet
+  is on; with `brain.sonnet = false` (D148) Haiku never gets one, though `privacy.screen_to_cloud` is "always".
+- **Measured:** Haiku given the two screenshots as pictures (1024, 1440 and 2000 wide, 6 reads) got the code, the
+  options, the marked option and the result right every time, in 5-8 s.
+- **What changed:** Claude's screen op read returns the window's picture (JPEG, one pixel a point: 1440 wide for a full
+  screen) through browser look's `[image: …]` result, instead of the OCR text, when `privacy.screen_to_cloud` is
+  "always" and the window isn't private. Otherwise, and for a brain that sees no pictures, the text as before.
+- **Files:** `actions/screen.py`, `hands/screen.py`, `browser/look.py`, `actions/browser_agent.py`,
+  `brain/claude/tools.py`, `brain/claude/schemas.py`.
+- **Test:** `test_screen.py` (3 new, 7 cases).
+
+### F279 — The reader leaves out the question itself: its code, its options, what the owner marked · fixed 2026-12-02
+- **Seen:** 13:58 the code and the options were described in prose; 13:56 and 13:59 no word on the owner's own marks.
+- **Found:** `prompts.FULL_ANSWER` asks for the concept, examples and mistakes, never for the question, its code, its
+  options or the marked one. What F278 lost also could not be shown.
+- **What changed:** the reader starts with the question word for word (its code in a block), then a table of every
+  option with its verdict and which were marked, then whether the marks are right, then the concept; a part that can't
+  be read is said. The spoken line says whether the marked option is right.
+- **Files:** `brain/claude/prompts.py`.
+- **Test:** `test_reader.py` "the reader is told to show the whole question and the owner's marks".
+
+## FROM THE LOG, 2026-12-02 13:18 (the Meet)
+
+### F276 — "End this meet for me" ended it for everyone · fixed 2026-12-02
+- **Seen:** 13:19:49 "Turn off the screen share and end this meet for me." -> Claude -> `web.call op end_all` (a
+  countdown, then done): "I've ended the meet for everyone". The owner wanted only to leave.
+- **Found:** F168 made "end the meet" mean end it for everyone, in the rules and in Claude's tool text.
+- **What changed (D222):** leaving is the meaning of "leave / end / close the meet (for me)"; a call ends for everyone
+  only on "for everyone", "for everybody" or "for all". The rules and the tool text say so, and `brain_turn` turns a
+  brain's end_all into leave when the owner's words don't say it (or say not to).
+- **Files:** `brain/fastpath/web_rules.py`, `brain/claude/schemas.py`, `services/brain_turn.py`.
+- **Test:** `test_web_skills.py` "a call ends for everyone only when those words are said"; `test_conversation.py` "a
+  brain can end a call for everyone only if you said so" (10 cases).
+
+### F277 — Sharing the screen took 20 s: Jarvis saw no Share button in Chrome's box · fixed 2026-12-02
+- **Seen:** 13:19:13 to 13:19:33, it worked in the end. Chrome's "Choose what to share" box was read twice (13:19:20
+  and :22) with "no Share button seen"; the screen agent then clicked the Entire screen thumbnail and Share.
+- **Found:** Chrome's real box, pictured on a test page (a throwaway profile): the screen is selected and Share is
+  enabled from the first moment (F161's guess, greyed until the preview is clicked, was wrong). Tesseract reads the
+  two filled, rounded buttons as noise ("et", "(D)"), so neither Cancel nor Share was ever found. The same words as in
+  every logged entire-screen share.
+- **What changed:** when Share isn't in the words, `share_pick.button_words` finds the filled buttons by their flat
+  colour on the row of "Choose a different screen" and reads each alone as dark text on white. Share is still pressed
+  only beside a Cancel. Nothing is guessed without that row.
+- **Files:** `jarvis/actions/share_pick.py`.
+- **Test:** `test_share_pick.py` (3 new, 4 cases) on the real picture's button row (`tests/share_box/`), dark and light.
+  By hand: real tesseract read Cancel and Share in all 5 pictures, dark and light, 0.25 s. Not tried in a real Meet.
+
+## FROM THE LOG, 2026-12-02 12:39 ("you didn't do it till now")
+
+### F273 — When Claude can't answer, Jarvis says nothing and the turn is saved as "(done)" · fixed 2026-12-02
+- **Seen:** 12:39:31, 12:40:54, 12:42:10 and 12:42:38: "claude failed (down): Failed to authenticate …", but each turn
+  is `done` with reply "(done)" and "model brains failed" is nowhere in jarvis.log or jarvis.log.1.
+- **Found:** `tts/streamer.py` `say_stream`: its `split()` task catches nothing but always puts None on the queue, and
+  the task is only cancelled, never awaited, so an error from the brain's stream is lost and True is returned.
+  Reproduced with a stream that raises at once. `brain_turn.answer` then never reaches `except BrainError`.
+- **What changed:** `say_stream` awaits the splitter after the last clause, so the error reaches the caller and is said
+  aloud; `brain_turn._fail` marks the turn, so it is saved as `failed`.
+- **Files:** `jarvis/tts/streamer.py`, `jarvis/services/brain_turn.py`.
+- **Test:** `test_cloud.py` "say_stream passes on an error from the text" (2 cases), `test_conversation.py` "a brain
+  that fails is said aloud and the turn is failed" (all failed on the old code).
+
+### F274 — A read-only step is skipped because an earlier read-only step failed · fixed 2026-12-02
+- **Seen:** 12:51:56: Claude's `screen.peek` failed ("I can't find a window for terminal"), then its `routine` call
+  has no gate line in audit.jsonl, so it never ran; Claude asked the owner to show the terminal. The call's input is
+  not logged, so whether it was op diagnose is not known.
+- **Likely cause:** `brain_turn.run_tool` (F19, F138): after a failed step only steps whose risk is "view" still run;
+  a read is stopped too.
+- **What changed (D220):** a step that only reads runs after a failed step that only read; after a failed change only
+  a view-only step runs, as before (D159), and a change never does.
+- **Files:** `jarvis/services/brain_turn.py` (`_view_only` became `_risks`).
+- **Test:** `test_conversation.py` "a read-only step runs after a failed read but a change does not" (failed on the
+  old code).
+
+### F275 — Browser control is gone: the open-browser-use program is missing · fixed 2026-12-02
+- **Seen:** 2026-12-02, `uv run pytest`: `test_web_skills.py` "the page data says plainly when browser control is
+  unavailable" fails with "Open Browser Use isn't installed". The full suite passed on 2026-12-01.
+- **Found:** `~/.local/share/auren/obu/open-browser-use` (the `browser.obu_path` default) does not exist and no
+  `open-browser-use` is on PATH. When and why it went is not known. The source is still in `~/Documents/open-browser-use`.
+- **What changed (D221):** `setup.py` installs the pinned program (1.1.0, checksum checked) into `~/.jarvis/bin` and
+  writes Chrome's link file to it, so Jarvis needs nothing of Auren's; `browser.obu_path` defaults to it. A fresh
+  clone's first `python run.py` does the whole setup. The test no longer depends on the machine.
+- **Files:** `setup.py`, `jarvis/core/paths.py`, `jarvis/core/config.py`, `jarvis/browser/obu.py`.
+- **Test:** `test_setup.py` (11), `test_web_skills.py` "the page data says plainly …" passes with and without the
+  program. Live: both profiles (Personal, Work) connected again without restarting Chrome.
+
+## FROM THE OWNER AND THE LOG, 2026-12-01 17:07 (WhatsApp's ready reply; "while you were in the call")
+
+### F266 — "Which reply do you have ready?" got "the snapshot doesn't say which message it answers" · fixed 2026-12-01
+- **Seen:** 17:07, the hourly round-up said "I have 1 reply ready. And 6 messages need you. Send all, one by one,
+  or later?"; the owner asked which reply was ready and Claude could not say. The owner stopped it.
+- **Found:** the reply loop knows only send all / one by one / later / yes / no, so the question stepped aside to
+  Claude. Claude's note about the check holds only what was SPOKEN ("1 reply ready"), not the draft, its group or
+  the message it answers, and the whatsapp tool has no way to list them.
+- **What changed:** "which reply", "what's the reply", "read me the draft" mean one by one (`whatsapp_words.WHICH`):
+  the draft is read out and asked, in the offer and for 30 minutes after it (a loop that stepped aside too).
+  Claude's note about the check now lists each ready draft (group, who, what it answers, the draft) and each
+  message that needs the user (`whatsapp_reply.waiting`), as untrusted data.
+- **Test:** `test_whatsapp_modes.py` "which reply is ready reads the draft out" (4 ways of asking, the misheard
+  one included), "Claude is told the ready drafts".
+
+### F267 — A reply Jarvis wrote was offered in its answer, not through the send question · fixed 2026-12-01
+- **Seen:** 16:05:02, "Here's a draft …: '…' Shall I send it, sir?" (no tool used). The owner's "just go ahead"
+  had no question to answer; it took a repeat and 23 s more to send. The draft also added an instruction ("send it
+  before then") the owner never gave, and the group was confused by it.
+- **Found:** the prompt doesn't forbid writing a WhatsApp reply as prose; only `op send` puts it under the gate.
+- **What changed:** the prompt says never to write a WhatsApp reply in the answer and ask "shall I send it?": a reply
+  Jarvis writes goes through `op send` (style contextual, the user's facts as text), so a yes answers it. The
+  writing prompt says to share the user's facts, never to add what people should do or by when.
+- **Test:** `test_whatsapp_compose.py` "a reply Jarvis writes goes through the question and adds no orders".
+
+### F268 — A clear "just go ahead" was answered with "Did you say: just go ahead?" · fixed 2026-12-01
+- **Seen:** 16:05:19. The cloud heard "just go ahead", Groq "Yes, correct." (guessing Portuguese), conf 0.744.
+- **Found:** not the referee: `stt/listen.py` set `UNSURE_BELOW` twice. The second (0.8, F124's "wait longer for
+  Groq") overwrote the first (0.55), so every cloud-only turn under 0.8 was read back.
+- **What changed:** the wait has its own name (`WAIT_LONGER_BELOW`), so "Did you say …?" is again only under 0.55;
+  "just go ahead", "just do it", "yes just do it", "go ahead please" are yes words.
+- **Test:** `test_stt.py` "a fairly sure cloud turn is not read back".
+
+### F269 — WhatsApp's round-ups are not in "said lately", so their words are never hearing hints · fixed 2026-12-01
+- **Seen:** 17:07, "which reply you have ready" was heard "which reply to you already" just after the round-up.
+- **Found:** the round-up is spoken by `services/whatsapp.py` itself, not through `delivery`, so F258's record of
+  what Jarvis said lately (and its hint words) never has it.
+- **What changed:** the offer ("I have 1 reply ready … Send all, one by one, or later?") is kept in "said lately"
+  with its words as speech hints (reply, ready, draft, one by one, send all). Only Jarvis's own words: the chats'
+  text is never kept there.
+- **Test:** `test_whatsapp_modes.py` "Claude is told the ready drafts and the offer is remembered".
+
+### F270 — "Said lately" fills with copies of "A message on WhatsApp." · fixed 2026-12-01
+- **Seen:** `said-lately.json` at 17:30: 3 of its 5 lines were that same line (24 held messages released at 16:01),
+  which pushed the port alert out.
+- **Found:** `delivery.remember` keeps every released item, the same text as often as it came.
+- **What changed:** a release keeps the ONE summary it said (with all its items' hints), and the same text is kept
+  once (its newest time).
+- **Test:** `test_delivery.py` "said lately keeps what was said once".
+
+### F271 — "While you were in the call" when there was no call · fixed 2026-12-01
+- **Seen:** the owner: "why it is always saying while I was in a call … not every time I am in a call". Today
+  13:17–14:40 Jarvis held everything "in a call" while the owner talked to it ("Turn on study mode" 13:51) and
+  changed shortcuts; 11-30 13:37–16:25 and 23:17–00:35 the same; and each time the owner dictated to the Claude app.
+- **Found:** `media.mic_in_use` = any other app recording from the mic. A Chrome tab that keeps the mic open (the
+  log only says "Google Chrome input") or the Claude app's dictation counts as a call.
+- **What changed:** `delivery.call_with()` (D219): a dictation app (Claude) is never a call; a browser on the mic is
+  one only while a call tab (Meet, Zoom, Teams, Discord, through the extension) or a window titled like a call is
+  open; any other app on the mic is the call, by its name. The log says when a call starts and ends and what it is
+  on, and once per app when the mic is in use but it isn't a call. Used for speaking (conversation) and for study
+  time (study_push). `usertests/day.py --proactive` shows it live.
+- **Test:** `test_delivery.py` "only a real call is a call"; `test_screen.py` "standby keeps timers quiet" changed.
+
+### F272 — After a call the summary was vague ("29 messages came in on WhatsApp") · fixed 2026-12-01
+- **Seen:** the owner: "it should tell me exact things when I was there".
+- **Found:** each notification knows its chat or sender, but the held item kept only "A message on WhatsApp.";
+  and the opening is always "While you were in the call", never what held it or from when to when.
+- **What changed:** a held message keeps its chat (`Item.source`, never written to the log), and the summary counts
+  them by chat: "8 messages came in on WhatsApp (3 from the PR group, 2 from Asha, 1 from Ravi and 2 from others)".
+  The opening says which call and when: "While you were in the call on Meet, 13:17 to 14:40" (`opening_for`; the
+  times for focus, a film, away too).
+- **Test:** `test_delivery.py` "the summary says what held it and when", "messages are counted by chat and the
+  chat is never logged"; the old summary test changed.
+
 ## FROM THE OWNER AND THE LOG, 2026-12-01 12:40 (the options of a quiz question)
 
 ### F264 — The answer reader hid the quiz's options from the screen reading · fixed 2026-12-01

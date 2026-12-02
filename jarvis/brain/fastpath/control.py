@@ -33,7 +33,8 @@ PHRASES = {
     "hands_free_off": [*_HF_OFF, "push to talk", "switch to push to talk", "push to talk mode", "stop listening"],
     # answers to a yes/no question (Kayra V21: "yes yes", "yes go ahead", "okay sure do it" all count as yes)
     "yes": ["yes", "okay", "ok", "yeah", "yep", "yup", "sure", "yes please", "yes go ahead", "go ahead", "do it",
-            "yes do it", "okay do it", "ok do it", "sure do it", "yes yes", "confirm", "confirmed", "affirmative"],
+            "yes do it", "okay do it", "ok do it", "sure do it", "yes yes", "confirm", "confirmed", "affirmative",
+            "just go ahead", "just do it", "yes just do it", "go ahead please"],  # F268: was asked about
     "no": ["no", "nope", "don't", "do not", "no thanks", "no don't", "no don't do that", "don't do that"],
     "undo": ["undo", "undo that", "undo it", "put it back", "revert that", "change it back"],
     # the WhatsApp kill switch (whatsapp.md §8): stop the check and every countdown, auto groups back to draft

@@ -230,3 +230,11 @@ def test_an_answer_written_only_for_the_screen_still_gets_a_spoken_line():
     assert gist("## Idea\n\nA latent space is compressed, $z \\in \\mathbb{R}$.") == \
         "A latent space is compressed, z R."
     assert gist("```python\nprint(1)\n```") == ""
+
+
+def test_the_reader_is_told_to_show_the_whole_question_and_the_owner_s_marks():
+    """F279 (12-02): the reader described the code in prose, left the options out and never said what was marked."""
+    from jarvis.brain.claude.prompts import FULL_ANSWER
+
+    for part in ("## Question", "word for word", "code block", "## Options", "marked", "can't read"):
+        assert part in FULL_ANSWER, part

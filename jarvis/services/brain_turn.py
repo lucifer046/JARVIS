@@ -255,6 +255,7 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
     (F19, 11-19 23:09: "close the chat and then close WhatsApp" called both at once; the first failed and the
     second closed WhatsApp anyway). Returns (text for the brain, is_error)."""
     turn = conv.current if conv.current is not None else {}
+    given = _leave_unless_everyone(given, str(turn.get("text") or ""))
     async with turn.setdefault("steps_lock", asyncio.Lock()):  # never side by side, even if asked together
         if (later := turn.get("later")) is not None:
             # F34 (11-20 23:03): "close WhatsApp and then switch to workspace one" asked about the close and the
@@ -264,14 +265,17 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
                     "(and drops it on a no). Don't ask about it now."), False
         # F138 (11-23 15:53): "close the chat and switch to workspace 1": the close failed and the switch was
         # skipped. A failed step still stops later changes, but a view-only step (a workspace switch, a focus)
-        # changes nothing and needs nothing from the failed one, so it runs
-        if turn.get("stopped") and not (turn.get("step_failed") and _view_only(name, given)):
+        # changes nothing and needs nothing from the failed one, so it runs. F274 (12-02 12:51): a screen peek failed
+        # and the next look was skipped; a read-only step also runs when the failed step was itself read-only
+        harmless = {"view", "read"} if turn.get("read_failed") else {"view"}
+        if turn.get("stopped") and not (turn.get("step_failed") and _risks(name, given) <= harmless):
             return (f"NOT DONE: this step was not run because an earlier step {turn['stopped']}. Tell the user "
                     "which step did not happen and that the rest was not done."), True
         before = set(conv.gate.pending)
         text, failed = await _run_step(conv, name, given)
         if failed:
             turn["stopped"], turn["step_failed"] = f"({name}) failed", True
+            turn["read_failed"] = _risks(name, given) <= {"view", "read"}
         elif "NOT DONE YET" in text or text.startswith("NOT "):  # asked, or WhatsApp's own NOT SENT / NOT DONE
             turn["stopped"] = f"({name}) is waiting for the user's answer; do the rest after their yes"
             if new := [t for t in conv.gate.pending if t not in before]:  # the question this step asked
@@ -281,22 +285,38 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
         return text, failed
 
 
-def _view_only(name: str, given: dict) -> bool:
-    """F138: does this tool call only move the view (every action's risk class is "view": a workspace switch,
-    focusing a window)? Such a step may still run after an earlier step failed."""
-    if name in (orchestrator.WHATSAPP, orchestrator.SCREEN_TOOL, orchestrator.ESCALATE):
-        return False
+FOR_EVERYONE = re.compile(r"\bfor (?:everyone|everybody|all)\b", re.I)  # the owner's words that end a call for everyone
+NOT_SAID = re.compile(r"\b(?:not|never|without|dont)\b|n['’]t\b", re.I)  # "don't end it for everyone"
+
+
+def _leave_unless_everyone(given: dict, said: str) -> dict:
+    """F276 (12-02 13:19): Claude chose end_all for "end this meet for me", and a call ended for everyone can't be
+    undone. Unless the user's own words say "for everyone" (or all), the brain's call step is turned into leaving
+    (a copy)."""
+    if FOR_EVERYONE.search(said) and not NOT_SAID.search(said):
+        return given
+    if given.get("op") == "call" and given.get("action") == "end_all":
+        return {**given, "action": "leave"}
+    if given.get("kind") == "web.call" and (given.get("args") or {}).get("op") == "end_all":
+        return {**given, "args": {**given["args"], "op": "leave"}}
+    return given
+
+
+def _risks(name: str, given: dict) -> set[str]:
+    """The risk classes of a tool call's actions (registry.RISKS): {"view"} only moves the view (F138: a workspace
+    switch, focusing a window), {"read"} only looks (F274). {"change"} when it can't be told: WhatsApp and the
+    screen agent run their own steps, and a call that makes no action is never taken for a harmless one."""
+    if name in (orchestrator.WHATSAPP, orchestrator.ESCALATE) or (
+            name == orchestrator.SCREEN_TOOL and given.get("op") == "agent"):
+        return {"change"}
     try:
         found = orchestrator.tool_actions(name, given)
+        if isinstance(found, str) or not found:
+            return {"change"}
+        specs = [(registry.get(action.kind), action) for action in found]
     except (ValueError, LookupError, KeyError, TypeError):
-        return False
-    if isinstance(found, str) or not found:
-        return False
-    for action in found:
-        spec = registry.get(action.kind)
-        if (spec.risk_of(action.args) if spec.risk_of else spec.risk) != "view":
-            return False
-    return True
+        return {"change"}
+    return {spec.risk_of(action.args) if spec.risk_of else spec.risk for spec, action in specs}
 
 
 ACTION_STEP = "action"  # a queued step that is already an Action (conversation.act_in_order), not a tool call
@@ -385,8 +405,10 @@ async def _run_step(conv, name: str, given: dict) -> tuple[str, bool]:
 
 
 async def _fail(conv, message: str) -> None:
-    """Say a failure with the fail sound (the desktop character crashes its head)."""
+    """Say a failure with the fail sound (the desktop character crashes its head); the turn is saved as failed."""
     conv.mishap("failed")
+    if conv.current is not None:
+        conv.current["step_failed"] = True  # F273: the request was not answered, so the turn is not "done"
     if conv.speech:
         await conv.speech.earcon("fail")
     await conv.speak(message)

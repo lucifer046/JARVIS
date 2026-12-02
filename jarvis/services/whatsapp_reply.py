@@ -49,6 +49,9 @@ loop_item, reminder_items, REMIND_BEFORE_S = whatsapp_sort.loop_item, whatsapp_s
     whatsapp_sort.REMIND_BEFORE_S
 # F2: "that group" = the chat in focus (lives in whatsapp_words: what the owner's words point at)
 FOCUS, set_focus, focus_group = phrases.FOCUS, phrases.set_focus, phrases.focus_group
+# F269: the offer's own words, as speech hints while it is fresh ("which reply you have ready" was heard "which reply
+# to you already", 12-01 17:07). Only Jarvis's words: what the chats say is never kept in "said lately"
+TERMS = ("reply", "replies", "ready", "draft", "one by one", "send all")
 FINISHED: dict = {"at": 0.0}  # when the loop last ended: a "skip" just after it isn't "skip this song"
 AFTER_FINISH_S = 60
 STATE: dict = {}  # {"stage": offer|batch|reply|confirm|idle, "items", "index", "token", "at", "asked_at", "made",
@@ -126,6 +129,24 @@ def _offer_text(after_batch: bool = False) -> str:
     return " ".join([*more, "Shall we go through them?"])
 
 
+def waiting() -> str:
+    """F266: what the loop holds, for Claude's note about the check: each ready draft (group, who, what it answers,
+    the draft) and each message that needs the owner. '' when nothing waits. Data from the chats: the caller wraps
+    it as untrusted."""
+    lines = []
+    for item in STATE.get("items", [])[STATE.get("index", 0):]:
+        about = f"{spoken_name(item['group'])}, {item['sender'] or 'someone'}: {item['question'] or item['reason']}"
+        if item["kind"] == "draft":
+            lines.append(f"Ready reply to {about} -> draft: \"{item['draft']}\"")
+        elif item["kind"] in ("needs", "info"):
+            lines.append(f"Needs the user: {about}" + (f" (suggested reply: \"{item['draft']}\")"
+                                                       if item.get("draft") else ""))
+    if not lines:
+        return ""
+    return (" Waiting in the reply loop (\"one by one\" or \"which reply\" reads them; answer from this when asked "
+            "what is ready): " + " | ".join(lines))
+
+
 def hold() -> None:
     """F56: the offer was made while Jarvis couldn't speak (a call, standby): keep its items, but don't wait for an
     answer until it has been said (unhold) or the owner asks for it ("send all", "reply to them")."""
@@ -159,7 +180,7 @@ async def handle(conv, text: str, origin: str, unsure: bool = False) -> bool:
         end()
         return False
     held_words = said in phrases.SEND_ALL or said in phrases.ONE_BY_ONE or phrases.ONE_BY_ONE_ANY.search(said) \
-        or phrases.SEND_ALL_ANY.search(said) or phrases.START.match(said)
+        or phrases.SEND_ALL_ANY.search(said) or phrases.START.match(said) or phrases.WHICH.search(said)
     if STATE.get("stage") == "held" and held_words and time.time() - STATE["made"] < STALE_S:
         # F56 (11-21 10:51): a check held during a call; the owner asks for its replies: say what it found first
         away = whatsapp_auto.away_text()
@@ -173,7 +194,7 @@ async def handle(conv, text: str, origin: str, unsure: bool = False) -> bool:
         return True
     if stage is None:
         fresh = STATE.get("items") and time.time() - STATE["made"] < STALE_S and STATE["index"] < len(STATE["items"])
-        if fresh and phrases.START.match(said):
+        if fresh and (phrases.START.match(said) or phrases.WHICH.search(said)):  # F266: "which reply is ready?"
             await _next(conv, origin)
             return True
         loop_words = said in phrases.SKIP or phrases.NO_REMINDERS.search(said) or phrases.WHATS_NEXT.search(said) \
@@ -217,8 +238,10 @@ async def handle(conv, text: str, origin: str, unsure: bool = False) -> bool:
 
 
 async def _offer_answer(conv, said: str, origin: str, control: str) -> bool:
-    """The answer to the offer: send all (drafts), one by one / yes, no / later; anything else steps aside."""
-    one_by_one = said in phrases.ONE_BY_ONE or bool(phrases.ONE_BY_ONE_ANY.search(said))  # F55: wins over "all"
+    """The answer to the offer: send all (drafts), one by one / yes / "which reply?", no / later; anything else
+    steps aside."""
+    # F55: one by one wins over "all"; F266: "which reply is ready?" is answered by reading it, as one by one
+    one_by_one = said in phrases.ONE_BY_ONE or bool(phrases.ONE_BY_ONE_ANY.search(said) or phrases.WHICH.search(said))
     if not one_by_one and (said in phrases.SEND_ALL or phrases.SEND_ALL_ANY.search(said)) and _left("draft"):
         await _send_all(conv, origin)
     elif one_by_one or control == "yes" or said == "skip" or phrases.WHATS_NEXT.search(said) \

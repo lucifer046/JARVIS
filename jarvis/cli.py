@@ -158,7 +158,7 @@ def doctor_checks() -> list[tuple[str, str, str]]:
             else "no notification service: timers are only spoken (start mako, dunst or swaync)", WARN)
     except (OSError, subprocess.TimeoutExpired):
         add(False, "desktop notifications", "couldn't ask the session bus (busctl missing)", WARN)
-    from jarvis.browser import obu  # v1.20: browser control needs Open Browser Use (Auren installs it)
+    from jarvis.browser import obu  # v1.20: browser control needs Open Browser Use (setup.py installs it)
 
     try:
         add(True, "Open Browser Use (browser control)", obu.binary())

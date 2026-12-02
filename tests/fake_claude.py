@@ -49,6 +49,9 @@ def main() -> None:
     emit({"type": "system", "subtype": "init", "model": "claude-haiku-5-5", "tools": ["mcp__jarvis__workspace"]})
     for line in sys.stdin:
         request = json.loads(line)
+        if request.get("type") == "control_request" and os.environ.get("FAKE_CLAUDE_EFFORT"):
+            with open(os.environ["FAKE_CLAUDE_EFFORT"], "a", encoding="utf-8") as log:  # effort switches, in order
+                log.write(request["request"]["settings"]["effortLevel"] + "\n")
         if request.get("type") != "user":
             continue
         text = request["message"]["content"]

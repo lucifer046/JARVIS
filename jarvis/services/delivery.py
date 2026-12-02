@@ -12,28 +12,34 @@ Each Item has an urgency, and the moment decides what happens to it:
   normal   spoken now when you are free; held otherwise (a call, a share, a full-screen video, a focus session,
            standby, a turn that runs on, or away; a focus session is actions/focus.py)
   low      shown now, never spoken on its own: held for the next summary
-What is held is said as ONE summary when the moment is over: "While you were in the call: Claude Code finished in
-Jarvis, and the timer went off." Low items held for LOW_WAIT_S while you are free get a "By the way, sir" summary.
-Items older than proactive.hold_max_hours, or past their own keep_s (a break suggestion is stale after a call), are
-left out of the words. The held queue lives in memory only (a restart forgets it; each part's own state does not).
+What is held is said as ONE summary when the moment is over, saying what held it and when (F272): "While you were
+in the call on Meet, 13:17 to 14:40: Claude Code finished in Jarvis, and the timer went off." Low items held for
+LOW_WAIT_S while you are free get a "By the way, sir" summary. Items older than proactive.hold_max_hours, or past
+their own keep_s (a break suggestion is stale after a call), are left out of the words. The held queue lives in
+memory only (a restart forgets it; each part's own state does not).
 
 Part 3, important-only messages: a messaging notification (actions/inbox.py records the app, the sender and
 whether it held an urgent word, never the text) from someone in proactive.important_people, or with an urgent
 word, is said at once ("A message from Mom on WhatsApp, sir."). Anyone else's is not said while you are at the PC
-and free (you saw the banner); while you are busy or away it is held and counted in the summary ("3 messages came in
-on WhatsApp").
+and free (you saw the banner); while you are busy or away it is held and counted in the summary, by chat (F272: "3
+messages came in on WhatsApp (2 from Rohan and 1 from the PR group)"). The chat's name is never written to the log.
 
-F258, "said lately": what Jarvis said by itself (an alert, a summary) is kept in ~/.jarvis/data/said-lately.json
-(the newest LATELY_SIZE, for LATELY_KEEP_S), so a question about it later ("what's listening on those ports?") is
-understood: the brain sees the lines in its snapshot, and an Item's `terms` ("port", "5173") go to the speech
-engine as hints, so "ports" isn't heard as "boards". A file, not memory: the 2026-12-01 question came after a
-restart.
+F271, a call: another app recording the mic is a call only when it really is one (`call_with`): dictating to the
+Claude app never is, and a browser holding the mic is one only while a call tab (Meet, Zoom, Teams, Discord) or a
+call window is open. Any other app on the mic (Zoom's own app, Discord) is the call, by its name.
+
+F258, "said lately": what Jarvis said by itself (an alert, a summary, WhatsApp's offer: F269) is kept in
+~/.jarvis/data/said-lately.json (the newest LATELY_SIZE, each text once: F270, for LATELY_KEEP_S), so a question
+about it later ("what's listening on those ports?") is understood: the brain sees the lines in its snapshot, and an
+Item's `terms` ("port", "5173") go to the speech engine as hints, so "ports" isn't heard as "boards". A file, not
+memory: the 2026-12-01 question came after a restart.
 
 The phone gets a TITLE only (D179), and only one of PHONE_TITLES: never a message, an agent's words or a name.
 Nothing here acts on the machine.
 """
 
 import asyncio
+import contextlib
 import json
 import re
 import time
@@ -41,8 +47,9 @@ from dataclasses import dataclass, field
 
 from jarvis.actions import focus, inbox, share
 from jarvis.brain import orchestrator
+from jarvis.browser.share import call_tabs
 from jarvis.core import config, log, paths
-from jarvis.hands import hyprland, media
+from jarvis.hands import hyprland, media, tools
 
 logger = log.get("delivery")
 URGENCIES = ("urgent", "normal", "low")
@@ -72,6 +79,7 @@ class Item:
     keep_s: float = 0.0  # stale after this long when held (0 = proactive.hold_max_hours)
     group: str = ""  # items of one group are counted in a summary ("3 messages came in on WhatsApp"): the app
     terms: tuple = ()  # F258: words you may say back about it ("port", "5173"): speech hints for a while
+    source: str = ""  # F272: the chat or person a message came from (said in the summary, never logged)
     at: float = field(default_factory=time.time)
 
 
@@ -96,6 +104,57 @@ def _fullscreen_media() -> bool:
         return False
     player, app = (found.group(1).lower() if found else ""), front.app.lower()
     return bool(player) and (player in app or app in player)
+
+
+# ---------- a call (F271) ----------
+
+# apps you talk TO, not through: their mic use is never a call (dictating to the Claude app was, 12-01 17:33)
+DICTATION = ("claude", "monologue", "jarvis")
+BROWSERS = ("chrome", "chromium", "firefox", "brave", "vivaldi", "edge", "opera", "zen")
+# a call in a window's title (the tab in front of a browser window): "Meet - abc-defg-hij", "Zoom Meeting"
+CALL_WINDOW = re.compile(r"\b(meet|zoom|teams|discord|huddle|jitsi|webex|skype)\b|\b(voice|video) call\b", re.I)
+# the call now, the last one, when that one began, and the app last seen on the mic
+CALL: dict = {"with": "", "last": "", "since": 0.0, "user": ""}
+
+
+def call_with() -> str:
+    """F271: what you are in a call on ("Meet", "Zoom"), '' when you aren't in one. Another app on the mic is not
+    enough: a dictation app never counts, and a browser counts only while a call tab or call window is open (today
+    13:17-14:40 a Chrome tab held the mic while you talked to Jarvis). Any other app is the call, by its name.
+    A call starting or ending is logged once, with what it is on. Runs in a thread (pw-dump, the browser)."""
+    user = media.mic_user()
+    low = user.lower()
+    if not user or any(name in low for name in DICTATION):
+        found = ""
+    elif any(name in low for name in BROWSERS):
+        found = _call_site()
+    else:
+        found = user
+    if found != CALL["with"]:
+        logger.info(f"in a call on {found} ({user} has the mic)" if found else f"call over (was {CALL['with']})")
+        if found and not CALL["with"]:
+            CALL.update(last=found, since=time.time())
+        CALL["with"] = found
+    elif user and not found and user != CALL["user"]:  # once per app: why Jarvis still speaks
+        logger.info("%s has the mic, but that is not a call", user)
+    CALL["user"] = user
+    return found
+
+
+def _call_site() -> str:
+    """The call open in the browser: a call tab in a connected profile (Meet, Zoom, Teams, Discord), else a window
+    whose title names one. '' when there is none."""
+    with contextlib.suppress(Exception):  # the extension isn't connected: the window titles still tell
+        if tabs := call_tabs():
+            return tabs[0][3].title()
+    try:
+        windows = hyprland.ask("clients")
+    except (tools.Unavailable, RuntimeError):
+        return ""
+    for window in windows:
+        if found := CALL_WINDOW.search(str(window.get("title", ""))):
+            return found.group(0).title()
+    return ""
 
 
 async def why_not(conv, away: bool = False) -> str:
@@ -192,9 +251,9 @@ def summary(items: list[Item], opening: str) -> tuple[str, str]:
     """(the spoken summary, the whole list for the Chat page or ''). Urgent items first, at most SHOWN named."""
     ordered = sorted(items, key=lambda i: URGENCIES.index(i.urgency))
     counted = {g: sum(1 for i in items if i.group == g) for g in dict.fromkeys(i.group for i in ordered if i.group)}
-    briefs = list(dict.fromkeys(  # the same thing once; a group once, counted (part 3)
+    briefs = list(dict.fromkeys(  # the same thing once; a group once, counted (part 3), by chat (F272)
         (i.brief or i.text).rstrip(".") if not i.group or counted[i.group] == 1
-        else f"{counted[i.group]} messages came in on {i.group}" for i in ordered))
+        else f"{counted[i.group]} messages came in on {i.group}{_by_source(items, i.group)}" for i in ordered))
     named = briefs[:SHOWN]
     more = len(briefs) - len(named)
     if more:
@@ -204,20 +263,52 @@ def summary(items: list[Item], opening: str) -> tuple[str, str]:
     return f"{opening}: {words}.", ("\n".join(f"- {b}" for b in briefs) if more else "")
 
 
+def _by_source(items: list[Item], group: str) -> str:
+    """F272: where a group's messages came from, the busiest chats first: " (15 from Rohan, 6 from the PR group and
+    3 from others)" ('' when no item knows its chat)."""
+    counts: dict[str, int] = {}
+    for item in items:
+        if item.group == group and item.source:
+            counts[item.source] = counts.get(item.source, 0) + 1
+    if not counts:
+        return ""
+    busiest = sorted(counts.items(), key=lambda pair: -pair[1])
+    parts = [f"{count} from {who}" for who, count in busiest[:3]]
+    rest = sum(1 for i in items if i.group == group) - sum(count for _, count in busiest[:3])
+    if rest:
+        parts.append(f"{rest} from others")
+    return " (" + (parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]) + ")"
+
+
+def opening_for(why: str, items: list[Item], now: float | None = None) -> str:
+    """F272: how a summary begins, with what held it and from when to when: "While you were in the call on Meet,
+    13:17 to 14:40". A moment with no start (busy, nothing) keeps its plain words."""
+    now = now or time.time()
+    words = OPENINGS.get(why, OPENINGS[""])
+    if why in ("", "busy"):
+        return words
+    start = min((i.at for i in items), default=now)
+    if why == "in a call" and CALL["last"]:
+        words, start = f"While you were in the call on {CALL['last']}", min(start, CALL["since"] or start)
+    begun, ended = (time.strftime("%H:%M", time.localtime(moment)) for moment in (start, now))
+    return words if begun == ended else f"{words}, {begun} to {ended}"
+
+
 async def release(conv, why: str, extra: list[str] | None = None, opening: str = "") -> bool:
     """Say everything held as one summary (plus `extra` briefs from the caller). False when nothing was left."""
     items = take()
     briefs = [Item("extra", b) for b in (extra or [])]
     if not items and not briefs:
         return False
-    spoken, full = summary(items + briefs, opening or OPENINGS.get(why, OPENINGS[""]))
+    spoken, full = summary(items + briefs, opening or opening_for(why, items))
     if full:
         conv.bus.publish("answer", text=full)
     conv.bus.publish("released", count=len(items), why=why)
     logger.info("released %d held (%s)", len(items), why)
     conv.bus.publish("caption", who="jarvis", text=spoken)
     await _speak(conv, spoken)
-    remember(items)
+    # F270: what was SAID is kept (one line, not 24 copies of "A message on WhatsApp."), with every item's hints
+    remember([Item("summary", spoken, terms=tuple(dict.fromkeys(t for i in items for t in i.terms)))])
     return True
 
 
@@ -244,9 +335,11 @@ def remember(items: list[Item]) -> None:
     if not items:
         return
     now = time.time()
-    new = [{"at": now, "text": i.text, "terms": list(i.terms)} for i in items]
+    new = {i.text: {"at": now, "text": i.text, "terms": list(i.terms)} for i in items}  # F270: each text once
+    kept = [e for e in lately(now) if e.get("text") not in new]  # said again: only the newest time is kept
     try:
-        paths.write_text_atomic(_lately_file(), json.dumps((lately(now) + new)[-LATELY_SIZE:], ensure_ascii=False))
+        paths.write_text_atomic(_lately_file(), json.dumps((kept + list(new.values()))[-LATELY_SIZE:],
+                                                           ensure_ascii=False))
     except OSError as error:  # a full disk never stops Jarvis speaking
         logger.warning("said-lately not saved: %s", error)
 
@@ -325,4 +418,4 @@ async def messages(conv, away: bool) -> None:
         if why:  # busy or away: counted in the summary afterwards (at the PC and free, you saw the banner)
             STATE["why"] = why
             hold(conv, Item("messages", f"A message on {app}.", "low", brief=f"a message came in on {app}",
-                             group=app), why)
+                             group=app, source=who if who != "someone" else ""), why)  # F272: from which chat

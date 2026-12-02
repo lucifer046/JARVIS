@@ -198,9 +198,13 @@ def test_skill_rules(said, expected):
 
 # ---------- the Screen & browser page ----------
 
-def test_the_page_data_says_plainly_when_browser_control_is_unavailable():
+def test_the_page_data_says_plainly_when_browser_control_is_unavailable(tmp_path):
+    from jarvis.core import config
     from jarvis.services import browser as service
 
+    program = tmp_path / "open-browser-use"  # F275: the same answer whether or not this machine has the program
+    program.touch()
+    config.set_value("browser.obu_path", str(program))
     found = service.page_status()  # tests block Open Browser Use
     assert "open-browser-use" in found["problem"] and found["tabs"] == [] and found["picker"] in (
         "installed", "not-installed", "no-portal")
@@ -396,9 +400,17 @@ def test_leaving_as_the_host_answers_meets_choice_and_checks_the_call_is_gone(mo
     fake_call(monkeypatch, [["Leave call"]])  # the click did nothing: the call is still on
     with pytest.raises(RuntimeError, match="still on"):
         registry.get("web.call").run({"op": "leave"})
-    for words in ("end this meet", "end the meeting", "end my call", "end the meet for everyone"):
+
+
+def test_a_call_ends_for_everyone_only_when_those_words_are_said():
+    """F276 (12-02 13:19): "end this meet for me" ended it for everyone. Ending or leaving a call means leaving it;
+    it ends for everyone only when the owner says everyone, everybody or all."""
+    for words in ("end this meet for me", "end the meet", "end my call", "close the meeting", "leave this meet",
+                  "leave this meet for me", "leave the meet only", "just leave the call", "hang up"):
+        assert rules.match(words) == ("web.call", {"op": "leave"}), words
+    for words in ("end the meet for everyone", "end this call for everybody", "end the meeting for all",
+                  "end it for everyone", "end for everyone"):
         assert rules.match(words) == ("web.call", {"op": "end_all"}), words
-    assert rules.match("leave this meet") == ("web.call", {"op": "leave"})
 
 
 MEET_CHAT = ("Arjun Mehta\n7:47 PM\nHe received the 2012 Ho-Am Prize in Science. Please welcome Professor "

@@ -31,6 +31,7 @@ from jarvis.brain.claude import tools as claude_tools
 from jarvis.brain.claude.agent import BrainError, Claude, Vision, oneshot
 from jarvis.brain.claude.prompts import FULL_MARK
 from jarvis.brain.fastpath import control, hinglish, learned, rules
+from jarvis.brain.requests import SCREEN, is_coding, is_hard, is_study, needs_thought, wants_screen
 from jarvis.core import config, log
 from jarvis.hands import hyprland
 from jarvis.hands import tools as hand_tools
@@ -40,7 +41,7 @@ ESCALATE = claude_tools.ESCALATE  # Haiku's "hand this to Sonnet" tool (services
 untrusted = claude_tools.untrusted  # wrap outside text as data for a model (a fake closing tag is disarmed)
 SCREEN_TOOL = claude_tools.SCREEN  # the screen tool: op agent is the conversation's (services/screen_agent.py)
 WHATSAPP = claude_tools.WHATSAPP  # the WhatsApp tool (services/whatsapp.py handles it; sends go through the gate)
-__all__ = ["BrainError", "FULL_MARK"]  # used by the conversation through this file only
+__all__ = ["BrainError", "FULL_MARK", "SCREEN", "is_study", "wants_screen"]  # used through this file only
 
 
 @dataclass
@@ -61,13 +62,6 @@ _STATE: dict = {"claude": None, "sonnet": None, "coding": None, "groq": None, "n
                 "desk_asked": 0.0}  # F205: until when an answer goes back to the coding desk that asked
 DESK_ANSWER_S = 90  # how long the coding desk's question stays open ("which project?" ... "it's workspace 2")
 FOLLOW_UP_S = 120  # "close it" means the last window/app Jarvis acted on, for this long after the action
-# T3 triggers you can say (brain.md §1); Haiku's escalate tool is the other way in
-HARD = re.compile(r"\b(?:think (?:harder|hard|carefully|properly|it through)|step by step|solve (?:this|it|that|"
-                  r"the|my|question|problem)|work (?:it|this|that) out|prove (?:that|it|this)|derive)\b")
-# a hard request about what you are looking at: Sonnet may need a picture of the window
-SCREEN = re.compile(r"\b(?:screen|this (?:question|assignment|problem|exercise|page|window|code|error|diagram)|"
-                    r"assignment|on my (?:screen|page|window))\b")
-
 
 def decide(text: str) -> Decision:
     """Pick the fastest brain that can handle `text`."""
@@ -141,15 +135,6 @@ def _scene(text: str) -> Decision | None:
     return Decision("rule", actions[0].kind, text, args=actions[0].args, actions=actions if len(actions) > 1 else [])
 
 
-# D182: a request about the coding agents goes to the coding desk, so Jarvis's own context never fills with code talk
-CODING = re.compile(r"\b(?:claude code|cloud code|codex|anti ?gravity|agy|coding agents?|agents?)\b")
-
-
-def is_coding(text: str) -> bool:
-    """Is the request about the coding agents (the coding desk answers it)?"""
-    return bool(CODING.search(control.normalise(text)))
-
-
 def _to_desk(text: str) -> bool:
     """Does this turn go to the coding desk: words about the agents, (F205, log 2026-11-27 01:23) the answer
     to a question the coding desk asked just before ("It's workspace 2" has no agent word; used once), or (F212)
@@ -158,28 +143,6 @@ def _to_desk(text: str) -> bool:
     _STATE["desk_asked"] = 0.0
     # F212: Jarvis just said an agent's question ("trust this folder? 1: No 2: Yes"): "yes, trust it" answers it
     return is_coding(text) or answering or bool(agents.asked())
-
-
-def is_hard(text: str) -> bool:
-    """Does the request ask for harder thinking (T3, Sonnet)?"""
-    return bool(HARD.search(control.normalise(text)))
-
-
-# F263: a study question (the answer reader should get the full explanation): "explain the concept", "this question",
-# "how does the variance matter", "how to calculate", "what is the difference between"
-STUDY = re.compile(r"\b(?:explain|concept|assignment|homework|quiz|exam|question|derive|calculate|intuition|"
-                   r"(?:how|why) (?:does|do|is|are|did|the)\b.*\b(?:work|matter|matters|happen|differ)|"
-                   r"what is the difference|difference between)\b")
-
-
-def is_study(text: str) -> bool:
-    """Does the request sound like a study question (a full answer in the reader is wanted)?"""
-    return bool(STUDY.search(control.normalise(text)))
-
-
-def wants_screen(text: str) -> bool:
-    """Is this a hard request about what is on the screen (Sonnet may need a picture)?"""
-    return is_hard(text) and bool(SCREEN.search(control.normalise(text)))
 
 
 def resting_until() -> float:
@@ -283,7 +246,9 @@ async def _ask(provider: str, text: str, run_tool, picture: bytes | None):
         if provider == "sonnet" and _STATE["claude"] is not None and _STATE["claude"].recent:
             carry = "Earlier in this conversation (with the quicker model):\n" + "\n".join(
                 f"User: {you}\nAssistant: {me}" for you, me in _STATE["claude"].recent) + "\n\n"
-        events = brain.ask(text, snap, picture if provider == "sonnet" else None, carry)
+        # D224: only Haiku's own complex requests get more thinking; the coding desk and Sonnet keep their effort
+        events = brain.ask(text, snap, picture if provider == "sonnet" else None, carry,
+                           think=provider == "claude" and needs_thought(text))
     else:
         events = brain.ask(text, snap, run_tool)
     # F30 (reproduced 2026-11-21): a turn cut off while its answer was being spoken left this generator paused
