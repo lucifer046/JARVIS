@@ -12,12 +12,13 @@ import 'controls.dart';
 import 'settings.dart';
 import 'settings_pages.dart';
 import 'theme.dart';
+import 'icons.dart';
 
 // ---------- WhatsApp ----------
 
 const _modes = [
-  Choice('off', 'Off', Icons.block_outlined), Choice('read', 'Read', Icons.visibility_outlined),
-  Choice('draft', 'Drafts', Icons.edit_note_outlined), Choice('auto', 'Auto', Icons.send_outlined),
+  Choice('off', 'Off', AppIcons.block), Choice('read', 'Read', AppIcons.eye),
+  Choice('draft', 'Drafts', AppIcons.edit), Choice('auto', 'Auto', AppIcons.sendPlane),
 ];
 
 /// Watching, the groups' modes, the limits, today's sends and "check now".
@@ -48,13 +49,13 @@ class WhatsAppSection extends StatelessWidget {
         SwitchRow(label: 'Check and reply by itself', help: 'Needs your fingerprint', value: periodic['enabled'] == true,
             onChanged: (v) => d.signed('whatsapp_periodic', {'enabled': v, 'minutes': minutes},
                 v ? 'Watch my WhatsApp groups' : 'Stop watching my WhatsApp groups')),
-        ChoiceRow<int>(label: 'How often', choices: const [Choice(5, '5 min', Icons.timer_outlined),
-          Choice(15, '15 min', Icons.timer_outlined), Choice(30, '30 min', Icons.timer_outlined),
-          Choice(60, '1 hour', Icons.timer_outlined)], value: minutes,
+        ChoiceRow<int>(label: 'How often', choices: const [Choice(5, '5 min', AppIcons.timer),
+          Choice(15, '15 min', AppIcons.timer), Choice(30, '30 min', AppIcons.timer),
+          Choice(60, '1 hour', AppIcons.timer)], value: minutes,
             onChanged: (v) => d.signed('whatsapp_periodic', {'enabled': periodic['enabled'] == true, 'minutes': v},
                 'Check WhatsApp every $v minutes')),
         Row2(label: 'Check now', help: 'The digest of every group with news, spoken where replies play',
-            control: PressButton(label: 'Check now', icon: Icons.refresh_rounded, onTap: () => d.run('whatsapp_check'))),
+            control: PressButton(label: 'Check now', icon: AppIcons.refresh, onTap: () => d.run('whatsapp_check'))),
       ]),
       Group('Groups', [
         for (final g in groups)
@@ -125,7 +126,7 @@ class AdvancedSection extends StatelessWidget {
         return SwitchRow(label: label, help: help, value: value == true, onChanged: (v) => d.set(key, v));
       case 'choice':
         return ChoiceRow<Object>(label: label, help: help,
-            choices: [for (final c in row['choices'] as List) Choice<Object>(c as Object, '$c', Icons.circle_outlined)],
+            choices: [for (final c in row['choices'] as List) Choice<Object>(c as Object, '$c', AppIcons.dot)],
             value: value as Object, onChanged: (v) => d.set(key, v));
       case 'int':
       case 'float':

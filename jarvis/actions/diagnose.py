@@ -58,7 +58,16 @@ def _top(by: str) -> list[tuple[str, float]]:
 def program_name(command: str, cmdline: str) -> str:
     """A process's name for people. F162 (11-24): the Tasks page listed "python · python": a Python program is
     named by what it runs ("Jarvis" for Jarvis itself, else "python <script>" or "python -m <module>").
-    cmdline: /proc/<pid>/cmdline (arguments separated by NUL bytes); "" when it can't be read."""
+    cmdline: /proc/<pid>/cmdline (arguments separated by NUL bytes); "" when it can't be read.
+    F259: a JavaScript runtime is named by its script too ("node vite"): node's own name in /proc is its thread
+    name "node-MainThread", which says nothing."""
+    if command.startswith(("node", "bun", "deno")):
+        words = [w for w in cmdline.split("\0") if w]
+        if not words:
+            return command
+        script = next((w for w in words[1:] if not w.startswith("-")), "")
+        runtime = os.path.basename(words[0])
+        return f"{runtime} {os.path.basename(script)}" if script else runtime
     if not command.startswith("python"):
         return command
     words = [w for w in cmdline.split("\0") if w]

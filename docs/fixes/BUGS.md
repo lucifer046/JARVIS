@@ -2,6 +2,969 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER AND THE LOG, 2026-12-02 13:56 (questions on the screen)
+
+### F278 — A question on the screen is answered from broken OCR text; Haiku never gets the picture · fixed 2026-12-02
+- **Seen:** 13:56, 13:58 and 13:59: Claude called `screen.read` (OCR). The 13:58 answer: "I could not fully verify the
+  argument values because the call is cut off on screen" (it was not). The answers don't say which option was marked.
+- **Found:** on the owner's screenshot (resized to the screen's size) the same OCR loses `resolve("Matched");`,
+  `some("abhi",`, `}).then(pass`, the indentation, most option letters and the marked option. The picture path exists,
+  but `orchestrator._ask` gives a picture only to Sonnet and `brain_turn.think` takes one only when `hard` and Sonnet
+  is on; with `brain.sonnet = false` (D148) Haiku never gets one, though `privacy.screen_to_cloud` is "always".
+- **Measured:** Haiku given the two screenshots as pictures (1024, 1440 and 2000 wide, 6 reads) got the code, the
+  options, the marked option and the result right every time, in 5-8 s.
+- **What changed:** Claude's screen op read returns the window's picture (JPEG, one pixel a point: 1440 wide for a full
+  screen) through browser look's `[image: …]` result, instead of the OCR text, when `privacy.screen_to_cloud` is
+  "always" and the window isn't private. Otherwise, and for a brain that sees no pictures, the text as before.
+- **Files:** `actions/screen.py`, `hands/screen.py`, `browser/look.py`, `actions/browser_agent.py`,
+  `brain/claude/tools.py`, `brain/claude/schemas.py`.
+- **Test:** `test_screen.py` (3 new, 7 cases).
+
+### F279 — The reader leaves out the question itself: its code, its options, what the owner marked · fixed 2026-12-02
+- **Seen:** 13:58 the code and the options were described in prose; 13:56 and 13:59 no word on the owner's own marks.
+- **Found:** `prompts.FULL_ANSWER` asks for the concept, examples and mistakes, never for the question, its code, its
+  options or the marked one. What F278 lost also could not be shown.
+- **What changed:** the reader starts with the question word for word (its code in a block), then a table of every
+  option with its verdict and which were marked, then whether the marks are right, then the concept; a part that can't
+  be read is said. The spoken line says whether the marked option is right.
+- **Files:** `brain/claude/prompts.py`.
+- **Test:** `test_reader.py` "the reader is told to show the whole question and the owner's marks".
+
+## FROM THE LOG, 2026-12-02 13:18 (the Meet)
+
+### F276 — "End this meet for me" ended it for everyone · fixed 2026-12-02
+- **Seen:** 13:19:49 "Turn off the screen share and end this meet for me." -> Claude -> `web.call op end_all` (a
+  countdown, then done): "I've ended the meet for everyone". The owner wanted only to leave.
+- **Found:** F168 made "end the meet" mean end it for everyone, in the rules and in Claude's tool text.
+- **What changed (D222):** leaving is the meaning of "leave / end / close the meet (for me)"; a call ends for everyone
+  only on "for everyone", "for everybody" or "for all". The rules and the tool text say so, and `brain_turn` turns a
+  brain's end_all into leave when the owner's words don't say it (or say not to).
+- **Files:** `brain/fastpath/web_rules.py`, `brain/claude/schemas.py`, `services/brain_turn.py`.
+- **Test:** `test_web_skills.py` "a call ends for everyone only when those words are said"; `test_conversation.py` "a
+  brain can end a call for everyone only if you said so" (10 cases).
+
+### F277 — Sharing the screen took 20 s: Jarvis saw no Share button in Chrome's box · fixed 2026-12-02
+- **Seen:** 13:19:13 to 13:19:33, it worked in the end. Chrome's "Choose what to share" box was read twice (13:19:20
+  and :22) with "no Share button seen"; the screen agent then clicked the Entire screen thumbnail and Share.
+- **Found:** Chrome's real box, pictured on a test page (a throwaway profile): the screen is selected and Share is
+  enabled from the first moment (F161's guess, greyed until the preview is clicked, was wrong). Tesseract reads the
+  two filled, rounded buttons as noise ("et", "(D)"), so neither Cancel nor Share was ever found. The same words as in
+  every logged entire-screen share.
+- **What changed:** when Share isn't in the words, `share_pick.button_words` finds the filled buttons by their flat
+  colour on the row of "Choose a different screen" and reads each alone as dark text on white. Share is still pressed
+  only beside a Cancel. Nothing is guessed without that row.
+- **Files:** `jarvis/actions/share_pick.py`.
+- **Test:** `test_share_pick.py` (3 new, 4 cases) on the real picture's button row (`tests/share_box/`), dark and light.
+  By hand: real tesseract read Cancel and Share in all 5 pictures, dark and light, 0.25 s. Not tried in a real Meet.
+
+## FROM THE LOG, 2026-12-02 12:39 ("you didn't do it till now")
+
+### F273 — When Claude can't answer, Jarvis says nothing and the turn is saved as "(done)" · fixed 2026-12-02
+- **Seen:** 12:39:31, 12:40:54, 12:42:10 and 12:42:38: "claude failed (down): Failed to authenticate …", but each turn
+  is `done` with reply "(done)" and "model brains failed" is nowhere in jarvis.log or jarvis.log.1.
+- **Found:** `tts/streamer.py` `say_stream`: its `split()` task catches nothing but always puts None on the queue, and
+  the task is only cancelled, never awaited, so an error from the brain's stream is lost and True is returned.
+  Reproduced with a stream that raises at once. `brain_turn.answer` then never reaches `except BrainError`.
+- **What changed:** `say_stream` awaits the splitter after the last clause, so the error reaches the caller and is said
+  aloud; `brain_turn._fail` marks the turn, so it is saved as `failed`.
+- **Files:** `jarvis/tts/streamer.py`, `jarvis/services/brain_turn.py`.
+- **Test:** `test_cloud.py` "say_stream passes on an error from the text" (2 cases), `test_conversation.py` "a brain
+  that fails is said aloud and the turn is failed" (all failed on the old code).
+
+### F274 — A read-only step is skipped because an earlier read-only step failed · fixed 2026-12-02
+- **Seen:** 12:51:56: Claude's `screen.peek` failed ("I can't find a window for terminal"), then its `routine` call
+  has no gate line in audit.jsonl, so it never ran; Claude asked the owner to show the terminal. The call's input is
+  not logged, so whether it was op diagnose is not known.
+- **Likely cause:** `brain_turn.run_tool` (F19, F138): after a failed step only steps whose risk is "view" still run;
+  a read is stopped too.
+- **What changed (D220):** a step that only reads runs after a failed step that only read; after a failed change only
+  a view-only step runs, as before (D159), and a change never does.
+- **Files:** `jarvis/services/brain_turn.py` (`_view_only` became `_risks`).
+- **Test:** `test_conversation.py` "a read-only step runs after a failed read but a change does not" (failed on the
+  old code).
+
+### F275 — Browser control is gone: the open-browser-use program is missing · fixed 2026-12-02
+- **Seen:** 2026-12-02, `uv run pytest`: `test_web_skills.py` "the page data says plainly when browser control is
+  unavailable" fails with "Open Browser Use isn't installed". The full suite passed on 2026-12-01.
+- **Found:** `~/.local/share/auren/obu/open-browser-use` (the `browser.obu_path` default) does not exist and no
+  `open-browser-use` is on PATH. When and why it went is not known. The source is still in `~/Documents/open-browser-use`.
+- **What changed (D221):** `setup.py` installs the pinned program (1.1.0, checksum checked) into `~/.jarvis/bin` and
+  writes Chrome's link file to it, so Jarvis needs nothing of Auren's; `browser.obu_path` defaults to it. A fresh
+  clone's first `python run.py` does the whole setup. The test no longer depends on the machine.
+- **Files:** `setup.py`, `jarvis/core/paths.py`, `jarvis/core/config.py`, `jarvis/browser/obu.py`.
+- **Test:** `test_setup.py` (11), `test_web_skills.py` "the page data says plainly …" passes with and without the
+  program. Live: both profiles (Personal, Work) connected again without restarting Chrome.
+
+## FROM THE OWNER AND THE LOG, 2026-12-01 17:07 (WhatsApp's ready reply; "while you were in the call")
+
+### F266 — "Which reply do you have ready?" got "the snapshot doesn't say which message it answers" · fixed 2026-12-01
+- **Seen:** 17:07, the hourly round-up said "I have 1 reply ready. And 6 messages need you. Send all, one by one,
+  or later?"; the owner asked which reply was ready and Claude could not say. The owner stopped it.
+- **Found:** the reply loop knows only send all / one by one / later / yes / no, so the question stepped aside to
+  Claude. Claude's note about the check holds only what was SPOKEN ("1 reply ready"), not the draft, its group or
+  the message it answers, and the whatsapp tool has no way to list them.
+- **What changed:** "which reply", "what's the reply", "read me the draft" mean one by one (`whatsapp_words.WHICH`):
+  the draft is read out and asked, in the offer and for 30 minutes after it (a loop that stepped aside too).
+  Claude's note about the check now lists each ready draft (group, who, what it answers, the draft) and each
+  message that needs the user (`whatsapp_reply.waiting`), as untrusted data.
+- **Test:** `test_whatsapp_modes.py` "which reply is ready reads the draft out" (4 ways of asking, the misheard
+  one included), "Claude is told the ready drafts".
+
+### F267 — A reply Jarvis wrote was offered in its answer, not through the send question · fixed 2026-12-01
+- **Seen:** 16:05:02, "Here's a draft …: '…' Shall I send it, sir?" (no tool used). The owner's "just go ahead"
+  had no question to answer; it took a repeat and 23 s more to send. The draft also added an instruction ("send it
+  before then") the owner never gave, and the group was confused by it.
+- **Found:** the prompt doesn't forbid writing a WhatsApp reply as prose; only `op send` puts it under the gate.
+- **What changed:** the prompt says never to write a WhatsApp reply in the answer and ask "shall I send it?": a reply
+  Jarvis writes goes through `op send` (style contextual, the user's facts as text), so a yes answers it. The
+  writing prompt says to share the user's facts, never to add what people should do or by when.
+- **Test:** `test_whatsapp_compose.py` "a reply Jarvis writes goes through the question and adds no orders".
+
+### F268 — A clear "just go ahead" was answered with "Did you say: just go ahead?" · fixed 2026-12-01
+- **Seen:** 16:05:19. The cloud heard "just go ahead", Groq "Yes, correct." (guessing Portuguese), conf 0.744.
+- **Found:** not the referee: `stt/listen.py` set `UNSURE_BELOW` twice. The second (0.8, F124's "wait longer for
+  Groq") overwrote the first (0.55), so every cloud-only turn under 0.8 was read back.
+- **What changed:** the wait has its own name (`WAIT_LONGER_BELOW`), so "Did you say …?" is again only under 0.55;
+  "just go ahead", "just do it", "yes just do it", "go ahead please" are yes words.
+- **Test:** `test_stt.py` "a fairly sure cloud turn is not read back".
+
+### F269 — WhatsApp's round-ups are not in "said lately", so their words are never hearing hints · fixed 2026-12-01
+- **Seen:** 17:07, "which reply you have ready" was heard "which reply to you already" just after the round-up.
+- **Found:** the round-up is spoken by `services/whatsapp.py` itself, not through `delivery`, so F258's record of
+  what Jarvis said lately (and its hint words) never has it.
+- **What changed:** the offer ("I have 1 reply ready … Send all, one by one, or later?") is kept in "said lately"
+  with its words as speech hints (reply, ready, draft, one by one, send all). Only Jarvis's own words: the chats'
+  text is never kept there.
+- **Test:** `test_whatsapp_modes.py` "Claude is told the ready drafts and the offer is remembered".
+
+### F270 — "Said lately" fills with copies of "A message on WhatsApp." · fixed 2026-12-01
+- **Seen:** `said-lately.json` at 17:30: 3 of its 5 lines were that same line (24 held messages released at 16:01),
+  which pushed the port alert out.
+- **Found:** `delivery.remember` keeps every released item, the same text as often as it came.
+- **What changed:** a release keeps the ONE summary it said (with all its items' hints), and the same text is kept
+  once (its newest time).
+- **Test:** `test_delivery.py` "said lately keeps what was said once".
+
+### F271 — "While you were in the call" when there was no call · fixed 2026-12-01
+- **Seen:** the owner: "why it is always saying while I was in a call … not every time I am in a call". Today
+  13:17–14:40 Jarvis held everything "in a call" while the owner talked to it ("Turn on study mode" 13:51) and
+  changed shortcuts; 11-30 13:37–16:25 and 23:17–00:35 the same; and each time the owner dictated to the Claude app.
+- **Found:** `media.mic_in_use` = any other app recording from the mic. A Chrome tab that keeps the mic open (the
+  log only says "Google Chrome input") or the Claude app's dictation counts as a call.
+- **What changed:** `delivery.call_with()` (D219): a dictation app (Claude) is never a call; a browser on the mic is
+  one only while a call tab (Meet, Zoom, Teams, Discord, through the extension) or a window titled like a call is
+  open; any other app on the mic is the call, by its name. The log says when a call starts and ends and what it is
+  on, and once per app when the mic is in use but it isn't a call. Used for speaking (conversation) and for study
+  time (study_push). `usertests/day.py --proactive` shows it live.
+- **Test:** `test_delivery.py` "only a real call is a call"; `test_screen.py` "standby keeps timers quiet" changed.
+
+### F272 — After a call the summary was vague ("29 messages came in on WhatsApp") · fixed 2026-12-01
+- **Seen:** the owner: "it should tell me exact things when I was there".
+- **Found:** each notification knows its chat or sender, but the held item kept only "A message on WhatsApp.";
+  and the opening is always "While you were in the call", never what held it or from when to when.
+- **What changed:** a held message keeps its chat (`Item.source`, never written to the log), and the summary counts
+  them by chat: "8 messages came in on WhatsApp (3 from the PR group, 2 from Asha, 1 from Ravi and 2 from others)".
+  The opening says which call and when: "While you were in the call on Meet, 13:17 to 14:40" (`opening_for`; the
+  times for focus, a film, away too).
+- **Test:** `test_delivery.py` "the summary says what held it and when", "messages are counted by chat and the
+  chat is never logged"; the old summary test changed.
+
+## FROM THE OWNER AND THE LOG, 2026-12-01 12:40 (the options of a quiz question)
+
+### F264 — The answer reader hid the quiz's options from the screen reading · fixed 2026-12-01
+- **Seen:** the owner, after asking which option is correct: "it didn't read out the options … it checked the
+  question only". At 12:40 the reader (opened 12:29) floated beside the hover bot, over the left part of the quiz.
+- **Found:** `hands/screen.py` took a picture of the screen AREA where the focused window sits, so any window on top
+  (the reader, 345-420 px wide) was in the picture instead of what it covered, and its own text was read as part of
+  the quiz. Only Jarvis's layers were filtered. And clicking the reader's grip focuses the reader, so "the
+  question on my screen" would then read the reader itself.
+- **What changed:** the window is read from its OWN picture (`grim -T <stableId>`: nothing on top of it is in it;
+  43 ms; its scale measured from the picture, 2.25 here), with the screen area as the fallback for an older grim.
+  When the focused window is Jarvis's own, the window used before it on that workspace is read. For clicking by
+  text, words under Jarvis's own windows are still left out (a click there would land on the reader). Sonnet's
+  window picture uses the window's own picture too. Live: the same 33 lines were read with the reader on top as
+  without it, none of the reader's words.
+- **Test:** `test_screen.py` "the window is read from its own picture and the reader never hides it", "an old grim
+  falls back to the screen area".
+
+### F265 — Answers for the reader said nothing but "The full answer is on your screen" · fixed 2026-12-01
+- **Seen:** 12:21, 12:29 and 12:41: each reply was only that line; the owner never heard which option was right.
+- **Found:** after F263 Haiku began its replies with the `===FULL===` mark, so the spoken part was empty.
+- **What changed:** the prompt says to always start with the spoken answer, never the mark; for a multiple-choice
+  question, which option is right and why in one line ("concept only": the idea instead). If a reply still comes
+  with nothing to speak, Jarvis says the gist of the full answer (its summary or answer part, else its first
+  paragraph; `brain_turn.gist`) before "The full answer is on your screen."
+- **Test:** `test_reader.py` "an answer written only for the screen still gets a spoken line".
+
+## FROM THE OWNER AND THE LOG, 2026-12-01 12:05 (a concept question answered in speech only)
+
+### F263 — "Explain the concept of the question on my screen" got no full answer in the reader · fixed 2026-12-01
+- **Seen:** the owner, 12:05, after F262's fix: "Explain the concept of current question on my screen. Just tell me
+  the concept only, don't tell me the solution." Haiku read the screen and spoke three sentences about mode
+  collapse; nothing on the reader. The 12:02 question ("How the variance of pixels … matters?") did open it. The
+  owner: it should explain the concept in detail, "just like ChatGPT", with examples, on the screen.
+- **Found:** the prompt said "IF a full worked answer helps", so writing it was the model's choice, and it skipped it
+  when the spoken part already answered (and after a screen read). Nothing asked for examples.
+- **What changed:** the full answer is required for every study question (assignment, quiz or exam question, a
+  concept, "how / why does X matter", how to calculate or derive), never skipped, taught like a tutor: the
+  concept, the intuition, terms defined, at least one worked example, common mistakes; "concept only" = all of that
+  without the answer to the owner's own question (`prompts.FULL_ANSWER`). The words also bring a per-turn
+  reminder (`orchestrator.is_study`, noted in `brain_turn.think`) for the brain that writes it (Sonnet, or Haiku
+  while Sonnet is paused).
+- **Test:** `test_reader.py` "every study question gets the full answer and a reminder".
+
+## FROM THE OWNER AND THE LOG, 2026-12-01 10:20 (no answer reader for an assignment question)
+
+### F262 — A study question got a spoken answer only; the answer reader never opened · fixed 2026-12-01
+- **Seen:** the owner, 10:20: "How to calculate a discrimination loss in GAN?" (an assignment question). Haiku
+  answered in four spoken sentences; no reader on the right (D214). "For those type of things, it should show."
+- **Found:** only Sonnet's prompt asks for the full answer after `===FULL===`; Haiku is told to escalate such
+  questions. Sonnet has been paused since 2026-11-21 (`brain.sonnet = false`, D148), so escalation isn't possible
+  and Haiku answered in speech alone: the reader could never open while Sonnet is paused. The reader code itself
+  splits any brain's reply.
+- **What changed:** with Sonnet paused, Haiku's prompt carries the same full-answer rules (`prompts.FULL_ANSWER`,
+  shared with Sonnet) instead of "escalate": a study or assignment question, a concept for study, or "how to
+  calculate / derive" gets the short spoken answer, then the formatted answer with formulas in the reader. With
+  Sonnet on, nothing changes (Haiku escalates, Sonnet writes it). A change of `brain.sonnet` already starts fresh
+  Claude processes, so the right prompt is used at once.
+- **Test:** `test_reader.py` "with sonnet paused haiku writes the full answer itself".
+
+## FROM THE OWNER AND THE LOG, 2026-12-01 10:10-10:18 (a port alert nobody could ask about; WhatsApp)
+
+### F257 — "Ports" heard as "boards" and "BORD" after a port alert · fixed 2026-12-01
+- **Seen:** the owner, 10:10, asking about the alert "Something new is listening on port 5173" (said at 00:35):
+  both engines heard "Check out what's listening there on those boards." (conf 0.84); the follow-up "I am talking
+  about ports" became "I am talking about BORD." (Groq alone).
+- **Found:** "port" and "board" sound alike and nothing told the engines "port" was likely; both agreed, so the
+  referee had nothing to choose between.
+- **What changed:** an alert can carry speech hints (`delivery.Item.terms`); the port alert gives "port" and its
+  number, a USB alert "USB". What was said lately keeps its hints for 12 hours, and they go first among the cloud
+  engine's extra keyterms (`delivery.lately_terms()` in `conversation.py`). "Port" is not added to vocab.txt for
+  good: the sound-alike repair would then turn a real "board" into "port".
+- **Test:** `test_delivery.py` "an alert held in a call is remembered once said and kept across a restart".
+
+### F258 — The brain didn't know what Jarvis had said by itself · fixed 2026-12-01
+- **Seen:** same turns: Jarvis answered "Which boards do you mean: the Billboard charts …?", then searched the web
+  for "BORD what's listening".
+- **Found:** the brain hears only its own exchanges (`agent.recent`) and the "since your last reply" notes, both in
+  memory. Alerts go out through the delivery router and never reach it, and here the brain process was new anyway
+  (shut down 02:10, started 10:10).
+- **What changed:** what the router says by itself (said at once or in a summary afterwards) is kept in
+  `~/.jarvis/data/said-lately.json` (newest 5, 12 hours) and each brain turn's snapshot carries it
+  ("Jarvis said by itself lately … speech may mishear them"), so "those boards" is read as "those ports".
+- **Test:** `test_delivery.py` "an alert held in a call …" and "said lately keeps only the newest and survives a
+  damaged file".
+
+### F259 — "What is listening on port 5173?" had no answer; the alert named "node-MainThread" · fixed 2026-12-01
+- **Found:** the watcher knew the owner of a port (`open_ports`, `owner` in `services/watch_jobs.py`), but no action
+  gave the brain that; `system.security` lists port numbers only. The name came from /proc's `comm`, which for node
+  is its thread name.
+- **What changed:** the helpers moved to `actions/sysadmin.py` (the watcher uses them from there) and a new read
+  action `system.ports {port?}` says "Port 5173: node vite in ~/Documents/Jarvis/ui/web, process 4211, open to
+  your network" (or every port open to the network). Programs are named by `diagnose.program_name`, now also for
+  node, bun and deno (by their script), plus the folder they run in. Instant rules: "what's listening on port N",
+  "which ports are open"; Claude's tool text names it ("never a web search").
+- **Test:** `test_proactive_watch.py` "system ports says who listens on one port or all", "a port owner is named by
+  its script and folder"; `test_system.py` the node names and the two rules.
+
+### F260 — WhatsApp replies Jarvis wrote came out in Hinglish · fixed 2026-12-01
+- **Seen:** the owner, 10:18: the draft "😂 han na, ekdam softy" for one of the auto groups. "It should be in English."
+- **Found:** the sorter, the composer and the tidy-up were told to answer in the chat's language (Hinglish -> Hinglish
+  in English letters, D94/D108). The tidy-up could even turn the owner's own English into Hinglish.
+- **What changed (D215):** a reply Jarvis writes (the sorter's drafts, "send something funny") is always plain
+  English; the owner's own dictated words keep the language they were spoken in (never translated).
+- **Test:** `test_whatsapp_safety.py` "drafts jarvis writes are always english".
+
+### F261 — An auto-mode reply was held as a draft and Jarvis asked "send it?" · fixed 2026-12-01
+- **Seen:** 10:12:22 "whatsapp group 8: a reply kept as a draft (a limit)"; at 10:18 the owner had to say "send
+  all" and then yes. "It should reply automatically."
+- **Found:** the reply answered photo banter. WhatsApp writes no time on a photo, sticker or GIF (no
+  `data-pre-plain-text`), so the item's time was "" and the age limit ("only messages from the last 6 hours")
+  refused it. The saved summary shows both its first and last message without a time. The log said only "a limit",
+  which hid which one.
+- **What changed:** a message with no time takes the time of the nearest message before it in the chat
+  (`whatsapp_sort.time_of`): that one is older or the same age, so it is a safe bound, not a guess; with nothing
+  before it the time stays empty and the limit still holds. The log now names the limit (its words carry no names
+  or text). The question after "send all" is unchanged: a send the owner asks for is a `floor` action (D104).
+- **Test:** `test_whatsapp_safety.py` "a photo without a time is answered by itself when the message before it is
+  recent".
+
+## FROM THE OWNER, 2026-12-01 01:55 (study time too low)
+
+### F256 — Assignment work in the Study profile (ChatGPT, solutions) counted as other time, not study · fixed 2026-12-01
+- **Seen:** the owner, studying since the laptop was turned on: "today it shows only 58 minutes … while I was
+  watching the lectures it was counting … when I started doing the assignments, the solutions and ChatGPT for those
+  questions on my school profile, it says I'm not studying". Today's file at 01:59: study 60 m, other 44 m (Chrome
+  72 m in all, Claude 18 m, VS Code 10 m).
+- **Found:** a normal Chrome window doesn't say its profile, so the day watcher matches its title with each
+  profile's tabs through Open Browser Use. Only Personal and Work have that extension; Study (Profile 2) and
+  Study 2 (Profile 3) don't, so no Study window could ever be told, and `worktime.study_profiles` never counted.
+  Lectures still did, by their titles' study words ("lecture", "course"); "Explain algorithms" (ChatGPT) did not.
+- **What changed:** when the extension can't tell, `profiles.holding(title)` reads the tab titles Chrome saves in
+  each profile's newest `Sessions/Session_…` file (UTF-16, saved within seconds); the profile that saved most
+  recently wins when several have the title. Read only, under 1 ms. Live: "Explain algorithms" -> Study -> study.
+  Time already counted (the owner: "add the old times also"): Chrome's own history shows the only Study pages
+  without a study word were tonight 01:20-01:59 (notes sites, ChatGPT, the IIKT mail; yesterday's Study pages were
+  course pages, already study). Today's file had at most 14 minutes of Chrome counted as other (part of it the Vue
+  setup in Personal, 00:18-00:39); the owner chose to move all 14: study 66 -> 80 minutes, other 47 -> 33 (Jarvis
+  stopped for the edit, the file before it kept as `2026-12-01.before-f256.json.bak`).
+- **Test:** `test_day.py` "a profile without the extension is told by chrome's saved session".
+
+## FROM THE OWNER AND THE LOG, 2026-11-30 23:30 (focus mode still talks)
+
+### F255 — In focus (and study) mode Jarvis still says WhatsApp news · fixed 2026-11-30
+- **Seen:** the owner, 23:30: "if I turned on focus mode, it's still telling me the notifications … in focus mode it
+  should tell only high priority ones, and the same with study mode". The log: focus started 20:06:35; the router
+  held three WhatsApp notices, a CPU warning and a finished download, but at 20:09:19 a WhatsApp check said its
+  digest (one `ignore` item).
+- **Found:** WhatsApp's checks by themselves speak through `whatsapp.say` after asking only
+  `conv.may_speak_unprompted()` (standby, a call, a turn), never the delivery router's moment (focus, a screen
+  share, a film). Study mode runs a focus session, so it leaked there too. The work-tabs offer
+  (`proactive._offer`) asked the same narrow question.
+- **What changed (D211):** both now ask `delivery.why_not()`, and the router's rule for what cuts through is one
+  function (`delivery.may_say`): a WhatsApp tag that only you can answer is urgent (said even in focus, never in a
+  call or a share); the hourly round-up, auto-reply reports and anything kept for later wait until the session ends.
+- **Test:** `test_whatsapp_addons.py` "focus and study mode hold the round-up but not a tag"; `test_delivery.py`
+  "one rule for what may cut through".
+
+## FROM THE OWNER AND THE LOG, 2026-11-30 23:00 (WhatsApp talks too often)
+
+### F254 — WhatsApp news is said every few minutes, even when nothing needs you · fixed 2026-11-30
+- **Seen:** the owner, 23:00: "every time WhatsApp gets a notification it tells me there are 2 messages in 2 groups
+  and nothing needs you … it announces very frequently … I am kind of disturbed". The log of 11-30 has a spoken
+  digest at 16:47, 17:04, 17:22, 17:28, 20:03, 20:04, 20:06 and 20:09; at 17:04 and 17:28 every item was `ignore`.
+- **Found:** every check nobody asked for (the periodic one every 5 minutes, and the real-time look at auto groups
+  every 30 s, which starts a check a minute after a burst of messages) said its whole digest whenever a group had
+  anything new (`_in_background(periodic=True)`), however unimportant.
+- **What changed (D210):** checks by themselves still run, auto replies still go out and are said at once (undo has a
+  time limit), but they speak only (1) at once for a message that tags you (or replies to you) that only you can
+  answer (`needs_you` / `needs_info`), and (2) otherwise one round-up an hour of everything found since the last
+  one; a round-up of only chatter is dropped. "Check my WhatsApp" includes what was waiting, so it never says
+  "nothing new" while a round-up is held. Switching "Watch my groups" off drops it.
+- **Test:** `test_whatsapp_addons.py` "checks by themselves say their news once an hour", "a tag that only you can
+  answer is said at once", "a round-up of only chatter is not said", "a check you ask for includes what was held",
+  "watch off drops the waiting round-up".
+
+## FROM THE OWNER, 2026-11-30 16:00 (study over Meet counted as other)
+
+### F253 — A lecture shared over Meet counted as other time, not study · fixed 2026-11-30
+- **Seen:** the owner, 16:00, in study mode, sharing a lecture with friends over a Meet called "Study / Movie": the
+  day's totals put the time under other. "Till yesterday it was working perfectly."
+- **Found:** F201 counts an "other" window as study while a lecture plays behind it (the playing media's title or
+  channel has a study word). Live at 16:04 it worked ("MAD 2 Week-6 Continued" by "WEB II"), but from 16:06 the
+  player said "Stopped" with nothing playing (paused, ended, or a friend sharing), so the Meet was other.
+  Yesterday's call was named "DL Gen AI - Live Session Week 5", and "live session" is a study word, so the call
+  itself counted; today's name has none. Study mode stayed quiet because a call never counts as drifting (D203).
+- **What changed:** the window a lecture was last seen playing behind stays study while a call goes on (another
+  app on the mic); a paused video behind a window that isn't a call stays other, and work stays work.
+- **Test:** `test_proactive.py` "the call a lecture was watched in stays study while it pauses".
+- **Today's totals corrected (owner's request, 16:25):** 2 h 29 m of Chrome time counted as other moved to study
+  (Jarvis stopped, `~/.jarvis/data/day/2026-11-30.json` edited, a copy kept as `2026-11-30.before-move.json.bak`).
+
+## FROM THE OWNER, 2026-11-30 afternoon (the phone app: details and smoothness)
+
+### F252 — The phone app feels slightly laggy, smoother before · fixed 2026-11-30 (the inbox; see the last lines)
+- **Seen:** the owner, 2026-11-30: "earlier the app used to be much smoother, but right now the app still feels
+  slightly laggy".
+- **Found so far:** the per-frame costs found in F151/F152 are still fixed (the reactor on a timer, pages off screen
+  paused, one shadow per surface). What is slow now has to be measured on the phone (a profile build's frame times
+  while scrolling and swiping); renders on the PC can't show it.
+- **2026-11-30 14:10, first try:** `flutter drive --profile` uninstalled the app when its first run ended (it does
+  unless `--keep-app-running`), which deleted the pairing; the later runs measured the pairing screen, so their numbers
+  don't count. The normal app (with F249-F251) was installed again; the owner pairs it again.
+- **Measured 2026-11-30 14:18-15:10** (profile build on the phone, `--keep-app-running`; the tour scrolls each page
+  and records Flutter's own frame timings; the screen runs at 120 Hz, so a frame has 8.3 ms): preparing a frame
+  takes ~1 ms, drawing it (GPU) 9.2 ms on Home, 9.7 Chat, 12.6 PC, 12.3 Files, 14.7 the inbox, 8.1 Settings. Test
+  builds with one ingredient off at a time moved it by under 0.5 ms each (shadows, lit edges, dots, background,
+  rounded clip, the reactor, the top bar, the dock); with shadows, edges, dots, background, clip and reactor all off
+  it is 3.5-5.4 ms on every page. So the cost is the sum of the surface effects (pixels painted over and over), not
+  one of them. (These numbers are under the test harness, which adds its own cost; F152 measured inside the app.)
+- **Each one alone, on top of the light build** (so the GPU's clock can't hide it): the soft shadows +5 ms, the
+  rounded clip +4 ms, the dots 0-1.5, the lit edges ~0.5, the background ~0. A shadow drawn from a cached picture
+  (a nine-patch) saved only 1-2 ms, so the cost is the area painted, not the blur; it was not kept.
+- **Frames that reach the screen late** (more than 12.5 ms after the one before): the inbox was the clear outlier,
+  92 % late while opening and 100 % while scrolling (other pages 13-28 %). Its sheet's shadow covers most of the
+  screen though it hardly shows over the dimmed page, and F250 had added a rounded clip round its list.
+- **What changed:** a new surface kind, `popup`, is the sheet without its shadow, for what slides up over the dimmed
+  page (the inbox, the keypad, the share sheet, the trash question); the inbox list has no rounded clip (its top and
+  bottom stay inside the sheet's padding, so the list's own straight edge cuts a card before the round corners).
+  Inbox after: 23 % late while opening, 52 % while scrolling, 74-75 fps (was 64-68).
+- **Then (the owner chose "try lighter shadows"):** every surface's shadow is drawn from a small cached picture of
+  it, as its four corners and four edges only, never the middle the opaque surface covers (a BoxShadow filled the
+  whole area again on every frame). Same look. Measured old/new/old/new back to back (the phone was warm,
+  thermal status 2, the same for all four): inbox scrolling 72-73 fps and 54-56 % late -> 80 fps and 15 % late;
+  Files 65-68 -> 70-71 fps; Home, Chat and PC the same (68-86 fps). A first try tinted the picture with a colour
+  filter, which cost a pass of its own; the picture is now made in the shadow's colour.
+- **Left:** Home, Chat, PC and Files at 68-86 fps under the test tool, which itself reaches only ~82 fps with every
+  effect off, so these pages are at what it can show; softer or smaller shadows would not show in it.
+- **Test:** `inbox_test.dart` "the inbox sheet has no shadow and no rounded clip"; `screens_test.dart` "a card's
+  shadow is drawn by the edge-only painter". On the phone: the throwaway tour (deleted) measured before and after;
+  the release app was installed again with `adb install -r` (pairing kept).
+
+### F251 — Files cut the folder names ("Docume…", "Downloa…"), a dimmed back chevron at a folder's top, keypad rows uneven · fixed 2026-11-30
+- **Seen:** renders of every page at the owner's phone size (1080 × 2400): four folders in the switch were cut with
+  "…"; at the top of a folder a greyed "‹" showed with nothing to go back to, and the folder's name sat at the right;
+  in the More keypad a two-line name ("What's running") lifted its icon above its neighbours'.
+- **What changed:** a switch label shrinks a little to fit its slot instead of being cut; no chevron at a folder's
+  top (its space kept, so nothing jumps) and a short path starts at the left; a keypad tile puts its icon and the
+  first line of its name at the same height in every tile.
+- **Also (seen on the phone):** the icon of an inbox item of no special kind ("A new phone is pairing") and of an
+  unknown file was drawn in the faintest text colour, nearly invisible on its dark tile; now the second one.
+- **Test:** `files_test.dart` "at a folder's top there is no Up chevron, and the folder names are whole";
+  `icons_test.dart` (the muted tint).
+
+### F250 — The inbox cards' shadows were cut off in a straight line at both sides · fixed 2026-11-30
+- **Seen:** the owner's phone, Inbox: each card's shadow stopped dead at the card's left and right edges.
+- **Found:** the list sat inside the sheet's 16 px padding, so the list's own edges were the cards' edges and it cut
+  everything outside them, shadows too. The More keypad had the same layout.
+- **What changed:** the margin is inside the list (and the keypad's scrolling part), and the inbox list is cut to the
+  sheet's rounded shape instead, so the shadows show and the last card hides behind the sheet's round bottom.
+- **Test:** `inbox_test.dart` "the list reaches the sheet's sides, so the cards' shadows are not cut off".
+
+### F249 — Home's remote sat in the middle of the card, not at its bottom · fixed 2026-11-30
+- **Seen:** the owner: "the buttons are on the mid of the card … it should always stuck there on the bottom".
+- **Found:** the page was one list, so the remote came right after the last reply; and each key's column took all
+  the height it was given, so even a bottom-aligned remote would have kept its keys at the top of that space.
+- **What changed:** the page is a scroll view whose last part fills what is left of the card, with the remote at its
+  bottom; a key is only as tall as its button and name. A long reply still scrolls, the remote under it.
+- **Test:** `screens_test.dart` "the remote sits at the bottom of the card under a short reply, and scrolls under a
+  long one".
+
+## FROM THE OWNER AND THE LOG OF 2026-11-30 01:00-13:05 (study mode at night, WhatsApp at noon)
+
+### F248 — A daemon test failed every time: the shutdown command was sent before start-up had finished · fixed 2026-11-30
+- **Seen:** `uv run pytest` 2026-11-30: `test_a_command_during_shutdown_gets_a_plain_refusal` "DID NOT RAISE
+  RuntimeError", three runs out of three.
+- **Found:** the test waited for the socket, set stop and gave `run()` two event-loop ticks. Since F236 (11-28)
+  start-up still awaits the sound library's import in a thread after the socket is up, so two ticks no longer reach
+  the shutdown path and the command ran normally. Jarvis itself was right; the test's timing was not.
+- **What changed:** the test waits (up to 5 s) for the commands to be swapped for the refusal before sending one.
+- **Test:** the same test, passing again (three runs).
+
+### F247 — The same WhatsApp messages were read, sorted and said twice · fixed 2026-11-30
+- **Seen:** jarvis.log 12:57:42 and 13:03:16 "whatsapp group 11: 3 messages read"; both summaries end at the same
+  message (12:16), and "digest said" twice. The owner: it keeps telling me I have 2 or 3 messages.
+- **Found:** a group read in the hidden WhatsApp window stays unread, so the real-time watcher saw "3 unread" and
+  checked it again, and the extension returns never fewer than the unread count, even when all of them are older
+  than the newest summary.
+- **What changed:** a check skips a group whose newest message is the last one of its newest summary (logged
+  "nothing after the last summary"); with no group left it says "Nothing new", which a check by itself keeps quiet.
+- **Test:** `test_whatsapp_notes.py` "a chat still unread after its summary is not said again".
+
+### F246 — The log never said why a WhatsApp check sent no reply · fixed 2026-11-30
+- **Seen:** 13:03 "group 11: 3 messages read, 3 items" (an auto-mode group), then nothing: no send, no "kept".
+- **Found:** auto mode only answers `can_answer` items; the items here were `needs_you` (a request to write the
+  event's PR text) and `fyi`, and only drafts that a limit stopped were logged.
+- **What changed:** the sort line gives the kinds, counts only: "3 items (2 fyi, 1 needs_you)".
+- **Test:** `test_whatsapp_flows.py` "check reads only groups with news and never sends" (the log line).
+
+### F245 — A message that needs you was only reported, never answered: "What should I send?" · fixed 2026-11-30
+- **Seen:** 12:57 group 11 asked everyone to write the PR text for an event; Jarvis summarised it and said it
+  needs you. The owner: it tells me about messages but doesn't reply to them.
+- **Found:** by design auto mode never sends a `needs_you` reply by itself (D114). The reply loop asked "What should
+  I send?" and only took dictated words; "write it" worked only in phrasings nobody would guess.
+- **What changed:** without a suggested reply the loop asks "Shall I write a reply? Say yes, tell me what to send,
+  or skip."; a yes or "write it" has Jarvis write it from the chat (the same writer as "you decide"), read back by
+  the gate before anything is sent.
+- **Test:** `test_whatsapp_reply.py` "a message that needs you is written on yes", "yes or write it asks for a
+  reply to be written".
+
+### F244 — WhatsApp opened at start with "Watch my groups" off, and didn't open when it was switched on · fixed 2026-11-30
+- **Seen:** the owner: with the auto check off, WhatsApp still opens in a workspace by itself. jarvis.log 12:56:55
+  "WhatsApp at start: WhatsApp is open on workspace 5".
+- **Found:** D204's open at start looked only at `whatsapp.open_at_start` and whether groups were set up, not at the
+  watch switch. The other way round, switching the watch on opened nothing, and a check by itself never opens
+  WhatsApp (F38), so with no window it would never check.
+- **What changed (D208):** open at start only while "Watch my groups" is on; switching it on opens WhatsApp out of
+  sight the same way (in the background, logged "WhatsApp for watching: …").
+- **Test:** `test_whatsapp_flows.py` "whatsapp opens at start on the first empty far workspace" (now "watch my
+  groups is off" first), "switching watch my groups on opens whatsapp out of sight".
+
+### F243 — Study mode's warning didn't say how to correct it · fixed 2026-11-30
+- **Seen:** 01:23 "Sir, that's YouTube, not study. Back to it, please." during a lecture.
+- **Found:** the warning names only the site, so it wasn't clear what Jarvis saw or what to say.
+- **What changed:** the first warning names the video and adds "If DL Gen AI Week 7 is a lecture, say: this is a
+  lecture." (the log line keeps no page title).
+- **Test:** `test_study_mode.py` "the first warning names the video and how to correct it".
+
+### F242 — A lecture on YouTube counted as a distraction, and "this is for study" would allow all of YouTube for one session only · fixed 2026-11-30
+- **Seen:** 01:23 and 01:28 warnings about YouTube while "DL Gen AI … Week 7" played. Study is found by
+  `worktime.study_words` in the title or channel; none was in this one (last week's had "Live Session").
+- **Found:** `studymode.allow` added the label "YouTube" to the session's allowed list: every YouTube video counted
+  until the session ended, and the next session warned about the same course again.
+- **What changed (D208):** for a video playing in the browser it adds the course (the title without "Week 7",
+  "Lec 3", "#5" …; else the channel) to `worktime.study_words` for good, and the window is looked at again;
+  "undo that" takes it back. Anything else is allowed for the session, as before.
+- **Test:** `test_study_mode.py` "the course is the title without its number", "a playing lecture's course is
+  remembered for good".
+
+### F241 — "This is lecture which I am playing right now" went to Claude, which offered to pause the lecture · fixed 2026-11-30
+- **Seen:** turns.jsonl 01:23:24, in study mode: Claude answered "Do you want me to pause it, or is there something
+  you need from it?" and the second warning came at 01:28.
+- **Found:** the rule took only "this is for study" / "it's study"; Claude's tool list didn't say when to use
+  `studymode.allow`.
+- **What changed:** the rule also takes "this is (a / my) lecture / class / lesson / tutorial / course (video)",
+  "… which I am playing / watching" and "I am studying this"; Claude is told to use studymode.allow for these and
+  never to offer a pause.
+- **Test:** `test_study_mode.py` "the voice rules" (four new phrasings).
+
+## FROM THE OLD LOGS (2026-11-15 to 11-29) AND THE OWNER, read 2026-11-29
+
+### F240 — "Turn on study mode for next 2 hours" failed: Claude's routine call broke, and the log didn't say why · fixed 2026-11-30
+- **Seen:** turns.jsonl 2026-11-29 23:50: "Turn on study mode for next 2 hours." -> "Study mode did not start, sir.
+  The routine call failed, and the study mode step was not run after it." The owner said it again at 23:51
+  ("for 2 hours", the fast rule) and it worked. jarvis.log has no line about the failure.
+- **Found:** (1) the focus and study-mode rules took "for 2 hours" but not "for next 2 hours" / "for the next hour",
+  so the request went to Claude. (2) Claude called `routine` with an op it doesn't have (most likely run_action's
+  kind, "studymode.start"): `_routine` ended in a bare dict lookup, a KeyError, so the turn failed and the
+  run_action step after it was skipped. (3) `brain_turn._run_step` told such an error only to the brain, never the
+  log, so the cause can't be read afterwards.
+- **What changed:** the rules drop "the next" / "next" / "coming" before the length, and "the next hour" is one
+  hour. `routine` with an op that is an action's kind runs that action, through the gate as run_action does; any
+  other unknown op is a clear error naming run_action. A tool call that can't run is logged as a warning with the
+  tool, the op and the argument names (never the values).
+- **Test:** `test_study_mode.py` "for the next hours is understood", "Claude sending an action as the routine op
+  still runs it", "a tool call that cannot run is logged".
+
+### F239 — A new message's popup kept a read's chat open: "a WhatsApp window is open (its buttons: Rekha : …)" · fixed 2026-11-30
+- **Seen:** jarvis.log 2026-11-29 22:34:42, 22:53:39, 22:59:39 "WhatsApp read: the chat stayed open: a WhatsApp
+  window is open (its buttons: Rekha : Girls_Community_Core_T); close it first". Each came seconds before a new
+  message was read in that group, while Jarvis was reading another one.
+- **Found:** F237's close step (`closeChat`) refuses to press Escape while any visible popup with a button is on
+  the page, since Escape would close that window instead. The small popup a new message brings up counts as such a
+  window, so the chat Jarvis had opened stayed open: the very thing F237 was for.
+- **What changed:** `coversChat()`: a popup stops the close only when it is drawn over the open chat (what is on
+  top of the chat title's middle is not the chat), as WhatsApp's real windows are; a popup in a corner is left
+  alone and the chat closes. Unsure = it covers (the old, safe way). The closing code moved to the new
+  `extension/jarvis-whatsapp/closing.js` (`content.js` had reached 611 lines). Extension 0.1.45, reloaded live
+  (`--health`: version 0.1.45). The fake page's windows are now drawn over the whole page, as WhatsApp's are.
+- **Test:** `test_whatsapp_page.py` "a new message popup does not keep the chat open" (fails on the old code); the
+  "Got it" window still stops the close.
+
+### F238 — A care test fails on Sunday evenings: the weekly review speaks in it · fixed 2026-11-29
+- **Seen:** `uv run pytest` 2026-11-29 23:56 (a Sunday): `test_a_lock_jarvis_made_or_an_idle_away_says_nothing_at_the_next_look`
+  heard "This week, sir: under an hour of work and under an hour of study." and expected silence.
+- **Found:** the test runs `care.check` on the real clock (`time.time()`), so from 18:00 on a Sunday part 15's
+  weekly review is due and speaks. A test-only fault: Jarvis itself is right to say the review then.
+- **What changed:** the test marks today's review as said before it starts, so only the lock notes are checked.
+- **Test:** the same test, now passing at any day and hour.
+
+### F235 — Two Claude Code sessions in one folder can't be told apart: "Which one? X or X" · fixed 2026-11-29
+- **Seen:** 2026-11-28 14:53:44 `agent.read failed: Which one? Claude Code in alex or Claude Code in alex.`;
+  14:58:21 "Running: Claude Code in alex, Claude Code in alex, Codex in alex".
+- **Found:** `coding_agents.find` asks "which one?" with `Agent.label`, which adds Claude Code's title or the job's
+  name only when there is one. Two untitled sessions in the same folder (the two `claude --resume` panes of F230)
+  get the same label, so no answer can pick one.
+- **What changed:** `coding_agents.find` lists the agents oldest first; when labels repeat it numbers them ("Which
+  one? 1: Claude Code in alex or 2: Claude Code in alex. Say the number."), and a hint that is a number or
+  an ordinal ("2", "the second one", "number 2", "last") picks that one. Claude's `coding_agent` hint says so.
+- **Test:** `test_agents.py` "two sessions in one folder are numbered and picked by number".
+
+### F236 — Starting Jarvis blocks the event loop for 2 s while it imports sounddevice · fixed 2026-11-29
+- **Seen:** 2026-11-28 15:59:46 and 17:37:42 "event loop stalled ... in `audio/output.py` line 38, `import
+  sounddevice`", then "blocked for 2013 ms" / "2267 ms". Not on the 11-29 restarts (a warm disk cache).
+- **Found:** `Output.start` imports sounddevice on the loop, at start-up only. Nothing is lost, but the phone
+  listener and the web UI wait meanwhile.
+- **What changed:** `main.Daemon.run` imports sounddevice in a thread before the conversation (and its speaker)
+  starts; the socket and the web UI answer meanwhile ("starting").
+- **Test:** `test_daemon.py` "the sound library is loaded off the event loop"; "commands and events" now waits for
+  the start to finish.
+
+### F237 — Reading a WhatsApp group leaves its chat open, so later messages in it are seen at once · fixed 2026-11-29
+- **Seen:** the owner, 2026-11-29: "it opens the chat, but it didn't close the chat". Confirmed in
+  `extension/jarvis-whatsapp/content.js`: `read()` (and send, delete_own, edit_own, last_own, poll) call
+  `openChat()` and never close it; only the owner's "close this chat" does.
+- **Why it matters:** with that group still open, a new message in it can be marked read (blue ticks) the moment
+  WhatsApp is in view, without the owner opening it. An open chat may show no unread badge, and the real-time
+  check (`fresh`) reads only badges, so auto mode can miss the group just read. The owner's own open chat is
+  also swapped for the group.
+- **What changed (D204):** `content.js handle()` notes the open chat before a command that opens one (read, send,
+  poll, delete_own, edit_own, probe_send, last_own, clear_box) and closes the chat afterwards, done or failed,
+  unless the owner already had that chat open. Another chat the owner had open is not opened again. "Open X"
+  stays open. The cursor is first taken out of the search box, where Escape only clears the search. A chat that
+  won't close is reported (`chat_left_open`, logged), never turned into a failure. Extension 0.1.44: reload it
+  (`python usertests/whatsapp.py --test-reload`).
+- **Test:** `test_whatsapp_page.py` "a read closes the chat it opened but not the owner's"; the send, delete and
+  edit tests check one Escape after each command and the chat closed; a failed delete closes it too.
+
+## FROM THE LIVE LOG 2026-11-29 afternoon, v1.37 study mode (owner: "text says 3 hours 8 minutes, spoken 40 minutes")
+
+### F232 — Study mode's end line gives the session's study with nothing saying so · fixed 2026-11-29
+- **Seen:** 16:00:58 "Study mode's over, sir: 40 minutes of study, not one warning", heard at 16:30, while the
+  panel showed 3 hours 8 minutes for the day.
+- **Found:** both numbers are right. The day had 2 h 9.5 min (`studied_from` 7770 s) when study mode started at
+  14:51; 40 minutes came during the 69-minute session; 19 more came after it. The line doesn't say "this session",
+  the day's total or the session's length. It was also held 30 minutes (in a call), so it came when the panel was
+  already 19 minutes further.
+- **What changed:** `study_mode.summary` says both: "40 minutes of study out of 1 hour 9 minutes, 2 hours 49
+  minutes today by 16:00, not one warning." The day's total carries the time it was counted, for a held line.
+- **Test:** `test_study_mode.py` "the end line says the session and the day apart".
+
+### F233 — The Clean Mic filter counts as a call, so Jarvis's own listening looks like one · fixed 2026-11-29
+- **Seen:** checked 2026-11-29 16:40: with anything recording from the default mic (`clean_mic`), PipeWire shows
+  `clean_mic_capture` running, with no process id.
+- **Found:** `media.mic_in_use` skips only streams whose `application.process.id` is Jarvis's. The filter's own
+  capture stream (passive, no process id) runs whenever anything records, Jarvis's push-to-talk included, so
+  for that time Jarvis thinks it's in a call. In study mode a call means nothing is counted.
+- **Also:** from 14:19 to 16:16 everything was held "in a call", and the 29 non-study minutes of the session got
+  no warning. That is right if a call was on (Meet); the log didn't say which app had the mic.
+- **What changed:** `media.mic_in_use` skips passive streams and streams with no process id. The new
+  `media.mic_user` names the app, and the log says "mic in use by …" / "mic free again" once per change.
+- **Test:** `test_screen.py` "a mic filter is not a call".
+
+### F234 — "Study mode till 4 pm" from Claude failed first: `until` must be epoch seconds · fixed 2026-11-29
+- **Seen:** 14:51:42 "command tool from claude failed: could not convert string to float: '16:00'"; Claude then
+  ran start, stop, start, and the session ended at 16:00:45, not 16:00.
+- **Found:** `study_mode._check_start` does `float(args["until"])`; Claude sent "16:00". The fast rule didn't
+  catch "turn on study mode for till 4 pm only" either.
+- **What changed:** `focus.end_time` reads `until` as epoch seconds or a clock time ("16:00", "4 pm", "4:30pm");
+  focus and study mode both use it, and `run_action`'s description tells Claude so. The focus and study-mode
+  rules take "for till 4 pm" and a trailing "only". The full sentence ("no no I need you to …") still goes to
+  Claude, which now succeeds the first time.
+- **Test:** `test_study_mode.py` "a clock time is taken for until", "study mode till a time from Claude starts",
+  "for till and only are understood".
+
+## FROM THE FINAL CROSS-CHECK 2026-11-29, v1.36 (logged in updates/v1/v1.36.md)
+
+### F231 — A night still at the PC at 05:00 would have been kept as "the morning" · fixed 2026-11-29
+- **Seen:** reading part 17 against your days (at the PC past midnight most nights): the morning began at the first
+  look from 05:00, whatever came before.
+- **What changed:** `suggest.morning_of` needs a fresh start: first at the PC today from 05:00, or back after a
+  night's rest (2 h+) that ended from 05:00.
+- **Test:** `test_suggest.py` "before five or after an all-nighter is not a morning".
+
+### F230 — "Claude Code in alex has been waiting for whether you trust its folder", said twice · fixed 2026-11-29
+- **Seen:** live log 2026-11-29 00:44, right after the restart: the same held line twice in one second.
+- **Found:** the sentence was built as "waiting for {what}", which doesn't work for the trust question; and two
+  sessions in one folder (two `claude --resume` panes of a herdr server started at login) read the same.
+- **What changed:** `watch_jobs.agents_check`: "has been waiting three minutes for you to trust its folder"; a line
+  already said at that look is not said again.
+- **Test:** `test_proactive_watch.py` "two sessions waiting to be trusted say one plain line".
+
+## FROM THE TESTS 2026-11-29, v1.36 part 20 (logged in updates/v1/v1.36.md)
+
+### F229 — Two proactive tests depended on the real clock and failed after midnight and on a Sunday · fixed 2026-11-29
+- **Seen:** full run at 00:14 on Sunday 2026-11-29: `test_the_welcome_back_says_what_was_held_while_you_were_away`
+  and `test_not_before_the_greeting_nor_in_the_evening` failed; both had passed in the afternoon.
+- **Found:** the first held its items at the REAL time but looked at "today 11:00": after midnight that is more than
+  `proactive.hold_max_hours` later, so the items were dropped as stale. The second looked at 19:00 with every kind
+  on: on a Sunday evening the weekly review (part 15) spoke.
+- **What changed:** the first puts its held items on the test's own clock; the second switches on only the kinds it
+  is about (greeting, sleep).
+- **Test:** both tests, run at any hour on any day.
+
+## FROM THE TESTS 2026-11-28, v1.36 part 17 (logged in updates/v1/v1.36.md)
+
+### F228 — A test that left a screen share on made later tests' spoken lines be held · fixed 2026-11-28
+- **Seen:** full run during v1.36 part 17: three new `test_suggest.py` tests failed after `test_share.py`, and
+  passed alone.
+- **Found:** a share test ends with `share.STATE["sharing"]` or `["starting"]` still set; the delivery router then
+  says "sharing your screen" and holds everything for the rest of the run.
+- **What changed:** `tests/conftest.py` resets `share.STATE` before every test, next to the held queue.
+- **Test:** `uv run pytest` (the whole run, `test_share.py` before `test_suggest.py`).
+
+### F227 — The battery alert test read this PC's real CPU temperature and disk · fixed 2026-11-28
+- **Seen:** full run during v1.36 part 17: `test_the_percent_alert_stays_only_where_no_rate_is_known` failed with
+  "The CPU is running at 93 degrees, sir." (the PC was hot from the run). Probably the unnamed one-off failure
+  during part 6.
+- **What changed:** the test fakes `routines.cpu_hot` and `shutil.disk_usage`.
+- **Test:** the same test, now the same on any machine.
+
+## FROM THE OWNER 2026-11-28, coding agents (logged in updates/v1/v1.34.md)
+
+### F226 — Antigravity's answers were never found ("hasn't said anything yet") · fixed 2026-11-28
+- **Seen:** live test of D197, 2026-11-28 16:00: the job answered "ready", but Jarvis said "Antigravity in alex
+  hasn't said anything yet".
+- **Found:** two things: each open file's path was built twice (`/proc/<pid>/fd//proc/<pid>/fd/3`), and an idle
+  `agy` closes its conversation database, keeping only `presence/<id>.lock` open.
+- **What changed:** `antigravity_sessions.conversation_of()` reads each open file once and also takes the
+  conversation its presence lock names.
+- **Test:** `test_agents.py` "antigravity conversation is found from the files its process has open" (a real open
+  file of the test's own process).
+
+### F224 — A quick agent answer was spoken in the middle of Jarvis's own sentence · fixed 2026-11-28
+- **Seen:** live test 2026-11-28 15:15: "Started Claude Code in fresh-folder … with" / "Claude Code in fresh-folder
+  finished: ready" / "your task. I'll tell you when it's done." Speech has no queue, and the answer came in 4 s.
+- **What changed:** `services/coding.py` `_quiet()`: the follower waits (up to 30 s) for Jarvis's turn to end
+  before it speaks the answer.
+- **Test:** `test_agent_jobs.py` "an answer waits until jarvis has finished speaking".
+
+### F225 — "Open Claude Code and ask it to …" started it empty and typed the task afterwards; once it was lost · fixed 2026-11-28
+- **Seen:** live test 2026-11-28 15:17: the sentence was split into "open claude code" + "ask it to …"; the typed
+  prompt never reached the session (no transcript was written). Not reproduced afterwards.
+- **What changed:** `fastpath/agent_rules.py` `_AND_TASK`: "open/start <agent> (in X) and ask/tell it to Y" is one
+  `agent.start` with Y as its task, on the agent's command line (D196). "… and ask it to check this issue" still
+  goes to the coding desk (F213).
+- **Test:** `test_agent_jobs.py` part 2 rules ("open claude code in jarvis and tell it to add a readme").
+
+### F222 — "Show me Claude Code in Jarvis" lost the word "jarvis" and went to the coding desk · fixed 2026-11-28
+- **Seen:** live test of D195, 2026-11-28 14:55: the turn went to the coding desk (about 1 s) instead of the rule.
+- **Found:** the words are normalised before the rules, and a last "jarvis" is dropped as the wake word ("…,
+  Jarvis"), so "show me claude code in" matched nothing. The start rule already tried the words as said; show, stop,
+  close, read and list did not.
+- **What changed:** `fastpath/agent_rules.py` tries those rules on the words as said too.
+- **Test:** `test_agents.py` "a project called jarvis at the end is kept".
+
+### F223 — A passing `codex` run with no terminal was listed as "Codex in alex" · fixed 2026-11-28
+- **Seen:** live test of D195, 2026-11-28 14:58: "Running: …, Codex in alex", gone a moment later; no Codex was
+  open (another program ran `codex` briefly, with no terminal).
+- **What changed:** `coding_agents.has_tty()`: a Codex, or a Claude Code found only from its process (the trust
+  question), must have a terminal to be an agent.
+- **Test:** `test_agents.py` "only interactive codex is an agent" (a run with no terminal is left out).
+
+### F221 — Coding agents in herdr were slow and lost prompts; the owner wants each one in its own terminal · fixed 2026-11-28
+- **Seen:** owner 2026-11-28: "herdr agent is not working that much efficiently … it should open in a terminal, just
+  like I normally open Claude Code CLI." Log: each start took ~7 s after the countdown (2026-11-28 02:15, 10:09).
+- **Found:** a start waited for herdr's pane shell, the agent start, "ready for input" and a 1 s settle, then typed
+  the task and confirmed it arrived (resending once): many waits, and a prompt typed too early was lost (live test
+  2026-11-26). A question was read from herdr's copy of the screen.
+- **What changed (D195):** herdr is gone (`hands/herdr.py` deleted). `hands/coding_agents.py` opens a new terminal
+  window running `claude --session-id <id> --name <job> "<task>"` (or `codex "<task>"`) in the project, so the task
+  goes in with the command and nothing is typed or waited for. Agents are found from their own files and processes;
+  follow-ups, Escape and answers are typed into the agent's own window, only when it is in front and never inside a
+  multiplexer. A question's choices come from Claude Code's files (checked live: a session asking "trust this
+  folder?" has no status file yet, so it is found from its process and `~/.claude.json`'s trust flag).
+- **Test:** `test_agent_jobs.py` "starting a job opens a terminal with the task on its command line", "a trust
+  question at start is said with its choices and the task waits"; `test_agents.py` "a new session asking for trust
+  has no status file but is listed", "keys never go into a terminal multiplexer"; `test_agent_questions.py` "an
+  answer is pressed in the agent's own window".
+
+## FOUND IN THE LOG 2026-11-28 (second read of 2026-11-26 10:00 to 2026-11-28 10:37; logged in updates/v1/v1.34.md)
+
+### F220 — Phone: during a call (Meet, WhatsApp, a phone call) the Jarvis app hears nothing · fixed 2026-11-28 (as far as Android allows)
+- **Seen:** owner 2026-11-28: with the phone's mic in use by a call, speaking to the Jarvis app gets no words. The log
+  fits: phone turns 2026-11-26 20:43 and 2026-11-27 18:18-18:21 were "heard '' via nothing" with no cloud error,
+  and Groq was not even asked (the audio was below the speech level), so it was silence, not quiet speech.
+- **Likely cause:** Android (10 and later) lets the app in a call keep the mic; any other app that records meanwhile
+  gets silence (all zeros) with no error. `mobile/lib/voice.dart` streams that silence, and the PC answers "Sorry,
+  I didn't catch that."
+- **Can't be fixed by recording harder:** it is Android's rule; a normal app can't take the mic from a call. Faking
+  a call mode to grab it would cut into the real call, so it is not done.
+- **What changed:** `MainActivity.kt` `micBusy` (on "jarvis/audio") is true while the phone is in a call mode (phone
+  call, or a VoIP app in communication mode) or Android is silencing the app's own recording
+  (`isClientSilenced`). `home.dart` asks before Talk opens the mic and again 0.5 s after; when busy, the talk is
+  cancelled, the bubble says "A call is using your mic, so I can't hear you. Type here instead." and the text box
+  gets the cursor (`Dock.textFocus`). If Android can't answer, talking goes on as before.
+- **Test:** `screens_test.dart` "a call holding the mic is asked of Android, and the text box can take the cursor".
+  Not tried on the phone yet (needs the app built and installed, and a call going).
+
+### F215 — With no internet, seven turns got "Sorry, I didn't catch that" · fixed 2026-11-28
+- **Seen:** log 2026-11-28 03:45-03:47: DNS was down (`gaierror: Temporary failure in name resolution` for
+  AssemblyAI and Groq); each of seven turns was answered "Sorry, I didn't catch that", so the owner kept repeating.
+- **Found:** speech is cloud only (D176). An empty turn never said why it was empty (AGENTS.md §5: say "unavailable").
+- **What changed:** `stt/listen.py` `no_network()` tells a network failure (DNS, unreachable) from a timeout or a
+  service's refusal; `Heard.offline` is set when nothing was heard and no engine could be reached. The turn then
+  says "Speech is unavailable: no internet."
+- **Test:** `test_stt.py` "no internet is said as unavailable, not unheard"; `test_handsfree_safety.py` "a turn with
+  no internet says speech is unavailable".
+
+### F216 — "Open chrome on study profile" failed: Open Browser Use isn't installed there · fixed 2026-11-28
+- **Seen:** log 2026-11-27 18:21 and 18:22 (from the phone), twice: "That didn't work: I can't control Chrome (Study)".
+- **Found:** `browser.profile_for` refused every profile without Open Browser Use, even for a plain window (F155),
+  which is only a Chrome launch and needs no control of the profile.
+- **What changed:** `profile_for(words, control)`; `browser.open` with no address or search passes `control=False`,
+  so the window opens in any profile. A page in such a profile is still refused, as before. The speech engine now
+  expects every profile's name (it listed only those with Open Browser Use).
+- **Test:** `test_browser.py` "a plain window opens in a profile without Open Browser Use"; the spoken-terms test.
+
+### F217 — `ctl set key=worktime.study_words value=[…]` was refused as an unknown setting · fixed 2026-11-28
+- **Seen:** log 2026-11-26 23:49 (and 2026-11-21 16:31 with `key=brain.sonnet`): `unknown setting 'key=…'`.
+- **Found:** `ctl set` takes `<key> <value>`; `ctl do` takes `name=value`, and the two styles were mixed up.
+- **What changed:** `cli.ctl_args("set")` drops a leading `key=` / `value=`, so both styles work.
+- **Test:** `test_core.py` "ctl set takes both styles".
+
+### F218 — "What's my today's work time?" went to Claude · fixed 2026-11-28
+- **Seen:** log 2026-11-27 13:51: `-> agent` (answered right, but through Claude) while "what's my current work
+  time" was the rule (F196).
+- **What changed:** `day_rules` takes "today's" before "work time" and "study time".
+- **Test:** `test_day.py` "the day rules" (2 new cases).
+
+### F219 — "Turn on my mic" / "turn on my microphone" went to Claude · fixed 2026-11-28
+- **Seen:** log 2026-11-26 22:47 (twice) and 2026-11-27 00:03: `-> agent`; only "mute / unmute my mic" was a rule.
+- **What changed:** "turn / switch on|off (my) mic|microphone" and "turn my mic on|off" are `mic.mute` rules (on =
+  not muted). The Meet call's own mute is unchanged (Claude still handles "unmute me in the call").
+- **Test:** `test_hands.py` "rules" (3 new cases).
+
+## FROM THE OWNER AND THE LOG 2026-11-28: shutdown, workspaces and agents' questions (logged in updates/v1/v1.34.md)
+
+### F209 — "Close all the apps and shut down" killed Chrome while it was quitting, so its tabs came back · fixed 2026-11-28
+- **Seen:** owner: "it didn't close the tabs, it directly switched off the computer". Log 2026-11-26 02:40 and
+  17:57: `windows.close_all` (then shutdown) was done 120 ms after the yes; the journal shows systemd still stopping
+  Chrome's scope during the poweroff.
+- **Found:** `_close_and_wait` waits for the windows to go, not for their apps to quit. Chrome hides its window at
+  once and saves its session after; the shutdown killed it, and Chrome restored every tab at the next start.
+- **What changed:** `hyprland.Window` has the app's `pid`; `apps.wait_exited()` waits up to 15 s for the closed
+  apps' processes to end before `system.power`. An app still quitting stops the shutdown, said plainly.
+- **Test:** `test_hands_windows.py` "a shutdown waits until the closed apps have really quit", "an app still
+  quitting stops the shutdown" (real processes).
+
+### F210 — "Open an agent in an empty workspace" had no workspace at all · fixed 2026-11-28
+- **Seen:** log 2026-11-28 02:14: "open any agent in any of the empty workspace …" -> `agent.start` with only `task`.
+- **Found:** `agent.start` took only a workspace number; the coding desk had no way to say "an empty one".
+- **What changed:** `workspace = "empty"` (also found in the project words: "in an empty / free workspace") is the
+  lowest-numbered workspace with no windows (`hyprland.empty_workspace`), looked up at the start; the tool text says so.
+- **Test:** `test_agent_questions.py` "an empty workspace is the lowest one with no windows".
+
+### F211 — "Switch to workspace 2 and open an agent" left it on the current workspace · fixed 2026-11-28
+- **Seen:** log 2026-11-28 10:09: `agent.start` got `workspace: 2`, but Claude Code first asked "do you trust this
+  folder?" (it never keeps that answer for the home folder); the window stayed where the owner was.
+- **Found:** `_start` moved herdr's window last, and the start-up question returned before that line.
+- **What changed:** the window is moved first (`herdr.move_to` opens herdr's window when needed), then the agent
+  starts; the reply names the workspace.
+- **Test:** `test_agent_questions.py` "the window moves before the agent starts so a trust question lands there".
+
+### F212 — An agent's question was never told with its choices, and couldn't be answered except at the PC · fixed 2026-11-28
+- **Seen:** owner: "it asked me to allow the folder", "it is not … asking me to select; it can ask me the options
+  directly". Log 10:14: "Claude Code in alex is waiting for you: look at its window to see what it asks".
+- **Found:** `agent.read` had no way to read a question's choices off the screen, and nothing could send a choice.
+- **What changed (D194):** `herdr.question_of()` reads the question and choices from Claude Code's screens (the trust
+  prompt, permissions, its options question; read live 2026-11-28); Jarvis says them numbered and the next words
+  ("option 2", "yes, trust it") answer it: a rule for "option N", the coding desk for other words. New
+  `agent.answer` (shown 3 s like a prompt) presses the arrows and Enter, as live-tested. Jarvis never picks by itself.
+- **Test:** `test_agent_questions.py` (13 tests on the three real screens, the choice words, keys sent, the rule).
+
+### F213 — "Ask the agent to check this issue" sent only "check this issue" · fixed 2026-11-28
+- **Seen:** log 2026-11-28 10:14:07: the prompt rule sent the words "check this issue"; the issue was the owner's
+  message just before, so the agent had to ask "which issue?".
+- **What changed:** a prompt that only points back ("this issue", "these problems", "this one too") is not the
+  instant rule; the coding desk sends the earlier message with it (its prompt and tool text say so).
+- **Test:** `test_agent_questions.py` "a prompt that only points back goes to the coding desk" (3 cases).
+
+### F214 — A reported problem with an agent running got "I can't change Jarvis from here", and "pass now" was lost · fixed 2026-11-28
+- **Seen:** log 2026-11-28 10:13: the coding desk answered the owner's three issues "I can't change Jarvis's
+  behaviour from here"; "pass now" then went to the everyday brain ("I'm not sure what pass now means").
+- **What changed:** the coding desk asks whether to send such a report to the running agent (a question, so the
+  answer comes back to it by F205) and never says it can't help.
+- **Test:** `test_agent_questions.py` "the coding desk knows how to answer and what pointing back means".
+
+## FOUND IN THE LOG 2026-11-27: coding agents and app names (turns of 2026-11-26/27; logged in updates/v1/v1.34.md)
+
+### F203 — "Open Claude Code" with no project, or for a job that has none, cannot start · fixed 2026-11-27
+- **Seen:** turns.jsonl 2026-11-27 01:23: "In WP2 open Claude Code and ask it to check the logs of my system why
+  Antigravity IDE is crashing" -> "I couldn't find a project called WP2". A system job has no project folder.
+- **Found:** `agent_jobs.project()` always needs a folder name ("Which project should it work in?" when there is
+  none); "home" / "my home folder" is no project either; plain "open Claude Code" matches no rule. Folders are only
+  looked for one level inside `agents.roots`, so a project on another drive (mad-2-handbook) can only be a full path.
+- **What changed:** no project words, or "home" / "my home folder", -> `agent_jobs.home()`: the new setting
+  `agents.home` (default `~`). The start rule's folder is optional, so plain "open Claude Code" is instant; "open my
+  agent" with neither kind nor folder is still left to Claude. The coding desk's tool text says to leave the project
+  out for a job that has none. (Projects on other drives by name: not in this fix, still a full path.)
+- **Test:** `test_agent_jobs.py` "a job with no project works in the home folder".
+
+### F204 — "In WP2 / on workspace 2" was taken as the project's name · fixed 2026-11-27
+- **Seen:** same turn: speech gave "WP2" for "workspace 2"; the coding desk passed `project = "WP2"`.
+- **Found:** the start rule only steps aside for "workspace"; nothing turns "workspace N / WP N / WS N / workspace
+  two" into the `workspace` argument, and the tool text does not say a workspace is never a project.
+- **What changed:** `agent_jobs.placed()` moves "workspace N", "WP N", "WS N", "workspace two" out of the project
+  words into `workspace`, in the start rule, the gate's check, the read-back and the start itself (so the coding
+  desk's `project = "WP2"` works too); `_workspace()` takes number words. The tool text says these mean a workspace.
+- **Test:** `test_agent_jobs.py` "a workspace said with the project is never its name" (4 cases).
+
+### F205 — The answer to the coding desk's question went to the everyday brain · fixed 2026-11-27
+- **Seen:** 01:23:53 "It's workspace 2" (the answer to the failed start) went to Jarvis's everyday Claude, which
+  knew nothing of the start: "Noted on workspace 2; shall I peek at it?" The job never started.
+- **Found:** `orchestrator.is_coding()` looks only at the words of each turn; a reply without an agent word leaves
+  the coding desk.
+- **What changed:** when the coding desk's answer asks something ("?"), the next brain turn within 90 s
+  (`orchestrator.DESK_ANSWER_S`) goes to the coding desk too, once (`orchestrator._to_desk`).
+- **Test:** `test_agent_jobs.py` "the answer to the coding desk's question goes back to it".
+
+### F206 — "Close Antigravity", "Open Claude Desktop app" found no app · fixed 2026-11-27
+- **Seen:** 2026-11-26 02:16 "Close Anti-Gravity" and "… Anti-Gravity IDE" failed; 2026-11-27 01:27 "Open Claude
+  Desktop App" failed, then "Open Claude" worked.
+- **Found:** `hands/apps.find()` takes only an exact launcher name, entry id or alias. The launcher names are
+  "Antigravity IDE" and "Claude"; "anti-gravity" (hyphen), "antigravity" (no "IDE"), "claude desktop app" all miss.
+- **What changed:** `apps.find()` tries, after the exact name: the name without spaces, hyphens, a leading "the" and
+  a trailing "app"; then the first whole words of exactly one launcher name ("antigravity" -> "Antigravity IDE").
+  Never part of a word or a misspelling (the Kayra "GitHub -> Git GUI" lesson); two equal matches are still none.
+  Alias "claude desktop" -> `com.anthropic.Claude`.
+- **Test:** `test_hands_windows.py` "an app is found without its hyphens, app word or last words".
+
+### F207 — A job start when herdr's server is not running tells you to open herdr yourself · fixed 2026-11-27
+- **Seen:** in the code, not yet in the log (herdr was running).
+- **Found:** `_start` calls `herdr.tab_ids()` first, which says "herdr isn't running (open it with Super+Ctrl+Return,
+  then type herdr)", though `herdr.show()` already knows how to open herdr in a terminal.
+- **What changed:** `herdr.ensure_running()` (called first by `agent.start`) opens herdr in a terminal, as
+  `show()` already did (now the shared `_open_window()`), and waits up to 8 s for its server. herdr not installed is
+  still said as "unavailable".
+- **Test:** `test_agent_jobs.py` "herdr is opened when its server is not running".
+- **Later:** herdr was removed on 2026-11-28 (D195, F221); this test went with it.
+
+### F208 — A crash check asked for the fingerprint, and its answer came in the next, unrelated turn · fixed 2026-11-27
+- **Seen:** 01:22 "check why Antigravity IDE is crashing" -> "Touch the fingerprint sensor." (`coredumpctl list`);
+  after the yes nothing was said; the crash summary came at 01:23:53 as the reply to "It's workspace 2".
+- **Found:** (1) `coredumpctl` is not in `policy.SHELL_ALLOW`. (2) `brain_turn.run_later` runs the confirmed step
+  but the brain is not asked to explain its result; the output waits in `orchestrator.note` for the next turn.
+- **What changed:** (1) `policy.shell_risk`: `coredumpctl list` / `info` and `journalctl` are read-only, except with
+  options that write (`-o`, `--vacuum…`, `--rotate`, `--flush` …); `coredumpctl debug` / `dump` still ask. (2) After
+  your yes to a command Claude asked for, a long output is shown on the Chat page and Claude explains it at once
+  (`controls.answer`), instead of "ask me if you want a summary" and the summary landing in the next turn.
+- **Test:** `test_actions.py` shell analysis (9 new cases); `test_conversation_live.py` "a command run on your yes
+  is explained at once".
+
+## FROM THE OWNER 2026-11-27 (logged in updates/v1/v1.34.md)
+
+### F202 — Three watcher tests failed after midnight · fixed 2026-11-27
+- **Seen:** `uv run pytest` at 00:05: `test_the_morning_greeting_once_a_day`, `test_late_at_night_once` and
+  `test_system_warnings_are_the_system_kind` each heard an extra "… without a pause, sir" break nudge.
+- **Found:** a test-only problem. The tests look at "today 09:00" (`at(9)`), but the watcher's "at the PC since"
+  was the real time of the run; before midnight that is later than 09:00 (no break), after midnight it is 9 hours
+  earlier (a break is due). Jarvis itself was fine.
+- **What changed:** the `chatty` fixture starts with no break due; the break test sets the start itself, as before.
+- **Test:** the three tests pass at 00:10; the whole suite passes.
+
+### F201 — A lecture watched together over Meet was not counted as study · fixed 2026-11-27
+- **Seen:** the owner watched a YouTube lecture with a friend over Meet (a tab shared): study time did not grow.
+- **Found (live):** the window in front was the Meet call ("Meet - Study / Movie", Personal profile), so it counted
+  as "other"; the lecture played in another tab. Its title ("MAD 2 fetch API ( Frontend - Backend )") has no study
+  word; its channel (the media's artist, "WEB II") neither. The watcher only looked at the window in front.
+- **What changed:** `day.lecture_playing()` asks what is playing (`media.playing_track()`: title and channel of the
+  playing player, any window or tab); when the window in front would count as "other" and the playing video's title
+  or channel has one of `worktime.study_words`, the time is study (`services/proactive.tick`). Work stays work. The
+  owner's study words got "WEB II" (the course channel) with `jarvis ctl set`; the help text in Settings says a
+  channel name works too.
+- **Test:** `test_day.py` "a lecture playing is found by its title or its channel", "the playing track is read from
+  the player that plays"; `test_proactive.py` "a lecture playing behind a call counts as study but work stays
+  work". **Live:** with Meet in front and the lecture playing, `lecture_playing()` was True; after the restart the
+  lecture was paused, so that minute rightly counted as other.
+
+## FOUND WHILE RESTARTING FOR D188-D190 2026-11-26
+
+### F200 — Phone: what scrolls past the bottom of a page was cut inside the card's rounded corners · fixed 2026-11-26
+- **Seen:** the owner's Chat tab (adb screenshot 21:28): the last bubble ran past the card's rounded bottom edge, cut
+  by a straight line at the card's bottom instead of staying inside the card. The owner: on all four tabs.
+- **Found:** F175 turned the rounded clip off at rest (1.2 ms a frame, F152), counting on the content keeping 16 px
+  clear of the edges. That holds at the sides, but a scrolling list's area runs to the card's top and bottom edges,
+  and those edges curve in at the corners.
+- **What changed:** first try (21:31): the pages sat 8 px inside the card's top and bottom, so the straight cut stayed
+  inside the corners. The owner did not want the gap: the card should be a window frame, content hiding exactly at
+  its border, corners included. So `SheetClip` (home.dart, was `SlideClip`) cuts the pages to the card's rounded
+  shape **always**, at rest too, and the 8 px inset is gone (the pages' padding is as before). This undoes F175's
+  "no rounded clip at rest" saving (F152), by the owner's choice.
+- **Cost, measured on the phone** (`usertests/phone_frames.py`, Home idle, 10 s): before, frame gap median 33.1 ms,
+  90 % 33.5 ms, worst 41.5 ms, CPU 32 %; with the clip always on, median 33.1 ms, 90 % 41.1 / 41.4 ms, worst 41.8 /
+  49.7 ms (two runs), CPU 30-32 %. About one reactor frame in ten now lands one screen refresh late; the median and
+  the CPU are unchanged.
+- **Test:** `screens_test.dart` "the pages are always cut to the sheet's rounded shape, at rest too" (anti-aliased
+  clip of `rSheet`, the list filling the card to its edge). **Live:** adb screenshot 21:35, Home: the third row of
+  buttons is cut exactly along the card's bottom edge and rounded corners; the other tabs share the same frame.
+
+### F199 — "jarvis restart" timed out: Jarvis took 36 s to stop · fixed 2026-11-26
+- **Seen:** `jarvis restart` at 21:12:44 said "Couldn't restart Jarvis: … timed out after 30 seconds"; systemd's
+  journal: Stopping 21:12:44, Stopped 21:13:20 (36 s). The restart before, at 21:02:55, took 12 s to stop. Nothing
+  is logged between the stop request and "jarvis stopped", and Jarvis did come back up.
+- **Likely cause:** something in the shutdown path waits without a time limit (a brain process, the browser link,
+  the gesture host or a background task); confirm which part waits before changing anything.
+- **Found:** the phone listener. At a stop it closed each phone's connection one after another, and aiohttp waits up
+  to 10 s per close for the phone to answer (an asleep or backgrounded phone never does), then up to 60 s for open
+  requests. The first timed stop (below) named it: "stop: phone listener took 6.0 s".
+- **What changed:** the phone connections close all at once and wait at most 2 s (`CLOSE_WAIT_S`), open requests
+  1 s (`SHUTDOWN_WAIT_S`); the web UI's closes 2 s and requests 3 s. `main.stop_step` gives every slow shutdown step
+  a 10 s limit and logs any step over 0.5 s with its time, and the stop's total ("jarvis stopped in 2.0 s").
+  `jarvis restart` waits 120 s, longer than systemd's own stop limit.
+- **Test:** `test_daemon.py` "a stuck shutdown step is cut at its limit and logged", "the servers wait only seconds".
+  **Live:** restart with the phone app open: 36 s, then 6.0 s (one close at a time), then **2.0 s** (restart 2.7 s).
+
 ## FROM THE FIRST LIVE DAY OF THE WORK LIMIT 2026-11-26 (logged in updates/v1/v1.35.md)
 
 ### F198 — The screensaver was counted as time at the PC · fixed 2026-11-26

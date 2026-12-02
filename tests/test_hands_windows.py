@@ -5,6 +5,7 @@ Nothing here touches your desktop: the fake Hyprland and fake runner come from t
 """
 
 import json
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -61,6 +62,27 @@ def test_an_app_opened_on_a_workspace_is_moved_there_and_checked(desktop_entries
     """F44 generalised (Auren's launch_app): "open files on workspace 7" puts its window there and goes there."""
     assert apps.open_app(apps.find("files"), "7") == "Files is on workspace 7."
     assert hypr.client("address:0xb")["workspace"]["name"] == "7" and hypr.workspace == "7"
+
+
+def test_a_quiet_open_puts_the_window_out_of_sight_and_you_stay(desktop_entries, hypr, runner):
+    """D204: WhatsApp at start goes to a far workspace without taking you there; an open window is never moved."""
+    hypr.workspace = "1"
+    assert apps.open_app(apps.find("files"), "8", quiet=True) == "Files is already open, on workspace 5."
+    assert hypr.client("address:0xb")["workspace"]["name"] == "5"  # an open window is never moved
+    hypr.clients.pop()  # Files closed: now it has to be started
+    started = {"address": "0xc", "class": "org.gnome.Nautilus", "title": "Home", "workspace": {"name": "1"},
+               "floating": False, "fullscreen": 0, "pinned": False, "focusHistoryID": 0, "mapped": True}
+    runner.answers["uwsm-app"] = ""
+    original = runner.__call__
+
+    def start_app(args, timeout, stdin):
+        """Launching makes the window appear on the workspace you are on, like the real app."""
+        hypr.clients.append(started)
+        return original(args, timeout, stdin)
+
+    tools.EXEC = start_app
+    assert apps.open_app(apps.find("files"), "6", quiet=True) == "Files is open on workspace 6, out of sight."
+    assert hypr.client("address:0xc")["workspace"]["name"] == "6" and hypr.workspace == "1"  # you stay on 1
 
 
 def test_a_showing_scratchpad_is_hidden_before_an_app_opens(monkeypatch):
@@ -174,3 +196,57 @@ def test_close_everything_and_shut_down_is_an_instant_rule():
     assert rules.match("close everything except spotify and code and restart") == \
         ("windows.close_all", {"keep": ["spotify", "code"], "then": "restart"})
     assert rules.match("close all my chrome tabs") is None  # not everything: Claude decides
+
+
+def test_an_app_is_found_without_its_hyphens_app_word_or_last_words(desktop_entries):
+    """F206 (log 2026-11-26 02:16, 2026-11-27 01:27): "Close Anti-Gravity" and "Open Claude Desktop App" found no app,
+    though the launcher has "Antigravity IDE" and "Claude"."""
+    for name, body in {"antigravity-ide": "Name=Antigravity IDE\nExec=antigravity-ide %F",
+                       "com.anthropic.Claude": "Name=Claude\nExec=claude-desktop %U",
+                       "git-gui": "Name=Git GUI\nExec=git gui"}.items():
+        (desktop_entries / f"{name}.desktop").write_text(f"[Desktop Entry]\nType=Application\n{body}\n")
+    for said in ("antigravity", "anti-gravity", "Anti-Gravity IDE", "the antigravity app"):
+        assert apps.find(said).id == "antigravity-ide", said
+    for said in ("claude desktop", "Claude Desktop App", "the claude desktop app", "claude"):
+        assert apps.find(said).id == "com.anthropic.Claude", said
+    # still never a guess (Kayra lesson): no part of a word, no misspelling, no two equal matches
+    assert apps.find("github") is None and apps.find("antigravty") is None and apps.find("viewer") is None
+
+
+def test_a_shutdown_waits_until_the_closed_apps_have_really_quit(hypr, runner, monkeypatch):
+    """F209 (log 2026-11-26 02:40 and 17:57): "close all the apps and shut down" closed Chrome's window and shut
+    down 120 ms later, while Chrome was still saving; Chrome restored every tab at the next start. The shutdown now
+    waits for the closed apps' processes to end, and an app still quitting stops it."""
+    import subprocess
+    import sys
+
+    quick = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.3)"])
+    for client in hypr.clients:
+        client["pid"] = quick.pid  # every window is this app's: its window goes at once, the app 0.3 s later
+    gate = Gate()
+    outcome = run(gate.submit(Action("windows.close_all", {"then": "shutdown"}, "voice")))
+    started = time.monotonic()
+    done = run(gate.answer(outcome.token, True, "voice"))[0]
+    assert done.status == "done" and time.monotonic() - started >= 0.2  # waited for the app, then shut down
+    assert any(line == "systemctl poweroff" for line, _ in runner.calls)
+    quick.wait()
+
+
+def test_an_app_still_quitting_stops_the_shutdown(hypr, runner, monkeypatch):
+    import subprocess
+    import sys
+
+    slow = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        for client in hypr.clients:
+            client["pid"] = slow.pid
+            client["class"] = "google-chrome"
+        monkeypatch.setattr(apps, "EXIT_WAIT_S", 0.3)
+        gate = Gate()
+        outcome = run(gate.submit(Action("windows.close_all", {"then": "shutdown"}, "voice")))
+        failed = run(gate.answer(outcome.token, True, "voice"))[0]
+        assert failed.status == "failed" and "still quitting, so I didn't shut down" in failed.message
+        assert not any("poweroff" in line for line, _ in runner.calls)
+    finally:
+        slow.kill()
+        slow.wait()

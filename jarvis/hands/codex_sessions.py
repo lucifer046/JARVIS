@@ -1,23 +1,28 @@
 """Codex sessions, read from Codex's own files instead of its screen (D186; Claude Code's are claude_sessions.py).
 
+    codex_sessions.agents()             -> [Agent(kind="codex", pid=…, status=…)] for every Codex in a terminal (D195)
     codex_sessions.rollout_for(folder)  -> the newest Codex conversation file for that folder, or None
     codex_sessions.exchange(path)       -> (your last prompt, Codex's answer to it)
 
-Before, a Codex agent's answer was cut out of its terminal screen (herdr.last_reply): the box drawing, the footer
-and long lines wrapped by the screen got in the way. Codex writes every conversation as a "rollout", one JSON object
-per line, in `~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`:
+Codex has no status file like Claude Code's, so a running Codex is found from its process (`codex` with no
+subcommand, coding_agents.interactive_codex) and the folder it works in; whether it is working is read from the
+end of its rollout. Codex writes every conversation as a "rollout", one JSON object per line, in
+`~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`:
   - the first line is `{"type": "session_meta", "payload": {"cwd": <the folder it works in>, …}}`;
   - each prompt is an `event_msg` with `payload.type == "user_message"` (`message`), each answer an `event_msg`
     with `payload.type == "agent_message"` (`message`); older files have `response_item` messages instead
     (`role` user / assistant, `content` parts with `text`), which are read the same way.
 Jarvis reads only the first line of the newest few files (to match the folder) and only the END of the one it picks
-(claude_sessions.TAIL_BYTES), never Codex's auth or config files. Nothing is written.
+(claude_sessions.TAIL_BYTES), never Codex's auth or config files. Nothing is written. Codex is not tried live yet:
+it has no "waiting for you" state here (its approval questions are answered in its window).
 """
 
 import json
 from pathlib import Path
 
+from jarvis.hands import coding_agents
 from jarvis.hands.claude_sessions import _tail
+from jarvis.hands.coding_agents import Agent
 
 NEWEST = 40  # only the newest rollouts are looked at: an old one is never the agent running now
 
@@ -80,3 +85,26 @@ def exchange(path: Path) -> tuple[str, str]:
         elif who == "codex":
             answer.append(words)
     return prompt, "\n\n".join(answer)
+
+
+# the rollout's last event of these says what Codex is doing: a prompt or a started turn = working
+WORKING = {"user_message", "task_started"}
+DONE = {"agent_message", "task_complete"}
+
+
+def status(folder: str) -> str:
+    """'working' or 'idle' for the Codex in `folder`, from the last turn event in its rollout ('idle' without one)."""
+    path = rollout_for(folder)
+    kinds = [r["payload"].get("type") for r in (_tail(path) if path else [])
+             if isinstance(r, dict) and r.get("type") == "event_msg" and isinstance(r.get("payload"), dict)]
+    last = next((k for k in reversed(kinds) if k in WORKING | DONE), "")
+    return "working" if last in WORKING else "idle"
+
+
+def agents() -> list[Agent]:
+    """Every interactive Codex running now, with the folder it works in and whether it is working."""
+    found = []
+    for proc in coding_agents.processes():
+        if coding_agents.interactive_codex(proc) and (folder := coding_agents.cwd(proc["pid"])):
+            found.append(Agent(name="", kind="codex", status=status(folder), folder=folder, pid=proc["pid"]))
+    return found

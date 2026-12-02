@@ -33,10 +33,11 @@ PAGE_MEMORY_S = 600
 
 # ---------- which profile ----------
 
-def profile_for(words: str | None) -> profiles.Profile:
+def profile_for(words: str | None, control: bool = True) -> profiles.Profile:
     """The profile a request means (words like "work"); with none named, the profile Jarvis's current tab is in
     (F79, 11-21 12:52: "open my email" right after working in Work went to Personal), else the default setting.
-    LookupError names your profiles."""
+    control: Jarvis will act inside the profile's tabs, so Open Browser Use must be installed there. Only
+    opening a plain window passes False (F216). LookupError names your profiles."""
     working = next((p for p in profiles.every() if p.browser == "chrome" and p.directory == CURRENT["profile"]),
                    None) if not words and CURRENT["profile"] else None
     found = profiles.find(words) if words else (working or profiles.default())
@@ -44,7 +45,7 @@ def profile_for(words: str | None) -> profiles.Profile:
         known = [p for p in profiles.every() if p.browser == "chrome"]
         raise LookupError(f"I don't know a browser profile called {words!r}; you have {profiles.names(known)}"
                           if words else "there is no Chrome profile on this computer")
-    if not found.obu:
+    if control and not found.obu:
         raise LookupError(f"I can't control {found.label}: Open Browser Use isn't installed there "
                           f"(add it from {obu.STORE_URL})")
     return found
@@ -53,7 +54,8 @@ def profile_for(words: str | None) -> profiles.Profile:
 def spoken_terms() -> list[str]:
     """Words the speech engine should expect for the browser (F84: "work profile" was heard as "web web profile",
     "all mail" as "all meals"): each Chrome profile name with "profile", and Gmail's own folder names."""
-    names = [f"{p.name} profile" for p in profiles.every() if p.browser == "chrome" and p.obu]
+    # F216: every profile, not only those with Open Browser Use: a plain window opens in any of them
+    names = [f"{p.name} profile" for p in profiles.every() if p.browser == "chrome"]
     return names + ["All Mail", "Inbox", "Starred", "Sent", "Drafts", "Spam"]
 
 
@@ -94,9 +96,12 @@ def _open(args: dict) -> str:
     """Open the page in the chosen profile, wait for it, and say its title. A Jarvis tab already on the same site is
     sent to the new address (F104: Gmail's All Mail in the same tab); a new tab only when there is none, or when
     new_tab is true ("open it in a new tab")."""
-    target = profile_for(args.get("profile"))
     query = str(args.get("query") or "").strip()
-    if not args.get("url") and not query:  # F155: "open Chrome in my work profile" = a window, not a Google tab
+    page_asked = bool(args.get("url") or query)
+    # F216 (11-27 18:21): "open chrome on study profile" failed twice because Open Browser Use isn't in Study;
+    # a plain window is only a Chrome launch, so it needs no control of the profile
+    target = profile_for(args.get("profile"), control=page_asked)
+    if not page_asked:  # F155: "open Chrome in my work profile" = a window, not a Google tab
         return _window(target, args)
     url = url_of(args["url"]) if args.get("url") else "https://www.google.com/search?q=" + quote_plus(query)
     if target.directory not in {row["directory"] for row in obu.connected()}:

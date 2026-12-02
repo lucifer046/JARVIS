@@ -2,6 +2,7 @@
 
   python setup.py              do everything (safe to run again: only missing things are done)
                                includes building the web UI (needs Node.js/npm; skipped with a note if missing)
+                               and browser control (the open-browser-use program, linked to Chrome, D221)
   python setup.py --no-models  skip the model download (~100 MB)
   python setup.py --service    also install Jarvis as a systemd user service (not started automatically)
   python setup.py --desktop    add the Super+Z talk and Super+Y "yes" keys (Hyprland) and the Jarvis bar widget
@@ -10,16 +11,23 @@
 
 Works with Python 3.13 or 3.14. Uses `uv` if it is installed (fast, exact versions from uv.lock),
 otherwise the standard `venv` + `pip`. Uses only the standard library, so it runs before anything is installed.
-`run.py` calls ensure_venv() from here, so `python run.py` sets itself up on the first run.
+`run.py` calls ensure_venv() from here, so `python run.py` does the whole setup on a fresh clone.
 """
 
 import argparse
+import base64
 import hashlib
+import http.client
+import io
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
+import tarfile
+import urllib.request
+import webbrowser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -98,18 +106,21 @@ def build_web_ui() -> None:
 
 
 def setup(models: bool = True) -> None:
-    """Full setup: libraries, data folder + machine check, the web UI, then the speech models."""
-    print("1/4 libraries (virtual environment in .venv)")
+    """Full setup: libraries, browser control, data folder + machine check, the web UI, then the speech models."""
+    print("1/5 libraries (virtual environment in .venv)")
     install_libraries()
-    print("2/4 your data folder and machine check")
-    run([VENV_PYTHON, ROOT / "main.py", "doctor"])
-    print("3/4 web UI (Vue, built into ui/web/dist)")
+    print("2/5 browser control (open-browser-use, linked to Chrome)")
+    install_browser()
+    print("3/5 your data folder and machine check")
+    # a failed check is shown, never a reason to stop: the rest of the setup may be what fixes it
+    subprocess.run([str(VENV_PYTHON), str(ROOT / "main.py"), "doctor"], cwd=ROOT, check=False)
+    print("4/5 web UI (Vue, built into ui/web/dist)")
     build_web_ui()
     if models:
-        print("4/4 speech models into ~/.jarvis/models (only missing ones)")
+        print("5/5 speech models into ~/.jarvis/models (only missing ones)")
         run([VENV_PYTHON, "-m", "eval.run", "fetch"])
     else:
-        print("4/4 models skipped (--no-models)")
+        print("5/5 models skipped (--no-models)")
     print("\nDone. Start Jarvis with:  python run.py")
 
 
@@ -161,27 +172,29 @@ def backup(file: Path) -> None:
         shutil.copy2(file, file.with_name(f"{file.name}.bak.{int(time.time())}"))
 
 
+def keys_lua() -> Path:
+    """Where Jarvis writes your keyboard shortcuts (jarvis/hands/shortcuts.py; setup.py can't import Jarvis)."""
+    return config_toml().with_name("keys.lua")
+
+
 def key_lines() -> list[str]:
-    """The Hyprland lines Jarvis adds: Super+Z talk, Super+A stop everything (D130), Super+Y yes (v1.17, D63:
-    confirms a risky question while music or a video plays, when a spoken "yes" isn't accepted), Super+Shift+J the
-    web UI (v1.18,
-    D101), and a rule that keeps the companion out of screen shares (v1.18, D64: Hyprland draws a black
-    box over these surfaces in a share or recording, never over your own screen). The rule is the global
-    JARVIS_NO_SHARE so Jarvis can switch it live, and it reads companion.show_in_shares from config.toml
-    when Hyprland loads it, so a config reload keeps your choice."""
-    jarvis = f"{VENV_PYTHON} {ROOT / 'run.py'}"
-    return [f'o.bind("SUPER + Z", "Jarvis: talk (press again to send)", "{jarvis} ctl talk toggle")',
-            f'o.bind("SUPER + A", "Jarvis: stop everything now", "{jarvis} ctl stop")',
-            f'o.bind("SUPER + Y", "Jarvis: yes (answer the open question)", "{jarvis} ctl yes")',
-            f'o.bind("SUPER + SHIFT + J", "Jarvis: open the web UI", "{jarvis} ui")',
+    """The Hyprland lines Jarvis adds: one that loads Jarvis's keyboard shortcuts from keys.lua (D218: Super+Z talk,
+    Super+A stop everything, Super+Y yes, Super+Shift+J the web UI, Super+Shift+R the answer reader, each changeable
+    in the web UI's Settings -> Shortcuts; Jarvis writes the file and reloads it live), and a rule that keeps the
+    companion out of screen shares (v1.18, D64: Hyprland draws a black box over these surfaces in a share or
+    recording, never over your own screen). The rule is the global JARVIS_NO_SHARE so Jarvis can switch it live, and
+    it reads companion.show_in_shares from config.toml when Hyprland loads it, so a config reload keeps your choice.
+    pcall: before Jarvis has written keys.lua the first time, the missing file is skipped quietly."""
+    return [f"pcall(dofile, {json.dumps(str(keys_lua()))})  -- Jarvis's shortcuts (Settings -> Shortcuts)",
             'JARVIS_NO_SHARE = hl.layer_rule({ match = { namespace = "^jarvis-(overlay|bubble)$" }, '
             'no_screen_share = true, enabled = not (function() local f = io.open(' + json.dumps(str(config_toml()))
             + ') if not f then return false end local t = f:read("a") f:close() '
             'return t:find("show_in_shares%s*=%s*true") ~= nil end)() })']
 
 
+# every line Jarvis has ever added (the four fixed keys before D218 too, so an update replaces them)
 OUR_KEYS = ('o.bind("SUPER + Z", "Jarvis', 'o.bind("SUPER + A", "Jarvis', 'o.bind("SUPER + Y", "Jarvis',
-            'o.bind("SUPER + SHIFT + J", "Jarvis',
+            'o.bind("SUPER + SHIFT + J", "Jarvis', "pcall(dofile, ",
             'hl.layer_rule({ match = { namespace = "^jarvis-', "JARVIS_NO_SHARE = hl.layer_rule(")
 
 
@@ -197,8 +210,8 @@ def add_keys(lines: list[str]) -> tuple[list[str], list[str]]:
     while end < len(lines) and lines[end].startswith(OUR_KEYS):
         end += 1
     missing = [key for key in key_lines() if not any(line.startswith(key.split(", ")[0]) for line in lines)]
-    names = [key.split('"')[1].replace("SUPER + ", "Super+").replace("SHIFT + ", "Shift+")
-             if key.startswith("o.bind") else "the no-screen-share rule" for key in missing]
+    names = ["your shortcuts (keys.lua)" if key.startswith("pcall(dofile") else "the no-screen-share rule"
+             for key in missing]
     return lines[:end] + missing + lines[end:], names
 
 
@@ -224,8 +237,8 @@ def launcher_entry() -> str:
 
 
 def install_desktop() -> None:
-    """The keys (Super+Z talk, Super+Y yes, Super+Shift+J web UI), the no-screen-share rule, the bar panel
-    and the app-launcher entry. Safe to run again."""
+    """The keys (keys.lua, D218: Super+Z talk, Super+Y yes, Super+Shift+J web UI … changeable in Settings), the
+    no-screen-share rule, the bar panel and the app-launcher entry. Safe to run again."""
     # 1. the keys: appended to your bindings.lua (backed up first), then validated by Hyprland
     lines = HYPR_BINDINGS.read_text().splitlines() if HYPR_BINDINGS.exists() else []
     new, added = add_keys(lines)
@@ -257,7 +270,8 @@ def install_desktop() -> None:
     # 3. "Jarvis" in the app launcher
     LAUNCHER.parent.mkdir(parents=True, exist_ok=True)
     LAUNCHER.write_text(launcher_entry())
-    print("Desktop ready: Super+Z to talk (again to send), Super+Y = yes, Super+Shift+J = web UI; the Jarvis\n"
+    print("Desktop ready: Super+Z to talk (again to send), Super+Y = yes, Super+Shift+J = web UI, Super+Shift+R =\n"
+          "the answer reader (change them in Settings -> Shortcuts); the Jarvis\n"
           "icon is in your bar (click it for the panel), and \"Jarvis\" is in the app launcher.")
 
 
@@ -310,14 +324,86 @@ def undo_whatsapp() -> None:
     print("Removed the WhatsApp host. Remove the extension in chrome://extensions too.")
 
 
+# ---------- browser control: the open-browser-use program (v1.20, F275, D221) ----------
+
+# pinned: the version Jarvis is built for, and the checksum npm publishes for it. The program inside the package is
+# a plain Linux one, so neither npm nor Node is needed
+OBU_URL = "https://registry.npmjs.org/open-browser-use/-/open-browser-use-1.1.0.tgz"
+OBU_SHA512 = "09BRXu+lLzKFxpWWu8a/RbCJRrc4ieY7EBodQXbumgWAPpoMIcvhxF/DqsHVWG4kF/rtaEUsyA1ucZn530ouZA=="
+OBU_ARCH = {"x86_64": "amd64", "aarch64": "arm64"}  # this machine's processor -> its folder in the package
+OBU_EXTENSION_ID = "bgjoihaepiejlfjinojjfgokghnodnhd"  # the same on every computer (Chrome Web Store)
+OBU_STORE = f"https://chromewebstore.google.com/detail/{OBU_EXTENSION_ID}"
+OBU_HOST = "com.ifuryst.open_browser_use.extension"
+CHROME = Path.home() / ".config" / "google-chrome"
+OBU_MANIFEST = CHROME / "NativeMessagingHosts" / f"{OBU_HOST}.json"
+
+
+def obu_program() -> Path:
+    """Where the program goes: ~/.jarvis/bin (as in jarvis/core/paths.py), so no other project can take it away."""
+    return config_toml().parent.parent / "bin" / "open-browser-use"
+
+
+def download_obu(program: Path, arch: str) -> None:
+    """Download the package, check it is exactly the pinned one, and put its program in place, runnable."""
+    with urllib.request.urlopen(OBU_URL, timeout=120) as answer:
+        data = answer.read()
+    if base64.b64encode(hashlib.sha512(data).digest()).decode() != OBU_SHA512:
+        raise ValueError("the download's checksum doesn't match, so it was not installed")
+    with tarfile.open(fileobj=io.BytesIO(data)) as package:
+        content = package.extractfile(f"package/native/linux-{arch}/open-browser-use").read()
+    program.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    unfinished = program.with_name(program.name + ".new")  # moved into place whole: never a half-written program
+    unfinished.write_bytes(content)
+    unfinished.chmod(0o755)
+    unfinished.replace(program)
+
+
+def install_browser() -> bool:
+    """Install open-browser-use and let its Chrome extension start it. Safe to run again (only missing things are
+    done). Returns False, with a note, when the program can't be installed: the rest of Jarvis works without it."""
+    program = obu_program()
+    fresh = not program.exists()
+    # 1. the program
+    if fresh:
+        arch = OBU_ARCH.get(platform.machine())
+        if not arch:
+            print(f"   browser control is unavailable: no open-browser-use for a {platform.machine()} processor")
+            return False
+        try:
+            download_obu(program, arch)
+        except (OSError, ValueError, http.client.HTTPException) as error:
+            print(f"   browser control isn't installed ({error}); run setup again to retry")
+            return False
+        print(f"   installed {program}")
+    # 2. Chrome's link file: which program the extension may start (an older link, like Auren's, is kept as a backup)
+    link = json.dumps({"name": OBU_HOST, "description": "Open Browser Use native messaging host (set up by Jarvis)",
+                       "path": str(program), "type": "stdio",
+                       "allowed_origins": [f"chrome-extension://{OBU_EXTENSION_ID}/"]}, indent=2) + "\n"
+    if not OBU_MANIFEST.exists() or OBU_MANIFEST.read_text() != link:
+        OBU_MANIFEST.parent.mkdir(parents=True, exist_ok=True)
+        backup(OBU_MANIFEST)
+        OBU_MANIFEST.write_text(link)
+        print(f"   linked Chrome to it ({OBU_MANIFEST}); an open Chrome connects in a moment")
+    # 3. the extension: Chrome lets only you add it, so its page is opened when no profile has it yet
+    if not list(CHROME.glob(f"*/Extensions/{OBU_EXTENSION_ID}")):
+        print(f"   add the Open Browser Use extension to the Chrome profiles Jarvis may control: {OBU_STORE}")
+        if fresh:  # once, not at every setup
+            webbrowser.open(OBU_STORE)
+    return True
+
+
 def ensure_venv() -> None:
-    """Make sure we run inside .venv with up-to-date libraries; set up and restart if not."""
+    """Make sure we run inside .venv with up-to-date libraries; set up and restart if not. A fresh clone (no .venv)
+    gets the whole setup; later, changed libraries are only re-installed."""
     inside = Path(sys.prefix).resolve() == VENV.resolve()
     if inside and is_ready():
         return
     if not is_ready():
         print("Setting up Jarvis (first run, or the libraries changed)…")
-        install_libraries()
+        if VENV_PYTHON.exists():
+            install_libraries()
+        else:
+            setup()
     os.execv(VENV_PYTHON, [str(VENV_PYTHON), *sys.argv])  # restart this same command inside .venv
 
 

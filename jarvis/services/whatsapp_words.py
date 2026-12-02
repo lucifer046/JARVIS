@@ -5,7 +5,7 @@
     reply_words("reply that we start at 5")   # -> "we start at 5"
 
 Exact word lists (SKIP, END, SEND_ALL, ONE_BY_ONE) and patterns found anywhere in a longer answer
-(NO_REMINDERS, WHATS_NEXT, YES_REMIND, F21/F31), and the chat in focus: what "that group" means (F2).
+(NO_REMINDERS, WHATS_NEXT, YES_REMIND, F21/F31; WHICH, F266), and the chat in focus: what "that group" means (F2).
 services/whatsapp_reply.py imports these back, so whatsapp_reply.SKIP, set_focus etc. still work.
 """
 
@@ -31,6 +31,9 @@ ONE_BY_ONE = {"one by one", "one at a time", "go through them", "one by one plea
 ONE_BY_ONE_ANY = re.compile(r"\b(one by one|one at a time|each one|go through them)\b")
 SEND_ALL_ANY = re.compile(r"\b(send (them )?all|send (all )?of them|send everything|all of them)\b")
 START = re.compile(r"^(let'?s )?(reply to them|go through them|reply to those|answer them|start replying)$")
+# F266 (12-01 17:07): "tell me which reply you have ready" went to Claude, which didn't know the draft. Asking
+# which reply, or to hear it, means "one by one": the first draft is read out, then asked
+WHICH = re.compile(r"\b(which|what'?s|what (is|are)|read|tell me|let me hear|show me)\b.*\b(repl(y|ies)|drafts?)\b")
 # "reply that …", "send a message saying …", "tell them …": the words before the reply itself
 LEAD = re.compile(r"^(please )?((reply|respond|answer)( back)?( to (him|her|them|it|that))?( with| saying| that)?"
                   r"|(send|write)( a| the)? (message|reply)( saying| that)?|(tell|say to) (him|her|them)( that)?"
@@ -45,6 +48,10 @@ COMMAND = re.compile(r"^(open|close|read|summari[sz]e|check|go to|switch|show|gi
 NO_REMINDERS = re.compile(r"\b(skip|no|don'?t|without|forget|drop)\b.*\b(deadlines?|reminders?|remind)")
 WHATS_NEXT = re.compile(r"\b(what'?s next|what is next|next (one|item|message|thing)|go on|carry on|continue|"
                         r"tell me (the )?(next|rest|deadlines?|items?|them)|go through them)\b")
+# F245: after "Shall I write a reply?" for a message that needs you: a plain yes or "write it" means Jarvis writes it
+# ("write" alone too: words() drops an "it" at the end)
+WRITE_IT = re.compile(r"^((yes|yeah|yep|sure|okay|ok|haan|please)( please)?|(yes |sure |okay |ok )?(please )?(you )?"
+                      r"(write|draft|frame)( it| one| that| a reply| something)?( for me)?( please)?)$")
 YES_REMIND = re.compile(r"\b(remind me|set (a |the )?reminders?|(yes|yeah|sure|okay|ok)\b.*\b(remind|deadline))")
 
 

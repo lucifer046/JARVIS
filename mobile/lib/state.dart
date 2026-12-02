@@ -45,8 +45,6 @@ class JarvisState extends ChangeNotifier {
   bool spoken = false; // the words in [heard] were said, not typed
   String reply = ''; // Jarvis's reply as it is spoken, clause by clause
   final notice = ValueNotifier<Notice?>(null); // the last action's result, for the note bubble (F172)
-  // the PC's clipboard text, sent because you asked for it (D179); home.dart puts it on the phone's clipboard
-  final clipboardIn = ValueNotifier<String?>(null);
   // an inbox item the PC sent live (D179): home.dart adds it to the bell, or shows it when the app is in front
   final inboxIn = ValueNotifier<Map<String, dynamic>?>(null);
   final level = ValueNotifier<double>(0); // loudness of Jarvis's voice (only the reactor listens)
@@ -55,6 +53,7 @@ class JarvisState extends ChangeNotifier {
   String safety = ''; // the safety level ("task")
   String character = 'jarvis'; // the PC's desktop character: the app's colours follow it
   String brain = ''; // which brain answered the last turn, in words ("Claude", "Fast rule" …)
+  double noLockUntil = 0; // D188: when the PC's No-lock mode ends (epoch seconds); 0 = off
   double? firstWordsMs; // the last turn's time to first spoken words
   final List<Question> questions = [];
   final List<Map<String, dynamic>> turns = []; // finished turns, oldest first (the Chat page)
@@ -69,6 +68,7 @@ class JarvisState extends ChangeNotifier {
         userName = (e['user_name'] as String?) ?? '';
         safety = (e['safety_level'] as String?) ?? '';
         character = ((e['companion'] as Map?)?['character'] as String?) ?? 'jarvis';
+        noLockUntil = ((e['no_lock'] as num?) ?? 0).toDouble();
         questions
           ..clear()
           ..addAll([for (final q in (e['questions'] as List? ?? [])) Question(q['token'], q['question'])]);
@@ -82,6 +82,7 @@ class JarvisState extends ChangeNotifier {
       case 'setting':
         if (e['key'] == 'companion.character') character = '${e['value']}'; // the character theme follows (D123)
         if (e['key'] == 'safety.level') safety = '${e['value']}';
+        if (e['key'] == 'no_lock') noLockUntil = ((e['value'] as num?) ?? 0).toDouble(); // turned on or off
       case 'partial':
         heard = e['text'] as String? ?? '';
         spoken = true;
@@ -118,12 +119,6 @@ class JarvisState extends ChangeNotifier {
         questions.add(Question(e['token'] as String, e['question'] as String));
       case 'confirm_done':
         questions.removeWhere((q) => q.token == e['token']);
-      case 'clipboard':
-        // only this phone gets it (its own link, like a picture); never kept anywhere else
-        // through null first, so the same text asked for twice still reaches the phone's clipboard twice
-        clipboardIn.value = null;
-        clipboardIn.value = e['text'] as String? ?? '';
-        return;
       case 'inbox':
         if (e['item'] is Map) inboxIn.value = Map<String, dynamic>.from(e['item'] as Map); // a new map: always heard
         return;

@@ -28,7 +28,8 @@ export const jarvis = reactive({
   character: "jarvis", // the desktop character (companion.character): the web UI's colours follow it
   pairing: null, // v1.28: a phone that just sent its pairing code {device_id, name, model, check} (Devices page)
   devicesAt: 0, // bumped when a phone pairs or starts viewing the screen (the Devices page reloads)
-  day: null, // v1.35: today at the PC {work_s, study_s, other_s, limit_s, enabled, on, reached}, every 30 s
+  day: null, // v1.35: today at the PC {work_s, study_s, other_s, limit_s, enabled, on, reached, week}, every 30 s
+  answerAt: 0, // D214: bumped when a full worked answer arrives (the reader window loads it)
 });
 
 // small page-to-page wishes: which Settings section to show (Memory's "Your name list" opens Hearing)
@@ -56,7 +57,7 @@ async function login() {
   if (token) {
     await api("login", { token }).catch(() => {});
     const page = /^[a-z]+$/.test(params.get("page") || "") ? `#/${params.get("page")}` : "";
-    history.replaceState(null, "", "/" + page);
+    history.replaceState(null, "", location.pathname + page); // "/" or "/reader" (D214): the page stays itself
     window.dispatchEvent(new PopStateEvent("popstate")); // App.vue shows the page from the address
   }
   const check = await fetch("/api/status");
@@ -140,6 +141,7 @@ function handle(e) {
     jarvis.strangerAt = Date.now();
   } else if (kind === "answer") {
     say("jarvis", e.text, { full: true }); // Sonnet's full worked answer: shown, never read aloud
+    if (e.reader) jarvis.answerAt = Date.now(); // D214: the reader window shows it with its formulas
   } else if (kind === "learned" || kind === "feedback") {
     jarvis.learnedAt = Date.now();
   } else if (kind === "phone_pairing") {
@@ -186,18 +188,21 @@ export function start() {
 }
 
 // ---------- new build: reload by itself ----------
-// Vue updates the page when data changes, but new code needs a fresh page. The daemon serves index.html
-// uncached, so we compare the script it names now with the one this page was loaded from.
+// Vue updates the page when data changes, but new code needs a fresh page. The daemon serves the page uncached,
+// so we compare the script it names now with the one this page was loaded from. Two pages use this (D214): the
+// web UI (/, index-….js) and the answer reader (/reader, reader-….js).
 
-const BUILD = document.querySelector('script[src*="/assets/index-"]')?.getAttribute("src") || "";
+const ENTRY = /\/assets\/(index|reader)-[\w-]+\.js/;
+const BUILD = [...document.querySelectorAll('script[src*="/assets/"]')].map((s) => s.getAttribute("src"))
+  .find((src) => ENTRY.test(src)) || "";
 
 async function checkBuild() {
   // Reload when a new build is fully on disk; never while you are typing (your text would be lost).
   if (document.hidden) return;
   const typing = document.activeElement?.matches?.("input, textarea") && document.activeElement.value;
   if (typing) return; // asked again in 3 s
-  const page = await fetch("/", { cache: "no-store" }).then((r) => (r.ok ? r.text() : "")).catch(() => "");
-  const found = page.match(/\/assets\/index-[\w-]+\.js/)?.[0];
+  const page = await fetch(location.pathname, { cache: "no-store" }).then((r) => (r.ok ? r.text() : "")).catch(() => "");
+  const found = page.match(ENTRY)?.[0];
   if (!found || found === BUILD) return; // same build, or the daemon is down / mid-build
   // vite writes index.html near the end; make sure the new script really loads before leaving this page
   const ready = await fetch(found, { method: "HEAD", cache: "no-store" }).then((r) => r.ok).catch(() => false);

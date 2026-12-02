@@ -9,6 +9,10 @@
 > and its tab and Share (beside Cancel) are clicked with the real pointer, no cloud picture needed; else Jarvis
 > says "Click Share in Chrome's box". "Stop everything" ends an attempt (F98).
 >
+> **Chrome's filled buttons (F277, 2026-12-02):** Chrome selects the screen by itself; its Cancel and Share are filled,
+> rounded buttons OCR can't read in a whole window, so `share_pick.button_words` reads each alone, on the row of
+> "Choose a different screen". The screen agent is only the fallback.
+
 > **Meet's hidden bar and missed reads (F160, F161, 2026-11-24):** before the share button is looked for (and
 > before a second press), Chrome's own pointer is moved over the call, so Meet draws its bottom bar again. When
 > OCR misses Chrome's Share button twice, the screen agent is called at once; the trace keeps the box's own words

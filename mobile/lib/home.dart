@@ -4,7 +4,7 @@
 /// Top bar, the sheet with the open tab, the dock (where the reply plays, the "Ask Jarvis anything…" pill and the
 /// talk knob, the same on every tab, at the bottom where the thumb is) and the tab bar. The four tabs each have one
 /// job: Home (talk and answer, pages.dart), Chat (the conversation, pages.dart), PC (its status, today, agents,
-/// screenshot and clipboard, pc_page.dart) and Files (the PC's folders, files.dart). The frame's parts are in
+/// screenshot, pc_page.dart) and Files (the PC's folders, files.dart). The frame's parts are in
 /// frame.dart, the state they show in state.dart. This file does the work: talking, typing, stopping, answering.
 /// Push-to-talk: hold the knob (or tap to start, tap again to send). The mic is open only while the knob is down
 /// or lit, and closes at once when the app goes to the background.
@@ -20,11 +20,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'controls.dart';
 import 'android.dart';
 import 'files.dart';
+import 'chat.dart';
 import 'frame.dart';
-import 'home_cards.dart';
 import 'inbox.dart';
 import 'pages.dart';
 import 'pc_page.dart';
@@ -57,6 +56,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final player = Player();
   final micLevel = ValueNotifier<double>(0); // your loudness while the knob is down
   final _text = TextEditingController();
+  final _textFocus = FocusNode(); // F220: a call has the mic: the text box is focused so you can type at once
   final _pages = PageController();
   final _pagePos = ValueNotifier<double>(0); // the pages' scroll position: the tab knob follows a swipe
   final _page = ValueNotifier<String>('home'); // the open tab: home | chat | pc | files
@@ -81,13 +81,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _subs.add(link.events.listen(jarvis.handle));
     _subs.add(link.events.listen(_buzz));
     jarvis.notice.addListener(_showNotice);
-    jarvis.clipboardIn.addListener(_takeClipboard);
     jarvis.inboxIn.addListener(_inboxArrived);
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkLaunch()); // opened by a share, the widget or tile
-    // D180: keep the clipboard service's copy of the PC's addresses current (the Wi-Fi address may have changed)
-    clipboardSyncOn().then((on) {
-      if (on) clipboardSyncStart(syncDetails(link.info)).ignore();
-    });
     _subs.add(link.events.listen(_fingerprintAsk));
     _subs.add(link.events.listen(_showPicture)); // after jarvis.handle, which has kept the picture for the Chat
     _subs.add(link.events.listen(settings.onEvent)); // a setting changed on the PC shows on an open Settings screen
@@ -104,7 +99,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     link.removeListener(_linkChanged);
     jarvis.notice.removeListener(_showNotice);
-    jarvis.clipboardIn.removeListener(_takeClipboard);
     jarvis.inboxIn.removeListener(_inboxArrived);
     _inbox.dispose();
     hideBubble();
@@ -115,6 +109,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     player.close();
     _pages.dispose();
     _filesBack.dispose();
+    _textFocus.dispose();
     super.dispose();
   }
 
@@ -161,8 +156,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   // ----- pages -----
 
-  /// Go to a page: a tap on a tab slides there (the swipe itself is the PageView's own).
+  /// Go to a page: a tap on a tab slides there (the swipe itself is the PageView's own). The Chat tab tapped while
+  /// Chat is open puts the cursor in its box (D207: the only place to type).
   void _go(String name) {
+    if (focusComposer(_page.value, name)) _textFocus.requestFocus();
     final i = _pageNames.indexOf(name);
     if (MediaQuery.disableAnimationsOf(context)) {
       _pages.jumpToPage(i);
@@ -179,6 +176,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _oops('Allow the microphone for Jarvis in Android settings.');
       return;
     }
+    // F220: a call has the mic, so Android would give Jarvis only silence ("didn't catch that"): say so instead
+    if (await micBusy()) {
+      _micTaken();
+      return;
+    }
     HapticFeedback.mediumImpact();
     player.stop(); // barge-in: Jarvis stops talking when you start
     link.send({'type': 'audio_start', 'rate': 16000});
@@ -190,6 +192,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ..[0] = 0x4d
         ..setRange(1, pcm.length + 1, pcm));
     });
+    // F220: Android may start silencing only once this app records (a call that set no call mode): ask again
+    await Future.delayed(const Duration(milliseconds: 500));
+    if (talking && await micBusy()) {
+      _cancelTalk();
+      _micTaken();
+    }
+  }
+
+  /// F220: a call is using the mic: say so, go to Chat and put the cursor in its box to type instead.
+  void _micTaken() {
+    HapticFeedback.heavyImpact();
+    _oops(micBusyWords, tone: Tone.plain);
+    if (!mounted) return;
+    _go('chat');
+    _textFocus.requestFocus();
   }
 
   /// The talk knob went down: the mic opens at once (a long-press would wait ~0.5 s and clip the first word).
@@ -252,7 +269,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// v1.32 (D175): open Settings over the app (back returns here).
   void _openSettings() => Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => SettingsPage(data: settings, link: link, onForget: widget.onForget)));
+      builder: (_) => SettingsPage(data: settings, link: link, onForget: widget.onForget,
+          sayOn: _sayOn, onSayOn: _setSayOn))); // D207: where replies play moved here from the dock
 
   /// D177: a screenshot you asked for opens full screen at once (Save and Share are there); it stays in the Chat.
   void _showPicture(Map<String, dynamic> e) {
@@ -284,7 +302,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
   }
 
-  /// Phone / PC / Both, from the dock's first button: only that button redraws.
+  /// Phone / PC / Both, from Settings → This phone (D207; it was the old dock's first button).
   void _setSayOn(String where) {
     _sayOn.value = where;
     link.send({'type': 'say_on', 'where': where});
@@ -336,12 +354,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (front && item['kind'] != 'confirm') showBubble(context, '${item['title']}');
   }
 
-  /// The PC's clipboard arrived (you asked for it, D179): onto the phone's clipboard.
-  void _takeClipboard() {
-    final text = jarvis.clipboardIn.value;
-    if (text != null && text.isNotEmpty && mounted) takeClipboard(context, text);
-  }
-
   /// What an action did (from the PC): the note bubble, green when done, red when it failed (F172).
   void _showNotice() {
     final n = jarvis.notice.value;
@@ -349,17 +361,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     showBubble(context, n.text, tone: n.plain ? Tone.plain : n.failed ? Tone.failed : Tone.done);
   }
 
-  /// "Wi-Fi" or "Tailscale": which of the PC's addresses this connection uses.
-  String get _via => link.base != null && link.info.tailscale != null && link.base!.contains(link.info.tailscale!)
-      ? 'Tailscale' : 'Wi-Fi';
-
   // ----- drawing -----
 
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final online = link.state == LinkState.online;
-    final via = online ? _via : 'offline';
     // the system bars: see-through, their icons dark on a light page and light on a dark one
     final bars = (look.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark).copyWith(
         statusBarColor: Colors.transparent, systemNavigationBarColor: Colors.transparent);
@@ -375,19 +382,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 Rise(child: RepaintBoundary(child: ListenableBuilder(
                   listenable: Listenable.merge([jarvis, _inbox]),
                   builder: (context, _) => TopBar(
-                    state: online ? jarvis.state : 'off', via: via,
+                    state: online ? jarvis.state : 'off',
                     waiting: jarvis.questions.isNotEmpty, unseen: _inbox.unseen,
-                    onSettings: _openSettings, onBell: () => showInboxSheet(context, _inbox, jarvis, _answer)),
+                    onSettings: _openSettings, onBell: () => showInboxSheet(context, _inbox, jarvis, _answer),
+                    // D207: the light/dark switch; a long press goes back to following the phone
+                    dark: look.dark, onTheme: () => looks.flip(look.dark),
+                    onThemeHold: () {
+                      looks.followPhone();
+                      showBubble(context, "Following the phone's look", tone: Tone.plain);
+                    }),
                 ))),
                 OfflineBanner(link: link), // D179: on every page, under the top bar
                 const SizedBox(height: 8),
                 Expanded(child: Rise(index: 1, child: RepaintBoundary(child: Surface(kind: Kind.sheet, dots: true,
-                  // F175: while the pages slide, they are cut to the sheet's rounded shape, so the content changes
-                  // inside the card and never pokes past its corners. At rest the PageView's own plain rectangular
-                  // clip is enough (the content keeps 16 px clear of the edges), and the rounded clip, 1.2 ms a frame
-                  // on this GPU (F152), is off.
-                  child: SlideClip(
-                    position: _pagePos,
+                  // F175, F200: the card is a window frame. The pages are always cut to its rounded shape, so what
+                  // scrolls or slides hides exactly at the card's edge, corners too (the card's lit edge is drawn
+                  // over them). The owner chose this over saving the clip's cost at rest (F152); measured on the
+                  // phone in the update log.
+                  child: SheetClip(
                     // swipe between the tabs; the one beside the open one is kept built, so a swipe is instant
                     child: PageView(
                       controller: _pages,
@@ -396,8 +408,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       children: [
                         _Shown(page: _page, name: 'home', child: HomePage(jarvis: jarvis, link: link, onAsk: _ask,
                             online: online, onAnswer: _answer, talking: _talking, micLevel: micLevel)),
-                        _Shown(page: _page, name: 'chat', child: ChatPage(jarvis: jarvis, onReload: _loadHistory)),
-                        _Shown(page: _page, name: 'pc', child: PcPage(link: link, online: online, onAsk: _ask)),
+                        _Shown(page: _page, name: 'chat', child: ChatPage(jarvis: jarvis, onReload: _loadHistory,
+                            text: _text, focus: _textFocus, status: jarvis.status, online: online, talking: _talking,
+                            onSend: _send, onStop: _stop, onRetry: _ask)), // D207: typing lives here
+                        _Shown(page: _page, name: 'pc', child: PcPage(link: link, jarvis: jarvis, online: online, onAsk: _ask)),
                         _Shown(page: _page, name: 'files', child: FilesPage(link: link, jarvis: jarvis,
                             onAnswer: _answer, page: _page, back: _filesBack)),
                       ],
@@ -405,12 +419,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ),
                 )))),
                 const SizedBox(height: 8),
-                Rise(index: 2, child: RepaintBoundary(child: Dock(
-                  status: jarvis.status, online: online, talking: _talking, text: _text, micLevel: micLevel,
-                  sayOn: _sayOn, onSayOn: _setSayOn,
-                  onSend: _send, onStop: _stop, onTalkDown: _pressDown, onTalkUp: _pressUp,
-                ))),
-                Rise(index: 3, child: _TabsArea(page: _page, position: _pagePos, onGo: _go)),
+                Rise(index: 2, child: _DockArea(child: RepaintBoundary(child: Dock(
+                  page: _page, position: _pagePos, onGo: _go,
+                  status: jarvis.status, online: online, talking: _talking, micLevel: micLevel,
+                  onTalkDown: _pressDown, onTalkUp: _pressUp,
+                )))),
               ]),
             ),
           ),
@@ -439,33 +452,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 }
 
-/// Cuts the pages to the sheet's rounded corners while they slide (F175); no clip at rest. Only the clip itself
-/// rebuilds as [position] changes: the pages are passed in already built.
-class SlideClip extends StatelessWidget {
-  const SlideClip({super.key, required this.position, required this.child});
-  final ValueListenable<double> position;
+/// D207: the Chat tab tapped while Chat is already open: put the cursor in Chat's box (no other tab does).
+bool focusComposer(String open, String tapped) => open == 'chat' && tapped == 'chat';
+
+/// Cuts the pages to the sheet's rounded shape, at rest and while they slide (F175, F200): content hides exactly at
+/// the card's edge, never past it and never short of it.
+class SheetClip extends StatelessWidget {
+  const SheetClip({super.key, required this.child});
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<double>(
-        valueListenable: position,
-        child: child,
-        builder: (context, at, child) => ClipRRect(
-          borderRadius: BorderRadius.circular(rSheet),
-          // the same widget at rest and in motion (only its clip changes), so the pages are never rebuilt
-          clipBehavior: (at - at.roundToDouble()).abs() > 0.001 ? Clip.antiAlias : Clip.none,
-          child: child,
-        ),
-      );
+  Widget build(BuildContext context) =>
+      ClipRRect(borderRadius: BorderRadius.circular(rSheet), clipBehavior: Clip.antiAlias, child: child);
 }
 
-/// The tab bar, which slides away while the keyboard is up (so the page keeps its room) and back after. It alone
-/// watches the keyboard, so the keyboard's slide does not rebuild the rest of the screen (F152).
-class _TabsArea extends StatelessWidget {
-  const _TabsArea({required this.page, required this.position, required this.onGo});
-  final ValueListenable<String> page;
-  final ValueListenable<double> position;
-  final void Function(String) onGo;
+/// The dock's place, which slides away while the keyboard is up (so Chat keeps its room while you type) and back
+/// after. It alone watches the keyboard, so the keyboard's slide does not rebuild the rest of the screen (F152).
+class _DockArea extends StatelessWidget {
+  const _DockArea({required this.child});
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
@@ -474,25 +479,7 @@ class _TabsArea extends StatelessWidget {
       duration: motion(context, mid),
       curve: slide,
       alignment: Alignment.topCenter,
-      child: typing
-          ? const SizedBox(width: double.infinity)
-          : Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: RepaintBoundary(child: ValueListenableBuilder<String>(
-                valueListenable: page,
-                builder: (context, value, _) => Tabs<String>(
-                  choices: const [
-                    Choice('home', 'Home', Icons.home_outlined),
-                    Choice('chat', 'Chat', Icons.chat_bubble_outline_rounded),
-                    Choice('pc', 'PC', Icons.computer_rounded),
-                    Choice('files', 'Files', Icons.folder_open_rounded),
-                  ],
-                  value: value,
-                  position: position,
-                  onChanged: onGo,
-                ),
-              )),
-            ),
+      child: typing ? const SizedBox(width: double.infinity) : child,
     );
   }
 }

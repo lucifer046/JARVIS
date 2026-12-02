@@ -5,8 +5,8 @@ library;
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jarvis_phone/android.dart';
-import 'package:jarvis_phone/pc.dart';
+import 'package:jarvis_phone/icons.dart';
+import 'package:jarvis_phone/controls.dart';
 import 'package:jarvis_phone/settings.dart';
 import 'package:jarvis_phone/settings_day.dart';
 import 'package:jarvis_phone/settings_more.dart';
@@ -14,6 +14,7 @@ import 'package:jarvis_phone/settings_pages.dart';
 import 'package:jarvis_phone/signer.dart';
 import 'package:jarvis_phone/theme.dart';
 import 'package:material_ui/material_ui.dart';
+
 
 /// A fake PC: answers each command from [replies] and remembers every call; [fail] makes a command throw.
 class FakePc {
@@ -154,7 +155,7 @@ void main() {
     await tester.scrollUntilVisible(find.text('Edwin · 1.00×'), -200);
     expect(find.text('Edwin · 1.00×'), findsOneWidget); // the Phonon voice's own name
     expect(find.text('3 h of work a day'), findsOneWidget);
-    expect(find.text('2 of 7 kinds on'), findsOneWidget);
+    expect(find.text('2 of 22 kinds on'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Every setting · 3'), 200);
     expect(find.text('Task · screen pictures: ask'), findsOneWidget);
   });
@@ -220,54 +221,6 @@ void main() {
     await tester.pump(const Duration(seconds: 7)); // the "Saved" note's timer runs out
   });
 
-  testWidgets('clipboard from the PC: on signs with the fingerprint and starts the service; off stops it (D180)',
-      (tester) async {
-    final pc = FakePc();
-    final d = await loaded(pc);
-    final android = <String>[];
-    var on = false;
-    clipboardSyncOn = () async => on;
-    clipboardSyncStart = (details) async {
-      android.add('start ${details['fingerprint']} ${details['token']}');
-      on = true;
-    };
-    clipboardSyncStop = () async {
-      android.add('stop');
-      on = false;
-    };
-    final info = PcInfo(lan: '192.168.1.5', tailscale: null, port: 8766, fingerprint: 'AB:CD', token: 'tok',
-        deviceId: 'dev1');
-    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [ClipboardSyncRow(d, info: info)]))));
-    await tester.pump();
-    await tester.tap(find.byType(Switch));
-    await tester.pump(const Duration(milliseconds: 300));
-    final (command, args) = pc.calls.last;
-    expect(command, 'signed');
-    expect(jsonDecode(args['payload'] as String), {'command': 'clipboard_sync', 'args': {'on': true}});
-    expect(android, ['start AB:CD tok']);
-    await tester.tap(find.byType(Switch));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(pc.calls.last.$1, 'clipboard_sync');
-    expect(pc.calls.last.$2, {'on': false});
-    expect(android.last, 'stop');
-    await tester.pump(const Duration(seconds: 7));
-  });
-
-  testWidgets('a cancelled fingerprint leaves the clipboard switch off', (tester) async {
-    final d = await loaded(FakePc(), sign: fakeSign(cancel: true));
-    final android = <String>[];
-    clipboardSyncOn = () async => false;
-    clipboardSyncStart = (details) async => android.add('start');
-    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [ClipboardSyncRow(d,
-        info: PcInfo(lan: null, tailscale: null, port: 8766, fingerprint: 'AB', token: 't', deviceId: 'd'))]))));
-    await tester.pump();
-    await tester.tap(find.byType(Switch));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(android, isEmpty);
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
-    await tester.pump(const Duration(seconds: 7));
-  });
-
   testWidgets('Advanced: grouped rows, protected ones read-only, a wrong number refused', (tester) async {
     final pc = FakePc();
     final d = await loaded(pc);
@@ -291,6 +244,18 @@ void main() {
     expect(checkNumber({'kind': 'int', 'min': 1, 'max': 5}, '3.5'), 'A whole number');
   });
 
+  testWidgets('This phone: where replies play (D207: moved here from the dock)', (tester) async {
+    final sayOn = ValueNotifier('phone');
+    final picked = <String>[];
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [
+      PhoneSection(sayOn: sayOn, onSayOn: picked.add),
+    ]))));
+    expect(find.text('Where replies play'), findsOneWidget);
+    await tester.tap(find.text('PC'));
+    await tester.pump();
+    expect(picked, ['pc']);
+  });
+
   testWidgets('Forget this PC asks first; Keep forgets nothing (D185: the menu that also had it is gone)',
       (tester) async {
     var forgot = 0;
@@ -308,5 +273,28 @@ void main() {
     await tester.tap(find.text('Forget'));
     await tester.pumpAndSettle();
     expect(forgot, 1);
+  });
+
+  test('columns fit the longest word and keep the rows even (D189)', () {
+    expect(fitColumns(['Jarvis', 'Owl', 'Panda', 'Penguin'], 300), 4); // short words: one row of four
+    expect(fitColumns(['Documents', 'Downloads', 'Pictures', 'Desktop'], 300), 2); // longer: two rows of two
+    expect(fitColumns(['a', 'b', 'c', 'd', 'e'], 300), 3); // five: rows of 3 and 2, never 4 and 1
+    expect(fitColumns(['A very long choice of words', 'Another long one'], 300), 1);
+    expect(fitColumns([], 300), 1);
+  });
+
+  testWidgets('the character choices are pills of one size in one row (D189)', (tester) async {
+    String picked = 'jarvis';
+    await tester.pumpWidget(inApp(ChoiceRow<String>(label: 'Character', choices: const [
+      Choice('jarvis', 'Jarvis', AppIcons.face), Choice('owl', 'Owl', AppIcons.face),
+      Choice('panda', 'Panda', AppIcons.face), Choice('penguin', 'Penguin', AppIcons.face)],
+      value: picked, onChanged: (v) => picked = v)));
+    final boxes = [for (final w in ['Jarvis', 'Owl', 'Panda', 'Penguin'])
+      tester.getRect(find.ancestor(of: find.text(w), matching: find.byType(ChoicePill)))];
+    expect(boxes.map((r) => r.width.round()).toSet().length, 1); // "Owl" as wide as "Penguin"
+    expect(boxes.map((r) => r.height.round()).toSet(), {ChoicePill.height.round()});
+    expect(boxes.map((r) => r.top).toSet().length, 1); // all in one row
+    await tester.tap(find.text('Owl'));
+    expect(picked, 'owl');
   });
 }

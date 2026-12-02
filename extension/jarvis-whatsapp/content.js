@@ -8,7 +8,8 @@
 // unread only report what is already in the chat list; they open nothing.
 //
 // Built: health, probe, list_communities, list_groups, unread, read (part 3); open_group and close_chat (the
-// owner's "open X group" / "close this chat", community groups only, D116); send lives in sending.js (part 5),
+// owner's "open X group" / "close this chat", community groups only, D116; every other command that opens a
+// chat closes it again afterwards, F237; closing a chat lives in closing.js); send lives in sending.js (part 5),
 // delete_own and edit_own in editing.js, both loaded after this file into the same page context. react and poll
 // answer "not built yet". No fixed sleeps: every wait is for the page to show the expected state, with a time limit (Kayra L8).
 //
@@ -18,11 +19,15 @@
 // be drawn (F130): a hidden window gets no frames, so unread() then reads only the rows already drawn.
 
 /* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, MENU_WORDS, send, deleteOwn, editOwn, probeSend, lastOwn,
-   clearChatBox, whoAmI, mentionsOf, menuItems, closeMenu, selectModeButton, leaveSelectMode, probe */
+   clearChatBox, whoAmI, mentionsOf, menuItems, closeMenu, selectModeButton, leaveSelectMode, probe, closeChat,
+   leaveAsFound */
 
 const GROUP_COMMANDS = ["read", "send", "react", "poll", "delete_own", "edit_own", "probe_send", "last_own",
   "clear_box", "open_group"];
 const LATER = ["react", "poll"];
+// F237: commands that open a chat only to do their work close it again, so a later message isn't marked read while
+// nobody looks and the group's unread badge (what real-time checks count) comes back. "open_group" stays open
+const LEAVE_AS_FOUND = ["read", "send", "poll", "delete_own", "edit_own", "probe_send", "last_own", "clear_box"];
 const MAX_CHATS = 600;      // how many chats the list scan goes through at most
 const MAX_MESSAGES = 100;   // a read never returns more (whatsapp.md §6: 50-100)
 
@@ -55,7 +60,23 @@ async function handle({ cmd, args, allowed }) {
                                                    : "WhatsApp changed its page: reading is paused");
     }
   }
-  // 3. the command
+  // 3. the command; one that opens a chat closes it again (F237), whether it worked or failed
+  if (!LEAVE_AS_FOUND.includes(cmd)) return run(cmd, args, allowed);
+  const before = openChatName();
+  let result;
+  try {
+    result = await run(cmd, args, allowed);
+  } catch (error) {
+    await leaveAsFound(before, allowed);
+    throw error;
+  }
+  const leftOpen = await leaveAsFound(before, allowed);  // a chat that won't close is reported, never a failure
+  return leftOpen && result && typeof result === "object" ? Object.assign(result, { chat_left_open: leftOpen })
+    : result;
+}
+
+async function run(cmd, args, allowed) {
+  // One command, after the boundary and page checks of handle().
   switch (cmd) {
     case "health": return health();
     case "probe": return Object.assign(probe(allowed), { frames_per_s: await framesPerSecond() });
@@ -338,53 +359,6 @@ async function openChat(name) {
   if (searched) typeInSearch("");
   if (!opened) throw new Error("WhatsApp didn't open that group");
   await until(() => $$(SELECTORS.message).length > 0, 5000); // its messages have drawn
-}
-
-function openWindow() {
-  // A WhatsApp window (dialog) the owner can actually see: on the page, drawn with a size, not hidden, and with
-  // at least one button. F3 (live 2026-11-17 and 11-19): the plain selector also matched an empty, invisible
-  // popup layer WhatsApp keeps in the page, so "close this chat" always said a window was open.
-  return $$(SELECTORS.dialog).find((d) => {
-    if (!d.getClientRects().length || d.closest("[aria-hidden='true']")) return false;
-    const style = getComputedStyle(d);
-    return style.visibility !== "hidden" && style.display !== "none" && !!$("button, [role='button']", d);
-  }) || null;
-}
-
-async function closeChat(allowed) {
-  // Close the chat that is open (the owner's "close this chat"), only when it is one of the community's groups:
-  // a private chat is never touched (the boundary, whatsapp.md §4). WhatsApp closes a chat on Escape, so Escape
-  // is pressed as the owner would; never while a menu or window is open (Escape would close that instead).
-  const name = $(SELECTORS.chat) ? openChatName() : "";
-  if (!name) return { closed: false, why: "no chat is open" };
-  if (!((allowed && allowed.groups) || []).includes(name)) {
-    throw new Error("the open chat isn't one of your community's groups, so I leave it alone");
-  }
-  // F137 (11-23 15:53): a window left by a delete stopped "close the chat". A window with a Cancel button is
-  // closed with that button first (nothing is chosen in it); a leftover menu or "select messages" mode too
-  if (menuItems().length) closeMenu();
-  if (selectModeButton("delete")) leaveSelectMode();
-  const window_ = openWindow();
-  if (window_) {
-    const cancel = $$("button, [role='button']", window_)
-      .find((b) => (MENU_WORDS.cancel || []).includes(plain(b).toLowerCase()));
-    if (cancel) click(cancel);
-    if (!(await until(() => !openWindow(), 2000))) {
-      const words = $$("button, [role='button']", window_).map((b) => plain(b).slice(0, 30)).filter(Boolean);
-      throw new Error(`a WhatsApp window is open (its buttons: ${words.join(", ") || "none with words"}); ` +
-                      "close it first");
-    }
-  }
-  const target = document.activeElement || document.body;
-  for (const type of ["keydown", "keyup"]) {
-    target.dispatchEvent(new KeyboardEvent(type, { key: "Escape", code: "Escape", keyCode: 27, which: 27,
-      bubbles: true, cancelable: true }));
-  }
-  // closed = the chat panel is gone (its title alone may linger in the page for a moment)
-  if (!(await until(() => !$(SELECTORS.chat) || openChatName() !== name, 3000))) {
-    throw new Error("WhatsApp didn't close the chat");
-  }
-  return { closed: true, group: name };
 }
 
 // a tick's label (English, Hindi) and the names of the tick drawings: only the owner's messages have them

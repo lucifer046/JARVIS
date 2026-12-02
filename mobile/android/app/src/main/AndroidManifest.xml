@@ -4,12 +4,7 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
-    <!-- v1.32 (D180): the PC's clipboard on the phone with the app closed: a foreground service, its quiet
-         notification, and starting again after the phone restarts -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- D192: no background service any more (D180's clipboard copy was removed): the app runs only while open -->
     <application
         android:label="Jarvis"
         android:allowBackup="false"
@@ -58,20 +53,6 @@
                 <data android:mimeType="image/*"/>
             </intent-filter>
         </activity>
-        <!-- v1.32 (D180): the PC's clipboard on this phone (ClipboardSync.kt) and its start after a restart -->
-        <service
-            android:name=".ClipboardSyncService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Copies the text the user copies on their own PC to this phone's clipboard"/>
-        </service>
-        <receiver android:name=".BootReceiver" android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED"/>
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
-            </intent-filter>
-        </receiver>
         <!-- v1.32 (D179): the home-screen widget and the quick-settings tile; both open Jarvis listening -->
         <receiver android:name=".JarvisWidget" android:exported="false" android:label="Talk to Jarvis">
             <intent-filter>

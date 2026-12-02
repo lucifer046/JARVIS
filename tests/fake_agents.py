@@ -1,72 +1,104 @@
-"""Fakes for the coding-agent tests (v1.34, D182): a herdr CLI and a ~/.claude folder, so no test ever touches your
-real herdr session, your Claude Code sessions or your windows.
+"""Fakes for the coding-agent tests (v1.34, D182; D195: terminal windows, no herdr): agents in terminal windows,
+a ~/.claude folder and the keys typed, so no test ever touches your real sessions, processes or windows.
 
-    FakeHerdr()                      tools.EXEC standing in for `herdr` (the `fake` fixture in conftest.py installs it)
+    FakeDesk(monkeypatch)            the `fake` fixture in conftest.py: two agents, each in its own window
     _session(home, pid, rows=ROWS)   a Claude Code session's status file and transcript in a fake ~/.claude
-    prompted(fake)                   the (pane, text) of every prompt sent through the fake herdr
+    desk.typed                       (pid of the window in front, text or key) for everything typed
 """
 
 import json
-import subprocess
+import sqlite3
 
-from jarvis.hands import claude_sessions
+from jarvis.hands import antigravity_sessions, apps, claude_sessions, coding_agents, hyprland, keymouse
 
-# a Claude Code screen as herdr's recent-unwrapped read returns it: an earlier exchange, the last prompt, the
-# answer, then the TUI's prompt box and hints (which are never part of an answer)
-CLAUDE_SCREEN = """> add a readme
-⏺ Added README.md with the install steps.
-> add a dark mode toggle to the header
-⏺ Done. I added a theme toggle in header.tsx and saved the choice in localStorage.
-  The colours come from theme.css.
-╭──────────────────────────────────────╮
-│ >                                    │
-╰──────────────────────────────────────╯
-  ? for shortcuts                       Context 12% used
-"""
-AGENTS = [{"name": "", "agent": "claude", "agent_status": "idle", "pane_id": "w1:p1",
-           "cwd": "/home/me/Projects/site", "workspace_id": "w1", "tab_id": "w1:t1"},
-          {"name": "", "agent": "codex", "agent_status": "blocked", "pane_id": "w1:p2",
-           "cwd": "/home/me/Documents/Jarvis", "workspace_id": "w1", "tab_id": "w1:t2"}]
+SITE, JARVIS = "/home/me/Projects/site", "/home/me/Documents/Jarvis"
 
 
-class FakeHerdr:
-    """tools.EXEC standing in for the herdr CLI: answers list / read / focus from AGENTS, records each call."""
+class _Window:
+    """Just enough of hyprland.Window for the code under test (its address)."""
 
-    def __init__(self, agents_=None, fail: str = ""):
-        self.agents, self.fail, self.calls = AGENTS if agents_ is None else agents_, fail, []
-
-    def __call__(self, args, timeout, stdin):
-        assert args[0] == "herdr" and timeout > 0  # always an argument list with a timeout
-        self.calls.append(args[1:])
-        if self.fail:
-            return subprocess.CompletedProcess(args, 1, "", self.fail)
-        what = tuple(args[1:3])
-        result = {("workspace", "list"): {"workspaces": [{"workspace_id": "w1", "label": "jarvis"}]},
-                  ("tab", "list"): {"tabs": [{"tab_id": "w1:t1", "label": "site"}, {"tab_id": "w1:t2", "label": "1"},
-                                             {"tab_id": "w1:t9", "label": "dark-mode"}]},
-                  ("agent", "list"): {"agents": self.agents},
-                  ("tab", "create"): {"tab": {"tab_id": "w1:t9"}, "root_pane": {"pane_id": "w1:p9"}},
-                  ("agent", "get"): {"agent": {"interactive_ready": True}},
-                  ("pane", "process-info"): {"process_info": {"foreground_processes": []}},
-                  ("workspace", "create"): {"workspace": {"workspace_id": "w2"}}}.get(what, {})
-        if what == ("pane", "read"):
-            return subprocess.CompletedProcess(args, 0, CLAUDE_SCREEN, "")
-        return subprocess.CompletedProcess(args, 0, json.dumps({"id": "x", "result": result}), "")
+    def __init__(self, address: str):
+        self.address = address
+        self.selector = f"address:{address}"
 
 
-def prompted(fake: FakeHerdr) -> list[tuple[str, str]]:
-    """(pane, text) of every prompt sent through the fake herdr."""
-    return [(call[2], call[3]) for call in fake.calls if call[:2] == ["agent", "prompt"]]
+class FakeDesk:
+    """Agents in terminal windows: Claude Code (pid 101, idle in site, with a transcript) and Codex (pid 102, in
+    Jarvis). Each pid has a window "0x<pid>"; typing goes to the window in front; a launch opens a new agent."""
+
+    def __init__(self, monkeypatch):
+        self.procs = [{"pid": 102, "comm": "codex", "args": ["codex"]}]
+        self.cwds = {102: JARVIS}
+        self.alive = {101, 102}
+        self.front, self.typed, self.launched, self.closed, self.moved = 0, [], [], [], []
+        self.trusted = True  # Claude Code's "do you trust this folder?" answered yes everywhere (a test turns it off)
+        self.trust_on_enter = True  # like Claude Code: Enter on its trust question saves the folder as trusted
+        self.agy_trusted = True  # Antigravity's own trusted list (D197)
+        self.conversations: dict[int, str] = {}  # an agy pid -> the conversation database it has open
+        self.home = claude_sessions.home()
+        _session(self.home, 101, rows=ROWS, folder=SITE)
+        monkeypatch.setattr(coding_agents, "processes", lambda: list(self.procs))
+        monkeypatch.setattr(coding_agents, "cwd", lambda pid: self.cwds.get(pid, ""))
+        monkeypatch.setattr(coding_agents, "started", lambda pid: "77" if pid in self.alive else "")
+        monkeypatch.setattr(coding_agents, "parent", lambda pid: 0)
+        monkeypatch.setattr(coding_agents, "has_tty", lambda pid: pid != 199)  # 199: a run with no terminal
+        monkeypatch.setattr(coding_agents, "window_above", self.window_above)
+        monkeypatch.setattr(coding_agents, "bring_up", lambda found: setattr(self, "front", int(found["address"][2:])))
+        monkeypatch.setattr(coding_agents, "FOCUS_S", 0.05)
+        monkeypatch.setattr(claude_sessions, "trusted", lambda folder: self.trusted)
+        monkeypatch.setattr(antigravity_sessions, "trusted", lambda folder: self.agy_trusted)
+        monkeypatch.setattr(antigravity_sessions, "conversation_of", lambda pid: self.conversations.get(pid))
+        monkeypatch.setattr(hyprland, "active", lambda: _Window(f"0x{self.front}") if self.front else None)
+        monkeypatch.setattr(hyprland, "find", lambda address: _Window(address))
+        monkeypatch.setattr(hyprland, "hide_special", lambda: False)
+        monkeypatch.setattr(hyprland, "close", lambda window: self.closed.append(window.address))
+        monkeypatch.setattr(hyprland, "move_to_workspace", lambda window, name: self.moved.append(name))
+        monkeypatch.setattr(hyprland, "go_to_workspace", lambda name: None)
+        monkeypatch.setattr(hyprland, "focus", lambda window: None)
+        monkeypatch.setattr(keymouse, "type_text", lambda text: self.typed.append((self.front, text)))
+        monkeypatch.setattr(keymouse, "press_keys", self.press)
+        monkeypatch.setattr(apps, "launch", self.launch)
+
+    def press(self, keys: str) -> None:
+        """A key in the window in front; Enter on a trust question answers it (when trust_on_enter)."""
+        self.typed.append((self.front, keys))
+        if keys == "Return" and self.trust_on_enter:
+            self.trusted = self.agy_trusted = True
+
+    def window_above(self, pids: set[int]) -> dict | None:
+        """Each running agent's own window."""
+        pid = next((p for p in pids if p in self.alive), 0)
+        return {"address": f"0x{pid}", "workspace": {"name": "1"}} if pid else None
+
+    def launch(self, args: list[str]) -> None:
+        """A new terminal: `uwsm-app -- xdg-terminal-exec --dir=<folder> <agent command>` starts the agent as the
+        next pid (300, 301 …). Claude Code in a trusted folder writes its status file, as the real one does."""
+        assert args[:3] == ["uwsm-app", "--", "xdg-terminal-exec"] and args[3].startswith("--dir=")
+        self.launched.append(args)
+        folder, command = args[3].removeprefix("--dir="), args[4:]
+        pid = 300 + len(self.launched) - 1
+        self.procs.append({"pid": pid, "comm": command[0], "args": command})
+        self.cwds[pid] = folder
+        self.alive.add(pid)
+        if command[0] == "claude" and self.trusted:
+            name = command[command.index("--name") + 1]
+            _session(self.home, pid, status="busy" if len(command) > 5 else "idle", folder=folder, name=name,
+                     session=command[command.index("--session-id") + 1])
+
+    def sent(self) -> list[tuple[int, str]]:
+        """(pid, prompt) of every prompt typed: text followed by Return in the same window."""
+        return [(pid, text) for (pid, text), (_, key) in zip(self.typed, self.typed[1:], strict=False)
+                if key == "Return" and text not in ("Return", "Down")]
 
 
 # ---------- a fake ~/.claude (F185) ----------
 
-def _session(home, pid, status="idle", entrypoint="cli", rows=(), session="s1", folder="/home/me/Projects/site"):
+def _session(home, pid, status="idle", entrypoint="cli", rows=(), session="s1", folder=SITE, name="site-1"):
     """A fake ~/.claude: the session's status file and its transcript (JSON lines)."""
     (home / "sessions").mkdir(parents=True, exist_ok=True)
     (home / "sessions" / f"{pid}.json").write_text(json.dumps(
         {"pid": pid, "sessionId": session, "cwd": folder, "procStart": "77", "kind": "interactive",
-         "entrypoint": entrypoint, "name": "site-1", "status": status, "startedAt": pid}))
+         "entrypoint": entrypoint, "name": name, "status": status, "startedAt": pid}))
     (home / "sessions" / f"{pid}.abc.key").write_text("SECRET")  # never read
     path = claude_sessions.transcript(folder, session)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -88,3 +120,40 @@ ROWS = [_says("user", "add a readme"), _says("assistant", {"type": "text", "text
         {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "file"}]}},
         _says("user", "<local-command-stdout>ok</local-command-stdout>"),
         _says("assistant", {"type": "text", "text": "Done. The toggle is in header.tsx."})]
+
+
+# ---------- a fake Antigravity conversation (D197): a real SQLite file with protobuf payloads ----------
+
+def _varint(n: int) -> bytes:
+    """A protobuf varint."""
+    out = b""
+    while True:
+        byte, n = n & 0x7F, n >> 7
+        out += bytes([byte | (0x80 if n else 0)])
+        if not n:
+            return out
+
+
+def _field(number: int, value: bytes) -> bytes:
+    """One length-delimited protobuf field."""
+    return _varint(number << 3 | 2) + _varint(len(value)) + value
+
+
+def agy_step(kind: str, text: str = "", status: int = 3) -> tuple[int, int, bytes]:
+    """A step as Antigravity stores it: "you" (type 14, text at 19.2), "agy" (type 15, words at 20.1, thinking at
+    20.3), or "tool" (type 132)."""
+    if kind == "you":
+        return 14, status, _field(5, _field(12, b"x")) + _field(19, _field(2, text.encode()) + _field(3, b"\x0a\x01x"))
+    if kind == "agy":
+        return 15, status, _field(20, _field(3, b"thinking about it") + _field(1, text.encode()))
+    return 132, status, _field(5, _field(4, _field(1, b"call_1")))
+
+
+def agy_conversation(path, steps) -> str:
+    """Write a conversation database with these steps (agy_step tuples); returns its path."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(path) as db:
+        db.execute("create table steps (idx integer primary key, step_type integer, status integer, "
+                   "step_payload blob)")
+        db.executemany("insert into steps values (?, ?, ?, ?)", [(i, *s) for i, s in enumerate(steps)])
+    return str(path)

@@ -6,9 +6,10 @@ import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jarvis_phone/pages.dart';
+import 'package:jarvis_phone/chat.dart';
 import 'package:jarvis_phone/picture.dart';
 import 'package:jarvis_phone/state.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'screens_test.dart' show inApp;
 
@@ -38,7 +39,9 @@ void main() {
           'at': 1795500000},
       ])
       ..handle(picture('Workspace 2', 1795500002));
-    await tester.pumpWidget(inApp(ChatPage(jarvis: s, onReload: () async {})));
+    await tester.pumpWidget(inApp(ChatPage(jarvis: s, onReload: () async {}, text: TextEditingController(),
+        focus: FocusNode(), status: ValueNotifier('idle'), online: true, talking: ValueNotifier(false), onSend: () {},
+        onStop: () {}, onRetry: (_) async {})));
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(PictureBubble), findsOneWidget);
     // newest at the bottom: the picture is below the reply (a larger y)

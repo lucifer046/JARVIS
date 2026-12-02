@@ -94,7 +94,7 @@ def main() -> int:
     parser.add_argument("--watch", type=int, metavar="SECONDS", help="log connects and disconnects")
     args = parser.parse_args()
     report = Report("Browser control through Open Browser Use",
-                    requires="Chrome with the Open Browser Use extension (Auren set it up)")
+                    requires="Chrome with the Open Browser Use extension (python setup.py sets it up)")
     asyncio.run(main_async(args, report))
     report.should_see = "your profiles (Personal connected while a Chrome window is open); with --open the page " \
                         "title, its text and numbered elements, then 'Closed 1 tab I opened.'"

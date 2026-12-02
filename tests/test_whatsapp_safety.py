@@ -132,6 +132,37 @@ def test_an_auto_reply_goes_only_to_the_group_and_message_it_answers():
     run(steps)
 
 
+def test_a_photo_without_a_time_is_answered_by_itself_when_the_message_before_it_is_recent():
+    """F261 (12-01): a reply to a photo (WhatsApp writes no time on photos, stickers or GIFs) was kept as a draft
+    by the age limit and the owner was asked "send it?". The message before it bounds its age."""
+    photo = {**message(2, ""), "time": "", "type": "image"}
+    ids = {"m1": message(1, "Winter is here"), "m2": photo}
+    answer = json.dumps({"summary": "s", "items": [{"id": "m2", "category": "can_answer", "draft_reply": "So soft!",
+                                                    "confidence": 0.95}]})
+    item = whatsapp.parse_sorting(answer, ids)["items"][0]
+    assert item["time"] == NOW  # the message before it
+    assert whatsapp.parse_sorting(answer, {"m2": photo})["items"][0]["time"] == ""  # nothing before: no guess
+
+    async def steps(conv, link):
+        async def say(line):
+            pass
+
+        groups = [{"name": EVENTS, "context": [], "items": [item]}]
+        assert await whatsapp_auto.run(conv, groups, say) == 1
+        assert link.asked == [("send", {"group": EVENTS, "text": "So soft!", "reply_to": "X2"})]
+
+    run(steps)
+
+
+def test_drafts_jarvis_writes_are_always_english():
+    """D215 (12-01): a Hinglish draft ("han na, ekdam softy") should have been English; dictated words keep theirs."""
+    from jarvis.services import whatsapp_compose, whatsapp_sort
+    assert "ALWAYS in plain English" in whatsapp_sort.system_prompt(community.load())
+    assert "Hinglish in English letters" not in whatsapp_sort.SORT_SYSTEM
+    assert "ALWAYS in plain English" in whatsapp_compose.COMPOSE_SYSTEM
+    assert "never translate their words" in whatsapp_compose.POLISH_SYSTEM
+
+
 # ---------- the boundary ----------
 
 @pytest.mark.parametrize("group", ["Family", "Tech Wing ", "tech wing", "Demo Council Extra", ""])

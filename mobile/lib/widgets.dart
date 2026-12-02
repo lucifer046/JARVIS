@@ -19,8 +19,11 @@ import 'theme.dart';
 
 // ---------- surfaces ----------
 
-/// The web's surface classes: .sheet, .card, .btn, .choc (bars), .strong (the one emphasised control), .knob, .inset.
-enum Kind { sheet, card, btn, choc, strong, knob, well }
+/// The web's surface classes: .sheet, .card, .btn, .choc (bars), .strong (the one emphasised control), .knob, .inset;
+/// popup is a sheet that slides up over the dimmed page (the inbox, the keypad): the sheet's look without its shadow.
+/// F252, measured on the owner's phone: over the dimmed page the shadow hardly shows, but it covered most of the
+/// screen, and with the inbox open every frame was late; without it (and F250's rounded clip) 19 % were.
+enum Kind { sheet, popup, card, btn, choc, strong, knob, well }
 
 /// A rounded surface of one [Kind]: its gradient, the outer shadow and the lit edge, as in theme.css.
 ///
@@ -42,9 +45,10 @@ class Surface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    final r = radius ?? switch (kind) { Kind.sheet => rSheet, Kind.card => rCard, Kind.well => 16.0, _ => 999.0 };
+    final r = radius ?? switch (kind) {
+      Kind.sheet || Kind.popup => rSheet, Kind.card => rCard, Kind.well => 16.0, _ => 999.0 };
     final (top, bottom) = switch (kind) {
-      Kind.sheet => (look.sheetA, look.sheetB),
+      Kind.sheet || Kind.popup => (look.sheetA, look.sheetB),
       Kind.card => (look.cardA, look.cardB),
       Kind.btn => (look.btnA, look.btnB),
       Kind.choc => (look.barA, look.barB),
@@ -53,7 +57,8 @@ class Surface extends StatelessWidget {
       Kind.well => (look.cream3, look.cream3),
     };
     final (lit, dark) = _edges(look);
-    return Container(
+    final shadows = _outer(look);
+    final box = Container(
       width: width,
       height: height,
       decoration: BoxDecoration(
@@ -61,7 +66,6 @@ class Surface extends StatelessWidget {
         // with dots, the tile below paints the fill (its colour is the middle of the sheet's two)
         gradient: dots ? null : LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
             colors: [fill ?? top, fill ?? bottom]),
-        boxShadow: _outer(look),
       ),
       child: CustomPaint(
         painter: dots ? _DotsPainter(Color.lerp(top, bottom, 0.5)!, look.dot, r,
@@ -71,6 +75,8 @@ class Surface extends StatelessWidget {
         child: Padding(padding: padding ?? EdgeInsets.zero, child: child),
       ),
     );
+    if (shadows.isEmpty) return box;
+    return CustomPaint(painter: _ShadowPainter(shadows.first, r, MediaQuery.devicePixelRatioOf(context)), child: box);
   }
 
   /// The one shadow underneath: theme.css's --shadow-card, --shadow-choc, --shadow-knob, --shadow-sheet as a single
@@ -88,17 +94,76 @@ class Surface extends StatelessWidget {
         Kind.sheet => [
             BoxShadow(offset: const Offset(0, 8), blurRadius: 18, spreadRadius: -10, color: look.shadow(0.38, 0.8)),
           ],
-        Kind.well => const [],
+        Kind.popup || Kind.well => const [],
       };
 
   /// The lit top edge and the darker bottom edge (the `inset` 1 px parts of the same CSS shadows); null = none.
   (Color?, Color?) _edges(Look look) => switch (kind) {
         Kind.card || Kind.btn => (look.creamEdge, look.dark ? null : look.shade.withValues(alpha: 0.06)),
-        Kind.sheet => (look.creamEdge, null),
+        Kind.sheet || Kind.popup => (look.creamEdge, null),
         Kind.choc || Kind.strong => (look.edgeGlow, Colors.black.withValues(alpha: look.dark ? 0.6 : 0.45)),
         Kind.knob => (Colors.white.withValues(alpha: look.dark ? 0.8 : 0.7), null),
         Kind.well => (null, look.creamEdge),
       };
+}
+
+/// A surface's soft shadow, drawn only where it can be seen (F252). The same shadow a BoxShadow draws, but:
+/// - made once as a small picture (a corner, a 2 px straight piece, the blur around it) and kept;
+/// - drawn as its four corners and four edges, stretched along the sides, and never its middle: the surface is
+///   opaque and covers it. A BoxShadow filled the whole surface's area again on every frame; measured on the
+///   owner's phone, the shadows were the largest single cost (about 5 ms a frame of the 8.3 a 120 Hz screen allows).
+/// The picture is made in the shadow's own colour, so drawing it is a plain copy (a colour filter cost a pass of
+/// its own on the phone); a light/dark crossfade makes a few new ones while it runs.
+class _ShadowPainter extends CustomPainter {
+  _ShadowPainter(this.shadow, this.radius, this.dpr);
+  final BoxShadow shadow;
+  final double radius, dpr;
+
+  static final _pictures = <(double, double, double, double, int), ui.Image>{};
+
+  /// The shadow of a rounded rectangle with corner [r] and a 2 px straight middle, with [pad] around it for the
+  /// blur, in [colour], [dpr] pixels per point. Made once per shape and colour (a few dozen at most).
+  static ui.Image _picture(double r, double sigma, double pad, double dpr, Color colour) {
+    if (_pictures.length > 64) _pictures.clear();
+    return _pictures.putIfAbsent((r, sigma, pad, dpr, colour.toARGB32()), () {
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder)
+        ..scale(dpr)
+        ..drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(pad, pad, 2 * r + 2, 2 * r + 2), Radius.circular(r)),
+            Paint()..color = colour..maskFilter = MaskFilter.blur(BlurStyle.normal, sigma));
+      final px = ((2 * (r + pad) + 2) * dpr).ceil();
+      return recorder.endRecording().toImageSync(px, px);
+    });
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // 1. the shape BoxShadow blurs: the surface grown by the spread and moved by the offset
+    final shape = (Offset.zero & size).inflate(shadow.spreadRadius).shift(shadow.offset);
+    if (shape.width <= 2 || shape.height <= 2) return;
+    final r = (radius.clamp(0, size.shortestSide / 2) + shadow.spreadRadius)
+        .clamp(0, shape.shortestSide / 2 - 1).roundToDouble();
+    final sigma = shadow.blurSigma, pad = (sigma * 3).ceilToDouble();
+    final picture = _picture(r, sigma, pad, dpr, shadow.color);
+    // 2. three columns and three rows, in the picture (pixels) and on the screen (points)
+    final corner = r + pad, e = corner * dpr, s = picture.width.toDouble();
+    final out = shape.inflate(pad);
+    final xs = [out.left, out.left + corner, out.right - corner, out.right];
+    final ys = [out.top, out.top + corner, out.bottom - corner, out.bottom];
+    final sx = [0.0, e, s - e, s];
+    final paint = Paint()..filterQuality = FilterQuality.low;
+    // 3. every piece but the middle one (under the surface, never seen)
+    for (var row = 0; row < 3; row++) {
+      for (var col = 0; col < 3; col++) {
+        if (row == 1 && col == 1) continue;
+        canvas.drawImageRect(picture, Rect.fromLTRB(sx[col], sx[row], sx[col + 1], sx[row + 1]),
+            Rect.fromLTRB(xs[col], ys[row], xs[col + 1], ys[row + 1]), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ShadowPainter old) => old.shadow != shadow || old.radius != radius || old.dpr != dpr;
 }
 
 /// The surface's edges in one stroke: a 1 px outline whose gradient is the lit colour at the top, fading out by

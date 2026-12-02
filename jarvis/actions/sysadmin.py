@@ -11,6 +11,7 @@
                                         every project that has changes not committed or not pushed
     system.security  {}                 read-only: firewall, ports open to the network, SSH server, failed logins,
                                         waiting updates, disk encryption, screen lock, Jarvis's secrets file
+    system.ports     {port?}            read-only: which program listens on a port (F259; "what's on 5173?")
 
 Jarvis never runs sudo itself: anything that needs root opens a terminal where YOU see the command and type your
 password, so a model can't change the system on its own (safety.md §1). Everything else is shell=False, an argument
@@ -23,6 +24,7 @@ import stat
 import time
 from pathlib import Path
 
+from jarvis.actions import diagnose
 from jarvis.actions.registry import Spec, register
 from jarvis.core import paths
 from jarvis.hands import apps, tools
@@ -280,6 +282,107 @@ def check_ports() -> list[tuple]:
              "fine at home behind a firewall; on public Wi-Fi close what you don't use")]
 
 
+# ---------- who is listening on a port (F259) ----------
+# Read from /proc, not `ss -p`: no tool needed and it is the same view the security watcher has
+# (services/watch_jobs.py says "something new is listening on port 5173" from these helpers).
+
+NET_TABLES = (Path("/proc/net/tcp"), Path("/proc/net/tcp6"))  # tests point these at fake tables
+
+
+def listening(include_local: bool = False) -> dict[int, tuple[str, bool]]:
+    """port -> (socket inode, open to the network) for every TCP port listening. Ports bound to this computer only
+    (localhost) are left out unless include_local."""
+    found: dict[int, tuple[str, bool]] = {}
+    for table in NET_TABLES:
+        try:
+            rows = table.read_text().splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            cells = row.split()
+            if len(cells) < 10 or cells[3] != "0A":  # 0A = LISTEN
+                continue
+            address, port = cells[1].rsplit(":", 1)
+            local = _loopback(address)
+            if local and not include_local:
+                continue
+            # the same port on IPv4 and IPv6: keep "open to the network" if either one is
+            number = int(port, 16)
+            known = found.get(number)
+            found[number] = (cells[9], not local or bool(known and known[1]))
+    return found
+
+
+def open_ports() -> dict[int, str]:
+    """port -> socket inode, for TCP ports listening on all addresses or a LAN one (never localhost only)."""
+    return {port: inode for port, (inode, _open) in listening().items()}
+
+
+def _loopback(address: str) -> bool:
+    """Is a /proc/net/tcp address (hex, IPv4 bytes reversed) on this machine only: any 127.x (127.0.0.53 is the
+    local DNS resolver), ::1, or an IPv4 127.x written as IPv6 (::ffff:127.x)?"""
+    if len(address) == 8:
+        return address.upper().endswith("7F")
+    upper = address.upper()
+    return upper == "00000000000000000000000001000000" or (upper[16:24] == "FFFF0000" and upper.endswith("7F"))
+
+
+def owner(inode: str) -> tuple[int, str]:
+    """(pid, readable program name) of the process holding a socket inode, or (0, '') when it can't be seen
+    (another user's, root's)."""
+    target = f"socket:[{inode}]"
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            if any(os.readlink(fd) == target for fd in (proc / "fd").iterdir()):
+                return int(proc.name), program(int(proc.name))
+        except OSError:
+            continue
+    return 0, ""
+
+
+def program(pid: int) -> str:
+    """A name a person understands: "node vite in ~/Documents/Jarvis/ui/web", not node's thread name
+    "node-MainThread" that /proc/<pid>/comm gives. '' when the process is gone."""
+    proc = Path(f"/proc/{pid}")
+    try:
+        comm = (proc / "comm").read_text().strip()
+        cmdline = (proc / "cmdline").read_bytes().decode(errors="replace")
+    except OSError:
+        return ""
+    name = diagnose.program_name(comm, cmdline)  # one namer for people: the Tasks page uses it too
+    # where it was started: a dev server says which project it serves
+    try:
+        folder = str((proc / "cwd").readlink()).replace(str(Path.home()), "~", 1)
+    except OSError:
+        folder = ""
+    return f"{name} in {folder}" if folder and folder != "/" else name
+
+
+def _ports(args: dict) -> str:
+    """What is listening on one port (or on every port open to the network), said; nothing is changed."""
+    found = listening(include_local=True)
+    wanted = str(args.get("port") or "").strip()
+    if wanted:
+        if not wanted.isdigit():
+            return f"{wanted} isn't a port number."
+        if int(wanted) not in found:
+            return f"Nothing is listening on port {wanted} now."
+        inode, public = found[int(wanted)]
+        pid, name = owner(inode)
+        reach = "open to your network" if public else "on this computer only"
+        who = f"{name}, process {pid}" if pid else "a program I can't see (another user's or the system's)"
+        return f"Port {wanted}: {who}, {reach}."
+    public = sorted(port for port, (_inode, is_open) in found.items() if is_open)
+    if not public:
+        return "Nothing is listening to your network; only programs on this computer can connect to its ports."
+    lines = []
+    for port in public[:8]:
+        pid, name = owner(found[port][0])
+        lines.append(f"{port} ({name or 'a program I cannot see'})")
+    more = f", and {len(public) - 8} more" if len(public) > 8 else ""
+    return f"Listening to your network: {', '.join(lines)}{more}."
+
+
 def check_ssh() -> list[tuple]:
     """An SSH server that accepts passwords or root logins."""
     if not _active("sshd"):
@@ -400,3 +503,7 @@ register(Spec(kind="git.status", title="Git projects: changes, unpushed commits"
               args={"name": "optional: words of the project's folder name"}, example={}))
 register(Spec(kind="system.security", title="Defensive security check", risk="read", run=_security,
               describe=lambda a: "run a security check", example={}))
+register(Spec(kind="system.ports", title="What is listening on a port", risk="read", run=_ports,
+              describe=lambda a: f"check what is listening on port {a['port']}" if a.get("port")
+              else "list what is listening to the network",
+              args={"port": "optional: one port number; empty = every port open to the network"}, example={}))

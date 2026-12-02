@@ -81,8 +81,12 @@ def test_a_routine_is_due_once_a_day_after_its_time():
     assert not scheduler.due("routines.briefing_at", morning, done)
     assert scheduler.due("routines.briefing_at", later, done)
     assert not scheduler.due("routines.briefing_at", later, done)  # once a day
+    config.set_value("routines.briefing_at", "first")
+    assert not scheduler.due("routines.briefing_at", later, {})  # D201: "first" / "off" = no fixed time
     config.set_value("routines.briefing_at", "")
-    assert not scheduler.due("routines.briefing_at", later, {})  # not set: only when asked
+    assert config.clock("routines.briefing_at") == "09:00"  # blank = the default (D201: 09:00)
+    config.set_value("routines.wrapup_at", "off")
+    assert config.clock("routines.wrapup_at") == "" and not scheduler.due("routines.wrapup_at", later, {})
 
 
 @pytest.mark.parametrize("said, hint", [("ugh it's still not working", "frustrated"),

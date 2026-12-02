@@ -10,9 +10,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jarvis_phone/android.dart' as android;
 import 'package:jarvis_phone/files.dart';
+import 'package:jarvis_phone/icons.dart';
+import 'package:jarvis_phone/controls.dart';
 import 'package:jarvis_phone/pc.dart';
 import 'package:jarvis_phone/state.dart';
-import 'package:jarvis_phone/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart' show testCert, testFingerprint, testKey;
@@ -196,8 +197,10 @@ void main() {
     expect(find.text('Taxes 2026'), findsOneWidget); // the first folder is open
     await tapReal(tester, find.text('Taxes 2026'));
     expect(pc.rawPaths.last, contains('path=Taxes+2026'));
-    expect(find.text('Documents / Taxes 2026'), findsOneWidget);
-    await tapReal(tester, find.byTooltip('Up'));
+    // D207: the path bar says where you are, part by part
+    final bar = find.byKey(const ValueKey('path-bar'));
+    expect(find.descendant(of: bar, matching: find.text('Taxes 2026')), findsOneWidget);
+    await tapReal(tester, find.bySemanticsLabel('Up'));
     expect(pc.rawPaths.last, endsWith('/files/Documents?path')); // the top of the folder: path empty
     await tester.runAsync(() => pc.server.close(force: true));
   });
@@ -207,7 +210,8 @@ void main() {
     final pc = await openFiles(tester);
     expect(back.value, isNull); // at the top: Back goes to Home
     await tapReal(tester, find.text('Taxes 2026'));
-    expect(find.text('Documents / Taxes 2026'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('path-bar')), matching: find.text('Taxes 2026')),
+        findsOneWidget);
     // Android's Back, as a file manager does it (home.dart calls this while the Files tab is open)
     await tester.runAsync(() async {
       back.value!();
@@ -219,15 +223,60 @@ void main() {
     await tester.runAsync(() => pc.server.close(force: true));
   });
 
-  testWidgets('the folder pills\' names are centred in them (the owner, 11-25)', (tester) async {
+  testWidgets("at a folder's top there is no Up chevron, and the folder names are whole (F251)", (tester) async {
     final pc = await openFiles(tester);
-    final pill = find.ancestor(of: find.text('Downloads'), matching: find.byType(Surface)).first;
-    final box = tester.getRect(pill), words = tester.getRect(find.text('Downloads'));
-    // the words take their own line's height, not the whole pill's (a stretched line draws its words at the top)
-    expect(words.height, lessThan(box.height - 12));
-    expect(words.center.dx, closeTo(box.center.dx, 1));
-    expect(words.center.dy, closeTo(box.center.dy, 1));
+    expect(find.bySemanticsLabel('Up'), findsNothing);
+    for (final text in tester.widgetList<Text>(find.descendant(of: find.byType(Seg<String>), matching: find.byType(Text)))) {
+      expect(text.overflow, isNot(TextOverflow.ellipsis), reason: '${text.data}');
+    }
+    await tapReal(tester, find.text('Taxes 2026'));
+    expect(find.bySemanticsLabel('Up'), findsOneWidget); // inside a folder it is there
     await tester.runAsync(() => pc.server.close(force: true));
+  });
+
+  testWidgets('the folders are one switch, and send-to-PC is a key beside it (D207)', (tester) async {
+    final pc = await openFiles(tester);
+    expect(find.byType(Seg<String>), findsOneWidget);
+    expect(find.text('Send to PC'), findsNothing); // no floating button over the list
+    expect(find.bySemanticsLabel('Send a file to the PC'), findsOneWidget);
+    await tester.runAsync(() => pc.server.close(force: true));
+  });
+
+  testWidgets('each row: a tinted kind tile, its name, its date and size', (tester) async {
+    final pc = await openFiles(tester);
+    expect(find.byIcon(AppIcons.folder), findsWidgets); // Taxes 2026
+    expect(find.byIcon(AppIcons.fileText), findsOneWidget); // notes #1?.txt is a document
+    expect(find.textContaining('12 B'), findsOneWidget);
+    await tester.runAsync(() => pc.server.close(force: true));
+  });
+
+  test('plain dates: Today, Yesterday, then the day and month', () {
+    final now = DateTime(2026, 11, 30, 10);
+    double at(DateTime t) => t.millisecondsSinceEpoch / 1000;
+    expect(friendlyDate(at(DateTime(2026, 11, 30, 0, 0)), now), 'Today'); // never "00:00"
+    expect(friendlyDate(at(DateTime(2026, 11, 29, 18)), now), 'Yesterday');
+    expect(friendlyDate(at(DateTime(2026, 11, 27, 9)), now), '27 Nov');
+    expect(friendlyDate(at(DateTime(2025, 11, 27, 9)), now), '27 Nov 2025');
+  });
+
+  testWidgets('a long file name ellipsizes on a narrow phone', (tester) async {
+    await tester.pumpWidget(inApp(MediaQuery(data: const MediaQueryData(size: Size(360, 780)), child: ListView(children: [
+      FileRow(row: const {'name': 'a very long file name for the WEB II project report, final version, really final.pdf',
+        'dir': false, 'size': 1258291, 'modified': 1795500000}, onTap: () {}),
+    ]))));
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('1.2 MB'), findsOneWidget);
+  });
+
+  testWidgets('the folder switch fits a 360 px phone with large text', (tester) async {
+    await tester.pumpWidget(inApp(MediaQuery(
+      data: const MediaQueryData(size: Size(360, 780), textScaler: TextScaler.linear(1.3)),
+      child: Center(child: SizedBox(width: 300, child: Seg<String>(
+          choices: const [Choice('Documents', 'Documents'), Choice('Downloads', 'Downloads'),
+            Choice('Pictures', 'Pictures'), Choice('Desktop', 'Desktop')],
+          value: 'Documents', onChanged: (_) {}))),
+    )));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('tapping a file downloads it and offers Open and Share', (tester) async {
@@ -278,7 +327,7 @@ void main() {
     final file = File('${temp.path}/IMG 1.jpg')..writeAsBytesSync([1, 2, 3]);
     android.pickFile = () async => android.PickedFile(file.path, 'IMG 1.jpg', 3);
     final pc = await openFiles(tester);
-    await tapReal(tester, find.text('Send to PC'));
+    await tapReal(tester, find.bySemanticsLabel('Send a file to the PC'));
     expect(pc.uploadedName, 'IMG 1.jpg');
     expect(find.textContaining('From phone'), findsOneWidget);
     await tester.runAsync(() => pc.server.close(force: true));

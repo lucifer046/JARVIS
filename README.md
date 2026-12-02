@@ -21,11 +21,11 @@ Omarchy · Arch · Hyprland · Wayland · PipeWire — Python 3.13 / 3.14
 | **Controls your desktop** | Apps, windows, workspaces, keys, mouse, media, volume, brightness, Wi-Fi, Bluetooth, power, timers. It can also read the screen with OCR and click what it finds, and when words aren't enough its screen agent looks at the screen and moves the real pointer (v1.30). |
 | **Fast for known commands** | Instant rules and learned shortcuts answer known commands in under a millisecond, with no cloud call. |
 | **Smart for hard ones** | Claude Haiku (through your own `claude -p`) and Sonnet for hard requests. In v1 Claude is the only brain (D181): Groq is built as a backup but paused, and no local model answers. |
-| **Remote for coding agents** | "Open Claude Code in my site", "tell it to add dark mode", "what are my agents doing?": Jarvis starts and prompts Claude Code and Codex (in herdr, or Claude Code in any terminal), reads prompts back first, and says when they're done, without any model in the loop (v1.34; status: [coding-agents.md](docs/planning/coding-agents.md)). |
+| **Remote for coding agents** | "Open Claude Code in my site", "tell it to add dark mode", "what are my agents doing?": Jarvis starts Claude Code, Codex and Antigravity's CLI in their own terminal windows and prompts them, reads prompts back first, and says when they're done, without any model in the loop (v1.34; status: [coding-agents.md](docs/planning/coding-agents.md)). |
 | **Safe by design** | Every action that changes the machine goes through one safety gate: risk class, confirmation, verification, undo and an audit log. |
 | **Learns** | Sentences Claude answers the same way three times become instant. It understands "close it", "why did you do that?" and "that was wrong". |
 | **Your real browser** | Opens pages in the right Chrome profile, reads them, acts on any site step by step (with a screenshot when a page doesn't react), shares your screen in Meet, and has fast skills for YouTube, Gmail, Calendar, Flipkart and more. Shopping never goes past search. Saved recipes replay without a model. |
-| **Minds your day** | A daily work limit on your Work Chrome profile ("Sir, your work time is up. Now you have to study."), today's work and study time, and Jarvis speaking up by itself: a morning greeting, welcome back, breaks, late nights. |
+| **Minds your day** | A daily work limit on your Work Chrome profile ("Sir, your work time is up. Now you have to study."), your work and study time for today and each of the last 7 days, and Jarvis speaking up by itself: a morning greeting, welcome back, breaks, late nights. |
 | **Remembers and researches** | "Remember that …" keeps facts and dates locally; "research …" writes a sourced report; morning briefing, evening wrap-up, scenes, "why is my PC slow?", updates and a security check, your notes, files moved / renamed / converted (with undo), "who messaged me" across apps, deadlines and quizzes, the local model by voice, hand gestures. |
 | **WhatsApp community assistant** | Reads your community's groups (even with WhatsApp on another workspace), tells you what needs you, and sends the replies you dictate or the text on your clipboard, only after your yes. Groups can be named by their initials ("PR team"). See [whatsapp.md](docs/subsystems/whatsapp.md). |
 | **A face** | A desktop companion (Jarvis, Panda, Owl or Penguin, who act out their work and crash their head on the keyboard when something fails) plus a bar panel, and a Vue 3 web UI served by Jarvis itself (phone-ready). |
@@ -58,10 +58,10 @@ Jarvis is built from two earlier projects: Auren's accurate hearing, cloud brain
 Needs Python 3.13 or 3.14 on Linux. `uv` is used if installed (faster), otherwise `venv` + `pip`.
 
 ```bash
-python setup.py             # once: .venv + libraries + ~/.jarvis + speech models (~100 MB)
-python setup.py --desktop   # once: Super+Z/Y, Super+Shift+J, the bar panel (undo: --undo-desktop)
+python setup.py             # once: .venv + libraries + browser control + ~/.jarvis + speech models (~100 MB)
+python setup.py --desktop   # once: the keyboard shortcuts (Settings -> Shortcuts), the bar panel (undo: --undo-desktop)
 python setup.py --gesture   # optional: hand gestures (OpenCV + MediaPipe); then say "turn on hand gestures"
-python run.py               # start Jarvis (sets itself up first if needed)
+python run.py               # start Jarvis (on a fresh clone it runs the whole setup first)
 python run.py doctor        # check the machine
 python run.py ui            # open the web UI in a Chrome app window at jarvis.localhost
 python run.py restart       # restart the running Jarvis so it uses updated code
@@ -121,7 +121,7 @@ Jarvis is built step by step, from [BUILD-ORDER](docs/overview/BUILD-ORDER.md). 
 | **M4 Hands-free** | v1.16 wake word · v1.17 voice-lock safety · v1.18 desktop companion | done |
 | **M5 Browser and WhatsApp** | v1.19 WhatsApp assistant · hearing upgrade (two engines, Hinglish) · v1.20 browser transport · v1.21 screen-share · v1.22 browser agent · v1.23 site skills | done (screen share still to be tried in a real call) |
 | **M6 Intelligence** | v1.24 long-term memory · v1.25 proactive, research, scenes · v1.26 system services · v1.27 hand gesture | all done |
-| **M7 Ship** | v1.28 phone access (PC side) · v1.31, v1.33, v1.32 the phone app · v1.34 coding agents · v1.35 work limit and speaking up · v1.29 ship it · v1.30 screen agent | v1.28 done; v1.31 done (works on your phone over Wi-Fi); v1.33 done (the redesign); v1.30 done in code (live try pending); v1.32 built (your try pending); v1.34 parts 1-3 built (part 4, Claude Desktop, to do); v1.35 built (your live try pending); v1.29 not started |
+| **M7 Ship** | v1.28 phone access (PC side) · v1.31, v1.33, v1.32 the phone app · v1.34 coding agents · v1.35 work limit and speaking up · v1.37 study mode · v1.38 phone redesign 2 · v1.29 ship it · v1.30 screen agent | v1.28 done; v1.31 done (works on your phone over Wi-Fi); v1.33 done (the redesign); v1.30 done in code (live try pending); v1.32 built (your try pending); v1.34 parts 1-3 built (part 4, Claude Desktop, to do); v1.35 built (your live try pending); v1.37 built (your live try pending); v1.38 built and installed (your feel-test pending); v1.29 not started |
 
 v1 is complete when v1.29 is done. Then v2 starts.
 
@@ -133,7 +133,7 @@ v1 is complete when v1.29 is done. Then v2 starts.
 | `~/.jarvis/config/` | `config.toml` (settings), `secrets.env` (API keys if not in the keyring), `vocab.txt` (names Jarvis must hear right) | yes |
 | `~/.jarvis/data/` | chats and history, memory, learning, reports | yes |
 | `~/.jarvis/logs/` | `jarvis.log`, audit log | yes |
-| `~/.jarvis/backups/`, `cache/`, `models/` | backups, rebuildable cache, downloaded models | yes |
+| `~/.jarvis/backups/`, `cache/`, `models/`, `bin/` | backups, rebuildable cache, downloaded models, downloaded programs (browser control) | yes |
 
 Set `JARVIS_HOME=/other/path` to move the whole folder. Details: [data-and-persistence](docs/subsystems/data-and-persistence.md). Secrets are never committed or logged.
 
@@ -141,7 +141,7 @@ Set `JARVIS_HOME=/other/path` to move the whole folder. Details: [data-and-persi
 
 ```
 Jarvis/
-├─ setup.py               one-time setup: .venv, libraries, ~/.jarvis, models
+├─ setup.py               one-time setup: .venv, libraries, browser control, ~/.jarvis, models
 ├─ run.py                 start Jarvis: python run.py (restarts itself inside .venv)
 ├─ main.py                main orchestrator: starts and connects every part
 ├─ jarvis/                the Python package

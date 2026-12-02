@@ -18,6 +18,7 @@ Jarvis's own windows are never targets (automation-catalog §P).
 import json
 import os
 import socket
+import time
 from dataclasses import dataclass
 
 from jarvis.core import config, log
@@ -134,6 +135,7 @@ class Window:
     pinned: bool
     recent: int  # focus history: 0 = focused now, 1 = before that …
     box: tuple = (0, 0, 0, 0)  # x, y, width, height in layout points (a screenshot of just this window, D177)
+    pid: int = 0  # the app's process; a closed window's app may still be saving (F209: wait for it to exit)
 
     @property
     def selector(self) -> str:
@@ -152,7 +154,7 @@ def _window(client: dict) -> Window:
                   str(client.get("title") or ""), str((client.get("workspace") or {}).get("name", "")),
                   bool(client.get("floating")), int(client.get("fullscreen") or 0), bool(client.get("pinned")),
                   int(client.get("focusHistoryID", 99)),
-                  (*client.get("at", (0, 0)), *client.get("size", (0, 0))))
+                  (*client.get("at", (0, 0)), *client.get("size", (0, 0))), int(client.get("pid") or 0))
 
 
 def windows(hidden: bool = False) -> list[Window]:
@@ -262,11 +264,48 @@ def move_to_workspace(window: Window, name: str) -> None:
 
 
 def locked() -> bool:
-    """Is the screen locked (hyprlock)? A picture would only show the lock screen. False when Hyprland can't say."""
+    """Is the screen locked (Omarchy's lock or hyprlock)? A picture would only show the lock screen. False when
+    Hyprland can't say."""
     try:
         return bool(ask("locked").get("locked"))
     except (tools.Unavailable, RuntimeError, AttributeError):
         return False
+
+
+# ---------- the screensaver (D188) ----------
+
+SCREENSAVER = "org.omarchy.screensaver"  # Omarchy's screensaver: a full-screen terminal window, one per screen
+CLOSE_ANIMATION_S = 0.3  # the window fades out; a picture taken sooner would still show part of it
+
+
+def _screensavers() -> list[str]:
+    """The addresses of the screensaver's windows ([] when it isn't up)."""
+    return [str(c["address"]) for c in ask("clients")
+            if c.get("address") and SCREENSAVER in (str(c.get("class") or ""), str(c.get("initialClass") or ""))]
+
+
+def wake_screen() -> bool:
+    """Close the screensaver if it is up and turn the screens on, so Jarvis sees and works on the real desktop
+    (a picture would show the screensaver, and the first key or click would only close it). True when it closed one.
+    A locked screen stays locked: only your password opens it. Best effort, never raises."""
+    if tools.DRY_RUN is not None:
+        return False
+    try:
+        found = _screensavers()
+        if not found or locked():
+            return False
+        for address in found:
+            selector = f"address:{address}"
+            dispatch(f"hl.dsp.window.close({{ window = {lua(selector)} }})", f"closewindow {selector}")
+        tools.wait_for(lambda: not _screensavers(), 1.0)
+        time.sleep(CLOSE_ANIMATION_S)
+        if tools.have("omarchy-system-wake"):  # the screens may have been dimmed or turned off while idle
+            tools.change(["omarchy-system-wake"], timeout=5)
+    except (tools.Unavailable, RuntimeError, TypeError, KeyError) as error:
+        log.get("hands").info("screensaver not closed: %s", error)
+        return False
+    log.get("hands").info("screensaver closed so Jarvis can use the screen")
+    return True
 
 
 def workspace_slide() -> dict | None:

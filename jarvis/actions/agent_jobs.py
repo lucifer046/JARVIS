@@ -1,10 +1,12 @@
 """Coding agents, acting (v1.34 part 2, D182): new jobs, prompts, stop, close, and the record of input and output.
 
-    agent.start {project, task?, agent?, workspace?}  a NEW herdr tab = a new session for a new task;
-                                                      workspace: herdr's window is moved there (F189)
+    agent.start {project?, task?, agent?, workspace?}  a NEW terminal window = a new session for a new task
+                                                      (D195); workspace: the window goes there (F189,
+                                                      F211); "empty" = the lowest free one (F210);
+                                                      no project: agents.home, your home folder (F203)
     agent.prompt {text, agent?, hint?}    a prompt to a running agent (read back first: D182, see policy.py)
     agent.stop {agent?, hint?}            Escape: the agent stops its current step and keeps the session
-    agent.close {agent?, hint?}           close a job's tab, only one Jarvis started itself
+    agent.close {agent?, hint?}           close a job's window, only one Jarvis started itself
 
 What is kept is input and output only (the owner's design): the jobs Jarvis started, the prompts it sent and the
 start of each answer, in ~/.jarvis/data/agents.json; the coding desk's snapshot is built from it (`context`).
@@ -17,10 +19,11 @@ import time
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from jarvis.actions.agents import ARGS, STATE, key, live, named, pick
+from jarvis.actions.agents import ARGS, STATE, asking, key, live, named, pick
 from jarvis.actions.registry import Spec, register
 from jarvis.core import config, paths
-from jarvis.hands import claude_sessions, herdr, tools
+from jarvis.hands import antigravity_sessions, claude_sessions, hyprland, tools
+from jarvis.hands import coding_agents as ca
 
 KEPT_PROMPTS = 200  # prompts remembered in agents.json (input only; a few hundred tokens a day)
 OMARCHY_AGENT = Path.home() / ".config/omarchy/defaults/agent"  # Omarchy's default coding agent ("claude")
@@ -51,12 +54,18 @@ def _save(record: dict) -> None:
     paths.write_text_atomic(_store(), json.dumps(record, indent=1))
 
 
-def _note_prompt(agent: herdr.Agent, text: str) -> None:
+def _note_prompt(agent: ca.Agent, text: str) -> None:
     """Remember a prompt Jarvis sent (input only; the answer stays in the agent's own session)."""
     record = _load()
     record["prompts"].append({"at": time.strftime("%Y-%m-%d %H:%M"), "agent": agent.spoken, "key": key(agent),
                               "folder": agent.folder, "text": text})
     _save(record)
+
+
+def prompts_since(stamp: str) -> list[dict]:
+    """The prompts Jarvis sent since `stamp` ("2026-11-23 00:00", the record's own format), oldest first; each has
+    "answer" once its agent answered (v1.36 part 15's weekly count of coding tasks done)."""
+    return [p for p in _load()["prompts"] if str(p.get("at", "")) >= stamp]
 
 
 ANSWER_CHARS = 300  # an answer kept for the coding desk: its first sentences (the agent keeps the whole of it)
@@ -78,7 +87,7 @@ def context(prompts: int = 8) -> str:
         running = live()
     except (tools.Unavailable, RuntimeError, LookupError, OSError):
         running = []
-    lines = [f"agent: {a.label}; {herdr.STATES.get(a.status, a.status)}"
+    lines = [f"agent: {a.label}; {ca.STATES.get(a.status, a.status)}"
              + (" (used last)" if key(a) == STATE["last"] else "") for a in running]
     for asked in _load()["prompts"][-prompts:]:
         lines.append(f"{asked['at']} asked {asked['agent']}: {asked['text']}"
@@ -94,7 +103,7 @@ def default_kind() -> str:
             chosen = OMARCHY_AGENT.read_text().strip()
         except OSError:
             chosen = ""
-    return herdr.kind_of(chosen) or (chosen if chosen in herdr.SPOKEN else "claude")
+    return ca.kind_of(chosen) or (chosen if chosen in ca.SPOKEN else "claude")
 
 
 def _flat(words: str) -> str:
@@ -116,10 +125,46 @@ def _alike(said: str, word: str) -> bool:
         (len(said) >= 4 and SequenceMatcher(None, said, word).ratio() >= CLOSE)
 
 
+# F204: "in WP2", "on workspace two": where the agent's window goes, never part of a project's name. Speech gives "WP2"
+# and "WS 2" for "workspace 2"
+NUMBERS = {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8",
+           "nine": "9", "ten": "10"}
+_SPACE_WORD = r"(?:workspace|work space|wp|ws)"
+_SPACE_NUMBER = rf"(\d{{1,2}}|{'|'.join(NUMBERS)})"
+_WORKSPACE = re.compile(rf"\b(?:(?:in|on|at) )?(?:the )?{_SPACE_WORD} ?{_SPACE_NUMBER}\b", re.IGNORECASE)
+# F210: "in any of the empty workspaces", "on an empty workspace", "a free one": the lowest workspace with no windows
+EMPTY = "empty"
+_EMPTY = re.compile(rf"\b(?:(?:in|on|at|to) )?(?:(?:any|one) (?:of )?)?(?:the |an? |my )?(?:empty|free|blank|unused) "
+                    rf"(?:{_SPACE_WORD}s?|one)\b", re.IGNORECASE)
+
+
+def placed(args: dict) -> dict:
+    """args with a workspace said inside the project words moved to `workspace` (F204: project "WP2" ->
+    workspace "2", no project). A workspace already given wins."""
+    words = str(args.get("project") or "")
+    if _EMPTY.search(words):  # F210: "open claude code in an empty workspace"
+        rest = " ".join(_EMPTY.sub(" ", words).split())
+        return {**args, "project": rest, "workspace": args.get("workspace") or EMPTY}
+    found = _WORKSPACE.search(words)
+    if not found:
+        return args
+    number = NUMBERS.get(found.group(1).lower(), found.group(1))
+    rest = " ".join(_WORKSPACE.sub(" ", words).split())
+    return {**args, "project": rest, "workspace": args.get("workspace") or number}
+
+
+def home() -> Path:
+    """Where a job with no project works (F203): agents.home, your home folder unless you set another."""
+    return Path(str(config.get("agents.home") or "~")).expanduser().resolve()
+
+
 def project(words: str) -> Path:
     """The project folder `words` name: a path, or a folder directly inside one of agents.roots whose name
     matches. "… which is in documents" only picks the root. Tried in order: the whole name, then every spoken
-    word close to a word of the name (F188). Never a guess: none or several -> LookupError (several are named)."""
+    word close to a word of the name (F188). No words, or "home" / "my home folder": `home()` (F203), for a job
+    that has no project (a look at the system's logs). Never a guess: none or several -> LookupError."""
+    if not words.strip():
+        return home()
     given = Path(words.strip()).expanduser()
     if words.strip().startswith(("/", "~")):
         if given.is_dir():
@@ -130,6 +175,8 @@ def project(words: str) -> Path:
     places = [g for found in _PLACE.finditer(lowered) for g in found.groups() if g]
     picked = [r for r in roots if any(_flat(r.name) == _flat(place) for place in places)] or roots
     said = [w for w in re.findall(r"[a-z0-9]+", _PLACE.sub(" ", lowered)) if w not in _NOT_NAME]
+    if said == ["home"]:  # "my home folder", "home directory"
+        return home()
     if not said:
         raise LookupError("Which project should it work in?")
     folders = [f for r in picked if r.is_dir() for f in [r, *sorted(r.iterdir())] if f.is_dir()]
@@ -147,14 +194,15 @@ def project(words: str) -> Path:
 
 def _where_folder(args: dict) -> str:
     """The folder a start will use, for the read-back ("~/Documents/northwind_email_template"), or the words."""
+    words = str(placed(args).get("project") or "")
     try:
-        return str(project(str(args.get("project") or ""))).replace(str(Path.home()), "~")
+        return str(project(words)).replace(str(Path.home()), "~")
     except LookupError:
-        return str(args.get("project") or "")
+        return words
 
 
 def _job_name(task: str, folder: Path, taken: set[str]) -> str:
-    """A short, unique tab and agent name from the task ("dark-mode"), herdr's rule: [a-z][a-z0-9_-]{0,31}."""
+    """A short, unique job name from the task ("dark-mode"): [a-z][a-z0-9_-]{0,23}, also Claude Code's --name."""
     words = [w for w in re.findall(r"[a-z0-9]+", task.lower()) if w not in FILLER and not w.isdigit()]
     base = "-".join(words[:2]) or re.sub(r"[^a-z0-9]+", "-", folder.name.lower()).strip("-") or "job"
     base = (base if base[0].isalpha() else f"j-{base}")[:24]
@@ -167,52 +215,113 @@ def _job_name(task: str, folder: Path, taken: set[str]) -> str:
 # ---------- the actions ----------
 
 def _start(args: dict) -> str:
-    """A new task = a new herdr tab in Jarvis's workspace = a new agent session, given its first prompt."""
-    kind = herdr.kind_of(str(args.get("agent") or "")) or default_kind()
+    """A new task = a new terminal window running a new agent session, with the task as its first prompt (D195)."""
+    args = placed(args)  # F204: "WP2" in the project words is the workspace
+    kind = _kind(args)
     folder = project(str(args.get("project") or ""))
     task = " ".join(str(args.get("task") or "").split())
-    record, alive = _load(), herdr.tab_ids()  # herdr not running: unavailable, said plainly
-    record["jobs"] = {n: j for n, j in record["jobs"].items() if j.get("tab") in alive}  # closed by hand: forgotten
-    name = _job_name(task, folder, set(record["jobs"]) | {a.name for a in herdr.agents()})
-    tab, pane = herdr.new_tab(name, str(folder))
-    record["jobs"][name] = {"tab": tab, "pane": pane, "folder": str(folder), "kind": kind, "task": task,
-                            "started": time.strftime("%Y-%m-%d %H:%M")}
+    space = _workspace(args) if args.get("workspace") else ""
+    record = _load()
+    record["jobs"] = {n: j for n, j in record["jobs"].items() if _alive(j)}  # closed by hand: forgotten
+    name = _job_name(task, folder, set(record["jobs"]) | {a.name for a in live()})
+    agent = ca.start(kind, str(folder), task, name)
+    record["jobs"][name] = {"pid": agent.pid, "proc_start": ca.started(agent.pid), "folder": str(folder),
+                            "kind": kind, "task": task, "started": time.strftime("%Y-%m-%d %H:%M")}
     _save(record)
-    agent = herdr.Agent(name=name, kind=kind, status="idle", pane=pane, folder=str(folder), workspace="", tab=name)
     STATE["last"] = key(agent)
-    try:
-        herdr.start(kind, name, pane)
-    except LookupError as error:
-        if "blocked" not in str(error):
-            raise
-        # live test 2026-11-26: in a folder it hasn't seen, Claude Code first asks "Do you trust this folder?". That
-        # question is the owner's (a security check), never Jarvis's: show it, and send the task once it's answered
-        if task:
-            STATE["waiting"][key(agent)] = task
-        herdr.show(agent)
-        return (f"{agent.spoken} is asking whether you trust this folder. Answer it in its window"
-                + ("; I'll send your task right after." if task else "."))
     if task:
-        herdr.prompt(pane, task)
         _note_prompt(agent, task)
-    shown = herdr.show(agent)
-    if args.get("workspace"):
-        herdr.move_to(_workspace(args))
-        shown = f"Showing it on workspace {_workspace(args)}."
-    said = f"Started {agent.spoken}" + (" with your task. I'll tell you when it's done." if task else ".")
-    return f"{said} {shown}" if args.get("workspace") or not shown.startswith(("Showing", "Opened")) else said
+    where = ""
+    if space:  # F189: the window goes to that workspace, and so do you; a trust question goes with it (F211)
+        ca.move_to(agent, space)
+        where = f" on workspace {space}"
+    # live check 2026-11-28: in a folder it hasn't been trusted in (your home folder: every time), Claude Code
+    # first asks "do you trust this folder?". D196 (owner): a job you asked for starts working at once, so Jarvis
+    # answers yes for this one new session, in the folder you named (the read-back said so). If that didn't take,
+    # the question is said with its choices for you to answer (F212)
+    trusted = ""
+    if _new_folder(kind, folder):
+        if not _trust(agent):
+            agent.status, agent.waiting_for = "blocked", "trust"
+            return f"{agent.spoken}{where} is asking you: {asking(agent)}" + (
+                " Your task goes in right after you answer." if task else "")
+        trusted = " (I said yes to its \"trust this folder?\")"
+    return f"Started {agent.spoken}{where}{trusted}" + (
+        " with your task. I'll tell you when it's done." if task else ".")
+
+
+TRUST_DRAWN_S = 1.5  # Claude Code draws its trust question ~0.25 s after it starts (measured): keys wait for it
+TRUST_TAKEN_S = 5.0  # after Enter, how long until Claude Code has saved the answer or started its session
+# Antigravity signs in first, so its question came after 3.4-4.3 s (measured 4 times); its cursor starts on "Yes",
+# so Enter alone is the yes, and pressing it again while it isn't drawn yet can never pick "No"
+AGY_TRUST_FIRST_S = 4.0
+AGY_TRUST_EVERY_S = 2.0
+AGY_TRUST_MAX_S = 14.0
+
+
+def _new_folder(kind: str, folder: Path) -> bool:
+    """Will this agent first ask whether you trust the folder? Claude Code: not trusted in ~/.claude.json (your home
+    folder never is for long); Antigravity: not in its trustedWorkspaces. Codex: not known here."""
+    if kind == "claude":
+        return not claude_sessions.trusted(str(folder))
+    return kind == "agy" and not antigravity_sessions.trusted(str(folder))
+
+
+def _trust(agent: ca.Agent) -> bool:
+    """Answer "Yes, I trust this folder" in a job Jarvis just started (D196, D197), in its own window. True once the
+    agent took it. Claude Code: the arrow key from "No, exit" (where its cursor starts), then Enter; taken when the
+    folder is saved as trusted, or (your home folder, one session only) its status file is there. Antigravity:
+    Enter on "Yes" once it is drawn, again every AGY_TRUST_EVERY_S until the folder is in its trusted list."""
+    try:
+        if agent.kind == "agy":
+            began = time.monotonic()
+            time.sleep(AGY_TRUST_FIRST_S)
+            while time.monotonic() - began < AGY_TRUST_MAX_S:
+                ca.choose(agent, 0, numbered=False)
+                if tools.wait_for(lambda: antigravity_sessions.trusted(agent.folder), AGY_TRUST_EVERY_S, 0.2):
+                    return True
+            return False
+        time.sleep(TRUST_DRAWN_S)
+        ca.choose(agent, 1, numbered=False)
+    except (RuntimeError, tools.Unavailable):  # its window didn't come to the front: nothing was pressed
+        return False
+    status = claude_sessions.home() / "sessions" / f"{agent.pid}.json"
+    return tools.wait_for(lambda: claude_sessions.trusted(agent.folder) or status.exists(), TRUST_TAKEN_S, 0.2)
+
+
+def _kind(args: dict) -> str:
+    """The kind of agent a start means: the one named, else the default. One Jarvis can't start (Gemini, OpenCode
+    …) is refused, never swapped for another."""
+    said = str(args.get("agent") or "").strip()
+    kind = ca.kind_of(said) or ("" if said else default_kind())
+    if kind not in ca.SPOKEN:
+        raise ValueError(f"I can only start Claude Code, Codex or Antigravity, not {said or kind}")
+    return kind
+
+
+def _alive(job: dict) -> bool:
+    """Is this job's agent still running (the same process: its pid and start time both match)?"""
+    pid = int(job.get("pid") or 0)
+    return bool(pid) and ca.started(pid) == str(job.get("proc_start") or "x")
 
 
 def _workspace(args: dict) -> str:
-    """The workspace a start puts herdr's window on: a number (ValueError otherwise, said plainly)."""
-    found = re.fullmatch(r"(?:workspace )?(\d{1,2})", str(args.get("workspace") or "").strip().lower())
+    """The workspace a start puts the agent's window on: a number, also said "two" or "WP2", or "empty" (F210: the
+    lowest-numbered workspace with no windows, looked up now). ValueError otherwise, said plainly."""
+    said = str(args.get("workspace") or "").strip().lower()
+    if said == EMPTY or _EMPTY.fullmatch(said) or said in ("empty", "free", "blank", "unused"):
+        return hyprland.empty_workspace()
+    found = re.fullmatch(rf"(?:{_SPACE_WORD} ?)?{_SPACE_NUMBER}", str(args.get("workspace") or "").strip().lower())
     if not found:
         raise ValueError(f"{args.get('workspace')} isn't a workspace number")
-    return found.group(1)
+    return NUMBERS.get(found.group(1), found.group(1))
 
 
 def _check_start(args: dict) -> None:
-    """F190: before the read-back, the project must exist and the workspace be a number."""
+    """F190: before the read-back, the agent must be one Jarvis can start, the project exist and the workspace be a
+    number."""
+    args = placed(args)
+    _kind(args)
     project(str(args.get("project") or ""))
     if args.get("workspace"):
         _workspace(args)
@@ -225,30 +334,15 @@ def _check_prompt(args: dict) -> None:
         raise LookupError(f"{agent.spoken} is waiting for your answer to its own question; answer it in its window")
 
 
-def send_waiting(agent_key: str) -> bool:
-    """Send a new job's first task that waited for the owner's answer to the agent's start-up question.
-    True when one was sent (services/coding.py calls this once the agent is ready)."""
-    task = STATE["waiting"].pop(agent_key, "")
-    if not task:
-        return False
-    agent = pick({"key": agent_key})
-    herdr.prompt(agent.pane, task)
-    _note_prompt(agent, task)
-    return True
-
-
 def _prompt(args: dict) -> str:
-    """Send a prompt to a running agent: through herdr, or typed into the terminal a Claude Code session runs in."""
+    """Send a prompt to a running agent: typed into the terminal window it runs in (D195)."""
     text = " ".join(str(args.get("text") or "").split())
     if not text:
         raise ValueError("there's nothing to send")
     agent = pick(args)
     if agent.status == "blocked":  # its own question is the owner's to answer, never Jarvis's
         raise LookupError(f"{agent.spoken} is waiting for your answer to its own question; answer it in its window")
-    if agent.pane:
-        herdr.prompt(agent.pane, text)
-    else:
-        claude_sessions.send(agent, text)
+    ca.send(agent, text)
     _note_prompt(agent, text)
     return "Done." if STATE["talk"] else f"Sent to {agent.spoken}."  # talk mode: a sound, not a sentence each time
 
@@ -256,27 +350,25 @@ def _prompt(args: dict) -> str:
 def _stop(args: dict) -> str:
     """Escape to the agent: it stops the current step and keeps its session."""
     agent = pick(args)
-    if agent.pane:
-        herdr.interrupt(agent.pane)
-    else:
-        claude_sessions.interrupt(agent)
+    ca.interrupt(agent)
     return f"Stopped {agent.spoken}. Its session is kept; tell it to go on when you want."
 
 
-def _own_job(args: dict) -> tuple[herdr.Agent, str, dict]:
+def _own_job(args: dict) -> tuple[ca.Agent, str, dict]:
     """(the agent, its job name, the job record) for a job Jarvis started; LookupError for any other agent."""
     agent = pick(args)
     record = _load()
-    name = next((n for n, j in record["jobs"].items() if j.get("pane") == agent.pane and agent.pane), "")
+    name = next((n for n, j in record["jobs"].items() if j.get("pid") == agent.pid and _alive(j)), "")
     if not name:
         raise LookupError(f"I only close jobs I started; {agent.spoken} is yours, so I left it open")
     return agent, name, record
 
 
 def _close(args: dict) -> str:
-    """Close a job's tab: only tabs Jarvis started (the owner's own sessions are never closed)."""
+    """Close a job's window: only windows Jarvis started (the owner's own sessions are never closed)."""
     agent, name, record = _own_job(args)
-    herdr.close_tab(record["jobs"].pop(name)["tab"])
+    ca.close(agent)
+    record["jobs"].pop(name)
     _save(record)
     if STATE["talk"] == key(agent):
         STATE["talk"] = ""
@@ -286,12 +378,28 @@ def _close(args: dict) -> str:
 
 # ---------- registration ----------
 
+def _describe_start(args: dict) -> str:
+    """The read-back of a start: which agent, the folder it found, the workspace and the task."""
+    args = placed(args)
+    kind = ca.SPOKEN.get(ca.kind_of(str(args.get("agent") or "")) or default_kind(), str(args.get("agent") or ""))
+    try:
+        where = f" on workspace {_workspace(args)}" if args.get("workspace") else ""
+    except ValueError:  # not a number: the check refuses it; the words are still described as said
+        where = f" on {args['workspace']}"
+    said = f"start {kind} in {_where_folder(args)}{where}" + (f' with: "{args["task"]}"' if args.get("task") else "")
+    try:
+        new = _new_folder(ca.kind_of(str(args.get("agent") or "")) or default_kind(),
+                          project(str(args.get("project") or "")))
+    except LookupError:
+        new = False
+    # D196: the read-back says Jarvis will answer the trust question for this job, so "stop" can still cancel it
+    return said + (", saying yes to its \"trust this folder?\"" if new else "")
+
+
 register(Spec(kind="agent.start", title="Start a coding agent on a new task", risk="change", run=_start,
-              describe=lambda a: f"start {herdr.SPOKEN.get(herdr.kind_of(str(a.get('agent') or '')) or default_kind())}"
-              f" in {_where_folder(a)}" + (f" on workspace {a['workspace']}" if a.get("workspace") else "")
-              + (f' with: "{a["task"]}"' if a.get("task") else ""), check=_check_start,
+              describe=_describe_start, check=_check_start,
               args={"task": "the first prompt (optional)", "agent": "claude code or codex (optional: the default)",
-                    "project": "the project folder: its name or a path",
+                    "project": "the project folder: its name or a path (optional: your home folder)",
                     "workspace": "optional: the workspace number to show it on"},
               example={"project": "no folder has this jarvis usertest name"}))  # stops at "I can't find a project"
 register(Spec(kind="agent.prompt", title="Send a prompt to a coding agent", risk="change", run=_prompt,
@@ -303,7 +411,7 @@ register(Spec(kind="agent.stop", title="Stop a coding agent's current step", ris
               example={"agent": "no agent has this jarvis usertest name"}))
 register(Spec(kind="agent.close", title="Close a coding job Jarvis started", risk="loss", run=_close,
               check=_own_job,  # F191: your own session is refused at once, never counted down first
-              describe=lambda a: f"close {named(a)}'s tab", args=ARGS,
+              describe=lambda a: f"close {named(a)}'s window", args=ARGS,
               example={"agent": "no agent has this jarvis usertest name"}))
 
 
@@ -317,11 +425,10 @@ def overview() -> dict:
     except (tools.Unavailable, RuntimeError, LookupError, OSError):
         running = []
     record = _load()
-    ours = {job.get("pane") for job in record["jobs"].values()}
+    ours = {job.get("pid") for job in record["jobs"].values() if _alive(job)}
     home = str(Path.home())
-    return {"agents": [{"key": key(a), "kind": herdr.SPOKEN.get(a.kind, a.kind), "label": a.label, "status": a.status,
-                        "state": herdr.STATES.get(a.status, a.status), "folder": a.folder.replace(home, "~"),
-                        "title": a.title, "waiting_for": a.waiting_for, "where": "herdr" if a.pane else "terminal",
-                        "own": bool(a.pane) and a.pane in ours} for a in running],
+    return {"agents": [{"key": key(a), "kind": ca.SPOKEN.get(a.kind, a.kind), "label": a.label, "status": a.status,
+                        "state": ca.STATES.get(a.status, a.status), "folder": a.folder.replace(home, "~"),
+                        "title": a.title, "waiting_for": a.waiting_for, "own": a.pid in ours} for a in running],
             "prompts": [{k: p.get(k, "") for k in ("at", "agent", "text", "answer")}
                         for p in reversed(record["prompts"][-15:])]}

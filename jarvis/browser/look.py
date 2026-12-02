@@ -209,13 +209,13 @@ def double_click_point(profile: str, tab: int, x: float, y: float) -> None:
                     {"type": kind, "x": x, "y": y, "button": "left", "clickCount": count})
 
 
-def image_file(shot: Look, folder) -> str:
+def image_file(image: bytes, folder) -> str:
     """Write the picture to a private file the MCP server attaches for Claude (and deletes). Returns its path."""
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = folder / f"look-{secrets.token_hex(6)}.jpg"
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as handle:
-        handle.write(shot.image)
+        handle.write(image)
     return str(path)
 
 

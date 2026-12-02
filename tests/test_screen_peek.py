@@ -35,6 +35,8 @@ def desk(monkeypatch):
     def ask(what):
         if what == "monitors":
             return [{**MONITOR, "activeWorkspace": {"name": state["here"]}}]
+        if what == "clients":  # D188: the screensaver check before a picture; no screensaver is up
+            return []
         raise AssertionError(what)
 
     def go(name):

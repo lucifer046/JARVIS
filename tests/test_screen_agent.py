@@ -393,7 +393,7 @@ def test_open_chrome_with_no_site_opens_only_a_window_never_a_google_tab(monkeyp
         launched.append(directory)
         address = f"0x{len(shown) + 10:x}"  # a new window each time
         shown.insert(0, Window(address, "google-chrome", "New Tab - Google Chrome", "1", False, 0, False, 0))
-    monkeypatch.setattr(browser, "profile_for", lambda words: Work)
+    monkeypatch.setattr(browser, "profile_for", lambda words, control=True: Work)
     monkeypatch.setattr(obu, "launch", launch)
     monkeypatch.setattr(obu, "open_tab", lambda directory, url: tabs.append(url))
     monkeypatch.setattr(hyprland, "windows", lambda hidden=False: list(shown))

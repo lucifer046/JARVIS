@@ -1,5 +1,5 @@
-/// Two of the four pages inside the sheet (v1.33, D168; D185): Home and Chat, the question card and the notes.
-/// The PC tab is pc_page.dart, Files is files.dart.
+/// Home, the page inside the sheet you land on (v1.33, D168; D185; D207), with the question card and the notes.
+/// Chat is chat.dart (D207), the PC tab pc_page.dart, Files files.dart.
 ///
 /// Home is for talking and answering, nothing else (D185): a greeting, the full reactor, questions waiting for
 /// you (first), what you said and what Jarvis answered, and a few quick buttons. Jarvis's state is said once, in
@@ -9,25 +9,43 @@
 library;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'orb.dart';
 import 'pc.dart';
-import 'picture.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'controls.dart';
 import 'home_cards.dart';
+import 'pc_page.dart' show Polling;
 import 'widgets.dart';
+import 'icons.dart';
 
 // ---------- small helpers ----------
 
 const _days = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 const _months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
-/// "TUE 24 NOV": the date in the readout style.
+/// "TUE 24 NOV": the date in the readout style (the pairing screen; Home says it in words since D207).
 String shortDate(DateTime d) => '${_days[d.weekday - 1]} ${d.day} ${_months[d.month - 1]}';
+
+const _dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const _monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+  'November', 'December'];
+
+/// "Monday 30 November": Home's date, in words (D207).
+String longDate(DateTime d) => '${_dayNames[d.weekday - 1]} ${d.day} ${_monthNames[d.month - 1]}';
+
+/// What is running, for the line under Home's greeting (D207): "Study mode until 01:51", else "Focus until 16:45",
+/// else "" (from the PC's `modes`: epoch seconds, 0 = not running; a time already past counts as over).
+String runningLine(Map<dynamic, dynamic> modes, DateTime now) {
+  String at(num seconds) => clock(seconds);
+  final nowS = now.millisecondsSinceEpoch / 1000;
+  final study = (modes['study_until'] as num?) ?? 0, focus = (modes['focus_until'] as num?) ?? 0;
+  if (study > nowS) return 'Study mode until ${at(study)}';
+  if (focus > nowS) return 'Focus until ${at(focus)}';
+  return '';
+}
 
 /// "Good morning" until noon, "Good afternoon" until 5 pm, then "Good evening" (as the web).
 String greeting(DateTime d) => d.hour < 12 ? 'Good morning' : d.hour < 17 ? 'Good afternoon' : 'Good evening';
@@ -39,18 +57,46 @@ String clock(num? seconds) {
   return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 }
 
-/// A page's title row: a big title and a small monospace note on the right.
-class _Heading extends StatelessWidget {
-  const _Heading(this.title, this.note);
-  final String title, note;
+/// Home's greeting: "Good morning, Alex" and under it the date in words, then what is running when something is
+/// ("Monday 30 November · Study mode until 01:51"). It asks the PC's `modes` every minute while Home is shown
+/// (D207; nothing else told the phone that study mode or focus runs).
+class _Greeting extends StatefulWidget {
+  const _Greeting({required this.title, required this.link, required this.online});
+  final String title;
+  final PcLink link;
+  final bool online;
+
+  @override
+  State<_Greeting> createState() => _GreetingState();
+}
+
+class _GreetingState extends State<_Greeting> with WidgetsBindingObserver, Polling {
+  @override
+  Duration get every => const Duration(minutes: 1);
+  Map<dynamic, dynamic> _modes = const {};
+
+  @override
+  Future<void> poll() async {
+    if (!widget.online) return;
+    try {
+      final found = await widget.link.post('modes');
+      if (mounted && found is Map) setState(() => _modes = found);
+    } catch (_) {
+      // offline or an older PC without `modes`: the line just says the date
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    return Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-      Expanded(child: Text(title, overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: look.ink))),
-      Text(note, style: monoStyle(look, size: 11, colour: look.ink2)),
+    final now = DateTime.now();
+    final running = runningLine(_modes, now);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(widget.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: look.ink)),
+      const SizedBox(height: 3),
+      Text(running.isEmpty ? longDate(now) : '${longDate(now)} · $running',
+          style: TextStyle(fontSize: 13, color: look.ink3)),
     ]);
   }
 }
@@ -81,8 +127,9 @@ class Note extends StatelessWidget {
 
 // ---------- Home ----------
 
-/// The Home page. It listens to the JarvisState itself, so a change redraws only this page (F151); the reactor
-/// listens to the loudness on its own (F152). Where the reply plays is the dock's first button now (D185).
+/// The Home page (D207): the greeting, the reactor, questions waiting (approval slips), the last turn and the
+/// remote. It listens to the JarvisState itself, so a change redraws only this page (F151); the reactor listens to
+/// the loudness on its own (F152).
 class HomePage extends StatelessWidget {
   const HomePage({super.key, required this.jarvis, required this.link, required this.online, required this.onAnswer,
       required this.talking, required this.micLevel, this.onAsk});
@@ -97,7 +144,9 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _scrolling();
 
-  /// Greeting, reactor, questions, the last turn, quick buttons. Scrolls when it is too tall.
+  /// Greeting, reactor, questions, the last turn, then the remote at the bottom of the card. Scrolls when it is too
+  /// tall. F249 (owner, 11-30): the remote sat in the middle of the card under a short last turn; the space left over
+  /// now goes above it (SliverFillRemaining), so it stays at the card's bottom edge however long the reply is.
   Widget _scrolling() => ListenableBuilder(
       listenable: Listenable.merge([jarvis, talking]),
       builder: (context, _) {
@@ -105,10 +154,10 @@ class HomePage extends StatelessWidget {
         final mine = talking.value;
         final state = mine ? 'listening' : online ? jarvis.state : 'off';
         final asking = jarvis.questions.isNotEmpty;
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
-          children: [
-            _Heading('${greeting(now)}${jarvis.userName.isEmpty ? '' : ', ${jarvis.userName}'}', shortDate(now)),
+        return CustomScrollView(slivers: [
+          SliverPadding(padding: const EdgeInsets.fromLTRB(16, 18, 16, 0), sliver: SliverList.list(children: [
+            _Greeting(title: '${greeting(now)}${jarvis.userName.isEmpty ? '' : ', ${jarvis.userName}'}',
+                link: link, online: online),
             const SizedBox(height: 14),
             // the reactor: your loudness lights its coils while you talk, Jarvis's voice swells it while it speaks.
             // It shrinks smoothly to make room for a question (F153): drawn at one size and scaled, so its picture
@@ -123,289 +172,118 @@ class HomePage extends StatelessWidget {
             const SizedBox(height: 18),
             // a question that arrives rises in (the only thing on the page that animates in)
             for (final q in jarvis.questions) ...[
-              Rise(key: ValueKey(q.token), child: QuestionCard(q, onAnswer: onAnswer)),
+              Rise(key: ValueKey(q.token), child: ApprovalSlip(q, onAnswer: onAnswer)),
               const SizedBox(height: 12),
             ],
             ?_lastTurn(jarvis, live: mine || state == 'listening'),
-            // D179: the PC's one-tap buttons; the first few here, all of them under More (D185)
-            if (online && onAsk != null && link.quickButtons.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              QuickButtons(key: const ValueKey('quick'), buttons: link.quickButtons, onAsk: onAsk!),
-            ],
-          ],
-        );
+          ])),
+          // D207: the remote: play, mute, mic, the PC's first button, More (the keypad: every button, grouped,
+          // and No-lock, D188). Shown offline too, its keys off, so the page doesn't jump when the PC comes back.
+          // F249: it fills what is left of the card and sits at its bottom
+          SliverFillRemaining(hasScrollBody: false, child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
+            child: onAsk == null ? null : Align(alignment: Alignment.bottomCenter, child: Remote(
+                key: const ValueKey('remote'), buttons: link.quickButtons, onAsk: onAsk!, online: online,
+                noLockUntil: jarvis.noLockUntil,
+                onNoLock: (on) => _do(context, link, 'session.no_lock', {'on': on}),
+                fetchState: () => link.post('quick_state'),
+                onDo: (kind, args) => _do(context, link, kind, args))),
+          )),
+        ]);
       });
 }
 
-/// The "Last turn" card: the turn happening now, or else the newest one in the PC's history (so Home is not
-/// half empty after the app restarts, F153); null when there is none yet.
+/// One of Home's switches through the gate: No-lock (D188), the sound, the mic, the music (D190). The result arrives
+/// as the note bubble (the action event); only a failure to reach the PC is said here.
+Future<void> _do(BuildContext context, PcLink link, String kind, Map<String, dynamic> args) async {
+  try {
+    await link.post('do', {'kind': kind, 'args': args});
+  } catch (error) {
+    if (context.mounted) showBubble(context, error is StateError ? error.message : '$error', tone: Tone.failed);
+  }
+}
+
+/// The last turn card: the turn happening now, or else the newest one in the PC's history (so Home is not half
+/// empty after the app restarts, F153); null when there is none yet.
 Widget? _lastTurn(JarvisState jarvis, {required bool live}) {
   if (jarvis.heard.isNotEmpty || jarvis.reply.isNotEmpty) {
-    // D185: how fast the first words came is said here (it was the readout line under the sheet)
-    final ms = jarvis.firstWordsMs;
-    return _LastTurn(heard: jarvis.heard, reply: jarvis.reply, brain: jarvis.brain,
-        when: ms == null ? '' : 'first words ${(ms / 1000).toStringAsFixed(1)} s',
-        who: live ? 'YOU · NOW' : jarvis.spoken ? 'YOU · SPOKEN' : 'YOU · TYPED');
+    return _LastTurn(heard: jarvis.heard, reply: jarvis.reply, when: live ? 'now' : 'just now');
   }
   for (final t in jarvis.turns.reversed) {
     final text = (t['text'] as String?) ?? '', reply = (t['reply'] as String?) ?? '';
     if (text.isEmpty && reply.isEmpty) continue;
-    return _LastTurn(heard: text, reply: reply, brain: brainName(t['tier'] as String?) ?? '', when: clock(t['at'] as num?),
-        who: t['kind'] == 'voice' ? 'YOU · SPOKEN' : 'YOU · TYPED');
+    return _LastTurn(heard: text, reply: reply, when: clock(t['at'] as num?));
   }
   return null;
 }
 
-/// The last turn: what you said and what Jarvis answered; [when] is its time for an older turn, or how fast the
-/// first words came for the turn just done. (What an action
-/// did shows in the note bubble above the dock, which hides by itself: F172.)
+/// The last turn (D207): one small line with what you said ("You · 23:51 · Turn on study mode"), then Jarvis's
+/// answer as the main text. No inside labels (which brain answered, spoken or typed) and no HUD corners. (What an
+/// action did shows in the note bubble, which hides by itself: F172.)
 class _LastTurn extends StatelessWidget {
-  const _LastTurn({required this.heard, required this.reply, required this.who, required this.when,
-      this.brain = ''});
-  final String heard, reply, who, when;
-  final String brain; // which brain answered, in words: on the reply's label (it was a chip under the reactor)
+  const _LastTurn({required this.heard, required this.reply, required this.when});
+  final String heard, reply, when;
 
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    Widget said(String label, String text, {bool muted = false}) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: monoStyle(look, size: 10).copyWith(letterSpacing: 0.8)),
-            const SizedBox(height: 3),
-            Text(text, style: TextStyle(fontSize: 14.5, height: 1.4, color: muted ? look.ink2 : look.ink)),
-          ],
-        );
-    return Brackets(child: Surface(
+    return Surface(
       kind: Kind.card,
-      // 18 px at the bottom right: the corner bracket reaches 19 px in, so it never touches the box inside
-      padding: const EdgeInsets.fromLTRB(14, 12, 18, 18),
+      padding: const EdgeInsets.fromLTRB(15, 13, 15, 15),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Expanded(child: Text('Last turn', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: look.ink2))),
-          if (when.isNotEmpty) Text(when, style: monoStyle(look, size: 11)),
-        ]),
-        const SizedBox(height: 8),
-        Surface(kind: Kind.well, padding: const EdgeInsets.fromLTRB(12, 10, 12, 12), child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (heard.isNotEmpty) said(who, heard),
-            if (heard.isNotEmpty && reply.isNotEmpty) const SizedBox(height: 10),
-            if (reply.isNotEmpty) said(brain.isEmpty ? 'JARVIS' : 'JARVIS · ${brain.toUpperCase()}', reply, muted: true),
-          ],
-        )),
+        if (heard.isNotEmpty)
+          Text.rich(TextSpan(children: [
+            TextSpan(text: 'You', style: TextStyle(fontWeight: FontWeight.w600, color: look.ink2)),
+            TextSpan(text: '${when.isEmpty ? '' : ' · $when'} · $heard'),
+          ]), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: look.ink3,
+              fontFeatures: const [FontFeature.tabularFigures()])),
+        if (heard.isNotEmpty && reply.isNotEmpty) const SizedBox(height: 7),
+        if (reply.isNotEmpty) Text(reply, style: TextStyle(fontSize: 15.5, height: 1.45, color: look.ink)),
       ]),
-    ));
+    );
   }
 }
 
-/// A question waiting for you: a blinking coral light, what Jarvis wants to do, No at once, Yes with your finger.
-class QuestionCard extends StatelessWidget {
-  const QuestionCard(this.q, {super.key, required this.onAnswer});
+/// A question waiting for you (D207, an "approval slip"): a warm card with an amber edge, "Jarvis needs your yes",
+/// what Jarvis wants to do in bold (it wraps), then No (a light key) and Yes (your own action: a dark key, with
+/// the fingerprint it needs). Home and the inbox both show it.
+class ApprovalSlip extends StatelessWidget {
+  const ApprovalSlip(this.q, {super.key, required this.onAnswer});
   final Question q;
   final Future<void> Function(Question q, bool yes) onAnswer;
 
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    return Brackets(child: Surface(
+    return Surface(
       kind: Kind.card,
-      padding: const EdgeInsets.all(18),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Led(colour: look.coral, blink: true),
-          const SizedBox(width: 8),
-          Text('Jarvis asks', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: look.ink2)),
-        ]),
-        const SizedBox(height: 10),
-        Text(q.question, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, height: 1.35, color: look.ink)),
-        const SizedBox(height: 14),
-        Row(children: [
-          Expanded(flex: 10, child: PressButton(label: 'No', onTap: () => onAnswer(q, false))),
-          const SizedBox(width: 10),
-          Expanded(flex: 14, child: PressButton(label: 'Yes', icon: Icons.fingerprint_rounded, strong: true,
-              onTap: () => onAnswer(q, true))),
-        ]),
-      ]),
-    ));
-  }
-}
-
-// ---------- Chat ----------
-
-/// One line of the chat: your words or Jarvis's, with the time; or a screenshot the PC sent (D177).
-typedef _Line = ({String text, bool mine, bool spoken, String when, Picture? picture});
-
-/// The conversation: the PC's recent turns (history), then the turn happening now. Newest at the bottom, and only
-/// the bubbles on screen are built (F151). Pull down at the top to reload; "Latest" jumps back down; hold a bubble
-/// to copy its text.
-class ChatPage extends StatefulWidget {
-  const ChatPage({super.key, required this.jarvis, required this.onReload});
-  final JarvisState jarvis;
-  final Future<void> Function() onReload;
-
-  @override
-  State<ChatPage> createState() => _ChatPageState();
-}
-
-class _ChatPageState extends State<ChatPage> {
-  final _scroll = ScrollController();
-  final _away = ValueNotifier<bool>(false); // scrolled up from the newest: show "Latest"
-  double _pull = 0; // how far you have pulled past the top
-  bool _reloading = false;
-
-  @override
-  void initState() {
-    super.initState();
-    // the list is reversed: offset 0 is the newest message at the bottom
-    _scroll.addListener(() => _away.value = _scroll.offset > 400);
-  }
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    _away.dispose();
-    super.dispose();
-  }
-
-  /// The lines to show, newest first (the list is reversed). Screenshots sit among the turns by time; one that came
-  /// during the turn still going on shows after that turn's words.
-  List<_Line> _lines() {
-    final jarvis = widget.jarvis;
-    final timed = <(double, _Line)>[];
-    for (final t in jarvis.turns) {
-      final text = (t['text'] as String?) ?? '';
-      final reply = (t['reply'] as String?) ?? '';
-      final at = ((t['at'] as num?) ?? 0).toDouble();
-      final when = clock(at);
-      if (text.isNotEmpty) {
-        timed.add((at, (text: text, mine: true, spoken: t['kind'] == 'voice', when: when, picture: null)));
-      }
-      if (reply.isNotEmpty) timed.add((at, (text: reply, mine: false, spoken: false, when: when, picture: null)));
-    }
-    final lastAt = timed.isEmpty ? 0.0 : timed.last.$1;
-    final newer = <_Line>[]; // pictures after the last finished turn: they belong to the turn now
-    for (final p in jarvis.pictures) {
-      final line = (text: p.caption, mine: false, spoken: false, when: clock(p.at), picture: p);
-      p.at > lastAt ? newer.add(line) : timed.add((p.at, line));
-    }
-    timed.sort((a, b) => a.$1.compareTo(b.$1)); // stable: a turn's words stay before its reply
-    final lines = [for (final t in timed) t.$2];
-    // the turn now, until it is finished and arrives in the history
-    final last = jarvis.turns.isEmpty ? null : jarvis.turns.last['text'];
-    if (jarvis.heard.isNotEmpty && jarvis.heard != last) {
-      lines.add((text: jarvis.heard, mine: true, spoken: jarvis.spoken, when: 'now', picture: null));
-      if (jarvis.reply.isNotEmpty) {
-        lines.add((text: jarvis.reply, mine: false, spoken: false, when: 'now', picture: null));
-      }
-    }
-    return [...lines, ...newer].reversed.toList();
-  }
-
-  /// Pulled far enough past the top and let go: reload the history from the PC.
-  bool _scrolled(ScrollNotification n) {
-    // reversed list: the top (oldest) is the end of the scroll extent, so pulling down there overscrolls past it
-    if (n is OverscrollNotification && n.metrics.extentAfter == 0 && n.overscroll > 0) _pull += n.overscroll;
-    if (n is ScrollEndNotification) {
-      if (_pull > 70 && !_reloading) _reload();
-      _pull = 0;
-    }
-    return false;
-  }
-
-  Future<void> _reload() async {
-    HapticFeedback.selectionClick();
-    setState(() => _reloading = true);
-    await widget.onReload();
-    if (mounted) setState(() => _reloading = false);
-  }
-
-  void _latest() => MediaQuery.disableAnimationsOf(context)
-      ? _scroll.jumpTo(0)
-      : _scroll.animateTo(0, duration: mid, curve: slide);
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Padding(padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
-          child: _Heading('Chat', _reloading ? 'RELOADING…' : 'RECENT')),
-      Expanded(child: ListenableBuilder(listenable: widget.jarvis, builder: (context, _) {
-        final lines = _lines();
-        if (lines.isEmpty) {
-          return Center(child: Text('Nothing said yet. Talk or type below.', style: TextStyle(color: look.ink2)));
-        }
-        return Stack(children: [
-          NotificationListener<ScrollNotification>(
-            onNotification: _scrolled,
-            child: ListView.builder(
-              controller: _scroll,
-              reverse: true, // newest at the bottom, and the list starts there
-              // always scrollable, so a short chat can still be pulled down to reload
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(14, 6, 14, 16),
-              itemCount: lines.length,
-              itemBuilder: (context, i) => Padding(padding: const EdgeInsets.only(top: 10),
-                  child: lines[i].picture != null ? PictureBubble(lines[i].picture!) : _Bubble(lines[i])),
-            ),
-          ),
-          // "Latest": back to the newest message after scrolling up
-          Positioned(right: 14, bottom: 14, child: ValueListenableBuilder<bool>(
-            valueListenable: _away,
-            builder: (context, away, _) => IgnorePointer(ignoring: !away, child: AnimatedOpacity(
-              opacity: away ? 1 : 0,
-              duration: motion(context, fast),
-              child: PressButton(label: 'Latest', icon: Icons.arrow_downward_rounded, height: 40, onTap: _latest),
-            )),
-          )),
-        ]);
-      })),
-    ]);
-  }
-}
-
-/// One chat bubble: yours on the right in the strong colour, Jarvis's on the left on a card. Hold to copy.
-class _Bubble extends StatelessWidget {
-  const _Bubble(this.line);
-  final _Line line;
-
-  /// Copy the bubble's text, with a buzz and a short note bubble above the dock.
-  void _copy(BuildContext context) {
-    Clipboard.setData(ClipboardData(text: line.text));
-    HapticFeedback.mediumImpact();
-    showBubble(context, 'Copied');
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    final mine = line.mine;
-    final ink = mine ? look.strongInk : look.ink;
-    final meta = mine ? look.strongInk2 : look.ink3;
-    return Align(
-      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.72),
-        child: GestureDetector(
-          onLongPress: () => _copy(context),
-          child: Surface(
-            kind: mine ? Kind.strong : Kind.card,
-            radius: 20,
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(line.text, style: TextStyle(fontSize: 14.5, height: 1.4, color: ink)),
-              const SizedBox(height: 4),
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                if (mine) ...[
-                  Icon(line.spoken ? Icons.mic_none_rounded : Icons.keyboard_outlined, size: 12, color: meta),
-                  const SizedBox(width: 4),
-                ],
-                Text(mine ? '${line.spoken ? 'spoken' : 'typed'} · ${line.when}' : line.when,
-                    style: monoStyle(look, size: 10.5, colour: meta)),
-              ]),
-            ]),
-          ),
+      padding: EdgeInsets.zero,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        // the warm tint and the amber edge down its left side
+        decoration: BoxDecoration(
+          color: look.amberSoft,
+          borderRadius: BorderRadius.circular(rCard),
+          border: Border(left: BorderSide(color: look.amber, width: 4)),
         ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Icon(AppIcons.question, size: 15, color: look.amberInk),
+            const SizedBox(width: 6),
+            Text('Jarvis needs your yes', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600,
+                color: look.amberInk)),
+          ]),
+          const SizedBox(height: 7),
+          Text(q.question, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, height: 1.35, color: look.ink)),
+          const SizedBox(height: 13),
+          Row(children: [
+            // one width each (D189); Yes stands out by its dark key and the fingerprint
+            Expanded(child: PressButton(label: 'No', height: 44, onTap: () => onAnswer(q, false))),
+            const SizedBox(width: 10),
+            Expanded(child: PressButton(label: 'Yes', icon: AppIcons.fingerprint, own: true, height: 44,
+                onTap: () => onAnswer(q, true))),
+          ]),
+        ]),
       ),
     );
   }

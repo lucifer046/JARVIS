@@ -158,3 +158,33 @@ def test_claude_is_told_when_the_check_has_finished():
     assert "check finished at 23:00" in orchestrator.snapshot()
     whatsapp.check_state("")
     assert "check finished" not in orchestrator.snapshot()
+
+
+def test_a_chat_still_unread_after_its_summary_is_not_said_again(monkeypatch):
+    """F247 (11-30 12:57 and 13:03): read in a hidden window, the chat stayed unread, so the extension returned the
+    same 3 messages again (never fewer than the unread count) and the digest was said twice. The FakeLink returns
+    the whole chat, ignoring `after`, as the extension does then."""
+    from jarvis.brain import orchestrator
+    from jarvis.services import whatsapp, whatsapp_notes
+
+    setup_groups()
+    events = "𝘌𝘷𝘦𝘯𝘵𝘴 𝘛𝘦𝘢𝘮 • 2026-27"
+    chat = [message(n, f"msg {n}") for n in range(1, 4)]
+    link = FakeLink({events: 3}, {events: chat})
+    sorted_ = []
+
+    async def haiku(system, text):
+        sorted_.append(text)
+        return json.dumps({"summary": "Poster talk.", "items": []})
+
+    monkeypatch.setattr(orchestrator, "ask_once", haiku)
+
+    class Conv:
+        whatsapp = link
+
+    assert asyncio.run(whatsapp.check(Conv())).startswith("3 new messages in 1 group.")
+    assert asyncio.run(whatsapp.check(Conv())) == "Nothing new in your WhatsApp groups."  # the same 3 again
+    assert len(sorted_) == 1 and len(whatsapp_notes.load(community.load(), events)) == 1
+    chat.append(message(4, "msg 4"))  # a real new message is read and said
+    assert asyncio.run(whatsapp.check(Conv())).startswith("3 new messages in 1 group.")
+    assert len(sorted_) == 2

@@ -54,8 +54,10 @@ TOOLS = [
     _tool("mouse", "Click (optionally at x,y screen points) or scroll the mouse wheel.",
           {"op": _enum("click", "double_click", "right_click", "scroll"), "x": NUM, "y": NUM,
            "direction": _enum("up", "down")}, ["op"]),
-    _tool("screen", "Look at the focused window with OCR (a call's chat: use web op call action chat): describe it, "
-          "read its text, copy its text, click "
+    _tool("screen", "Look at the focused window (a call's chat: use web op call action chat): op read = see the "
+          "whole window (its picture, or its text when pictures aren't allowed): use it for ANY question about what "
+          "is on the screen; "
+          "describe it in a line, copy its text, click "
           "visible words (ordinal 2 = the second match, -1 = the last), or save a screenshot. op agent (goal) = the "
           "screen agent: Jarvis looks at the whole screen, moves the real pointer and clicks step by step until the "
           "goal is reached (Chrome's share chooser, an icon with no words, a button on a tab the user opened, any "
@@ -79,10 +81,11 @@ TOOLS = [
            "on": BOOL}, ["op"]),
     _tool("connectivity", "Turn Wi-Fi or Bluetooth on or off. Turning Wi-Fi off always asks the user first.",
           {"what": _enum("wifi", "bluetooth"), "on": BOOL}, ["what", "on"]),
-    _tool("power", "Lock the screen, sleep / shut down / restart the computer (these three always ask), or set "
-          "the power profile.",
-          {"op": _enum("lock", "sleep", "shutdown", "restart", "profile"),
-           "profile": _enum("performance", "balanced", "power-saver")}, ["op"]),
+    _tool("power", "Lock the screen, sleep / shut down / restart the computer (these three always ask), set "
+          "the power profile, or No-lock mode (on: the PC never locks by itself or sleeps for some hours, so Jarvis "
+          "can work while the user is away; the screensaver still runs).",
+          {"op": _enum("lock", "sleep", "shutdown", "restart", "profile", "no_lock"),
+           "profile": _enum("performance", "balanced", "power-saver"), "on": BOOL, "hours": NUM}, ["op"]),
     _tool("timer", "Set a timer or reminder (in_minutes, or at 'HH:MM' 24-hour local time; text = what to "
           "remind), list them, or cancel the next one / all.",
           {"op": _enum("set", "list", "cancel"), "in_minutes": NUM, "at": STR, "text": STR,
@@ -164,7 +167,8 @@ TOOLS = [
           "obsidian'), op scene_run (name), op scene_list, op scene_delete (name); op diagnose (\"why is my PC "
           "slow?\": real read-only checks, worst first), op status (Jarvis's own status report), op day (\"how long "
           "have I worked today?\": Jarvis tracks today's work time (the Work Chrome profile), study time and the "
-          "daily work limit itself; what = study for study only; never guess from uptime), op backup (back up "
+          "daily work limit itself; what = study for study only, what = week for each of the last 7 days, day = "
+          "yesterday or a weekday for that one day of the last 7; never guess from uptime), op backup (back up "
           "Jarvis's data now), op tasks (what runs in the background), op cancel_task (kind: research or backup; "
           "empty = all). Files in the user's home folder (never hidden folders): op find_files (name = words of the "
           "file name, type = pdf/document/spreadsheet/presentation/image/video/audio/archive/installer, days, where "
@@ -177,12 +181,20 @@ TOOLS = [
           "(to = pdf/docx/png/mp3 …; a copy next to it), op summarize_file (gives you its text: summarize it). "
           "System admin through run_action (find_action shows the args): sys.updates, sys.update and sys.install / "
           "sys.remove (open a terminal; the user types the password), sys.packages, docker.status / start / stop, "
-          "git.status (\"did I push my project?\"), system.security (defensive check). Also through run_action: "
+          "git.status (\"did I push my project?\"), system.security (defensive check), system.ports (port = a "
+          "number, or empty for all: which program listens there; \"what's on port 5173?\", never a web search). "
+          "Also through run_action: "
           "inbox.all (\"who messaged me anywhere?\": WhatsApp, Gmail and other apps in one line), study.quiz (n/path/"
           "name, or nothing for the document open in front: gives you its text; quiz them ONE question at a time, "
           "wait for each answer, say whether it is right and why, keep score), study.deadline_add (text with its "
           "day), study.deadlines (days), study.deadline_remove (text), worktime.snooze (20 more minutes), "
-          "worktime.today_off, worktime.put_away / worktime.reopen (the work tabs), jarvis.setting (key "
+          "worktime.today_off, worktime.put_away / worktime.reopen (the work tabs), focus.start (minutes) / "
+          "focus.stop / focus.status (a focus session: Jarvis holds everything but urgent things), studymode.start "
+          "(minutes, or until as a clock time such as 16:00) / studymode.stop / studymode.status / studymode.break "
+          "(minutes) / studymode.allow (the window in front counts as study; use it when the user says what is in "
+          "front is study, a lecture or a class, never offer to pause it) / studymode.reopen (study mode: focus "
+          "plus warnings when the user drifts from study, then the distraction put away; always stoppable), "
+          "jarvis.setting (key "
           "worktime.limit_minutes, value), localmodel.status / load (name) / unload / "
           "speed (LM Studio).",
           {"op": _enum("briefing", "wrapup", "scene_save", "scene_run", "scene_list", "scene_delete", "diagnose",
@@ -190,7 +202,7 @@ TOOLS = [
                        "disk_space", "duplicates", "organize_downloads", "trash_file", "move_file", "rename_file",
                        "create_file", "convert_file", "summarize_file"), "name": STR, "steps": STR, "kind": STR,
            "type": STR, "where": STR, "days": NUM, "n": NUM, "path": STR, "to": STR, "new_name": STR, "text": STR,
-           "folder": BOOL, "what": _enum("work", "study")},
+           "folder": BOOL, "what": _enum("work", "study", "week"), "day": STR},
           ["op"]),
     _tool("memory", "Long-term memory of what the user asked you to remember (facts, preferences, dated events). "
           "op save (text = what to remember, in their words) only when they ask you to remember or note something; "
@@ -204,7 +216,8 @@ TOOLS = [
           "scheduled/spam/all/label <name>, read back; site calendar "
           "name today/week/agenda, read back; site drive name recent/home); op youtube on the open video (action "
           "speed/seek/at/pause/play/skip_ad/captions, value); op call in the open call (action mute/unmute/camera_off/"
-          "camera_on/leave/admit/hand/end_all = 'end the meet/call': ends it for everyone (a guest just leaves); "
+          "camera_on/leave/admit/hand/end_all; leave = 'leave / end the meet (for me)'; end_all only when the user "
+          "says 'for everyone' or 'for all'); "
           "action chat = every message in the "
           "call's chat word for word: use it to read a Meet/Zoom chat box, never screen OCR); op mail opens ONE "
           "Gmail mail and "
@@ -234,20 +247,29 @@ TOOLS = [
           "started, sir.' (op stop: 'Screen sharing stopped, sir.').",
           {"op": _enum("start", "stop", "status", "check"), "surface": _enum("screen"),
            "monitor": STR, "audio": BOOL, "instead": BOOL}, ["op"]),
-    _tool("coding_agent", "Coding agents (Claude Code, Codex …) the user works with, in herdr or any terminal. "
+    _tool("coding_agent", "Coding agents (Claude Code, Codex) the user works with, each in its own terminal window. "
           "op list (what each is doing); op read (what one said last: report it briefly in your own words); op "
           "show (bring it on screen); op start = a NEW session for a NEW task: project = the project's name as they "
-          "said it (Jarvis finds the folder itself: never search for it first), task = the first prompt in their "
-          "words, ONLY when they said what the agent should do (opening a project is not a task: leave it out), "
-          "agent = claude code / codex or leave out, workspace = a number when they say where to show it; op "
-          "prompt (text = their words for an agent that runs, as said; never write the prompt yourself); op stop "
+          "said it (Jarvis finds the folder itself: never search for it first; leave it out when the job has no "
+          "project, such as looking at the system's logs: it then works in their home folder), task = the first "
+          "prompt in their words, ONLY when they said what the agent should do (opening a project is not a task: "
+          "leave it out), agent = claude code / codex or leave out, workspace = a number when they say where to "
+          "show it ('WP2', 'WS 2', 'workspace two' all mean workspace 2, never a project; 'empty' for an empty or free "
+          "workspace: Jarvis picks one); op answer (choice = the user's pick, as said, for an agent that waits "
+          "with choices: never pick yourself); op "
+          "prompt (text = their words for an agent that runs, as said; never write the prompt yourself, but "
+          "words that point back, like 'check this issue', mean their earlier message: send it with them); op stop "
           "(interrupt its step); op close (only a job Jarvis started); op talk (talk mode: their words go straight "
-          "to it; off = true ends it). agent = claude code / codex or its name; hint = words of its folder or tab. "
-          "Start and prompt are shown or read back to the user first; say nothing more until Jarvis reports. An "
-          "agent waiting for the user is asking THEM: tell them its question, never answer it. Plain 'Claude' is "
-          "the Claude Desktop app, not an agent.",
-          {"op": _enum("list", "read", "show", "start", "prompt", "stop", "close", "talk"), "agent": STR,
-           "hint": STR, "project": STR, "task": STR, "text": STR, "off": BOOL, "workspace": STR}, ["op"]),
+          "to it; off = true ends it). agent = claude code / codex or its name; hint = words of its folder or name, "
+          "or the number the user picked when Jarvis asked \"which one?\" with numbers (\"2\"). Start and prompt "
+          "are shown or read back to the user first; say nothing more until Jarvis reports. An "
+          "agent waiting for the user is asking THEM: tell them its question and choices, then op answer with "
+          "their pick. Plain 'Claude' is "
+          "the Claude Desktop app, not an agent: for it, agent = claude desktop with op read (what its open chat "
+          "shows) or op prompt (text typed into it and sent; read back first).",
+          {"op": _enum("list", "read", "show", "start", "prompt", "answer", "stop", "close", "talk"), "agent": STR,
+           "hint": STR, "project": STR, "task": STR, "text": STR, "off": BOOL, "workspace": STR, "choice": STR},
+          ["op"]),
     _tool("escalate", "Hand a hard request (maths, code, an assignment, long analysis, step-by-step) to a "
           "stronger model. Give the whole task in your own words; after calling it, say nothing more.",
           {"task": STR, "why": STR}, ["task"]),

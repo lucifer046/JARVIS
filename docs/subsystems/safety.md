@@ -2,7 +2,7 @@
 
 Decisions: D23 all three approval levels **ask / task / free**, switchable by a toggle (UI button, key, voice); default **`task`** (you didn't name a default — change it if you prefer); D24 sends/posts/deletes **always confirm**, judge-verified hands-free sending is a later opt-in.
 
-> **As built (v1.9, D89):** `jarvis/actions/registry.py` (Action + Spec: risk read/change/floor/deny, run, describe, verify, snapshot, undo, harmless example), `policy.py` (the table below as code; shell allowlist/deny list; `safety.level` protected; remote capped at task), `gate.py` (single-use 5-min tokens bound to the exact actions, answerable only from a local origin or the one that asked; undo stack of 20; audit `~/.jarvis/logs/audit.jsonl` with argument NAMES only), `builtin.py` (jarvis.setting, system.notify, shell.run). The level is changed only by commands/control words (`ctl level`, "set safety to …"; free asks first) — never by an action. Not yet: batches ≤ 6 and three-way "which" answers (v1.10+), per-domain rules for files/browser/messaging (with those actions), panic releasing held keys (v1.10), private mode.
+> **As built (v1.9, D89):** `jarvis/actions/registry.py` (Action + Spec: risk read/change/floor/deny, run, describe, verify, snapshot, undo, harmless example), `policy.py` (the table below as code; shell allowlist/deny list, and reading crashes and logs (`coredumpctl list`/`info`, `journalctl` without an option that writes: F208); `safety.level` protected; remote capped at task), `gate.py` (single-use 5-min tokens bound to the exact actions, answerable only from a local origin or the one that asked; undo stack of 20; audit `~/.jarvis/logs/audit.jsonl` with argument NAMES only), `builtin.py` (jarvis.setting, system.notify, shell.run). The level is changed only by commands/control words (`ctl level`, "set safety to …"; free asks first) — never by an action. Not yet: batches ≤ 6 and three-way "which" answers (v1.10+), per-domain rules for files/browser/messaging (with those actions), panic releasing held keys (v1.10), private mode.
 
 ## 1. Where the gate sits
 Every action — from rules, local classifier, or Claude's MCP tools, in browser or desktop — passes `policy.classify_action` **in the daemon**, before the executor. The model can only do what a tool allows, and the gate is code, not a prompt (research: LLM classifiers read the same untrusted content, so they are not a boundary).
@@ -33,7 +33,10 @@ refused for loss, floor and always questions (D63). D129 (owner's choice, same d
 count down too; a WhatsApp send's countdown is its read-back ("Send '…' to …. Say stop to cancel."), and the reply
 loop goes on to the next item after it. The level you choose, "free" too, **stays after a restart** (D150,
 owner's choice; D128 used to reset "free" to "task" at every start). Switching to free asks once. A guest voice and
-the deny list are unchanged.
+the deny list are unchanged. D198 part 16: before `power.action` and `session.lock` (`gate.LEAVING_KINDS`) the gate
+asks `before_leaving` (services/care.py, set in main.py) what is still going on; a note ("Before you go, sir: Codex
+in Jarvis is still working.") goes in front of the question, and a countdown that would have run is **asked**
+instead (only ever stricter); a lock that runs at once says the note with its reply.
 
 **D174 (2026-11-24, F166, owner: "for free mode it shouldn't ask me questions"):** at "free" nothing asks yes or no,
 except deleting or moving your files (`files.trash`, `files.organize`, `files.move`: they ask at every level and from
@@ -45,7 +48,9 @@ fingerprint sensor." At "task" and "ask" a phone's questions are as before. Ques
 level stay: an unsure hearing ("Did you say …?"), a voice that isn't yours, and pictures of the screen leaving the
 PC (the privacy setting `privacy.screen_to_cloud`).
 
-**D180 (2026-11-25):** the PC's clipboard reaches a phone automatically only after the owner turned it on for that
+**Removed 2026-11-27 (D192): the two clipboard rules below no longer apply, because the phone can no longer get the PC's clipboard at all.**
+
+**D180 (2026-11-25):** the PC's clipboard reached a phone automatically only after the owner turned it on for that
 phone with the fingerprint (`clipboard_sync` in `SIGNED_OK`; off needs no fingerprint). Copies marked secret by a
 password manager, or made while a private window is in front, are never sent; the text is never logged or stored.
 

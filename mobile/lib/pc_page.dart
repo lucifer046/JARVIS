@@ -2,33 +2,43 @@
 ///
 ///   PcPage(link: link, online: online, onAsk: ask)
 ///
-/// Your PC now (battery, CPU, memory, tasks, what's playing), Today (work and study time against the work limit,
-/// v1.35), the coding agents while one runs (v1.34), and the PC's tools: a screenshot of its screen sent here and
-/// the clipboard both ways. The cards ask the PC when the tab appears and then now and then, but only while this
+/// D207, top to bottom: Your PC (the meter panel and the mini player, pc_cards.dart), Your day (Today | Week in one
+/// card, day_cards.dart: work and study against the work limit, v1.35, D206), the coding agents while one runs
+/// (v1.34), and Screen and power (the last screenshot, New, Lock, Sleep, No-lock). The cards ask the PC when the tab appears and then now and then, but only while this
 /// tab is the one shown (TickerMode, set by home.dart's _Shown) and the app is in front: never in the background
 /// (battery). The agents card asks every 10 s (an agent finishes sooner than a battery drains) and shows only when
 /// an agent runs; tapping one reads what it said last (agent.read through the PC's gate, like saying it).
 library;
 
 import 'dart:async';
-import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'controls.dart';
-import 'home_cards.dart';
+import 'pc_cards.dart';
+import 'day_cards.dart';
 import 'pc.dart';
+import 'state.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 // ---------- the page ----------
 
-/// The PC tab's cards, top to bottom: now, today, agents, tools.
+/// The PC tab's cards, top to bottom: your PC, your day, agents, screen and power.
 class PcPage extends StatelessWidget {
-  const PcPage({super.key, required this.link, required this.online, required this.onAsk});
+  const PcPage({super.key, required this.link, required this.jarvis, required this.online, required this.onAsk});
   final PcLink link;
+  final JarvisState jarvis; // the last screenshot and the No-lock end time
   final bool online;
-  final Future<void> Function(String text) onAsk; // as if typed: "send me a screenshot"
+  final Future<void> Function(String text) onAsk; // as if typed: "send me a screenshot", "lock the screen"
+
+  /// One action through the PC's gate (media control, No-lock); its result comes back in the note bubble.
+  Future<void> _do(String kind, Map<String, dynamic> args) async {
+    try {
+      await link.post('do', {'kind': kind, 'args': args});
+    } catch (_) {
+      // offline: the banner says so
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -37,21 +47,19 @@ class PcPage extends StatelessWidget {
       // the offline banner above the sheet says what to do
       return Center(child: Text('Nothing to show while the PC is out of reach.', style: TextStyle(color: look.ink3)));
     }
-    final clipboard = clipboardActions(context, post: link.post, deviceId: link.info.deviceId);
     return ListView(padding: const EdgeInsets.fromLTRB(16, 18, 16, 18), children: [
-      StatusCard(key: const ValueKey('status'), fetch: () => link.post('pc_status')),
+      StatusCard(key: const ValueKey('status'), fetch: () => link.post('pc_status'),
+          onMedia: (op) => _do('media.control', {'op': op})),
       // only while an agent runs: it takes no room otherwise
       AgentsCard(key: const ValueKey('agents'), fetch: () => link.post('agents'),
           read: (key) => link.post('do', {'kind': 'agent.read', 'args': {'key': key}})),
-      CardTitle('Screen'),
-      // the same words as saying it: the picture comes to this phone and opens full screen (D177)
-      PressButton(label: 'Send me a screenshot', icon: Icons.screenshot_monitor_rounded,
-          onTap: () => onAsk('send me a screenshot')),
-      CardTitle('Clipboard'),
-      for (final c in clipboard) ...[
-        PressButton(label: c.label, icon: c.icon, onTap: c.onTap),
-        const SizedBox(height: 8),
-      ],
+      const CardTitle('Screen and power'),
+      // the same words as saying them (the quick buttons send these too); a screenshot opens full screen (D177)
+      ListenableBuilder(listenable: jarvis, builder: (context, _) => ScreenPowerCard(
+          last: jarvis.pictures.isEmpty ? null : jarvis.pictures.last,
+          onNew: () => onAsk('send me a screenshot'), onLock: () => onAsk('lock the screen'),
+          onSleep: () => onAsk('standby'), noLockUntil: jarvis.noLockUntil,
+          onNoLock: (on) => _do('session.no_lock', {'on': on}))),
     ]);
   }
 }
@@ -65,8 +73,8 @@ class CardTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: EdgeInsets.fromLTRB(6, first ? 0 : 18, 6, 8),
-        child: Text(text.toUpperCase(), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
-            letterSpacing: 0.6, color: Look.of(context).ink3)),
+        // D207: sentence case, never uppercase-spaced
+        child: Text(text, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Look.of(context).ink2)),
       );
 }
 
@@ -124,12 +132,13 @@ mixin Polling<T extends StatefulWidget> on State<T>, WidgetsBindingObserver {
 
 // ---------- the PC status card ----------
 
-/// Two cards from one question to the PC: "Your PC now" (battery, CPU, memory and running tasks as four small
-/// gauges, and what's playing) and "Today" (v1.35: work time against the limit, with a bar, and study time). Shows
-/// nothing until the PC has answered once (or when it can't be reached: the offline banner says so).
+/// Two cards from one question to the PC (D207): "Your PC" (the meter panel, and the mini player while something
+/// plays) and "Your day" (Today | Week, v1.35, D206). Shows nothing until the PC has answered once (or when it
+/// can't be reached: the offline banner says so).
 class StatusCard extends StatefulWidget {
-  const StatusCard({super.key, required this.fetch});
+  const StatusCard({super.key, required this.fetch, required this.onMedia});
   final Future<dynamic> Function() fetch; // the `pc_status` command (PcLink.post in the app, a fake in tests)
+  final void Function(String op) onMedia; // the mini player: media.control previous | toggle | next
 
   @override
   State<StatusCard> createState() => _StatusCardState();
@@ -137,7 +146,7 @@ class StatusCard extends StatefulWidget {
 
 class _StatusCardState extends State<StatusCard> with WidgetsBindingObserver, Polling {
   @override
-  Duration get every => const Duration(seconds: 30); // the spec's refresh, only while Home is shown
+  Duration get every => const Duration(seconds: 30); // the spec's refresh, only while the PC tab is shown
   Map<String, dynamic>? _found;
 
   /// One question to the PC; a failure keeps what was shown (the offline banner tells the rest).
@@ -155,154 +164,28 @@ class _StatusCardState extends State<StatusCard> with WidgetsBindingObserver, Po
   Widget build(BuildContext context) {
     final f = _found;
     if (f == null) return const SizedBox.shrink();
-    final battery = f['battery'] as num?;
     final playing = '${f['playing'] ?? ''}';
     final day = f['day'] is Map ? Map<String, dynamic>.from(f['day'] as Map) : null;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const CardTitle('Your PC now', first: true),
+      const CardTitle('Your PC', first: true),
       Surface(
         kind: Kind.card,
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+        padding: const EdgeInsets.all(12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-            if (battery != null)
-              _Gauge(label: 'Battery', value: battery / 100, text: '${battery.round()}%',
-                  // low battery in red, unless it is charging
-                  warn: battery < 15 && f['charging'] != true, badge: f['charging'] == true ? Icons.bolt_rounded : null),
-            _Gauge(label: 'CPU', value: (f['cpu'] as num? ?? 0) / 100, text: '${f['cpu'] ?? 0}%',
-                warn: (f['cpu'] as num? ?? 0) > 85),
-            _Gauge(label: 'Memory', value: (f['memory'] as num? ?? 0) / 100, text: '${f['memory'] ?? 0}%',
-                warn: (f['memory'] as num? ?? 0) > 85),
-            _Gauge(label: 'Tasks', value: min(1, (f['tasks'] as num? ?? 0) / 4), text: '${f['tasks'] ?? 0}'),
-          ]),
+          MeterPanel(f),
           if (playing.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            _Line(icon: Icons.music_note_rounded, text: playing),
+            const SizedBox(height: 12),
+            MiniPlayer(playing: playing, onMedia: widget.onMedia),
           ],
         ]),
       ),
       if (day != null) ...[
-        const CardTitle('Today'),
-        _Today(day),
+        const CardTitle('Your day'),
+        DayCard(day),
       ],
     ]);
   }
 }
-
-/// One line of a card: a small icon and its words, coral when it needs your eye.
-class _Line extends StatelessWidget {
-  const _Line({required this.icon, required this.text, this.warn = false});
-  final IconData icon;
-  final String text;
-  final bool warn;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    return Row(children: [
-      Icon(icon, size: 16, color: warn ? look.coral : look.ink3),
-      const SizedBox(width: 6),
-      Expanded(child: Text(text, overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 13, color: warn ? look.coral : look.ink2))),
-    ]);
-  }
-}
-
-/// Today at the PC (v1.35): work against the limit with a bar that fills (coral once the time is up), and study.
-class _Today extends StatelessWidget {
-  const _Today(this.day);
-  final Map<String, dynamic> day;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    final work = workLine(day), up = day['reached'] == true;
-    final limit = (day['limit_s'] as num? ?? 0).toDouble();
-    return Surface(
-      kind: Kind.card,
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _Line(icon: Icons.work_outline_rounded, text: work.isEmpty ? 'No work yet' : work, warn: up),
-        if (day['on'] == true && limit > 0) ...[
-          const SizedBox(height: 8),
-          ClipRRect(borderRadius: BorderRadius.circular(3), child: LinearProgressIndicator(
-              value: ((day['work_s'] as num? ?? 0) / limit).clamp(0.0, 1.0).toDouble(), minHeight: 6,
-              color: up ? look.coral : look.reactor, backgroundColor: look.line)),
-        ],
-        const SizedBox(height: 10),
-        _Line(icon: Icons.school_outlined, text: 'Study ${minutesWords(day['study_s'] as num?)}'),
-      ]),
-    );
-  }
-}
-
-/// 130 s -> "2 m", 7800 s -> "2 h 10 m": the day's times, as workLine writes them.
-String minutesWords(num? seconds) {
-  final minutes = ((seconds ?? 0) / 60).floor();
-  return minutes >= 60 ? '${minutes ~/ 60} h ${minutes % 60} m' : '$minutes m';
-}
-
-/// "Work 2 h 10 m of 3 h", "Work 3 h 20 m: time is up", "Work 40 m" (limit off); "" before any work today.
-String workLine(Map<String, dynamic> day) {
-  const hm = minutesWords;
-  final work = day['work_s'] as num? ?? 0;
-  if (day['on'] != true) return work >= 60 ? 'Work ${hm(work)}' : '';
-  if (day['reached'] == true) return 'Work ${hm(work)}: time is up';
-  return 'Work ${hm(work)} of ${hm(day['limit_s'] as num?)}';
-}
-
-/// One small round gauge in a sunken well: a ring filled to [value] (0-1), the number inside, the label under it.
-class _Gauge extends StatelessWidget {
-  const _Gauge({required this.label, required this.value, required this.text, this.warn = false, this.badge});
-  final String label, text;
-  final double value;
-  final bool warn; // past the comfortable range: the ring turns red
-  final IconData? badge; // e.g. the charging bolt
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    return Column(mainAxisSize: MainAxisSize.min, children: [
-      Surface(
-        kind: Kind.well,
-        radius: 999,
-        width: 58,
-        height: 58,
-        child: CustomPaint(
-          painter: _RingPainter(value.clamp(0, 1).toDouble(), warn ? look.red : look.reactor, look.line),
-          child: Center(child: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (badge != null) Icon(badge, size: 12, color: look.amber),
-            Text(text, style: monoStyle(look, size: 12.5, colour: look.ink)),
-          ])),
-        ),
-      ),
-      const SizedBox(height: 5),
-      Text(label, style: monoStyle(look, size: 10, colour: look.ink3)),
-    ]);
-  }
-}
-
-/// The gauge's ring: a faint full circle and the filled part from the top, clockwise.
-class _RingPainter extends CustomPainter {
-  _RingPainter(this.value, this.colour, this.track);
-  final double value;
-  final Color colour, track;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Rect.fromLTWH(5, 5, size.width - 10, size.height - 10);
-    final pen = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.5
-      ..strokeCap = StrokeCap.round;
-    canvas.drawArc(rect, 0, 2 * pi, false, pen..color = track);
-    if (value > 0) canvas.drawArc(rect, -pi / 2, 2 * pi * value, false, pen..color = colour);
-  }
-
-  @override
-  bool shouldRepaint(_RingPainter old) => old.value != value || old.colour != colour || old.track != track;
-}
-
 
 // ---------- the coding agents card (v1.34 part 3, D182) ----------
 

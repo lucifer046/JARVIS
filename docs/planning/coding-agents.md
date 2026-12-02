@@ -7,9 +7,9 @@ Bugs: F185-F193 in [BUGS.md](../fixes/BUGS.md).
 
 | | |
 |---|---|
-| **Last updated** | 2026-11-26 |
-| **Status** | parts 1-3 of 4 built and tested; part 4 (Claude Desktop) not started |
-| **Tests** | `uv run pytest`: 1223 passed (59 of them in `test_agents.py` + `test_agent_jobs.py`); app: 91 passed |
+| **Last updated** | 2026-11-28 |
+| **Status** | **D197 (2026-11-28): Antigravity's CLI (`agy`) works like Claude Code and Codex, tried live**; all 4 parts built and tested; part 4 (Claude Desktop, D191) not yet tried live; **D195 (2026-11-28): herdr removed, each job runs in its own terminal window; tried live by typed turns the same day (start 0.27 s after the countdown, "finished" said 4 s after a prompt, the trust question answered with "option 2")** |
+| **Tests** | `uv run pytest`: 1340 passed (91 of them in `test_agents.py`, `test_agent_jobs.py`, `test_agent_questions.py`); app: 91 passed |
 | **Committed?** | no: everything since commit `0ea411f` is in the working tree, uncommitted |
 | **Needs from you** | restart Jarvis on the new code; install the phone app; the live checks in §9 |
 
@@ -25,14 +25,17 @@ The owner's rules, as decided in conversation:
 1. **Cheapest first, three layers.** Instant rules with no model for most commands; talk mode; a separate coding
    context (the "coding desk") only when a request needs thinking. Jarvis's everyday brain is not used to pass
    words to or from an agent.
-2. **One chat per task.** New task = new herdr tab = new agent session with a clean context. Follow-ups go to the
+2. **One chat per task.** New task = a new terminal window = a new agent session with a clean context (D195). Follow-ups go to the
    same session; the agent manages its own context (Claude Code's own window, compacting).
 3. **Input and output only.** Jarvis keeps the prompts it sent and the start of each answer. Never the agent's
    screen while it works, its tool calls, commands, file contents or diffs.
 4. **The read-back.** At safety level `free` a prompt is *shown* on the screens for 3 seconds, not spoken, so you
    can read it and say "stop"; at `task` / `ask` it is read back and sent on your yes.
-5. **Never answer an agent's own question** (a permission, "do you trust this folder?"): Jarvis tells you and
-   leaves it to you.
+5. **Never answer an agent's own question by itself** (a permission, the agent's own question): Jarvis tells
+   you the question and its numbered choices, and you pick one ("option 2", "yes, trust it"); Jarvis only types
+   your pick into the agent (D194, 2026-11-28). **One exception (D196, 2026-11-28):** "do you trust this folder?"
+   for a job Jarvis itself starts in the folder you named is answered yes by Jarvis (the read-back says so first),
+   so the job starts working at once.
 6. Other v2 items (Bridge backend B, Spotify, judge-verified sending, updater, automations editor, mascot ports)
    stay in v2. A CLI brain such as Antigravity through MCP may be tried after v1 (D181).
 
@@ -42,15 +45,19 @@ The owner's rules, as decided in conversation:
 |---|---|---|
 | "what are my agents doing", "what's Claude Code doing", "is Codex done" | each agent and its state | rule, no model |
 | "what did Claude Code say", "read me what the agent in site said" | its last answer; long ones on the Chat page, the start spoken | rule |
-| "show me Claude Code", "go to Codex on portfolio project" | its window comes up (herdr's, or the terminal it runs in) | rule |
-| "open Claude Code in Jarvis", "start a new Codex session in my portfolio site project" | a new herdr tab and session in that project | rule |
+| "show me Claude Code", "go to Codex on portfolio project" | its terminal window comes up | rule |
+| "open Claude Code in Jarvis", "start a new Codex session in my portfolio site project" | a new terminal window with a new session in that project, the task already in it | rule |
+| "open Claude Code", "open Claude Code on workspace 2" (also "WP2", "workspace two") | a new session in your home folder (`agents.home`, F203, F204) | rule |
+| "open Claude Code and ask it to check my system's logs for why Antigravity crashes" | a job with no project: in your home folder, with that task (one start, the task on its command line, D196) | rule |
 | "have Claude Code add dark mode to my site", "open Claude Code in workspace 4 and in it open my … folder" | the same, with a task / a workspace; Claude picks out the project | the coding desk |
 | "tell Claude Code to use blue instead", "tell it to …", "ask Codex …" | a prompt, read back first (§1.4) | rule |
 | "stop Claude Code" | Escape: it stops its step and keeps the session | rule |
-| "close that job" | closes a tab Jarvis started (never your own sessions) | rule |
+| "close that job" | closes a window Jarvis started (never your own sessions) | rule |
 | "connect me to Claude Code" … "back to Jarvis" | talk mode: everything you say goes to that agent | rule |
 | (nothing) | when an agent finishes, Jarvis says its answer; when it waits for you, what it wants to run | the follower, no model |
 
+"Antigravity", "anti-gravity", "agy" are its CLI agent (D197): "open Antigravity in Jarvis and ask it to …", "what did
+Antigravity say", "tell Antigravity to …". "Antigravity IDE" / "Antigravity app" opens the app.
 Plain "Claude" always means the Claude Desktop app, never an agent. Web UI: the **Agents** tab. Phone: the
 **Coding agents** card on Home (only while an agent runs).
 
@@ -64,15 +71,17 @@ Plain "Claude" always means the Claude Desktop app, never an agent. Web UI: the 
                                                        ▼
    actions/agents.py (list, read, show, talk)  +  actions/agent_jobs.py (start, prompt, stop, close, record)
                                                        ▼
-   hands/herdr.py (herdr CLI: jobs in its "jarvis" workspace)  +  hands/claude_sessions.py (Claude Code anywhere)
+   hands/coding_agents.py (terminal windows, keys)  +  hands/claude_sessions.py, codex_sessions.py (their own files)
                                                        ▼
    services/coding.py: follows an agent after a prompt, says when it's done; talk mode
 ```
 
 | File | What it does |
 |---|---|
-| `jarvis/hands/herdr.py` | herdr's JSON CLI: agents, find (never guesses), last answer from a screen, show; Jarvis's workspace and tabs, start (waits until ready), confirmed prompts (resent once only if they never arrived), Escape, close, moving herdr's window to a workspace |
-| `jarvis/hands/claude_sessions.py` | Claude Code sessions in **any** terminal from Claude Code's own files: `~/.claude/sessions/<pid>.json` (folder, status busy / shell / waiting / idle, `waitingFor`; never the `.key` files) and the end (512 KB) of the transcript (last prompt, final answer, title, what a waiting session wants to run); typing a prompt into its terminal only when its window is in front |
+| `jarvis/hands/coding_agents.py` | D195: the `Agent`, find (never guesses), a new terminal window per job (`uwsm-app -- xdg-terminal-exec --dir=<project> claude --session-id <id> --name <job> "<task>"`, or `codex "<task>"`), its window (show, move to a workspace, close), typing a prompt / Escape / a choice into it only when it is in front and never inside a multiplexer |
+| `jarvis/hands/claude_sessions.py` | Claude Code sessions in **any** terminal from Claude Code's own files: `~/.claude/sessions/<pid>.json` (folder, status busy / shell / waiting / idle, `waitingFor`; never the `.key` files), the end (512 KB) of the transcript (last prompt, final answer, title, what a waiting session wants to run, its question's choices), and `~/.claude.json`'s `hasTrustDialogAccepted` (a new session asking "trust this folder?" has no status file yet: listed from its process) |
+| `jarvis/hands/codex_sessions.py` | Codex: running ones from their process (`codex` with no subcommand) and folder; working or not, and the answer, from its rollout file |
+| `jarvis/hands/antigravity_sessions.py` | D197, Antigravity's CLI: running `agy` from its process; its conversation from the files it holds open; prompt and answer decoded from its SQLite steps (protobuf, by field number); its trusted list and trust question |
 | `jarvis/actions/agents.py` | `agent.list`, `agent.read`, `agent.show`, `agent.talk`; the agent list (`live`), picking one (`pick`, "it" = the one used last), `brief()` (the spoken start of a long answer) |
 | `jarvis/actions/agent_jobs.py` | `agent.start`, `agent.prompt`, `agent.stop`, `agent.close`; project folders (`project()`: roots, "which is in documents", small misspellings, never a guess); `~/.jarvis/data/agents.json`; the coding desk's snapshot (`context`); the page's data (`overview`) |
 | `jarvis/brain/fastpath/agent_rules.py` | the instant rules (an agent word is always needed; a sentence with two requests is left to Claude) |
@@ -84,11 +93,12 @@ Plain "Claude" always means the Claude Desktop app, never an agent. Web UI: the 
 | `jarvis/actions/policy.py`, `gate.py`, `services/controls.py` | the read-back; `Spec.check` (fail at once, before any question or countdown) |
 | `ui/web/src/pages/Agents.vue` | the Agents page (command `agents`; buttons are gate actions) |
 | `mobile/lib/home_cards.dart` | the phone's Agents card and the shared `Polling` mixin |
-| `tests/test_agents.py`, `test_agent_jobs.py`, `fake_agents.py`; fixtures `fake`, `sessions` in `conftest.py` | 59 tests with a fake herdr, a fake Hyprland and a fake `~/.claude` |
-| `usertests/agents.py` | the hand-run check on your real herdr and sessions (see §9) |
+| `tests/test_agents.py`, `test_agent_jobs.py`, `fake_agents.py`; fixtures `fake`, `sessions` in `conftest.py` | 91 tests with a fake desk (agents in windows, the keyboard), a fake Hyprland and a fake `~/.claude` |
+| `usertests/agents.py` | the hand-run check on your real sessions (see §9) |
 
 **Settings** (`~/.jarvis/config/config.toml`): `agents.default` (blank = Omarchy's default = Claude Code),
-`agents.roots` (`["~/Documents", "~/Projects"]`: where a spoken project name is looked for).
+`agents.roots` (`["~/Documents", "~/Projects"]`: where a spoken project name is looked for), `agents.home` (`~`: where
+a job with no project works, F203). A job opens in your default terminal (`xdg-terminal-exec`; foot here), as Super+Return does (D195).
 **Data:** `~/.jarvis/data/agents.json` (jobs Jarvis started; the last 200 prompts with the start of each answer).
 
 **Safety.** `agent.list` / `agent.read`: read. `agent.show`: view. `agent.start` / `agent.prompt`: the read-back
@@ -97,15 +107,16 @@ own jobs. Agents start with no permission flags at all, so they behave as your o
 
 ## 4. Built, part by part
 
-- **Part 1, see (built):** list, read, show agents in herdr; the rules; Claude's tool; long answers shown, their
+- **Part 1, see (built):** list, read, show agents (in herdr until D195); the rules; Claude's tool; long answers shown, their
   start spoken.
 - **Part 2, act (built, tried live):** start jobs (one session per task) with project matching, prompts with the
   read-back, follow-ups ("tell it …"), stop, close, talk mode, "it's done" spoken, the job record.
 - **Part 3, know (built):** the coding desk (its own Claude process and context); "waiting for you" read exactly
   from Claude Code's status file with what it wants to run; Agents page (web); Agents card (phone).
-- **Part 4, Claude Desktop (not started):** see §7.
+- **Part 4, Claude Desktop (built, D191):** read its open chat with OCR; type a prompt into it with the read-back.
+  See §7.
 
-## 5. Bugs found and fixed (all fixed 2026-11-26; details in BUGS.md)
+## 5. Bugs found and fixed (F185-F193 on 2026-11-26, F203-F207 on 2026-11-27; details in BUGS.md)
 
 | Bug | What went wrong | What changed |
 |---|---|---|
@@ -118,15 +129,25 @@ own jobs. Agents start with no permission flags at all, so they behave as your o
 | F191 | "close my agents" counted down a close of your own session before refusing it | refused at once |
 | F192 | Claude searched files three times before starting a job (~5 s) | the tool says Jarvis finds the folder itself |
 | F193 | Claude made up a task for "open Claude Code in … folder" | the tool says opening a project is no task |
+| F203 | a job with no project ("check my system's logs") could not start; plain "open Claude Code" was no rule | no project = `agents.home` (`~`); the rule's folder is optional |
+| F204 | "In WP2 open Claude Code …": "WP2" taken as the project | "workspace N / WP N / WS N / workspace two" is always the workspace (`placed()`) |
+| F205 | "It's workspace 2" (the answer to the coding desk's question) went to the everyday brain | the next turn within 90 s after the desk asked goes back to it |
+| F207 | a start with herdr not running said "open it yourself" | `herdr.ensure_running()` opens it (gone with herdr, D195) |
+| F222 | "show me Claude Code in Jarvis" lost "jarvis" as the wake word | the agent rules also try the words as said |
+| F223 | a passing `codex` run with no terminal was listed | an agent must have a terminal |
+| F224 | a quick answer was spoken inside Jarvis's own sentence | the follower waits for Jarvis's turn to end |
+| F225 | "open Claude Code and ask it to …" typed the task afterwards (lost once) | one start with the task (D196) |
+| F221 | herdr jobs were slow (~7 s a start) and lost prompts typed too early; the owner wants each agent in a terminal | D195: a new terminal window per job with the task on the command line; no herdr |
 
 Also found and fixed during the live tests (no F-number; part of building it):
 - In a folder Claude Code hadn't seen, it asks "Do you trust this folder?" and the start failed: now Jarvis says so,
   shows the window, and sends the task after you answer it.
 - The first prompt, sent the moment herdr said the agent started, was lost: now Jarvis waits until it is ready, lets
-  the screen settle 1 s, and confirms the prompt arrived (resending once only if its words never appeared).
+  the screen settle 1 s, and confirms the prompt arrived (resending once only if its words never appeared). Since
+  D195 the task goes in on the agent's own command line, so there is nothing to wait for or lose.
 - Claude Code's own screen marks (❯, its logo, "✻ Brewed …", "⏵⏵ auto mode") leaked into answers read from a screen.
 - A quick answer (under 2 s) was announced only after 20 s.
-- Two agents in one folder sounded the same: now named with their tab or Claude Code's title.
+- Two agents in one folder sounded the same: now named with Claude Code's title (their herdr tab until D195).
 - A folder hint also matched herdr's workspace label; Claude Code's prompt box slipped past the filter.
 
 ## 6. Known issues and what is still open
@@ -142,11 +163,25 @@ Also found and fixed during the live tests (no F-number; part of building it):
    D186). Every other phone countdown is still the fingerprint (D174).
 6. **File sizes:** `services/conversation.py` is at 597 lines (limit 600): split it before adding anything to it.
    `tests/test_hands.py` (603) and `tests/test_browser.py` (601) were already over the limit before this work.
-7. **Herdr's window and the scratchpad:** "on workspace 4" moves herdr's window out of the scratchpad if you keep it
-   there.
-8. **Part 4 (Claude Desktop)** is not built.
+7. **Typing brings the window up** (D195): a follow-up, Escape or an answer focuses the agent's window for a moment.
+   A terminal that draws all its windows from one process (foot's server, `footclient`) can't be told apart: Jarvis
+   then says it can't find the window. Codex has no "waiting for you" here (no status file): answer it in its window.
+   A permission's three choices are Claude Code's usual ones, pressed by their number key: not tried live yet.
+   herdr itself is still installed; its server (stopped 2026-11-28 at the owner's word) restored old
+   `claude --resume` sessions when it ran. If it runs again, Jarvis lists those but never types into them.
+8. **Part 4 (Claude Desktop)** is built but not tried live: it refuses while the whole screen is shared, and the
+   owner was in a call sharing the screen. Jarvis does not follow Claude Desktop's reply as it comes (unlike
+   coding agents): ask "what's in Claude Desktop" when it is done. The message box is found by its empty-box
+   words; another Claude Desktop page (its Code tab, settings) has no such box and is refused.
 
-## 7. Part 4, Claude Desktop (the plan, not started)
+## 7. Part 4, Claude Desktop (built 2026-11-26, D191)
+
+Built as planned below, in `jarvis/hands/claude_desktop.py` (window, read, ask, `screen_shared`) and two kinds in
+`jarvis/actions/agents.py`; rules in `fastpath/agent_rules.py`; Claude reaches it through `coding_agent` with
+agent = claude desktop; tests in `tests/test_claude_desktop.py`; hand test `usertests/agents.py --desktop` and
+`--desktop-ask "…"`. Added on the way: it never comes up while the **whole screen is shared**, by Jarvis or by
+you in a call (Chrome's "… is sharing your screen" bar). The plan as written:
+
 
 - "What's open in Claude Desktop?" -> read its window with OCR (`hands/screen.py`): the open chat and its last reply.
 - "Ask Claude Desktop to …" -> focus its window (checked to be in front, as for terminals), click its message box
@@ -172,13 +207,14 @@ Also found and fixed during the live tests (no F-number; part of building it):
 | Check | How | Should see |
 |---|---|---|
 | The list | restart Jarvis (`systemctl --user restart jarvis`), say "what are my agents doing" | your Claude Code sessions with their state, in under a second |
-| A job | "open Claude Code in Jarvis", then "tell it to reply with the word ready" | the prompt shown for 3 s (free) or read back (task); then "Claude Code in Jarvis finished: ready" |
+| A job | "open Claude Code in Jarvis", then "tell it to reply with the word ready" | a new terminal window with Claude Code in Jarvis; the prompt shown for 3 s (free) or read back (task); then "Claude Code in Jarvis finished: ready" |
 | The coding desk | "have Claude Code list the files in my northwind email template project" | the log shows `claude started … ` for the coding desk and the job starts; your everyday Claude is not used |
 | Waiting | in a Claude Code session, ask for something that needs permission | "Claude Code in … is waiting for you. It wants to run …" |
 | Talk mode | "connect me to Claude Code", say something, "back to Jarvis" | each sentence goes to it; its answers are spoken |
 | Web | the Agents tab (or `python run.py ctl open_ui page=agents`) | each agent with its lamp; Read / Show / Stop |
 | Phone | `python usertests/phone_app.py --install` (phone on USB), then Home | the Coding agents card while an agent runs |
-| By hand, no voice | `python usertests/agents.py --read "claude code"`; `--start jarvis --task "Reply with just the word ready." --no-show --wait 120`; `--close "" --hint reply-just` | the exact answer; a job started, answered and closed |
+| Claude Desktop (part 4) | not sharing your screen: `python usertests/agents.py --desktop`, then say "what's in Claude Desktop" and "ask Claude Desktop to reply with just the word ready" | the open chat's lines (no sidebar, box or disclaimer) and your window back; the prompt shown 3 s (free), then sent with Claude Desktop in front |
+| By hand, no voice | `python usertests/agents.py --read "claude code"`; `--start jarvis --task "Reply with just the word ready." --wait 120`; `--close "" --hint reply-just` | the exact answer; a job started, answered and closed |
 
 ## 10. Costs
 

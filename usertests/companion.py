@@ -81,6 +81,14 @@ class FakeJarvis:
                                  "privacy": {"screen_to_cloud": "ask"}, "handsfree": {"follow_up_s": 6},
                                  "companion": self.snapshot["companion"]},
                     "voices": [f"{g}{n}" for g in "FM" for n in range(1, 6)]}
+        if cmd == "panel":  # D202: the Home page's Today block, behind on study, something held, two agents
+            now = time.time()
+            return {"day": {"work_s": 7800, "study_s": 2400, "limit_s": 10800, "enabled": True, "on": True,
+                            "reached": False},
+                    "study": {"goal_s": 7200, "expected_s": 3900, "behind_s": 1500, "by": "22:00"},
+                    "focus_until": 0, "held": 3, "next": {"text": "DBMS exam", "at": now + 3 * 86400},
+                    "agents": [{"label": "Claude Code in Jarvis", "status": "working", "trust": False},
+                               {"label": "Codex in site", "status": "blocked", "trust": False}]}
         if cmd == "brains":
             return [{"name": "claude", "label": "Claude Haiku", "ok": True, "why": None},
                     {"name": "sonnet", "label": "Claude Sonnet", "ok": True, "why": None},
@@ -91,6 +99,13 @@ class FakeJarvis:
                     "first_words_ms": 820}
         if cmd == "ram":
             return {"mb": 712}
+        if cmd == "devices":  # the Phone page (2026-12-01): access on, one phone connected, one not seen today
+            return {"enabled": True, "addresses": {"lan": "192.168.1.7", "tailscale": "100.64.0.3"}, "port": 8766,
+                    "firewall": "", "tailscale": "",
+                    "devices": [{"id": "a1", "name": "Pixel 8", "model": "Google Pixel 8", "confirmed": True,
+                                 "connected": True, "last_seen": time.time(), "paired": time.time() - 86400},
+                                {"id": "b2", "name": "Tab S9", "model": "Samsung", "confirmed": True,
+                                 "connected": False, "last_seen": time.time() - 3 * 86400, "paired": 0}]}
         if cmd == "set":
             key = str(args.get("key"))
             if key.startswith("companion."):
@@ -202,7 +217,7 @@ ShellRoot {
     function next() {
       if (i >= shots.length) { Qt.quit(); return }
       var parts = shots[i].split(":")
-      p.open(); p.showPage(Number(parts[0])); p.cursorActive = false
+      p.open(); p.refreshGlance(); p.showPage(Number(parts[0])); p.cursorActive = false
       if (parts[1] === "cursor") { p.cursorActive = true; p.inNav = false; p.cursorRow = 1; p.cursorCol = 1 }
       shot.name = shots[i].replace(":", "-"); i++; shot.restart()
     }
@@ -263,7 +278,7 @@ async def panel(report: Report, out: str | None) -> None:
                                               questions=[{"token": "t1", "question": "Close the window \"Notes\"?"}]))
         await fake.start()
         env = {**os.environ, "JARVIS_SOCKET": str(fake.path), "JARVIS_PLUGIN_DIR": str(UI), "JARVIS_HOME": tmp,
-               "SHOTS": "0,1,2,3,4,5,1:cursor", "OUT": str(out_dir), "QT_QPA_PLATFORM": "offscreen",
+               "SHOTS": "0,1,2,3,4,5,2:cursor", "OUT": str(out_dir), "QT_QPA_PLATFORM": "offscreen",
                "QT_QUICK_BACKEND": "software"}
         with report.timer("panel"):
             process = await asyncio.create_subprocess_exec("qs", "-p", str(cfg), env=env,
@@ -354,9 +369,9 @@ def main() -> int:
                         should_see="the character change pose for each line below, with its bubble; a few seconds each")
         asyncio.run(cycle(report, options.character))
     elif options.panel:
-        report = Report("Companion: the bar panel's pages (v1.18)", "the Omarchy shell installed",
-                        should_see="seven pictures: Home (with Yes/No), Character, Voice, Listening, Brain, Open, "
-                                   "and the keyboard cursor on Character")
+        report = Report("Companion: the bar panel's pages (v1.18, D202)", "the Omarchy shell installed",
+                        should_see="seven pictures: 0 Home (Yes/No and the Today block), 1 Speaking up, 2 Character, "
+                                   "3 Voice, 4 Brain, 5 Phone, and 2-cursor (the keyboard cursor on Character)")
         asyncio.run(panel(report, options.out))
     elif options.measure:
         report = Report("Companion: memory and CPU (v1.18, companion.md §8)", "a desktop session",

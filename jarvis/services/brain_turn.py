@@ -28,7 +28,7 @@ from jarvis.brain import orchestrator
 from jarvis.core import config, log, paths
 from jarvis.hands import screen
 from jarvis.hands import tools as hand_tools
-from jarvis.services import learning, screen_agent, screen_peek, speaking, whatsapp
+from jarvis.services import delivery, learning, screen_agent, screen_peek, speaking, whatsapp
 from jarvis.stt import whisper
 
 logger = log.get("brain")
@@ -48,8 +48,18 @@ async def think(conv, text: str, origin: str, hard: bool = False, only: str | No
         orchestrator.note("The user spoke Hindi. The same words in Hindi script (use them for Hindi names such as "
                           "songs and films: search them in English letters, quote them in Devanagari): "
                           + orchestrator.untrusted(hindi, "speech"))
+    # F258: what Jarvis said by itself lately ("something new is listening on port 5173"), so "what's listening on
+    # those boards?" is understood even in a fresh brain process after a restart (told for this turn only)
+    orchestrator.focus("said_lately", delivery.lately_line(), 120)
     about_screen = orchestrator.wants_screen(text) if about_screen is None else about_screen
     hard = hard and orchestrator.sonnet_on()  # D148: Sonnet paused -> Haiku, with no "picture for Sonnet" question
+    # F263: the system prompt alone left the full answer to the model, which once skipped it. Only for the brain that
+    # writes it: Sonnet, or Haiku while Sonnet is paused (with Sonnet on, Haiku escalates instead)
+    if orchestrator.is_study(text) and (hard or not orchestrator.sonnet_on()):
+        orchestrator.note(f"This is a study question: after the short spoken answer, write {orchestrator.FULL_MARK} "
+                          "and the full explanation for the reader (the concept in detail, the intuition, worked "
+                          "examples, common mistakes; if the user asked for the concept only, don't give the "
+                          "answer to their own question).")
     setting = str(config.get("privacy.screen_to_cloud"))
     if hard and about_screen and setting != "never":
         try:  # taken now, while the window you mean is in front; kept in memory, sent only if allowed
@@ -127,6 +137,9 @@ async def answer(conv, text: str, hard: bool = False, picture: bytes | None = No
         with contextlib.suppress(RuntimeError):  # F30: closed now, not whenever it is garbage-collected
             await stream.aclose()
     if split.full.strip():
+        if not reply.replace(ACK, "").strip():  # F265: only the full answer came: say its gist, not just "on screen"
+            if said := gist(split.full):
+                await conv.speak(said)
         await _show_full(conv, text, split.full.strip())
     escalation = (conv.current or {}).pop("escalate", None)
     if escalation:  # Haiku handed it over: Sonnet answers now (it may also ask to see your window)
@@ -201,12 +214,37 @@ class FullAnswer:
         return "" if self.past_mark else held
 
 
+GIST_HEADING = re.compile(r"^(?:#+\s*|\*\*)(?:summary|the answer|answer|in short|result|so)\b", re.I)
+
+
+def gist(full: str) -> str:
+    """One or two sentences to say when the brain wrote only the full answer (F265, 12-01: three answers in a row
+    were only "The full answer is on your screen."): its summary or answer part if it has one, else its first
+    paragraph; markdown and LaTeX marks taken out, at most 300 characters. '' when there is no plain text."""
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", full) if b.strip()]
+    pick = ""
+    for index, block in enumerate(blocks):
+        if GIST_HEADING.match(block):
+            head, _, body = block.partition("\n")  # "## Summary\ntext" or "**Answer:** text" in one block
+            pick = body or (head if head.startswith("**") else "") or (blocks[index + 1] if index + 1 < len(blocks)
+                                                                      else "")
+            break
+    if not pick:  # the first paragraph of plain text (not a heading, list, table, code or a display formula)
+        pick = next((b for b in blocks if not b.startswith(("#", "```", "|", "-", "* ", "$$", "1."))), "")
+    plain = re.sub(r"\\[a-zA-Z]+", "", pick)  # \frac, \mathbb … are not words
+    plain = " ".join(re.sub(r"[*#`$_{}]", "", plain).split())
+    sentences = re.split(r"(?<=[.!?])\s+", plain)
+    return " ".join(sentences[:2])[:300].strip()
+
+
 async def _show_full(conv, request: str, full: str) -> None:
-    """Save the full answer (~/.jarvis/data/answers, private) and show it on the Chat page."""
+    """Save the full answer (~/.jarvis/data/answers, private) and show it: in the answer reader, docked on the right
+    of the screen with its formulas (D214, ipc/reader.py opens it on reader=True), and on the Chat page."""
     file = paths.folder("data") / "answers" / time.strftime("answer-%Y%m%d-%H%M%S.md")
     paths.write_text_atomic(file, f"# {request}\n\n{full}\n")
-    conv.bus.publish("answer", text=speaking.shown(full), file=str(file))  # F120: English letters on screen
-    await conv.speak("The full answer is on the Chat page.")
+    # F120: English letters on screen
+    conv.bus.publish("answer", text=speaking.shown(full), file=str(file), reader=True)
+    await conv.speak("The full answer is on your screen.")
 
 
 # ---------- tool calls ----------
@@ -217,6 +255,7 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
     (F19, 11-19 23:09: "close the chat and then close WhatsApp" called both at once; the first failed and the
     second closed WhatsApp anyway). Returns (text for the brain, is_error)."""
     turn = conv.current if conv.current is not None else {}
+    given = _leave_unless_everyone(given, str(turn.get("text") or ""))
     async with turn.setdefault("steps_lock", asyncio.Lock()):  # never side by side, even if asked together
         if (later := turn.get("later")) is not None:
             # F34 (11-20 23:03): "close WhatsApp and then switch to workspace one" asked about the close and the
@@ -226,14 +265,17 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
                     "(and drops it on a no). Don't ask about it now."), False
         # F138 (11-23 15:53): "close the chat and switch to workspace 1": the close failed and the switch was
         # skipped. A failed step still stops later changes, but a view-only step (a workspace switch, a focus)
-        # changes nothing and needs nothing from the failed one, so it runs
-        if turn.get("stopped") and not (turn.get("step_failed") and _view_only(name, given)):
+        # changes nothing and needs nothing from the failed one, so it runs. F274 (12-02 12:51): a screen peek failed
+        # and the next look was skipped; a read-only step also runs when the failed step was itself read-only
+        harmless = {"view", "read"} if turn.get("read_failed") else {"view"}
+        if turn.get("stopped") and not (turn.get("step_failed") and _risks(name, given) <= harmless):
             return (f"NOT DONE: this step was not run because an earlier step {turn['stopped']}. Tell the user "
                     "which step did not happen and that the rest was not done."), True
         before = set(conv.gate.pending)
         text, failed = await _run_step(conv, name, given)
         if failed:
             turn["stopped"], turn["step_failed"] = f"({name}) failed", True
+            turn["read_failed"] = _risks(name, given) <= {"view", "read"}
         elif "NOT DONE YET" in text or text.startswith("NOT "):  # asked, or WhatsApp's own NOT SENT / NOT DONE
             turn["stopped"] = f"({name}) is waiting for the user's answer; do the rest after their yes"
             if new := [t for t in conv.gate.pending if t not in before]:  # the question this step asked
@@ -243,22 +285,38 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
         return text, failed
 
 
-def _view_only(name: str, given: dict) -> bool:
-    """F138: does this tool call only move the view (every action's risk class is "view": a workspace switch,
-    focusing a window)? Such a step may still run after an earlier step failed."""
-    if name in (orchestrator.WHATSAPP, orchestrator.SCREEN_TOOL, orchestrator.ESCALATE):
-        return False
+FOR_EVERYONE = re.compile(r"\bfor (?:everyone|everybody|all)\b", re.I)  # the owner's words that end a call for everyone
+NOT_SAID = re.compile(r"\b(?:not|never|without|dont)\b|n['’]t\b", re.I)  # "don't end it for everyone"
+
+
+def _leave_unless_everyone(given: dict, said: str) -> dict:
+    """F276 (12-02 13:19): Claude chose end_all for "end this meet for me", and a call ended for everyone can't be
+    undone. Unless the user's own words say "for everyone" (or all), the brain's call step is turned into leaving
+    (a copy)."""
+    if FOR_EVERYONE.search(said) and not NOT_SAID.search(said):
+        return given
+    if given.get("op") == "call" and given.get("action") == "end_all":
+        return {**given, "action": "leave"}
+    if given.get("kind") == "web.call" and (given.get("args") or {}).get("op") == "end_all":
+        return {**given, "args": {**given["args"], "op": "leave"}}
+    return given
+
+
+def _risks(name: str, given: dict) -> set[str]:
+    """The risk classes of a tool call's actions (registry.RISKS): {"view"} only moves the view (F138: a workspace
+    switch, focusing a window), {"read"} only looks (F274). {"change"} when it can't be told: WhatsApp and the
+    screen agent run their own steps, and a call that makes no action is never taken for a harmless one."""
+    if name in (orchestrator.WHATSAPP, orchestrator.ESCALATE) or (
+            name == orchestrator.SCREEN_TOOL and given.get("op") == "agent"):
+        return {"change"}
     try:
         found = orchestrator.tool_actions(name, given)
+        if isinstance(found, str) or not found:
+            return {"change"}
+        specs = [(registry.get(action.kind), action) for action in found]
     except (ValueError, LookupError, KeyError, TypeError):
-        return False
-    if isinstance(found, str) or not found:
-        return False
-    for action in found:
-        spec = registry.get(action.kind)
-        if (spec.risk_of(action.args) if spec.risk_of else spec.risk) != "view":
-            return False
-    return True
+        return {"change"}
+    return {spec.risk_of(action.args) if spec.risk_of else spec.risk for spec, action in specs}
 
 
 ACTION_STEP = "action"  # a queued step that is already an Action (conversation.act_in_order), not a tool call
@@ -326,6 +384,10 @@ async def _run_step(conv, name: str, given: dict) -> tuple[str, bool]:
     try:
         found = orchestrator.tool_actions(name, given)
     except (ValueError, LookupError, KeyError, TypeError) as error:
+        # F240: a call the tool can't turn into actions was told only to the brain, so the log never said why a
+        # turn failed. The op and the argument names are logged, never the values (they may be your words)
+        logger.warning("tool %s (%s) could not run: %s: %s (op %r, args %s)", name, orchestrator.answering(),
+                       type(error).__name__, error, (given or {}).get("op", ""), sorted(given or {}))
         return f"error: {error}", True
     if isinstance(found, str):  # find_action (or an escalation that isn't possible): a plain answer
         return found, False
@@ -343,8 +405,10 @@ async def _run_step(conv, name: str, given: dict) -> tuple[str, bool]:
 
 
 async def _fail(conv, message: str) -> None:
-    """Say a failure with the fail sound (the desktop character crashes its head)."""
+    """Say a failure with the fail sound (the desktop character crashes its head); the turn is saved as failed."""
     conv.mishap("failed")
+    if conv.current is not None:
+        conv.current["step_failed"] = True  # F273: the request was not answered, so the turn is not "done"
     if conv.speech:
         await conv.speech.earcon("fail")
     await conv.speak(message)

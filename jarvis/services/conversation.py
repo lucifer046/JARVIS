@@ -51,11 +51,13 @@ from jarvis.brain import orchestrator
 from jarvis.browser import obu
 from jarvis.core import config, log
 from jarvis.core.events import Bus, VoiceState
-from jarvis.hands import hyprland, media, timers
+from jarvis.hands import hyprland, timers
+from jarvis.hands.system import no_lock_until
 from jarvis.services import (
     brain_turn,
     coding,
     controls,
+    delivery,
     dictation,
     history,
     learning,
@@ -82,7 +84,8 @@ class Conversation:
         self.gate = Gate(self._gate_event)
         self.listener = Listener(on_partial=self._partial)
         # F1 / F84: the cloud expects your WhatsApp group names, Chrome profile names and Gmail folders
-        self.listener.extra_terms = lambda: whatsapp.group_keyterms() + browser.spoken_terms()
+        self.listener.extra_terms = lambda: (delivery.lately_terms()  # F258: "port" after a port alert
+                                             + whatsapp.group_keyterms() + browser.spoken_terms())
         self.listener.is_answer = self._is_answer  # F50: a plain yes/no to an open question is used at once
         self.listener.is_command = lambda text: orchestrator.decide(text).tier in ("control", "rule")  # F102
         self.gate.on_slow = self._slow  # F49: a long action says it is still working
@@ -168,7 +171,8 @@ class Conversation:
                 "hands_free": self.handsfree.on, "hands_free_output": self.handsfree.output,
                 "voice_enrolled": voiceprint.enrolled(),
                 "safety_level": config.get("safety.level"),
-                "questions": self.gate.questions(), "user_name": config.user_name(), "voice": config.get("voice.name")}
+                "questions": self.gate.questions(), "user_name": config.user_name(), "voice": config.get("voice.name"),
+                "no_lock": no_lock_until()}  # D188: when No-lock mode ends (0 = off), for the phone's tile
 
     # ---------- turns ----------
 
@@ -297,7 +301,8 @@ class Conversation:
                     await self.speech.earcon("stop")
                 return
             self.mishap("unheard")
-            await self.speak("Sorry, I didn't catch that.")
+            # F215: no internet = both speech engines failed; "didn't catch that" made the owner repeat 7 times
+            await self.speak("Speech is unavailable: no internet." if heard.offline else "Sorry, I didn't catch that.")
             return
         # Jarvis heard its own words: hands-free's echo ledger, and (F23) push-to-talk while it spoke on speakers
         # F170: never for a phone: its mic is not the PC's, and "yes, and with a screenshot" was dropped as echo
@@ -507,12 +512,12 @@ class Conversation:
     async def may_speak_unprompted(self) -> str:
         """'' if Jarvis may speak now without being asked, else why not (automation-catalog N).
 
-        Not in standby, not while another app records the mic (a call), and never over a turn:
-        a turn in progress is waited for (up to a minute).
+        Not in standby, not in a call (F271: a real one, delivery.call_with; not just the mic in use), and never
+        over a turn: a turn in progress is waited for (up to a minute).
         """
         if self.standby:
             return "standby"
-        if await asyncio.get_running_loop().run_in_executor(None, media.mic_in_use):
+        if await asyncio.get_running_loop().run_in_executor(None, delivery.call_with):
             return "in a call"
         for _ in range(120):
             if not (self.turn and not self.turn.done()) and not self.listener.listening:
@@ -523,20 +528,12 @@ class Conversation:
     def _timer_due(self, timer: timers.Timer) -> None:
         """Called (from the timer's thread) when a timer or reminder is due: chime, then say it.
 
-        The notification is already on screen (hands/timers.py); speaking is skipped in standby
-        or during a call, so a reminder never talks over your meeting.
+        The notification is already on screen (hands/timers.py). D198: it goes out through the delivery router
+        (shown at once; during a call or a share it is held and said right after, never over your meeting).
         """
         async def announce() -> None:
-            """The question earcon gets attention; then the words (also shown as a caption)."""
-            why_not = await self.may_speak_unprompted()
-            if why_not:
-                if not timers.NOTIFY["ok"]:  # F29: no desktop notification either: at least the overlay's caption
-                    self.bus.publish("caption", who="jarvis", text=timer.words())
-                self.bus.publish("log", level="info", text=f"timer shown, not spoken ({why_not})")
-                return
-            if self.speech:
-                await self.speech.earcon("question")
-            await self.speak(timer.words())
+            """Urgent: a reminder you set yourself cuts through a focus session, never through a call."""
+            await delivery.deliver(self, delivery.Item("timer", timer.words(), "urgent"))
 
         self.bus.publish("timer", id=timer.id, text=timer.text, late=timer.late)
         if self.loop:

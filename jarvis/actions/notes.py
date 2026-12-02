@@ -4,9 +4,9 @@
                                    "open the first file" then opens one (the list is shared with files.find)
     phone.push    {text, title?}   a notification on your phone through ntfy (https://ntfy.sh or your own server)
 
-Notes: the folder in notes.folder (config), or, when it is blank, every .md / .txt / .org file in Documents (and
-~/Notes if you have one) that is not part of a code project (a folder with .git). The text found goes to the brain
-marked untrusted (a note could hold orders).
+Notes: the folder in notes.folder (config), or, when it is "Documents" (the default) or blank, every .md / .txt /
+.org file in Documents (and ~/Notes if you have one) that is not part of a code project (a folder with .git). The
+text found goes to the brain marked untrusted (a note could hold orders).
 Phone: install the ntfy app, subscribe to a topic name only you know, and give that name to Jarvis as the key
 NTFY_TOPIC (web UI → Settings → keys, kept in secrets.env, never shown again). Without it phone.push says
 "unavailable". The topic is like a password: anyone who knows it can read what is sent.
@@ -28,9 +28,18 @@ PUSH_S = 8  # seconds to reach the ntfy server
 
 # ---------- notes ----------
 
+DEFAULT_FOLDER = "Documents"  # D201: notes.folder's default, the same search as a blank one
+
+
+def _chosen() -> str:
+    """The notes folder you chose; '' for the default search (blank, or "Documents", the default since D201)."""
+    chosen = str(config.get("notes.folder") or "").strip()
+    return "" if chosen.rstrip("/") in (DEFAULT_FOLDER, f"~/{DEFAULT_FOLDER}") else chosen
+
+
 def note_folders() -> list[Path]:
     """Where your notes are: notes.folder, else Documents and ~/Notes (those that exist)."""
-    chosen = str(config.get("notes.folder") or "").strip()
+    chosen = _chosen()
     if chosen:
         folder = Path(chosen).expanduser()
         return [folder if folder.is_absolute() else files.home() / chosen]
@@ -42,7 +51,7 @@ def search(query: str) -> tuple[list[tuple[int, Path, list[str]]], bool]:
     was cut short. Score = how often the words appear, a hit in the file name counting extra."""
     words = re.findall(r"\w+", query.lower())
     hits, cut = [], False
-    chosen = bool(str(config.get("notes.folder") or "").strip())
+    chosen = bool(_chosen())
     for folder in note_folders():
         stats: dict = {}
         projects: dict[Path, bool] = {}  # folder -> is it inside a code project (has .git)?
