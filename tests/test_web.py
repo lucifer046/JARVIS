@@ -18,7 +18,7 @@ def run_with_web(check):
         daemon = main.Daemon()
         task = asyncio.create_task(daemon.run())
         for _ in range(200):
-            if web.port_file().exists():
+            if web.port_file().exists() and daemon.state.state != "starting":  # ready, not only listening
                 break
             await asyncio.sleep(0.02)
         try:
@@ -123,3 +123,14 @@ def test_no_vue_file_has_a_static_style_attribute():
     offenders = [f"{file.name}: {m.group(0)}" for file in folder.rglob("*.vue")
                  for m in re.finditer(r'(?<![:\w-])style="[^"]*"', file.read_text(encoding="utf-8"))]
     assert offenders == []
+
+
+def test_the_web_ui_s_port_is_one_no_other_program_gets_by_chance():
+    """D223: not a well-known development port (8765 was), and below the range Linux hands out by itself (32768+)."""
+    from pathlib import Path
+
+    port = config.DEFAULTS["ui"]["port"]
+    assert 10000 < port < 32768
+    services = Path("/etc/services")
+    if services.exists():  # the registered services on this machine
+        assert f"\t{port}/" not in services.read_text() and f" {port}/" not in services.read_text()

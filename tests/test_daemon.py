@@ -3,6 +3,7 @@
 import asyncio
 import json
 import socket
+import time
 
 import pytest
 
@@ -33,6 +34,11 @@ def run_with_daemon(check):
 def test_commands_and_events(capsys):
     def check():
         assert ipc.request("ping") == "pong"
+        # F236: the daemon answers while it still starts (the sound library loads in a thread): wait for it
+        for _ in range(100):
+            if ipc.request("status")["state"] != "starting":
+                break
+            time.sleep(0.05)
         assert ipc.request("status")["state"] == "idle"
         events = ipc.watch(timeout=5)
         assert next(events)["event"] == "snapshot"
@@ -100,8 +106,12 @@ def test_a_command_during_shutdown_gets_a_plain_refusal(capsys):
             await asyncio.sleep(0.02)
         answer = daemon.commands["answer"]
         daemon.stop.set()
-        await asyncio.sleep(0)  # run() wakes and refuses commands before closing anything
-        await asyncio.sleep(0)
+        # run() wakes and refuses commands before closing anything. F248: start-up may still be finishing (the sound
+        # library loads in a thread after the socket is up, F236), so wait for the refusal instead of two ticks
+        for _ in range(250):
+            if daemon.commands["answer"] is not answer:
+                break
+            await asyncio.sleep(0.02)
         with pytest.raises(RuntimeError, match="shutting down"):
             await daemon.commands["answer"]({"yes": True}, "overlay")
         await task
@@ -181,3 +191,36 @@ def test_a_command_during_shutdown_is_logged_quietly(caplog):
         reply, _ = asyncio.run(ipc_socket._answer(line, {"ram": stopping}))
     assert reply["ok"] is False and "shutting down" in reply["error"]
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+# ---------- F199: a stop never hangs on one part ----------
+
+def test_a_stuck_shutdown_step_is_cut_at_its_limit_and_logged(caplog):
+    async def stuck():
+        await asyncio.sleep(30)  # a phone that never answers the close
+
+    async def quick():
+        await asyncio.sleep(0)
+
+    caplog.set_level("INFO", logger="jarvis.daemon")
+    asyncio.run(main.stop_step("phone listener", stuck(), limit=0.6))
+    assert "stop: phone listener still busy after 0.6 s, left behind" in caplog.text
+    assert "stop: phone listener took 0." in caplog.text  # the time it held the stop up
+    caplog.clear()
+    asyncio.run(main.stop_step("web UI", quick()))
+    assert caplog.text == ""  # a quick step says nothing
+
+
+def test_the_servers_wait_only_seconds_for_a_close_and_open_requests():
+    from jarvis.ipc import phone
+
+    assert phone.CLOSE_WAIT_S <= 2 and phone.SHUTDOWN_WAIT_S <= 3  # aiohttp's own: 10 s per close, 60 s
+
+
+def test_the_sound_library_is_loaded_off_the_event_loop():
+    """F236 (11-28 15:59, 17:37): `import sounddevice` in Speaker.start blocked the loop for 2 s at start. The
+    daemon loads it in a thread before the conversation (and its speaker) starts."""
+    import inspect
+    source = inspect.getsource(main.Daemon.run)
+    preload = source.index('run_in_executor(None, importlib.import_module, "sounddevice")')
+    assert preload < source.index("self.conversation.start()")

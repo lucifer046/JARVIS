@@ -4,10 +4,12 @@
     apps.open_app(app)              # focuses its window if it is open, else starts it and waits
     apps.close_app(app)             # closes every window of it
 
-Apps come from the XDG desktop entries (the same list as the app launcher), matched by EXACT
-identity: the entry's name, its file name, or a short alias ("files", "terminal", "browser").
-Kayra lesson: fuzzy matching once turned "open GitHub" into Git GUI, so a name that isn't an
-exact match is simply not an app here, and the request goes to a smarter brain instead.
+Apps come from the XDG desktop entries (the same list as the app launcher), matched by identity:
+the entry's name, its file name, or a short alias ("files", "terminal", "browser"). F206: spaces,
+hyphens and a trailing "app" don't count ("anti-gravity" = "antigravity"), and the first whole
+words of ONE launcher name are enough ("antigravity" -> "Antigravity IDE").
+Kayra lesson: fuzzy matching once turned "open GitHub" into Git GUI, so nothing closer than that
+is tried (no misspellings, no parts of words); anything else goes to a smarter brain instead.
 """
 
 import os
@@ -32,6 +34,8 @@ ALIASES = {
     "visual studio code": "com.microsoft.VSCode",
     "calculator": "omacalc", "system monitor": "btop", "task manager": "btop", "btop": "btop",
     "lm studio": "ai.elementlabs.lmstudio",
+    # F206: the launcher calls it just "Claude"; "Claude Desktop" is how it is said
+    "claude desktop": "com.anthropic.Claude",
 }
 
 
@@ -121,17 +125,38 @@ def _default(kind: str) -> str:
 
 
 def find(name: str) -> App | None:
-    """The app with exactly this name (or alias, or entry id), or None. Two equal matches = None."""
+    """The app with this name (or alias, or entry id), or None. Two equal matches = None. Tried in order: exactly,
+    then without spaces, hyphens and a trailing "app", then the first whole words of one launcher name (F206)."""
     wanted = re.sub(r"\s+", " ", name.lower().strip(" .")).removeprefix("the app ")
     if len(wanted) < 3:  # Kayra bug B6: misheard short words ("on", "it") are never app names
         return None
     apps = installed()
-    alias = ALIASES.get(wanted)
+    # F206 (log 2026-11-26/27): "the Claude Desktop app", "Anti-Gravity" — "app" is not part of the name
+    plain = re.sub(r"\s+(?:app|application)$", "", wanted.removeprefix("the "))
+    alias = ALIASES.get(wanted) or ALIASES.get(plain)
     if alias:
         app_id = _default(alias) if alias.startswith("@") else alias
         return apps.get(app_id)
     matches = [a for a in apps.values() if wanted in (a.name.lower(), a.id.lower())]
+    if matches:
+        return matches[0] if len(matches) == 1 else None
+    said = _flat(plain)
+    matches = [a for a in apps.values() if said in (_flat(a.name), _flat(a.id))]
+    if not matches and len(said) >= 4:  # the first whole words of the launcher name ("antigravity" -> "… IDE")
+        matches = [a for a in apps.values() if said in _leading(a.name)]
     return matches[0] if len(matches) == 1 else None
+
+
+def _flat(words: str) -> str:
+    """'Anti-Gravity IDE' -> 'antigravityide': only letters and digits count when comparing names."""
+    return "".join(c for c in words.lower() if c.isalnum())
+
+
+def _leading(name: str) -> set[str]:
+    """The flattened first words of a name: 'Antigravity IDE' -> {'antigravity'} (never the whole name, never a part
+    of a word, so "github" can't become "Git GUI")."""
+    words = re.findall(r"[a-z0-9]+", name.lower())
+    return {"".join(words[:n]) for n in range(1, len(words))}
 
 
 # ---------- doing things ----------
@@ -141,10 +166,11 @@ def windows_of(app: App) -> list[hyprland.Window]:
     return [w for w in hyprland.windows() if app.owns(w)]
 
 
-def open_app(app: App, workspace: str = "") -> str:
+def open_app(app: App, workspace: str = "", quiet: bool = False) -> str:
     """Bring the app forward if it is open; otherwise start it and wait for its first window. A showing scratchpad
     is hidden first (a new window would open inside it). With a workspace, the window is moved there, Jarvis goes
-    there too, and the move is checked (from Auren; F44 did this for Chrome only)."""
+    there too, and the move is checked (from Auren; F44 did this for Chrome only). `quiet` (D204, with a workspace):
+    the window goes there out of sight and you stay where you are; an app already open is left where it is."""
     open_now = windows_of(app)
     if not open_now:
         hyprland.hide_special()
@@ -154,6 +180,14 @@ def open_app(app: App, workspace: str = "") -> str:
         if not tools.wait_for(lambda: windows_of(app), OPEN_WAIT_S, 0.2):  # readiness polling, no fixed sleep
             raise RuntimeError(f"{app.name} didn't open a window in {OPEN_WAIT_S} seconds")
     window = windows_of(app)[0]
+    if quiet and workspace:
+        if open_now:  # never moves a window you already have somewhere (F131's lesson)
+            return f"{app.name} is already open, on workspace {window.workspace}."
+        hyprland.move_to_workspace(window, workspace)  # Hyprland's silent move: your workspace stays in front
+        moved = hyprland.find(window.address)
+        if moved is None or moved.workspace != workspace:
+            raise RuntimeError(f"{app.name} opened, but its window didn't move to workspace {workspace}")
+        return f"{app.name} is open on workspace {workspace}, out of sight."
     if not workspace:
         if open_now:
             hyprland.focus(window)
@@ -269,6 +303,39 @@ def close_everything(keep: list[str] | None = None) -> tuple[list[hyprland.Windo
     left = _close_and_wait(targets, EVERYTHING_WAIT_S) if targets else []
     still = {w.address for w in left}
     return [w for w in targets if w.address not in still], left
+
+
+EXIT_WAIT_S = 15  # F209: Chrome needs a few seconds after its window is gone to save its session and quit
+
+
+def wait_exited(closed: list[hyprland.Window]) -> list[hyprland.Window]:
+    """Wait until the apps of closed windows have really quit (F209); the windows whose app still runs after
+    EXIT_WAIT_S. A window going away is not the app being done: on 2026-11-26 Chrome's window was gone in 120 ms and the
+    shutdown that followed killed Chrome while it was still saving, so it restored every tab at the next start.
+    An app that still has another window open (one that was kept) is not waited for: it isn't quitting."""
+    if tools.DRY_RUN is not None:
+        return []
+    try:
+        open_now = {w.pid for w in hyprland.windows(hidden=True)}
+    except (tools.Unavailable, RuntimeError):
+        open_now = set()
+    pids = {w.pid for w in closed if w.pid > 1 and w.pid != os.getpid()} - open_now
+
+    def running() -> set[int]:
+        """The waited-for processes still alive (a zombie counts as gone: it has quit, only not been reaped)."""
+        alive = set()
+        for pid in pids:
+            try:
+                state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+            except (OSError, IndexError):
+                continue  # gone
+            if state != "Z":
+                alive.add(pid)
+        return alive
+
+    tools.wait_for(lambda: not running(), EXIT_WAIT_S, 0.2)
+    left = running()
+    return [w for w in closed if w.pid in left]
 
 
 def launch(args: list[str]) -> None:

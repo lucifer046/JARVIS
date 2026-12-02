@@ -1,5 +1,5 @@
-"""The rest of v1.32 on the PC (D179, docs/planning/phone-app-part2.md): the status card's numbers and the
-clipboard sent to a phone; the inbox under the phone's bell.
+"""The rest of v1.32 on the PC (D179, docs/planning/phone-app-part2.md): the status card's numbers, the
+clipboard no longer shared (D192), the inbox under the phone's bell.
 
 No real battery, player or phone: sysfs is a temporary folder, the player and tasks are faked.
 """
@@ -10,12 +10,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from jarvis.actions import desktop, policy, registry
-from jarvis.actions.registry import Action
+from jarvis.actions import registry
 from jarvis.brain.fastpath import rules
 from jarvis.core import config, paths, tasks
-from jarvis.hands import keymouse, media, system
-from jarvis.ipc import phone, phone_inbox
+from jarvis.hands import media, system
+from jarvis.ipc import devices, phone, phone_inbox
 from jarvis.ipc.commands import Commands
 from jarvis.ipc.phone import Link, PhoneServer
 from tests.test_conversation import quiet_conversation
@@ -37,6 +36,29 @@ def sysfs(tmp_path, monkeypatch):
 
 # ---------- the status card ----------
 
+def _sensor(folder, name: str, milli: str) -> None:
+    """One fake /sys/class/hwmon sensor."""
+    sensor = folder / "hwmon0"
+    sensor.mkdir()
+    (sensor / "name").write_text(name)
+    (sensor / "temp1_input").write_text(milli)
+
+
+def test_pc_status_has_heat(sysfs, tmp_path, monkeypatch):
+    """D207: the PC page's Heat meter: the CPU temperature as whole degrees."""
+    hwmon = tmp_path / "hwmon"
+    hwmon.mkdir()
+    monkeypatch.setattr(system, "HWMON", hwmon)
+    _sensor(hwmon, "k10temp", "61400")
+    assert system.numbers()["heat"] == 61
+    (hwmon / "hwmon0" / "temp1_input").write_text("61600")
+    assert system.numbers()["heat"] == 62  # rounded, not cut
+
+
+def test_pc_status_heat_is_none_without_a_sensor(sysfs, tmp_path, monkeypatch):
+    monkeypatch.setattr(system, "HWMON", tmp_path / "none")
+    assert system.numbers()["heat"] is None
+
 def test_pc_status_numbers(sysfs):
     sysfs("80", "Charging")
     found = system.numbers()
@@ -57,7 +79,7 @@ def test_pc_status_is_allowed_from_a_phone(sysfs, monkeypatch):
     config.set_value("safety.level", "task")
     assert "pc_status" in phone.PHONE_OK
     status = asyncio.run(Commands(quiet_conversation(), lambda: {}, asyncio.Event()).cmd_pc_status({}, "remote:abc"))
-    assert set(status) == {"battery", "charging", "cpu", "memory", "playing", "tasks", "level", "day"}
+    assert set(status) == {"battery", "charging", "cpu", "memory", "heat", "playing", "tasks", "level", "day"}
     assert status["day"]["work_s"] == 0 and not status["day"]["on"]  # v1.35: the card's work line
     assert (status["battery"], status["charging"], status["tasks"], status["level"]) == (55, False, 1, "task")
     assert status["playing"] == "Song by Artist"
@@ -82,91 +104,26 @@ def test_nothing_playing_is_an_empty_line(sysfs, monkeypatch):
     assert status["playing"] == "" and status["tasks"] == 0
 
 
-# ---------- the clipboard to the phone ----------
+# ---------- the clipboard (D192: no longer shared with the phone) ----------
 
-@pytest.fixture
-def clip(monkeypatch):
-    """A fake PC clipboard and a fake phone sender; returns {"text", "sent", "connected"}."""
-    state = {"text": "the copied text", "sent": [], "connected": {"abc"}}
-    monkeypatch.setattr(keymouse, "clipboard", lambda: state["text"])
-
-    def send(device, text):
-        state["sent"].append((device, text))
-        return device in state["connected"]
-
-    monkeypatch.setitem(desktop.PHONE, "send", send)
-    monkeypatch.setitem(desktop.PHONE, "connected", lambda: set(state["connected"]))
-    return state
+def test_the_clipboard_is_not_shared_with_the_phone_any_more():
+    """D192 removed D179's buttons and D180's automatic copy: no action, rule, command or route is left."""
+    assert "clipboard.to_phone" not in {s.kind for s in registry.specs()}
+    assert rules.match("send my clipboard to my phone") != ("clipboard.to_phone", {})
+    assert "clipboard_sync" not in phone.PHONE_OK | phone.SIGNED_OK
+    assert not hasattr(PhoneServer, "send_clipboard")
 
 
-def test_the_clipboard_goes_only_to_that_phones_link():
-    server = PhoneServer({}, None, lambda: {}, None)
-    mine, other = (Link(SimpleNamespace(id=name), SimpleNamespace(closed=False)) for name in ("abc", "xyz"))
-    server.links = {mine, other}
-    assert server.send_clipboard("abc", "secret words") is True
-    message = json.loads(mine.out.get_nowait())
-    assert message["event"] == "clipboard" and message["text"] == "secret words" and other.out.qsize() == 0
-    assert server.send_clipboard("gone", "x") is False
+def test_a_phone_paired_before_d192_still_loads():
+    """Its saved entry still has the old clipboard_sync field: it is skipped, so the pairing keeps working."""
+    devices.devices_file().parent.mkdir(parents=True, exist_ok=True)
+    devices.devices_file().write_text(json.dumps([{"id": "abc", "name": "Phone", "model": "m", "token_hash": "h",
+                                                    "key": "k", "paired": 1.0, "clipboard_sync": True}]))
+    assert devices.get("abc").name == "Phone"
 
 
-@pytest.mark.parametrize("level", ["ask", "task", "free"])
-def test_from_a_phone_it_always_asks_at_every_level(level):
-    spec = registry.get("clipboard.to_phone")
-    verdict = policy.classify(Action("clipboard.to_phone", {}, "remote:abc"), spec, level)
-    assert verdict.decision in ("CONFIRM", "FINGERPRINT")
-
-
-def test_at_the_pc_it_just_runs(clip):
-    async def scenario():
-        conv = quiet_conversation()
-        return await conv.gate.submit(Action("clipboard.to_phone", {}, "voice"))
-
-    outcome = asyncio.run(scenario())
-    assert outcome.status == "done" and "15 characters" in outcome.message
-    assert clip["sent"] == [("abc", "the copied text")]
-
-
-def test_a_named_phone_gets_it(clip):
-    clip["connected"] = {"abc", "xyz"}
-    assert "15 characters" in desktop.clipboard_to_phone({"device": "xyz"})
-    assert clip["sent"] == [("xyz", "the copied text")]
-
-
-@pytest.mark.parametrize("text, said", [("", "empty"), ("x" * 100_001, "too long")])
-def test_an_empty_or_huge_clipboard_is_said_not_sent(clip, text, said):
-    clip["text"] = text
-    with pytest.raises(RuntimeError, match=said):
-        desktop.clipboard_to_phone({})
-    assert clip["sent"] == []
-
-
-def test_no_phone_connected_is_said(clip):
-    clip["connected"] = set()
-    with pytest.raises(RuntimeError, match="No phone"):
-        desktop.clipboard_to_phone({})
-
-
-def test_the_text_never_reaches_the_log_or_the_audit(clip, caplog):
-    clip["text"] = "hunter2-password"
-
-    async def scenario():
-        conv = quiet_conversation()
-        return await conv.gate.submit(Action("clipboard.to_phone", {}, "voice"))
-
-    with caplog.at_level("DEBUG"):
-        asyncio.run(scenario())
-    audit = (paths.folder("logs") / "audit.jsonl").read_text()
-    assert "hunter2" not in caplog.text and "hunter2" not in audit
-
-
-def test_the_clipboard_rule():
-    assert rules.match("send my clipboard to my phone") == ("clipboard.to_phone", {})
-    assert rules.match("send me my clipboard on the phone") == ("clipboard.to_phone", {})
-    assert rules.match("copy hello to the clipboard") != ("clipboard.to_phone", {})
-
-
-def test_phone_text_copied_to_the_pc_is_capped():
-    assert registry.get("clipboard.copy").args  # exists (phone -> PC goes through "do clipboard.copy")
+def test_text_copied_to_the_pc_is_capped():
+    assert registry.get("clipboard.copy").args  # Jarvis's own copy on the PC stays
     with pytest.raises(ValueError, match="too long"):
         registry.get("clipboard.copy").run({"text": "x" * 100_001})
 
@@ -226,6 +183,57 @@ def test_the_inbox_command_from_a_phone(inbox):
     commands = Commands(quiet_conversation(), lambda: {}, asyncio.Event())
     items = asyncio.run(commands.cmd_inbox({"after": 0}, "remote:abc"))
     assert [i["title"] for i in items] == ["Jarvis needs your yes"]
+
+
+def test_a_question_keeps_its_words_in_the_inbox(inbox):
+    """D207 (the owner, 2026-11-30): a "needs your yes" item says what was asked."""
+    item = inbox.add("confirm", "Jarvis needs your yes", detail="Close 3 windows on workspace 2?")
+    assert item["detail"] == "Close 3 windows on workspace 2?"
+    assert "Close 3 windows" in (paths.folder("data") / "phone-inbox.json").read_text()
+
+
+def test_only_questions_carry_words(inbox):
+    assert "detail" not in inbox.add("timer", "Reminder")
+
+
+def test_a_question_event_keeps_its_words_but_the_push_stays_title_only(inbox, monkeypatch):
+    from jarvis.actions import notes
+    sent = []
+    monkeypatch.setattr(notes, "send_push", lambda title, by: sent.append(title))
+    monkeypatch.setattr(devices, "listing", lambda: [{"confirmed": True}])
+    monkeypatch.setattr(config, "secret", lambda key: "topic")
+    from jarvis.core.events import Bus
+    server = PhoneServer({}, Bus(), lambda: {}, None)
+
+    async def run():
+        server.loop = asyncio.get_running_loop()
+        watching = asyncio.create_task(server.alerts.watch())
+        await asyncio.sleep(0)
+        server.bus.publish("confirm", token="t", question="Close 3 windows?", origin="voice")
+        for _ in range(50):
+            await asyncio.sleep(0.01)
+            if sent:
+                break
+        watching.cancel()
+
+    asyncio.run(run())
+    assert inbox.after(0)[-1]["detail"] == "Close 3 windows?"
+    assert sent == ["Jarvis needs your yes"]  # never the question's words
+
+
+def test_modes_command(monkeypatch):
+    """D207: what is running, for Home's line under the greeting."""
+    from jarvis.actions import focus, study_mode
+    commands = Commands(quiet_conversation(), lambda: {}, asyncio.Event())
+    monkeypatch.setattr(study_mode, "active", lambda now=None: True)
+    monkeypatch.setattr(study_mode, "load", lambda: {"until": 1795990000.4})
+    monkeypatch.setattr(focus, "active", lambda now=None: True)
+    monkeypatch.setattr(focus, "until", lambda: 1795980000.0)
+    assert asyncio.run(commands.cmd_modes({}, "remote:abc")) == {"study_until": 1795990000, "focus_until": 1795980000}
+    monkeypatch.setattr(study_mode, "active", lambda now=None: False)
+    monkeypatch.setattr(focus, "active", lambda now=None: False)
+    assert asyncio.run(commands.cmd_modes({}, "remote:abc")) == {"study_until": 0, "focus_until": 0}
+    assert "modes" in phone.PHONE_OK
 
 
 def test_a_new_inbox_item_reaches_an_open_app_live(inbox):

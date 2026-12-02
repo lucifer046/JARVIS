@@ -135,7 +135,8 @@ def test_notifications_keep_only_app_and_sender_of_messaging_apps():
     assert list(inbox.parse(DBUS.splitlines(keepends=True)))[0] == ("Telegram Desktop", "Ana", "first line")
     inbox._read(SimpleNamespace(stdout=DBUS.splitlines(keepends=True)))
     assert [(n["app"], n["who"]) for n in inbox.NOTES] == [("Telegram", "Ana"), ("Discord", "Ravi")]
-    assert all(set(n) == {"at", "app", "who"} for n in inbox.NOTES)
+    # v1.36 part 3 (D198): plus whether it held an urgent word, a yes / no only: the text is still never kept
+    assert all(set(n) == {"at", "app", "who", "urgent"} and isinstance(n["urgent"], bool) for n in inbox.NOTES)
 
 
 def fake_chrome(monkeypatch, title):

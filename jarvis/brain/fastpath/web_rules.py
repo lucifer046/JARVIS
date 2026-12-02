@@ -114,11 +114,12 @@ def _skills(t: str):
              "unmute me|unmute (?:the |my )?call|unmute myself": "unmute",
              "turn off (?:my )?camera|camera off|stop (?:my )?video": "camera_off",
              "turn on (?:my )?camera|camera on|start (?:my )?video": "camera_on",
-             # F114: "end the call for everyone"; F168 (11-25): "end this meet" went to Claude, which only left. To
-             # end a call is to end it for everyone (a guest just leaves, and Jarvis says so); to leave is to leave
-             "(?:end|close) (?:the |this |my )?(?:call|meeting|meet)(?: for (?:everyone|everybody|all))?|"
-             "end (?:it )?for everyone": "end_all",
-             "leave (?:the |this )?(?:call|meeting|meet)|hang up": "leave",
+             # F114: "end the call for everyone". F276 (12-02): only those words end it for everyone, which can't be
+             # undone; "end this meet (for me)" is leaving it (F168 had taken it as ending it for everyone)
+             "(?:end|close) (?:the |this |my )?(?:call|meeting|meet) for (?:everyone|everybody|all)|"
+             "end (?:it )?for (?:everyone|everybody|all)": "end_all",
+             "(?:just |only )?(?:leave|end|close) (?:the |this |my )?(?:call|meeting|meet)(?: for me)?(?: only)?|"
+             "hang up": "leave",
              "admit (?:them|him|her|everyone)|let (?:them|him|her) in": "admit", "raise (?:my )?hand": "hand"}
     if re.fullmatch(r"join (?:this |the )?(?:meet|meeting|call|google meet)(?: now)?|join now", t):  # F39
         return "web.call", {"op": "join"}

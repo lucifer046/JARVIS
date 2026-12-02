@@ -38,11 +38,14 @@ Trying sends on YOUR OWN test chat (never a community group; it is the only chat
                                                    the plain words "@all"); nothing is sent
   python usertests/whatsapp.py --test-delete       delete that test message for everyone (asks; within 2 minutes)
   python usertests/whatsapp.py --test-reload       make the extension re-read its files after an update
-  python usertests/whatsapp.py --test-last         your newest message in the test chat (read only)
+  python usertests/whatsapp.py --test-last         your newest message in the test chat (read only); the chat
+                                                   is closed again afterwards (F237): watch it close in WhatsApp
+  python usertests/whatsapp.py --at-start          where WhatsApp would open when Jarvis starts (D204), out of
+                                                   sight; nothing is opened
   python usertests/whatsapp.py --test-clear        empty the test chat's message box (left by a stopped try)
 In TEXT, "\n" starts a new line.
 Nothing here sends or changes anything unless you use --send and answer y, or --mode (--read opens the group in
-WhatsApp, which marks it read).
+WhatsApp, which marks it read, and closes it again: F237).
 Names and messages are printed only here, on your screen.
 """
 
@@ -58,6 +61,26 @@ import argparse  # noqa: E402
 import os  # noqa: E402
 
 from usertests.harness import Report  # noqa: E402
+
+
+def show_at_start(report: Report) -> None:
+    """D204, read only: would Jarvis open WhatsApp at start, and on which workspace? Nothing is opened."""
+    from jarvis.core import config
+    from jarvis.services import whatsapp_window
+    from jarvis.whatsapp import community
+
+    report.details.append(f"whatsapp.open_at_start: {config.get('whatsapp.open_at_start')}")
+    groups = [g for g in community.load()["groups"] if g["mode"] != "off"]
+    report.details.append(f"assistant set up: {'yes, ' + str(len(groups)) + ' groups' if groups else 'no'}")
+    try:
+        with report.timer("look (Hyprland)"):
+            already = whatsapp_window.whatsapp_window_open()
+            where = whatsapp_window.far_workspace(int(config.get("whatsapp.start_workspace_from") or 5))
+    except Exception as error:  # no Hyprland: say so
+        report.fail(f"Hyprland unavailable: {error}")
+        return
+    report.details.append("WhatsApp window: open now (it would be left where it is)" if already
+                          else f"WhatsApp window: none, so it would open on workspace {where}, out of sight")
 
 
 def show_settings(report: Report) -> None:
@@ -415,6 +438,7 @@ def main() -> int:
     parser.add_argument("--test-reload", action="store_true", help="reload the extension from its files")
     parser.add_argument("--test-last", action="store_true", help="your newest message in the test chat (read only)")
     parser.add_argument("--test-clear", action="store_true", help="empty the test chat's message box")
+    parser.add_argument("--at-start", action="store_true", help="where WhatsApp would open at start (read only)")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     options = parser.parse_args()
     tests = [("chat", options.test_chat), ("probe", "" if options.test_probe else None),
@@ -423,7 +447,12 @@ def main() -> int:
              ("reload", "" if options.test_reload else None), ("last", "" if options.test_last else None),
              ("clear", "" if options.test_clear else None)]
     chosen = next(((op, value) for op, value in tests if value is not None), None)
-    if options.dry_check:
+    if options.at_start:
+        report = Report("WhatsApp: opened out of sight at start (D204)", "Hyprland",
+                        should_see="the first empty workspace from 5, or that the open window is left where it is",
+                        next_step="restart Jarvis with WhatsApp closed: it opens there about 20 s later")
+        show_at_start(report)
+    elif options.dry_check:
         report = Report("WhatsApp: the whole check, nothing sent (v1.19 part 8)", "Jarvis running, groups confirmed",
                         should_see="the digest; what auto mode would send or keep and why; what would be offered")
         dry_check(report)

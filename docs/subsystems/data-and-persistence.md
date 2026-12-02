@@ -19,7 +19,8 @@ Like Claude Code (`~/.claude/`) and most apps, Jarvis keeps **all your personal 
 ├─ logs/      jarvis.log, audit.jsonl (every action), timing logs
 ├─ backups/   automatic backups of config + data (10 kept)
 ├─ cache/     rebuildable: phrase cache, temporary screenshots, notes index — safe to delete
-└─ models/    downloaded models (Phonon voice, wake word, voiceprint, embeddings) — re-downloadable
+├─ models/    downloaded models (Phonon voice, wake word, voiceprint, embeddings) — re-downloadable
+└─ bin/       programs setup.py installed (open-browser-use, D221) — re-downloadable
 ```
 | Folder | Delete the project → | Back it up? |
 |---|---|---|
@@ -29,6 +30,7 @@ Like Claude Code (`~/.claude/`) and most apps, Jarvis keeps **all your personal 
 | `backups/` | kept | copy it off this disk too |
 | `cache/` | kept, safe to delete | no |
 | `models/` | kept (saves a large re-download) | no |
+| `bin/` | kept (setup.py installs it again if missing) | no |
 Two things are **not** in `~/.jarvis/`: sockets and lock files go in `$XDG_RUNTIME_DIR/jarvis/` (wiped at logout, as Linux expects), and API keys go in the system keyring when available (`secrets.env` is the fallback).
 Override: `JARVIS_HOME=/some/path` moves the whole folder (external drive, Syncthing folder, or a temp folder for tests).
 
@@ -40,7 +42,7 @@ Override: `JARVIS_HOME=/some/path` moves the whole folder (external drive, Synct
 | **Recipes** (replayable browser runs, keyed by site + role + accessible name) | `learning.db` `recipes` | repeat tasks run in ~3 s with no model |
 | **Background tasks** (research, backups: title, status, progress; the last 20 finished) | `data/tasks.json` (0600, D162) | a restart keeps the list; a task cut off by it shows "interrupted" |
 | **Paired phones** (id, name, model, token hash, approval key, confirmed, revoked, last seen; v1.28) | `data/devices.json` (0600, D163) | who may reach Jarvis from a phone; the token itself is never stored |
-| **Clipboard to a phone, per phone** (`clipboard_sync` in each device's record; v1.32) | `data/devices.json` (0600, D180) | the switch only; the copied text itself is kept in memory, never on disk |
+| ~~Clipboard to a phone, per phone~~ (removed D192) | `data/devices.json` | an old record's `clipboard_sync` field is ignored when it is read and dropped at the next save |
 | **The phone's inbox** (the last 50 alerts: id, time, kind, title only; v1.32) | `data/phone-inbox.json` (0600, D179) | what happened while the phone app was closed; ids keep growing across restarts |
 | **Phone listener certificate** (self-signed EC, 10 years) | `config/phone-cert.pem` + `config/phone-key.pem` (key 0600) | the phone pins its fingerprint; deleting them means pairing again |
 | **Files sent from a phone** before they are taken | `cache/uploads/` | `files.receive` moves each to `~/Downloads/From phone/` |

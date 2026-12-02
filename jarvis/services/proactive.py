@@ -17,13 +17,18 @@ thing is said, in this order:
   late       still at the PC after 01:00 (once a night)
   habit      D186: an app you first open in the same hour on most days ("Sir, you usually open WhatsApp around
              this time."), when that hour comes and it isn't open yet today; once a day per app
+  study      D200: behind your daily study goal (worktime.study_goal_minutes by worktime.study_by): a push with a
+             focus session offered, firmer each time (services/study_push.py)
+Study mode (v1.37, D203) is looked at on every look too, apart from the nudges and their gap (you asked for it):
+warnings when you drift from study, then the distraction put away (study_push.guard, actions/study_mode.py).
 
 What keeps it pleasant (Kayra's proactive agent, made small): at most one nudge every 15 minutes (the work limit and
 the system warnings excepted), each kind its own cooldown, never the same words twice within 6 hours, and "not now"
 right after a nudge quiets that kind for the day (three times in a week turns it off: actions/day.py). Every line is
 written in Jarvis's voice; only the greeting and the welcome, which carry several facts, are worded by Haiku, and a
-reply that is not two short plain sentences is replaced by the written line. Everything is said through
-routines.announce: not over a turn, a call or standby (then it is only shown).
+reply that is not two short plain sentences is replaced by the written line. D198: everything goes out through the
+delivery router (services/delivery.py): said now, or held during a call, a share, a film or while you are away and
+said afterwards in one summary; the welcome back says what was held while you were away.
 
 Away = the screen is locked, or nothing changed for 5 minutes (window, title, pointer, no Jarvis turn), unless you
 are in a call or the window in front is playing something. There is no idle tool on the PC (no hypridle), so a page
@@ -36,15 +41,14 @@ import random
 import re
 import time
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from jarvis.actions import day, inbox, registry, routines, study
 from jarvis.actions.registry import Action
-from jarvis.brain import orchestrator
 from jarvis.core import config, log
 from jarvis.hands import hyprland, media
-from jarvis.services import routines as routine_loop
+from jarvis.services import care, day_ahead, delivery, presence, study_push, suggest, watch_jobs
 
 logger = log.get("proactive")
 TICK_S = 30  # one look at the window in front (a Hyprland call; Chrome's tabs only when the window changed)
@@ -56,12 +60,11 @@ WELCOME_AFTER_S = 20 * 60  # an away this long gets a welcome back when somethin
 WELCOME_PLAIN_S = 60 * 60  # ... and a plain one after this long
 FAILS, FAIL_WINDOW_S = 3, 10 * 60  # the same action failing this often this quickly
 COOLDOWN_S = {"welcome": 3600, "failing": 3600}
+# D198: held at a bad moment, these are about "now" and go stale (left out of the summary afterwards)
+KEEP_S = {"failing": 600, "break": 600, "habit": 600, "late": 1800, "welcome": 600}
 # D186 habits: an app first in front in the same hour on at least HABIT_MIN of the last HABIT_DAYS days (and on at
 # least half of the days it was used at all) is a habit; a few days of the same start are enough to notice it
 HABIT_DAYS, HABIT_MIN = 14, 4
-# how Jarvis names an app in a sentence (the totals' short names otherwise, with a capital letter)
-APP_WORDS = {"code": "VS Code", "web.whatsapp.com": "WhatsApp", "vlc": "VLC", "claude": "Claude",
-             "nautilus": "Files", "obsidian": "Obsidian", "alacritty": "the terminal", "ghostty": "the terminal"}
 GREET_FROM, LATE_HOURS = 5, range(1, 5)  # the greeting from 05:00; "late" between 01:00 and 05:00
 ACTIVITY = {"turn", "heard", "partial", "action", "confirm_done"}  # bus events that mean you are using Jarvis
 
@@ -88,9 +91,7 @@ LINES = {
     "failing": ["That's failed {n} times now, sir: {what}. Perhaps try it another way?",
                 "{what} keeps failing, sir. {n} times in a row. Shall we try something else?"],
 }
-POLISH_PROMPT = ("You are Jarvis, a calm, courteous assistant with a little dry wit, speaking aloud to the user, "
-                 "whom you call \"sir\". Say the facts you are given in at most two short sentences. Keep every fact "
-                 "and number, add nothing, no lists, no markdown. Reply with the sentences only.")
+
 
 
 @dataclass
@@ -105,12 +106,44 @@ class Watch:
     last_nudge: float = 0.0
     said_at: dict = field(default_factory=dict)  # kind -> when it was last said
     words_at: dict = field(default_factory=dict)  # a line's template -> when it was last used
-    failures: list = field(default_factory=list)  # (when, action kind) of failed actions
+    failures: list = field(default_factory=list)  # (when, action kind, its message) of failed actions
+    fix: tuple = ()  # D198 part 12: (the Action that fixes a known failure, the question) to offer
     alerts: dict = field(default_factory=dict)  # routines.alerts' own once-an-hour state
     habits: tuple = ((), ())  # D186: ((date, hour), the habit keys for that hour): worked out once an hour
+    page: str = ""  # D198: a long list to show on the Chat page with the next nudge (the welcome's held items)
+    left: tuple = ()  # D198 part 11: (app, profile, title) of the window in front when you went away
+    lecture_in: tuple = ()  # F253: the window (key) a lecture was last seen playing behind
 
 
 # ---------- the loop ----------
+
+async def _studying(watch: Watch, seen: day.Seen) -> day.Seen:
+    """The window in front, with an "other" one counted as study when a lecture goes with it:
+    - F201: a lecture plays behind it (watched together, the Meet call in front): its title or channel has a study
+      word (day.lecture_playing);
+    - F253 (owner, 11-30 16:00): the call a lecture was seen playing behind stays study while you are in it, though
+      the lecture is paused, has ended, or a friend shares theirs: the phone's player then says "Stopped" and the
+      call ("Meet - Study / Revision") has no study word of its own, so it counted as other. Only during a call
+      (another app on the mic), so a paused video behind any other window is not study.
+    Asked only for "other": work stays work (the limit can't be dodged), and nothing plays is the common case."""
+    if seen.kind != "other" or not seen.key:
+        return seen
+    loop = asyncio.get_running_loop()
+    if await loop.run_in_executor(None, day.lecture_playing):
+        watch.lecture_in = seen.key
+        return replace(seen, kind="study")
+    if seen.key == watch.lecture_in and await loop.run_in_executor(None, _in_call):
+        return replace(seen, kind="study")
+    return seen
+
+
+def _in_call() -> bool:
+    """Is another app on the mic (a call)? False when it can't be told (no PipeWire)."""
+    try:
+        return media.mic_in_use()
+    except (OSError, RuntimeError, ValueError):
+        return False
+
 
 async def run(conv) -> None:
     """The watcher: one look every TICK_S until cancelled at shutdown (main.py)."""
@@ -139,16 +172,20 @@ async def _listen(events: asyncio.Queue, watch: Watch) -> None:
         name = event.get("event")
         if name in ACTIVITY and event.get("origin") != "proactive":
             watch.activity_at = time.time()
+        if name == "confirm_done" and event.get("answer") == "yes":  # D198 part 17: the morning setup ran
+            suggest.answered(str(event.get("token") or ""))
+        if name == "phone_seen":  # D198 part 20: the phone app connected (its home address is kept)
+            presence.seen(str(event.get("device") or ""), str(event.get("address") or ""))
         if name == "action" and event.get("status") == "failed" and event.get("origin") != "proactive":
             watch.failures = [f for f in watch.failures if time.time() - f[0] < FAIL_WINDOW_S]
-            watch.failures.append((time.time(), str(event.get("kind", ""))))
+            watch.failures.append((time.time(), str(event.get("kind", "")), str(event.get("message", ""))))
 
 
 async def tick(conv, watch: Watch, now: float | None = None) -> None:
     """One look: count the time, publish today's numbers, then say at most one thing."""
     loop = asyncio.get_running_loop()
     now = now or time.time()
-    seen = await loop.run_in_executor(None, day.look)  # Hyprland, and Chrome's tabs when the window changed
+    seen = await _studying(watch, await loop.run_in_executor(None, day.look))  # Hyprland (and Chrome's tabs)
     here = await _present(watch, seen, now)
     if here:
         if watch.away_since is not None:  # just came back
@@ -157,13 +194,22 @@ async def tick(conv, watch: Watch, now: float | None = None) -> None:
             if away_for >= WELCOME_AFTER_S:
                 watch.back = (now - away_for, away_for)
         day.add(seen.kind, TICK_S, seen.app)  # "none" (no window in front) is not counted
-        if key := habit_key(seen):  # D186: when each app was first in front today (habit learning)
+        if key := suggest.habit_key(seen):  # D186: when each app was first in front today (habit learning)
             day.first_seen(key, datetime.fromtimestamp(now).hour)
     elif watch.away_since is None:
         watch.away_since = max(watch.changed_at, watch.activity_at)  # the away began at the last change
+        watch.left = (seen.app, seen.profile, seen.key[1] if seen.key else "")  # part 11: what you were on
     conv.bus.publish("day", **day.status())
+    await delivery.messages(conv, away=not here)  # D198 part 3 (before the welcome, which counts what was held)
+    await watch_jobs.check(conv, away=not here)  # D198 parts 4-8: agents, jobs, battery, Jarvis's health, security
+    await day_ahead.check(conv, away=not here)  # D198 parts 9-11: deadlines, the calendar, where you left off
+    await care.check(conv, away=not here, now=now)  # D198 parts 13-16: the rests kept, the week's sleep …
+    await suggest.check(conv, seen, away=not here, now=now)  # D198 parts 17-19: your morning setup …
+    await presence.check(conv, away=not here, now=now)  # D198 part 20: left with the phone, back home
+    await study_push.guard(conv, seen, here, now)  # v1.37 (D203): study mode's warnings and put-aways
     if here:
         await _nudge(conv, watch, seen, now)
+    await delivery.tick(conv, away=not here)  # D198: a call, a share or a film just ended -> what was held
     # saved after the nudge: what was said today (the limit, the greeting) must survive a restart
     await loop.run_in_executor(None, day.save)
 
@@ -205,7 +251,8 @@ async def _nudge(conv, watch: Watch, seen: day.Seen, now: float) -> None:
     on, kinds = bool(config.get("routines.proactive")), set(config.get("proactive.kinds") or [])
     if on and "system" in kinds:
         for text in await loop.run_in_executor(None, routines.alerts, watch.alerts):
-            await _say(conv, watch, "system", text, now)
+            # a battery about to run out is urgent (it cuts through a focus session or a film); disk and heat not
+            await _say(conv, watch, "system", text, now, "urgent" if text.startswith("Battery") else "normal")
     announced = day.said("limit_at_s")
     if text := await loop.run_in_executor(None, _worklimit, watch, seen, now):
         if day.said("limit_at_s") != announced:  # the limit itself (not a repeat): also under the phone's bell
@@ -222,16 +269,25 @@ async def _nudge(conv, watch: Watch, seen: day.Seen, now: float) -> None:
         if kind in kinds and not day.quiet_today(kind) and (text := await make(watch, now)):
             await _say(conv, watch, kind, text, now)
             return
+        if kind == "failing" and watch.fix:  # part 12: a known failure with a fix: asked, yes or no
+            await care.offer_fix(conv, watch, now)
+            return
+    if "study" in kinds:  # D200: behind on today's study goal -> a push, with a focus session offered
+        await study_push.nudge(conv, watch, seen, now)
 
 
-async def _say(conv, watch: Watch, kind: str, text: str, now: float) -> None:
-    """Say one nudge (or show it, at a bad moment) and remember it for the gap, the cooldowns and "not now"."""
+async def _say(conv, watch: Watch, kind: str, text: str, now: float, urgency: str = "normal") -> None:
+    """Say one nudge through the delivery router (held at a bad moment) and remember it for the gap, the
+    cooldowns and "not now"."""
     if kind not in ("worklimit", "system"):
         watch.last_nudge = now
     watch.said_at[kind] = now
     day.LAST_SAID.update(kind=kind, at=time.time())
     logger.info("nudge %s: %s", kind, text)
-    await routine_loop.announce(conv, text)  # shown, and spoken unless now is a bad moment
+    if watch.page:
+        conv.bus.publish("answer", text=watch.page)
+        watch.page = ""
+    await delivery.deliver(conv, delivery.Item(kind, text, urgency, keep_s=KEEP_S.get(kind, 0)))
 
 
 def _line(watch: Watch, name: str, now: float, **facts) -> str:
@@ -288,8 +344,8 @@ def _offer_due(seen: day.Seen) -> bool:
 
 async def _offer(conv, now: float) -> None:
     """Ask, yes or no, whether to put the work tabs away (the gate holds the action until you answer)."""
-    if await conv.may_speak_unprompted():
-        return  # a turn, a call or standby: offer at the next look instead
+    if await delivery.why_not(conv):
+        return  # a turn, a call, standby, a share, focus (F255) or a film: offer at the next look instead
     day.mark("offered", now)
     action = Action("worktime.put_away", {}, "proactive")
     outcome = conv.gate.ask([action], "Shall I put your work tabs away for today?", "proactive",
@@ -299,24 +355,9 @@ async def _offer(conv, now: float) -> None:
 
 # ---------- the proactive kinds ----------
 
-async def _polish(facts: str, fallback: str) -> str:
-    """Haiku words the facts as Jarvis would; the written line when there is no brain or the reply is odd."""
-    if not config.get("brain.enabled"):
-        return fallback
-    try:
-        text = (await asyncio.wait_for(orchestrator.ask_once(POLISH_PROMPT, facts), 15)).strip()
-    except Exception as error:  # resting, offline, slow: the written line is good enough
-        logger.info("nudge wording by Haiku skipped: %s", error)
-        return fallback
-    sentences = len(re.findall(r"[.!?](?:\s|$)", text))
-    if not text or len(text) > 300 or sentences > 3 or re.search(r"[*#`\[\]<>]|\n", text):
-        return fallback
-    return text
-
-
 async def _greeting(watch: Watch, now: float) -> str | None:
-    """The briefing at your first time at the PC each day (only when no fixed briefing time is set)."""
-    if str(config.get("routines.briefing_at") or "") or datetime.fromtimestamp(now).hour < GREET_FROM \
+    """The briefing at your first time at the PC each day (only when routines.briefing_at isn't a time: "first")."""
+    if config.clock("routines.briefing_at") or datetime.fromtimestamp(now).hour < GREET_FROM \
             or day.said("greeting"):
         return None
     day.mark("greeting", now)
@@ -324,38 +365,56 @@ async def _greeting(watch: Watch, now: float) -> str | None:
     status = day.status()
     if status["on"]:
         facts += f" Today's work limit: {day.spoken(status['limit_s'])}."
-    return await _polish(facts, facts)
+    return await delivery.polish(facts, facts)
 
 
 async def _welcome(watch: Watch, now: float) -> str | None:
-    """Back after a while: what came in meanwhile."""
+    """Back after a while: what came in meanwhile, and (D198) everything held for you while you were away."""
     if not watch.back or now - watch.said_at.get("welcome", 0) < COOLDOWN_S["welcome"]:
         return None
     began, lasted = watch.back
     watch.back = None
     if now - (began + lasted) > 10 * 60:  # held back too long (the gap, a call): "welcome back" would sound odd now
         return None
-    apps = Counter(n.get("app", "") for n in list(inbox.NOTES) if n.get("at", 0) >= began and n.get("app"))
-    if not apps and lasted < WELCOME_PLAIN_S:
-        return None
+    # part 3: with the `messages` kind on, messages already come in as held items (counted by app in the summary)
+    counting = "messages" not in (config.get("proactive.kinds") or [])
+    apps = Counter(n.get("app", "") for n in list(inbox.NOTES)
+                   if counting and n.get("at", 0) >= began and n.get("app"))
     total = sum(apps.values())
-    news = (f" While you were away, {total} message{'s' if total != 1 else ''} came in, on "
-            f"{' and '.join(sorted(apps))}." if apps else "")
-    line = _line(watch, "welcome", now, news=news)
-    return await _polish(f"The user is back after {day.spoken(lasted)} away.{news}", line) if news else line
+    messages = (f"{total} message{'s' if total != 1 else ''} came in on {' and '.join(sorted(apps))}" if apps else "")
+    held = delivery.take(now)
+    resume = left_on(watch.left)  # part 11: "You were on the DBMS quiz in your Study profile."
+    watch.left = ()
+    if held:  # the held summary carries the news; its words are Jarvis's own (no rewording: every item is a fact)
+        spoken, full = delivery.summary(held + ([delivery.Item("welcome", messages)] if messages else []),
+                                        "While you were away")
+        watch.page = full  # more than a summary can name: the whole list goes on the Chat page with it
+        return " ".join(p for p in (_line(watch, "welcome", now, news=""), resume, spoken) if p)
+    if not apps and lasted < WELCOME_PLAIN_S:
+        return f"{_line(watch, 'welcome', now, news='')} {resume}" if resume else None
+    news = f" While you were away, {messages}." if messages else ""
+    line = _line(watch, "welcome", now, news=news) + (f" {resume}" if resume else "")
+    return await delivery.polish(f"The user is back after {day.spoken(lasted)} away.{news}", line) if news else line
 
 
 async def _failing(watch: Watch, now: float) -> str | None:
     """The same action failed FAILS times within FAIL_WINDOW_S."""
-    recent = Counter(kind for at, kind in watch.failures if now - at < FAIL_WINDOW_S and kind)
+    recent = Counter(kind for at, kind, _ in watch.failures if now - at < FAIL_WINDOW_S and kind)
     for kind, count in recent.most_common(1):
         if count >= FAILS and now - watch.said_at.get(f"failing:{kind}", 0) >= COOLDOWN_S["failing"]:
             watch.said_at[f"failing:{kind}"] = now
+            message = next((m for _, k, m in reversed(watch.failures) if k == kind), "")
             watch.failures = [f for f in watch.failures if f[1] != kind]
             try:
                 what = registry.get(kind).title
             except KeyError:
                 what = kind
+            if cause := care.known_cause(message):  # part 12: a cause Jarvis knows, and its fix when there is one
+                line, fix = cause
+                if fix:
+                    watch.fix = (fix, line)
+                    return None  # asked as a question by _nudge, not said as a line
+                return line
             return _line(watch, "failing", now, n=count, what=what[:1].lower() + what[1:])
     return None
 
@@ -378,24 +437,30 @@ async def _late(watch: Watch, now: float) -> str | None:
     return _line(watch, "late", now, clock=("one", "two", "three", "four")[when.hour - 1])
 
 
-# ---------- habits (D186) ----------
+# ---------- pick up where you left off (D198 part 11) ----------
 
-def habit_key(seen: day.Seen) -> str:
-    """What a habit is about: the app in front, or for Chrome its profile ("Chrome:Work"); '' for nothing to learn
-    (no window, the screensaver, a Chrome window whose profile isn't known)."""
-    if seen.kind == "none" or not seen.app or seen.app == "screensaver":
+# a title from these is private (a chat's name, an email's subject): only the app is said
+PRIVATE = re.compile(r"whatsapp|gmail|mail|inbox|telegram|signal|messenger|discord|slack|instagram|teams",
+                     re.IGNORECASE)
+BROWSER_TAIL = re.compile(r"\s+[-—–]\s+(?:Google Chrome|Chromium|Mozilla Firefox|Brave)$")
+
+
+def left_on(left: tuple) -> str:
+    """'You were on DBMS quiz in your Study profile.' from (app, profile, title), or '' when there is nothing to
+    say. A private title (a chat, an email) is never said: only the app ("You were on WhatsApp.")."""
+    if not left or not left[0] or left[0] == "screensaver":
         return ""
-    if seen.app == "Chrome":
-        return f"Chrome:{seen.profile}" if seen.profile else ""
-    return seen.app
+    app, profile, title = left
+    title = BROWSER_TAIL.sub("", str(title or "")).strip()
+    if profile and title.endswith(f"| {profile}"):
+        title = title[:-len(profile) - 2].strip()  # Chrome adds "| <profile>" to its window titles
+    if PRIVATE.search(f"{app} {title}") or not title:
+        return f"You were on {suggest.app_words(app)}."
+    title = title if len(title) <= 50 else title[:47].rsplit(" ", 1)[0] + "…"
+    return f"You were on {title}" + (f" in your {profile} profile." if profile else ".")
 
 
-def app_words(key: str) -> str:
-    """'Chrome:Work' -> 'your Work profile', 'web.whatsapp.com' -> 'WhatsApp', 'code' -> 'VS Code'."""
-    if key.startswith("Chrome:"):
-        return f"your {key.split(':', 1)[1]} profile"
-    return APP_WORDS.get(key.lower(), key[:1].upper() + key[1:])
-
+# ---------- habits (D186) ----------
 
 def habits(hour: int) -> list[str]:
     """The apps you usually open first in `hour`, from the last HABIT_DAYS days' files."""
@@ -415,6 +480,6 @@ async def _habit(watch: Watch, now: float) -> str | None:
     for key in watch.habits[1]:
         if key not in opened and not day.said(f"habit:{key}"):
             day.mark(f"habit:{key}", now)
-            return _line(watch, "habit", now, app=app_words(key))
+            return _line(watch, "habit", now, app=suggest.app_words(key))
     return None
 

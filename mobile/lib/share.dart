@@ -18,6 +18,7 @@ import 'android.dart';
 import 'controls.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 /// One share from another app: text (a link is text too) and/or files already copied into the app's cache.
 class Shared {
@@ -152,7 +153,7 @@ class _SharedSheetState extends State<SharedSheet> {
     return Padding(
       padding: EdgeInsets.fromLTRB(10, 0, 10, 10 + MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(child: Surface(
-        kind: Kind.sheet,
+        kind: Kind.popup,
         dots: true,
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -163,7 +164,7 @@ class _SharedSheetState extends State<SharedSheet> {
               ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   for (final f in shared.files.take(4))
                     Row(children: [
-                      Icon(mimeOf(f.name).startsWith('image/') ? Icons.image_outlined : Icons.insert_drive_file_outlined,
+                      Icon(mimeOf(f.name).startsWith('image/') ? AppIcons.image : AppIcons.file,
                           size: 18, color: look.ink2),
                       const SizedBox(width: 8),
                       Expanded(child: Text(f.name, overflow: TextOverflow.ellipsis,
@@ -199,14 +200,14 @@ class _SharedSheetState extends State<SharedSheet> {
                       hintStyle: TextStyle(color: look.ink3)),
                   onSubmitted: files ? null : (words) => _go(words),
                 )),
-                if (!files) IconButton(tooltip: 'Send to Jarvis', icon: Icon(Icons.arrow_upward_rounded, color: look.ink),
+                if (!files) IconButton(tooltip: 'Send to Jarvis', icon: Icon(AppIcons.up, color: look.ink),
                     onPressed: () => _go(_words.text)),
               ],
             )),
             if (files) ...[
               const SizedBox(height: 12),
               PressButton(label: _sending == null ? 'Send to PC' : 'Sending… ${((_sending ?? 0) * 100).round()}%',
-                  icon: Icons.upload_rounded, strong: true, onTap: _sending == null ? () => _go(_words.text) : null),
+                  icon: AppIcons.upload, strong: true, onTap: _sending == null ? () => _go(_words.text) : null),
             ],
           ],
         ]),

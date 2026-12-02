@@ -10,7 +10,9 @@ it to the bell), and pushed through ntfy when no phone is connected and a topic 
 
 The owner chose this instead of push notifications (those need the ntfy app on the phone). Each item is
 {id, at, kind, title}: a TITLE ONLY ("Reminder", "Task finished", "Jarvis needs your yes"), never a reminder's words,
-a task's name, a file name or message text. The newest 50 are kept in ~/.jarvis/data/phone-inbox.json, so a restart
+a task's name, a file name or message text. One exception (D207, the owner 2026-11-30): a question ("confirm") also
+keeps what Jarvis asked in `detail` ("Close 3 windows on workspace 2?"), so the phone's inbox can say it. The ntfy
+push stays title only. The newest 50 are kept in ~/.jarvis/data/phone-inbox.json, so a restart
 loses nothing, and the ids keep growing across restarts (the phone remembers the last id it showed).
 """
 
@@ -23,6 +25,7 @@ import time
 from jarvis.actions import notes
 from jarvis.core import config, log, paths
 from jarvis.ipc import devices
+from jarvis.services import delivery
 
 logger = log.get("phone")
 KEEP = 50  # items kept; older ones fall off
@@ -32,6 +35,15 @@ ALERTS = {"confirm": "Jarvis needs your yes", "phone_pairing": "A new phone is p
           "worklimit": "Your work time is up"}
 _LOCK = threading.Lock()  # the alert hooks run on worker threads (timers, tasks) as well as the daemon's loop
 _ITEMS: list[dict] | None = None  # loaded from the file on first use
+
+
+def title_of(event: dict) -> str | None:
+    """The inbox title for a bus event, or None. D198: the delivery router's "nudge_phone" carries its title, and
+    only one of its fixed titles is passed on (title only: never a message, a name or an agent's words)."""
+    name = str(event.get("event", ""))
+    if name == "nudge_phone":
+        return event.get("title") if event.get("title") in delivery.PHONE_TITLES else None
+    return ALERTS.get(name)
 
 
 def _file():
@@ -60,12 +72,15 @@ def forget_loaded() -> None:
         _ITEMS = None
 
 
-def add(kind: str, title: str) -> dict:
-    """Keep one item ({id, at, kind, title}) and write the file; returns it. Titles only (see the module note)."""
+def add(kind: str, title: str, detail: str = "") -> dict:
+    """Keep one item ({id, at, kind, title}, plus `detail` when given) and write the file; returns it. Titles only,
+    except a question's own words in `detail` (see the module note)."""
     with _LOCK:
         items = _items()
         item = {"id": (items[-1]["id"] + 1) if items else 1, "at": round(time.time(), 3), "kind": kind,
                 "title": title}
+        if detail:
+            item["detail"] = detail
         items.append(item)
         del items[:-KEEP]
         # write a new file and swap it in: a crash mid-write never leaves half a file
@@ -98,9 +113,10 @@ class Alerts:
         try:
             while True:
                 event = await events.get()
-                title = ALERTS.get(str(event.get("event", "")))
-                if title:
-                    self.keep(event["event"], title)
+                if title := title_of(event):
+                    # D207: a question keeps what was asked, for the phone's inbox; the push below stays title only
+                    detail = str(event.get("question") or "") if event["event"] == "confirm" else ""
+                    self.keep(event["event"], title, detail)
                     await self.push(event["event"], title)  # on the loop already: no hand-over needed
         finally:
             self.server.bus.unsubscribe(events)
@@ -114,9 +130,9 @@ class Alerts:
         if view.get("status") in ("done", "failed"):
             self.alert("task", "Task finished" if view.get("status") == "done" else "Task failed")
 
-    def keep(self, kind: str, title: str) -> None:
+    def keep(self, kind: str, title: str, detail: str = "") -> None:
         """Keep it in the inbox and send it at once to the apps that are connected (any thread)."""
-        item = add(kind, title)
+        item = add(kind, title, detail)
         self.server.send(None, {"event": "inbox", "item": item})  # live test 11-25: an open app showed nothing
 
     def alert(self, kind: str, title: str) -> None:

@@ -98,7 +98,8 @@ class Speech:
 
     async def say_stream(self, chunks: AsyncIterator[str], on_clause: Callable[[str, int], None] | None = None) -> bool:
         """Speak text that is still arriving (the cloud brain's tokens, D51): each clause is rendered and
-        played as soon as it is complete, while later text keeps streaming in. Same return as say()."""
+        played as soon as it is complete, while later text keeps streaming in. Same return as say(); an error
+        raised by chunks is raised here, after the clauses that came before it were spoken."""
         loop = asyncio.get_running_loop()
         ready: asyncio.Queue = asyncio.Queue()  # finished clauses; None = no more text
 
@@ -135,6 +136,7 @@ class Speech:
                     if upcoming is not None:
                         pending = loop.run_in_executor(self.worker, self.voice.synth, upcoming)
                 part, index = upcoming, index + 1
+            await splitter  # F273: an error from the text (the brain failed) reaches the caller, never lost
             return True
         except asyncio.CancelledError:
             self.speaker.stop()

@@ -42,6 +42,7 @@ dependencies:
   # our own Kotlin MediaStore and share-intent code.
   gal: ^3.0.1
   share_plus: ^13.3.1
+  lucide_icons_flutter: ^4.0.5
 dev_dependencies:
   flutter_test:
     sdk: flutter

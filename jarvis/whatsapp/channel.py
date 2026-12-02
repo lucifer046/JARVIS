@@ -192,7 +192,11 @@ class Channel:
             self.pending.pop(rid, None)
         if not reply.get("ok"):
             raise RuntimeError(str(reply.get("error") or "WhatsApp didn't do that"))
-        return reply.get("result")
+        result = reply.get("result")
+        if isinstance(result, dict) and result.get("chat_left_open"):
+            # F237: the work was done, but the chat it opened stayed open (later messages there may be seen)
+            logger.warning("WhatsApp %s: the chat stayed open: %s", cmd, result["chat_left_open"])
+        return result
 
     async def send_allowed(self) -> None:
         """Tell the extension which groups are inside (it checks them again before reading or sending)."""

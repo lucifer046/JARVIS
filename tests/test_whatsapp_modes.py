@@ -173,6 +173,50 @@ def test_every_auto_limit_is_checked(monkeypatch):
     assert wa_actions.auto_refusal(auto_send(group="Demo Council")) == "that group isn't in auto mode"
 
 
+@pytest.mark.parametrize("asked", ["Tell me which reply you have ready.", "Tell me which reply to you already.",
+                                   "What's the reply?", "read me the draft"])
+def test_which_reply_is_ready_reads_the_draft_out(asked):
+    """F266 (12-01 17:07): after "I have 1 reply ready …", "tell me which reply you have ready" went to Claude, which
+    didn't know the draft. Asking which reply means one by one: the draft is read out, then asked."""
+    community.set_mode(EVENTS, "draft")
+    groups = [{"name": EVENTS, "items": [sorted_item(1, "can_answer", "Asha", "At 5 pm."),
+                                         sorted_item(2, "needs_you", "Ravi")]}]
+
+    async def steps(conv, link):
+        whatsapp_reply.offer(groups)
+        assert await whatsapp_reply.handle(conv, asked, "voice")
+        assert conv.said[-2].startswith("2 to go. Events Team, Asha: When is the meeting?")
+        assert '"At 5 pm."' in conv.said[-1] and not link.asked  # read out and asked; nothing sent
+
+    run(steps)
+
+
+def test_claude_is_told_the_ready_drafts_and_the_offer_is_remembered(monkeypatch):
+    """F266: Claude's note about the check had only the spoken count ("1 reply ready"), not the draft. F269: the
+    offer wasn't in "said lately", so its words were never speech hints."""
+    from jarvis.services import delivery
+    community.set_mode(EVENTS, "draft")
+    groups = [{"name": EVENTS, "items": [sorted_item(1, "can_answer", "Asha", "At 5 pm."),
+                                         sorted_item(2, "needs_you", "Ravi")]}]
+
+    async def said(conv, text):
+        return True
+
+    async def no_auto(conv, groups, say):
+        return None
+
+    monkeypatch.setattr(whatsapp, "say", said)
+    monkeypatch.setattr(whatsapp_auto, "run", no_auto)
+    asyncio.run(whatsapp._tell(None, "One message needs you.", groups, groups))
+    snapshot = orchestrator.snapshot()
+    assert 'Ready reply to Events Team, Asha: When is the meeting? -> draft: "At 5 pm."' in snapshot
+    assert "Needs the user: Events Team, Ravi: When is the meeting?" in snapshot
+    lately = delivery.lately()[-1]
+    assert lately["text"] == "WhatsApp: I have 1 reply ready. And 1 message needs you. Send all, one by one, or later?"
+    assert "ready" in delivery.lately_terms() and "Asha" not in str(lately)  # Jarvis's words only, no chat data
+    orchestrator.focus("whatsapp_check", "")
+
+
 def test_auto_sends_without_asking_says_what_it_sent_and_keeps_the_rest_as_drafts():
     community.set_mode(EVENTS, "auto")
     groups = [{"name": EVENTS, "items": [sorted_item(1, "can_answer", "Asha", "At 5 pm."),

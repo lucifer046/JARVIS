@@ -52,7 +52,7 @@ Tools: `look_at_screen`, `click_at`, `drag_at`, `scroll_at`, `type_text`, `press
 ## 5. Phase 2 (not most important)
 | Feature | Source | Plan |
 |---|---|---|
-| ~~Coding-agent delegation~~ | Auren `herdr` tools | **moved to v1.34 (D182)**: see [coding-agents.md](../planning/coding-agents.md); part 1 (list, read, show) is `hands/herdr.py` + `actions/agents.py` |
+| ~~Coding-agent delegation~~ | Auren `herdr` tools | **moved to v1.34 (D182)**: see [coding-agents.md](../planning/coding-agents.md); agents run in their own terminal windows (D195, no herdr): `hands/coding_agents.py`, `hands/claude_sessions.py`, `hands/codex_sessions.py` + `actions/agents.py`, `actions/agent_jobs.py` |
 | **Spotify "play X"** | Auren `spotify_play` | MPRIS + `OpenUri` + vision on the green button + MPRIS verification |
 | ~~Excalidraw~~ | — | **skipped** |
 
@@ -83,7 +83,7 @@ Kayra's pattern: fake compositor + recording runner (unit tier never touches the
 | `hands/apps.py` | XDG entries with exact identity + aliases (files, terminal, browser, vs code …), open = focus or launch and wait, close and verify gone |
 | `hands/keymouse.py` | `wtype` typing (stdin) and shortcuts (one call), clipboard, uinput mouse click/scroll, `release_all()` for panic |
 | `hands/media.py` | MPRIS players via `gdbus`, volume on the real speaker Omarchy's keys and bar use (`omarchy-audio-output-sink` + `pactl`, F182; else `wpctl`) and the mic (`wpctl`), brightness (Omarchy script, ≥ 5 %), night light, do-not-disturb, clear notifications |
-| `hands/system.py` | Wi-Fi, Bluetooth, lock / sleep / shutdown / restart, power profile, device questions (battery, CPU temp/load, memory, disk, uptime, IP, top process, time) |
+| `hands/system.py` | Wi-Fi, Bluetooth, lock / sleep / shutdown / restart, power profile, device questions (battery, CPU temp/load, memory, disk, uptime, IP, top process, time); **No-lock mode** (D188): the flag the idle plugin reads and the self-ending `systemd-inhibit` sleep block; `hyprland.wake_screen()` closes Omarchy's screensaver before Jarvis uses the screen |
 | `hands/timers.py` | timers and reminders, saved across restarts, notification + spoken when due (not in standby or a call, v1.11) |
 | `hands/screen.py` (v1.11) | focused-window `grim` at 2×, grey + invert on dark themes, Tesseract word boxes, whole-phrase find, overlay excluded; screenshots you ask for (`~/.jarvis/data/screenshots`, newest 30); **screen peek** (v1.32, D177): `peek(workspace, app, fmt)` captures another workspace by switching there with the slide animation off and straight back (always in `finally`, the same window refocused), or one window by its box; refuses a locked PC, a minimized window and switching during a share; in memory only |
 Actions: `actions/desktop.py` (families A, B), `actions/system.py` (C–G) and `actions/screen.py` (L, v1.11: describe, read, copy text, click by text with risky words always asking, screenshots). Undo (M, v1.11): last 10 reversible actions from the last 5 minutes; irreversible ones say so. Sentences: `brain/fastpath/rules.py`. Probe: `python usertests/hands.py` (dry run) / `--live`. Not built yet: per-app volume, audio-output switch, display resolution/scale, screen recording, Bluetooth connect by name, reading notifications, "shut down in 30 minutes", layouts and "what's open where" beyond the list.
@@ -161,7 +161,7 @@ Most "desktop assistant" tutorials are written for X11 or Windows. On **Wayland*
 | Screenshots | `grim` · portal screenshot | grim ✅ (wlroots-style) | **`grim`/`slurp`** | fast, no dialog |
 | Media | `playerctl` · MPRIS over D-Bus | ✅ | **`playerctl`, gdbus fallback** | per-app, excludes Jarvis's own audio [doc] |
 | Volume/devices | `wpctl` (PipeWire) · `pactl` · `pamixer` | ✅ | **`wpctl`** | PipeWire-native [doc] |
-| Launch apps | `gtk-launch` · `uwsm-app` · `xdg-open` | ✅ | **XDG entries + `uwsm-app`** | exact identity, no fuzzy match (ended "open GitHub → Git GUI") [doc] |
+| Launch apps | `gtk-launch` · `uwsm-app` · `xdg-open` | ✅ | **XDG entries + `uwsm-app`** | exact identity, then without spaces/hyphens/"app" and the first whole words of one name (F206); no fuzzy match (ended "open GitHub → Git GUI") [doc] |
 
 ### 9.3 Why other automation approaches fail
 - **Fuzzy app matching** launches the wrong thing; exact XDG identity + ambiguity questions don't **[doc]**.

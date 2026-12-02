@@ -20,7 +20,7 @@ Auren avoids most of this with push-to-talk + a streaming model with `keyterms_p
 | Layer | What | From |
 |---|---|---|
 | L1 Capture | Own PipeWire capture, 16 kHz mono PCM, **raw audio kept in a ring buffer + optional on-disk debug clips** | new (fixes B9, enables everything below) |
-| L2 Bias before recognition | `keyterms` list auto-built from: installed apps, open windows, bookmarks, projects, contacts/chat names seen on screen, Chrome profiles, command words | Auren `vocab.py` + Kayra `screen_vocabulary.py` |
+| L2 Bias before recognition | `keyterms` list auto-built from: installed apps, open windows, bookmarks, projects, contacts/chat names seen on screen, Chrome profiles, command words; since F257 also the words of an alert Jarvis said in the last 12 hours ("port", "5173": `delivery.Item.terms`), first among the extras | Auren `vocab.py` + Kayra `screen_vocabulary.py` |
 | L3 Fallback recogniser | Cloud streaming (primary); local **CPU** model only when the cloud is unavailable (D43). Running both on the same audio is an **eval-harness check only**, not a runtime step (D44) | new |
 | L4 Conservative repair | **Phonetic match of low-confidence words against the live vocabulary** (D54; N-best is used only if the engine returns alternatives — cloud streaming likely does not, verify); **never a replacement dictionary**; only committed utterances can trigger controls | Kayra `transcript_repair.py` principles |
 | L5 Confidence gate | Low confidence on a *target name* (app, chat, file, profile) → ask "Did you mean X?" instead of acting. Short/stop-word targets ("on", "it", "well") are never names | Kayra B6 fix idea + Auren confirm pattern |
@@ -66,6 +66,9 @@ PipeWire mic ──► capture (sounddevice / pw-record, 16k mono, 20–50 ms fr
   When Groq says the speech was Hindi, Groq always wins, even when only AssemblyAI's words are a known command
   (F123: "battery kitni hai?" lost to "battery"). With the cloud's text in hand, Groq is waited for 1.5 s after
   release, or 3 s when the cloud is unsure (confidence below 0.8: Hindi it can't hear scores low; F124).
+- **No internet (F215):** speech is cloud only (D176), so when both engines fail with a network error (DNS,
+  unreachable; not a timeout or a refused key: `listen.no_network`) the turn is marked `offline` and Jarvis says
+  "Speech is unavailable: no internet." instead of "Sorry, I didn't catch that."
 - **Hindi names (F129):** a turn Groq labels Hindi / Urdu is also sent again as Hindi in the background; its
   Devanagari (song and film names as said, not Whisper's English look-alikes) is given to Claude before it answers
   (waited for up to 1.2 s) and its words to the voice. The merge model is `openai/gpt-oss-20b`.

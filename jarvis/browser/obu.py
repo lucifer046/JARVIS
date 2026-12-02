@@ -1,6 +1,6 @@
 """Backend A: Open Browser Use (OBU), the bridge to your real, logged-in Chrome (browser.md §3, D16, v1.20).
 
-How it works: the Open Browser Use extension (installed by Auren in your Chrome profiles) starts a native host
+How it works: the Open Browser Use extension (added once to your Chrome profiles) starts a native host
 that listens on a Unix socket in /tmp/open-browser-use, one socket per profile with a Chrome window open.
 Jarvis runs the `open-browser-use` command for each request (`--socket` = that profile's socket), so two
 profiles are never mixed up (Kayra bug B1).
@@ -24,11 +24,10 @@ import subprocess
 import time
 from pathlib import Path
 
-from jarvis.core import config, log
+from jarvis.core import config, log, paths
 
 logger = log.get("browser")
 
-AUREN_COPY = Path.home() / ".local/share/auren/obu/open-browser-use"  # where Auren installed it (pinned 1.1.0)
 SESSION = "jarvis"  # Jarvis's tab group in Chrome; tabs outside it are yours
 CACHE_S = 2.0  # a scan of the connected profiles is reused this long (each scan starts a program)
 CONNECT_WAIT_S = 25  # after opening a window in a profile, wait this long for its extension to connect
@@ -63,13 +62,15 @@ LAUNCH = _launch
 
 
 def binary() -> str:
-    """The open-browser-use program: the browser.obu_path setting, Auren's copy, or one on PATH."""
-    for candidate in (str(config.get("browser.obu_path") or ""), str(AUREN_COPY)):
+    """The open-browser-use program: the browser.obu_path setting, setup.py's copy (~/.jarvis/bin, D221), or one on
+    PATH."""
+    for candidate in (str(config.get("browser.obu_path") or ""), str(paths.folder("bin") / "open-browser-use")):
+        candidate = str(Path(candidate).expanduser()) if candidate else ""  # D201: the default starts with ~
         if candidate and Path(candidate).is_file():
             return candidate
     found = shutil.which("open-browser-use")
     if not found:
-        raise Unavailable("Open Browser Use isn't installed (Auren's setup installs it: `auren browser setup`)")
+        raise Unavailable("Open Browser Use isn't installed (run: python setup.py)")
     return found
 
 

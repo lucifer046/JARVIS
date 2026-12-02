@@ -154,6 +154,16 @@ def test_listener_cloud_path_repairs_unsure_names(monkeypatch):
     assert listen.CloudSession.made.keyterms == ["Rekha Verma", "IIKT"]  # vocab sent as keyterms
 
 
+def test_a_fairly_sure_cloud_turn_is_not_read_back(monkeypatch):
+    """F268 (12-01 16:05): "just go ahead" at 0.74 got "Did you say: just go ahead?". A second UNSURE_BELOW (0.8, for
+    waiting on Groq) had overwritten the 0.55 one; the wait has its own name now."""
+    heard = run_turn(monkeypatch, fake_cloud("just go ahead", confidence=0.74))
+    assert heard.engine == "cloud" and not heard.unsure
+    assert listen.UNSURE_BELOW == 0.55 and listen.WAIT_LONGER_BELOW == 0.8
+    from jarvis.brain.fastpath import control
+    assert control.match("Just go ahead.") == "yes"  # and the words themselves are a yes
+
+
 def test_known_group_names_are_added_to_the_keyterms(monkeypatch):
     """F1: "All Zonal Coordinators" was heard as "personal coordinators": the group names go to the cloud too,
     after your own vocabulary, and a failing name source never stops listening."""
@@ -235,6 +245,22 @@ def test_no_local_engine_runs_when_the_cloud_fails(monkeypatch):
     assert not hasattr(listen.Listener(), "local")
     with pytest.raises(ImportError):
         __import__("jarvis.stt.local")
+
+
+def test_no_internet_is_said_as_unavailable_not_unheard(monkeypatch):
+    """F215 (11-28 03:45): with DNS down both engines failed and seven turns got "Sorry, I didn't catch that".
+    A network failure marks the turn offline; a service's refusal (a bad key) does not."""
+    import socket
+
+    class NoNetwork(fake_cloud("")):
+        async def open(self):
+            """Fail like a lookup with no internet."""
+            raise socket.gaierror(-3, "Temporary failure in name resolution")
+
+    heard = run_turn(monkeypatch, NoNetwork)
+    assert heard.text == "" and heard.offline
+    assert not run_turn(monkeypatch, fake_cloud("", fail=True)).offline  # refused: not offline
+    assert not listen.no_network(TimeoutError()) and listen.no_network(OSError(101, "Network is unreachable"))
 
 
 def test_listener_reports_a_broken_mic(monkeypatch):

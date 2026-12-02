@@ -6,7 +6,10 @@
 
 > **Not to be mixed with the WhatsApp community assistant (D94, v1.19).** That feature has its own extension and package ([whatsapp.md](whatsapp.md)); this bridge and its site skills (including the WhatsApp L1 skill in v1.23) stay independent of it and are not changed for it.
 
-> **As built (v1.20, 2026-11-21, D133):** `browser/obu.py` runs Auren's pinned `open-browser-use` 1.1.0 once per
+> **Installed by setup.py (2026-12-02, D221):** `open-browser-use` 1.1.0 goes into `~/.jarvis/bin` and Chrome's link
+> file points to it; nothing of Auren's is needed. The extension is added by hand once per profile.
+
+> **As built (v1.20, 2026-11-21, D133):** `browser/obu.py` runs the pinned `open-browser-use` 1.1.0 once per
 > request (`--socket` of that profile, session "jarvis"; ~5-20 ms per call), `profiles --json --connected` maps
 > sockets to profiles, a profile with no window gets one (`--profile-directory`) and 25 s to connect;
 > `browser/profiles.py` reads Chrome/Chromium/Brave `Local State` each time, `find("study 2")` whole-name first,

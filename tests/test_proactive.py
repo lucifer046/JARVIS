@@ -14,7 +14,7 @@ from jarvis.actions.gate import Outcome
 from jarvis.core import config
 from jarvis.core.events import Bus
 from jarvis.hands import hyprland
-from jarvis.services import proactive
+from jarvis.services import care, proactive, suggest
 
 WORK = day.Seen("work", "Chrome", "Work", ("0x1", "Council agenda"))
 OTHER = day.Seen("other", "Code", "", ("0x2", "Code"))
@@ -165,8 +165,11 @@ def test_the_limit_is_off_unless_switched_on(watch):
 
 @pytest.fixture
 def chatty(watch):
-    """Proactive on (routines.proactive), the work limit off."""
+    """Proactive on (routines.proactive), the work limit off. No break is due unless a test says when you sat down
+    (F202: the tests look at "today 09:00", and after midnight the real start time made that 9 hours at the PC)."""
     config.set_value("routines.proactive", True)
+    config.set_value("routines.briefing_at", "first")  # D201: the default is 09:00; these tests are about the greeting
+    watch[0].present_since = float("inf")
     return watch
 
 
@@ -190,7 +193,9 @@ def test_the_morning_greeting_once_a_day(chatty, monkeypatch):
 
 
 def test_welcome_back_with_what_came_in(chatty, monkeypatch):
+    """v1.35's welcome counts the messages itself when v1.36's `messages` kind is off."""
     w, front = chatty
+    config.set_value("proactive.kinds", ["welcome"])
     day.mark("greeting")
     conv, now = FakeConv(), at(11)
     w.back = (now - 1800, 1800)  # back after half an hour away
@@ -200,7 +205,33 @@ def test_welcome_back_with_what_came_in(chatty, monkeypatch):
         look(conv, w, now)
     finally:
         inbox.NOTES.clear()
-    assert "back" in conv.said[-1] and "2 messages came in, on Telegram and WhatsApp" in conv.said[-1]
+    assert "back" in conv.said[-1] and "2 messages came in on Telegram and WhatsApp" in conv.said[-1]
+
+
+def test_the_welcome_back_says_what_was_held_while_you_were_away(chatty):
+    """D198: what came up while you were away (held by the delivery router) is in the welcome, as one summary,
+    together with the messages; it is not said a second time afterwards."""
+    from jarvis.services import delivery
+    w, front = chatty
+    day.mark("greeting")
+    conv, now = FakeConv(), at(11)
+    # F229: held ten minutes before the test's own "now" (11:00 today), never the real clock: after midnight the
+    # real time is more than proactive.hold_max_hours before 11:00, and the item was dropped as stale
+    delivery.STATE["held"].append(delivery.Item("agents", "Codex finished in site.", brief="Codex finished in site",
+                                                at=now - 600))
+    w.back = (now - 1800, 1800)
+    inbox.NOTES.append({"at": time.time(), "app": "WhatsApp", "who": "Asha"})
+    try:
+        asyncio.run(delivery.messages(conv, away=True))  # a look while you were away: the message is held
+        for item in delivery.STATE["held"]:  # F229: on the test's clock too (it was held "at" the real time)
+            item.at = now - 300
+        look(conv, w, now)
+    finally:
+        inbox.NOTES.clear()
+    assert conv.said[-1].endswith("While you were away: Codex finished in site, and a message came in on WhatsApp.")
+    assert conv.said[-1].startswith(("Welcome back, sir.", "Ah, you're back, sir.", "Good to have you back, sir."))
+    look(conv, w, now + 30)
+    assert len(conv.said) == 1 and delivery.STATE["held"] == []
 
 
 def test_a_break_after_ninety_minutes_and_the_gap_between_nudges(chatty):
@@ -229,12 +260,13 @@ def test_three_failures_of_one_action_and_not_now(chatty):
     w, front = chatty
     day.mark("greeting")
     conv, now = FakeConv(), at(16)
-    w.failures = [(now - 100, "worktime.reopen"), (now - 60, "worktime.reopen"), (now - 20, "worktime.reopen")]
+    w.failures = [(now - 100, "worktime.reopen", ""), (now - 60, "worktime.reopen", ""),
+                  (now - 20, "worktime.reopen", "")]
     look(conv, w, now)
     assert "3 times" in conv.said[-1] and "open the work tabs put away last time" in conv.said[-1].lower()
     assert registry.get("proactive.quiet").run({}).startswith("Very well, sir")
     assert day.quiet_today("failing")
-    w.failures, w.present_since = [(now + 1000, "worktime.reopen")] * 3, now + 1000  # (no break due either)
+    w.failures, w.present_since = [(now + 1000, "worktime.reopen", "")] * 3, now + 1000  # (no break due either)
     look(conv, w, now + proactive.GAP_S + 1000)
     assert len(conv.said) == 1  # quiet for the rest of the day
 
@@ -300,4 +332,107 @@ def test_no_habit_nudge_for_an_app_already_open_today(chatty):
     conv = FakeConv()
     look(conv, w, at(10, 6))
     assert conv.said == []
-    assert proactive.app_words("Chrome:Study") == "your Study profile" and proactive.app_words("code") == "VS Code"
+    assert suggest.app_words("Chrome:Study") == "your Study profile" and suggest.app_words("code") == "VS Code"
+
+
+def test_a_lecture_playing_behind_a_call_counts_as_study_but_work_stays_work(watch, monkeypatch):
+    # F201 (live 11-26): a lecture watched together with a friend over Meet; the call was in front, so "other"
+    from jarvis.hands import media
+    w, front = watch
+    conv, now = FakeConv(), time.time()
+    monkeypatch.setattr(media, "playing_track", lambda: ("WEB 2 fetch API", "WEB II"))
+    config.set_value("worktime.study_words", ["lecture", "WEB II"])  # the channel, added by the owner
+    front["seen"] = day.Seen("other", "Chrome", "Personal", ("0x3", "Meet - Study / Revision"))
+    look(conv, w, now)
+    assert day.today()["study"] == 30 and day.today()["other"] == 0
+    front["seen"] = WORK  # the limit can't be dodged by a lecture playing next to work
+    look(conv, w, now + 30)
+    assert day.today()["work"] == 30
+    monkeypatch.setattr(media, "playing_track", lambda: ("Some film trailer", "Movie Channel"))
+    front["seen"] = OTHER
+    look(conv, w, now + 60)
+    assert day.today()["other"] == 30
+
+
+def test_the_call_a_lecture_was_watched_in_stays_study_while_it_pauses(watch, monkeypatch):
+    """F253 (owner, 11-30 16:00): sharing a lecture over Meet; the lecture paused or ended (the player said
+    "Stopped"), and the call, named "Study / Revision", counted as other. It stays study while the call goes on."""
+    from jarvis.hands import media
+    w, front = watch
+    conv, now = FakeConv(), time.time()
+    meet = day.Seen("other", "Chrome", "Personal", ("0x3", "Meet - Study / Revision | Personal"))
+    playing, call = {"track": ("WEB 2 Week-6 Continued", "WEB II")}, {"on": True}
+    monkeypatch.setattr(media, "playing_track", lambda: playing["track"])
+    monkeypatch.setattr(media, "mic_in_use", lambda: call["on"])
+    config.set_value("worktime.study_words", ["lecture", "WEB II"])
+    front["seen"] = meet
+    look(conv, w, now)  # the lecture plays: study
+    playing["track"] = ("", "")  # paused, ended, or a friend shares
+    look(conv, w, now + 30)
+    assert day.today()["study"] == 60 and day.today()["other"] == 0
+    call["on"] = False  # the call is over: the same window is no longer study
+    look(conv, w, now + 60)
+    assert day.today()["other"] == 30
+    call["on"] = True  # another window in a call, with no lecture seen behind it, is not study
+    front["seen"] = day.Seen("other", "Chrome", "Personal", ("0x9", "Meet - Movie night | Personal"))
+    look(conv, w, now + 90)
+    assert day.today()["other"] == 60
+
+
+# ---------- D198 part 11: pick up where you left off ----------
+
+def test_the_welcome_back_says_what_you_were_on(chatty):
+    w, front = chatty
+    day.mark("greeting")
+    conv, now = FakeConv(), at(11)
+    w.back, w.left = (now - 1800, 1800), ("Chrome", "Study", "DBMS Quiz 3 | Study - Google Chrome")
+    look(conv, w, now)
+    assert conv.said[-1].endswith("You were on DBMS Quiz 3 in your Study profile.")
+    assert w.left == ()  # said once
+
+
+@pytest.mark.parametrize("left, said", [
+    (("Chrome", "Personal", "Inbox (12) - me@gmail.com - Gmail - Google Chrome"), "You were on Chrome."),
+    (("web.whatsapp.com", "", "Asha"), "You were on WhatsApp."),
+    (("code", "", "proactive.py - Jarvis - Visual Studio Code"),
+     "You were on proactive.py - Jarvis - Visual Studio Code."),
+    (("screensaver", "", ""), ""),
+])
+def test_a_private_title_is_never_said(left, said):
+    assert proactive.left_on(left) == said
+
+
+def test_going_away_remembers_the_window_in_front(watch, monkeypatch):
+    w, front = watch
+    conv = FakeConv()
+    monkeypatch.setattr(hyprland, "cursor_pos", lambda: (0, 0))  # nothing moves: away after five minutes
+    look(conv, w, at(10))
+    look(conv, w, at(10, 6))
+    assert w.left == ("Chrome", "Work", "Council agenda")
+
+
+# ---------- D198 part 12: failure with a fix ----------
+
+def test_a_known_cause_is_said_instead_of_three_times(chatty):
+    w, front = chatty
+    day.mark("greeting")
+    conv, now = FakeConv(), at(16)
+    message = "That didn't work: I can't control Chrome (Study): Open Browser Use isn't installed there"
+    w.failures = [(now - n, "browser.open", message) for n in (100, 60, 20)]
+    look(conv, w, now)
+    assert conv.said[-1].startswith("That keeps failing because Chrome's control extension")
+
+
+def test_a_known_cause_with_a_fix_is_offered_yes_or_no(chatty):
+    w, front = chatty
+    day.mark("greeting")
+    conv, now = FakeConv(), at(16)
+    w.failures = [(now - n, "whatsapp.send", "WhatsApp isn't open, so I didn't look there.") for n in (90, 50, 10)]
+    look(conv, w, now)
+    assert conv.asked == [("app.open", "That keeps failing because WhatsApp isn't open, sir. Shall I open it?",
+                           "proactive")]
+    assert conv.said == [] and w.fix == ()
+
+
+def test_an_unknown_failure_keeps_the_v135_line():
+    assert care.known_cause("the page didn't load") is None

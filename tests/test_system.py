@@ -289,6 +289,8 @@ def test_dry_run_describes_changes_but_still_reads():
                                         ("is htop installed", "sys.packages"), ("docker status", "docker.status"),
                                         ("did i push my parser project", "git.status"),
                                         ("run a security check", "system.security"),
+                                        ("what's listening on port 5173", "system.ports"),  # F259
+                                        ("which ports are open", "system.ports"),
                                         ("search my notes for eigenvalues", "notes.search"),
                                         ("send buy milk to my phone", "phone.push"),
                                         ("reboot my laptop", "power.action")])  # F115
@@ -303,3 +305,6 @@ def test_python_programs_are_named_by_what_they_run():
     assert diagnose.program_name("python3", "python3\0/opt/tools/sync.py\0--fast\0") == "python sync.py"
     assert diagnose.program_name("python3", "") == "python3"  # cmdline unreadable (another user's process)
     assert diagnose.program_name("chrome", "chrome\0--type=renderer\0") == "chrome"
+    # F259: node's /proc name is its thread name; the script says what it is
+    assert diagnose.program_name("node-MainThread", "node\0/home/me/ui/node_modules/.bin/vite\0") == "node vite"
+    assert diagnose.program_name("node-MainThread", "") == "node-MainThread"

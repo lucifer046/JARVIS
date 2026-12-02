@@ -23,6 +23,7 @@ import 'pc.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 /// "12 KB", "3.4 MB".
 String fileSize(num bytes) {
@@ -37,15 +38,61 @@ String fileSize(num bytes) {
   return '${value < 10 ? value.toStringAsFixed(1) : value.round()} ${units[unit]}';
 }
 
-/// "25 Nov" from seconds since 1970 ("17:45" when it is today).
-String fileDate(num seconds) {
+/// A file's date in plain words (D207): "Today", "Yesterday", "27 Nov", "27 Nov 2025" (never a clock time: a
+/// folder touched at midnight read "00:00").
+String friendlyDate(num seconds, DateTime now) {
   final t = DateTime.fromMillisecondsSinceEpoch((seconds * 1000).round());
-  final now = DateTime.now();
-  if (t.year == now.year && t.month == now.month && t.day == now.day) {
-    return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-  }
+  final day = DateTime(t.year, t.month, t.day), today = DateTime(now.year, now.month, now.day);
+  final back = today.difference(day).inDays;
+  if (back == 0) return 'Today';
+  if (back == 1) return 'Yesterday';
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   return '${t.day} ${months[t.month - 1]}${t.year == now.year ? '' : ' ${t.year}'}';
+}
+
+/// One row of a folder (D207): a tile tinted by the kind of file with its icon, the name, then its date and (for a
+/// file) its size on the right; a bar under it while it downloads.
+class FileRow extends StatelessWidget {
+  const FileRow({super.key, required this.row, required this.onTap, this.onLongPress, this.progress});
+  final Map<String, dynamic> row; // the PC's {name, dir, size, modified}
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress; // a file: move it to the PC's trash (asks first)
+  final double? progress; // 0..1 while it downloads
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final name = '${row['name']}', dir = row['dir'] == true;
+    final kind = fileKindOf(name, folder: dir);
+    final date = friendlyDate(row['modified'] as num? ?? 0, DateTime.now());
+    final meta = TextStyle(fontSize: 11.5, color: look.ink3, fontFeatures: const [FontFeature.tabularFigures()]);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            tintTile(fileIcon(kind), fileTint(kind, look)),
+            const SizedBox(width: 12),
+            Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: look.ink))),
+            const SizedBox(width: 8),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text(date, style: meta),
+              if (!dir) Text(fileSize(row['size'] as num? ?? 0), style: meta),
+            ]),
+          ]),
+          if (progress != null) Padding(
+            padding: const EdgeInsets.only(top: 6, left: 44),
+            child: LinearProgressIndicator(value: progress, minHeight: 3, color: look.reactor,
+                backgroundColor: look.line),
+          ),
+        ]),
+      ),
+    );
+  }
 }
 
 class FilesPage extends StatefulWidget {
@@ -166,7 +213,7 @@ class _FilesPageState extends State<FilesPage> {
       backgroundColor: Colors.transparent,
       builder: (sheet) => SafeArea(child: Padding(
         padding: const EdgeInsets.all(10),
-        child: Surface(kind: Kind.sheet, padding: const EdgeInsets.all(18), child: Column(
+        child: Surface(kind: Kind.popup, padding: const EdgeInsets.all(18), child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -176,7 +223,7 @@ class _FilesPageState extends State<FilesPage> {
             Text('Moved to the PC\'s trash, never deleted for good. Jarvis asks first.',
                 style: TextStyle(fontSize: 12.5, color: Look.of(sheet).ink2)),
             const SizedBox(height: 14),
-            PressButton(label: 'Move to trash', icon: Icons.delete_outline_rounded,
+            PressButton(label: 'Move to trash', icon: AppIcons.trash,
                 onTap: () => Navigator.pop(sheet, true)),
           ],
         )),
@@ -214,8 +261,9 @@ class _FilesPageState extends State<FilesPage> {
     _open(_folder, parts.join('/'));
   }
 
-  /// The tab: a question, folder pills, path, the rows, the saved file, Send to PC. (The phone's Back goes up one
-  /// folder through [FilesPage.back], which home.dart's Back handling asks first.)
+  /// The tab (D207): a question, the folder switch with the send-to-PC key beside it, the path bar, the rows in one
+  /// card, the saved file. (The phone's Back goes up one folder through [FilesPage.back], which home.dart's Back
+  /// handling asks first.)
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
@@ -223,53 +271,75 @@ class _FilesPageState extends State<FilesPage> {
       // a trash question asked from here shows here (yes needs the fingerprint)
       ListenableBuilder(listenable: widget.jarvis, builder: (context, _) => Column(children: [
         for (final q in widget.jarvis.questions)
-          Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 0), child: QuestionCard(q, onAnswer: widget.onAnswer)),
+          Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 0), child: ApprovalSlip(q, onAnswer: widget.onAnswer)),
       ])),
-      _folderChips(look),
+      _topRow(look),
       _pathBar(look),
       Expanded(child: _list(look)),
+      if (_sending != null)
+        Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 0), child: Text(
+            'Sending… ${((_sending ?? 0) * 100).round()}%', style: TextStyle(fontSize: 12.5, color: look.ink2))),
       if (_saved case final saved?) _savedBar(look, saved),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        child: PressButton(
-          label: _sending == null ? 'Send to PC' : 'Sending… ${((_sending ?? 0) * 100).round()}%',
-          icon: Icons.upload_rounded, strong: true, onTap: _sending == null ? _send : null),
-      ),
+      const SizedBox(height: 12),
     ]);
   }
 
-  /// The shared folders as pills; the open one lit.
-  Widget _folderChips(Look look) => SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+  /// The PC's shared folders as one switch (D207: it was a row of pills), and a round dark key beside it that sends
+  /// a phone file to the PC's Downloads/From phone (it replaced the "Send to PC" button under the list).
+  Widget _topRow(Look look) => Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 4),
         child: Row(children: [
-          for (final f in _folders)
-            Padding(padding: const EdgeInsets.only(right: 8), child: GestureDetector(
-              onTap: () => _open(f, ''),
-              child: Surface(
-                kind: f == _folder ? Kind.strong : Kind.btn,
-                height: 38,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                // centred: a bare Text was stretched to the pill's height and drew its words at the top (the owner)
-                child: Center(widthFactor: 1, child: Text(f, style: TextStyle(fontSize: 13.5,
-                    fontWeight: FontWeight.w600, color: f == _folder ? look.strongInk : look.ink))),
-              ),
+          Expanded(child: _folders.isEmpty ? const SizedBox(height: 44) : Seg<String>(
+              choices: [for (final f in _folders) Choice(f, f)], value: _folder.isEmpty ? _folders.first : _folder,
+              onChanged: (f) => _open(f, ''))),
+          const SizedBox(width: 8),
+          Semantics(button: true, enabled: _sending == null, label: 'Send a file to the PC', child: GestureDetector(
+            onTap: _sending == null ? _send : null,
+            behavior: HitTestBehavior.opaque,
+            child: ExcludeSemantics(child: Surface(
+              kind: look.dark ? Kind.strong : Kind.choc, width: 44, height: 44,
+              child: Center(child: Icon(AppIcons.upload, size: 19,
+                  color: look.dark ? look.strongInk : look.onChoc)),
             )),
+          )),
         ]),
       );
 
-  /// "Documents / Taxes 2026" with Up.
-  Widget _pathBar(Look look) => Padding(
-        padding: const EdgeInsets.fromLTRB(6, 2, 14, 2),
-        child: Row(children: [
-          IconButton(tooltip: 'Up', onPressed: _path.isEmpty ? null : _up,
-              icon: Icon(Icons.arrow_upward_rounded, color: _path.isEmpty ? look.ink3 : look.ink)),
-          Expanded(child: Text(_path.isEmpty ? _folder : '$_folder / ${_path.replaceAll('/', ' / ')}',
-              overflow: TextOverflow.ellipsis, style: monoStyle(look, size: 12, colour: look.ink2))),
-          if (_loading) SizedBox(width: 16, height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: look.reactor)),
-        ]),
-      );
+  /// Where you are, part by part ("‹  Documents › Taxes 2026"): the chevron goes up one folder, a part goes back
+  /// to it. It replaced the duplicated "Documents" row and its monospace path (D207).
+  Widget _pathBar(Look look) {
+    final parts = _path.isEmpty ? <String>[] : _path.split('/');
+    final crumb = TextStyle(fontSize: 13, color: look.ink2);
+    return Padding(
+      key: const ValueKey('path-bar'),
+      padding: const EdgeInsets.fromLTRB(8, 4, 14, 4),
+      child: Row(children: [
+        // F251: at a folder's top there is nowhere to go up to, so no chevron (a dimmed one looked broken); the
+        // space stays, so the folder's name doesn't jump when you open a folder inside it
+        SizedBox(width: 36, height: 36, child: _path.isEmpty ? null : Semantics(button: true, label: 'Up',
+            child: GestureDetector(onTap: _up, behavior: HitTestBehavior.opaque, child: Center(
+                child: ExcludeSemantics(child: Icon(AppIcons.left, size: 20, color: look.ink)))))),
+        // a short path starts at the left; a long one scrolls so its end (where you are) shows
+        Expanded(child: LayoutBuilder(builder: (context, box) => SingleChildScrollView(
+            scrollDirection: Axis.horizontal, reverse: true, child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: box.maxWidth), child: Row(children: [
+          GestureDetector(onTap: parts.isEmpty ? null : () => _open(_folder, ''),
+              child: Text(_folder, style: parts.isEmpty ? crumb.copyWith(fontWeight: FontWeight.w600, color: look.ink) : crumb)),
+          for (final (i, part) in parts.indexed) ...[
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Icon(AppIcons.right, size: 14, color: look.ink3)),
+            GestureDetector(
+              onTap: i == parts.length - 1 ? null : () => _open(_folder, parts.take(i + 1).join('/')),
+              child: Text(part, style: i == parts.length - 1
+                  ? crumb.copyWith(fontWeight: FontWeight.w600, color: look.ink) : crumb),
+            ),
+          ],
+        ]))))),
+        if (_loading) SizedBox(width: 16, height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2, color: look.reactor)),
+      ]),
+    );
+  }
 
   /// The rows in one card: folders first (as the PC sends them), each with its size and date.
   Widget _list(Look look) {
@@ -280,42 +350,26 @@ class _FilesPageState extends State<FilesPage> {
       return Center(child: Text(words,
           style: TextStyle(color: look.ink3)));
     }
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      itemCount: _rows.length,
-      separatorBuilder: (_, _) => Divider(height: 1, color: look.line),
-      itemBuilder: (context, i) {
-        final row = _rows[i];
-        final name = '${row['name']}';
-        final dir = row['dir'] == true;
-        final progress = _progress[name];
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => dir ? _open(_folder, _inside(name)) : _download(name),
-          onLongPress: dir ? null : () => _trashMenu(name),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Row(children: [
-                Icon(dir ? Icons.folder_rounded : Icons.insert_drive_file_outlined, size: 22,
-                    color: dir ? look.amber : look.ink2),
-                const SizedBox(width: 12),
-                Expanded(child: Text(name, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 14.5, color: look.ink))),
-                const SizedBox(width: 8),
-                Text(dir ? fileDate(row['modified'] as num? ?? 0)
-                    : '${fileSize(row['size'] as num? ?? 0)} · ${fileDate(row['modified'] as num? ?? 0)}',
-                    style: monoStyle(look, size: 11, colour: look.ink3)),
-              ]),
-              if (progress != null) Padding(
-                padding: const EdgeInsets.only(top: 6, left: 34),
-                child: LinearProgressIndicator(value: progress, minHeight: 3, color: look.reactor,
-                    backgroundColor: look.line),
-              ),
-            ]),
-          ),
-        );
-      },
+    // the rows in one raised card
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
+      child: Surface(
+        kind: Kind.card,
+        padding: EdgeInsets.zero,
+        child: ClipRRect(borderRadius: BorderRadius.circular(rCard), child: ListView.separated(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+          itemCount: _rows.length,
+          separatorBuilder: (_, _) => Divider(height: 1, color: look.line),
+          itemBuilder: (context, i) {
+            final row = _rows[i];
+            final name = '${row['name']}';
+            final dir = row['dir'] == true;
+            return FileRow(row: row, progress: _progress[name],
+                onTap: () => dir ? _open(_folder, _inside(name)) : _download(name),
+                onLongPress: dir ? null : () => _trashMenu(name));
+          },
+        )),
+      ),
     );
   }
 
@@ -326,9 +380,12 @@ class _FilesPageState extends State<FilesPage> {
           children: [
             Expanded(child: Text('${saved.name} is in Download/Jarvis', maxLines: 2, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 13, color: look.onChoc))),
-            PressButton(label: 'Open', height: 40, onTap: () => _try(() => openFile(saved.uri, saved.mime))),
+            // one width for both (D189): side by side, they read as a pair
+            SizedBox(width: 84, child: PressButton(label: 'Open', height: 40,
+                onTap: () => _try(() => openFile(saved.uri, saved.mime)))),
             const SizedBox(width: 6),
-            PressButton(label: 'Share', height: 40, onTap: () => _try(() => shareFile(saved.uri, saved.mime))),
+            SizedBox(width: 84, child: PressButton(label: 'Share', height: 40,
+                onTap: () => _try(() => shareFile(saved.uri, saved.mime)))),
           ],
         )),
       );

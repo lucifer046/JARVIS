@@ -16,6 +16,7 @@
 <script src="../../extension/jarvis-whatsapp/selectors.js"></script>
 <script src="../../extension/jarvis-whatsapp/people.js"></script>
 <script src="../../extension/jarvis-whatsapp/content.js"></script>
+<script src="../../extension/jarvis-whatsapp/closing.js"></script>
 <script src="../../extension/jarvis-whatsapp/sending.js"></script>
 <script src="../../extension/jarvis-whatsapp/editing.js"></script>
 <script src="../../extension/jarvis-whatsapp/probe.js"></script>
@@ -155,6 +156,7 @@ function fakeEditDialog(m) {
   // WhatsApp's "Edit message" window: the old words in an editable box, a tick to save, a close button.
   const el = document.createElement("div");
   el.setAttribute("role", "dialog");
+  el.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,.4)";  // over the whole app, as WhatsApp's
   el.id = "edit";
   el.innerHTML = `<div contenteditable="true" data-lexical-editor="true">${m.text}</div>
       <button aria-label="Close" id="edit-close"><span>wds-ic-close</span></button>
@@ -170,10 +172,21 @@ function fakeEditDialog(m) {
 }
 
 function fakeStuckWindow() {
-  // A window with no Cancel button (only "Got it"): Jarvis must name it, never press Escape.
+  // A window with no Cancel button (only "Got it"), over the whole app as WhatsApp draws one: Jarvis must name it,
+  // never press Escape.
   const el = document.createElement("div");
   el.setAttribute("role", "dialog");
+  el.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,.4)";
   el.innerHTML = `<button>Got it</button>`;
+  document.body.appendChild(el);
+}
+
+function fakeNewMessagePopup() {
+  // F239: the small popup a new message in another chat brings up, in a corner, not over the open chat.
+  const el = document.createElement("div");
+  el.setAttribute("role", "dialog");
+  el.style.cssText = "position:fixed; right:0; top:0; width:160px; height:40px";
+  el.innerHTML = `<button>Asha : Tech Wing</button>`;
   document.body.appendChild(el);
 }
 
@@ -221,6 +234,7 @@ function fakeCloseMenu() { const el = q("#menu"); if (el) el.remove(); }
 function fakeDeleteDialog() {
   const el = document.createElement("div");
   el.setAttribute("role", "dialog");
+  el.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,.4)";  // over the whole app, as WhatsApp's
   el.id = "dialog";
   el.innerHTML = `<button id="everyone">Delete for everyone</button><button>Delete for me</button><button id="cancel">Cancel</button>`;
   q("#everyone", el).onclick = () => {

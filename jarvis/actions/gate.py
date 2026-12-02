@@ -17,18 +17,19 @@ import secrets
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from jarvis.actions import policy, registry
 from jarvis.actions.registry import Action
 from jarvis.core import config, log, paths
-from jarvis.hands import hyprland
+from jarvis.hands import hyprland, system
 from jarvis.hands import tools as hand_tools
 
 logger = log.get("actions")
 TOKEN_TTL_S = 300
 UNDO_DEPTH = 10  # hands.md: the last 10 reversible actions …
 QUIET_KINDS = ("share.start",)  # F103: a share takes ~10 s and the owner wants it silent until "started"
+LEAVING_KINDS = ("power.action", "session.lock")  # D198 part 16: before these, what is still going on is said
 SHOWN_KINDS = policy.READ_BACK  # D182: at "free" the prompt is shown on the screens for 3 s, nothing is spoken
 SLOW_S = 2.5  # F49: an action still running after this long says "Working on it" once
 UNDO_MAX_AGE_S = 300  # … from the last 5 minutes (older ones are no longer what you mean by "undo")
@@ -47,6 +48,9 @@ BRAIN_ORIGINS = {"claude", "sonnet", "coding", "groq", "local", "share"}
 # copy in the focused window, so they are refused while it is WhatsApp (a typed Enter there sends a message
 # past the community boundary, the modes and the read-back). Reading the screen and scrolling stay allowed.
 TOUCHES_FOCUS = {"input.type", "input.keys", "mouse.click", "screen.click", "screen.copy_text"}
+# D188: actions that work on what is shown. The screensaver is closed first (pictures close it themselves, in
+# hands/screen.py), so Jarvis can work while you are away and the first key or click isn't lost on it
+USES_SCREEN = ("app.", "window.", "windows.", "workspace.", "input.", "mouse.", "screen.")
 BROWSERS = ("google-chrome", "chromium", "brave", "firefox")
 NO_WHATSAPP = ("WhatsApp is only handled by the WhatsApp assistant (ask me to reply or send a message there), "
                "so I won't click or type in WhatsApp")
@@ -97,6 +101,10 @@ class Gate:
         self.dry_run = False
         # F147: the origin of the turn running now ("" when none), set by the conversation
         self.turn_origin: Callable[[], str] = lambda: ""
+        # D198 part 16: before a shutdown, a sleep or a lock, a note of what is still going on ("Before you go, sir:
+        # Codex is still working."). Called as before_leaving(kind, args, kinds of the open questions) in a worker
+        # thread; '' = nothing to say. Set by main.py (services/care.py); None in tests and usertests
+        self.before_leaving: Callable[[str, dict, list[str]], str] | None = None
 
     # ---------- submit ----------
 
@@ -130,6 +138,9 @@ class Gate:
             except Exception as error:
                 return self._finish(action, "CHECK", str(error),
                                     Outcome("failed", f"That didn't work: {error}", kind=action.kind))
+        note = await self._leaving(action)
+        if note and verdict.decision == "COUNTDOWN":  # part 16: something is still going on, so ask instead of
+            verdict = replace(verdict, decision="CONFIRM")  # counting down: you can say no (stricter, never looser)
         if verdict.decision == "COUNTDOWN" and self.countdown is not None:
             self._audit(action, "COUNTDOWN", verdict.reason, "said")
             if not await self.countdown(f"{words[:1].upper()}{words[1:]}", action.kind in QUIET_KINDS,
@@ -137,13 +148,28 @@ class Gate:
                 self._audit(action, "CANCELLED", "user said stop during the countdown", "not run")
                 return Outcome("failed", "Okay, I won't.", kind=action.kind)  # not a mishap: the owner's choice
             return await self._run(action)
+        question = f"{note} " * bool(note) + f"{words[:1].upper()}{words[1:]}?"  # part 16: the note goes first
         if verdict.decision == "FINGERPRINT":  # D174: a phone at "free": its fingerprint is the go-ahead
-            return self.ask([action], f"{words[:1].upper()}{words[1:]}?", action.origin, verdict.reason,
-                            fingerprint=True)
+            return self.ask([action], question, action.origin, verdict.reason, fingerprint=True)
         if verdict.decision in ("CONFIRM", "COUNTDOWN"):
-            return self.ask([action], f"{words[:1].upper()}{words[1:]}?", action.origin, verdict.reason)
+            return self.ask([action], question, action.origin, verdict.reason)
         self._audit(action, "ALLOW", verdict.reason, "running")
-        return await self._run(action)
+        outcome = await self._run(action)
+        if note and outcome.status == "done":  # a lock runs at once: the note is said with it
+            outcome = replace(outcome, message=f"{note} {outcome.message}")
+        return outcome
+
+    async def _leaving(self, action: Action) -> str:
+        """Part 16's note before a shutdown, a sleep or a lock ('' for any other action, or nothing going on)."""
+        if self.before_leaving is None or action.kind not in LEAVING_KINDS:
+            return ""
+        waiting = [p.actions[0].kind for p in self.pending.values() if p.actions]
+        try:
+            return await asyncio.get_running_loop().run_in_executor(None, self.before_leaving, action.kind,
+                                                                    action.args, waiting)
+        except Exception as error:  # a bad look must never stand in the way of a shutdown
+            logger.info("before leaving: %s", error)
+            return ""
 
     def ask(self, actions: list[Action], question: str, origin: str, reason: str = "",
             on_yes: Callable[[], Awaitable[str]] | None = None, fingerprint: bool = False) -> Outcome:
@@ -240,6 +266,7 @@ class Gate:
             self._audit(action, "UNDO", str(error), "failed")
             return Outcome("failed", f"I couldn't undo that: {error}", kind=action.kind)
         self._audit(action, "UNDO", "user asked", "done")
+        self._tell_no_lock(action.kind)
         self.publish("action", kind=action.kind, status="undone", message=f"Undid: {spec.describe(action.args)}")
         return Outcome("done", f"Undone: {spec.describe(action.args)}.", kind=action.kind)
 
@@ -249,6 +276,8 @@ class Gate:
         """Snapshot (for undo) -> run -> verify, all in a worker thread (actions may be slow, D59)."""
         spec = registry.get(action.kind)
         loop = asyncio.get_running_loop()
+        if action.kind.startswith(USES_SCREEN):  # before the WhatsApp check: it looks at the window in front
+            await loop.run_in_executor(None, hyprland.wake_screen)
         # checked here, just before running (also after a yes): the window in front may have changed since
         if action.kind in TOUCHES_FOCUS and await loop.run_in_executor(None, _whatsapp_in_front, action):
             return self._finish(action, "DENY", "WhatsApp is in front",
@@ -286,9 +315,15 @@ class Gate:
     def _finish(self, action: Action, decision: str, reason: str, outcome: Outcome) -> Outcome:
         """Audit the end of an action and tell the UIs."""
         self._audit(action, decision, reason, outcome.status)
+        self._tell_no_lock(action.kind)
         self.publish("action", kind=action.kind, status=outcome.status, message=outcome.message,
                      origin=action.origin)
         return outcome
+
+    def _tell_no_lock(self, kind: str) -> None:
+        """After No-lock mode changed (run or undone): its end time (0 = off) to the UIs, as a setting (D188)."""
+        if kind == "session.no_lock":
+            self.publish("setting", key="no_lock", value=system.no_lock_until())
 
     def _expire(self) -> None:
         """Forget questions older than TOKEN_TTL_S."""

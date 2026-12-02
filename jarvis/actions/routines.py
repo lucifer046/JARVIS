@@ -22,6 +22,7 @@ import shutil
 import time
 from collections import Counter
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from jarvis.actions import day, memory
 from jarvis.actions.registry import Spec, register
@@ -98,6 +99,26 @@ def battery() -> tuple[int | None, bool]:
     text = system.battery()
     found = re.search(r"(\d+) %", text)
     return (int(found.group(1)) if found else None), "discharging" in text
+
+
+POWER_SUPPLY = Path("/sys/class/power_supply")  # tests point it at a fake folder
+
+
+def battery_drain() -> tuple[float, float] | None:
+    """(what is left, how fast it goes per hour) in one unit, while the battery is discharging; None on mains, with
+    no battery, or when it doesn't say (v1.36 part 6, D198). Laptops report energy (µWh) and power (µW), or charge
+    (µAh) and current (µA), as this ASUS does: either pair gives the hours left as left / rate."""
+    for bat in sorted(POWER_SUPPLY.glob("BAT*")):
+        try:
+            if (bat / "status").read_text().strip() != "Discharging":
+                return None
+            for left, rate in (("energy_now", "power_now"), ("charge_now", "current_now")):
+                if (bat / left).exists() and (bat / rate).exists():
+                    amount, speed = float((bat / left).read_text()), abs(float((bat / rate).read_text()))
+                    return (amount, speed) if speed > 0 else None
+        except (OSError, ValueError):
+            return None
+    return None
 
 
 def cpu_hot() -> int | None:
@@ -199,7 +220,8 @@ def alerts(state: dict, now: float | None = None) -> list[str]:
     now = now or time.time()
     found = []
     level, draining = battery()
-    if level is not None and level <= BATTERY_LOW and draining:
+    # v1.36 part 6: when the battery says how fast it drains, the watcher says the minutes left instead
+    if level is not None and level <= BATTERY_LOW and draining and battery_drain() is None:
         found.append(("battery", f"Battery's at {level} percent, sir. I'd plug in soon."))
     try:
         usage = shutil.disk_usage(str(paths.home()))

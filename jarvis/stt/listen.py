@@ -45,7 +45,9 @@ GRACE_S = 0.25  # D132: after Groq answers, the cloud gets this much longer to s
 SECOND_WAIT_S = 1.5  # F85: with the cloud's text in hand, Groq is waited for at most this long after release
 # F124 (11-21 20:39): "Maths ki class kal subah hai" (9.8 s, cloud 0.72) came from Groq at 1.6 s and was
 # dropped for the cloud's "send a maths". When the cloud is unsure (Hindi it can't hear scores low), wait longer
-UNSURE_WAIT_S, UNSURE_BELOW = 3.0, 0.8
+# (F268: its own name. It was `UNSURE_BELOW` too, which overwrote the 0.55 above, so every cloud-only turn under 0.8
+# was read back: "just go ahead" at 0.74 got "Did you say: just go ahead?")
+UNSURE_WAIT_S, WAIT_LONGER_BELOW = 3.0, 0.8
 #   (131 turns on 11-21: median 0.46 s, 99 % within 0.87 s, one over 1.5 s; a hang used to cost the full 3 s)
 QUIET_TAIL_S = 0.25  # F48: the last 0.25 s before the key came up already quiet = you had finished: no tail
 QUIET_GAP_S = 0.15  # F48: otherwise the tail ends at the first 0.15 s of quiet (at most stt.tail_s)
@@ -67,6 +69,14 @@ class Heard:
     cloud: str = ""  # what AssemblyAI alone heard (before the referee), for the measurement
     second: dict = field(default_factory=dict)  # Groq Whisper's answer: text, language, ms, junk (D132)
     referee: str = ""  # why this text was chosen ("both agree", "the cloud heard nothing" …)
+    offline: bool = False  # F215: nothing heard because no speech service could be reached (no network)
+
+
+def no_network(error: BaseException) -> bool:
+    """F215: is this error "the internet can't be reached" (DNS failed, host unreachable), not slow or refused?
+    A timeout is an OSError too since Python 3.11, but it means slow, not offline. A plain ConnectionError is what
+    cloud.py and whisper.py raise when a service refuses (a bad key), so it is not offline either."""
+    return isinstance(error, OSError) and not isinstance(error, TimeoutError) and type(error) is not ConnectionError
 
 
 def _quiet(pcm: bytes | bytearray) -> bool:
@@ -260,6 +270,7 @@ class Listener:
         heard.timings["mic_open"] = getattr(self.source, "opened_ms", None)
         self.source = None
         words: list[dict] | None = None
+        cloud_offline = False  # F215: the cloud failed because the network is down
         loud_enough = (heard.mic.get("peak_db") or -99) > SPEECH_PEAK_DB  # quieter all through = nobody spoke
 
         # 1. the cloud, if it was asked for and is (or becomes) connected in time
@@ -282,6 +293,7 @@ class Listener:
                     words = result["words"]
             except Exception as error:  # no network, refused, dropped, too slow: Groq's text (if any) is used
                 heard.note = f"cloud failed ({type(error).__name__}: {error})"
+                cloud_offline = no_network(error)
                 # F16: the type too (a TimeoutError has no text, and the log line was blank, 11-19 17:06)
                 logger.warning("cloud speech failed: %s: %s", type(error).__name__, error)
                 self.connecting.cancel()
@@ -291,6 +303,8 @@ class Listener:
         # 1b. the second ear and the referee (D132)
         if second:
             words = await self._referee(heard, second, words)
+        # F215: nothing heard and no engine could be reached: the turn says "unavailable", not "didn't catch that"
+        heard.offline = not heard.text and cloud_offline and (second is None or heard.second.get("offline", False))
 
         # 2. names and confidence (layers L4 + L5)
         heard.raw = heard.text
@@ -368,7 +382,7 @@ class Listener:
         slow = False
         try:
             if cloud_text:  # F85: the cloud has words, so a slow Groq is not waited for past SECOND_WAIT_S
-                budget = UNSURE_WAIT_S if confidence is None or confidence < UNSURE_BELOW else SECOND_WAIT_S
+                budget = UNSURE_WAIT_S if confidence is None or confidence < WAIT_LONGER_BELOW else SECOND_WAIT_S
                 left = max(0.2, budget - (start - self.released))
                 answer = await asyncio.wait_for(asyncio.shield(second), left)
             else:  # nothing else heard words: Groq gets its full stt.second_timeout_s
@@ -380,7 +394,7 @@ class Listener:
                                time.perf_counter() - self.released)
             else:
                 logger.warning("Groq Whisper failed: %s: %s", type(error).__name__, error)
-            answer = None
+            answer = {"offline": True} if not slow and no_network(error) else None  # F215
         heard.timings["second_wait"] = round((time.perf_counter() - start) * 1000, 1)
         heard.second = answer or {}
         pick = whisper.choose_groq_first(cloud_text, confidence, answer, self.is_command) if groq_first \

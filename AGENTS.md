@@ -41,13 +41,14 @@ jarvis/
 ├─ whatsapp/       WhatsApp community assistant (v1.19, D94): its own extension, never shares code with browser/
 └─ brain/
    ├─ orchestrator.py   the ONLY brain file the rest of Jarvis imports
+   ├─ requests.py    what kind of request the words are (hard, study, about the screen, worth more thinking; D224)
    ├─ router.py      which model brain answers; who rests after a failure (the one failover authority)
    ├─ chat_api.py    Groq backup brain (OpenAI-style client, D96; paused in v1, D181)
    ├─ fastpath/  claude/      one subfolder per brain (v1 answers with Claude only, D181)
 ```
 - **Phone app** (`mobile/`, D163, D166): the Flutter Android app, Flutter's own layout inside (`lib/`, `android/`, `test/`). Dart and Kotlin files follow the same comment and size rules as Python. It talks to the PC only through `jarvis/ipc/phone.py`'s API and holds no logic of its own. Checks: `flutter analyze` and `flutter test` (`python usertests/phone_app.py`).
 - `run.py` and `setup.py` use only the standard library (they run before anything is installed). `main.py` is where every part is started and wired together; new parts are connected there, not in `run.py`.
-- **Web UI** (`ui/web/`): Vue 3 single-file components; colours, shadows and motion only from the tokens in `src/theme.css` and the character themes in `src/skins.css` (skeuomorphic; D123); every animation must respect `prefers-reduced-motion`; never `v-html` or innerHTML with daemon data; no inline scripts, CDNs or outside fonts (the daemon's CSP forbids them). Rebuild with `npm run build` in `ui/web` (setup.py does it).
+- **Web UI** (`ui/web/`): Vue 3 single-file components; colours, shadows and motion only from the tokens in `src/theme.css` and the character themes in `src/skins.css` (skeuomorphic; D123); every animation must respect `prefers-reduced-motion`; never `v-html` or innerHTML with daemon data (one exception, D214: the answer reader's `src/answer.js` output); no inline scripts, CDNs or outside fonts (the daemon's CSP forbids them). Rebuild with `npm run build` in `ui/web` (setup.py does it).
 - Python **3.13 and 3.14** must both work. Don't use features only one of them has; check new dependencies on both.
 - Each brain lives in its own subfolder. `brain/orchestrator.py` connects them and decides which one answers. Other code calls the orchestrator, never a brain subfolder directly.
 - **Import direction (lower may never import higher):** `core` → `audio` → `stt`, `tts` → `hands`, `browser`, `whatsapp` → `actions` → `brain` → `services` → `ipc` → `cli`. `tests/test_layering.py` enforces this. `whatsapp` and `browser` are separate features and may not import each other (D94).

@@ -227,6 +227,95 @@ def test_rollover_carries_recent_exchanges(fake_claude):
     assert sent[1].startswith("Earlier in this conversation:") and "BIG first question" in sent[1]
 
 
+# ---------- effort per request (D224) ----------
+
+def test_effort_is_switched_in_the_running_process_only_when_it_changes(fake_claude, monkeypatch, tmp_path):
+    """D224: Haiku runs low; a complex request is answered at medium by the SAME process (its conversation and
+    prompt cache stay), and the next everyday request is low again. Nothing is sent when it stays the same."""
+    log = tmp_path / "effort"
+    monkeypatch.setenv("FAKE_CLAUDE_EFFORT", str(log))
+
+    async def scenario():
+        claude = agent.Claude()
+        pids = []
+        for text, think in (("hello", False), ("a question", True), ("another", True), ("bye", False), ("ok", False)):
+            async for _ in claude.ask(text, think=think):
+                pass
+            pids.append(claude.proc.pid)
+        await claude.close()
+        return pids
+
+    assert len(set(run(scenario()))) == 1
+    assert log.read_text().split() == ["medium", "low"]
+
+
+def test_a_higher_effort_setting_is_never_lowered(fake_claude, monkeypatch, tmp_path):
+    """The owner's own brain.effort "high" stays high for a complex request."""
+    log = tmp_path / "effort"
+    monkeypatch.setenv("FAKE_CLAUDE_EFFORT", str(log))
+    config.set_value("brain.effort", "high")
+
+    async def scenario():
+        claude = agent.Claude()
+        async for _ in claude.ask("a question", think=True):
+            pass
+        await claude.close()
+
+    run(scenario())
+    assert not log.exists()
+
+
+@pytest.mark.parametrize(("said", "think"), [
+    ("Check out the question on my current screen and tell me if the marked options are correct", True),
+    ("What about the current position on my screen?", True),  # 12-02 13:58: "question" misheard
+    ("Check out why this question is wrong.", True),
+    ("explain the concept of promises", True),
+    ("solve this step by step", True),
+    ("check out the bugs which are happening in my computer", True),
+    ("why is my laptop so slow", True),
+    ("which app crashed, just fix it", True),
+    ("there is an error command not found, check what's happening", True),
+    ("compare these two approaches in detail", True),
+    ("check the bugs in jarvis with claude code", False),  # a coding agent has its own model and effort
+    ("ask codex why the tests are failing", False),
+    ("tell claude desktop to fix the error", False),
+    ("open youtube", False),
+    ("turn off my camera and join this meet", False),
+    ("what's the weather", False),
+    ("play some music", False),
+    ("send a message to Asha saying I'll be late", False),
+    ("close this window", False),
+])
+def test_only_complex_requests_get_more_thinking(said, think):
+    assert orchestrator.needs_thought(said) is think
+
+
+def test_the_turn_passes_the_effort_to_haiku_only(monkeypatch):
+    """The coding desk stays at its own effort; Haiku gets think=True for a complex request, also when a coding
+    request falls back to it (low)."""
+    seen = []
+
+    class FakeBrain:
+        recent = ()
+
+        async def ask(self, text, snapshot="", picture=None, carry="", think=False):
+            """Note the effort asked for."""
+            seen.append(think)
+            yield ("done", {})
+
+    monkeypatch.setattr(orchestrator, "_brain", lambda name: FakeBrain())
+    monkeypatch.setattr(orchestrator, "snapshot", lambda text: "")
+    monkeypatch.setattr(orchestrator, "coding_snapshot", lambda text: "")
+
+    async def scenario():
+        for provider, text in (("claude", "explain this question"), ("claude", "open youtube"),
+                               ("coding", "ask codex why this question is wrong"), ("sonnet", "explain this question")):
+            async for _ in orchestrator._ask(provider, text, None, None):
+                pass
+    run(scenario())
+    assert seen == [True, False, False, False]
+
+
 # ---------- streamed speech ----------
 
 class FakeVoice:
@@ -267,6 +356,26 @@ def test_say_stream_speaks_clauses_as_they_arrive():
     finally:
         speech.close()
     assert speaker.played == ["Sure, moving all three windows now.", "It takes a second."]
+
+
+@pytest.mark.parametrize(("first", "spoken"), [([], []), (["One moment. "], ["One moment."])])
+def test_say_stream_passes_on_an_error_from_the_text(first, spoken):
+    """F273 (12-02 12:39): the brain failed, but say_stream lost the error and returned True, so nothing was said and
+    the turn was saved as "(done)". The error now reaches the caller, before any text or after some."""
+    async def chunks():
+        """Some text (or none), then the brain fails."""
+        for piece in first:
+            yield piece
+        raise agent.BrainError("Failed to authenticate")
+
+    speaker = FakeSpeaker()
+    speech = streamer.Speech(FakeVoice(), speaker)
+    try:
+        with pytest.raises(agent.BrainError, match="authenticate"):
+            run(speech.say_stream(chunks()))
+    finally:
+        speech.close()
+    assert speaker.played == spoken
 
 
 def test_ready_clauses_keeps_the_unfinished_end():

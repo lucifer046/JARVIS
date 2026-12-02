@@ -261,3 +261,31 @@ def test_a_request_cut_off_after_and_is_joined_to_the_next_one(monkeypatch):
     assert said == ["And then?"]
     assert ran == [[("app.close", {"name": "Google Chrome"}), ("power.action", {"op": "shutdown"})]]
     assert left == (0.0, "", "")
+
+
+def test_a_command_run_on_your_yes_is_explained_at_once(monkeypatch):
+    """F208 (log 2026-11-27 01:22): "why is Antigravity crashing?" -> coredumpctl asked first; after the yes nothing
+    was said, and the crash summary came as the reply to the next, unrelated sentence. Now the output is shown and
+    Claude explains it right after the yes."""
+    from jarvis.actions.registry import Action
+    from jarvis.services import brain_turn
+
+    thought = []
+
+    async def think(conv, text, origin, **kwargs):
+        thought.append((text, orchestrator._STATE["notes"][-1]))
+    monkeypatch.setattr(brain_turn, "think", think)
+
+    async def scenario():
+        conv = quiet_conversation()
+        events = conv.bus.subscribe()
+        conv.report = lambda outcome: (_ for _ in ()).throw(AssertionError("no 'ask me for a summary' line"))
+        command = "echo " + "crashed twice. " * 12  # long: shown, not spoken (F13)
+        conv.gate.ask([Action("shell.run", {"command": command}, "voice")], "Run echo?", "voice", "test")
+        await conv.respond("yes", "voice")
+        return [e["text"] for e in [events.get_nowait() for _ in range(events.qsize())] if e["event"] == "answer"]
+
+    shown = asyncio.run(scenario())
+    assert shown == [("crashed twice. " * 12).strip()]
+    [(text, note)] = thought
+    assert text == "Yes." and "Answer the user's request with its output" in note and "crashed twice" in note

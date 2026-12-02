@@ -233,7 +233,7 @@ def _look(_args: dict) -> str:
     shot = look.look(profile, tab)
     LAST_MARKS.clear()
     LAST_MARKS.update({int(m["n"]): f'{m["role"]} "{m["text"]}"' for m in shot.marks})
-    path = look.image_file(shot, folder)
+    path = look.image_file(shot.image, folder)
     return f"{look.describe(shot)}\n[image: {path}]"
 
 

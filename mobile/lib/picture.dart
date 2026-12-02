@@ -16,6 +16,7 @@ import 'controls.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'icons.dart';
 
 /// Hooks the tests replace, so no real gallery or share sheet is needed.
 Future<void> Function(Uint8List bytes, String name) saveToGallery =
@@ -61,7 +62,7 @@ class PictureBubble extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(6, 6, 6, 2),
                 child: Row(children: [
-                  Icon(Icons.image_outlined, size: 13, color: look.ink3),
+                  Icon(AppIcons.image, size: 13, color: look.ink3),
                   const SizedBox(width: 5),
                   Expanded(child: Text(picture.caption, style: TextStyle(fontSize: 13.5, color: look.ink),
                       overflow: TextOverflow.ellipsis)),
@@ -100,7 +101,7 @@ class PictureViewer extends StatelessWidget {
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
         title: Text(picture.caption),
-        leading: IconButton(tooltip: 'Back', icon: const Icon(Icons.arrow_back_rounded),
+        leading: IconButton(tooltip: 'Back', icon: const Icon(AppIcons.arrowLeft),
             onPressed: () => Navigator.of(context).maybePop()),
       ),
       body: Column(children: [
@@ -111,10 +112,10 @@ class PictureViewer extends StatelessWidget {
         SafeArea(top: false, child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
           child: Row(children: [
-            Expanded(child: PressButton(label: 'Save', icon: Icons.download_rounded,
+            Expanded(child: PressButton(label: 'Save', icon: AppIcons.download,
                 onTap: () => _do(context, saveToGallery, 'Saved to Pictures/Jarvis'))),
             const SizedBox(width: 12),
-            Expanded(child: PressButton(label: 'Share', icon: Icons.share_rounded, strong: true,
+            Expanded(child: PressButton(label: 'Share', icon: AppIcons.share, strong: true,
                 onTap: () => _do(context, shareImage, ''))),
           ]),
         )),

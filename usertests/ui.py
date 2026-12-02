@@ -83,7 +83,7 @@ def full_check() -> Report:
             while not web.port_file().exists():
                 time.sleep(0.02)
         base = f"http://127.0.0.1:{web.port_file().read_text()}"
-        report.details.append(f"serving {base} (your real Jarvis uses 8765, or a free port if busy)")
+        report.details.append(f"serving {base} (your real Jarvis uses 28653, or a free port if busy)")
         asyncio.run(checks(base, report))
     finally:
         subprocess.run([sys.executable, str(ROOT / "run.py"), "ctl", "shutdown"], capture_output=True)

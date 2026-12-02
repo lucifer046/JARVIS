@@ -2,8 +2,8 @@
 research, and (v1.26) the daily backup of Jarvis's databases (D61). One loop, one check a minute; started by main.py.
 The proactive alerts moved to services/proactive.py in v1.35 (D183), with everything else Jarvis says by itself.
 
-Everything said by itself goes through the conversation's `may_speak_unprompted()` (standby, a call, a turn in
-progress: shown, not spoken), exactly like a due timer. Nothing here acts on the machine.
+Everything said by itself goes through the delivery router (D198, services/delivery.py): said now, or shown and held
+during a call, a share or while you are away, and said afterwards in one summary. Nothing here acts on the machine.
 """
 
 import asyncio
@@ -12,6 +12,7 @@ import time
 from jarvis.actions import diagnose, research, routines
 from jarvis.brain import orchestrator
 from jarvis.core import config, log
+from jarvis.services import delivery
 
 logger = log.get("routines")
 TICK_S = 60  # the loop looks once a minute (times are HH:MM)
@@ -19,7 +20,7 @@ TICK_S = 60  # the loop looks once a minute (times are HH:MM)
 
 def due(setting: str, now: time.struct_time, done: dict) -> bool:
     """Is the routine set to `setting`'s time ("07:30") due now, and not yet done today?"""
-    at = str(config.get(setting) or "").strip()
+    at = config.clock(setting)  # D201: "first" / "off" (or anything not HH:MM) = no fixed time
     if not at:
         return False
     today = time.strftime("%Y-%m-%d", now)
@@ -29,16 +30,14 @@ def due(setting: str, now: time.struct_time, done: dict) -> bool:
     return True
 
 
-async def announce(conv, text: str) -> None:
-    """Say something unprompted, unless now is a bad moment (then it is only shown)."""
-    why_not = await conv.may_speak_unprompted()
-    conv.bus.publish("caption", who="jarvis", text=text)
-    if why_not:
-        conv.bus.publish("log", level="info", text=f"routine shown, not spoken ({why_not})")
-        return
-    if conv.speech:
-        await conv.speech.earcon("question")
-    await conv.speak(text)
+async def announce(conv, text: str, brief: str = "") -> None:
+    """Say something unprompted through the delivery router (D198). brief: its words inside a summary, when the
+    whole text is too long for one (the briefing)."""
+    await delivery.deliver(conv, delivery.Item("routine", text, "normal", brief=brief))
+
+
+BRIEF = {"routines.briefing_at": "your briefing is ready (say brief me to hear it)",
+         "routines.wrapup_at": "your wrap-up is ready (say wrap up my day to hear it)"}  # held: named, not read out
 
 
 async def run(conv) -> None:
@@ -59,9 +58,10 @@ async def run(conv) -> None:
         now = time.localtime()
         try:
             if due("routines.briefing_at", now, done):
-                await announce(conv, await loop.run_in_executor(None, routines.briefing))
+                await announce(conv, await loop.run_in_executor(None, routines.briefing),
+                               BRIEF["routines.briefing_at"])
             if due("routines.wrapup_at", now, done):
-                await announce(conv, await loop.run_in_executor(None, routines.wrapup))
+                await announce(conv, await loop.run_in_executor(None, routines.wrapup), BRIEF["routines.wrapup_at"])
             if now.tm_hour >= 3 and done.get("backup") != time.strftime("%Y-%m-%d", now):  # D61: once a day
                 done["backup"] = time.strftime("%Y-%m-%d", now)
                 logger.info("daily backup: %s", await loop.run_in_executor(None, diagnose.backup))

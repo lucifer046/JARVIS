@@ -11,7 +11,12 @@ a send (the owner's choice, D114: no asking for these); afterwards Jarvis says w
 deletes the last one for everyone within the undo time. A reply that may not go out by itself is not lost: it is
 offered afterwards as a ready draft, with a question (whatsapp_reply.offer).
 At safety level `ask` nothing is sent by itself (every change asks there), so everything becomes a draft.
+
+Also here: when a check nobody asked for may speak (F254, D210). A message that tags the owner and only they can
+answer is said at once; everything else waits in HELD for one round-up an hour (services/whatsapp.py says it).
 """
+
+import time
 
 from jarvis.actions import whatsapp as wa_actions
 from jarvis.actions.registry import Action
@@ -44,9 +49,9 @@ async def run(conv, groups: list[dict], say) -> int:
                 break  # the rest are offered as drafts
             args = auto_args(group["name"], item)
             why = wa_actions.auto_refusal(args)
-            if why:  # stays a draft; the reason is logged without names or text
-                logger.info("whatsapp %s: a reply kept as a draft (%s)", community.label(settings, group["name"]),
-                            "not auto mode" if "auto mode" in why else "a limit")
+            if why:  # stays a draft; the limit's own words name no person and quote no text (F261: "a limit"
+                # alone hid which one held the 12-01 reply back)
+                logger.info("whatsapp %s: a reply kept as a draft (%s)", community.label(settings, group["name"]), why)
                 continue
             # through the gate: risk `change` only while every limit is still met (checked again there)
             outcome = await conv.gate.submit(Action("whatsapp.send", args, "whatsapp"))
@@ -97,3 +102,68 @@ def away_text() -> str:
     """'While you were away: …' once, then forgotten ('' when there is nothing)."""
     lines, AWAY["lines"] = AWAY["lines"], []
     return ("While you were away, on WhatsApp: " + " ".join(lines)) if lines else ""
+
+
+# ---------- when a check by itself speaks (F254, D210) ----------
+
+ANNOUNCE_EVERY_S = 3600  # the owner (11-30): "in 1 hour, it should announce once"
+HELD: dict = {"groups": [], "said_at": 0.0}  # what checks by themselves found since the last round-up, and when
+# that was said (memory only). said_at 0: the first news after a start is said at once, then at most hourly
+
+
+def urgent(item: dict) -> bool:
+    """Must the owner hear this now? A message that tags them (or replies to them) that only they can answer:
+    a decision (needs_you) or a fact Jarvis doesn't have (needs_info). A tag Jarvis can answer itself can wait."""
+    return bool(item.get("mentions_you")) and item["category"] in ("needs_you", "needs_info")
+
+
+def split_urgent(groups: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(the groups with only their urgent items, the groups with everything else). A group with only urgent items
+    still goes into the second list (with no items), so the round-up counts its new messages."""
+    now, later = [], []
+    for group in groups:
+        hot = [item for item in group["items"] if urgent(item)]
+        if hot:
+            now.append({**group, "items": hot})
+        later.append({**group, "items": [item for item in group["items"] if not urgent(item)]})
+    return now, later
+
+
+def merge(groups: list[dict], more: list[dict]) -> list[dict]:
+    """The two lists as one entry per group: new counts added, items one after the other, the newest summary and
+    recent messages (for a reply Jarvis writes). Neither list is changed."""
+    merged = {g["name"]: {**g, "items": list(g["items"])} for g in groups}
+    for group in more:
+        old = merged.get(group["name"])
+        if old is None:
+            merged[group["name"]] = {**group, "items": list(group["items"])}
+            continue
+        old.update(new=old["new"] + group["new"], items=old["items"] + group["items"],
+                   sorted=old["sorted"] and group["sorted"], summary=group.get("summary") or old.get("summary", ""),
+                   context=group.get("context") or old.get("context", []))
+    return list(merged.values())
+
+
+def hold(groups: list[dict]) -> None:
+    """Keep a check's news (not urgent) for the next round-up."""
+    HELD["groups"] = merge(HELD["groups"], groups)
+
+
+def roundup_due(now: float | None = None) -> bool:
+    """Is there news held and has an hour passed since the last round-up (or a check the owner asked for)?"""
+    return bool(HELD["groups"]) and (now or time.time()) - HELD["said_at"] >= ANNOUNCE_EVERY_S
+
+
+def take_held() -> list[dict]:
+    """Everything held, forgotten here; the hour starts again, since the owner hears it now."""
+    groups, HELD["groups"] = HELD["groups"], []
+    HELD["said_at"] = time.time()
+    return groups
+
+
+def take_roundup() -> list[dict]:
+    """The held news for the hourly round-up, or [] when it is only chatter (every item `ignore`): then it is
+    dropped without a word, since "10 new messages, nothing needs you" every hour is no use."""
+    groups = take_held()
+    worth = any(item["category"] != "ignore" for g in groups for item in g["items"])
+    return groups if worth or any(not g["sorted"] for g in groups) else []
