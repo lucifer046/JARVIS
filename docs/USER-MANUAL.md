@@ -56,6 +56,7 @@ All commands are run in the Jarvis folder (`~/Documents/Jarvis`).
 | What | How |
 |---|---|
 | First-time setup (already done on this laptop) | `python setup.py`, then `python setup.py --desktop` (adds Jarvis's keyboard shortcuts, the bar panel and "Jarvis" in the app launcher) |
+| Browser control (part of `python setup.py`) | Setup installs the program and links Chrome by itself. Add the Open Browser Use extension once in each Chrome profile Jarvis may control (setup opens its page when no profile has it) |
 | WhatsApp assistant (v1.19, being built) | `python setup.py --whatsapp`, then load `extension/jarvis-whatsapp` unpacked in Chrome Profile 1 (Developer mode); check with `python usertests/whatsapp.py --health`. The community is set in Settings → WhatsApp |
 | **Jarvis starts at login** (installed) | It runs as a systemd user service: nothing to start. The Jarvis character appears bottom-right. If it ever freezes for 30 s, systemd restarts it. |
 | Is it running? | `systemctl --user status jarvis` (or `python run.py ctl status`) |
@@ -206,7 +207,7 @@ These are understood instantly (no AI). Other wordings usually work too: Claude 
   tab, not a new one.
 - on the open YouTube video: "play at 1.5x speed", "skip forward 10 seconds", "go back 30 seconds", "skip the ad"
 - in the open call: "mute me", "unmute me", "turn off my camera", "admit them", "raise my hand", "leave the call"
-  *(asks)*, "end the call for everyone" *(asks; only works when you are the host)*
+  or "end the meet (for me)" *(asks; you only leave)*, "end the call for everyone" *(asks; only works when you are the host)*
 - "read the chat box of this meet": Jarvis reads every message in the call's chat from the page itself (sender,
   time, whole text), opening the chat panel if it is closed. Other windows: "read my screen" gives Claude all the
   window's text in reading order, so a side panel isn't cut off or mixed up.
@@ -256,6 +257,10 @@ These are understood instantly (no AI). Other wordings usually work too: Claude 
   "Sir, you usually open WhatsApp around this time."; learnt from the last two weeks, at least 4 days in the same
   hour). "Not now" right after one quiets that kind for the day; three times in
   a week switches it off (back on in Settings → Day, or on the phone under Speaking up).
+  During a call it keeps quiet and tells you afterwards, with which call, when, and which chats wrote: "While you
+  were in the call on Meet, 13:17 to 14:40: 8 messages came in on WhatsApp (3 from …)". A call is a real one
+  (D219): Meet, Zoom, Teams or Discord open in Chrome, or a call app on the mic. Dictating to the Claude app, or a
+  tab that just keeps the mic open, is not a call.
 
 **Work limit** (v1.35; work = your **Work** Chrome profile, WhatsApp never counts)
 - "turn on the work limit" (or Settings → Day, or the phone's Work and study) → once 3 hours of work are done today
@@ -695,7 +700,7 @@ refused, because the video could have said it. Press **Super+Y** or click **Yes*
 ## 10. The web UI, the character and the bar panel
 
 **Web UI**: `python run.py ui`, **Super+Shift+J**, "Jarvis" in the app launcher, or right-click the bar icon. It
-opens in its own Chrome window (no tabs) at `http://jarvis.localhost:8765`, already logged in. Five groups in the
+opens in its own Chrome window (no tabs) at `http://jarvis.localhost:28653`, already logged in. Five groups in the
 tab bar at the bottom (D186); a group with several pages has a small switch at the top of the page.
 
 | Group | Pages | Use it for |
@@ -761,14 +766,14 @@ Change settings in the web UI, by voice (voice, speed, safety level), or with
 | `safety.level` | task | ask / task / free |
 | `stt.keep_open_s` | 30 | seconds the cloud connection stays open after you speak, so the next answer starts at once (0 = close at once; no audio is sent while it waits) |
 | `brain.enabled` | true | any AI brain at all |
-| `brain.model` / `effort` / `persona` | haiku / low / jarvis | Claude's model, effort, manner (jarvis / plain) |
+| `brain.model` / `effort` / `persona` | haiku / low / jarvis | Claude's model, effort (low = complex requests such as study questions or "check the bugs" are answered at medium, D224), manner (jarvis / plain) |
 | `brain.providers` | claude, groq | the order brains are tried |
 | `brain.groq` | false | Groq as the backup brain (paused in v1: Claude only, D181) |
 | `privacy.screen_to_cloud` | ask | may Sonnet see a picture of your window: ask / always / never |
 | `handsfree.follow_up_s` | 6 | follow-up window (0 = off) |
 | `handsfree.verify_voice`, `voice_accept`, `voice_reject` | true, 0.55, 0.40 | your-voice check and its thresholds |
 | `user.name` | your login name | how Jarvis greets you |
-| `ui.port`, `ui.chrome_profile` | 8765, Default | web UI port; the Chrome profile its app window opens in |
+| `ui.port`, `ui.chrome_profile` | 28653, Default | web UI port; the Chrome profile its app window opens in |
 | `companion.enabled`, `companion.character` | true, jarvis | show the desktop character; which one: jarvis, panda, owl, penguin (an old auren, veyra or orb shows Jarvis) |
 | `companion.bubble`, `sleep_animation`, `calm`, `voice_follows` | true, false, false, true | the bubble; breathing while asleep (~6 % CPU); calm animations; picking a character also picks its voice |
 | `companion.size` | medium | how big the character is: small, medium or large (changes at once) |

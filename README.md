@@ -58,10 +58,10 @@ Jarvis is built from two earlier projects: Auren's accurate hearing, cloud brain
 Needs Python 3.13 or 3.14 on Linux. `uv` is used if installed (faster), otherwise `venv` + `pip`.
 
 ```bash
-python setup.py             # once: .venv + libraries + ~/.jarvis + speech models (~100 MB)
+python setup.py             # once: .venv + libraries + browser control + ~/.jarvis + speech models (~100 MB)
 python setup.py --desktop   # once: the keyboard shortcuts (Settings -> Shortcuts), the bar panel (undo: --undo-desktop)
 python setup.py --gesture   # optional: hand gestures (OpenCV + MediaPipe); then say "turn on hand gestures"
-python run.py               # start Jarvis (sets itself up first if needed)
+python run.py               # start Jarvis (on a fresh clone it runs the whole setup first)
 python run.py doctor        # check the machine
 python run.py ui            # open the web UI in a Chrome app window at jarvis.localhost
 python run.py restart       # restart the running Jarvis so it uses updated code
@@ -133,7 +133,7 @@ v1 is complete when v1.29 is done. Then v2 starts.
 | `~/.jarvis/config/` | `config.toml` (settings), `secrets.env` (API keys if not in the keyring), `vocab.txt` (names Jarvis must hear right) | yes |
 | `~/.jarvis/data/` | chats and history, memory, learning, reports | yes |
 | `~/.jarvis/logs/` | `jarvis.log`, audit log | yes |
-| `~/.jarvis/backups/`, `cache/`, `models/` | backups, rebuildable cache, downloaded models | yes |
+| `~/.jarvis/backups/`, `cache/`, `models/`, `bin/` | backups, rebuildable cache, downloaded models, downloaded programs (browser control) | yes |
 
 Set `JARVIS_HOME=/other/path` to move the whole folder. Details: [data-and-persistence](docs/subsystems/data-and-persistence.md). Secrets are never committed or logged.
 
@@ -141,7 +141,7 @@ Set `JARVIS_HOME=/other/path` to move the whole folder. Details: [data-and-persi
 
 ```
 Jarvis/
-├─ setup.py               one-time setup: .venv, libraries, ~/.jarvis, models
+├─ setup.py               one-time setup: .venv, libraries, browser control, ~/.jarvis, models
 ├─ run.py                 start Jarvis: python run.py (restarts itself inside .venv)
 ├─ main.py                main orchestrator: starts and connects every part
 ├─ jarvis/                the Python package

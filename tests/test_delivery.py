@@ -3,6 +3,7 @@ screen share, a film, a focus session, away) decides whether it is said now or h
 one summary afterwards. The conversation, the screen share and the speaker are fakes; nothing is spoken aloud."""
 
 import asyncio
+import re
 import time
 
 import pytest
@@ -11,6 +12,8 @@ from jarvis.actions import share
 from jarvis.core.events import Bus
 from jarvis.services import delivery
 from jarvis.services.delivery import Item
+
+REAL_CALL_WITH = delivery.call_with  # conftest fakes it for every test; the F271 tests use the real one
 
 
 class Conv:
@@ -96,7 +99,7 @@ def test_stale_and_old_items_are_left_out(monkeypatch):
         held.at -= 1200  # twenty minutes ago: the break is stale, the agent's news is not
     conv.why = ""
     asyncio.run(delivery.tick(conv, away=False))
-    assert conv.said == ["While you were in the call: Codex finished."]
+    assert re.fullmatch(r"While you were in the call, \d\d:\d\d to \d\d:\d\d: Codex finished\.", conv.said[0])
     deliver(Conv("in a call"), Item("agents", "Old news."))
     delivery.STATE["held"][0].at -= 4 * 3600  # past proactive.hold_max_hours
     assert delivery.take() == []
@@ -310,7 +313,7 @@ def test_other_messages_while_busy_are_counted_in_the_summary(notes):
     conv.why = ""
     asyncio.run(delivery.tick(conv, away=False))
     assert conv.said == ["While you were in the call: a message from Mom on WhatsApp, 2 messages came in on "
-                         "WhatsApp, and a message came in on Telegram."]
+                         "WhatsApp (1 from Asha and 1 from Ravi), and a message came in on Telegram."]  # F272
 
 
 def test_messages_off_says_nothing_and_never_bursts_old_ones_later(notes):
@@ -372,3 +375,82 @@ def test_said_lately_keeps_only_the_newest_and_survives_a_damaged_file():
     assert len(texts) == delivery.LATELY_SIZE and texts[-1] == f"Line {delivery.LATELY_SIZE + 1}."
     delivery._lately_file().write_text("{not json")
     assert delivery.lately() == [] and delivery.lately_line() == "" and delivery.lately_terms() == []
+
+
+# ---------- a real call, and the summary after it (F271, F272) ----------
+
+@pytest.fixture
+def mic(monkeypatch):
+    """Who holds the mic, the browser's call tabs and the windows' titles, all faked; the real call check."""
+    from jarvis.hands import hyprland, media
+    state = {"user": "", "tabs": [], "titles": []}
+    monkeypatch.setattr(delivery, "call_with", REAL_CALL_WITH)
+    monkeypatch.setattr(media, "mic_user", lambda: state["user"])
+    monkeypatch.setattr(delivery, "call_tabs", lambda: state["tabs"])
+    monkeypatch.setattr(hyprland, "ask", lambda what: [{"title": t} for t in state["titles"]])
+    return state
+
+
+def test_only_a_real_call_is_a_call(mic, caplog):
+    """F271 (owner, 12-01): "why it is always saying while I was in a call". Today 13:17-14:40 a Chrome tab held
+    the mic while the owner talked to Jarvis, and dictating to the Claude app counted too."""
+    caplog.set_level("INFO", logger="jarvis.delivery")
+    mic["user"] = "Claude"
+    assert delivery.call_with() == ""  # dictating to an app is not a call
+    mic["user"], mic["titles"] = "Google Chrome input", ["Courses :: IIKT Study - Google Chrome"]
+    assert delivery.call_with() == ""  # a tab holding the mic, and no call open
+    mic["titles"].append("Meet - abc-defg-hij - Google Chrome")
+    assert delivery.call_with() == "Meet"  # a call window in front
+    mic["titles"] = []
+    mic["tabs"] = [("Default", 7, "https://zoom.us/wc/123/join", "zoom")]
+    assert delivery.call_with() == "Zoom"  # a call tab, even behind other tabs
+    mic["user"], mic["tabs"] = "", []
+    assert delivery.call_with() == ""
+    mic["user"] = "Discord"
+    assert delivery.call_with() == "Discord"  # any other app on the mic is the call, by its name
+    log = caplog.text
+    assert "Google Chrome input has the mic, but that is not a call" in log and "in a call on Zoom" in log
+    assert "call over (was Zoom)" in log
+
+
+def test_the_summary_says_what_held_it_and_when():
+    """F272: "While you were in the call" said nothing about which call or when."""
+    start = time.mktime(time.strptime("2026-12-01 13:17", "%Y-%m-%d %H:%M"))
+    items = [Item("agents", "Codex finished.", at=start + 600)]
+    delivery.CALL.update({"with": "", "last": "Meet", "since": start})
+    said = delivery.opening_for("in a call", items, start + 83 * 60)
+    assert said == "While you were in the call on Meet, 13:17 to 14:40"
+    assert delivery.opening_for("focus", items, start + 1200) == "During your focus time, 13:27 to 13:37"
+    assert delivery.opening_for("focus", items, start + 620) == "During your focus time"  # the same minute
+    assert delivery.opening_for("busy", items, start + 1200) == "By the way, sir"
+
+
+def test_messages_are_counted_by_chat_and_the_chat_is_never_logged(notes, caplog):
+    """F272: 29 messages were only "29 messages came in on WhatsApp". The busiest chats are named, the rest counted;
+    chat names stay out of the log (D94)."""
+    caplog.set_level("INFO", logger="jarvis.delivery")
+    conv = Conv("in a call")
+    notes.extend([note("PR Group")] * 3 + [note("Asha")] * 2 + [note("Ravi"), note("Ana"), note("Mia")])
+    asyncio.run(delivery.messages(conv, away=False))
+    conv.why = ""
+    asyncio.run(delivery.tick(conv, away=False))
+    assert conv.said == ["While you were in the call: 8 messages came in on WhatsApp (3 from PR Group, 2 from Asha, "
+                         "1 from Ravi and 2 from others)."]
+    assert "held messages (in a call)" in caplog.text  # the log was read …
+    assert "PR Group" not in caplog.text and "Asha" not in caplog.text  # … and has no chat in it
+
+
+def test_said_lately_keeps_what_was_said_once(notes):
+    """F270: 24 held messages left 3 copies of "A message on WhatsApp." in the 5 lines, pushing the port alert out."""
+    delivery.remember([Item("security", "Something new is listening on port 5173, sir.", terms=("port", "5173"))])
+    conv = Conv("in a call")
+    notes.extend([note("Asha")] * 4)
+    asyncio.run(delivery.messages(conv, away=False))
+    conv.why = ""
+    asyncio.run(delivery.tick(conv, away=False))
+    delivery.remember([Item("x", "Same line.")])
+    delivery.remember([Item("x", "Same line."), Item("x", "Same line.")])
+    texts = [e["text"] for e in delivery.lately()]
+    assert texts == ["Something new is listening on port 5173, sir.",
+                     "While you were in the call: 4 messages came in on WhatsApp (4 from Asha).", "Same line."]
+    assert delivery.lately_terms() == ["port", "5173"]  # the port alert's hints are still there

@@ -234,8 +234,9 @@ def find(words: list[Word], phrase: str) -> list[tuple[int, int]]:
 
 # ---------- a picture for the cloud brain ----------
 
-def window_picture() -> tuple[bytes, str]:
-    """(PNG bytes, title) of the focused window at normal size, for Sonnet (only after your yes, v1.14).
+def window_picture(fmt: str = "png") -> tuple[bytes, str]:
+    """(picture bytes, title) of the focused window at normal size, for Claude (v1.14 Sonnet, F278 Haiku; the caller
+    checks that a picture may be sent). fmt: png | jpeg.
 
     Kept in memory only: the file grim writes is deleted at once, nothing is saved.
     """
@@ -243,16 +244,17 @@ def window_picture() -> tuple[bytes, str]:
     x, y, w, h, title, ident = _area(with_id=True)
     folder = paths.folder("cache") / "screen"
     folder.mkdir(exist_ok=True)
-    file = folder / f"{time.time_ns()}.png"
+    file = folder / f"{time.time_ns()}.{fmt}"
+    kind = ["-t", "jpeg", "-q", "90"] if fmt == "jpeg" else ["-t", "png"]
     try:
         try:  # F264: the window's own picture, so the reader on top can't hide the question
             if not ident:
                 raise RuntimeError("no toplevel id")
             # the window's own picture is at the screen's scale (2.25 here): back to 1 pixel per point, as before
             scale = next((float(m.get("scale") or 1) for m in hyprland.ask("monitors") if m.get("focused")), 1.0)
-            tools.read(["grim", "-T", ident, "-s", f"{1 / scale:.4f}", str(file)], timeout=10)
+            tools.read(["grim", "-T", ident, "-s", f"{1 / scale:.4f}", *kind, str(file)], timeout=10)
         except RuntimeError:
-            tools.read(["grim", "-s", "1", "-g", f"{x},{y} {w}x{h}", str(file)], timeout=10)
+            tools.read(["grim", "-s", "1", "-g", f"{x},{y} {w}x{h}", *kind, str(file)], timeout=10)
         return file.read_bytes(), title
     finally:
         file.unlink(missing_ok=True)

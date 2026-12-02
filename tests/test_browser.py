@@ -175,7 +175,6 @@ def test_a_profile_without_the_extension_is_refused_plainly(chrome):
 
 def test_missing_open_browser_use_is_said_plainly(monkeypatch, tmp_path):
     config.set_value("browser.obu_path", str(tmp_path / "nothing"))
-    monkeypatch.setattr(obu, "AUREN_COPY", tmp_path / "nothing")
     monkeypatch.setattr(obu.shutil, "which", lambda name: None)
     with pytest.raises(obu.Unavailable, match="isn't installed"):
         obu.binary()

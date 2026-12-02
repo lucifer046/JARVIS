@@ -45,6 +45,9 @@ def temp_jarvis_home(tmp_path, monkeypatch):
 
     # D198: what the delivery router held belongs to the previous test
     delivery.STATE.update(held=[], why="", focus_over=False, notes_at=0.0)
+    # F271: never a real call check (pw-dump, the browser) from a test; test_delivery.py tests the real one
+    delivery.CALL.update({"with": "", "last": "", "since": 0.0, "user": ""})
+    monkeypatch.setattr(delivery, "call_with", lambda: "")
     from jarvis.actions import share
 
     # F228: a screen share a test left on would hold every later test's spoken line ("sharing your screen")

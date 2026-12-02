@@ -130,7 +130,7 @@ def test_a_cut_off_answer_frees_the_claude_process_at_once(monkeypatch):
         def __init__(self):
             self.lock = asyncio.Lock()
 
-        async def ask(self, text, snapshot="", picture=None, carry=""):
+        async def ask(self, text, snapshot="", picture=None, carry="", think=False):
             async with self.lock:
                 for n in range(100):
                     yield ("text", f"{n} ")

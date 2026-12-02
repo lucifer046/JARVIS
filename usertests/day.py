@@ -10,7 +10,8 @@ work limit, on your real desktop and Chrome. Read only: nothing is counted, said
                                               late, failing)
   python usertests/day.py --say "give me twenty more minutes"   which rule a sentence becomes (runs nothing)
   python usertests/day.py --proactive         v1.36 (D198): the moment as the delivery router sees it now (in a
-                                              call? a film full screen?) and a sample of a held-items summary
+                                              call? a film full screen?) and a sample of a held-items summary;
+                                              F271: which app has the mic, and whether that is really a call
   python usertests/day.py --screen-error      v1.36 part 19: OCR of the window in front now (this terminal: print a
                                               traceback first) and what Jarvis would ask about it (nothing is kept)
 
@@ -67,9 +68,11 @@ def main() -> int:
                                       f"study {day.spoken(found['study_s'])}")
             report.details.append("Jarvis says: " + day._week_text({}))
         elif args.proactive:
-            with report.timer("the moment (mic, full screen)"):
-                call, film = media.mic_in_use(), delivery._fullscreen_media()
-            report.details.append(f"in a call: {call}; a film full screen: {film} -> a normal item would be "
+            with report.timer("the moment (mic, call tabs and windows, full screen)"):
+                user, call, film = media.mic_user(), delivery.call_with(), delivery._fullscreen_media()
+            # F271: the mic in use is a call only when it is one (not the Claude app's dictation, not a stray tab)
+            report.details.append(f"on the mic: {user or 'nothing'}; in a call: {call or 'no'}")
+            report.details.append(f"in a call: {bool(call)}; a film full screen: {film} -> a normal item would be "
                                   f"{'held' if call or film else 'said now'} (a share or focus is the daemon's own "
                                   f"state)")
             sample = [delivery.Item("timer", "x", "urgent", brief="your reminder: drink water"),
@@ -86,7 +89,8 @@ def main() -> int:
             drain = routines.battery_drain()
             report.details.append("battery: " + (f"{drain[0] / drain[1] * 60:.0f} minutes left at this moment's rate"
                                                  if drain else "not discharging (or no rate known)"))
-            ports = watch_jobs.open_ports()  # part 8: what the security watch would learn at its first look
+            from jarvis.actions import sysadmin  # F257 moved the port reading there
+            ports = sysadmin.open_ports()  # part 8: what the security watch would learn at its first look
             report.details.append(f"security: {len(watch_jobs.usb_devices())} USB devices; ports open to the "
                                   f"network: {', '.join(map(str, sorted(ports))) or 'none'}; failed unlocks in the "
                                   f"last day: {watch_jobs.failed_unlocks(time.time() - 86400)}")
@@ -148,8 +152,8 @@ def main() -> int:
             report.details.append("phone: " + ("no home address kept yet (open the app once on your home Wi-Fi, with "
                                                "the presence kind on)" if home is None else
                                                "answers on the home network" if home else "doesn't answer now"))
-            report.details.append("after a call Jarvis would say: "
-                                  + delivery.summary(sample, delivery.OPENINGS["in a call"])[0])
+            report.details.append("after a call Jarvis would say: "  # F272: which call, and from when to when
+                                  + delivery.summary(sample, delivery.opening_for("in a call", sample))[0])
         elif args.screen_error:
             from jarvis.hands import hyprland, screen
             from jarvis.services import screen_errors

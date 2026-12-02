@@ -33,7 +33,6 @@ from datetime import datetime
 from jarvis.actions import day, focus, study_mode
 from jarvis.actions.registry import Action
 from jarvis.core import config, log
-from jarvis.hands import media
 from jarvis.services import care, delivery
 
 logger = log.get("study_push")
@@ -209,8 +208,9 @@ def _hint(seen: day.Seen) -> str:
 
 
 async def _mic_in_use() -> bool:
-    """Is another app recording the mic (a call)? False when it can't be told."""
+    """Are you in a call (F271: a real one, not the Claude app's dictation or a tab holding the mic)? False when
+    it can't be told."""
     try:
-        return await asyncio.get_running_loop().run_in_executor(None, media.mic_in_use)
+        return bool(await asyncio.get_running_loop().run_in_executor(None, delivery.call_with))
     except Exception:  # no PipeWire: can't tell, so not a call
         return False

@@ -35,9 +35,10 @@ DEFAULTS = {
     # trust_above: AssemblyAI confidence from which a turn acts at once without waiting for Groq
     "stt": {"final_timeout_s": 1.2, "keep_open_s": 30, "second_engine": True,
             "second_timeout_s": 3.0, "tail_s": 0.3, "trust_above": 0.75, "primary": "groq"},
-    # ui.port: web UI on http://jarvis.localhost:<port> (a free one if busy); ui.chrome_profile: the Chrome
+    # ui.port: web UI on http://jarvis.localhost:<port> (a free one if busy; D223: 28653 is registered to no service
+    # and below 32768, where Linux starts handing out ports by itself); ui.chrome_profile: the Chrome
     # profile the "Open full web UI" button uses (D101)
-    "ui": {"port": 8765, "chrome_profile": "Default"},
+    "ui": {"port": 28653, "chrome_profile": "Default"},
     # companion (v1.18, D102): the desktop character. enabled: show it at all; character jarvis | panda |
     # owl | penguin (D111); bubble: the speech bubble; sleep_animation: breathe while faded/asleep (~6 % CPU);
     # idle_opacity: how faded it gets; fade_after_s / sleep_after_s: quiet seconds before fading / sleeping;
@@ -70,9 +71,9 @@ DEFAULTS = {
     # allow = never asks (screen_to_cloud "never" still turns the agent off)
     "privacy": {"screen_to_cloud": "ask", "screen_agent": "ask"},
     # browser (v1.20, D16/D18): profile = the Chrome profile used when a request names none (folder or name;
-    # "Default" = Personal, the owner's choice); obu_path = the open-browser-use program (blank: Auren's copy,
+    # "Default" = Personal, the owner's choice); obu_path = the open-browser-use program (setup.py's copy,
     # then PATH); heartbeat_s = how often connected profiles are checked (connect/disconnect is logged)
-    "browser": {"profile": "Default", "obu_path": "~/.local/share/auren/obu/open-browser-use", "heartbeat_s": 20},
+    "browser": {"profile": "Default", "obu_path": "~/.jarvis/bin/open-browser-use", "heartbeat_s": 20},
     # memory (v1.24, D66): enabled = recalled memories go with each brain turn; recall = how many at most
     "memory": {"enabled": True, "recall": 5},
     # routines (v1.25): briefing_at / wrapup_at = "HH:MM" to say them by themselves (D201, the owner's choice: 09:00

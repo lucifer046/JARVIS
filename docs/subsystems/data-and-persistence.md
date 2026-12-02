@@ -19,7 +19,8 @@ Like Claude Code (`~/.claude/`) and most apps, Jarvis keeps **all your personal 
 ├─ logs/      jarvis.log, audit.jsonl (every action), timing logs
 ├─ backups/   automatic backups of config + data (10 kept)
 ├─ cache/     rebuildable: phrase cache, temporary screenshots, notes index — safe to delete
-└─ models/    downloaded models (Phonon voice, wake word, voiceprint, embeddings) — re-downloadable
+├─ models/    downloaded models (Phonon voice, wake word, voiceprint, embeddings) — re-downloadable
+└─ bin/       programs setup.py installed (open-browser-use, D221) — re-downloadable
 ```
 | Folder | Delete the project → | Back it up? |
 |---|---|---|
@@ -29,6 +30,7 @@ Like Claude Code (`~/.claude/`) and most apps, Jarvis keeps **all your personal 
 | `backups/` | kept | copy it off this disk too |
 | `cache/` | kept, safe to delete | no |
 | `models/` | kept (saves a large re-download) | no |
+| `bin/` | kept (setup.py installs it again if missing) | no |
 Two things are **not** in `~/.jarvis/`: sockets and lock files go in `$XDG_RUNTIME_DIR/jarvis/` (wiped at logout, as Linux expects), and API keys go in the system keyring when available (`secrets.env` is the fallback).
 Override: `JARVIS_HOME=/some/path` moves the whole folder (external drive, Syncthing folder, or a temp folder for tests).
 

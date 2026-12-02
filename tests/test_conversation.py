@@ -290,6 +290,116 @@ def test_a_view_only_step_still_runs_after_a_failed_step(monkeypatch):
     assert switched == ("done", False) and closed[1] and "earlier step (whatsapp) failed" in closed[0]
 
 
+def test_a_read_only_step_runs_after_a_failed_read_but_a_change_does_not(monkeypatch):
+    """F274 (12-02 12:51): a screen peek failed ("I can't find a window for terminal") and the next look was skipped.
+    A read-only step runs after a failed read-only step; a change is still stopped, and after a failed CHANGE a
+    read is still stopped too (F19)."""
+    from jarvis.services import brain_turn
+
+    ran = []
+
+    async def step(conv, name, given):
+        """Stand-in for one tool: the peek and the app close fail, anything else is done."""
+        ran.append(f"{name}.{given.get('op')}")
+        return ("failed", True) if given.get("op") in ("peek", "close") else ("done", False)
+    monkeypatch.setattr(brain_turn, "_run_step", step)
+
+    async def scenario():
+        conv = quiet_conversation()
+        conv.current = {"marks": {}}
+        await brain_turn.run_tool(conv, "screen", {"op": "peek", "app": "terminal"})
+        looked = await brain_turn.run_tool(conv, "routine", {"op": "diagnose"})
+        agent = await brain_turn.run_tool(conv, "screen", {"op": "agent", "goal": "click it"})
+        closed = await brain_turn.run_tool(conv, "apps", {"op": "close", "name": "firefox"})
+        conv.current = {"marks": {}}
+        await brain_turn.run_tool(conv, "apps", {"op": "close", "name": "firefox"})
+        after_change = await brain_turn.run_tool(conv, "routine", {"op": "diagnose"})
+        return looked, agent, closed, after_change
+
+    looked, agent, closed, after_change = asyncio.run(scenario())
+    assert brain_turn._risks("run_action", {"kind": "no.such", "args": {}}) == {"change"}  # unknown: never a crash
+    assert looked == ("done", False)
+    assert agent[1] and closed[1] and after_change[1]
+    assert ran == ["screen.peek", "routine.diagnose", "apps.close"]
+
+
+def test_a_brain_that_fails_is_said_aloud_and_the_turn_is_failed(monkeypatch):
+    """F273 (12-02 12:39): "claude failed (down)" four times with nothing said and the turns saved as done."""
+    from jarvis.services import brain_turn, speaking
+    from jarvis.tts import streamer
+
+    class Voice:
+        def synth(self, text):
+            """The text stands in for its audio."""
+            return text
+
+    class Speaker:
+        rate = 24000
+
+        async def play(self, samples):
+            """'Play' instantly."""
+            return True
+
+        def stop(self):
+            """Nothing to stop."""
+
+    async def failing(*args, **kwargs):
+        """A brain that fails before its first word."""
+        raise orchestrator.BrainError("Claude Haiku: Failed to authenticate")
+        yield
+
+    monkeypatch.setattr(orchestrator, "think", failing)
+    monkeypatch.setattr(speaking, "quiet", lambda conv: False)
+
+    async def scenario():
+        conv = quiet_conversation()
+        conv.current = {"marks": {}, "start": 0.0}
+        conv.speech = streamer.Speech(Voice(), Speaker())
+        try:
+            await brain_turn.answer(conv, "fix the error")
+        finally:
+            conv.speech.close()
+        return conv
+
+    conv = asyncio.run(scenario())
+    assert conv.said_text == ["I couldn't answer that: Claude Haiku: Failed to authenticate"]
+    assert conv.current.get("step_failed") and conv.current.get("reply") != "(done)"
+
+
+@pytest.mark.parametrize(("said", "op"), [
+    ("Turn off the screen share and end this meet for me.", "leave"),
+    ("Leave this meet, don't end it for everyone", "leave"),
+    ("Close all my tabs and end the meet", "leave"),
+    ("Stop sharing and end the meet for everyone", "end_all"),
+    ("Stop sharing and end this call for all", "end_all"),
+])
+@pytest.mark.parametrize("name, given", [
+    ("web", {"op": "call", "action": "end_all"}),
+    ("run_action", {"kind": "web.call", "args": {"op": "end_all"}}),
+])
+def test_a_brain_can_end_a_call_for_everyone_only_if_you_said_so(monkeypatch, said, op, name, given):
+    """F276 (12-02 13:19): Claude chose end_all for "end this meet for me" and the meet ended for everyone, which
+    can't be undone. Unless the owner's own words say everyone or all, the step is turned into leaving."""
+    from jarvis.services import brain_turn
+
+    ran = []
+
+    async def step(conv, name, given):
+        """Stand-in for one tool: keep what would run."""
+        ran.append((name, given))
+        return "done", False
+    monkeypatch.setattr(brain_turn, "_run_step", step)
+
+    async def scenario():
+        conv = quiet_conversation()
+        conv.current = {"marks": {}, "text": said}
+        await brain_turn.run_tool(conv, name, given)
+
+    asyncio.run(scenario())
+    assert (ran[0][1].get("action") or ran[0][1]["args"]["op"]) == op
+    assert given.get("action") == "end_all" or given["args"]["op"] == "end_all"  # the brain's own call is not edited
+
+
 def _fake_steps(monkeypatch):
     """Two fake kinds, test.f34ask (always asks) and test.f34go (just runs), and a brain tool for each."""
     from jarvis.actions import registry
