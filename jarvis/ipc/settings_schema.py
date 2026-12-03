@@ -11,7 +11,7 @@ a row by itself (kind from its default); tests/test_settings_schema.py checks th
 
 from jarvis.actions import policy
 from jarvis.core import config
-from jarvis.tts.phonon import VOICES
+from jarvis.tts.supertonic import VOICES
 
 KINDS = ("bool", "int", "float", "choice", "text", "list")
 
@@ -22,7 +22,8 @@ ROWS: dict[str, dict] = {
     "safety.level": {"choices": ["ask", "task", "free"], "help": "How often Jarvis asks first (Safety section)"},
     "voice.enabled": {"help": "Speak replies out loud (off: text only)"},
     "voice.name": {"choices": VOICES, "help": "F1-F5 female, M1-M5 male"},
-    "voice.speed": {"min": 0.8, "max": 1.25, "help": "How fast Jarvis speaks"},
+    "voice.speed": {"min": 0.8, "max": 1.4, "help": "How fast Jarvis speaks"},
+    "voice.steps": {"min": 1, "max": 16, "help": "Voice quality: 2 fast, 4 balanced, 8 best (slower)"},
     "log.level": {"choices": ["debug", "info", "warning", "error"], "help": "How much goes in jarvis.log"},
     "stt.final_timeout_s": {"min": 0.3, "max": 5, "help": "Seconds to wait for the cloud's final words"},
     "stt.keep_open_s": {"min": 0, "max": 300, "help": "Seconds the cloud session stays open for the next turn"},
@@ -33,6 +34,7 @@ ROWS: dict[str, dict] = {
     "stt.primary": {"choices": ["groq", "cloud"], "help": "Whose words win: Groq (Hindi too) or the cloud"},
     "ui.port": {"min": 1024, "max": 65535, "help": "The web UI's port (takes effect after a restart)"},
     "ui.chrome_profile": {"help": "The Chrome profile the 'Open full web UI' button uses"},
+    "ui.reader": {"choices": ["quickshell", "web"], "help": "The answer reader: Quickshell card (trial) or web window"},
     "companion.enabled": {"help": "Show the desktop character"},
     "companion.character": {"choices": ["jarvis", "owl", "panda", "penguin"], "help": "The desktop character"},
     "companion.bubble": {"help": "The character's speech bubble"},
@@ -50,9 +52,11 @@ ROWS: dict[str, dict] = {
     "brain.persona": {"choices": ["jarvis", "plain"], "help": "Manner: Jarvis ('sir') or plain"},
     "brain.idle_minutes": {"min": 1, "max": 240, "help": "Claude stops after this many unused minutes"},
     "brain.providers": {"help": "Who answers, in order, when one fails (claude, groq)"},
-    "brain.sonnet_effort": {"choices": ["low", "medium", "high"], "help": "How long Sonnet thinks on hard requests"},
+    "brain.question_model": {"choices": ["haiku", "sonnet"], "help": "Who answers questions (assignments, quizzes, "
+                             "concepts, the question on your screen)"},
+    "brain.question_effort": {"choices": ["low", "medium", "high"], "help": "How long it thinks on a question"},
     "brain.groq_model": {"help": "The Groq backup brain's model"},
-    "brain.sonnet": {"help": "Sonnet for hard requests (off: Haiku does everything)"},
+    "brain.sonnet": {"help": "Sonnet for the screen agent's second look and research reports (off: Haiku)"},
     "brain.groq": {"help": "Groq answers when Claude can't (off in v1: Claude only)"},
     "agents.default": {"choices": ["claude", "codex", "agy", ""], "help": "Coding agent for new jobs (agy = "
                        "Antigravity; blank: Omarchy's default)"},

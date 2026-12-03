@@ -229,7 +229,7 @@ def test_phone_voice_and_typed_turns_carry_the_phone_origin(monkeypatch):
 
 class FakeSpeaker:
     """Stands in for audio/output.py's Speaker: remembers what it played; finishes at once."""
-    rate = 24000  # the voice's own rate (Phonon, D178)
+    rate = 44100  # the voice's own rate (Supertonic, D227)
 
     def __init__(self):
         self.played, self.busy = [], False
@@ -247,8 +247,8 @@ class FakeSpeaker:
 def test_phone_pcm_is_24k_int16():
     from jarvis.audio.network import to_phone_pcm
 
-    assert len(to_phone_pcm(np.zeros(24000, np.float32))) == 48000  # D178: the voice is 24 kHz already
-    assert len(to_phone_pcm(np.zeros(44100, np.float32), 44100)) == 48000  # another rate is still resampled
+    assert len(to_phone_pcm(np.zeros(44100, np.float32))) == 48000  # the voice's 44.1 kHz, resampled for the phone
+    assert len(to_phone_pcm(np.zeros(24000, np.float32), 24000)) == 48000  # already the phone's rate
     loud = np.frombuffer(to_phone_pcm(np.full(441, 2.0, np.float32)), "<i2")
     assert loud.max() == 32767
 
@@ -260,7 +260,7 @@ def test_the_router_plays_where_it_is_told():
         pc, frames = FakeSpeaker(), []
         outputs = Outputs(pc)
         outputs.phone = PhoneSink(frames.append)
-        samples = np.zeros(2400, np.float32)  # 0.1 s at 24 kHz
+        samples = np.zeros(4410, np.float32)  # 0.1 s at 44.1 kHz
         results = {}
         for target in ("pc", "phone", "both"):
             pc.played.clear()

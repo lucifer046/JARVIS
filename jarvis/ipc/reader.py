@@ -12,12 +12,16 @@ app window on ui/web/reader.html, unless one is open already (an open one loads 
 Before the first window, Hyprland gets a window rule: floating, placed beside the hover bot (on the side with room,
 like its speech bubble; D216, the owner 2026-12-01: "where the hover bot is, the panel should open"), at the size
 you last chose, and it takes no focus, so your typing goes on where it was. Without the bot it opens on the right.
-Moving (D217, the owner 2026-12-01: "I can move the hover part and the panel should follow … the movement can be
-done by only hoverbot"): while the reader is open, `follow` watches the bot's layer ~30 times a second and, when the
-bot moves, puts the reader beside it again (the same placement as when it opens). Resizing (D216): the page's corner
-grip calls `reader_resize`; Jarvis follows the pointer (Hyprland's cursor position, ~60 times a second) until the
-button is let go, since a Wayland page can't know where its window is. The size you pick is kept in
+Moving (D217, the owner 2026-12-01: "I can move the hover part and the panel should follow … the movement can be done
+by only hoverbot"): while the reader is open, `follow` watches the bot's layer in a thread of its own and, when the
+bot moves, puts the reader beside it again (the same placement as when it opens): FOLLOW_HZ looks a second while the
+bot is still, MOVE_HZ while it moves, so the reader moves as smoothly as the bot does (F283). Resizing (D216): the
+page's corner grip calls `reader_resize`; Jarvis follows the pointer (Hyprland's cursor position, ~60 times a second)
+until the button is let go, since a Wayland page can't know where its window is. The size you pick is kept in
 ~/.jarvis/data/reader.json. Dragging an edge (Hyprland's resize_on_border) resizes too.
+Over a fullscreen window (F295): Hyprland gives the pointer to the fullscreen window and doesn't redraw a floating
+window over it without focus, so a scroll showed up late, in one jump. `follow` gives the reader focus when the
+pointer moves onto it, like hovering does for every other window (follow_mouse), and then it scrolls smoothly.
 Without Hyprland the window still opens (where the browser puts it); without Jarvis's web UI it says so. Either way
 the answer is also on the web UI's Chat page.
 Opening Jarvis's own window changes nothing on the machine, so it is not a gate Action (like the web UI's window).
@@ -26,21 +30,23 @@ Opening Jarvis's own window changes nothing on the machine, so it is not a gate 
 import asyncio
 import json
 import subprocess
+import threading
 import time
 
-from jarvis.core import log, paths
+from jarvis.core import config, log, paths
 from jarvis.hands import hyprland, tools
-from jarvis.ipc import web
+from jarvis.ipc import reader_qt, web
 
 logger = log.get("web")
 
-# Chrome names an app window after its address: http://jarvis.localhost:<port>/reader -> this, then "-<profile>"
-CLASS = "chrome-jarvis.localhost__reader"
+CLASS = hyprland.READER_CLASS
 SIZE = (420, 560)  # the first size, in layout points; after that the size you picked (reader.json)
 SMALLEST = (260, 180)  # small enough to sit in a corner, still big enough for a line of text and the buttons
 GAP, MARGIN, TOP = 12, 12, 48  # beside the bot; from the screen's edges; 48 px from the top clears the bar
 DRAG_HZ, DRAG_MAX_S = 60, 60.0  # pointer follows per second; a drag whose release never came stops by itself
-FOLLOW_HZ = 30  # looks at the bot's place per second while the reader is open (one socket request, ~1 ms)
+FOLLOW_HZ = 60  # looks at the bot's place per second while the reader is open and the bot still (~0.15 ms each)
+MOVE_HZ = 240  # … while the bot moves: twice per frame of a 120 Hz screen, so no frame shows an old place (F283)
+SETTLE_S = 0.4  # the bot still this long: back to FOLLOW_HZ (a drag pauses for a moment now and then)
 GONE_S = 5.0  # the reader not seen this long (closed, or never opened): stop following
 OVERLAY = "jarvis-overlay"  # the hover bot's own layer (the drawing, moved with it: companion.md)
 KEEP = 20  # answers the reader can step back through
@@ -224,18 +230,21 @@ def end_resize() -> str:
 
 # ---------- moving with the hover bot (D217) ----------
 
-FOLLOW: dict = {"task": None}  # the running follow loop, so only one runs
+FOLLOW: dict = {"thread": None}  # the running follow loop, so only one runs
 
 
-async def follow() -> None:
+def follow() -> None:
     """While the reader is open, keep it beside the hover bot: when the bot moves (you drag it), the reader is placed
     beside it again, on the side with room, at its current size. Only a move of the BOT moves it, so a resize never
-    makes it jump. Stops when the reader has been closed for GONE_S (or never appeared after opening)."""
-    last_bot, seen = None, time.monotonic()
+    makes it jump. Stops when the reader has been closed for GONE_S (or never appeared after opening). Each step also
+    gives the reader focus when the pointer moves onto it over a fullscreen window (hover_focus, F295).
+    Runs in its own thread: F283 (12-02), on the event loop it came to ~28 steps a second beside a bot drawn at
+    120 Hz, which showed as a stutter."""
+    last_bot, seen, moving_until, inside = None, time.monotonic(), 0.0, False
     while True:
         try:
-            screen, bot = await asyncio.to_thread(_screen_and_bot)
-            window = await asyncio.to_thread(_reader_window)
+            screen, bot = _screen_and_bot()
+            window = _reader_window()
         except (tools.Unavailable, RuntimeError, KeyError, IndexError, TypeError, AttributeError) as error:
             logger.info("reader: stopped following the bot (%s)", error)
             return
@@ -246,35 +255,81 @@ async def follow() -> None:
         else:
             seen = now
             if bot is not None and last_bot is not None and bot != last_bot and not DRAG["until"]:
+                moving_until = now + SETTLE_S
                 x, y, w, h = placement(screen, bot, window.box[2:])
                 target = (x + screen[0], y + screen[1], w, h)  # placement is on the monitor; Hyprland is global
                 if target[:2] != tuple(window.box[:2]):
                     try:
-                        await asyncio.to_thread(place_window, window, "move", target)
+                        place_window(window, "move", target)
                     except RuntimeError as error:  # the window closed between the look and the move
                         logger.info("reader: move skipped (%s)", error)
             last_bot = bot
-        await asyncio.sleep(1 / FOLLOW_HZ)
+            inside = hover_focus(window, inside)
+        time.sleep(1 / (MOVE_HZ if now < moving_until else FOLLOW_HZ))
+
+
+def hover_focus(window: hyprland.Window, was_inside: bool) -> bool:
+    """Give the reader focus when the pointer moves onto it while a fullscreen (or maximized) window on its workspace
+    has focus. Returns whether the pointer is over the reader now (the follow loop passes it back next time).
+    F295 (the owner, 12-03: "if I leave it for 1 or 2 minutes … then I start scrolling, it freezes"): Hyprland gives
+    a fullscreen window the pointer and keeps a floating window over it from redrawing while it lacks focus, so the
+    reader took a scroll but showed it a second or more late, in one jump (measured: no frame during the swipe, three
+    frames ~1 s after it). Focused, it scrolls smoothly. follow_mouse = 1 does this hover-to-focus for every other
+    window; Hyprland skips it only while a window is fullscreen. Only on entering, like follow_mouse, so a pointer
+    left resting on the reader never pulls the focus back after you click elsewhere."""
+    try:
+        x, y = _cursor()
+        bx, by, bw, bh = window.box
+        inside = bx <= x < bx + bw and by <= y < by + bh
+        if inside and not was_inside and window.recent != 0:  # recent 0: the reader has the focus already
+            focused = hyprland.ask("activewindow") or {}
+            on_same = str((focused.get("workspace") or {}).get("name", "")) == window.workspace
+            if int(focused.get("fullscreen") or 0) and on_same:
+                hyprland.focus(window)
+                logger.info("reader: focused under the pointer (a fullscreen window had the focus)")
+        return inside
+    except (tools.Unavailable, RuntimeError, KeyError, TypeError, ValueError, AttributeError) as error:
+        logger.debug("reader: hover focus skipped (%s)", error)  # Hyprland left, or the window just closed
+        return was_inside
 
 
 def start_following() -> None:
-    """Start the follow loop unless one is running (called when the reader opens)."""
-    task = FOLLOW["task"]
-    if task is None or task.done():
-        FOLLOW["task"] = asyncio.get_running_loop().create_task(follow())
+    """Start the follow loop unless one is running (called when the reader opens). A daemon thread: Jarvis's stop
+    never waits for it."""
+    thread = FOLLOW["thread"]
+    if thread is None or not thread.is_alive():
+        FOLLOW["thread"] = threading.Thread(target=follow, name="reader-follow", daemon=True)
+        FOLLOW["thread"].start()
+
+
+# ---------- which reader opens (D229) ----------
+
+def quickshell() -> bool:
+    """True when ui.reader picks the Quickshell reader (the D229 trial), False for the web reader (D214)."""
+    return config.get("ui.reader") == "quickshell"
+
+
+async def show(bus) -> str:
+    """Open the reader ui.reader picks: Quickshell's (Reader.qml shows itself on "reader_show") or the Chrome window.
+    Returns what happened. Publishes on the event loop (the bus isn't thread-safe); only the launch runs in a thread."""
+    if quickshell():
+        bus.publish("reader_show")
+        return "The reader is opening beside the hover bot."
+    said = await asyncio.to_thread(open_window)
+    start_following()  # D217: it moves with the bot from now on
+    return said
 
 
 async def watch(bus) -> None:
     """Open the reader whenever a full worked answer is published (reader=True); runs until Jarvis stops."""
     events = bus.subscribe()
-    start_following()  # a reader left open across a restart moves with the bot too (stops by itself if none)
+    start_following()  # a web reader left open across a restart moves with the bot too (stops by itself if none)
     try:
         while True:
             event = await events.get()
             # a full worked answer, or "show the answer" by voice (D218: services/controls.py publishes reader_open)
             if (event.get("event") == "answer" and event.get("reader")) or event.get("event") == "reader_open":
-                logger.info("reader: %s", await asyncio.to_thread(open_window))
-                start_following()  # D217: it moves with the bot from now on
+                logger.info("reader: %s", await show(bus))
     finally:
         bus.unsubscribe(events)
 
@@ -282,7 +337,8 @@ async def watch(bus) -> None:
 # ---------- commands (mixed into ipc/commands.py's Commands) ----------
 
 class ReaderCommands:
-    """`answers` (the reader page's list), `reader` (open the window by hand) and `reader_resize` (its corner grip)."""
+    """`answers` (the web reader's list), `reader` (open the reader by hand), `reader_resize` (the web reader's grip),
+    and for the Quickshell reader (D229) `reader_page` (one answer as Qt rich text) and `reader_size` (its grip)."""
 
     async def cmd_answers(self, args: dict, origin: str) -> list:
         """the answer reader's list (D214): the newest saved full answers {count=20}, newest first"""
@@ -290,12 +346,31 @@ class ReaderCommands:
 
     async def cmd_reader(self, args: dict, origin: str) -> str:
         """open the answer reader (D214): the newest full answer with its formulas, beside the hover bot"""
-        said = await asyncio.to_thread(open_window)
-        start_following()  # D217: it moves with the bot
-        return said
+        return await show(self.conv.bus)
 
     async def cmd_reader_resize(self, args: dict, origin: str) -> str:
         """resize the reader with the pointer (D216): {op: start|end}; start answers when the drag ends"""
         if args.get("op") == "end":
             return end_resize()
         return await resize()
+
+    async def cmd_reader_page(self, args: dict, origin: str) -> dict:
+        """the Quickshell reader's page (D229): answer {index=0} (0 = newest) as blocks of Qt rich text (each code
+        block apart, coloured: F297), formulas as pictures sized by {ex} and {ascent} (the text's x-height and ascent,
+        px), coloured {ink}, no wider than {width} px; also the saved size"""
+        found = await asyncio.to_thread(answers, KEEP)
+        w, h = saved_size()
+        if not found:
+            return {"count": 0, "index": 0, "size": [w, h]}
+        index = max(0, min(int(args.get("index") or 0), len(found) - 1))
+        shown = found[index]
+        blocks = await asyncio.to_thread(reader_qt.page, shown, float(args.get("ex") or 8), str(args.get("ink") or ""),
+                                       float(args.get("width") or 0), float(args.get("ascent") or 0))
+        return {"count": len(found), "index": index, "at": shown["at"], "request": shown["request"],
+                "text": shown["text"], "blocks": blocks, "size": [w, h]}
+
+    async def cmd_reader_size(self, args: dict, origin: str) -> str:
+        """remember the Quickshell reader's size (D229): {w, h} in layout points, at least 260 x 180"""
+        w, h = max(SMALLEST[0], int(args.get("w") or 0)), max(SMALLEST[1], int(args.get("h") or 0))
+        await asyncio.to_thread(paths.write_text_atomic, _state_file(), json.dumps({"w": w, "h": h}))
+        return "ok"

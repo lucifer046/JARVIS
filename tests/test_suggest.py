@@ -330,3 +330,11 @@ def test_a_browser_or_a_share_is_never_read(terminal):
 
 def test_off_by_default():
     assert "screen" not in config.get("proactive.kinds")
+
+
+def test_the_answer_reader_is_never_a_habit():
+    """F280: Jarvis opens the reader itself, so "you usually open Answer reader" would be nonsense."""
+    from jarvis.actions import day
+    from jarvis.services import suggest
+
+    assert suggest.habit_key(day.Seen("study", "Answer reader", "", ("0x8", "Answers"))) == ""

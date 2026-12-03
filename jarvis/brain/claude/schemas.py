@@ -144,7 +144,11 @@ TOOLS = [
           "re-used (Gmail's All Mail goes to the same Gmail tab), new_tab=true only when they ask for a new tab; "
           "op read = the text of the page "
           "Jarvis opened (elements=true: its numbered links, buttons and fields: [12] button \"Send\"); op tabs = "
-          "every open tab, named by profile; op profiles = their profiles; op close = close the tabs Jarvis opened. "
+          "every open tab, named by profile; op profiles = their profiles; op history = pages they visited, newest "
+          "first (query = words of the title or address, e.g. meet.google.com for 'the latest Meet I joined': then op "
+          "open that address in the profile shown in [ ]; use it instead of opening the History page unless they ask "
+          "to SEE it: url chrome://history); a profile is only ever one of op profiles' names: never a label read off "
+          "the screen (Chrome calls some accounts School or Work by itself); op close = close the tabs Jarvis opened. "
           "Acting on the page, one step at a time: op result (n: 1 = first result, -1 = last; the fast way for "
           "'open the first result'); op click (target = the item number from read elements, or words from its label; "
           "or mark = a box number from look; or x, y "
@@ -156,8 +160,8 @@ TOOLS = [
           "CHANGE or the element isn't in the list, use look and click a box or point; never repeat a step that "
           "didn't work. A click on Send, "
           "Pay, Buy, Delete … asks the user first. For a web app installed as an app (WhatsApp), use apps.",
-          {"op": _enum("open", "read", "tabs", "profiles", "close", "result", "click", "type", "key", "scroll",
-                       "back", "look", "recipe_save", "recipe_run", "recipes", "recipe_forget"), "name": STR,
+          {"op": _enum("open", "read", "tabs", "profiles", "history", "close", "result", "click", "type", "key",
+                       "scroll", "back", "look", "recipe_save", "recipe_run", "recipes", "recipe_forget"), "name": STR,
            "url": STR, "query": STR, "profile": STR, "elements": BOOL, "n": NUM, "target": STR, "mark": NUM,
            "x": NUM, "y": NUM, "text": STR, "submit": BOOL, "key": STR, "direction": _enum("up", "down"),
            "new_tab": BOOL},
@@ -215,9 +219,10 @@ TOOLS = [
           "price, price high, rating, newest, views); op page (site gmail name inbox/unread/sent/starred/drafts/"
           "scheduled/spam/all/label <name>, read back; site calendar "
           "name today/week/agenda, read back; site drive name recent/home); op youtube on the open video (action "
-          "speed/seek/at/pause/play/skip_ad/captions, value); op call in the open call (action mute/unmute/camera_off/"
-          "camera_on/leave/admit/hand/end_all; leave = 'leave / end the meet (for me)'; end_all only when the user "
-          "says 'for everyone' or 'for all'); "
+          "speed/seek/at/pause/play/skip_ad/captions, value); op call in the open call (action join = press Join on "
+          "the open Meet page and check it: use it for every join, never a click, and say you joined only when it says "
+          "so; mute/unmute/camera_off/camera_on/leave/admit/hand/end_all; leave = 'leave / end the meet (for me)'; "
+          "end_all only when the user says 'for everyone' or 'for all'); "
           "action chat = every message in the "
           "call's chat word for word: use it to read a Meet/Zoom chat box, never screen OCR); op mail opens ONE "
           "Gmail mail and "

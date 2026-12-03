@@ -444,8 +444,8 @@ def test_hindi_heard_by_groq_wins_even_over_a_known_command():
 def test_a_hindi_turn_also_gets_its_words_in_hindi_script_for_names(monkeypatch):
     """F129 (11-22 23:24): Groq, asked for Roman letters, wrote the song "tu hi aashiqui" as "To He Is Aashiq's".
     For a Hindi turn the same recording is asked again as Hindi in the background: its Devanagari reaches the brain
-    (hindi_heard); the turn's own text is unchanged and doesn't wait for it. (The voice no longer takes these
-    words: Phonon speaks English only, D178.)"""
+    (hindi_heard) and the voice (HEARD, D227); the turn's own text is unchanged and doesn't wait for it."""
+    monkeypatch.setattr(whisper, "HEARD", {})
     asked = []
 
     async def ask(pcm, key, said, timeout, language=""):
@@ -463,6 +463,7 @@ def test_a_hindi_turn_also_gets_its_words_in_hindi_script_for_names(monkeypatch)
     got, hindi, again = asyncio.run(turn())
     assert got["text"] == "Play To He Is Aashiq's Song On Youtube Music" and asked == ["", "hi"]
     assert "तू ही आशिक़ी" in hindi and again == ""  # taken once
+    assert whisper.HEARD["tu"] == "तू"
 
 
 def test_an_english_turn_asks_nothing_more(monkeypatch):

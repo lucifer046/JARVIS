@@ -154,6 +154,18 @@ def test_look_asks_chrome_again_only_when_the_window_changes(chrome, monkeypatch
     assert day.look().kind == "none"
 
 
+READER = "chrome-jarvis.localhost__reader-Default"  # the answer reader's window class, as Chrome names it
+
+
+def test_reading_an_answer_in_the_reader_is_study(chrome, monkeypatch):
+    """F280 (12-02 14:24, 14:50): reading an answer about the assignment was "localhost__reader-Default, not study"."""
+    monkeypatch.setattr(hyprland, "active", lambda: window("Answers", app=READER, address="0x9"))
+    seen = day.look()
+    assert (seen.kind, seen.app) == ("study", "Answer reader")
+    monkeypatch.setattr(hyprland, "active", lambda: window("Jarvis", app="chrome-jarvis.localhost__-Default"))
+    assert day.look().kind == "other"  # the web UI is not an answer
+
+
 # ---------- today's totals ----------
 
 def test_totals_are_saved_kept_after_a_restart_and_start_again_at_midnight(monkeypatch):

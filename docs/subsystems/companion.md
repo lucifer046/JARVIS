@@ -199,6 +199,9 @@ faded; sleep animation optional (Auren: ~6 %). Nothing animates while the charac
   `hands/screen.py` skips words inside this box); `jarvis-input` is full-screen and transparent, and only
   the character's box takes clicks (dragging needs a surface that doesn't move under the pointer);
   `jarvis-bubble` is the bubble. All click-through except the character and Yes/No.
+  A fourth, `jarvis-reader` (D229, trial), is the Quickshell answer reader (`Reader.qml`), beside the character
+  and moving with it, shown on the `reader_show` event when `ui.reader` is `quickshell`
+  ([plan](../planning/quickshell-reader.md)).
 - Files (`ui/quickshell/`): `shell.qml` (overlay), `JarvisLink.qml` (now also gets replies: `request()`),
   `mascots/jarvis/Jarvis.qml` (the character, every §3.2 pose), `mascots/orb/Orb.qml`, Auren's
   `mascots/common|auren|veyra` and `MascotDragArea.qml` (MIT notice + `LICENSE-AUREN`), `Panel.qml` +

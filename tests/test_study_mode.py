@@ -330,3 +330,18 @@ def test_a_tool_call_that_cannot_run_is_logged(caplog):
         text, failed = asyncio.run(brain_turn._run_step(conv, "routine", {"op": "teatime", "name": "my words"}))
     assert failed and text.startswith("error:")
     assert "tool routine" in caplog.text and "op 'teatime'" in caplog.text and "my words" not in caplog.text
+
+
+def test_reading_an_answer_counts_as_study_and_ends_a_drift(session):
+    """F280 (12-02 14:24): the reader drew a warning while the owner read an answer about the assignment. It counts as
+    study, so it ends a drift too; but a put-away still goes back to the assignment, not to the reader."""
+    reader = day.Seen("study", "Answer reader", "", ("0x8", "Answers"))
+    t0 = time.time()
+    look(session, LECTURE, t0)
+    for minute in range(1, 12):
+        assert look(session, reader, t0 + minute * M) is None
+    assert session["warnings"] == 0 and session["study_window"] == "0x3"
+    look(session, YOUTUBE, t0 + 12 * M)
+    look(session, reader, t0 + 13 * M)
+    assert look(session, reader, t0 + 13 * M + study_mode.RESET_S) is None
+    assert session["drift"] == {}

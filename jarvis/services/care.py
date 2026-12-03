@@ -11,7 +11,7 @@ Part 12, failure with a fix (kind `failing`): a failed action's message matched 
 instead of "that's failed three times", and a fix that is itself a gate action is offered yes / no.
 
 Part 13, the sleep estimate (kind `sleep`): once a week, on your first morning at the PC from Monday on (after the
-greeting): "About five and a half hours a night this week, sir. Your best was Saturday night." Said only when the
+greeting): "You slept about five and a half hours a night this week, sir." Said only when the
 average of the last seven nights is under proactive.sleep_hours (7), and only with at least three nights known.
 The nights come from the day files (actions/day.active): a pause of REST_S or more that began in the evening or the
 night and ended in the morning is a night's sleep (the longest one that day). A day you were up through the small
@@ -20,12 +20,12 @@ an estimate from when the PC was used, nothing more.
 
 Part 14, meals and eyes (kind `care`):
   meals  half an hour past your usual lunch or dinner time, when you haven't stepped away for 20 minutes since well
-         before it: "It's past one and you haven't stepped away since ten, sir. Lunch?" Once per meal a day. The
-         usual times are learned from the day files: on each of the last two weeks' days, the longest pause of 20
+         before it: "It's past one, sir, and you haven't left the PC since ten. Please have lunch." Once per meal a day.
+         The usual times are learned from the day files: on each of the last two weeks' days, the longest pause of 20
          minutes to 2 hours that began 11:00-16:00 (lunch) or 18:00-23:00 (dinner); a meal time needs MEAL_DAYS such
          days, and is their median start. proactive.meal_hours ("13:00", "20:30") replaces what was learned.
   eyes   the 20-20-20 rule, off by default: every proactive.eyes_minutes (0 = off) at the PC without stepping away,
-         "Look at something far away for twenty seconds, sir." Stale at once if it can't be said (never in a summary).
+         "Please rest your eyes, sir …" Stale at once if it can't be said (never in a summary).
 
 Part 15, the weekly review (kind `review`): on Sunday, your first look at the PC from 18:00: "This week, sir: twenty
 hours of work and nine of study, two more of study than last week. Four coding tasks done. Next week: DBMS exam on
@@ -112,9 +112,8 @@ NIGHTS, NIGHTS_MIN = 7, 3  # the last seven nights; fewer than three known says 
 SAY_FROM, SAY_UNTIL = 5, 14  # said in the morning only (a week's sleep is a morning thing, not a midnight one)
 NUMBERS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
            "thirteen", "fourteen", "fifteen", "sixteen")
-LINES = ["About {hours} a night this week, sir. Your best was {best} night.",
-         "You've averaged about {hours} of sleep a night this week, sir. {best} night was the best of it.",
-         "Roughly {hours} a night this week, by my count, sir. Your longest was {best} night."]
+LINES = ["You slept about {hours} a night this week, sir. You slept longest on {best} night. Please sleep more.",
+         "Sir, this week you slept about {hours} a night, longest on {best} night. Please try to sleep more."]
 
 
 def night_of(found: dict) -> float | None:
@@ -197,12 +196,10 @@ MEAL_LATE_S = 30 * 60  # said this long past the usual time ...
 MEAL_UNTIL_S = 3 * 3600  # ... and not any more after this long (it's too late to remind you)
 MEAL_EARLY_S = 90 * 60  # a break that ended this long before the usual time (an early lunch) counts as the meal
 EYES_KEEP_S = 60  # the eye reminder held at a bad moment is stale after a minute
-MEAL_LINES = ["It's past {now} and you haven't stepped away since {since}, sir. {Meal}?",
-              "Sir, you've been at it since {since}, and it's past {now}. {Meal}, perhaps?",
-              "It's gone {now}, sir, and no break since {since}. Time for {meal}?"]
-EYES_LINES = ["Look at something far away for twenty seconds, sir.",
-              "Twenty seconds on something far away, sir. Your eyes will thank you.",
-              "Eyes off the screen for twenty seconds, sir. Something distant, please."]
+MEAL_LINES = ["It's past {now}, sir, and you haven't left the PC since {since}. Please have {meal}.",
+              "Sir, you've been at the PC since {since}, and it's past {now}. It's time for {meal}."]
+EYES_LINES = ["Please rest your eyes, sir: look at something far away for twenty seconds.",
+              "Sir, look away from the screen for twenty seconds, at something far away, to rest your eyes."]
 # in memory: the eye reminder counts from eyes_from (the last away, or the last reminder); meals = (its day and
 # setting, the usual meal times) so the day files are read once a day
 # part 16: here = you were at the PC at the last look; noted_at = the last lock Jarvis itself made (and noted)
@@ -265,7 +262,7 @@ def meal_due(now: float, times: list[int]) -> tuple[int, str] | None:
             continue  # a break near the meal time (you ate), or here only since then: nothing to say
         meal = "lunch" if minute < 17 * 60 else "dinner"
         line = random.choice(MEAL_LINES).format(now=NUMBERS[(datetime.fromtimestamp(now).hour % 12) or 12],
-                                                since=clock_words(since), meal=meal, Meal=meal.capitalize())
+                                                since=clock_words(since), meal=meal)
         return minute, line
     return None
 

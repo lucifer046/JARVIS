@@ -15,13 +15,14 @@
 // The place is kept in $JARVIS_COMPANION_PLACE (~/.jarvis/data/companion.json,
 // set by the daemon). It fades after a quiet while and sleeps after a longer one.
 //
-// Three surfaces (all click-through except the character and the Yes/No buttons):
+// Four surfaces (click-through except the character, the Yes/No buttons and the reader):
 //   jarvis-overlay  the drawing: small and moved with the character. Small on purpose: Hyprland's
 //                   no-screen-share rule blacks out a whole surface, and the screen reader
 //                   (hands/screen.py) skips words inside this box.
 //   jarvis-input    full-screen and transparent; only the character's box takes clicks. Dragging
 //                   uses it, because a surface that moves under the pointer gives jumpy coordinates.
 //   jarvis-bubble   the speech bubble.
+//   jarvis-reader   the answer reader (Reader.qml, D229 trial), beside the character, shown on "reader_show".
 // Remote control for the bar panel:  qs -p ui/quickshell ipc call companion show|hide|toggle|poke|reset
 import QtQuick
 import Quickshell
@@ -446,6 +447,18 @@ ShellRoot {
       y: bubbleWin.above ? card.height - 5 : 5
       z: -1
     }
+  }
+
+  // ---------- surface 4: the answer reader (D229, trial; ui.reader = quickshell) ----------
+  // Reader.qml shows itself on "reader_show" and sits beside the character, moving when it moves
+  Reader {
+    link: jarvis
+    screen: input.screen
+    botX: root.posX
+    botY: root.posY
+    botW: root.mascot.implicitWidth
+    botH: root.mascot.implicitHeight
+    botShown: root.positionReady && !place.hidden
   }
 
   // ---------- remote control (the bar panel) ----------

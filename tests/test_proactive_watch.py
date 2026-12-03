@@ -257,7 +257,7 @@ def test_the_percent_alert_stays_only_where_no_rate_is_known(bat, monkeypatch):
     monkeypatch.setattr(routines.shutil, "disk_usage", lambda _path: usage)
     assert routines.alerts({}) == []  # the rate is known: the watcher says minutes instead
     bat(current=0)
-    assert routines.alerts({})[0].startswith("Battery's at 12 percent")
+    assert routines.alerts({})[0].startswith("The battery is at 12 percent")
 
 
 # ---------- part 7: Jarvis's own health ----------

@@ -4,6 +4,7 @@ proactive kinds with their gap, cooldowns and "not now". The window in front, th
 faked; no model is asked (the brain is off in tests, so the written lines are used)."""
 
 import asyncio
+import re
 import time
 from datetime import datetime
 
@@ -274,10 +275,11 @@ def test_three_failures_of_one_action_and_not_now(chatty):
 def test_system_warnings_are_the_system_kind(chatty, monkeypatch):
     w, front = chatty
     day.mark("greeting")
-    monkeypatch.setattr(routines, "alerts", lambda state, now=None: ["Battery's at 9 percent, sir. I'd plug in soon."])
+    monkeypatch.setattr(routines, "alerts", lambda state, now=None: ["The battery is at 9 percent, sir. "
+                                                                     "Please plug in the charger."])
     conv = FakeConv()
     look(conv, w, at(12))
-    assert conv.said == ["Battery's at 9 percent, sir. I'd plug in soon."]
+    assert conv.said == ["The battery is at 9 percent, sir. Please plug in the charger."]
     config.set_value("proactive.kinds", ["greeting"])
     look(conv, w, at(12) + 60)
     assert len(conv.said) == 1
@@ -436,3 +438,18 @@ def test_a_known_cause_with_a_fix_is_offered_yes_or_no(chatty):
 
 def test_an_unknown_failure_keeps_the_v135_line():
     assert care.known_cause("the page didn't load") is None
+
+
+def test_jarviss_own_lines_say_plainly_what_and_what_to_do():
+    """F293 (12-03 01:00): "Sir, it's gone one. Tomorrow will thank you for some sleep." was not understood. The line
+    names the time in full and what to do; no idioms in any of the watchers' lines."""
+    from jarvis.services import care, study_push
+
+    for line in proactive.LINES["late"]:
+        said = line.format(clock="one")
+        assert "past one in the morning" in said and "sleep" in said, said
+    every = [line for table in (proactive.LINES, study_push.LINES, study_push.WARNINGS) for lines in table.values()
+             for line in lines] + care.LINES + care.MEAL_LINES + care.EYES_LINES
+    for line in every:
+        assert not re.search(r"it's gone|thank you|midnight oil|Bed would|stretch your legs|up by this hour|been at it|"
+                             r"^\{app\}, sir\?|Tomorrow, then|A word about|is waiting|goes away", line, re.I), line

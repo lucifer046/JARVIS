@@ -16,7 +16,7 @@ import numpy as np
 from jarvis.core import log
 
 logger = log.get("audio")
-RATE = 24000  # the voice's own rate (Phonon, D178): no resampling needed
+RATE = 44100  # the voice's own rate (Supertonic, D227): no resampling needed
 BLOCK_MS = 20  # how often the sound card asks for audio; also the worst-case extra delay of stop()
 
 

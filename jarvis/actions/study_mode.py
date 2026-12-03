@@ -149,7 +149,7 @@ def step(session: dict, seen: day.Seen, kind: str, now: float) -> tuple | None:
     if now < float(session.get("break_until") or 0):
         return None  # on a break: nothing is counted
     drift = session.get("drift") or {}
-    if kind == "study":
+    if kind == "study" and seen.app != day.READER:  # F280: a put-away goes back to the assignment, not to its answer
         session["study_window"] = seen.key[0] if seen.key else session.get("study_window", "")
     if kind != "drift":
         if drift and kind == "study":

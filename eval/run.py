@@ -139,10 +139,10 @@ def cmd_fetch(args) -> None:
             download.unlink()
         else:
             shutil.move(download, target)
-    # the voice model (Phonon, D178): same code the daemon uses (downloads the pinned revisions, ~66 MB)
-    from jarvis.tts.phonon import ensure_model
+    # the voice model (Supertonic 3, D227): same code the daemon uses (downloads the pinned revision, ~383 MB)
+    from jarvis.tts.supertonic import ensure_model
 
-    print(f"[have] phonon    {ensure_model(lambda text: print(f'[get ] {text}'))}")
+    print(f"[have] supertonic {ensure_model(lambda text: print(f'[get ] {text}'))}")
     # the memory model (v1.24, D66): 23 MB, pinned; memory works without it (a simpler fallback) until it is here
     from jarvis.core import embed
 
@@ -267,14 +267,14 @@ def cmd_wake(args) -> None:
 
 
 def cmd_tts(args) -> None:
-    """Time Jarvis's voice (Phonon, D178) on this CPU for short and long sentences."""
+    """Time Jarvis's voice (Supertonic 3, D227) on this CPU for short and long sentences."""
     sentences = ["Done.", "Opening Chrome on workspace two.",
                  "You have three unread emails, the latest one is from Rekha about the project deadline."]
-    result = engines.phonon_timing(sentences, args.voice, [0.8, 1.0, 1.25])
-    rows = [[r["speed"], r["text"][:40], r["synth_ms"], r["audio_s"], r["rtf"]] for r in result["rows"]]
-    summary = (f"## TTS: Phonon 31M on CPU (voice {result['voice']})\n\nmodel load {result['load_ms']} ms, "
+    result = engines.supertonic_timing(sentences, args.voice, [2, 4, 8])
+    rows = [[r["steps"], r["text"][:40], r["synth_ms"], r["audio_s"], r["rtf"]] for r in result["rows"]]
+    summary = (f"## TTS: Supertonic 3 on CPU (voice {result['voice']})\n\nmodel load {result['load_ms']} ms, "
                f"peak RAM {result['peak_rss_mb']} MB\n\n"
-               + table(rows, ["speed", "sentence", "synth ms (= first audio)", "audio s", "RTF"]))
+               + table(rows, ["steps", "sentence", "synth ms (= first audio)", "audio s", "RTF"]))
     save("tts", result, summary)
 
 
@@ -282,9 +282,9 @@ def cmd_synth(args) -> None:
     """Make fake recordings with the TTS voice (condition 'synthetic'), to check the harness end to end."""
     import numpy as np
 
-    from jarvis.tts.phonon import Voice
+    from jarvis.tts.supertonic import Voice
 
-    tts = Voice(args.voice, 1.0)  # Jarvis's own voice (Phonon, D178)
+    tts = Voice(args.voice)  # Jarvis's own voice (Supertonic, D227)
     rate = tts.rate
     folder = eval_dir("recordings", "synthetic")
     items = [u for u in load_utterances() if u["category"] != "noise"][: args.count]

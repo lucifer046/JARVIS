@@ -85,6 +85,14 @@ def temp_jarvis_home(tmp_path, monkeypatch):
     whatsapp_sort.ME.clear()  # D131: the owner's WhatsApp names (memory only) start unknown in every test
     whatsapp_sort.ME["names"] = set()
     orchestrator._STATE["focus"].clear()
+    # F126's Hindi words heard lately are module state: one test's words must never reach another's voice
+    import sys
+
+    from jarvis.stt import whisper
+
+    whisper.HEARD.clear()
+    if "jarvis.tts.hindi" in sys.modules:
+        sys.modules["jarvis.tts.hindi"].LEARNED.clear()
     from jarvis.actions import day
 
     day.forget_loaded()  # v1.35: today's totals belong to the previous test's data folder

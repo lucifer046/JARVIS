@@ -428,9 +428,103 @@ def test_read_gives_cleaned_text_or_numbered_elements(chrome):
     assert "link \"Learn more\"" in elements and "hunter2" not in elements
 
 
-def test_read_without_a_jarvis_tab_says_so(chrome):
+def test_read_without_a_jarvis_tab_says_so(chrome, monkeypatch):
+    monkeypatch.setattr(actions, "front_tab", lambda: (_ for _ in ()).throw(LookupError("Chrome isn't in front")))
     with pytest.raises(LookupError, match="no browser tab open"):
         registry.get("browser.read").run({})
+
+
+def test_the_page_the_owner_opened_is_read_and_given_back(chrome, monkeypatch):
+    """F292 (11-30 20:01, 12-02 14:11): with no tab of Jarvis's own, "read this page" failed. The tab in front is
+    claimed for the moment, read, and given back."""
+    done = []
+    monkeypatch.setattr(actions, "front_tab", lambda: ("Default", 1, "https://example.com/"))
+    monkeypatch.setattr(actions.tab_lane, "claim", lambda p, t: done.append(("claim", t)))
+    monkeypatch.setattr(actions.tab_lane, "release", lambda p, t: done.append(("release", t)))
+    text = registry.get("browser.read").run({"elements": True})  # its elements could not be acted on: the text
+    assert "Example Domain" in text and "4111" not in text and done == [("claim", 1), ("release", 1)]
+
+
+# ---------- Chrome's history (F288, F289, F290) ----------
+
+def visits(tmp_path, directory, rows):
+    """A fake History file: rows of (url, title, seconds since 1970)."""
+    import sqlite3
+
+    folder = tmp_path / "config" / "google-chrome" / directory
+    folder.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(folder / "History")
+    db.execute("create table urls (id integer primary key, url text, title text)")
+    db.execute("create table visits (url integer, visit_time integer)")
+    for n, (url, title, at) in enumerate(rows, 1):
+        db.execute("insert into urls values (?, ?, ?)", (n, url, title))
+        db.execute("insert into visits values (?, ?)", (n, int((at + 11644473600) * 1000000)))
+    db.commit()
+    db.close()
+
+
+def test_the_history_is_searched_newest_first_and_secrets_stay_out(chrome, tmp_path):
+    """F289 (12-02 22:36): "the latest meet link I joined" had no way to be found. Read from a copy of the profile's
+    own file; without a profile named, only the profiles Jarvis may control (never another person's)."""
+    visits(tmp_path, "Profile 1", [("https://meet.google.com/aaa-bbbb-ccc?authuser=1", "Meet - aaa-bbbb-ccc", 1000),
+                                   ("https://meet.google.com/ezg-qpcv-pzt", "Meet - ezg-qpcv-pzt", 2000),
+                                   ("https://example.com/50%", "50% off", 3000), ("chrome://meet", "meet", 4000)])
+    visits(tmp_path, "Profile 2", [("https://meet.google.com/not-mine-xxx", "Meet - not-mine-xxx", 9000)])
+    text = registry.get("browser.history").run({"words": "meet.google.com"})
+    assert text.index("ezg-qpcv-pzt") < text.index("aaa-bbbb-ccc") and "Work" in text
+    assert "not-mine" not in text and "authuser" not in text and "chrome://" not in text
+    assert "not-mine" in registry.get("browser.history").run({"words": "meet", "profile": "study"})  # named
+    assert "50% off" in registry.get("browser.history").run({"words": "50%"})  # % is a letter, not a wildcard
+    assert "Nothing" in registry.get("browser.history").run({"words": "%zzz"})
+    assert registry.get("browser.history").risk == "read"
+    found = claude_tools.to_actions("browser", {"op": "history", "query": "meet", "profile": "Work"})[0]
+    assert (found.kind, found.args) == ("browser.history", {"words": "meet", "profile": "Work"})
+    told, _ = claude_tools.result_text([Outcome("done", "x", kind="browser.history")])
+    assert "<untrusted" in told
+
+
+def test_chromes_history_page_opens_with_chromes_own_key_and_is_checked(chrome, monkeypatch):
+    """F288 (12-02 22:37): an extension can't work in chrome:// pages, so the open was called a failure after 15 s.
+    A new window of that profile, ctrl+h in that window only, then its title."""
+    window = hyprland.Window("0x1", "google-chrome", "New Tab - Google Chrome", "1", False, 0, False, 0)
+    pressed, titles = [], ["New Tab - Google Chrome", "History - Google Chrome"]
+    monkeypatch.setattr(actions, "_new_window", lambda target: window)
+    monkeypatch.setattr(actions.hyprland, "focus", lambda w: pressed.append("focus"))
+    monkeypatch.setattr(actions.hyprland, "active", lambda: window)
+    monkeypatch.setattr(actions.keymouse, "press_keys", lambda keys: pressed.append(keys))
+    monkeypatch.setattr(actions.hyprland, "find", lambda address: hyprland.Window(
+        "0x1", "google-chrome", titles.pop(0) if len(titles) > 1 else titles[0], "1", False, 0, False, 0))
+    spec = registry.get("browser.open")
+    assert spec.run({"url": "chrome://history", "profile": "work"}) == "Opened the History page in Chrome (Work)."
+    assert pressed == ["focus", "ctrl+h"] and not [c for c in chrome.calls if "open-tab" in c]
+    assert spec.verify({"url": "chrome://history"}, "x")
+    titles[:] = ["New Tab - Google Chrome"]  # the key did nothing: said, not guessed
+    with pytest.raises(RuntimeError, match="History page didn't open"):
+        spec.run({"url": "chrome://history/"})
+    pressed.clear()
+    monkeypatch.setattr(actions.hyprland, "active", lambda: None)  # another window came in front: no key is pressed
+    with pytest.raises(RuntimeError, match="didn't come to the front"):
+        spec.run({"url": "chrome://history"})
+    assert "ctrl+h" not in pressed
+    with pytest.raises(ValueError, match="Chrome's own pages"):
+        spec.run({"url": "chrome://settings"})
+
+
+def test_the_snapshot_names_the_chrome_profile_in_front(monkeypatch):
+    """F290 (12-02 22:38): Claude read "School" (Chrome's label for a managed account) as a profile name."""
+    from jarvis.brain import orchestrator
+
+    work = profiles.Profile("chrome", "Profile 1", "Work", True)
+    asked = []
+    monkeypatch.setattr(orchestrator.profiles, "holding", lambda title: asked.append(title) or work)
+    window = hyprland.Window("0x1", "google-chrome", "History - Google Chrome", "1", False, 0, False, 0)
+    monkeypatch.setattr(orchestrator.hyprland, "active", lambda: window)
+    monkeypatch.setattr(orchestrator.hyprland, "current_workspace", lambda: "1")
+    assert 'focused: google-chrome "History - Google Chrome" in the Work profile' in orchestrator.snapshot()
+    assert asked == ["History"]
+    monkeypatch.setattr(orchestrator.hyprland, "active",
+                        lambda: hyprland.Window("0x2", "foot", "~", "1", False, 0, False, 0))
+    assert "profile" not in orchestrator.snapshot().split("focused:")[1].split(";")[0] and len(asked) == 1
 
 
 def test_tabs_are_named_by_profile_and_close_only_closes_jarvis_tabs(chrome):

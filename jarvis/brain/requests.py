@@ -1,8 +1,9 @@
-"""What kind of request is this, told from its words alone (no model, no state): hard, a study question, about the
-screen, about the coding agents, or complex enough for more thinking. Split out of orchestrator.py (size limit), which
-passes these on to the rest of Jarvis.
+"""What kind of request is this, told from its words alone (no model, no state): a question, a study question, about
+the screen, about the coding agents, or complex enough for more thinking. Split out of orchestrator.py (size limit),
+which passes these on to the rest of Jarvis.
 
     is_study("explain the concept of promises")      -> True: a full answer goes to the reader
+    is_question("is my answer to this question right") -> True: the model chosen for questions answers (D226)
     needs_thought("why is my laptop so slow")        -> True: Haiku answers at medium effort (D224)
     needs_thought("ask codex why the tests fail")    -> False: a coding agent has its own model and effort
 """
@@ -26,16 +27,11 @@ def is_coding(text: str) -> bool:
     return bool(CODING.search(control.normalise(text)))
 
 
-def is_hard(text: str) -> bool:
-    """Does the request ask for harder thinking (T3, Sonnet)?"""
-    return bool(HARD.search(control.normalise(text)))
-
-
 # F263: a study question (the answer reader should get the full explanation): "explain the concept", "this question",
 # "how does the variance matter", "how to calculate", "what is the difference between"
 STUDY = re.compile(r"\b(?:explain|concept|assignment|homework|quiz|exam|question|derive|calculate|intuition|"
                    r"(?:how|why) (?:does|do|is|are|did|the)\b.*\b(?:work|matter|matters|happen|differ)|"
-                   r"what is the difference|difference between)\b")
+                   r"what is the difference|differences? between)\b")
 
 
 def is_study(text: str) -> bool:
@@ -43,9 +39,31 @@ def is_study(text: str) -> bool:
     return bool(STUDY.search(control.normalise(text)))
 
 
-def wants_screen(text: str) -> bool:
-    """Is this a hard request about what is on the screen (Sonnet may need a picture)?"""
-    return is_hard(text) and bool(SCREEN.search(control.normalise(text)))
+# F284: more ways to point at what is on the screen, besides SCREEN's
+POINTING = re.compile(r"\b(?:(?:current|next|these) (?:question|problem|options?)|(?:my|these) (?:\w+ )?options?)\b")
+
+
+def about_screen(text: str) -> bool:
+    """F284: does the request ask about what is on the screen now ("why is this question wrong")? Not a command about
+    it ("share my screen"), and not the coding agents' work (the coding desk has no screen tool)."""
+    words = control.normalise(text)
+    return (not CODING.search(words) and bool(SCREEN.search(words) or POINTING.search(words))
+            and bool(ASKING.search(words) or STUDY.search(words) or HARD.search(words)))
+
+
+# D226: something to DO that only names a question or an assignment ("open my assignment tab"): no question
+COMMAND = re.compile(r"(?:(?:please|jarvis|hey|can you|could you|just|now) )*(?:open|close|go|switch|remind|set|add|"
+                     r"send|reply|message|call|play|pause|share|join|leave|save|download|move|put|turn|start|stop|delete|type|"
+                     r"click|search|schedule)\b")
+
+
+def is_question(text: str) -> bool:
+    """D226: is it a question for the model chosen for questions (brain.question_model): a study question, a hard one,
+    or one that points at the question on the screen? Never a command, nor the coding agents' work."""
+    words = control.normalise(text)
+    if CODING.search(words) or AGENT_APPS.search(words) or COMMAND.match(words):
+        return False
+    return bool(STUDY.search(words) or HARD.search(words) or POINTING.search(words))
 
 
 # D224: a request that is worth more thinking: something wrong with the computer ("which app crashed", "check the
