@@ -2,14 +2,11 @@
 
 Decisions: D6 Supertonic 3 only (speed + very low resource use, English output only), D7 CPU by default / GPU opt-in, D8 user-selectable male or female voice.
 
-> **Now (D178, 2026-11-25): the voice is Phonon 31M, not Supertonic 3.** `jarvis/tts/phonon.py` (ptts, q8 GGUF 65 MB +
-> 10 voice files in `~/.jarvis/models/phonon-31m-en`, pinned revisions, 4 threads, 24 kHz). The 10 slots stay (F1
-> Imogen, F2 Maeve, F3 Pippa, F4 Hadley, F5 Harper, M1 Edwin, M2 Toby, M3 Hugh, M4 Miles, M5 Preston); speed 0.8-1.25
-> through `duration_delta`; no quality setting; English only (Devanagari is given to it in English letters). Measured:
-> RAM ~210 MB (Supertonic 490 MB), a clause in 0.2-0.9 s, ~6 % of real time. Clause streaming, the phrase cache and the
-> disk cache below work as before. Sections below that describe Supertonic, its steps or the Hindi voice are history.
-> **Trial:** Phonon is on trial until ~2026-11-30; how to judge it and the exact steps back to Supertonic 3 (with the
-> fixes for its word-to-word voice changes) are in [voice-trial.md](../planning/voice-trial.md).
+> **Now (D227, 2026-12-02): the voice is Supertonic 3 again** (Phonon, D178, was tried 2026-11-25 to 12-02).
+> `jarvis/tts/supertonic.py`: one call per clause with `lang="na"` (no language label), 8 steps by default
+> (`voice.steps`: 2 fast, 4 balanced, 8 best), a fixed random seed per call, 44.1 kHz, 4 threads. Measured: ~0.58 s a
+> clause at 8 steps, ~0.3 s at 4, ~500 MB RAM. Every clause first gets its spoken form (D225) and its Hinglish written
+> in Devanagari (`tts/hindi.py`). Where a section below says a clause is cut into language parts, that is history.
 
 > **As built (v1.5, D86):** `jarvis/audio/output.py` (one `sounddevice` stream kept open, 20 ms blocks, stop = empty the queue; earcons generated as tones), `jarvis/tts/supertonic.py` (model in `~/.jarvis/models/supertonic-3`, copied from Auren or downloaded at the pinned revision; 4 ONNX threads; ~0.5 s padding trimmed; peaks above 0.95 scaled down; fixed phrases in memory, everything else in a 50 MB disk cache), `jarvis/tts/streamer.py` (clauses ≤ 14 words, next clause rendered while the current plays). Measured: first clause audible in ~0.2–0.3 s, stop → silence 6–15 ms, daemon 509 MB with the model loaded. Settings: `voice.enabled`, `voice.name`, `voice.steps` (4), `voice.speed`.
 
@@ -37,13 +34,14 @@ message) are spoken in Hindi. So (`tts/hindi.py`, in the synthesis worker thread
 - a Hinglish reply that still arrives (a fixed reply, a quoted WhatsApp message) has its known Hindi words written
   in Devanagari for the voice only: only runs of 2+ table words with one clearly Hindi word ("hai", "karo");
   words that are also English ("to", "main") change only next to clearly Hindi ones;
-- a clause is cut into Hindi and English parts, each rendered in its own language and joined with a 40 ms gap;
+- a clause is one call with no language set (D227; until D178 it was cut into language parts and glued, which made the
+  voice change between words);
 - the screen (captions, the saved reply, the Chat page answer) always shows English letters (`stt/whisper.roman`),
   and a search is always typed in English letters (`web.search`).
-Cost, measured on this laptop (steps 4): an English clause is one call (~200 ms, unchanged); a mixed clause is one
+Cost of the old parts, measured (steps 4; history): an English clause is one call (~200 ms, unchanged); a mixed clause is one
 call per part (~560 ms for "ठीक है, WhatsApp खोल दिया" against ~280 ms in one call), because each call has a
 ~180 ms fixed cost. Later clauses render while the one before plays, so only the first clause of a mixed Hindi reply
-starts later. The cache key is the clause text; `CACHE_VERSION` 5.
+starts later. The cache key is the clause text; `CACHE_VERSION` 5 (7 now).
 
 **Kokoro-82M tried and dropped (2026-11-23, D158):** the owner compared it by ear on the same lines (Kokoro's
 Hindi voices; Kokoro alone with Hindi + English voices, switched or blended). Its Hindi was good, its English was

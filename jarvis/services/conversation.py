@@ -549,7 +549,7 @@ class Conversation:
         if self.speech and key in VOICE_KEYS:
             self.speech.voice.configure(**{key.split(".")[1]: value})
             asyncio.get_running_loop().run_in_executor(self.speech.worker, self.speech.voice.prewarm)
-        if key.startswith("brain."):
+        if key.startswith("brain.") and key != "brain.question_effort":  # D226: that one goes with each question
             orchestrator.settings_changed()  # the next request starts Claude with the new model / manner
         if key == "companion.show_in_shares":
             self.loop.run_in_executor(None, hyprland.apply_share_setting)  # Hyprland's rule now, not at next login

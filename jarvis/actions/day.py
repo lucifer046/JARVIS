@@ -15,15 +15,7 @@ and the kinds of nudge you told Jarvis to stop mentioning.
     worktime.reopen {}      open the tabs put away last time again, in the Work profile        (change)
     proactive.quiet {}      "not now" right after a nudge: that kind is quiet for the rest of the day
 
-Work = a Chrome window of a profile in worktime.profiles ("Work"), except sites in worktime.exclude (WhatsApp, which
-runs in the Work profile too). Study = a window of a profile in worktime.study_profiles, or any other window (not
-Work) whose title has one of worktime.study_words in it ("OS Concepts - Live Session Week 5" in Personal), or a lecture
-playing behind a window that would be "other" (F201: a lecture watched together over Meet keeps the call in front;
-the playing video's title or channel has a study word, `lecture_playing`). A normal Chrome window does not say its
-profile (every one is "google-chrome", and the title has no profile name), so its title is matched with
-each connected profile's tabs through Open Browser Use (a few ms; only when the window or its title changed), or
-for a profile without the extension (F256), with the tab titles Chrome saves in each profile's session file. A
-web-app window says its profile in its class ("chrome-web.whatsapp.com__-Profile_1").
+What counts as work or study is told by actions/day_look.py (Seen, look, kind_of …), used through this file.
 
 The totals are ~/.jarvis/data/day/YYYY-MM-DD.json (seconds per kind and per app, snoozes, which once-a-day lines
 were said, and (D198 parts 13-14) when you were last at the PC and the pauses that ended that day), kept 60 days.
@@ -33,21 +25,28 @@ addresses when you put your work away (so they can be opened again).
 """
 
 import json
-import re
 import threading
 import time
-from dataclasses import dataclass
 from datetime import date, timedelta
-from urllib.parse import urlsplit
 
+from jarvis.actions.day_look import (
+    READER,
+    Seen,
+    _profile_name,
+    _site,
+    chrome_profile,
+    forget_look,
+    kind_of,
+    lecture_playing,
+    look,
+)
 from jarvis.actions.registry import NO_UNDO, Spec, register
 from jarvis.browser import obu, profiles
 from jarvis.core import config, log, paths
-from jarvis.hands import hyprland, media, tools
+from jarvis.hands import hyprland
 
 logger = log.get("day")
-CHROME = ("google-chrome", "google-chrome-stable")  # a normal Chrome window's class, whatever its profile
-CHROME_TITLE = " - Google Chrome"  # Chrome ends every window title with this
+__all__ = ["READER", "Seen", "lecture_playing", "look"]  # used through this file
 KINDS = ("work", "study", "other")
 SNOOZE_MIN, SNOOZES = 20, 2  # "give me 20 more minutes", at most twice a day
 KEEP_DAYS = 60
@@ -60,121 +59,6 @@ NUDGES = {"greeting": "the morning greeting", "welcome": "welcome backs", "break
 LAST_SAID = {"kind": "", "at": 0.0}  # the newest nudge, set by services/proactive.py (for "not now")
 _LOCK = threading.Lock()  # the watcher and the actions (worker threads) both change today's totals
 _DAY: dict = {}  # today's totals, loaded on first use
-_LOOK: dict = {"key": None, "seen": None}  # the last Chrome window looked up, reused while it doesn't change
-
-
-# ---------- what is in front ----------
-
-@dataclass(frozen=True)
-class Seen:
-    """What the window in front counts as."""
-    kind: str  # work | study | other | none (no window, or Hyprland can't say)
-    app: str = ""  # "Chrome", "Code", "web.whatsapp.com" …
-    profile: str = ""  # the Chrome profile's name, "" when it isn't Chrome or can't be told
-    key: tuple = ()  # (address, title): a new key = the owner did something
-
-
-def _site(url: str) -> str:
-    """'https://web.whatsapp.com/…' -> 'web.whatsapp.com'."""
-    return (urlsplit(str(url)).hostname or "").lower()
-
-
-def _profile_name(directory: str) -> str:
-    """'Profile 1' -> 'Work' (the name you gave it in Chrome); the folder name when it isn't found."""
-    found = next((p for p in profiles.every() if p.browser == "chrome" and p.directory.lower() == directory.lower()),
-                 None)
-    return found.name if found else directory
-
-
-def chrome_profile(window: hyprland.Window) -> tuple[str, str]:
-    """(profile name, site of the tab in front) for a Chrome window; ("", "") when it can't be told."""
-    app = window.app.lower()
-    if app.startswith("chrome-") and "__-" in app:  # a web app: "chrome-web.whatsapp.com__-Profile_1"
-        site, _, directory = window.app[len("chrome-"):].partition("__-")
-        return _profile_name(directory.replace("_", " ")), site.lower()
-    if app not in CHROME:
-        return "", ""
-    title = window.title.removesuffix(CHROME_TITLE).strip()
-    best = None  # (rank of the tab in its profile's most-recently-used order, profile name, site)
-    try:
-        rows = obu.connected()
-    except obu.Unavailable:
-        rows = []  # F256: Chrome's saved sessions may still tell (below)
-    for row in rows:
-        try:
-            tabs = obu.user_tabs(str(row.get("directory", "")))
-        except obu.Unavailable:
-            continue  # that profile's extension is reconnecting: the others may still tell
-        for rank, tab in enumerate(tabs):
-            if str(tab.get("title", "")).strip() == title:
-                # the same page open in two profiles: the profile that used it most recently is the one in front
-                if best is None or rank < best[0]:
-                    best = (rank, str(row.get("displayName") or row.get("directory")), _site(tab.get("url", "")))
-                break
-    if best:
-        return best[1], best[2]
-    found = profiles.holding(title)  # F256: a profile without the extension (Study): Chrome's saved session
-    return (found.name, "") if found else ("", "")
-
-
-def _named(name: str, setting: str) -> bool:
-    """Is this profile name in a list setting (worktime.profiles …)? Case does not matter."""
-    return bool(name) and name.lower() in {str(n).lower() for n in config.get(setting) or []}
-
-
-def _study_title(title: str) -> bool:
-    """Has the window's title one of worktime.study_words in it, as a whole word or its plural? ("Live Session" and
-    "Lectures" yes; "coursera" no for "course".)"""
-    words = [str(w).strip() for w in config.get("worktime.study_words") or [] if str(w).strip()]
-    return bool(words) and re.search(r"\b(" + "|".join(map(re.escape, words)) + r")(s|es)?\b", title, re.I) is not None
-
-
-def kind_of(profile: str, site: str, title: str = "") -> str:
-    """work / study / other for a Chrome profile, the site and the window title in front (WhatsApp never counts as
-    work). The Work profile is always work: a work page whose title says "course" stays work, so the limit can't be
-    dodged by a title."""
-    if _named(profile, "worktime.profiles"):
-        excluded = any(site == s or site.endswith("." + s) for s in map(str, config.get("worktime.exclude") or []))
-        return "other" if excluded else "work"
-    # lectures are mostly watched in Personal: the title tells them from the rest of YouTube
-    return "study" if _named(profile, "worktime.study_profiles") or _study_title(title) else "other"
-
-
-def lecture_playing() -> bool:
-    """Is a lecture playing anywhere, even in a tab behind the window in front? Its title or its channel (a YouTube
-    video's artist, "WEB II") has one of worktime.study_words. False when nothing plays or it can't be told."""
-    try:
-        title, channel = media.playing_track()
-    except (tools.Unavailable, RuntimeError):  # no session bus or gdbus
-        return False
-    return _study_title(title) or _study_title(channel)
-
-
-def _app_name(window: hyprland.Window, site: str) -> str:
-    """A short name for the totals: 'Chrome', 'Code', 'Claude' (com.anthropic.Claude) or a web app's site."""
-    if window.app.lower() in CHROME:
-        return "Chrome"
-    return site or window.app.split(".")[-1]
-
-
-def look() -> Seen:
-    """What the window in front counts as now. A Chrome window is looked up again only when it or its title
-    changed, so a quiet afternoon on one page costs one Hyprland call every 30 s."""
-    try:
-        window = hyprland.active()
-    except (tools.Unavailable, RuntimeError):
-        return Seen("none")
-    if window is None:
-        return Seen("none")
-    key = (window.address, window.title)
-    if _LOOK["key"] == key:
-        return _LOOK["seen"]
-    profile, site = chrome_profile(window)
-    seen = Seen(kind_of(profile, site, window.title), _app_name(window, site), profile, key)
-    # an unknown Chrome window (its profile's extension not connected yet) is looked up again next time
-    if profile or window.app.lower() not in CHROME:
-        _LOOK.update(key=key, seen=seen)
-    return seen
 
 
 # ---------- today's totals ----------
@@ -206,12 +90,7 @@ def forget_loaded() -> None:
     """Read today's file again on next use (tests, and a usertest's throw-away folder)."""
     with _LOCK:
         _DAY.clear()
-    _LOOK.update(key=None, seen=None)
-
-
-def forget_look() -> None:
-    """Look up the window in front again next time (F242: a study word was just learned, so its kind may change)."""
-    _LOOK.update(key=None, seen=None)
+    forget_look()
 
 
 def add(kind: str, seconds: float, app: str = "") -> None:

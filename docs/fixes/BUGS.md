@@ -2,6 +2,214 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER, 2026-12-03 13:00 (the answer reader)
+
+### F298 — Tables in the Quickshell reader come one block per row even when they fit · fixed 2026-12-04
+- **Seen:** the owner (12-04, a screenshot of a three-column "Shape trace" table in a ~500 px reader): every cell was a
+  grey name on one line and its value on the next, with a white line between rows: "tune it up".
+- **Cause:** the reader asked for its page with the width of its laid-out text, and a just-opened reader isn't laid
+  out yet, so the width sent could be 0 minus the margins (most likely; seen as the stacked table, not measured).
+  `reader_qt._table` read any width below 3 x 120 px as narrow. The stacked layout itself was loose too: name and
+  value on lines of their own, every line at least 26 px.
+- **What changed:** `Reader.qml` sends the width from its own size (`textWidth`) and asks again once its saved size
+  arrives; `_table` treats a width of 0 or below as unknown (a real table). A real table now has faint lines (Qt draws
+  them only on every side of every cell) and small grey column names. A table that really is too wide comes as one
+  block per row: the first cell as a bold title, the other cells beside their column's names, lined up.
+- **Files:** `jarvis/ipc/reader_qt.py`, `ui/quickshell/Reader.qml`, `docs/subsystems/ui.md`.
+- **Test:** `test_reader.py` "the qt page sizes its headings and stacks a table too wide for the reader". Checked:
+  Reader.qml's answer column drawn offscreen with the owner's table at 503 px (a real table) and 330 px (stacked).
+
+### F297 — Code in the Quickshell reader wraps onto the left edge, with no colours, corners or room · fixed 2026-12-03
+- **Seen:** the owner (23:36, a screenshot of an LSTM question): "the code part is written in a very odd way … the
+  code is not colored … the box is not rounded corners … no spacing between the code box border and the code".
+- **Cause:** the Quickshell reader (D229) shows the whole answer as one Qt rich-text document. Qt's rich text has no
+  rounded corners and ignores padding on a block, and its `pre` was `pre-wrap`, so a long line continued at the box's
+  left edge and lost its indentation. Nothing coloured the code. (The web reader, D214, was fine all along.)
+- **What changed:** `reader_qt` gives the answer as blocks: text, and each top-level code block apart, coloured by
+  Pygments (D230) with one `<span class>` per kind of word. `Reader.qml` draws each code block as a rounded box (12 px
+  corners, 12 px inside) whose lines never wrap: a wide one scrolls sideways (touchpad or tilted wheel; the up-down
+  part of a move still scrolls the page). A code block inside a list stays in its text, coloured.
+- **Files:** `jarvis/ipc/reader_qt.py`, `jarvis/ipc/reader.py`, `ui/quickshell/Reader.qml`, `pyproject.toml`,
+  `uv.lock`, `docs/subsystems/ui.md`, `docs/overview/decisions.md`.
+- **Test:** `test_reader.py` "a code block is a coloured box of its own". Checked: Reader.qml's answer column drawn
+  offscreen with the 23:36 answer (rounded, padded, coloured, no wrapping); the live reader needs Jarvis restarted.
+
+### F296 — The Quickshell reader's touchpad scrolling feels accelerated, not natural · fixed 2026-12-03
+- **Seen:** the owner: the reader "have accelerated scrolling. It should be natural scrolling … smooth and natural".
+- **Cause:** `Reader.qml` added a Chrome-style fling to the touchpad: after the fingers stopped, the page glided on at
+  their last speed (from the last 100 ms), so a fast swipe went much further than a slow one of the same length. A
+  50 ms pause in the moves counted as "fingers lifted" (Qt on Wayland gives no lift phase), so slowing down mid-swipe
+  also set a glide going.
+- **What changed:** no glide and no lift timer: the page moves 7 px for each finger px at any speed and stops with
+  the fingers. The per-frame easing (63 % every 45 ms) that makes it smooth stays; the mouse wheel is unchanged.
+- **Files:** `ui/quickshell/Reader.qml`, `docs/subsystems/ui.md`, `docs/USER-MANUAL.md`, `docs/planning/quickshell-reader.md`,
+  `usertests/reader.py`.
+- **Test:** `test_reader.py` "the quickshell reader scrolls naturally without a glide". Checked: Quickshell reloaded
+  it without errors; the feel by hand is the owner's to try.
+
+### F295 — The answer reader "freezes" when scrolled after it has been left alone for a while · fixed 2026-12-03
+- **Seen:** the owner: left on screen for a minute or two, then scrolling "freezes"; after several tries it works again.
+- **Cause:** the course page is a fullscreen Chrome window, and the reader floats over it. While you work in the page,
+  the page has the focus, and Hyprland then keeps the unfocused reader from redrawing: a scroll reached it but showed
+  ~1 s late, in one jump. Hyprland's hover-to-focus (`follow_mouse = 1`) is skipped while a window is fullscreen, so
+  moving the pointer onto the reader didn't give it the focus as it does for other windows. "1-2 minutes" was the time
+  spent in the page, not the time itself.
+- **How it was found (live, a virtual touchpad and mouse through /dev/uinput, grim frames every ~50 ms):** reader
+  focused: it redraws all through the swipe; course page focused: no frame during the swipe, three ~1 s after. Ruled
+  out first: the follow loop (~2 % CPU), the bot moving, Hyprland events (none in 2 idle minutes), traffic over /ws
+  (none while idle), Chrome hiding the page (its 3 s check kept running), GPU crashes (none), sideways scroll boxes
+  (one code block on a long answer), `render_unfocused` (already on for every Chrome window) and pinning (no change).
+- **What changed:** `reader.follow` gives the reader focus when the pointer moves onto it while a fullscreen or
+  maximized window on its workspace has the focus (`hover_focus`, once per entry, like follow_mouse). Checked live: the
+  focus went from the fullscreen page to the reader, the page stayed fullscreen.
+- **Files:** `ipc/reader.py`, `docs/subsystems/ui.md`, `docs/USER-MANUAL.md`.
+- **Test:** `test_reader.py` "over a fullscreen window the reader takes focus when the pointer moves onto it".
+
+## FROM THE OWNER AND THE LOG, 2026-12-03 01:00 (the nudge about sleep)
+
+### F293 — Jarvis's own nudges were not understood ("it's gone one. Tomorrow will thank you for some sleep") · fixed 2026-12-03
+- **Seen:** 01:00:16; the owner: "it's trying to say that I have to sleep or what should I do?"
+- **Cause:** the nudges were written as dry British idioms; they hinted at what to do instead of saying it.
+- **What changed (D228):** every nudge says plainly what is so and what to do ("It's past one in the morning, sir. You
+  should go to sleep now."): late, break, habit, failing, sleep, meals, eyes, study pushes, study mode, battery, disk,
+  heat. Haiku's wording of the greeting, welcome and review is told plain English, no idioms.
+- **Files:** `services/proactive.py`, `care.py`, `study_push.py`, `delivery.py`, `actions/routines.py`.
+- **Test:** `test_proactive.py` "Jarvis's own lines say plainly what and what to do".
+
+### F294 — "What you said last time I didn't understand" was answered about JSX, not the nudge · fixed 2026-12-03
+- **Seen:** 01:00:39, 23 s after the nudge.
+- **Cause:** the brain knows its own answers; the nudge was one of several "said lately" lines, with nothing saying it came
+  last.
+- **What changed:** when the newest thing said aloud was one of those, the snapshot says so ("what did you say" means it).
+- **Files:** `services/delivery.py`, `services/brain_turn.py`. **Test:** `test_conversation.py`.
+
+## FROM THE LOG, 2026-12-02 22:36 to 22:39 (browser control: "rejoin the latest Meet", four requests for one Meet)
+
+### F287 — After one failed step, the brain may not try the same step again, corrected · fixed 2026-12-03
+- **Seen:** 22:38:30 `browser.open` failed on a wrong profile name; the next try with another name was not run ("an earlier
+  step failed"). 22:36: a refused command blocked the history page the same way. The owner had to ask four times.
+- **Cause:** `brain_turn.run_tool` (F19) stops every later step of the request after a failure, except looks (F138, F274).
+  It can't tell the next step from a corrected try of the failed one.
+- **What changed:** a failed `browser` / `web` step may be tried again with other arguments (same tool and op, asked after the failure was known, at most twice); a success lets the request go on. Never after a refusal, for a send or leaving a call, or for two steps asked together (F19 kept). A refused shell command (22:36) still stops the rest; F289 means it is no longer needed.
+- **Files:** `services/brain_turn.py`. **Test:** `test_conversation.py`.
+
+### F288 — Opening Chrome's own History page is called a failure after 15 s, though it opened · fixed 2026-12-03
+- **Seen:** 22:37:35 to 22:37:50 "Tab 1087582024 is not part of browser session jarvis"; the owner: "the Chrome history is
+  opened actually".
+- **Likely cause:** extensions can't work inside `chrome://` pages, so the tab leaves Jarvis's session; `_open` waits
+  15 s for a page it can't see, then reports a failure and can't close the tab.
+- **What changed:** confirmed: Chrome opens a New Tab when launched with `chrome://history` (tried in a throwaway Chrome). `browser.open chrome://history` now opens a new window of that profile, presses Ctrl+H only if that window is in front, and checks its title; other `chrome://` pages are refused at once. **Not tried live.**
+- **Files:** `actions/browser.py`, `browser/obu.py`. **Test:** `test_browser.py`.
+
+### F289 — Jarvis can't look in the browsing history ("the latest Meet I joined") · fixed 2026-12-03
+- **Seen:** 22:36:14: no tool for it; Claude tried `sqlite3` through shell (refused: special characters).
+- **What changed:** `browser.history` (words, profile; newest first, 10 pages): a private copy of the History file, read and deleted; queries and fragments of addresses are left out, the text is untrusted data. No profile named = only profiles with Jarvis's extension. Live, read only: the Work Meet found in 24 ms.
+- **Files:** `browser/profiles.py`, `actions/browser.py`, `brain/claude/schemas.py`, `tools.py`. **Test:** `test_browser.py`.
+
+### F290 — Claude named a profile "School" that doesn't exist · fixed 2026-12-03
+- **Seen:** 22:38:30. The owner said no profile in that request.
+- **Likely cause:** the Work, Study and Study 2 accounts are managed, and Chrome labels such a window itself ("School"), which
+  Claude read off the picture. The snapshot says only `google-chrome "title"`, not which profile is in front.
+- **What changed:** the snapshot says which profile the Chrome window in front is in (`_front_profile`; live: "in the Study profile", 15 ms); the tool text says a profile is never a label read off the screen.
+- **Files:** `brain/orchestrator.py`, `brain/claude/schemas.py`. **Test:** `test_brain.py`.
+
+### F291 — "You should be in the call": joining was not checked · fixed 2026-12-03
+- **Seen:** 22:39:23: Claude clicked Join with `browser.click`; no call was seen afterwards (no "in a call" in the log), and
+  the Meet was visited again at 22:41.
+- **Cause:** the checked join (`web.call` join) is missing from the `web` tool's list of call actions, so Claude can't choose it.
+- **What changed:** `web` call has `join`: it presses Join on the Meet Jarvis just opened and is done only when the Leave button shows; asking the host is said as that; otherwise it fails. **Not tried in a real Meet.**
+- **Files:** `brain/claude/schemas.py`, `actions/web_skills.py`. **Test:** `test_web_skills.py`.
+
+### F292 — The page the owner opened can't be read · fixed 2026-12-03
+- **Seen:** 11-30 20:01 and 12-02 14:11: "I have no browser tab open (I only read tabs I opened)".
+- **Cause:** `browser.read` uses only Jarvis's tabs; `browser.result` already works on the tab in front (F41).
+- **What changed:** with no tab of Jarvis's own, `browser.read` reads the tab in front (claimed for the moment, given back).
+- **Files:** `actions/browser.py`, `actions/browser_agent.py`. **Test:** `test_browser.py`.
+
+## FROM THE OWNER, 2026-12-02 22:30 (the voice, Phonon)
+
+### F285 — Phonon sometimes garbles English ("who, ha, he") · fixed 2026-12-02 (by changing the voice)
+- **Seen:** the owner: it "speaks words very unclear … it malfunctions a lot". No time given; no voice warning or error
+  in the log.
+- **Checked:** all synthesis runs in one thread, at normal settings (M1, speed 1.0). 110 of the day's real clauses
+  rendered 5 times each: no clip uneven in length. That test can't hear garbled words, so the cause is **not found**.
+  Worse in Jarvis: every clip is kept in `~/.jarvis/cache/tts`, so a garbled one would be replayed each time that
+  sentence is said.
+- **What changed (D227):** Supertonic 3 is the voice again; `CACHE_VERSION` 7, so no old clip is replayed. The cause in
+  Phonon was never found; the owner's ear decides whether Supertonic garbles.
+- **Files:** as in the update log ([v1.38](../../updates/v1/v1.38.md)).
+- **Test:** `test_tts.py`; by ear, the owner (samples in both voices).
+
+### F286 — Hindi words are said with a wrong, English accent · fixed 2026-12-02
+- **Seen:** the owner, 2026-12-02.
+- **Cause:** Phonon is English only (D178); Hindi reaches it in English letters.
+- **What changed (D227):** Supertonic 3 speaks Hindi from Devanagari, a mixed clause in one call; Hinglish is written in
+  Devanagari for it (`tts/hindi.py`), and the Hindi words the user just said are remembered (`whisper.HEARD`).
+- **Files:** `tts/supertonic.py`, `tts/hindi.py`, `services/speaking.py`, `stt/whisper.py`.
+- **Test:** `test_tts.py` (5 new), `test_hearing.py`; by ear, the owner.
+
+## FROM THE OWNER AND THE LOG, 2026-12-02 19:34 (three questions, one answer)
+
+### F284 — The second and third question on the screen got the first one's answer · fixed 2026-12-02
+- **Seen:** 19:31:48 the thin-server question was answered right; 19:34:47 ("this question … why my options are wrong")
+  and 19:42:39 ("the question on my screen") were other questions, answered about the thin server again.
+- **Found:** `turns.jsonl`: `screen` ran at 19:31 only; the two later turns have `tools: []`. The first question's
+  picture (F278) was still in Haiku's conversation, and the prompt says only "look at it first", so it took that
+  picture for the screen now.
+- **Reproduced:** the real Haiku and prompt, a stub screen whose question changes between turns: 3 of 6 later
+  questions were answered from the old picture.
+- **What changed:** a request about what is on the screen (`requests.about_screen`: "this question", "on my screen",
+  "current question", "my options" …) tells the brain for that turn that an earlier look is old and to look first
+  (`brain_turn.LOOK_NOW`, as F263 does for the full answer); the prompt says it too. After: 8 of 8 looked and were
+  about the question then on the screen.
+- **Files:** `services/brain_turn.py`, `brain/requests.py`, `brain/orchestrator.py`, `brain/claude/prompts.py`.
+- **Test:** `test_screen.py` (2 new, failed on the old code).
+
+## FROM THE OWNER, 2026-12-02 15:15 (moving the reader)
+
+### F283 — Dragging the hover bot moves the reader in steps · fixed 2026-12-02
+- **Seen:** the owner: the bot moves smoothly, the reader beside it "freezes multiple times".
+- **Found (measured):** the screen and the bot run at 120 Hz; `reader.follow` ran on the event loop with a 33 ms pause and
+  placed the reader 28.5 times a second. Hyprland's answers are not the limit (0.03-0.08 ms each), and its window-move
+  animation is off here, so nothing else lags.
+- **What changed:** `follow` runs in its own daemon thread, at MOVE_HZ (240) while the bot moves and FOLLOW_HZ (60) while
+  it is still. Placement is unchanged (D217).
+- **Files:** `ipc/reader.py`.
+- **Test:** `test_reader.py` (2 new, 1 changed).
+
+## FROM THE OWNER, 2026-12-02 15:10 (how replies are spoken)
+
+### F282 — Code and symbols are spelled out ("less than script greater than"), and "C#" is said "C" · fixed 2026-12-02
+- **Seen:** the owner; 14:17 and 14:19, replies with "<template>", "<script>", "<style>".
+- **Found:** the voice got the text as written. The only cleanup dropped every `#`, `*` and backtick (so "C#" -> "C").
+- **What changed (D225):** `tts/spoken.py` turns every clause into its spoken form in `Voice.synth`, the one place all
+  speech passes: tags, calls, operators, maths, languages, files, paths, links, money, short forms, camelCase and
+  snake_case. Captions and the reader keep the text as written. Only marks that format are taken out of a brain's
+  words. Claude is told to name code the way a person says it.
+- **Files:** `tts/spoken.py` (new), `tts/phonon.py`, `services/brain_turn.py`, `brain/claude/prompts.py`.
+- **Test:** `test_spoken.py` (4 tests, 56 cases). Also run over the 651 replies Jarvis kept: 55 changed, read through.
+
+## FROM THE OWNER AND THE LOG, 2026-12-02 14:24 (reading answers)
+
+### F280 — Reading an answer in the reader was "not study" · fixed 2026-12-02
+- **Seen:** 14:24:32 and 14:50:54 "localhost__reader-Default, sir? That isn't study." while the owner read an answer
+  about the assignment; 6 minutes of it were counted as other that day.
+- **Found:** study mode never counts Jarvis's own windows (`NEUTRAL_APPS`), but the reader's window class was cut at its
+  dot ("jarvis." gone), so it was an unknown app. Neutral would not have been right either: the time is study.
+- **What changed:** the reader counts as study everywhere (study mode, the study goal, the day's totals, as "Answer
+  reader"), and ends a drift. A put-away still goes back to the assignment; the reader is never a habit.
+- **Files:** `actions/day_look.py` (new, out of `day.py`), `actions/day.py`, `actions/study_mode.py`,
+  `services/suggest.py`, `hands/hyprland.py`, `ipc/reader.py`.
+- **Test:** `test_day.py`, `test_study_mode.py`, `test_suggest.py` (1 each, failed on the old code).
+
+### F281 — The reader's tables break words and squeeze columns ("Lett / er") · fixed 2026-12-02
+- **Seen:** the owner's screenshot, 14:50: the heading "Letter" on two lines.
+- **Found:** `overflow-wrap: anywhere` on the answer lets a column shrink to one letter; four columns had no room at all.
+- **What changed:** a cell breaks only between words; below 620 px a table of three columns or more is shown as one
+  block per row, each cell under its column's name (`answer.js` adds it); cells start at the top.
+- **Files:** `ui/web/src/Reader.vue`, `ui/web/src/answer.js`.
+- **Test:** `test_reader.py` (2, the page's real renderer run by Node).
+
 ## FROM THE OWNER AND THE LOG, 2026-12-02 13:56 (questions on the screen)
 
 ### F278 — A question on the screen is answered from broken OCR text; Haiku never gets the picture · fixed 2026-12-02

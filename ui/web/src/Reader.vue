@@ -103,7 +103,9 @@ async function copy() {
 .round:active:not(:disabled) { transform: translateY(1px) scale(0.95); }
 .round:disabled { opacity: 0.4; cursor: default; }
 .count { font-size: 11px; color: var(--on-choc-2); font-variant-numeric: tabular-nums; }
-.page { overflow-y: auto; padding: 22px 24px 40px; border-radius: 24px; scrollbar-width: thin; }
+/* no scrollbar (the owner, 12-03: "my touchpad and mouse are enough to scroll"): the page still scrolls, and the
+   text gets the bar's room */
+.page { overflow-y: auto; padding: 22px 24px 40px; border-radius: 24px; scrollbar-width: none; }
 .empty { text-align: center; margin-top: 30vh; }
 /* a small reader (D216): less padding, the count hidden, so the text keeps the room */
 @media (max-width: 340px) {
@@ -131,8 +133,24 @@ async function copy() {
 .answer :deep(pre code) { padding: 0; background: none; font-size: 13px; line-height: 1.5; }
 .answer :deep(blockquote) { margin: 0 0 1em; padding: 2px 14px; border-left: 3px solid var(--accent); color: var(--ink-2); }
 .answer :deep(table) { border-collapse: collapse; margin: 0 0 1em; font-size: 14px; display: block; overflow-x: auto; }
-.answer :deep(th), .answer :deep(td) { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; }
+/* F281: a cell breaks between words, never inside one ("Lett/er"); a table too wide for the page scrolls instead */
+.answer :deep(th), .answer :deep(td) { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left;
+                                       vertical-align: top; overflow-wrap: normal; }
 .answer :deep(th) { font-weight: 600; }
+.answer :deep(td:first-child) { min-width: 2em; }
+/* a narrow reader: a table of three columns or more becomes one block per row, each cell under its column's name */
+@media (max-width: 620px) {
+  .answer :deep(table.many), .answer :deep(table.many tbody), .answer :deep(table.many tr),
+  .answer :deep(table.many td) { display: block; }
+  .answer :deep(table.many thead) { display: none; }
+  .answer :deep(table.many tr) { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--cream-3);
+                                 box-shadow: var(--shadow-inset); }
+  .answer :deep(table.many td) { padding: 2px 0; border: 0; overflow-wrap: anywhere; }
+  .answer :deep(table.many td:empty) { display: none; }
+  .answer :deep(table.many td::before) { content: attr(data-label); display: block; font-size: 11.5px;
+                                         color: var(--ink-2); line-height: 1.4; }
+  .answer :deep(table.many td + td) { margin-top: 6px; }
+}
 .answer :deep(hr) { border: 0; border-top: 1px solid var(--line); margin: 1.4em 0; }
 /* formulas: a little larger than the text; a wide one scrolls sideways instead of breaking the page */
 .answer :deep(.katex) { font-size: 1.12em; }

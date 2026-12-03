@@ -35,11 +35,10 @@ class FakePc {
         'phone': {'enabled': true},
       },
       'voices': ['F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'M2', 'M3', 'M4', 'M5'],
-      'voice_names': {'M1': 'Edwin', 'M2': 'Toby'},
       'secrets': {'GROQ_API_KEY': true},
     },
     'settings_schema': [
-      {'key': 'voice.speed', 'section': 'voice', 'kind': 'float', 'default': 1.0, 'min': 0.8, 'max': 1.25, 'help': 'speed'},
+      {'key': 'voice.speed', 'section': 'voice', 'kind': 'float', 'default': 1.0, 'min': 0.8, 'max': 1.4, 'help': 'speed'},
       {'key': 'brain.idle_minutes', 'section': 'brain', 'kind': 'int', 'default': 10, 'min': 1, 'max': 240, 'help': ''},
       {'key': 'phone.enabled', 'section': 'phone', 'kind': 'bool', 'default': false, 'protected': true, 'help': ''},
     ],
@@ -152,8 +151,8 @@ void main() {
       await tester.scrollUntilVisible(find.text(title), 200);
       expect(find.text(title), findsOneWidget, reason: title);
     }
-    await tester.scrollUntilVisible(find.text('Edwin · 1.00×'), -200);
-    expect(find.text('Edwin · 1.00×'), findsOneWidget); // the Phonon voice's own name
+    await tester.scrollUntilVisible(find.text('Male 1 · 1.00×'), -200);
+    expect(find.text('Male 1 · 1.00×'), findsOneWidget);
     expect(find.text('3 h of work a day'), findsOneWidget);
     expect(find.text('2 of 22 kinds on'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Every setting · 3'), 200);
@@ -185,6 +184,23 @@ void main() {
     expect(find.text('Pictures of your screen'), findsOneWidget);
   });
 
+  testWidgets('the model and the effort for questions are set (D226)', (tester) async {
+    final pc = FakePc();
+    final d = await loaded(pc);
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [BrainSection(d)]))));
+    final questions = find.ancestor(of: find.text('Questions'), matching: find.byType(Group));
+    await tester.tap(find.descendant(of: questions, matching: find.text('Haiku')));
+    await tester.pump();
+    expect(pc.calls.last.$2, {'key': 'brain.question_model', 'value': 'haiku'});
+    final high = find.descendant(of: questions, matching: find.text('High'));
+    await tester.ensureVisible(high); // below the test screen's 600 points
+    await tester.pump();
+    await tester.tap(high);
+    await tester.pump();
+    expect(pc.calls.last.$2, {'key': 'brain.question_effort', 'value': 'high'});
+    await tester.pump(const Duration(seconds: 7)); // the "Saved" note's timer runs out
+  });
+
   test('the work limit in the list reads as hours and minutes', () {
     expect((hoursAndMinutes(180), hoursAndMinutes(150), hoursAndMinutes(45)), ('3 h', '2 h 30 min', '45 min'));
   });
@@ -193,11 +209,17 @@ void main() {
     final pc = FakePc();
     final d = await loaded(pc);
     await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [VoiceSection(d), HearingSection(d)]))));
-    expect(find.text('Male 3'), findsOneWidget); // no Phonon name sent for M3: the slot name is shown
-    await tester.tap(find.text('Toby')); // D178: M2's tile shows its Phonon voice's name
+    expect(find.text('Male 3'), findsOneWidget);
+    await tester.tap(find.text('Male 2'));
     await tester.pump();
     expect(pc.calls.last.$1, 'set');
     expect(pc.calls.last.$2, {'key': 'voice.name', 'value': 'M2'});
+    final balanced = find.text('Balanced'); // D227: the quality is back
+    await tester.ensureVisible(balanced);
+    await tester.pump();
+    await tester.tap(balanced);
+    await tester.pump();
+    expect(pc.calls.last.$2, {'key': 'voice.steps', 'value': 4});
     await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [HearingSection(d)])))); // the names on screen
     await tester.enterText(find.byType(TextField).last, 'Dhairy');
     await tester.tap(find.byTooltip('Add to Names'));
@@ -232,7 +254,7 @@ void main() {
     await tester.enterText(find.byType(TextField).first, '9');
     await tester.tap(find.byTooltip('Save Speed'));
     await tester.pump();
-    expect(find.text('From 0.8 to 1.25'), findsOneWidget);
+    expect(find.text('From 0.8 to 1.4'), findsOneWidget);
     expect(pc.calls.where((c) => c.$1 == 'set'), isEmpty);
   });
 

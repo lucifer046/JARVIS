@@ -69,7 +69,8 @@ def test_alerts_come_once_an_hour(monkeypatch):
     monkeypatch.setattr(routines, "cpu_hot", lambda: 95)
     state = {}
     first = routines.alerts(state, now=1000)
-    assert "Battery's at 9 percent, sir. I'd plug in soon." in first and any("95 degrees" in t for t in first)
+    assert "The battery is at 9 percent, sir. Please plug in the charger." in first
+    assert any("95 degrees" in t for t in first)
     assert routines.alerts(state, now=1100) == [] and routines.alerts(state, now=1000 + 3600)
 
 

@@ -22,8 +22,8 @@ DEFAULTS = {
     "assistant": {"name": "Jarvis"},
     "user": {"name": ""},  # how Jarvis greets you; blank = your login name
     "safety": {"level": "task"},  # ask | task | free
-    # voice (D178, Phonon): name F1-F5 / M1-M5 (tts/phonon.py VOICE_NAMES); speed 0.8-1.25
-    "voice": {"enabled": True, "name": "M1", "speed": 1.0},
+    # voice (D227, Supertonic 3): name F1-F5 / M1-M5; speed 0.8-1.4; steps: the quality, 2 fast, 4 balanced, 8 best
+    "voice": {"enabled": True, "name": "M1", "speed": 1.0, "steps": 8},
     "log": {"level": "info"},  # debug | info | warning | error
     # stt.primary (D146): groq = Groq Whisper's text is used (Hindi/Hinglish), AssemblyAI is the backup; cloud = the
     # old order (a confident AssemblyAI is used at once).
@@ -37,8 +37,9 @@ DEFAULTS = {
             "second_timeout_s": 3.0, "tail_s": 0.3, "trust_above": 0.75, "primary": "groq"},
     # ui.port: web UI on http://jarvis.localhost:<port> (a free one if busy; D223: 28653 is registered to no service
     # and below 32768, where Linux starts handing out ports by itself); ui.chrome_profile: the Chrome
-    # profile the "Open full web UI" button uses (D101)
-    "ui": {"port": 28653, "chrome_profile": "Default"},
+    # profile the "Open full web UI" button uses (D101); ui.reader: which answer reader opens, quickshell (the D229
+    # trial: a Quickshell card beside the hover bot) or web (the D214 Chrome window)
+    "ui": {"port": 28653, "chrome_profile": "Default", "reader": "quickshell"},
     # companion (v1.18, D102): the desktop character. enabled: show it at all; character jarvis | panda |
     # owl | penguin (D111); bubble: the speech bubble; sleep_animation: breathe while faded/asleep (~6 % CPU);
     # idle_opacity: how faded it gets; fade_after_s / sleep_after_s: quiet seconds before fading / sleeping;
@@ -51,12 +52,12 @@ DEFAULTS = {
     # brain (v1.12, v1.14). enabled: any model brain at all; model haiku | sonnet; effort low | medium | high;
     # persona jarvis | plain; idle_minutes: the claude processes exit after this long unused (D47);
     # providers: who answers, tried in this order when one fails (claude, groq; D11, D181);
-    # sonnet_effort: for hard requests (T3); groq_model: the backup brain (D96);
-    # sonnet: false = Sonnet is paused and Haiku does everything (hard requests, the screen agent's second look,
-    # research reports; owner's choice 2026-11-21, D148);
+    # question_model haiku | sonnet, question_effort low | medium | high: who answers questions (study, hard, the
+    # question on the screen) and how long it thinks (D226); groq_model: the backup brain (D96);
+    # sonnet: false = Haiku does Sonnet's other work (the screen agent's second look, research reports; D148);
     # groq: false = Groq is paused, so only Claude answers (owner's choice for v1, 2026-11-26, D181)
     "brain": {"enabled": True, "model": "haiku", "effort": "low", "persona": "jarvis", "idle_minutes": 10,
-              "providers": ["claude", "groq"], "sonnet_effort": "medium",
+              "providers": ["claude", "groq"], "question_model": "sonnet", "question_effort": "medium",
               "groq_model": "openai/gpt-oss-120b", "sonnet": True, "groq": False},
     # agents (v1.34, D182): default = the coding agent for new jobs ("" = Omarchy's default, else Claude Code);
     # roots = where your projects are: a spoken project name is matched against the folders directly inside these;

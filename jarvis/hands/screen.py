@@ -271,6 +271,12 @@ PRIVATE_WINDOW = re.compile(r"password|passwort|keepass|bitwarden|1password|prot
                             r"\botp\b|\bsign in\b|\blog ?in\b|wallet|seed phrase|private key", re.I)
 
 
+def target_is_private() -> bool:
+    """Is the window to read (_target) a private one, so its picture may not leave the PC (F278, D226)?"""
+    window = _target() or {}
+    return bool(PRIVATE_WINDOW.search(f"{window.get('class', '')} {window.get('title', '')}"))
+
+
 @dataclass
 class Shot:
     """One picture of the focused screen for the screen agent, and how to turn its pixels back into screen points."""

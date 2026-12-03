@@ -169,26 +169,26 @@ class WakeWord:
         return hits
 
 
-# ---------- TTS: Phonon (Jarvis's voice, D178) time on this CPU ----------
+# ---------- TTS: Supertonic 3 (Jarvis's voice, D227) time on this CPU ----------
 
-def phonon_timing(sentences: list[str], voice: str, speeds: list[float]) -> dict:
-    """Time Jarvis's own voice (tts/phonon.py) on this CPU: model load, then each sentence at each speed."""
+def supertonic_timing(sentences: list[str], voice: str, steps_list: list[int]) -> dict:
+    """Time Jarvis's own voice (tts/supertonic.py) on this CPU: model load, then each sentence at each quality."""
     import resource
 
-    from jarvis.tts.phonon import Voice
+    from jarvis.tts.supertonic import Voice
 
     start = time.perf_counter()
-    tts = Voice(voice, 1.0)
+    tts = Voice(voice)
     load_ms = (time.perf_counter() - start) * 1000
     rows = []
-    for speed in speeds:
-        tts.configure(speed=speed)
+    for steps in steps_list:
+        tts.configure(steps=steps)
         for text in sentences:
             start = time.perf_counter()
             audio = tts._render(text)  # the real synthesis, not the cache
             synth_ms = (time.perf_counter() - start) * 1000
             audio_s = audio.size / tts.rate
-            rows.append({"speed": speed, "text": text, "synth_ms": round(synth_ms, 1),
+            rows.append({"steps": steps, "text": text, "synth_ms": round(synth_ms, 1),
                          "audio_s": round(audio_s, 2), "rtf": round(synth_ms / 1000 / max(audio_s, 0.01), 3)})
     peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
     return {"load_ms": round(load_ms, 1), "peak_rss_mb": round(peak_mb, 1), "voice": voice, "rows": rows}

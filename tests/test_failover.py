@@ -116,9 +116,115 @@ def test_chain_and_who_is_unavailable(monkeypatch):
 
 def test_hard_requests_and_screen_words():
     assert orchestrator.decide("think step by step about recursion").action == "sonnet"
-    assert orchestrator.is_hard("solve this") and not orchestrator.is_hard("tell me a joke")
-    assert orchestrator.wants_screen("solve the question on my screen")
-    assert not orchestrator.wants_screen("what's on my screen")  # not hard: the OCR rule answers that
+    assert orchestrator.about_screen("solve the question on my screen")
+
+
+# ---------- D226: who answers questions (brain.question_model, brain.question_effort) ----------
+
+QUESTIONS = ["Check out the current question and tell me if my answer is correct or not.",
+             "Tell me the concept about these options.", "explain the concept of promises",
+             "Differences between derived state and stored state", "solve this step by step",
+             "how to calculate the discriminator loss"]
+NOT_QUESTIONS = ["open my assignment tab", "remind me about the quiz at six", "send a message to Asha about the exam",
+                 "please close the question tab", "why is my laptop so slow", "what's the weather", "play some music",
+                 "ask codex to explain this question", "is my screen being shared"]
+
+
+@pytest.mark.parametrize("said", QUESTIONS)
+def test_a_question_goes_to_the_model_chosen_for_questions(said):
+    """D226 (the owner, 12-02): Sonnet answers questions, or Haiku when that is chosen."""
+    config.set_value("brain.enabled", True)
+    config.set_value("brain.sonnet", False)  # Sonnet's other work being off doesn't matter
+    config.set_value("brain.question_model", "sonnet")
+    assert orchestrator.decide(said).action == "sonnet"
+    config.set_value("brain.question_model", "haiku")
+    assert orchestrator.decide(said).action == ""
+
+
+@pytest.mark.parametrize("said", NOT_QUESTIONS)
+def test_commands_and_other_talk_stay_with_haiku(said):
+    """A command that names an assignment, trouble with the computer and the coding agents' work are no questions."""
+    config.set_value("brain.enabled", True)
+    config.set_value("brain.question_model", "sonnet")
+    assert not orchestrator.is_question(said)
+
+
+def test_the_question_effort_goes_with_questions_only(monkeypatch):
+    """The chosen effort for a question, whichever model answers it; D224's medium for other complex requests; ''
+    (the process's own effort) for the rest and for the coding desk."""
+    config.set_value("brain.question_effort", "high")
+    assert orchestrator._effort("sonnet", "work it out") == "high"
+    assert orchestrator._effort("claude", "explain the concept of promises") == "high"
+    assert orchestrator._effort("claude", "why is my laptop so slow") == "medium"
+    assert orchestrator._effort("claude", "open youtube") == ""
+    assert orchestrator._effort("coding", "ask codex why this question is wrong") == ""
+    config.set_value("brain.question_effort", "low")  # the owner's choice, even under D224's medium
+    assert orchestrator._effort("claude", "explain the concept of promises") == "low"
+    config.set_value("brain.effort", "high")  # D224: a higher everyday effort is never lowered
+    assert orchestrator._effort("claude", "why is my laptop so slow") == ""
+
+
+def test_each_model_is_told_what_the_other_answered(monkeypatch):
+    """Sonnet answers a question; "and why not B?" goes to Haiku, which must know that answer, once."""
+    told = []
+
+    class FakeBrain:
+        def __init__(self, name):
+            self.name, self.recent = name, []
+
+        async def ask(self, text, snapshot="", picture=None, carry="", effort=""):
+            """Note what came along; answer with its own name."""
+            told.append((self.name, carry))
+            self.recent.append((text, f"{self.name} says {text}"))
+            yield ("done", {})
+
+    brains = {name: FakeBrain(name) for name in ("claude", "sonnet")}
+    monkeypatch.setattr(orchestrator, "_brain", brains.get)
+    monkeypatch.setattr(orchestrator, "snapshot", lambda text: "")
+    orchestrator.fresh()
+
+    async def scenario():
+        for provider, text in (("sonnet", "q1"), ("claude", "why not B"), ("claude", "thanks"), ("sonnet", "q2")):
+            async for _ in orchestrator._ask(provider, text, None, None):
+                pass
+    asyncio.run(scenario())
+    assert told[0] == ("sonnet", "") and "sonnet says q1" in told[1][1] and told[2] == ("claude", "")
+    assert "claude says why not B" in told[3][1] and "sonnet says q1" not in told[3][1]
+    orchestrator.fresh()  # a fresh conversation carries nothing
+    assert orchestrator._untold("claude") == ""
+
+
+def test_sonnet_off_for_questions_still_does_its_other_work(monkeypatch):
+    """question_model = haiku: no question or escalation goes to Sonnet; brain.sonnet alone decides research and the
+    screen agent's second look, and the other way round."""
+    brains_on(monkeypatch)
+    monkeypatch.setitem(orchestrator._STATE, "answering", "claude")
+    config.set_value("brain.question_model", "haiku")
+    assert not orchestrator.can_escalate() and not router.unavailable("sonnet")  # research may use it
+    config.set_value("brain.question_model", "sonnet")
+    config.set_value("brain.sonnet", False)
+    assert orchestrator.can_escalate() and not orchestrator.sonnet_on()
+    config.set_value("brain.question_model", "haiku")
+    assert router.unavailable("sonnet").startswith("Sonnet is off")
+
+
+def test_a_private_window_is_never_sent_with_a_question(monkeypatch):
+    """privacy.screen_to_cloud = always: the picture goes with the question without asking, but never a bank's."""
+    config.set_value("privacy.screen_to_cloud", "always")
+    config.set_value("brain.question_model", "sonnet")
+    seen = []
+
+    async def answer(conv, text, hard=False, picture=None, only=None):
+        seen.append((hard, picture, brain_turn.LOOK_NOW in orchestrator._STATE["notes"]))
+
+    monkeypatch.setattr(brain_turn, "answer", answer)
+    monkeypatch.setattr(screen, "window_picture", lambda: (b"PNG", "t"))
+    for title in ("Practice Assignment 5", "HDFC NetBanking"):
+        monkeypatch.setitem(orchestrator._STATE, "notes", [])
+        monkeypatch.setattr(screen, "_target", lambda title=title: {"class": "google-chrome", "title": title})
+        asyncio.run(brain_turn.think(None, "explain this question on my screen", "voice", hard=True))
+    # without a picture the brain is told to look for itself (F284)
+    assert seen == [(True, b"PNG", False), (True, None, True)]
 
 
 @pytest.mark.parametrize("status, kind", [(429, "limited"), (401, "auth"), (503, "server"), (400, "bad")])
@@ -315,6 +421,7 @@ def test_picture_of_the_window_only_with_permission(monkeypatch, setting, answer
     said = []
     fake_think(monkeypatch, said).append(None)
     monkeypatch.setattr(screen, "window_picture", lambda: (b"PNG", "Assignment 3"))
+    monkeypatch.setattr(screen, "_target", lambda: {"class": "google-chrome", "title": "Assignment 3"})
 
     async def check(daemon):
         conv = daemon.conversation
@@ -342,7 +449,8 @@ def test_picture_of_the_window_only_with_permission(monkeypatch, setting, answer
 def test_a_paused_sonnet_is_never_tried_and_haiku_answers_hard_requests(monkeypatch):
     config.set_value("brain.enabled", True)
     config.set_value("brain.sonnet", False)
-    assert router.unavailable("sonnet").startswith("Sonnet is paused")
+    config.set_value("brain.question_model", "haiku")
+    assert router.unavailable("sonnet").startswith("Sonnet is off")
     assert not orchestrator.sonnet_on() and not orchestrator.can_escalate()
     asked = []
 
@@ -370,7 +478,7 @@ def test_a_paused_sonnet_makes_the_screen_agents_hard_look_haikus(monkeypatch):
 
 
 def test_a_paused_sonnet_asks_for_no_picture_and_doesnt_say_let_me_think(monkeypatch):
-    config.set_value("brain.sonnet", False)
+    config.set_value("brain.question_model", "haiku")
     config.set_value("privacy.screen_to_cloud", "ask")
     seen = []
 

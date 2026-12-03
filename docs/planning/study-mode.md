@@ -55,7 +55,7 @@ At safety level **ask**, putting something away asks you first; at **task** (the
   playing video with a study word such as "lecture"), plus a **document** open in front (a PDF, `.docx`, `.md`,
   notes), the apps in `study_mode.allowed_apps` (Obsidian, Anki, Xournal++), and whatever you allowed with
   "this is for study".
-- **Never counted**: Jarvis's own windows, the screensaver, nothing in front, a **call** (another app using the mic;
+- **Never counted**: Jarvis's own windows (but the answer reader counts as study, F280), the screensaver, nothing in front, a **call** (another app using the mic;
   a mic filter such as Clean Mic is not one, F233), and the time you are away from the PC.
 - **Drifting** is one count while non-study windows are in front, even when you hop from YouTube to Instagram.
   A short look back at study doesn't reset it; **two minutes** back on study start it again from nothing.

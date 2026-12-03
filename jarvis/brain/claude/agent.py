@@ -12,7 +12,7 @@ which go through the daemon's safety gate. It runs in a folder outside your home
 settings, so your personal CLAUDE.md files never reach it. Personal use of `claude -p` with your
 own login draws from your plan's limits (D79).
 
-Sonnet (T3, v1.14): a second, separate process (`Claude(hard=True)`, model sonnet) for hard requests.
+Sonnet (T3, v1.14): a second, separate process (`Claude(hard=True)`, model sonnet) for questions (D226).
 It gets a different ending to the prompt: a short spoken answer, then the full worked answer after a
 FULL_MARK line, which Jarvis shows on screen instead of reading aloud. A request may carry one
 picture (the focused window, only after you said yes to sending it).
@@ -49,7 +49,6 @@ CODING_ROLLOVER_TOKENS = 100_000
 CODING_TOOLS = ("coding_agent",)  # the only tool the coding process gets (mcp_server allow-list)
 CARRY_EXCHANGES = 3  # exchanges carried into a fresh process after a rollover
 INTERRUPT_GRACE_S = 2.0  # after asking Claude to stop, kill the process if it hasn't within this
-THINK_EFFORT = "medium"  # D224: Haiku's effort for a complex request; everything else runs at brain.effort (low)
 LIMIT_WORDS = ("usage limit", "rate limit", "limit reached", "quota", "too many requests")
 
 
@@ -97,8 +96,8 @@ class Claude:
                 "--allowedTools", "mcp__jarvis", "--setting-sources", "local", "--no-session-persistence"]
 
     def base_effort(self) -> str:
-        """The effort the process starts with: the owner's setting."""
-        return str(config.get("brain.sonnet_effort" if self.hard else "brain.effort"))
+        """The effort the process starts with: the owner's setting (Sonnet's is the one for questions, D226)."""
+        return str(config.get("brain.question_effort" if self.hard else "brain.effort"))
 
     def _set_effort(self, wanted: str) -> None:
         """D224: switch the running process to this effort before the next message, only when it differs. A control
@@ -160,13 +159,13 @@ class Claude:
     # ---------- asking ----------
 
     async def ask(self, text: str, snapshot: str = "", picture: bytes | None = None, carry: str = "",
-                  think: bool = False):
+                  effort: str = ""):
         """Send one request; yield ("text", piece) as the reply streams, ("tool", (name, input)) per tool
         call, and finally ("done", info). Raises BrainError if Claude can't answer.
 
         picture: a PNG sent with the request (Sonnet, after your yes). carry: earlier conversation
-        handed over from another process (Haiku's recent exchanges, when Sonnet takes over). think: a complex
-        request, answered at THINK_EFFORT (never below the owner's own setting), D224.
+        handed over from another process (what the other model answered, D226). effort: for this request only
+        (D224, D226); '' = base_effort().
         """
         async with self.lock:
             if self.context_tokens > (CODING_ROLLOVER_TOKENS if self.coding else ROLLOVER_TOKENS):
@@ -192,7 +191,7 @@ class Claude:
             line = {"type": "user", "message": {"role": "user", "content": content}}
             started, said = time.perf_counter(), []
             try:
-                self._set_effort(THINK_EFFORT if think and self.base_effort() == "low" else self.base_effort())
+                self._set_effort(effort or self.base_effort())
                 self.proc.stdin.write((json.dumps(line) + "\n").encode())
                 await self.proc.stdin.drain()
                 self.unfinished = True

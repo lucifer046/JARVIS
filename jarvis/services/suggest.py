@@ -61,7 +61,7 @@ APP_WORDS = {"code": "VS Code", "web.whatsapp.com": "WhatsApp", "vlc": "VLC", "c
 def habit_key(seen: day.Seen) -> str:
     """What a habit is about: the app in front, or for Chrome its profile ("Chrome:Work"); '' for nothing to learn
     (no window, the screensaver, a Chrome window whose profile isn't known)."""
-    if seen.kind == "none" or not seen.app or seen.app == "screensaver":
+    if seen.kind == "none" or not seen.app or seen.app in ("screensaver", day.READER):  # F280
         return ""
     if seen.app == "Chrome":
         return f"Chrome:{seen.profile}" if seen.profile else ""

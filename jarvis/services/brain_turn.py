@@ -6,7 +6,7 @@
 
 Split out of services/conversation.py (size limit); these are plain functions on the Conversation.
 - The reply is spoken clause by clause as it is written (D51): first words ~1-2 s after you stop talking.
-- Which brain answers is the orchestrator's choice: Claude Haiku, Sonnet for hard requests, or
+- Which brain answers is the orchestrator's choice: Claude Haiku, Sonnet for questions (D226), or
   Groq when Claude can't answer (router.py; Groq is paused in v1, D181). The turn is marked with
   the brain that really answered, for the Timeline, History and "why did you do that?".
 - Tool calls become typed Actions that the ONE safety gate checks, runs, verifies and records for
@@ -32,14 +32,20 @@ from jarvis.services import delivery, learning, screen_agent, screen_peek, speak
 from jarvis.stt import whisper
 
 logger = log.get("brain")
-NOT_SPOKEN = re.compile(r"[*#`]+")  # markdown marks a brain might still write: never read aloud
+# markdown marks a brain might still write: never shown or read aloud. Only marks that format: "C#" and "a * b" stay
+NOT_SPOKEN = re.compile(r"\*\*+|`+|^#{1,6} ", re.M)
+
+# F284 (12-02 19:34, 19:42): with one question's picture still in its conversation, Haiku answered the next two from it
+LOOK_NOW = ("The screen may have changed: anything you saw on it earlier is old, and its question may be a different "
+            "one now. If the user asks about what is on the screen, call the screen tool (op read) first and answer "
+            "only from that new look.")
 
 
 # ---------- starting a turn ----------
 
 async def think(conv, text: str, origin: str, hard: bool = False, only: str | None = None,
                 about_screen: bool | None = None) -> None:
-    """Answer `text` with a model brain. A hard request about the screen may first ask to send a picture.
+    """Answer `text` with a model brain. A question about the screen for Sonnet (hard) may first ask to send a picture.
 
     only: one brain and no other (an escalation goes to Sonnet only). about_screen: None = decide from
     the words; an escalation passes what YOUR words said, since Haiku's task text may not mention it.
@@ -50,12 +56,13 @@ async def think(conv, text: str, origin: str, hard: bool = False, only: str | No
                           + orchestrator.untrusted(hindi, "speech"))
     # F258: what Jarvis said by itself lately ("something new is listening on port 5173"), so "what's listening on
     # those boards?" is understood even in a fresh brain process after a restart (told for this turn only)
-    orchestrator.focus("said_lately", delivery.lately_line(), 120)
-    about_screen = orchestrator.wants_screen(text) if about_screen is None else about_screen
-    hard = hard and orchestrator.sonnet_on()  # D148: Sonnet paused -> Haiku, with no "picture for Sonnet" question
+    spoken_last = conv.said[-1][1] if conv is not None and conv.said else ""  # F294: what "what did you say" means
+    orchestrator.focus("said_lately", delivery.lately_line(last=spoken_last), 120)
+    about_screen = orchestrator.about_screen(text) if about_screen is None else about_screen
+    hard = hard and orchestrator.questions_sonnet()  # D226: Haiku chosen -> no "picture for Sonnet" question
     # F263: the system prompt alone left the full answer to the model, which once skipped it. Only for the brain that
-    # writes it: Sonnet, or Haiku while Sonnet is paused (with Sonnet on, Haiku escalates instead)
-    if orchestrator.is_study(text) and (hard or not orchestrator.sonnet_on()):
+    # writes it: the one chosen for questions (with Sonnet chosen, Haiku escalates instead)
+    if orchestrator.is_study(text) and (hard or not orchestrator.questions_sonnet()):
         orchestrator.note(f"This is a study question: after the short spoken answer, write {orchestrator.FULL_MARK} "
                           "and the full explanation for the reader (the concept in detail, the intuition, worked "
                           "examples, common mistakes; if the user asked for the concept only, don't give the "
@@ -63,10 +70,14 @@ async def think(conv, text: str, origin: str, hard: bool = False, only: str | No
     setting = str(config.get("privacy.screen_to_cloud"))
     if hard and about_screen and setting != "never":
         try:  # taken now, while the window you mean is in front; kept in memory, sent only if allowed
-            picture, title = await asyncio.get_running_loop().run_in_executor(None, screen.window_picture)
+            loop = asyncio.get_running_loop()
+            private = await loop.run_in_executor(None, screen.target_is_private)
+            picture, title = await loop.run_in_executor(None, screen.window_picture)
         except (hand_tools.Unavailable, RuntimeError, OSError) as error:
             logger.warning("no window picture: %s", error)
             picture, title = None, ""
+        if picture is not None and setting == "always" and private:  # no question asked, so never a private window
+            picture = None
         if picture is not None and setting == "always":
             await answer(conv, text, hard=True, picture=picture, only=only)
             return
@@ -81,6 +92,8 @@ async def think(conv, text: str, origin: str, hard: bool = False, only: str | No
                                             question, origin, "a picture of your screen would leave this computer",
                                             on_yes=send))
             return
+    if about_screen:  # F284: no picture goes along, so the brain must look itself; never left to the prompt alone
+        orchestrator.note(LOOK_NOW)
     await answer(conv, text, hard=hard, only=only)
 
 
@@ -256,6 +269,7 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
     second closed WhatsApp anyway). Returns (text for the brain, is_error)."""
     turn = conv.current if conv.current is not None else {}
     given = _leave_unless_everyone(given, str(turn.get("text") or ""))
+    asked_at = time.monotonic()  # F287: asked before a step failed = planned together with it, not a corrected try
     async with turn.setdefault("steps_lock", asyncio.Lock()):  # never side by side, even if asked together
         if (later := turn.get("later")) is not None:
             # F34 (11-20 23:03): "close WhatsApp and then switch to workspace one" asked about the close and the
@@ -268,12 +282,20 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
         # changes nothing and needs nothing from the failed one, so it runs. F274 (12-02 12:51): a screen peek failed
         # and the next look was skipped; a read-only step also runs when the failed step was itself read-only
         harmless = {"view", "read"} if turn.get("read_failed") else {"view"}
-        if turn.get("stopped") and not (turn.get("step_failed") and _risks(name, given) <= harmless):
+        corrected = _corrected(turn, name, given, asked_at)
+        if turn.get("stopped") and not corrected and not (turn.get("step_failed") and _risks(name, given) <= harmless):
             return (f"NOT DONE: this step was not run because an earlier step {turn['stopped']}. Tell the user "
                     "which step did not happen and that the rest was not done."), True
         before = set(conv.gate.pending)
         text, failed = await _run_step(conv, name, given)
+        if corrected and not failed:  # F287: the corrected try worked, so the request goes on
+            for key in ("stopped", "step_failed", "read_failed", "failed_call"):
+                turn.pop(key, None)
         if failed:
+            if corrected or "failed_call" not in turn:  # a look that fails meanwhile is not the step to correct
+                turn["failed_call"] = {"name": name, "given": given, "at": time.monotonic(),
+                                       "tries": (turn["failed_call"]["tries"] + 1) if corrected else 0,
+                                       "refused": not text.startswith(("failed:", "error:"))}
             turn["stopped"], turn["step_failed"] = f"({name}) failed", True
             turn["read_failed"] = _risks(name, given) <= {"view", "read"}
         elif "NOT DONE YET" in text or text.startswith("NOT "):  # asked, or WhatsApp's own NOT SENT / NOT DONE
@@ -283,6 +305,20 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
                 for token in [t for t in conv.later if t not in conv.gate.pending]:  # expired questions
                     conv.later.pop(token, None)
         return text, failed
+
+
+CORRECTED_TRIES = 2  # F287: corrected tries of a failed step in one request
+CORRECTED_TOOLS = ("browser", "web")  # only where a wrong profile, tab or address is usual, and trying again is safe
+
+
+def _corrected(turn: dict, name: str, given: dict, asked_at: float) -> bool:
+    """F287 (12-02 22:38): is this call a corrected try of the step that failed (a wrong profile name), not the
+    request's next step? The same tool and op with other arguments, asked after the failure was known, at most
+    CORRECTED_TRIES times; never after a refusal, nor for a step that can't be taken back (a send, leaving a call)."""
+    failed = turn.get("failed_call")
+    return bool(failed and not failed["refused"] and failed["tries"] < CORRECTED_TRIES and asked_at >= failed["at"]
+                and name == failed["name"] and name in CORRECTED_TOOLS and given.get("op") == failed["given"].get("op")
+                and given != failed["given"] and _risks(name, given) <= {"view", "read", "change"})
 
 
 FOR_EVERYONE = re.compile(r"\bfor (?:everyone|everybody|all)\b", re.I)  # the owner's words that end a call for everyone

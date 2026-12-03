@@ -10,7 +10,7 @@ profiles, study words in a title, a lecture playing).
 
 When you are at the PC, not studying now (the window in front isn't study), not in a focus session, and BEHIND_S or
 more behind that pace, Jarvis pushes, at most every worktime.study_push_minutes (30), firmer each time:
-  "Sir, forty minutes of study so far today, and your goal is two hours by ten. Shall I start a focus session?"
+  "Sir, you've studied forty minutes today, and your goal is two hours by ten. Shall I start a focus session?"
 A yes starts focus mode (focus.start through the gate: do-not-disturb on, everything else held) for the rest of
 the goal, at most proactive.focus_minutes. At the goal's time, once, if it wasn't met: "It's ten, sir. Today's study
 came to forty minutes of your two hours." Like the work limit (D183's no-cheat rule), "not now" doesn't hush it for
@@ -40,25 +40,26 @@ DAY_FROM = 9  # the goal is spread from 09:00 (or your first time at the PC, if 
 BEHIND_S = 15 * 60  # a quarter of an hour behind the pace before the first push
 FIRM_LEFT_S = 2 * 3600  # with less than two hours to the goal's time, the words are firmer
 LINES = {
-    "first": ["Sir, {studied} of study so far today, and your goal is {goal} by {by}. Shall I start a focus session?",
-              "A word about study, sir: {studied} today, of the {goal} you wanted by {by}. Shall I start a focus "
-              "session?"],
-    "again": ["Still behind on study, sir: {studied} of {goal}, and it's past {now}. Shall I start a focus session?",
-              "Sir, {left} of study still to go today. Shall I start a focus session now?"],
+    "first": ["Sir, you've studied {studied} today, and your goal is {goal} by {by}. Shall I start a focus session?",
+              "You've studied {studied} today, sir. You wanted {goal} by {by}. Shall I start a focus session?"],
+    "again": ["You're still behind on study, sir: {studied} of {goal}, and it's past {now}. Shall I start a focus "
+              "session?",
+              "Sir, you have {left} of study left for today. Shall I start a focus session now?"],
     "firm": ["Sir, it's {now} and you've studied {studied} of {goal}. No more putting it off: shall I start a focus "
              "session now?",
              "Time is running short, sir: {left} of study left and {until} until {by}. Shall I start a focus session?"],
-    "end": ["It's {by}, sir. Today's study came to {studied} of your {goal}.",
-            "That's {by}, sir: {studied} of study today, short of your {goal}. Tomorrow, then."],
+    "end": ["It's {by}, sir, the end of your study time. You studied {studied} of your {goal} goal today.",
+            "Sir, it's {by}. You studied {studied} today, less than your {goal} goal. Please try again tomorrow."],
 }
 STATE: dict = {"pushes": 0, "day": ""}  # in memory: pushes today (for firmer words), and which day that is
 # study mode's warnings, by how many came before (the third and later say when it will be put away)
 WARNINGS = {
-    1: ["Sir, that's {app}, not study. Back to it, please.", "{app}, sir? That isn't study. Let's get back to it."],
+    1: ["Sir, that's {app}, not study. Back to it, please.",
+        "Sir, you're on {app}, which isn't study. Please go back to study."],
     2: ["Still on {app}, sir: {drifted} minutes now. Back to study, please.",
-        "Sir, {drifted} minutes on {app}. Study is waiting."],
+        "Sir, you've been on {app} for {drifted} minutes. Please go back to study."],
     3: ["Sir, {drifted} minutes on {app}. If you're still on it in {left}, I'll put it away.",
-        "Last warning, sir: {drifted} minutes off study. In {left} {app} goes away."],
+        "Last warning, sir: {drifted} minutes off study. In {left} I'll put {app} away."],
 }
 
 

@@ -20,7 +20,7 @@ Omarchy · Arch · Hyprland · Wayland · PipeWire — Python 3.13 / 3.14
 | **Talk or just say "Jarvis"** | Push-to-talk (Super+Z); hands-free with a wake word is paused for now (D176). Two speech engines hear every turn (AssemblyAI + Groq Whisper); English, Hindi and Hinglish all work; Jarvis answers in English and says Hindi song names and Hindi messages in its Hindi voice. After `python run.py enrol`, only your voice can make it change things. |
 | **Controls your desktop** | Apps, windows, workspaces, keys, mouse, media, volume, brightness, Wi-Fi, Bluetooth, power, timers. It can also read the screen with OCR and click what it finds, and when words aren't enough its screen agent looks at the screen and moves the real pointer (v1.30). |
 | **Fast for known commands** | Instant rules and learned shortcuts answer known commands in under a millisecond, with no cloud call. |
-| **Smart for hard ones** | Claude Haiku (through your own `claude -p`) and Sonnet for hard requests. In v1 Claude is the only brain (D181): Groq is built as a backup but paused, and no local model answers. |
+| **Smart for hard ones** | Claude Haiku (through your own `claude -p`) and Sonnet for questions (or Haiku, your choice; D226). In v1 Claude is the only brain (D181): Groq is built as a backup but paused, and no local model answers. |
 | **Remote for coding agents** | "Open Claude Code in my site", "tell it to add dark mode", "what are my agents doing?": Jarvis starts Claude Code, Codex and Antigravity's CLI in their own terminal windows and prompts them, reads prompts back first, and says when they're done, without any model in the loop (v1.34; status: [coding-agents.md](docs/planning/coding-agents.md)). |
 | **Safe by design** | Every action that changes the machine goes through one safety gate: risk class, confirmation, verification, undo and an audit log. |
 | **Learns** | Sentences Claude answers the same way three times become instant. It understands "close it", "why did you do that?" and "that was wrong". |
@@ -37,11 +37,11 @@ Full list of features: [FEATURES](docs/FEATURES.md). How to use it: [USER-MANUAL
 
 ```
  mic ─▶ speech-to-text ─▶ brain ─▶ safety gate ─▶ hands ─▶ verify ─▶ voice
-        AssemblyAI +       │         every action   desktop          Phonon
+        AssemblyAI +       │         every action   desktop          Supertonic
         Groq (cloud)       │         goes here      or browser
                            ├─ instant rules          (fast path)
                            ├─ Claude Haiku           (claude -p)
-                           └─ Claude Sonnet          (hard requests)
+                           └─ Claude Sonnet          (questions)
 ```
 
 1. **Mic:** push-to-talk, or hands-free with a wake word.

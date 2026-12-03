@@ -323,6 +323,67 @@ def test_a_read_only_step_runs_after_a_failed_read_but_a_change_does_not(monkeyp
     assert ran == ["screen.peek", "routine.diagnose", "apps.close"]
 
 
+def test_a_failed_step_may_be_tried_again_corrected_but_never_skipped_past(monkeypatch):
+    """F287 (12-02 22:38): browser.open failed on a wrong profile name and the corrected call was not run. The same
+    kind of browser step may be tried again with other arguments, at most twice; a success lets the rest go on.
+    Asked together with the failed step it is the NEXT step and stays stopped (F19), and so do other kinds."""
+    from jarvis.services import brain_turn
+
+    ran = []
+
+    async def step(conv, name, given):
+        """Stand-in for one tool: anything in a profile that isn't Work fails; a refused command is denied."""
+        ran.append(given.get("profile") or given.get("op") or name)
+        await asyncio.sleep(0.01)
+        if name == "shell":
+            return "denied: pipes aren't supported", True
+        bad = given.get("op") == "open" and given.get("profile") not in ("Work", None)
+        return ("failed: I don't know that profile", True) if bad else ("done: opened", False)
+    monkeypatch.setattr(brain_turn, "_run_step", step)
+
+    def opened(profile):
+        """A browser open in this profile."""
+        return {"op": "open", "url": "meet.google.com/abc-defg-hij", "profile": profile}
+
+    async def scenario():
+        conv = quiet_conversation()
+        conv.current = {"marks": {}}
+        await brain_turn.run_tool(conv, "browser", opened("School"))
+        stopped = await brain_turn.run_tool(conv, "web", {"op": "call", "action": "join"})
+        same = await brain_turn.run_tool(conv, "browser", opened("School"))  # not corrected: the very same call
+        again = await brain_turn.run_tool(conv, "browser", opened("Work"))
+        after = await brain_turn.run_tool(conv, "web", {"op": "call", "action": "join"})
+        fixed = conv.current.get("step_failed")
+        conv.current = {"marks": {}}
+        for profile in ("A", "B", "C"):
+            await brain_turn.run_tool(conv, "browser", opened(profile))
+        fourth = await brain_turn.run_tool(conv, "browser", opened("Work"))
+        conv.current = {"marks": {}}
+        together = await asyncio.gather(brain_turn.run_tool(conv, "browser", opened("School")),
+                                        brain_turn.run_tool(conv, "browser", opened("Work")))
+        conv.current = {"marks": {}}
+        await brain_turn.run_tool(conv, "shell", {"command": "a | b"})
+        denied = await brain_turn.run_tool(conv, "shell", {"command": "a"})
+        return stopped, same, again, after, fixed, fourth, together, denied
+
+    stopped, same, again, after, fixed, fourth, together, denied = asyncio.run(scenario())
+    assert stopped[1] and same[1] and not again[1] and not after[1] and not fixed
+    assert fourth[1] and "NOT DONE" in fourth[0]  # two corrected tries, not more
+    assert together[0][1] and together[1][1] and "NOT DONE" in together[1][0]
+    assert denied[1] and "NOT DONE" in denied[0]  # a refusal is never tried again
+
+
+def test_what_you_said_means_the_last_thing_said_aloud(monkeypatch):
+    """F294 (12-03 01:00): "What you said last time I didn't understand", 23 s after a nudge, was answered about JSX.
+    The snapshot now says which words came last."""
+    from jarvis.services import delivery
+
+    delivery.remember([delivery.Item("late", "It's past one in the morning, sir. You should go to sleep now.")])
+    line = delivery.lately_line(last="It's past one in the morning, sir. You should go to sleep now.")
+    assert line.endswith('"what did you say" means that one.') and "spoken last" in line
+    assert "spoken last" not in delivery.lately_line(last="Paris, sir.")  # an answer came after it
+
+
 def test_a_brain_that_fails_is_said_aloud_and_the_turn_is_failed(monkeypatch):
     """F273 (12-02 12:39): "claude failed (down)" four times with nothing said and the turns saved as done."""
     from jarvis.services import brain_turn, speaking
