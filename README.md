@@ -248,7 +248,7 @@ Merge into `main`, raise `__version__` in `jarvis/__init__.py`, push. Every inst
 </details>
 
 **Changes:** see the [changelog](CHANGELOG.md) and the [releases](https://github.com/lucifer046/JARVIS/releases).
-**Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md) · **Security:** [SECURITY.md](SECURITY.md)
+**Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md) · **Code of conduct:** [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · **Security:** [SECURITY.md](SECURITY.md)
 
 **Status:** version 1 is built (steps v1.1 to v1.38, see [updates/v1](updates/v1/README.md)). Hands-free listening
 and the Groq backup brain are paused for now. A fresh install on a second laptop is still to be tried. Version 2
