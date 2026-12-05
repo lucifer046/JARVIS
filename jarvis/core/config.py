@@ -174,6 +174,9 @@ DEFAULTS = {
     # Keep these in step with shortcuts.ACTIONS' defaults
     "keys": {"talk": "SUPER + Z", "stop": "SUPER + A", "yes": "SUPER + Y", "web_ui": "SUPER + SHIFT + J",
              "reader": "SUPER + SHIFT + R"},
+    # updates (v1.29, D238): check = look for a new version on GitHub now and then and ask before installing it;
+    # branch = where updates come from (main: what the owner releases). A developer's checkout is never updated
+    "updates": {"check": True, "branch": "main"},
 }
 
 # kinds added to a saved proactive.kinds list once, by version: 2 = v1.36's (D198), 3 = the study push (D200);
@@ -284,6 +287,17 @@ def write_default_file() -> bool:
 def user_name() -> str:
     """Your name for greetings: the setting user.name, else your login name with a capital letter."""
     return str(get("user.name") or getpass.getuser()).strip().capitalize()
+
+
+def set_secret(name: str, value: str) -> None:
+    """Save an API key in secrets.env (0600, written atomically); an empty value removes it. The one writer for
+    keys: the web UI's Settings and the first-run wizard (v1.29) both use it. The value is never logged."""
+    file = paths.secrets_file()
+    lines = [line for line in (file.read_text().splitlines() if file.exists() else [])
+             if not line.strip().startswith(f"{name}=")]
+    if value.strip():
+        lines.append(f"{name}={value.strip()}")
+    paths.write_text_atomic(file, "\n".join(lines) + "\n")
 
 
 def secret(name: str) -> str | None:

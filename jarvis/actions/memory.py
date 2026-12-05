@@ -62,7 +62,8 @@ def _open():
 def _row(r: sqlite3.Row) -> dict:
     """A memory as plain data (what the UI and the tools see; no vector)."""
     return {"id": r["id"], "type": r["type"], "text": r["text"], "created": r["created"], "uses": r["uses"],
-            "last_used": r["last_used"], "valid_until": r["valid_until"], "superseded_by": r["superseded_by"]}
+            "last_used": r["last_used"], "valid_until": r["valid_until"], "superseded_by": r["superseded_by"],
+            "source": r["source"]}  # F323: who saved it (the evening wrap-up's day records aren't deadlines)
 
 
 def _active(conn: sqlite3.Connection, now: float | None = None) -> list[sqlite3.Row]:

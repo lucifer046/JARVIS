@@ -42,8 +42,8 @@ def protected(key) -> bool:
 
 # D62: read-only commands that may run without asking (first word only; arguments are still checked)
 SHELL_ALLOW = {"ls", "cat", "head", "tail", "wc", "df", "du", "free", "uptime", "date", "whoami", "pwd", "echo",
-               "uname", "which", "ps", "lsblk", "lscpu", "nproc", "hostname", "id", "env", "printenv", "file",
-               "stat", "find", "grep", "sensors", "nvidia-smi", "ip", "ss"}
+               "uname", "which", "ps", "lsblk", "lscpu", "nproc", "hostname", "id", "file",
+               "stat", "find", "grep", "sensors", "nvidia-smi", "ip", "ss"}  # D241: env, printenv ask (print keys)
 # F208 (log 2026-11-27 01:22): looking at crashes and logs is read-only too, but only these subcommands and never
 # these options (coredumpctl debug/dump write or start a debugger; journalctl --vacuum… deletes logs)
 SHELL_READ_ONLY_SUB = {"coredumpctl": {"list", "info"}}
@@ -55,6 +55,21 @@ SHELL_DENY = {"rm", "rmdir", "dd", "mkfs", "shred", "kill", "pkill", "killall", 
               "halt", "sudo", "su", "doas", "pkexec", "chmod", "chown", "systemctl", "passwd", "crontab", "mount",
               "umount", "fdisk", "parted", "wipefs", "curl", "wget"}
 SHELL_META = set(";|&><`$(){}\\\n")  # pipes, redirects, substitution: commands run without a shell, so refuse
+# ---------- D241 (v1.29): the holes closed in shell commands ----------
+# programs that run another program ("env rm -rf ~", "timeout 5 rm …"): the program they run is what counts
+SHELL_WRAPPERS = {"env", "nice", "ionice", "nohup", "timeout", "setsid", "stdbuf", "time", "command", "exec", "xargs",
+                  "chrt", "taskset", "flock", "watch", "unbuffer", "systemd-run", "runuser", "strace", "ltrace"}
+SHELLS = {"sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "busybox"}  # with -c: a hidden command line
+# files with your keys and passwords: never read by a command Jarvis runs (its output reaches the brain and the log)
+KEY_FILES = (".ssh", ".gnupg", "secrets.env", ".credentials.json", "keyring", "shadow", ".password-store", ".netrc",
+             "id_rsa", "id_ed25519", ".jarvis/config", ".env", "devices.json")
+# a "read-only" program with one of these words changes something: it asks like any other command
+SHELL_CHANGING = {"ip": ("add", "del", "delete", "set", "flush", "change", "replace", "append", "prepend"),
+                  "ss": ("-K", "--kill"), "sensors": ("-s", "--set"), "date": ("-s", "--set"),
+                  "find": ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"),
+                  "nvidia-smi": ("-pl", "--power-limit", "-r", "--gpu-reset", "-pm", "--persistence-mode", "-ac",
+                                 "--applications-clocks", "-rac", "-lgc", "-rgc", "-lmc", "-rmc", "-c",
+                                 "--compute-mode", "-e", "--ecc-config", "-am", "-acp", "-mig")}
 
 # D174 (owner's rule, F166): what still asks yes or no at "free". Deleting or moving files ("from my file system")…
 FILES_ALWAYS_ASK = {"files.trash", "files.organize", "files.move"}
@@ -152,12 +167,50 @@ def shell_risk(command: str) -> tuple[str, str]:
         words = shlex.split(command)
     except ValueError as error:
         return "deny", f"can't read the command: {error}"
+    return _words_risk(words)
+
+
+def _words_risk(words: list[str]) -> tuple[str, str]:
+    """shell_risk for a command already split into words (also the command a wrapper runs, D241)."""
+    if not words:
+        return "deny", "a wrapper with no command after it"
     program = words[0].rsplit("/", 1)[-1]
     if program in SHELL_DENY:
         return "deny", f"'{program}' is on the deny list"
-    if program in SHELL_ALLOW and not any(w in ("-delete", "-exec", "--delete") for w in words):
+    if any(marker in word for word in words[1:] for marker in KEY_FILES):  # D241
+        return "deny", "it touches files with your keys or passwords"
+    if program in SHELLS and any(word.startswith("-") and "c" in word.lstrip("-") for word in words[1:]):
+        return "deny", f"'{program} -c' runs a hidden command line: commands run without a shell"
+    if program in SHELL_WRAPPERS:  # D241: what it runs decides; a wrapper itself is never read-only
+        inner = _wrapped(program, words[1:])
+        if not inner:  # "env" alone prints your environment (it may hold keys): it asks
+            return "floor", f"'{program}' with no command shows your environment, so it asks"
+        risk, why = _words_risk(inner)
+        return ("deny", why) if risk == "deny" else ("floor", f"'{program}' runs another program, so it asks")
+    if "/" in words[0] and program in SHELL_ALLOW:  # D241: /tmp/x/ls is not the real ls
+        return "floor", f"'{words[0]}' is named by a path, so it asks"
+    changing = SHELL_CHANGING.get(program, ())
+    if program == "hostname" and any(not w.startswith("-") for w in words[1:]):
+        return "floor", "'hostname NAME' renames the computer, so it asks"
+    if changing and any(w in changing or w.startswith(tuple(f"{c}=" for c in changing)) for w in words[1:]):
+        return "floor", f"'{program}' changes something with those options, so it asks"
+    if program in SHELL_ALLOW:
         return "read", f"'{program}' is a read-only command"
     if program in SHELL_WRITE_OPTIONS and not any(w.startswith(SHELL_WRITE_OPTIONS[program]) for w in words[1:]) \
             and (program not in SHELL_READ_ONLY_SUB or (len(words) > 1 and words[1] in SHELL_READ_ONLY_SUB[program])):
         return "read", f"'{program}' only reads here"
     return "floor", f"'{program}' isn't on the read-only list, so it asks"
+
+
+def _wrapped(program: str, rest: list[str]) -> list[str]:
+    """The command a wrapper runs: its own options, NAME=value settings (env) and the first number (timeout,
+    nice -n) are skipped. "timeout 5 rm -rf ~" -> ["rm", "-rf", "~"]."""
+    words = list(rest)
+    while words and (words[0].startswith("-") or "=" in words[0] or
+                     (program in ("timeout", "nice", "ionice", "chrt", "taskset", "watch", "flock") and
+                      words[0].replace(".", "").rstrip("smhd").isdigit())):
+        word = words.pop(0)
+        # an option that takes a value as the next word (nice -n 5, timeout -s KILL, ionice -c 3, watch -n 2)
+        if word in ("-n", "-s", "-c", "-k", "-u", "-g", "-p", "--signal", "--kill-after", "--user") and words:
+            words.pop(0)
+    return words

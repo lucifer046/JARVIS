@@ -1,0 +1,84 @@
+"""The first-run wizard and the full doctor (v1.29, D240): scripted answers walk the steps; the keys go to
+secrets.env (0600); a done step is offered again only on request; the new doctor checks say what is missing.
+No sound is recorded or played, no service is started, nothing reaches the network."""
+
+import stat
+import sys
+import types
+
+import numpy as np
+import pytest
+
+from jarvis import firstrun
+from jarvis.core import config, paths
+from jarvis.stt import repair
+
+
+def answers(*replies):
+    """An `ask` that gives these replies in order (and records the questions)."""
+    queue, asked = list(replies), []
+
+    def ask(question=""):
+        asked.append(question)
+        return queue.pop(0)
+
+    ask.asked = asked
+    return ask
+
+
+def test_the_wizard_sets_your_name_words_and_level():
+    ask = answers("", "Asha", "Rekha, PR team", "", "free")
+    assert firstrun.cmd_first_run(ask, steps=("you", "safety")) == 0
+    assert config.get("user.name") == "Asha" and config.get("safety.level") == "free"
+    assert {"Rekha", "PR team"} <= set(repair.vocabulary())
+    assert set(firstrun.load_done()) == {"you", "safety"}
+
+
+def test_a_done_step_is_skipped_unless_asked_again():
+    firstrun.cmd_first_run(answers("", "", "", "", "ask"), steps=("you", "safety"))
+    ask = answers("", "")  # Enter at "again?" = no, for both
+    firstrun.cmd_first_run(ask, steps=("you", "safety"))
+    assert all("again?" in q for q in ask.asked) and config.get("safety.level") == "ask"
+
+
+def test_skip_and_quit():
+    ask = answers("s", "q")
+    assert firstrun.cmd_first_run(ask, steps=("you", "safety", "start")) == 0
+    assert firstrun.load_done() == {} and len(ask.asked) == 2
+
+
+def test_the_keys_are_saved_privately_and_enter_keeps_them():
+    secrets = iter(["aai-key", "gsk-key"])
+    assert firstrun._keys(answers(), lambda prompt: next(secrets))
+    assert config.secret("ASSEMBLYAI_API_KEY") == "aai-key" and config.secret("GROQ_API_KEY") == "gsk-key"
+    assert stat.S_IMODE(paths.secrets_file().stat().st_mode) == 0o600
+    firstrun._keys(answers(), lambda prompt: "")  # Enter: both kept
+    assert config.secret("GROQ_API_KEY") == "gsk-key"
+    config.set_secret("GROQ_API_KEY", "")  # an empty value removes a key
+    assert config.secret("GROQ_API_KEY") is None and config.secret("ASSEMBLYAI_API_KEY") == "aai-key"
+
+
+def test_a_quiet_microphone_is_said(monkeypatch, capsys):
+    fake = types.SimpleNamespace(rec=lambda frames, **kw: np.zeros((frames, 1), np.int16), wait=lambda: None)
+    monkeypatch.setitem(sys.modules, "sounddevice", fake)
+    assert not firstrun._microphone(answers(""), None)
+    assert "very quiet" in capsys.readouterr().out or "no audio" in capsys.readouterr().out
+
+
+def test_no_service_means_start_it_by_hand(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(firstrun.Path, "home", lambda: tmp_path)
+    assert not firstrun._start(answers(), None)
+    assert "jarvis" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("keys", "status"), [((), firstrun.BAD), (("GROQ_API_KEY",), firstrun.WARN),
+                                              (("GROQ_API_KEY", "ASSEMBLYAI_API_KEY"), firstrun.OK)])
+def test_the_hearing_keys_check(monkeypatch, keys, status):
+    monkeypatch.setattr(config, "secret", lambda name: "x" if name in keys else None)
+    checks = []
+    firstrun.ship_checks(lambda good, what, detail, bad=firstrun.BAD: checks.append(
+        (firstrun.OK if good else bad, what, detail)))
+    found = next(c for c in checks if c[1] == "hearing keys")
+    assert found[0] == status
+    assert {"Claude (the brain)", "microphone", "web UI built", "Jarvis service", "free disk space", "memory model",
+            "updates"} <= {c[1] for c in checks}

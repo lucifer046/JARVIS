@@ -54,7 +54,19 @@ Full list of features: [FEATURES](docs/FEATURES.md). How to use it: [USER-MANUAL
 
 Jarvis is built from two earlier projects: Auren's accurate hearing, cloud brain and browser control, and Kayra's local fast path and automations. Kayra's fragile parts were left out. It was formerly called "Kaira" (renamed 2026-11-15, D75).
 
-## Quick start
+## Install on another laptop (Omarchy / Arch, v1.29)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lucifer046/JARVIS/main/install.sh | bash
+```
+
+It installs the missing system packages (asks for your password), sets up mouse and keyboard control, clones Jarvis
+into `~/.local/share/jarvis`, picks the voice for that CPU, adds a `jarvis` command and starts the first-run wizard
+(keys, microphone, voice, safety level). **Updates:** Jarvis checks GitHub's `main` every 6 hours and asks before
+installing a new version ("update Jarvis", the About page, or `jarvis update`); a failed update goes back by itself.
+To ship one: merge into `main`, raise `__version__` in `jarvis/__init__.py`, push.
+
+## Quick start (in this folder)
 
 Needs Python 3.13 or 3.14 on Linux. `uv` is used if installed (faster), otherwise `venv` + `pip`.
 
@@ -68,6 +80,8 @@ python run.py               # start Jarvis (on a fresh clone it runs the whole s
 python run.py doctor        # check the machine
 python run.py ui            # open the web UI in a Chrome app window at jarvis.localhost
 python run.py restart       # restart the running Jarvis so it uses updated code
+python run.py first-run     # the setup wizard: keys, microphone, voice, safety level, then start (v1.29)
+python run.py update        # install the newest Jarvis from GitHub (--check, --rollback; D238)
 ```
 
 Super+Z = talk, Super+Z again = send. The character (bottom-right) and the bar icon show what Jarvis is doing.
@@ -124,7 +138,7 @@ Jarvis is built step by step, from [BUILD-ORDER](docs/overview/BUILD-ORDER.md). 
 | **M4 Hands-free** | v1.16 wake word · v1.17 voice-lock safety · v1.18 desktop companion | done |
 | **M5 Browser and WhatsApp** | v1.19 WhatsApp assistant · hearing upgrade (two engines, Hinglish) · v1.20 browser transport · v1.21 screen-share · v1.22 browser agent · v1.23 site skills | done (screen share still to be tried in a real call) |
 | **M6 Intelligence** | v1.24 long-term memory · v1.25 proactive, research, scenes · v1.26 system services · v1.27 hand gesture | all done |
-| **M7 Ship** | v1.28 phone access (PC side) · v1.31, v1.33, v1.32 the phone app · v1.34 coding agents · v1.35 work limit and speaking up · v1.36 proactive part 2 · v1.37 study mode · v1.38 phone redesign 2 · v1.29 ship it · v1.30 screen agent | v1.28 done; v1.31 done (works on your phone over Wi-Fi); v1.33 done (the redesign); v1.30 done in code (live try pending); v1.32 built (your try pending); v1.34 all 4 parts built (your live checks pending); v1.35 built (your live try pending); v1.36 all 20 parts built (your voice try pending); v1.37 built (your live try pending); v1.38 built and installed (your feel-test pending); v1.29 not started |
+| **M7 Ship** | v1.28 phone access (PC side) · v1.31, v1.33, v1.32 the phone app · v1.34 coding agents · v1.35 work limit and speaking up · v1.36 proactive part 2 · v1.37 study mode · v1.38 phone redesign 2 · v1.29 ship it · v1.30 screen agent | v1.28 done; v1.31 done (works on your phone over Wi-Fi); v1.33 done (the redesign); v1.30 done in code (live try pending); v1.32 built (your try pending); v1.34 all 4 parts built (your live checks pending); v1.35 built (your live try pending); v1.36 all 20 parts built (your voice try pending); v1.37 built (your live try pending); v1.38 built and installed (your feel-test pending); v1.29 built (install, first run, updates, doctor, HUD, About; a fresh install on another laptop pending) |
 
 v1 is complete when v1.29 is done. Then v2 starts.
 

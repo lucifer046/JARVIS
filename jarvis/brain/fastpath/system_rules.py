@@ -6,6 +6,9 @@ in well under a millisecond, never guessing.
     match("find my resume pdf")                    -> ("files.find", {"name": "resume", "type": "pdf"})
     match("organize my downloads")                 -> ("files.organize", {"where": "downloads"})
     match("check for updates")                     -> ("sys.updates", {})
+    match("is there a jarvis update")              -> ("jarvis.update_check", {})   (v1.29, D238: Jarvis's own)
+    match("update jarvis")                         -> ("jarvis.update", {})
+    match("undo the jarvis update")                -> ("jarvis.update_undo", {})
     match("search my notes for linear algebra")    -> ("notes.search", {"query": "linear algebra"})
     match("who messaged me")                       -> ("inbox.all", {})
     match("my DBMS exam is on 3 December", …)      -> ("study.deadline_add", {"text": "DBMS exam is on 3 December"})
@@ -99,8 +102,28 @@ def _files(t: str):
     return None
 
 
+# v1.29 (D238): Jarvis's own updates always say "jarvis" (or "your"/"yourself"), so "check for updates" stays the
+# system's packages. "update yourself" is a control word (control.py): it installs a ready update, else restarts
+_J = r"(?:jarvis|your|the jarvis)"
+_JARVIS_CHECK = re.compile(rf"(?:is there|are there|any) (?:a |an )?(?:new )?{_J} (?:update|updates|version)|"
+                           rf"check for (?:a )?(?:new )?{_J} (?:update|updates|version)|"
+                           r"(?:is jarvis|are you) up to date|(?:what|which) version (?:are you|is jarvis|of jarvis)"
+                           r"(?: running| on)?")
+# "update jarvis" arrives as "update" (normalise drops a trailing "jarvis"); nothing ready -> the action says why
+_JARVIS_UPDATE = re.compile(rf"update|upgrade|update jarvis|install (?:the )?(?:new )?{_J} (?:update|version)|"
+                            r"upgrade jarvis|update to the new (?:jarvis )?version")
+_JARVIS_UNDO = re.compile(rf"(?:undo|roll back|rollback|revert) (?:the |your |my )?(?:last )?{_J}? ?update|"
+                          r"go back to (?:the |your )?(?:previous|old|last) (?:jarvis )?version")
+
+
 def _admin(t: str):
-    """System admin, the security check, notes and the phone (v1.26 part 3, D152)."""
+    """System admin, the security check, notes and the phone (v1.26 part 3, D152); Jarvis's own updates (D238)."""
+    if _JARVIS_CHECK.fullmatch(t):
+        return "jarvis.update_check", {}
+    if _JARVIS_UPDATE.fullmatch(t):
+        return "jarvis.update", {}
+    if _JARVIS_UNDO.fullmatch(t):
+        return "jarvis.update_undo", {}
     if re.fullmatch(r"(?:check for|are there any|any) (?:system )?updates|(?:is|is my) (?:system|computer|laptop) "
                     r"up to date|how many updates (?:are there|are waiting|do i have)", t):
         return "sys.updates", {}
