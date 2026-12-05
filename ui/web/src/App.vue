@@ -24,6 +24,8 @@ import Research from "./pages/Research.vue";
 import Agents from "./pages/Agents.vue";
 import System from "./pages/System.vue";
 import Settings from "./pages/Settings.vue";
+import About from "./pages/About.vue";
+import Hud from "./pages/Hud.vue";
 import Timeline from "./pages/Timeline.vue";
 
 // D186: each page belongs to one group; the tab bar shows the groups, the switch above the page its pages
@@ -45,13 +47,17 @@ const PAGES = [
   { id: "system", group: "work", label: "Tasks", component: System },
   { id: "memory", group: "memory", label: "Memory", component: Memory },
   { id: "settings", group: "settings", label: "Settings", component: Settings },
+  { id: "about", group: "settings", label: "About", component: About }, // v1.29 (D242): version and updates
 ];
+// v1.29 (D242): the HUD is a page of its own with no top bar, rail or tab bar (#/hud, from the Overview)
+const hud = ref(location.hash === "#/hud");
 // pages that became Settings tabs (D186): their old addresses, the bell and the level button still lead there
 const SETTINGS_TABS = { safety: "safety", devices: "devices" };
 const page = ref(fromHash());
 const current = computed(() => PAGES.find((p) => p.id === page.value) || PAGES[0]);
 
 function fromHash() {
+  hud.value = location.hash === "#/hud";
   // "#/timeline" -> "timeline"; "#/safety" -> Settings on its Safety tab; anything unknown -> home
   const id = location.hash.replace(/^#\/?/, "");
   if (SETTINGS_TABS[id]) {
@@ -67,6 +73,11 @@ const group = computed(() => current.value.group);
 const siblings = computed(() => PAGES.filter((p) => p.group === group.value).map((p) => ({ value: p.id, label: p.label })));
 const goGroup = (g) => go(lastIn.value[g] || PAGES.find((p) => p.group === g).id);
 function go(id) {
+  if (id === "hud" || (hud.value && id)) {  // into the HUD, or out of it to a page
+    hud.value = id === "hud";
+    history.pushState(null, "", `#/${id}`);
+    if (id === "hud") return;
+  }
   if (SETTINGS_TABS[id]) {  // a page that is a Settings tab now
     ui.settingsTab = SETTINGS_TABS[id];
     id = "settings";
@@ -171,7 +182,8 @@ const flipTheme = () => setTheme(dark.value ? "light" : "dark");
 </script>
 
 <template>
-  <div class="app">
+  <Hud v-if="hud" @go="go" />
+  <div v-else class="app">
     <!-- top bar -->
     <header class="topbar choc">
       <div class="who"><span class="avatar knob">{{ initial }}</span><span class="name">Welcome, {{ jarvis.userName || "…" }}</span></div>

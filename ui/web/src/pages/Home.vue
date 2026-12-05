@@ -82,7 +82,9 @@ const RING = 2 * Math.PI * 15; // the cloud ring's length (r = 15)
     <div class="grid">
       <!-- Jarvis now -->
       <section class="card status">
-        <div class="row between"><span class="label">Jarvis</span><span class="chip" :class="jarvis.live ? 'up' : 'down'">{{ jarvis.live ? "Live" : "Offline" }}</span></div>
+        <div class="row between"><span class="label">Jarvis</span>
+          <span class="tools"><button class="btn small" @click="emit('go', 'hud')" title="Jarvis full screen (Esc returns)">HUD</button>
+            <span class="chip" :class="jarvis.live ? 'up' : 'down'">{{ jarvis.live ? "Live" : "Offline" }}</span></span></div>
         <div class="now">
           <!-- the reactor sits in a sunken metal socket -->
           <span class="socket"><Orb :status="jarvis.status" :level="jarvis.level" :size="150" /></span>
@@ -196,6 +198,7 @@ const RING = 2 * Math.PI * 15; // the cloud ring's length (r = 15)
 </template>
 
 <style scoped>
+.tools { display: flex; align-items: center; gap: 8px; } /* v1.29: the HUD button beside Live */
 .page { display: grid; gap: 6px; }
 .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 18px; margin-top: 20px; }
 /* the status card spreads its parts over its full height, so the buttons sit at the bottom like the cards beside it */

@@ -25,6 +25,17 @@ Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.json
 Read: `jarvis.log` (592 lines: 1 voice warning, 9 "event loop was blocked" warnings of 54-94 ms, already known as
 F319's kind), the turns in `turns.jsonl` and `audit.jsonl` for both days.
 
+### F323 — The evening wrap-up shows as the "next deadline" · fixed 2026-12-05
+- **Seen:** 12-05 23:07 on the new HUD (and the same data feeds the bar panel's Today block, the morning plan and
+  the deadline radar): "Next deadline: On Saturday 05 December 2026 we did 18 requests, mostly screen (4) …".
+- **Cause:** a deadline is any dated memory due in the next days (`study.upcoming`); the evening wrap-up saves the
+  day's record as a memory, and its date gives it a "valid until" like a deadline's. One showed every evening.
+- **What changed:** memory rows carry their source; `study.upcoming` leaves out the wrap-up's records.
+- **Files:** `jarvis/actions/memory.py`, `jarvis/actions/study.py`.
+- **Test:** `test_inbox_study.py` "the evening wrap-up is never a deadline" (fails without the fix).
+- **Still:** a note dated today (F321's note "no study reminders … for the rest of that day") is listed until
+  midnight: it can't be told apart from a real deadline due today.
+
 ### F321 — "I'm not studying today" is agreed to, but the study push comes back · fixed 2026-12-05
 - **Seen:** 12-05 ~20:40 "No, today I am not going to study anything": Sonnet said
   "Understood, sir: no studying tonight". 21:52:42 the study push came anyway ("No more putting it off: shall I start

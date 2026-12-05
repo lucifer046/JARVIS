@@ -33,9 +33,10 @@ Comments are required, not optional. Someone opening any file for the first time
 setup.py            sets everything up: .venv, libraries, ~/.jarvis, models   (python setup.py)
 run.py              what you type to start Jarvis: python run.py  (sets up + restarts inside .venv if needed)
 main.py             the main orchestrator: starts each part in order and connects them
+update.py           updates from GitHub's main, with a rollback (v1.29, D238); install.sh: the one-command install (D239)
 mobile/             the Android phone app (Flutter; v1.31, D163, D166): talks to the PC only through ipc/phone.py
 jarvis/
-├─ cli.py           all commands
+├─ cli.py           all commands (firstrun.py: doctor and the first-run wizard, v1.29)
 ├─ core/            paths, config, log, events, platform   (used by everything)
 ├─ audio/  stt/  tts/  hands/  browser/  actions/  services/  ipc/
 ├─ whatsapp/       WhatsApp community assistant (v1.19, D94): its own extension, never shares code with browser/
@@ -47,7 +48,8 @@ jarvis/
    ├─ fastpath/  claude/      one subfolder per brain (v1 answers with Claude only, D181)
 ```
 - **Phone app** (`mobile/`, D163, D166): the Flutter Android app, Flutter's own layout inside (`lib/`, `android/`, `test/`). Dart and Kotlin files follow the same comment and size rules as Python. It talks to the PC only through `jarvis/ipc/phone.py`'s API and holds no logic of its own. Checks: `flutter analyze` and `flutter test` (`python usertests/phone_app.py`).
-- `run.py` and `setup.py` use only the standard library (they run before anything is installed). `main.py` is where every part is started and wired together; new parts are connected there, not in `run.py`.
+- `run.py`, `setup.py` and `update.py` use only the standard library (they run before anything is installed, or while
+  the libraries change). `main.py` is where every part is started and wired together; new parts are connected there, not in `run.py`.
 - **Web UI** (`ui/web/`): Vue 3 single-file components; colours, shadows and motion only from the tokens in `src/theme.css` and the character themes in `src/skins.css` (skeuomorphic; D123); every animation must respect `prefers-reduced-motion`; never `v-html` or innerHTML with daemon data (one exception, D214: the answer reader's `src/answer.js` output); no inline scripts, CDNs or outside fonts (the daemon's CSP forbids them). Rebuild with `npm run build` in `ui/web` (setup.py does it).
 - Python **3.13 and 3.14** must both work. Don't use features only one of them has; check new dependencies on both.
 - Each brain lives in its own subfolder. `brain/orchestrator.py` connects them and decides which one answers. Other code calls the orchestrator, never a brain subfolder directly.

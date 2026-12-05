@@ -96,6 +96,7 @@ class Daemon:
         from jarvis.services import browser as browser_service
         from jarvis.services import care, controls, proactive, screen_agent, screen_peek
         from jarvis.services import routines as routines_service
+        from jarvis.services import updates as updates_service
         from jarvis.services import whatsapp as whatsapp_service
         from jarvis.services.gesture import host as gesture_host
 
@@ -130,6 +131,8 @@ class Daemon:
         daily = asyncio.create_task(routines_service.run(self.conversation))  # v1.25: briefing, wrap-up, backup
         # v1.35 (D183): the day watcher, the work limit and everything else Jarvis says by itself
         watcher = asyncio.create_task(proactive.run(self.conversation))
+        # v1.29 (D238): a new version on GitHub is asked about; the last update's result is said once
+        updating = asyncio.create_task(updates_service.run(self.conversation))
         # D198 part 16: before a shutdown, a sleep or a lock, the gate asks what is still going on
         self.conversation.gate.before_leaving = care.leaving_note
         inbox.start()  # v1.26 part 4: other apps' message notifications (sender and app only) for "who messaged me"
@@ -210,6 +213,7 @@ class Daemon:
         beat.cancel()
         daily.cancel()
         watcher.cancel()
+        updating.cancel()
         if reading:
             reading.cancel()
         whatsapp_start.cancel()  # a stop within its first 20 s opens nothing

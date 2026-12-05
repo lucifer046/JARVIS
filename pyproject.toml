@@ -1,6 +1,6 @@
 [project]
 name = "jarvis"
-version = "0.1.17"
+version = "0.1.29"
 description = "Voice-controlled desktop assistant for Linux (Hyprland / Wayland / PipeWire)"
 readme = "README.md"
 requires-python = ">=3.13"

@@ -93,12 +93,13 @@ def _add(args: dict) -> str:
 
 
 def upcoming(days: int = DAYS_AHEAD) -> list[dict]:
-    """Dated memories due from today to `days` ahead, soonest first."""
+    """Dated memories due from today to `days` ahead, soonest first. F323: not the evening wrap-up's record of the
+    day ("On Saturday 05 December we did 18 requests"): its date made it the HUD's and the panel's next deadline."""
     now = time.time()
     end = now + days * 86400
     rows = memory.everything()["active"]
-    return sorted((m for m in rows if m["valid_until"] and now <= m["valid_until"] <= end),
-                  key=lambda m: m["valid_until"])
+    return sorted((m for m in rows if m["valid_until"] and now <= m["valid_until"] <= end
+                   and m.get("source") != "wrapup"), key=lambda m: m["valid_until"])
 
 
 def _list(args: dict) -> str:
