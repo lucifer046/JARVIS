@@ -222,17 +222,18 @@ def alerts(state: dict, now: float | None = None) -> list[str]:
     level, draining = battery()
     # v1.36 part 6: when the battery says how fast it drains, the watcher says the minutes left instead
     if level is not None and level <= BATTERY_LOW and draining and battery_drain() is None:
-        found.append(("battery", f"Battery's at {level} percent, sir. I'd plug in soon."))
+        found.append(("battery", f"The battery is at {level} percent, sir. Please plug in the charger."))
     try:
         usage = shutil.disk_usage(str(paths.home()))
         percent = round(usage.used / usage.total * 100)
         if percent >= DISK_FULL:
-            found.append(("disk", f"Your disk is {percent} percent full, sir. Time to clear some space."))
+            found.append(("disk", f"Your disk is {percent} percent full, sir. Please delete some files."))
     except OSError:
         pass
     hot = cpu_hot()
     if hot is not None and hot >= CPU_HOT:
-        found.append(("heat", f"The CPU is running at {hot} degrees, sir. Something is working it hard."))
+        found.append(("heat", f"The CPU is hot, sir: {hot} degrees. Ask me why the PC is slow to see "
+                              "which app is using it."))
     said = []
     for kind, text in found:
         if kind not in state or now - state[kind] >= ALERT_EVERY_S:  # never said yet, or an hour has passed

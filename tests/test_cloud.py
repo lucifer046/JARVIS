@@ -227,6 +227,35 @@ def test_rollover_carries_recent_exchanges(fake_claude):
     assert sent[1].startswith("Earlier in this conversation:") and "BIG first question" in sent[1]
 
 
+def test_an_idle_close_carries_the_last_exchanges_for_an_hour(fake_claude, monkeypatch):
+    """F310 (12-03, 12-04: 32 idle closes, often mid study session): after ten quiet minutes the next question
+    reached a Claude that had never seen the talk before it. The idle close now carries the last exchanges, as a
+    rollover does; more than an hour later the question starts fresh."""
+    from jarvis.brain import orchestrator
+
+    async def scenario():
+        claude = agent.Claude()
+        monkeypatch.setattr(orchestrator, "_processes", lambda: [claude])
+        try:
+            await collect(claude, "what is a REST API")
+            claude.last_used -= 11 * 60  # ten quiet minutes
+            await orchestrator.housekeeping()
+            gone = claude.proc is None
+            await collect(claude, "and its limits?")
+            claude.last_used -= 11 * 60
+            await orchestrator.housekeeping()
+            claude.last_used -= 2 * 3600  # two hours later
+            await collect(claude, "hello again")
+            return gone
+        finally:
+            await claude.close()
+
+    assert run(scenario())
+    sent = [json.loads(line) for line in fake_claude.read_text().splitlines()]
+    assert sent[1].startswith("Earlier in this conversation:") and "what is a REST API" in sent[1]
+    assert not sent[2].startswith("Earlier") and sent[2].endswith("hello again")
+
+
 # ---------- effort per request (D224) ----------
 
 def test_effort_is_switched_in_the_running_process_only_when_it_changes(fake_claude, monkeypatch, tmp_path):
@@ -238,8 +267,8 @@ def test_effort_is_switched_in_the_running_process_only_when_it_changes(fake_cla
     async def scenario():
         claude = agent.Claude()
         pids = []
-        for text, think in (("hello", False), ("a question", True), ("another", True), ("bye", False), ("ok", False)):
-            async for _ in claude.ask(text, think=think):
+        for text, effort in (("hello", ""), ("a question", "medium"), ("another", "medium"), ("bye", ""), ("ok", "")):
+            async for _ in claude.ask(text, effort=effort):
                 pass
             pids.append(claude.proc.pid)
         await claude.close()
@@ -247,22 +276,6 @@ def test_effort_is_switched_in_the_running_process_only_when_it_changes(fake_cla
 
     assert len(set(run(scenario()))) == 1
     assert log.read_text().split() == ["medium", "low"]
-
-
-def test_a_higher_effort_setting_is_never_lowered(fake_claude, monkeypatch, tmp_path):
-    """The owner's own brain.effort "high" stays high for a complex request."""
-    log = tmp_path / "effort"
-    monkeypatch.setenv("FAKE_CLAUDE_EFFORT", str(log))
-    config.set_value("brain.effort", "high")
-
-    async def scenario():
-        claude = agent.Claude()
-        async for _ in claude.ask("a question", think=True):
-            pass
-        await claude.close()
-
-    run(scenario())
-    assert not log.exists()
 
 
 @pytest.mark.parametrize(("said", "think"), [
@@ -288,32 +301,6 @@ def test_a_higher_effort_setting_is_never_lowered(fake_claude, monkeypatch, tmp_
 ])
 def test_only_complex_requests_get_more_thinking(said, think):
     assert orchestrator.needs_thought(said) is think
-
-
-def test_the_turn_passes_the_effort_to_haiku_only(monkeypatch):
-    """The coding desk stays at its own effort; Haiku gets think=True for a complex request, also when a coding
-    request falls back to it (low)."""
-    seen = []
-
-    class FakeBrain:
-        recent = ()
-
-        async def ask(self, text, snapshot="", picture=None, carry="", think=False):
-            """Note the effort asked for."""
-            seen.append(think)
-            yield ("done", {})
-
-    monkeypatch.setattr(orchestrator, "_brain", lambda name: FakeBrain())
-    monkeypatch.setattr(orchestrator, "snapshot", lambda text: "")
-    monkeypatch.setattr(orchestrator, "coding_snapshot", lambda text: "")
-
-    async def scenario():
-        for provider, text in (("claude", "explain this question"), ("claude", "open youtube"),
-                               ("coding", "ask codex why this question is wrong"), ("sonnet", "explain this question")):
-            async for _ in orchestrator._ask(provider, text, None, None):
-                pass
-    run(scenario())
-    assert seen == [True, False, False, False]
 
 
 # ---------- streamed speech ----------

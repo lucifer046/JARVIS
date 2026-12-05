@@ -83,7 +83,8 @@ def test_documents_jarvis_a_call_and_allowed_apps_never_count(session):
 
 def test_this_is_for_study_counts_the_window_in_front(session, monkeypatch):
     monkeypatch.setattr(day, "look", lambda: YOUTUBE)
-    assert registry.get("studymode.allow").run({}) == "Noted, sir: YouTube counts as study until this session ends."
+    said = registry.get("studymode.allow").run({})
+    assert said == "Noted, sir: YouTube counts as study until this session ends, and this page from now on."
     assert study_mode.counts_as(YOUTUBE, study_mode.load()) == "study"
 
 
@@ -200,7 +201,7 @@ def test_another_app_is_hidden_and_comes_back_at_the_end(session, monkeypatch):
     monkeypatch.setattr(study_mode.browser, "front_tab", no_chrome)
     registry.get("studymode.put_away").run({"label": "Steam", "minutes": 15})
     assert moved == [("0x9", study_mode.HIDDEN)]
-    said = registry.get("studymode.stop").run({})  # you can always stop it
+    said = registry.get("studymode.stop").run({"reason": "done for today"})  # you can always stop it
     assert said.startswith("Study mode off, sir: ") and moved[-1] == ("0x9", "3") and not study_mode.active()
     assert not focus.active()  # the focus session it started ends with it
 
@@ -251,6 +252,11 @@ def test_lengths_out_of_range_are_refused():
     ("this video is a lecture", "studymode.allow", {}),
     ("i am studying this", "studymode.allow", {}),
     ("reopen my study tabs", "studymode.reopen", {}),
+    ("this isn't study", "studymode.not_study", {}),  # F302
+    ("this is not for study", "studymode.not_study", {}),  # never "this is for study"
+    ("that's not a lecture", "studymode.not_study", {}),
+    ("this doesn't count as study", "studymode.not_study", {}),
+    ("i'm not studying", "studymode.not_study", {}),
 ])
 def test_the_voice_rules(text, kind, args):
     assert rules.match(text) == (kind, args)
@@ -328,5 +334,237 @@ def test_a_tool_call_that_cannot_run_is_logged(caplog):
     conv = SimpleNamespace(current={})
     with caplog.at_level("WARNING"):
         text, failed = asyncio.run(brain_turn._run_step(conv, "routine", {"op": "teatime", "name": "my words"}))
-    assert failed and text.startswith("error:")
+    assert failed and text.startswith("error")
     assert "tool routine" in caplog.text and "op 'teatime'" in caplog.text and "my words" not in caplog.text
+
+
+def test_reading_an_answer_counts_as_study_and_ends_a_drift(session):
+    """F280 (12-02 14:24): the reader drew a warning while the owner read an answer about the assignment. It counts as
+    study, so it ends a drift too; but a put-away still goes back to the assignment, not to the reader."""
+    reader = day.Seen("study", "Answer reader", "", ("0x8", "Answers"))
+    t0 = time.time()
+    look(session, LECTURE, t0)
+    for minute in range(1, 12):
+        assert look(session, reader, t0 + minute * M) is None
+    assert session["warnings"] == 0 and session["study_window"] == "0x3"
+    look(session, YOUTUBE, t0 + 12 * M)
+    look(session, reader, t0 + 13 * M)
+    assert look(session, reader, t0 + 13 * M + study_mode.RESET_S) is None
+    assert session["drift"] == {}
+
+
+PRACTICE = day.Seen("other", "Chrome", "Personal",
+                    ("0xa", "Practice DLGenAI questions : Introduction To Deep Learning 06 Apr 26 - َQuizHub - "
+                            "Google Chrome"), "quizhub.example")
+CHATGPT = day.Seen("other", "Chrome", "Personal", ("0xb", "BLEU score example - ChatGPT - Google Chrome"),
+                   "chatgpt.com")
+
+
+def test_practice_questions_and_study_sites_count_as_study_but_never_in_work(monkeypatch):
+    """F300 (the owner, 12-04): a day of PYQ practice in Personal counted 0 minutes of study. A practice page's title
+    has a study word now ("Practice … questions"), and a site in worktime.study_sites is study whatever its title
+    (ChatGPT names a chat after its question). The Work profile stays work: the limit can't be dodged."""
+    words = config.DEFAULTS["worktime"]["study_words"]
+    monkeypatch.setattr(config, "get", lambda key: {"worktime.study_words": words,
+                                                    "worktime.study_sites": ["chatgpt.com"],
+                                                    "worktime.profiles": ["Work"]}.get(key))
+    assert day.kind_of("Personal", "quizhub.example", PRACTICE.key[1]) == "study"
+    assert day.kind_of("Personal", "", "Gate 2024 PYQs solved - Google Chrome") == "study"
+    assert day.kind_of("Personal", "chatgpt.com", CHATGPT.key[1]) == "study"
+    assert day.kind_of("Personal", "www.chatgpt.com", "New chat - Google Chrome") == "study"
+    assert day.kind_of("Personal", "youtube.com", "Funny cats - YouTube - Google Chrome") == "other"
+    assert day.kind_of("Personal", "", "An example of a cat - Google Chrome") == "other"  # "exam" is a whole word
+    assert day.kind_of("Work", "chatgpt.com", CHATGPT.key[1]) == "work"
+
+
+def test_this_is_for_study_remembers_a_site_for_good_even_outside_study_mode(monkeypatch):
+    """F300: "these count under study" in front of the practice site was kept only until the session ended, and the
+    day's study time never saw it. A site is now a study site for good (in study mode or not); the spoken name has no
+    stray mark ("َQuizHub" starts with an Arabic vowel sign); undo forgets it. YouTube is never a study site
+    (F242); only that page is remembered (F301)."""
+    monkeypatch.setattr(media, "playing_track", lambda: ("", ""))
+    monkeypatch.setattr(day, "look", lambda: PRACTICE)
+    assert not study_mode.active()
+    spec = registry.get("studymode.allow")
+    before = spec.snapshot({})
+    assert spec.run({}) == "Noted, sir: QuizHub counts as study from now on."
+    assert config.get("worktime.study_sites") == ["quizhub.example"]
+    assert day.kind_of("Personal", "quizhub.example", "Results - QuizHub - Google Chrome") == "study"
+    spec.run({})
+    assert config.get("worktime.study_sites") == ["quizhub.example"]  # said twice, kept once
+    spec.undo({}, before)
+    assert config.get("worktime.study_sites") == []
+    tube = day.Seen("other", "Chrome", "Personal", YOUTUBE.key, "www.youtube.com")
+    monkeypatch.setattr(day, "look", lambda: tube)
+    assert spec.run({}) == "Noted, sir: this YouTube page counts as study from now on."  # F301: this page only
+    assert config.get("worktime.study_sites") == [] and day.judged(tube) == "study"  # never all of YouTube
+
+
+def test_what_study_mode_counts_as_study_counts_in_the_days_study_time(session, monkeypatch):
+    """F300: during study mode an app you allowed, or a PDF in front, was study for the warnings but "other" in the
+    day's time, so a session of practice showed 0 minutes of study. Now both agree; outside study mode a PDF is
+    still other (it could be anything)."""
+    from jarvis.services import proactive
+    obsidian = day.Seen("other", "obsidian", "", ("0x8", "Notes"))
+    monkeypatch.setattr(day, "look", lambda: obsidian)
+    registry.get("studymode.allow").run({})  # an app: until the session ends
+    watch = proactive.Watch()
+    assert asyncio.run(proactive._studying(watch, obsidian)).kind == "study"
+    assert asyncio.run(proactive._studying(watch, PDF)).kind == "study"
+    assert asyncio.run(proactive._studying(watch, YOUTUBE)).kind == "other"
+    registry.get("studymode.stop").run({"reason": "done for today"})
+    assert asyncio.run(proactive._studying(watch, PDF)).kind == "other"
+
+
+def test_any_window_the_rules_leave_as_other_is_judged_once_by_its_title(monkeypatch):
+    """F301 (the owner, 12-04: "the study count should be done system wide"): a VLC lecture without a study word,
+    a PDF or a question in the Claude app counted as other. Claude Haiku judges such a window from its app, site and
+    title only, once per title (the unread count and the browser's name left out), and day.look() then counts it."""
+    from jarvis.brain import orchestrator
+    from jarvis.services import study_judge
+    asked = []
+
+    async def answer(system, text, model="haiku"):
+        asked.append(text)
+        return "Study." if "Backprop" in text else "other"
+    monkeypatch.setattr(orchestrator, "ask_once", answer)
+    study_judge._STATE.update(busy=False, asked=[], paused_until=0.0)
+    vlc = day.Seen("other", "vlc", "", ("0xc", "Backprop by hand.mp4 - VLC media player"))
+    cats = day.Seen("other", "Chrome", "Personal", ("0xd", "(3) Funny cats - YouTube - Google Chrome"), "youtube.com")
+    now = time.time()
+    assert study_judge.needs(vlc, now) and asyncio.run(study_judge.judge(vlc)) == "study"
+    assert asyncio.run(study_judge.judge(cats)) == "other"
+    assert asked[1] == "App: Chrome\nSite: youtube.com\nTitle: Funny cats - YouTube"  # no screen, no page
+    assert day.judged(vlc) == "study" and not study_judge.needs(vlc, now)  # never asked twice
+    assert not study_judge.needs(day.Seen("other", "Chrome", "Personal", ("0xe", "(4) Funny cats - YouTube - "
+                                                                           "Google Chrome")), now)
+    # never work, never Jarvis's own windows, never a window that is already study
+    assert not study_judge.needs(day.Seen("work", "Chrome", "Work", ("0xf", "Jira")), now)
+    assert not study_judge.needs(day.Seen("other", "jarvis-panel", "", ("0x6", "Jarvis")), now)
+    assert not study_judge.needs(LECTURE, now)
+    # day.look() counts a judged window as study from then on
+    monkeypatch.setattr(hyprland, "active", lambda: hyprland.Window("0xc", "vlc", vlc.key[1], "1", False, 0, False, 0))
+    day.forget_look()
+    assert day.look().kind == "study"
+    # off: nothing is sent
+    monkeypatch.setattr(config, "get", lambda key: False if key == "worktime.study_judge" else None)
+    assert not study_judge.needs(day.Seen("other", "vlc", "", ("0x10", "New film.mp4")), now)
+
+
+def test_the_judge_stays_rare_and_pauses_after_a_failure(monkeypatch):
+    """F301: ask_once is the voice brain's own channel; a failure there rests it. So the judge asks one question at
+    a time, at most MAX_PER_HOUR, and after a failure waits PAUSE_AFTER_FAIL_S. An odd answer is not kept."""
+    from jarvis.brain import orchestrator
+    from jarvis.services import study_judge
+
+    async def down(system, text, model="haiku"):
+        raise orchestrator.BrainError("Claude is down")
+    monkeypatch.setattr(orchestrator, "ask_once", down)
+    study_judge._STATE.update(busy=False, asked=[], paused_until=0.0)
+    pdf = day.Seen("other", "zathura", "", ("0x11", "unit-3-rnn.pdf"))
+    now = time.time()
+    assert asyncio.run(study_judge.judge(pdf)) == "" and day.judged(pdf) == ""
+    assert not study_judge.needs(pdf, now) and study_judge.needs(pdf, now + study_judge.PAUSE_AFTER_FAIL_S + 1)
+
+    async def chatty(system, text, model="haiku"):
+        return "It looks like study material about RNNs."
+    monkeypatch.setattr(orchestrator, "ask_once", chatty)
+    assert asyncio.run(study_judge.judge(pdf)) == "" and day.judged(pdf) == ""
+    study_judge._STATE.update(paused_until=0.0, asked=[now] * study_judge.MAX_PER_HOUR)
+    assert not study_judge.needs(pdf, now)  # the hour's questions are used up
+    study_judge._STATE.update(asked=[], busy=True)
+    assert not study_judge.needs(pdf, now)  # one at a time
+    study_judge._STATE.update(busy=False)
+
+
+def test_this_is_for_study_overrides_the_judges_verdict_for_an_app(monkeypatch):
+    """F301: the judge said a VLC title is other; "this is for study" in front of it makes it study for good, even
+    outside study mode, and undo gives the judge's verdict back."""
+    monkeypatch.setattr(media, "playing_track", lambda: ("", ""))
+    vlc = day.Seen("other", "vlc", "", ("0x12", "week-4.mkv - VLC media player"))
+    day.remember(vlc, "other")
+    monkeypatch.setattr(day, "look", lambda: vlc)
+    spec = registry.get("studymode.allow")
+    before = spec.snapshot({})
+    assert spec.run({}) == "Noted, sir: this vlc window counts as study from now on."
+    assert day.judged(vlc) == "study"
+    spec.undo({}, before)
+    assert day.judged(vlc) == "other"
+
+
+def test_this_isnt_study_wins_over_the_rules_and_the_judge_but_never_over_work(monkeypatch):
+    """F302 (the owner, 12-04): the study judge (F301) could call a window study wrongly and nothing said otherwise.
+    "This isn't study" makes the window's title other for good: over Claude's verdict, a study word in the title and
+    a study site, and in study mode it is a drift again even if it was allowed. Work stays work; undo puts it back."""
+    monkeypatch.setattr(media, "playing_track", lambda: ("", ""))
+    monkeypatch.setattr(media, "dnd", lambda: False)
+    monkeypatch.setattr(media, "set_dnd", lambda on: None)
+    config.set_value("worktime.study_sites", ["quizhub.example"])
+    practice = hyprland.Window("0xa", "google-chrome", PRACTICE.key[1], "1", False, 0, False, 0)
+    monkeypatch.setattr(hyprland, "active", lambda: practice)
+    # Chrome's profile and site for the window, as Open Browser Use would say them
+    monkeypatch.setattr("jarvis.actions.day_look.chrome_profile", lambda window: ("Personal", "quizhub.example"))
+    day.forget_look()
+    assert day.look().kind == "study"  # a study site and a study word
+    registry.get("studymode.start").run({"minutes": 60})
+    registry.get("studymode.allow").run({})  # first said it was study …
+    spec = registry.get("studymode.not_study")
+    before = spec.snapshot({})
+    assert spec.run({}) == "Noted, sir: this QuizHub page doesn't count as study from now on."
+    seen = day.look()
+    assert seen.kind == "other" and day.judged(seen) == "other"
+    assert study_mode.counts_as(seen, study_mode.load()) == "drift"  # a drift again in study mode
+    spec.undo({}, before)
+    assert day.look().kind == "study"
+    # a PDF: study by study mode's own rule, not after "this isn't study"
+    monkeypatch.setattr(day, "look", lambda: PDF)
+    spec.run({})
+    assert study_mode.counts_as(PDF, study_mode.load()) == "drift"
+    monkeypatch.setattr(day, "look", lambda: day.Seen("work", "Chrome", "Work", ("0xf", "Jira")))
+    assert spec.run({}) == "That's work, sir: it never counts as study."
+
+
+def test_stopping_study_mode_asks_why_first_but_never_locks_it(session, monkeypatch):
+    """F303 (the owner, 12-04: "turn off study mode … it won't ask why you are turning it off … it's not that much
+    strict"): a stop without a reason asks why and says what is left; a reason ends it and is kept. Never locked
+    (D203): a second "stop study mode" within three minutes ends it, and in the last five minutes it just ends."""
+    stop = registry.get("studymode.stop")
+    said = stop.run({})
+    assert said.startswith("Study mode has ") and "Why do you want to stop?" in said and "break" in said
+    assert study_mode.active() and study_mode.asked_why()
+    assert stop.run({"reason": "dinner"}).startswith("Study mode off, sir: ")
+    assert study_mode.load()["stop_reason"] == "dinner" and not study_mode.asked_why()
+    # asked twice: it ends
+    registry.get("studymode.start").run({"minutes": 60})
+    stop.run({})
+    assert stop.run({}).startswith("Study mode off, sir: ") and study_mode.load()["stop_reason"] == "asked twice"
+    # the question goes stale after three minutes: then it asks again
+    registry.get("studymode.start").run({"minutes": 60})
+    stop.run({})
+    s = study_mode.load()
+    s["asked_why"] -= study_mode.ASK_WHY_S + 1
+    study_mode.save(s)
+    assert "Why do you want to stop?" in stop.run({})
+    # nearly over: no question
+    s = study_mode.load()
+    s.pop("asked_why")
+    s["until"] = time.time() + 4 * M
+    study_mode.save(s)
+    assert stop.run({}).startswith("Study mode off, sir: ")
+
+
+def test_the_answer_to_why_goes_to_claude_with_how_to_judge_it(session, monkeypatch):
+    """F303: the next words after "why do you want to stop?" reach Claude with a note: a real reason ends it, a
+    distraction gets one push-back. "Stop study mode because I'm going for dinner" is not a fast rule, so it goes to
+    Claude with its reason too."""
+    from jarvis.brain import orchestrator
+    from jarvis.services import brain_turn
+    notes = []
+    monkeypatch.setattr(orchestrator, "note", notes.append)
+    registry.get("studymode.stop").run({})
+    # the turn stops right after the notes: only they matter here
+    monkeypatch.setattr(orchestrator, "about_screen", lambda text: (_ for _ in ()).throw(RuntimeError("stop here")))
+    with pytest.raises(RuntimeError):
+        asyncio.run(brain_turn.think(None, "because i'm going for dinner", "voice"))
+    assert brain_turn.STOP_WHY in notes and "studymode.stop with reason" in brain_turn.STOP_WHY
+    assert rules.match("stop study mode because i'm going for dinner") is None

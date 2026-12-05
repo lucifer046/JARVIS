@@ -28,7 +28,7 @@ from jarvis.services import browser as browser_service
 from jarvis.services import controls, history, learning, speaking
 from jarvis.services.conversation import Conversation
 from jarvis.stt import repair
-from jarvis.tts.phonon import VOICE_NAMES, VOICES
+from jarvis.tts.supertonic import VOICES
 from jarvis.whatsapp.channel import Channel
 
 # the panel's on/off switches -> the control words that turn them (on, off); services/controls.py
@@ -198,10 +198,9 @@ class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands):
         return {key: config.get(key)}
 
     async def cmd_settings(self, args: dict, origin: str) -> dict:
-        """all settings + the choices for them (voices and their Phonon names, levels) + which API keys are set
+        """all settings + the choices for them (voices, levels) + which API keys are set
         (never values)"""
         return {"settings": config.load(), "voices": VOICES,
-                "voice_names": {slot: name for slot, (name, _) in VOICE_NAMES.items()},  # D178: "M1" -> "Edwin"
                 "levels": list(LEVELS), "secrets": {name: bool(config.secret(name)) for name in SECRET_NAMES}}
 
     async def cmd_worklimit(self, args: dict, origin: str) -> dict:

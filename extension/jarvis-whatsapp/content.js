@@ -57,7 +57,8 @@ async function handle({ cmd, args, allowed }) {
     const state = health();
     if (!state.ok) {
       throw new Error(state.state === "logged_out" ? "WhatsApp is logged out"
-                                                   : "WhatsApp changed its page: reading is paused");
+                      : state.state === "loading" ? "WhatsApp is still loading"
+                        : "WhatsApp changed its page: reading is paused");
     }
   }
   // 3. the command; one that opens a chat closes it again (F237), whether it worked or failed
@@ -518,16 +519,19 @@ function found(name) {
 }
 
 function health() {
-  // Which page parts are there: tells "logged out", "loading" and "WhatsApp changed its page" apart.
+  // Which page parts are there: tells "logged out", "loading" and "WhatsApp changed its page" apart. F308 (12-03
+  // 20:56): a WhatsApp still on its start screen (none of the main parts drawn yet) was called "changed its page";
+  // a real change leaves some parts there and moves others.
   const parts = {};
   for (const name of Object.keys(SELECTORS)) parts[name] = found(name);
   const loggedOut = parts.loginQr && !parts.chatList;
   const chatOpen = parts.chat;
   const needed = NEEDED_ALWAYS.concat(chatOpen ? NEEDED_IN_CHAT : []);
   const missing = loggedOut ? [] : needed.filter((name) => !parts[name]);
+  const loading = !loggedOut && NEEDED_ALWAYS.every((name) => !parts[name]);
   return {
     ok: !loggedOut && missing.length === 0,
-    state: loggedOut ? "logged_out" : missing.length ? "page_changed" : "ready",
+    state: loggedOut ? "logged_out" : loading ? "loading" : missing.length ? "page_changed" : "ready",
     missing,
     parts,
     chatOpen,

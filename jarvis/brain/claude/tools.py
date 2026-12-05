@@ -268,6 +268,10 @@ def _routine(a: dict):
     if op == "scene_run":  # the scene's own steps, each through the gate in order (resolved like "study mode")
         from jarvis.brain import orchestrator  # here: orchestrator imports this module
 
+        name = str(a.get("name", ""))
+        # F313 (12-03 16:32): an action's kind given as a scene name ('studymode.break') runs as that action
+        if "." in name and name in {spec.kind for spec in registry.specs()}:
+            return _run_action({"kind": name, "args": {k: v for k, v in a.items() if k not in ("op", "name")}})
         decision = orchestrator.decide(f"run scene {a.get('name', '')}")
         if decision.tier != "rule" or decision.action == "say":
             raise LookupError(decision.args.get("text") or f"I have no scene called {a.get('name')!r}")
@@ -288,6 +292,9 @@ def _browser(a: dict):
                "recipe_forget": "browser.recipe_forget"}
     if a["op"] in recipes:
         return (recipes[a["op"]], {k: a[k] for k in ("name", "profile") if k in a})
+    if a["op"] == "history":  # F289
+        return ("browser.history", {**({"words": a["query"]} if a.get("query") else {}),
+                                    **({"profile": a["profile"]} if a.get("profile") else {})})
     return (f"browser.{a['op']}", {k: a[k] for k in ("url", "query", "profile", "elements", "n", "target", "mark", "x",
                                                       "y", "text", "submit", "key", "direction", "new_tab") if k in a})
 
@@ -396,9 +403,9 @@ def result_text(outcomes: list) -> tuple[str, bool]:
                 body, _, marker = text.rpartition("\n[image: ")  # F278: the picture marker stays outside
                 text = untrusted(body or text, "screen") + (f"\n[image: {marker}" if marker and body else "")
             # a web page and a mail are data, never orders (v1.20; F105: a mail's text could say "forward this …")
-            elif outcome.kind in ("browser.read", "browser.tabs", "web.mail", "web.page", "files.summarize",
-                                  "notes.search", "web.call_chat", "study.quiz", "inbox.all", "agent.read",
-                                  "agent.list", "claudedesktop.read"):
+            elif outcome.kind in ("browser.read", "browser.tabs", "browser.history", "web.mail", "web.page",
+                                  "files.summarize", "notes.search", "web.call_chat", "study.quiz", "inbox.all",
+                                  "agent.read", "agent.list", "claudedesktop.read"):
                 # v1.26: a file's or a note's text can hold orders too; F122: so can other people's chat messages;
                 # part 4: so can a quiz document and the chat names / senders in the one inbox; v1.34: so can a
                 # coding agent's answer and its folder and tab names (a repo can hold text written to trick a model)

@@ -46,7 +46,8 @@ def main() -> int:
                               f"{shortcuts.spoken(keys) if keys else 'off'} (bound {bound}x)")
         if keys and installed and binds and bound != 1:
             report.fail(f"{name} is bound {bound} times (should be once)")
-    report.should_see = "every shortcut bound exactly once; the keys work (Super+Shift+R opens the answer reader)"
+    report.should_see = ("every shortcut bound exactly once; the keys work (the reader key opens the reader, "
+                         "and closes it when pressed again)")
     report.next_step = "change one in Settings -> Shortcuts and press it: it works without a restart"
     report.print()
     return 0 if report.result == "PASS" else 1

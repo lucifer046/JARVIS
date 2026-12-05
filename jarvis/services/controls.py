@@ -36,6 +36,7 @@ COUNTDOWN_S = 3.0  # D128/D129: at safety level "free", a risky action is said a
 PHONE: dict = {"switch": None, "forget": None}
 
 # harmless for a voice that isn't yours (the WhatsApp kill switch only ever makes Jarvis do less)
+ANSWERED_LATELY_S = 30  # F304: a yes or no this soon after a question was answered is about that question
 GUEST_OK = {"cancel", "repeat", "ping", "capabilities", "status", "why", "whatsapp_off"}
 
 
@@ -49,6 +50,12 @@ async def run(conv, action: str, origin: str, arg: str = "") -> None:
         return
     if action in ("yes", "no"):
         await conv.answer(action == "yes", origin)
+    elif action in ("yes_all", "no_all"):  # F304: "no for both": every open question, newest first
+        tokens = [p.token for p in sorted(conv.gate.pending.values(), key=lambda p: p.expires, reverse=True)]
+        if not tokens:
+            await conv.answer(action == "yes_all", origin)  # nothing open: the same reply as a plain yes or no
+        for token in tokens:
+            await conv.answer(action == "yes_all", origin, token)
     elif action == "cancel":
         # a background WhatsApp check first: "stop" during an auto send's countdown must stop that send even
         # while another question is open (services/whatsapp_auto.py)
@@ -186,6 +193,11 @@ async def answer(conv, yes: bool, origin: str, token: str | None = None, signed:
         else:
             await conv.speak("Okay, I won't.")
         return []
+    if asked is None and token is None and time.monotonic() - conv.gate.answered_at < ANSWERED_LATELY_S:
+        # F304 (12-03 20:55): a button answered the question, and the spoken "yes" 13 s later got "There's nothing
+        # waiting for an answer", as if it had been lost
+        await conv.speak("That one's already answered, sir.")
+        return []
     if asked is None and token is None and brain_asked(conv):
         # live 11-21 11:25: Claude asked "should I …?" in words, the owner said "yes", and Jarvis answered "There's
         # nothing waiting for an answer". A yes/no right after the brain's own question is the answer to it
@@ -251,11 +263,17 @@ async def answer(conv, yes: bool, origin: str, token: str | None = None, signed:
 
 # ---------- stop everything (Super+A, D130) ----------
 
+# F309 (12-03 16:31): Super+A during a reply's read-back cancelled the send, and nothing said so (the owner heard
+# only the stop sound; a minute later "your reply is still unsent"). What a countdown is about to do is kept here
+# while it waits, so a stop can say what it stopped.
+COUNTING = {"words": ""}
+
 async def stop_everything(conv, origin: str) -> str:
     """D130, Super+A (and "stop everything"): stop whatever Jarvis is doing, at once. Speech is cut mid-word,
     Claude's answer and the turn stop, a WhatsApp check, auto-send or free-mode countdown stops, open questions
     and a request's waiting steps are dropped, the mic closes, held keys are let go. What already happened
-    stays done ("undo" still works)."""
+    stays done ("undo" still works). A countdown it stops is said aloud as not done (F309)."""
+    stopped_countdown = COUNTING["words"]
     conv.countdown_stop.set()
     if conv.speech:
         conv.speech.stop()  # silence first: the sound buffer is emptied, not finished
@@ -279,6 +297,9 @@ async def stop_everything(conv, origin: str) -> str:
     conv.bus.publish("log", level="info", text="Stopped everything")
     if conv.speech:
         await conv.speech.earcon("stop")
+    if stopped_countdown:  # F309: the one thing a stop can take away that the owner may have wanted
+        orchestrator.note(f"The user pressed stop during a countdown, so this was NOT done: {stopped_countdown}")
+        await conv.speak("Stopped. That wasn't sent or done; ask again if you still want it.")
     return "stopped"
 
 
@@ -292,6 +313,7 @@ async def countdown(conv, words: str, quiet: bool = False, shown: bool = False) 
     shown (D182, a prompt to a coding agent): nothing is said; the words are shown on the bubble, the web and the
     phone for COUNTDOWN_S, so the owner reads them and says "stop" if they're wrong."""
     conv.countdown_stop.clear()
+    COUNTING["words"] = words[:200]  # F309: what a stop would cancel
     if shown:
         conv.bus.publish("caption", who="jarvis", text=f"{words} — in {COUNTDOWN_S:g} s. Say stop to cancel.")
     else:
@@ -301,6 +323,8 @@ async def countdown(conv, words: str, quiet: bool = False, shown: bool = False) 
         return False
     except TimeoutError:
         return True
+    finally:
+        COUNTING["words"] = ""
 
 
 BRAIN_QUESTION_S = 60  # a yes/no within this long after the brain asked something answers the brain

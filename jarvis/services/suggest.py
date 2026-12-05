@@ -61,7 +61,7 @@ APP_WORDS = {"code": "VS Code", "web.whatsapp.com": "WhatsApp", "vlc": "VLC", "c
 def habit_key(seen: day.Seen) -> str:
     """What a habit is about: the app in front, or for Chrome its profile ("Chrome:Work"); '' for nothing to learn
     (no window, the screensaver, a Chrome window whose profile isn't known)."""
-    if seen.kind == "none" or not seen.app or seen.app == "screensaver":
+    if seen.kind == "none" or not seen.app or seen.app in ("screensaver", day.READER):  # F280
         return ""
     if seen.app == "Chrome":
         return f"Chrome:{seen.profile}" if seen.profile else ""
@@ -89,6 +89,8 @@ MIN_STEPS, MAX_STEPS = 2, 6  # one step is a habit (D186), not a routine; more t
 SCENE_AFTER, SCENE_NAME = 3, "morning"  # after three runs, offer to save the setup as the "morning" scene
 TERMINALS = {"foot", "alacritty", "ghostty", "kitty", "wezterm", "konsole", "xterm"}  # where agents run: not steps
 ASKED_AFTER_RUN_S = 60  # the scene question waits a minute after the setup ran (the windows are still opening)
+# F315 (12-02 to 12-04: offered and declined every day): two no's in a row rest the offer for a week
+NO_IN_ROW, REST_DAYS = 2, 7
 # in memory: the setup question's token (its yes is counted), when the setup last ran, agents seen this morning
 # (and on which day), when part 18 last looked through the turns
 STATE: dict = {"token": "", "ran_at": 0.0, "agents": set(), "day": "", "repeats_at": 0.0}
@@ -101,13 +103,14 @@ def _file():
 
 def load() -> dict:
     """{"days": {date: {"start": ts, "steps": [[key, workspace], …]}}, "runs": n, "scene_offered": bool,
-    "offered": [part 18's repeats already offered]}."""
+    "offered": [part 18's repeats already offered], "noes": no's to the setup in a row, "no_at": the last one}."""
     try:
         found = json.loads(_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         found = {}
     return {"days": dict(found.get("days") or {}), "runs": int(found.get("runs") or 0),
-            "scene_offered": bool(found.get("scene_offered")), "offered": list(found.get("offered") or [])}
+            "scene_offered": bool(found.get("scene_offered")), "offered": list(found.get("offered") or []),
+            "noes": int(found.get("noes") or 0), "no_at": float(found.get("no_at") or 0)}
 
 
 def _save(record: dict) -> None:
@@ -221,13 +224,23 @@ def _names(covered: list[tuple[str, str]]) -> str:
     return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
 
 
-def answered(token: str) -> None:
-    """A yes to a question (proactive's bus listener): when it was the morning setup, count one run."""
-    if token and token == STATE["token"]:
-        STATE.update(token="", ran_at=time.time())
-        saved = load()
-        saved["runs"] += 1
-        _save(saved)
+def answered(token: str, yes: bool = True) -> None:
+    """An answer to a question (proactive's bus listener): when it was the morning setup, a yes counts one run and
+    a no is counted too (F315: NO_IN_ROW no's in a row rest the offer for REST_DAYS)."""
+    if not token or token != STATE["token"]:
+        return
+    STATE.update(token="", ran_at=time.time() if yes else STATE["ran_at"])
+    saved = load()
+    if yes:
+        saved.update(runs=saved["runs"] + 1, noes=0)
+    else:
+        saved.update(noes=saved["noes"] + 1, no_at=time.time())
+    _save(saved)
+
+
+def resting(saved: dict, now: float) -> bool:
+    """Is the setup offer resting after NO_IN_ROW no's in a row (F315)? After REST_DAYS it is offered again."""
+    return saved["noes"] >= NO_IN_ROW and now - saved["no_at"] < REST_DAYS * 86400
 
 
 async def _offer_setup(conv, now: float, today: dict, group: list) -> None:
@@ -274,7 +287,8 @@ async def routine_check(conv, seen: day.Seen, away: bool, now: float | None = No
     if saved["runs"] >= SCENE_AFTER and not saved["scene_offered"] and now - STATE["ran_at"] >= ASKED_AFTER_RUN_S \
             and SCENE_NAME not in routines.scenes():
         await _offer_scene(conv, group)
-    elif not day.said("morning_setup") and now - today["start"] <= OFFER_WITHIN_S and care._greeted(now):
+    elif not day.said("morning_setup") and now - today["start"] <= OFFER_WITHIN_S and care._greeted(now) \
+            and not resting(saved, now) and not conv.gate.pending:  # F315: one question at a time
         await _offer_setup(conv, now, today, group)
 
 

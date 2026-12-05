@@ -10,7 +10,7 @@ profiles, study words in a title, a lecture playing).
 
 When you are at the PC, not studying now (the window in front isn't study), not in a focus session, and BEHIND_S or
 more behind that pace, Jarvis pushes, at most every worktime.study_push_minutes (30), firmer each time:
-  "Sir, forty minutes of study so far today, and your goal is two hours by ten. Shall I start a focus session?"
+  "Sir, you've studied forty minutes today, and your goal is two hours by ten. Shall I start a focus session?"
 A yes starts focus mode (focus.start through the gate: do-not-disturb on, everything else held) for the rest of
 the goal, at most proactive.focus_minutes. At the goal's time, once, if it wasn't met: "It's ten, sir. Today's study
 came to forty minutes of your two hours." Like the work limit (D183's no-cheat rule), "not now" doesn't hush it for
@@ -26,6 +26,7 @@ The first warning names the video and says how to correct it ("this is a lecture
 """
 
 import asyncio
+import json
 import random
 import time
 from datetime import datetime
@@ -40,25 +41,26 @@ DAY_FROM = 9  # the goal is spread from 09:00 (or your first time at the PC, if 
 BEHIND_S = 15 * 60  # a quarter of an hour behind the pace before the first push
 FIRM_LEFT_S = 2 * 3600  # with less than two hours to the goal's time, the words are firmer
 LINES = {
-    "first": ["Sir, {studied} of study so far today, and your goal is {goal} by {by}. Shall I start a focus session?",
-              "A word about study, sir: {studied} today, of the {goal} you wanted by {by}. Shall I start a focus "
-              "session?"],
-    "again": ["Still behind on study, sir: {studied} of {goal}, and it's past {now}. Shall I start a focus session?",
-              "Sir, {left} of study still to go today. Shall I start a focus session now?"],
+    "first": ["Sir, you've studied {studied} today, and your goal is {goal} by {by}. Shall I start a focus session?",
+              "You've studied {studied} today, sir. You wanted {goal} by {by}. Shall I start a focus session?"],
+    "again": ["You're still behind on study, sir: {studied} of {goal}, and it's past {now}. Shall I start a focus "
+              "session?",
+              "Sir, you have {left} of study left for today. Shall I start a focus session now?"],
     "firm": ["Sir, it's {now} and you've studied {studied} of {goal}. No more putting it off: shall I start a focus "
              "session now?",
              "Time is running short, sir: {left} of study left and {until} until {by}. Shall I start a focus session?"],
-    "end": ["It's {by}, sir. Today's study came to {studied} of your {goal}.",
-            "That's {by}, sir: {studied} of study today, short of your {goal}. Tomorrow, then."],
+    "end": ["It's {by}, sir, the end of your study time. You studied {studied} of your {goal} goal today.",
+            "Sir, it's {by}. You studied {studied} today, less than your {goal} goal. Please try again tomorrow."],
 }
 STATE: dict = {"pushes": 0, "day": ""}  # in memory: pushes today (for firmer words), and which day that is
 # study mode's warnings, by how many came before (the third and later say when it will be put away)
 WARNINGS = {
-    1: ["Sir, that's {app}, not study. Back to it, please.", "{app}, sir? That isn't study. Let's get back to it."],
+    1: ["Sir, that's {app}, not study. Back to it, please.",
+        "Sir, you're on {app}, which isn't study. Please go back to study."],
     2: ["Still on {app}, sir: {drifted} minutes now. Back to study, please.",
-        "Sir, {drifted} minutes on {app}. Study is waiting."],
+        "Sir, you've been on {app} for {drifted} minutes. Please go back to study."],
     3: ["Sir, {drifted} minutes on {app}. If you're still on it in {left}, I'll put it away.",
-        "Last warning, sir: {drifted} minutes off study. In {left} {app} goes away."],
+        "Last warning, sir: {drifted} minutes off study. In {left} I'll put {app} away."],
 }
 
 
@@ -153,23 +155,25 @@ async def nudge(conv, watch, seen: day.Seen, now: float) -> bool:
 
 async def guard(conv, seen: day.Seen, here: bool, now: float) -> None:
     """One look at study mode: the end of a session, the end of a break, then a warning or a put-away when due.
-    Away from the PC nothing is counted (the drift waits)."""
-    if text := study_mode.ran_out(now):
+    Away from the PC nothing is counted (the drift waits). F319 (12-03: the event loop blocked 50-180 ms every 30 s
+    in study mode): the session file's reads and writes (a write waits for the disk) run off the event loop, and
+    the file is written only when the look changed something."""
+    loop = asyncio.get_running_loop()
+    if text := await loop.run_in_executor(None, study_mode.ran_out, now):
         await delivery.deliver(conv, delivery.Item("study_mode", "Study mode's over, sir: " + text, "normal"))
         return
-    if not here or not study_mode.active(now):
+    if not here or not await loop.run_in_executor(None, study_mode.active, now):
         return
-    session = study_mode.load()
+    session = await loop.run_in_executor(None, study_mode.load)
     if session.get("break_until") and not session.get("break_said") and now >= float(session["break_until"]):
         session["break_said"] = True
-        study_mode.save(session)
+        await loop.run_in_executor(None, study_mode.save, session)
         await delivery.deliver(conv, delivery.Item("study_mode", BREAK_OVER, "urgent", keep_s=600))
         return
     in_call = False
     if seen.kind != "study":  # only asked when it matters: a call (another app on the mic) never counts
         in_call = bool(await _mic_in_use())
-    found = study_mode.step(session, seen, study_mode.counts_as(seen, session, in_call), now)
-    study_mode.save(session)
+    found = await loop.run_in_executor(None, _step, session, seen, in_call, now)
     if found is None:
         return
     if found[0] == "warn":
@@ -196,6 +200,15 @@ async def guard(conv, seen: day.Seen, here: bool, now: float) -> None:
         study_mode.put_away_done(session, now)
         study_mode.save(session)
     await conv.report(outcome)
+
+
+def _step(session: dict, seen: day.Seen, in_call: bool, now: float) -> tuple | None:
+    """One look's counting (study_mode.step), saved only when it changed the session (F319: in a worker thread)."""
+    before = json.dumps(session, sort_keys=True)
+    found = study_mode.step(session, seen, study_mode.counts_as(seen, session, in_call), now)
+    if json.dumps(session, sort_keys=True) != before:
+        study_mode.save(session)
+    return found
 
 
 def _hint(seen: day.Seen) -> str:

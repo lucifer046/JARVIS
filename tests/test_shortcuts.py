@@ -67,7 +67,8 @@ def test_keys_lua_removes_the_last_binds_then_binds_each_shortcut_that_is_on(hyp
     assert shortcuts.apply() == "ok"
     text = shortcuts.keys_file().read_text()
     assert text.index("bound:remove()") < text.index("JARVIS_KEYS = {}") < text.index('key("SUPER + Z"')
-    assert 'key("SUPER + SHIFT + R", "Jarvis: open the answer reader", ' in text and "ctl reader" in text
+    assert 'key("SUPER + SHIFT + R", "Jarvis: open or close the answer reader", ' in text
+    assert 'run.py ctl reader toggle")' in text  # D236: pressed again, it closes the reader
     assert "ctl yes" not in text  # the shortcut that is off isn't bound
     assert hypr == [f'eval dofile("{shortcuts.keys_file()}")']  # loaded in Hyprland at once
 
@@ -82,13 +83,16 @@ def test_settings_change_a_shortcut_live_and_refuse_a_taken_one(hypr):
     commands = SimpleNamespace(conv=SimpleNamespace(apply_setting=lambda k, v: None))
     assert asyncio.run(Commands.cmd_set(commands, {"key": "keys.reader", "value": "super+alt+r"}, "ui")) \
         == {"keys.reader": "SUPER + ALT + R"}
-    assert 'key("SUPER + ALT + R"' in shortcuts.keys_file().read_text() and len(hypr) == 1
+    # D236: a key you set toggles the reader too (the toggle is in the command, not the key)
+    assert 'key("SUPER + ALT + R", "Jarvis: open or close the answer reader"' in shortcuts.keys_file().read_text()
+    assert "ctl reader toggle" in shortcuts.keys_file().read_text() and len(hypr) == 1
     with pytest.raises(ValueError, match="Launch apps"):
         asyncio.run(Commands.cmd_set(commands, {"key": "keys.reader", "value": "super+space"}, "ui"))
     assert config.get("keys.reader") == "SUPER + ALT + R"  # the refused one was never saved
     listed = asyncio.run(Commands.cmd_shortcuts(commands, {}, "ui"))
     assert listed["installed"] and listed["keys"][-1] == {
-        "name": "reader", "keys": "SUPER + ALT + R", "default": "SUPER + SHIFT + R", "does": "open the answer reader"}
+        "name": "reader", "keys": "SUPER + ALT + R", "default": "SUPER + SHIFT + R",
+        "does": "open or close the answer reader"}
 
 
 def test_shortcuts_are_changed_only_at_the_pc():

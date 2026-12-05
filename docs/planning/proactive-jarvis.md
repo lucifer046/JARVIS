@@ -305,7 +305,8 @@ Each part: **when** it speaks, **what** it says (an example), **where** the fact
 **17. Morning setup** · kind: `routine` · **built 2026-11-28**
 - **What:** from single-app habits (D186) to whole routines: "Sir, you usually start with Spotify, your Work profile
   on workspace 2 and Claude Code in Jarvis. Shall I set that up?" (yes = run the steps through the gate). After it
-  ran 3 times: "Shall I save it as your morning scene?" (`scene.save`).
+  ran 3 times: "Shall I save it as your morning scene?" (`scene.save`). F315 (2026-12-04): two no's in a row rest
+  the offer for 7 days (a yes resets the count), and it is never asked while another question is open.
 - **Where:** (as built) its own record, `data/mornings.json`: D186's `first` table has the hour but no order or
   workspace, so the first hour's steps (app / profile / WhatsApp / agents that start) are kept with their
   workspaces, in order. The steps run as instant commands, so the same list becomes the scene.

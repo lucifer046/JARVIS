@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from jarvis.audio.output import Speaker, earcon
 from jarvis.core import log
-from jarvis.tts.phonon import Voice
+from jarvis.tts.supertonic import Voice
 
 logger = log.get("tts")
 MAX_WORDS = 14  # a clause longer than this is cut at a word boundary, so first audio never waits long

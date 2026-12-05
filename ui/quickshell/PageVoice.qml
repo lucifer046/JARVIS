@@ -3,10 +3,11 @@ import qs.Commons
 import qs.Ui
 
 // The bar panel's Voice page (Panel.qml): how Jarvis sounds and how it hears you (D202 joined the old Listening
-// page to it). Pick one of the 10 voices (it says a sample), hear it again, speed; then push-to-talk or
+// page to it). Pick one of the 10 voices (it says a sample), hear it again, speed, quality; then push-to-talk or
 // hands-free, enrolling your voice (a terminal), the follow-up without "Jarvis", the speech engine. The same
 // settings as the web UI's Settings page (voice.*, handsfree.*, stt.engine).
-// Rows for the keyboard (Panel.qml pageRows): 0 voices, 1 hear it, 2 speed, 3 mode, 4 enrol, 5 follow-up, 6 engine.
+// Rows for the keyboard (Panel.qml pageRows): 0 voices, 1 hear it, 2 speed, 3 quality, 4 mode, 5 enrol,
+// 6 follow-up, 7 engine.
 Column {
   id: page
   property var p                    // the panel (Panel.qml)
@@ -45,6 +46,16 @@ Column {
     onReleased: function(v) { p.set("voice.speed", Number(p.round(v, 0.05).toFixed(2))) }
     onHovered: p.hover(2)
   }
+  Choice {
+    width: parent.width
+    title: "QUALITY"
+    options: p.qualities
+    value: String(p.conf("voice.steps", 8))
+    foreground: p.fg; fontFamily: p.font
+    cursorIndex: p.has(3) ? p.cursorCol : -1
+    onPicked: function(v) { p.set("voice.steps", Number(v)) }
+    onHoveredIndex: function(i) { p.hover(3, i) }
+  }
   Text {
     width: parent.width
     text: p.jarvis.muted ? "Text only is on (Home page): answers show in the bubble without a voice." : ""
@@ -63,9 +74,9 @@ Column {
     options: p.listenModes
     value: p.jarvis.handsFree ? "hf" : "ptt"
     foreground: p.fg; fontFamily: p.font
-    cursorIndex: p.has(3) ? p.cursorCol : -1
+    cursorIndex: p.has(4) ? p.cursorCol : -1
     onPicked: function(v) { p.jarvis.send("handsfree", { on: v === "hf" }) }
-    onHoveredIndex: function(i) { p.hover(3, i) }
+    onHoveredIndex: function(i) { p.hover(4, i) }
   }
   Text {
     width: parent.width
@@ -83,9 +94,9 @@ Column {
     options: [{ value: "enrol", label: p.jarvis.enrolled ? "Enrol again" : "Enrol my voice", icon: "󰍬",
                 tip: "Read six sentences in a terminal (python run.py enrol)" }]
     foreground: p.fg; fontFamily: p.font
-    cursorIndex: p.has(4) ? 0 : -1
+    cursorIndex: p.has(5) ? 0 : -1
     onPicked: p.enrol()
-    onHoveredIndex: function(i) { p.hover(4, i) }
+    onHoveredIndex: function(i) { p.hover(5, i) }
   }
   Text {
     width: parent.width
@@ -103,9 +114,9 @@ Column {
     options: p.followChoices
     value: String(p.conf("handsfree.follow_up_s", 6))
     foreground: p.fg; fontFamily: p.font
-    cursorIndex: p.has(5) ? p.cursorCol : -1
+    cursorIndex: p.has(6) ? p.cursorCol : -1
     onPicked: function(v) { p.set("handsfree.follow_up_s", Number(v)) }
-    onHoveredIndex: function(i) { p.hover(5, i) }
+    onHoveredIndex: function(i) { p.hover(6, i) }
   }
   Choice {
     width: parent.width
@@ -113,8 +124,8 @@ Column {
     options: p.engines
     value: String(p.conf("stt.engine", "auto"))
     foreground: p.fg; fontFamily: p.font
-    cursorIndex: p.has(6) ? p.cursorCol : -1
+    cursorIndex: p.has(7) ? p.cursorCol : -1
     onPicked: function(v) { p.set("stt.engine", v) }
-    onHoveredIndex: function(i) { p.hover(6, i) }
+    onHoveredIndex: function(i) { p.hover(7, i) }
   }
 }

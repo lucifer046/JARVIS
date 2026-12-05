@@ -181,9 +181,10 @@ def may_say(why: str, urgency: str) -> bool:
 
 # ---------- the words ----------
 
-POLISH_PROMPT = ("You are Jarvis, a calm, courteous assistant with a little dry wit, speaking aloud to the user, "
-                 "whom you call \"sir\". Say the facts you are given in at most two short sentences. Keep every fact "
-                 "and number, add nothing, no lists, no markdown. Reply with the sentences only.")
+POLISH_PROMPT = ("You are Jarvis, a calm, courteous assistant, speaking aloud to the user, whom you call \"sir\". "
+                 "Use plain, simple English: no idioms, no hints, no jokes (F293). Say the facts you are given in at "
+                 "most two short sentences. Keep every fact and number, add nothing, no lists, no markdown. Reply with "
+                 "the sentences only.")
 
 
 async def polish(facts: str, fallback: str) -> str:
@@ -344,15 +345,18 @@ def remember(items: list[Item]) -> None:
         logger.warning("said-lately not saved: %s", error)
 
 
-def lately_line(now: float | None = None) -> str:
+def lately_line(now: float | None = None, last: str = "") -> str:
     """The brain's snapshot line: "Jarvis said by itself lately: (00:35) Something new is listening on port …".
-    '' when nothing was said."""
+    '' when nothing was said. last: the words spoken last; when they are one of these, the line says so (F294: "what
+    did you say? I didn't understand" was answered about the answer before the nudge)."""
     said = lately(now)
     if not said:
         return ""
     lines = "; ".join(f"({time.strftime('%H:%M', time.localtime(e['at']))}) {e['text']}" for e in said)
     return ("Jarvis said by itself lately (the user's words may be about these; speech may mishear them, e.g. "
-            f"\"boards\" for \"ports\"): {lines}")
+            f"\"boards\" for \"ports\"): {lines}"
+            + ('. The newest one was spoken last, after your own last answer: "what did you say" means that one.'
+               if last and last == said[-1]["text"] else ""))
 
 
 def lately_terms() -> list[str]:

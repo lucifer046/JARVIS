@@ -94,11 +94,12 @@ async def read_new(conv, settings: dict, name: str, unread: int) -> tuple[list[d
     await know_owner(conv)
     read = await read_group(conv, settings, name, unread, after=whatsapp_notes.last_id(notes))
     whatsapp_sort.learn_names(read["messages"])  # D131: the name on the owner's own messages
-    if notes and read.get("after_found") is False:
+    newer = whatsapp_notes.after_by_words(notes, read["messages"]) if read.get("after_found") is False else None
+    if notes and read.get("after_found") is False and newer is None:
         whatsapp_notes.forget(name)
         logger.info("whatsapp %s: summarised message gone; reading the day fresh", community.label(settings, name))
         notes = []
-    return read["messages"], notes
+    return (read["messages"] if newer is None else newer), notes  # F307: found again by its words
 
 
 async def know_owner(conv) -> None:

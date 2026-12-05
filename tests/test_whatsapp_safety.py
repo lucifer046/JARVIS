@@ -274,3 +274,25 @@ def test_claude_is_told_to_edit_in_place_to_tag_and_not_to_offer_closing_whatsap
     assert "NEVER done as delete + send" in text and "never put the @names in text" in text
     assert "never offer to close WhatsApp unless asked" in text
 
+
+def test_a_page_that_says_it_is_still_loading_is_waited_for_long_after_the_connect(monkeypatch):
+    """F308 (12-03 20:54-20:56): WhatsApp took over a minute to load and its start screen was called "changed its
+    page". The page now says "still loading", and that is waited for (LOADING_S from now), whenever it comes."""
+    from jarvis.whatsapp import channel
+    from tests.test_whatsapp import _fast_sleep, _real_sleep, fake_host
+
+    monkeypatch.setattr(channel.asyncio, "sleep", _fast_sleep)
+
+    async def scenario():
+        link = channel.Channel()
+        await link.start()
+        answers = iter([{"ok": False, "error": "WhatsApp is still loading"}] * 3 + [{"ok": True, "result": "read"}])
+        _, writer, task, _ = await fake_host(lambda r: {"id": r["id"], **next(answers)})
+        await _real_sleep(0.05)
+        link.connected_at -= 600  # connected ten minutes ago
+        assert await link.request("health") == "read"
+        task.cancel()
+        writer.close()
+        await link.stop()
+
+    asyncio.run(scenario())

@@ -250,7 +250,7 @@ def test_web_app_owns_windows_of_any_profile(desktop_entries):
 
 
 def test_open_focuses_or_launches(desktop_entries, hypr, runner):
-    assert apps.open_app(apps.find("files")) == "Files is in front."
+    assert apps.open_app(apps.find("files")) == "Files is in front, on workspace 5."  # F316: where it was
     hypr.clients.pop()  # Files closed: now it has to be started
     hypr_add = {"address": "0xc", "class": "org.gnome.Nautilus", "title": "Home", "workspace": {"name": "2"},
                 "floating": False, "fullscreen": 0, "pinned": False, "focusHistoryID": 0, "mapped": True}

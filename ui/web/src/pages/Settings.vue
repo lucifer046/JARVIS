@@ -1,7 +1,7 @@
 <!-- Settings, in sections with a tab strip (D118; it was one very long page):
-       Voice: audition all 10 voices, speed, out loud / text only
+       Voice: audition all 10 voices, speed, quality, out loud / text only
        Hearing: speech engine, push-to-talk or hands-free | the names Jarvis must hear right
-       Brain: model brains, model, effort, manner, the screen picture (v1.12), screen agent looks (v1.30) | who can answer now (v1.14)
+       Brain: model brains, model, effort, manner (v1.12), who answers questions (D226), screen agent looks (v1.30) | who can answer now (v1.14)
        WhatsApp: SettingsWhatsApp.vue (v1.19)
        Shortcuts: Jarvis's keyboard shortcuts, each changeable (SettingsKeys.vue, D218)
        You & keys: the desktop character (on/off and which one, v1.18; picking it here = the bar panel's switch);
@@ -29,7 +29,7 @@ const SECTIONS = [{ value: "voice", label: "Voice" }, { value: "hearing", label:
                   { value: "day", label: "Day" }, { value: "whatsapp", label: "WhatsApp" }, { value: "safety", label: "Safety" },
                   { value: "devices", label: "Devices" }, { value: "shortcuts", label: "Shortcuts" },
                   { value: "you", label: "You & keys" }];
-const data = reactive({ settings: {}, voices: [], voice_names: {}, secrets: {}, vocab: [], brains: [] });
+const data = reactive({ settings: {}, voices: [], secrets: {}, vocab: [], brains: [] });
 const keyInput = reactive({});
 const newName = ref("");
 const saved = ref("");
@@ -54,7 +54,7 @@ async function set(key, value) {
 }
 function flash(text) { saved.value = text; setTimeout(() => (saved.value = ""), 1800); }
 const audition = (voice) => api("audition", { voice }).catch(() => {});
-// "F2" -> "Female 2" (the 10 voice slots: F1-F5 female, M1-M5 male; each is a Phonon voice, D178)
+// "F2" -> "Female 2" (the 10 voice slots: F1-F5 female, M1-M5 male)
 const voiceName = (v) => `${v.startsWith("F") ? "Female" : "Male"} ${v.slice(1)}`;
 async function saveKey(name) {
   await api("set_secret", { name, value: keyInput[name] || "" }).catch(() => {});
@@ -77,8 +77,12 @@ const KEY_LABELS = { ASSEMBLYAI_API_KEY: "AssemblyAI (hearing)", GROQ_API_KEY: "
                      ANTHROPIC_API_KEY: "Anthropic API (optional, later)",
                      NTFY_TOPIC: "ntfy topic (phone notifications, v1.26)",
                      CALENDAR_ICS: "Google Calendar's secret iCal address (lecture and meeting prep, v1.36)" };
+// the voice's steps (D227): more is clearer and slower
+const STEPS = [{ value: 2, label: "Fast" }, { value: 4, label: "Balanced" }, { value: 8, label: "Best" }];
 const ON_OFF = [{ value: true, label: "On" }, { value: false, label: "Off" }];
 const MODELS = [{ value: "haiku", label: "Haiku" }, { value: "sonnet", label: "Sonnet" }];
+// D226: who answers questions, and how long it thinks (named as Claude names them)
+const QUESTION_EFFORTS = [{ value: "low", label: "Low" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }];
 const EFFORTS = [{ value: "low", label: "Quick" }, { value: "medium", label: "Medium" }, { value: "high", label: "Thorough" }];
 const PERSONAS = [{ value: "jarvis", label: "Jarvis" }, { value: "plain", label: "Plain" }];
 const LISTEN = [{ value: false, label: "Super+Z" }, { value: true, label: "Hands-free" }];
@@ -128,15 +132,17 @@ async function handsFree(on) {
           <!-- F162 (D2): "F1" alone said nothing; the tile says what it is and whether it is in use -->
           <div v-for="v in data.voices" :key="v" class="voice card hover" :class="{ on: v === (data.settings.voice?.name) }"
                @click="set('voice.name', v)">
-            <div class="vname">{{ data.voice_names[v] || voiceName(v) }}</div>
-            <div class="faint small">{{ voiceName(v) }} · {{ v === data.settings.voice?.name ? "in use" : "press ▶ to hear" }}</div>
+            <div class="vname">{{ voiceName(v) }}</div>
+            <div class="faint small">{{ v === data.settings.voice?.name ? "in use" : "press ▶ to hear" }}</div>
             <button class="play" @click.stop="audition(v)" :aria-label="`Hear ${v}`"><Icon name="play" :size="14" /></button>
           </div>
         </div>
         <div class="controls">
           <label class="ctl"><span class="label">Speed <span class="mono">{{ Number(data.settings.voice?.speed ?? 1).toFixed(2) }}×</span></span>
-            <input type="range" min="0.8" max="1.25" step="0.05" :value="data.settings.voice?.speed ?? 1"
+            <input type="range" min="0.8" max="1.4" step="0.05" :value="data.settings.voice?.speed ?? 1"
                    @change="set('voice.speed', Number($event.target.value))" /></label>
+          <div class="ctl"><span class="label">Quality</span>
+            <Seg :model-value="data.settings.voice?.steps ?? 8" :options="STEPS" @update:model-value="(v) => set('voice.steps', v)" /></div>
           <div class="ctl"><span class="label">Speak replies</span>
             <Seg :model-value="jarvis.muted ? 'off' : 'on'" :options="[{ value: 'on', label: 'Out loud' }, { value: 'off', label: 'Text only' }]"
                  @update:model-value="(v) => api('ask', { text: v === 'off' ? 'text only' : 'voice on' })" /></div>
@@ -180,14 +186,25 @@ async function handsFree(on) {
               <Seg :model-value="data.settings.brain?.effort ?? 'low'" :options="EFFORTS" @update:model-value="(v) => set('brain.effort', v)" /></div>
             <div class="ctl"><span class="label">Manner</span>
               <Seg :model-value="data.settings.brain?.persona ?? 'jarvis'" :options="PERSONAS" @update:model-value="(v) => set('brain.persona', v)" /></div>
-            <div class="ctl"><span class="label">Sonnet</span>
+            <div class="ctl"><span class="label">Sonnet for other work</span>
               <Seg :model-value="data.settings.brain?.sonnet ?? true" :options="ON_OFF" @update:model-value="(v) => set('brain.sonnet', v)" /></div>
           </div>
           <p class="faint small">Claude through your own plan (claude -p). Anything the quick rules don't know goes here; it acts only
-            through the same safety gate. Hard requests ("think step by step", "solve this") go to Sonnet; with Sonnet off,
-            Haiku does everything (hard requests, the screen agent, research reports).</p>
+            through the same safety gate. Sonnet's other work is the screen agent's second look and research reports; off,
+            Haiku does them.</p>
         </section>
         <section class="card panel">
+          <h2>Questions</h2>
+          <div class="controls">
+            <div class="ctl"><span class="label">Answered by</span>
+              <Seg :model-value="data.settings.brain?.question_model ?? 'sonnet'" :options="MODELS" @update:model-value="(v) => set('brain.question_model', v)" /></div>
+            <div class="ctl"><span class="label">Effort</span>
+              <Seg :model-value="data.settings.brain?.question_effort ?? 'medium'" :options="QUESTION_EFFORTS" @update:model-value="(v) => set('brain.question_effort', v)" /></div>
+          </div>
+          <p class="faint small">Assignment, quiz and exam questions, concepts to explain, "think step by step", and the question
+            on your screen. More effort thinks longer and answers later.</p>
+        </section>
+        <section class="card panel wide">
           <h2>Who can answer now</h2>
           <p class="faint small">Tried in this order; when one can't answer, the next one does.</p>
           <div v-for="(b, i) in data.brains" :key="b.name" class="brain">
@@ -295,6 +312,7 @@ async function handsFree(on) {
 .ctl input[type="range"] { margin: 16px 0; } /* its 8 px track in the middle of a 40 px switch's height */
 .ctl { display: grid; gap: 8px; margin-bottom: 8px; justify-items: start; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: stretch; } /* paired cards end level */
+.wide { grid-column: 1 / -1; }
 .stack { display: grid; gap: 18px; }
 .between { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .between h2 { margin: 0; }

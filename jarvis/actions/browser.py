@@ -6,6 +6,7 @@ Importing this module registers them with the gate. They work in your real Chrom
     browser.open      {url | query, profile?, workspace?}   a page (or a Google search) in a new Jarvis tab   change
     browser.read      {elements?}               the Jarvis tab's text (or its numbered elements)  read
     browser.tabs      {profile?}                every open tab, named by profile (Kayra B4)       read
+    browser.history   {words?, profile?}        pages visited, newest first (F289)                read
     browser.profiles  {}                        your profiles and which are connected             read
     browser.close     {profile?}                close the tabs Jarvis opened                      change
 
@@ -20,9 +21,10 @@ from urllib.parse import quote_plus, urlsplit
 from jarvis.actions.registry import Spec, progress, register
 from jarvis.browser import obu, page, profiles
 from jarvis.browser import share as tab_lane  # claiming / releasing a user's tab lives with screen sharing
-from jarvis.hands import hyprland
+from jarvis.hands import hyprland, keymouse
 from jarvis.hands import tools as hand_tools
 
+HISTORY_ROWS = 10  # F289: pages given back by one look in the history
 SPOKEN_TITLE = 60  # characters of a page title said aloud
 CURRENT: dict = {"profile": None, "tab": None}  # the Jarvis tab acted on last ({"profile": "Default", "tab": 123})
 # F83 (11-21 12:54): after a rollover the new Claude process did not know which page "it" was. The page last
@@ -100,9 +102,12 @@ def _open(args: dict) -> str:
     page_asked = bool(args.get("url") or query)
     # F216 (11-27 18:21): "open chrome on study profile" failed twice because Open Browser Use isn't in Study;
     # a plain window is only a Chrome launch, so it needs no control of the profile
-    target = profile_for(args.get("profile"), control=page_asked)
+    own_page = str(args.get("url") or "").lower().startswith("chrome://")
+    target = profile_for(args.get("profile"), control=page_asked and not own_page)
     if not page_asked:  # F155: "open Chrome in my work profile" = a window, not a Google tab
         return _window(target, args)
+    if own_page:  # F288: no extension works in Chrome's own pages
+        return _history_page(target, str(args["url"]))
     url = url_of(args["url"]) if args.get("url") else "https://www.google.com/search?q=" + quote_plus(query)
     if target.directory not in {row["directory"] for row in obu.connected()}:
         progress(f"Opening Chrome in {target.name}.")  # F49: starting Chrome takes a few seconds
@@ -140,26 +145,48 @@ def _window(target: profiles.Profile, args: dict) -> str:
     """A new Chrome window in that profile, on Chrome's own new-tab page, moved to the asked workspace (F44).
     F155 (11-24 22:21): "open Chrome with my work profile" opened the window AND a Google tab nobody asked for.
     Raises RuntimeError when no new window shows up, so the gate reports a failure (this is the verify step)."""
+    new = _new_window(target)
+    where = f" in {target.label}" if args.get("profile") else ""
+    # F44: Chrome opens where it likes; the window is moved to the asked workspace, and we go there
+    if workspace := str(args.get("workspace") or ""):
+        if new.workspace != workspace:
+            hyprland.move_to_workspace(new, workspace)
+        hyprland.go_to_workspace(workspace)
+        where += f" on workspace {workspace}"
+    return f"Opened Chrome{where}."
+
+
+def _new_window(target: profiles.Profile) -> hyprland.Window:
+    """Open a new Chrome window in that profile and return it. RuntimeError when none shows up."""
     def chrome() -> list:
         return [w for w in hyprland.windows() if "chrome" in w.app.lower()]
     before = {w.address for w in chrome()}
     obu.launch(target.directory, target.browser)
-    # 1. wait for the new window: a cold start of Chrome takes a few seconds (40 x 0.25 s = 10 s)
-    for _ in range(40):
-        new = [w for w in chrome() if w.address not in before]
-        if new:
-            break
+    for _ in range(40):  # a cold start of Chrome takes a few seconds (40 x 0.25 s = 10 s)
+        if new := [w for w in chrome() if w.address not in before]:
+            return new[0]  # newest first (hyprland.windows): the window just made
         time.sleep(0.25)
-    else:
-        raise RuntimeError(f"Chrome didn't open a window in {target.label}")
-    where = f" in {target.label}" if args.get("profile") else ""
-    # 2. F44: Chrome opens where it likes; the window is moved to the asked workspace, and we go there
-    if workspace := str(args.get("workspace") or ""):
-        if new[0].workspace != workspace:  # newest first (hyprland.windows), so new[0] is the window just made
-            hyprland.move_to_workspace(new[0], workspace)
-        hyprland.go_to_workspace(workspace)
-        where += f" on workspace {workspace}"
-    return f"Opened Chrome{where}."
+    raise RuntimeError(f"Chrome didn't open a window in {target.label}")
+
+
+def _history_page(target: profiles.Profile, url: str) -> str:
+    """F288 (12-02 22:37): Chrome's History page in that profile: a new window, Chrome's own key (ctrl+h), its title
+    checked. Chrome refuses chrome:// addresses from a launch (tried), and an extension can't work inside them."""
+    if urlsplit(url).netloc.lower() != "history":
+        raise ValueError("of Chrome's own pages I can only open History")
+    window = _new_window(target)
+    hyprland.focus(window)
+    front = hyprland.active()
+    if front is None or front.address != window.address:  # never press a key in another window
+        raise RuntimeError("the new Chrome window didn't come to the front, so I pressed nothing")
+    time.sleep(0.8)  # a window just made takes no keys for a moment
+    keymouse.press_keys("ctrl+h")
+    for _ in range(20):  # 5 s
+        now = hyprland.find(window.address)
+        if now and now.title.lower().startswith("history"):
+            return f"Opened the History page in {target.label}."
+        time.sleep(0.25)
+    raise RuntimeError("Chrome's History page didn't open in the new window")
 
 
 def _place(title: str, workspace: str) -> None:
@@ -194,6 +221,8 @@ def _opened(args: dict, result: object) -> bool:
     already checked by _window, which fails when no new Chrome window appears."""
     if not args.get("url") and not str(args.get("query") or "").strip():
         return True
+    if str(args.get("url") or "").lower().startswith("chrome://"):
+        return True  # _history_page checked the window's title
     return CURRENT["tab"] in {t.get("id") for t in obu.session_tabs(CURRENT["profile"])}
 
 
@@ -238,8 +267,20 @@ def _current() -> tuple[str, int]:
 
 
 def _read(args: dict) -> str:
-    """The page as text (default) or as numbered elements (elements=true, for acting on it in v1.22)."""
-    directory, tab = _current()
+    """The page as text (default) or as numbered elements (elements=true, for acting on it in v1.22). With no tab of
+    Jarvis's own, the text of the tab in front, yours (F292): claimed for the moment and given back."""
+    try:
+        directory, tab = _current()
+    except LookupError as none_open:
+        try:
+            directory, tab, _url = front_tab()
+        except LookupError:
+            raise none_open from None
+        tab_lane.claim(directory, tab)
+        try:
+            return page.page_text(obu.evaluate(directory, tab, page.TEXT_SCRIPT) or {})
+        finally:
+            tab_lane.release(directory, tab)
     obu.front(directory, tab)
     if args.get("elements"):
         info = obu.evaluate(directory, tab, "({title: document.title, url: location.href})") or {}
@@ -262,6 +303,28 @@ def _tabs(args: dict) -> str:
                   for t in obu.user_tabs(row["directory"])][:15]
         lines.append(f"{names.get(row['directory'], row['directory'])}: " + ("; ".join(titles) or "no tabs"))
     return "\n".join(lines) or "No Chrome profile is connected (no Chrome window is open)."
+
+
+def _history(args: dict) -> str:
+    """F289: the pages visited, newest first, whose title or address holds the words. With no profile named, only the
+    profiles Jarvis may control (another person's profile is never searched unless you name it)."""
+    words = str(args.get("words") or "").strip()
+    if args.get("profile"):
+        where = [profile_for(args["profile"], control=False)]
+    else:
+        where = [p for p in profiles.every() if p.browser == "chrome" and p.obu]
+    rows = sorted(((when, p.name, title, url) for p in where for when, title, url in profiles.history(p, words)),
+                  reverse=True)[:HISTORY_ROWS]
+    if not rows:
+        return f"Nothing in the history of {profiles.names(where)}" + (f" for \"{words}\"." if words else ".")
+    lines = []
+    for when, name, title, url in rows:
+        parts = urlsplit(url)
+        # the query and fragment can hold tokens; a video's id is the one query part that names the page
+        video = re.search(r"(?:^|&)v=([\w-]{6,16})(?:&|$)", parts.query)
+        address = f"{parts.scheme}://{parts.hostname or ''}{parts.path}" + (f"?v={video.group(1)}" if video else "")
+        lines.append(f"{time.strftime('%d %b %H:%M', time.localtime(when))} [{name}] {title[:80]} {address[:200]}")
+    return page.clean_text("\n".join(lines))
 
 
 def window_profile(window: hyprland.Window) -> str | None:
@@ -359,6 +422,14 @@ register(Spec(kind="browser.open", title="Open a web page", risk="change", run=_
 register(Spec(kind="browser.read", title="Read the web page Jarvis opened", risk="read", run=_read,
               describe=lambda a: "read the page" + (" elements" if a.get("elements") else ""),
               args={"elements": "optional: true = numbered links, buttons and fields instead of text"}, example={}))
+register(Spec(
+    kind="browser.history", title="Look in the browsing history", risk="read", run=_history,
+    describe=lambda a: f"look in the browsing history for \"{a['words']}\"" if a.get("words")
+    else "look in the browsing history",
+    args={"words": "optional: words of the title or address", "profile": "optional: Chrome profile"},
+    example={"words": "jarvis usertest no such page"},
+))
+
 register(Spec(kind="browser.tabs", title="List open browser tabs", risk="read", run=_tabs,
               describe=lambda a: "list the browser tabs", args={"profile": "optional: only this profile"}, example={}))
 register(Spec(kind="browser.profiles", title="List browser profiles", risk="read", run=_profiles,

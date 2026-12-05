@@ -79,7 +79,7 @@ def no_network(error: BaseException) -> bool:
     return isinstance(error, OSError) and not isinstance(error, TimeoutError) and type(error) is not ConnectionError
 
 
-def _quiet(pcm: bytes | bytearray) -> bool:
+def quiet(pcm: bytes | bytearray) -> bool:
     """Is this stretch of audio quiet (its peak under SPEECH_PEAK_DB)? Empty audio counts as quiet."""
     if len(pcm) < 2:
         return True
@@ -330,12 +330,12 @@ class Listener:
         cost every turn ~0.3 s (text came 514-570 ms after release on 11-21, against 56-185 ms before). Returns the
         tail in ms."""
         tail = float(config.get("stt.tail_s"))
-        if tail <= 0 or _quiet(self.audio[-int(QUIET_TAIL_S * 32000):]):
+        if tail <= 0 or quiet(self.audio[-int(QUIET_TAIL_S * 32000):]):
             return 0.0
         start = time.perf_counter()
         while time.perf_counter() - start < tail:
             await asyncio.sleep(0.05)
-            if _quiet(self.audio[-int(QUIET_GAP_S * 32000):]):
+            if quiet(self.audio[-int(QUIET_GAP_S * 32000):]):
                 break
         return round((time.perf_counter() - start) * 1000, 1)
 
@@ -346,7 +346,8 @@ class Listener:
         if not config.get("stt.second_engine") or not key or not loud \
                 or len(self.audio) < 9600:  # under 0.3 s: too short for Whisper to say anything useful
             return None
-        hints = self._extra() + repair.vocabulary()  # the open question and window names first, then vocab.txt
+        # the open question and window names first, then vocab.txt, then the study words (F305: cut first)
+        hints = self._extra() + repair.vocabulary() + repair.study_terms()
         return asyncio.create_task(whisper.transcribe(bytes(self.audio), key, hints,
                                                       timeout=float(config.get("stt.second_timeout_s"))))
 

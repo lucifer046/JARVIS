@@ -40,9 +40,10 @@ The times are settings (`study_mode.warn_after_minutes` 2, `warn_every_minutes` 
 | You say | What happens |
 |---|---|
 | "study mode for 2 hours", "start study mode", "study mode until 6", "study mode for till 4 pm" | a session starts (with focus) |
-| "stop study mode" | ends it **at once**, any time: there is no lock |
+| "stop study mode" | asks **why** first and says what is left (F303, D233); a real reason ends it, a distraction gets one push-back from Claude; saying "stop study mode" again within 3 minutes, or with 5 minutes or less left, ends it at once: there is no lock |
 | "give me a 10 minute break", "I need a break", "study break" | nothing is counted until the break ends; Jarvis says when it's over |
-| "this is for study", "that's for study", "this is a lecture" (F241) | the app or site in front counts as study until the session ends; a lecture video playing has its course ("DL Gen AI") added to the study words for good (F242) |
+| "this is for study", "that's for study", "this is a lecture" (F241) | a site in front is a study site for good, in study mode or not (F300, D231; never all of YouTube); a lecture video playing has its course ("DL Gen AI") added to the study words for good (F242); any other window's title is study for good (F301), and its whole app until the session ends |
+| "this isn't study", "this is not for study", "that's not a lecture" (F302) | the window's title is not study, for good: over the rules, a study site and Claude's verdict, never over Work; in study mode it is a drift again |
 | "am I in study mode", "how long is left on study mode" | time left and warnings so far |
 | "reopen my study tabs" | the tabs it put away open again |
 | "undo" right after starting | as if it never started |
@@ -52,10 +53,11 @@ At safety level **ask**, putting something away asks you first; at **task** (the
 ## 3. How it decides
 
 - **Study** = what the day watcher already counts as study (your Study and Study 2 Chrome profiles, a page or a
-  playing video with a study word such as "lecture"), plus a **document** open in front (a PDF, `.docx`, `.md`,
+  playing video with a study word such as "lecture", any window Claude judged to be study by its title, F301), plus a **document** open in front (a PDF, `.docx`, `.md`,
   notes), the apps in `study_mode.allowed_apps` (Obsidian, Anki, Xournal++), and whatever you allowed with
-  "this is for study".
-- **Never counted**: Jarvis's own windows, the screensaver, nothing in front, a **call** (another app using the mic;
+  "this is for study". All of it counts in the day's study time too while the session runs (F300: it counted as
+  other, so a session of practice showed no study).
+- **Never counted**: Jarvis's own windows (but the answer reader counts as study, F280), the screensaver, nothing in front, a **call** (another app using the mic;
   a mic filter such as Clean Mic is not one, F233), and the time you are away from the PC.
 - **Drifting** is one count while non-study windows are in front, even when you hop from YouTube to Instagram.
   A short look back at study doesn't reset it; **two minutes** back on study start it again from nothing.

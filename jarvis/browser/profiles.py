@@ -7,14 +7,19 @@
     debugger_extensions(p)  -> ["Open Browser Use", …]: extensions in a profile that may use Chrome's debugger
     default()               -> the browser.profile setting ("Default" = Personal, the owner's choice 2026-11-21)
     holding("DBMS notes")   -> the Chrome profile whose saved session has a tab of that title (F256), or None
+    history(p, "meet")      -> [(seconds since 1970, title, url)]: pages visited in a profile, newest first (F289)
 
 Profiles are read from each browser's own `Local State` file every time (nothing about them is stored in the
 code or the config; Kayra's privacy rule). Questions name windows by profile ("Work or Personal?", Kayra B4).
 """
 
+import contextlib
 import json
 import os
 import re
+import shutil
+import sqlite3
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -86,6 +91,27 @@ def holding(title: str) -> Profile | None:
         except (OSError, ValueError):  # no Sessions folder (never opened), or no file in it yet
             continue
     return best[1] if best else None
+
+
+CHROME_EPOCH_S = 11_644_473_600  # Chrome counts time from 1601, in microseconds
+
+
+def history(profile: Profile, words: str, limit: int = 10) -> list[tuple[float, str, str]]:
+    """The pages of a profile's history whose title or address holds every word, newest visit first, each page once.
+    Chrome keeps the file locked while it runs, so a private copy is read and deleted at once (a few milliseconds)."""
+    source = config_home() / FOLDERS[profile.browser] / profile.directory / "History"
+    if not source.exists():
+        return []
+    # the words are data: bound as parameters, with LIKE's own wildcards escaped
+    likes = ["%" + re.sub(r"([\\%_])", r"\\\1", word) + "%" for word in words.split()]
+    wanted = "".join(r" and (u.title like ? escape '\' or u.url like ? escape '\')" for _ in likes)
+    with tempfile.TemporaryDirectory() as folder:  # readable only by this user
+        copy = Path(shutil.copy(source, folder))
+        with contextlib.closing(sqlite3.connect(copy)) as db:
+            rows = db.execute("select max(v.visit_time), u.title, u.url from visits v join urls u on u.id = v.url "
+                              f"where u.url like 'http%'{wanted} group by u.id order by 1 desc limit ?",
+                              [like for one in likes for like in (one, one)] + [limit]).fetchall()
+    return [(when / 1_000_000 - CHROME_EPOCH_S, str(title or ""), str(url)) for when, title, url in rows]
 
 
 def has_obu(folder: Path) -> bool:

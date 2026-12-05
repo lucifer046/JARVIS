@@ -41,7 +41,6 @@ class SettingsData extends ChangeNotifier {
   Map<String, dynamic> values = {}; // "voice.name" -> "M1" (the PC's nested settings, flattened)
   List<Map<String, dynamic>> schema = []; // one row per setting (kind, choices, range, help, protected)
   List<String> voices = [];
-  Map<String, String> voiceNames = {}; // "M1" -> "Edwin": the Phonon voice in each slot (D178)
   Map<String, dynamic> secrets = {}; // API key name -> set or not (never a value)
   List<Map<String, dynamic>> brains = []; // who can answer now: {label, ok, why}
   List<String> vocab = []; // names Jarvis must hear right
@@ -62,7 +61,6 @@ class SettingsData extends ChangeNotifier {
       final all = await post('settings') as Map<String, dynamic>;
       values = flatten(all['settings'] as Map<String, dynamic>? ?? {});
       voices = [for (final v in all['voices'] as List? ?? []) '$v'];
-      voiceNames = {for (final e in ((all['voice_names'] as Map?) ?? {}).entries) '${e.key}': '${e.value}'};
       secrets = (all['secrets'] as Map<String, dynamic>?) ?? {};
     });
     await _part(() async => schema = [for (final r in await post('settings_schema') as List) r as Map<String, dynamic>]);
@@ -161,7 +159,7 @@ Map<String, dynamic> flatten(Map<String, dynamic> nested) => {
           section.key: section.value,
     };
 
-/// "M1" -> "Male 1" (the voice slots: F1-F5 female, M1-M5 male; each is a Phonon voice, D178).
+/// "M1" -> "Male 1" (the voice slots: F1-F5 female, M1-M5 male).
 String voiceName(String v) => '${v.startsWith('F') ? 'Female' : 'Male'} ${v.substring(1)}';
 
 String _cap(Object? v) => v == null || '$v'.isEmpty ? '' : '${'$v'[0].toUpperCase()}${'$v'.substring(1)}';
@@ -184,7 +182,7 @@ List<(String, List<Section>)> sections(PcLink? link, Future<void> Function()? on
         {ValueListenable<String>? sayOn, void Function(String)? onSayOn}) => [
       ('Jarvis', [
         Section(AppIcons.voice, 'Voice',
-            (d) => '${d['voice.name'] is String ? d.voiceNames[d['voice.name']] ?? voiceName(d['voice.name'] as String) : '-'} · '
+            (d) => '${d['voice.name'] is String ? voiceName(d['voice.name'] as String) : '-'} · '
                 '${((d['voice.speed'] as num?) ?? 1).toStringAsFixed(2)}×${d['voice.enabled'] == false ? ' · text only' : ''}',
             (d) => VoiceSection(d)),
         Section(AppIcons.ear, 'Hearing', (d) => '${_cap(d['stt.primary'])} first · ${d.vocab.length} '

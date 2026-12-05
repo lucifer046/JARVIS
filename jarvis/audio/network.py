@@ -22,7 +22,7 @@ import numpy as np
 
 PHONE_RATE = 24000  # what the phone plays: half the bytes of 48 kHz, still clear speech
 FRAME_MS = 40  # one WebSocket message per 40 ms of audio (1,920 bytes)
-PC_RATE = 24000  # the Speaker's (and Phonon's) rate, used when there is no Speaker
+PC_RATE = 44100  # the Speaker's (and Supertonic's) rate, used when there is no Speaker
 
 
 def to_phone_pcm(samples: np.ndarray, rate: int = PC_RATE) -> bytes:
