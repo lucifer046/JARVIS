@@ -6,7 +6,7 @@
 
 Split out of services/conversation.py (size limit); these are plain functions on the Conversation.
 - The reply is spoken clause by clause as it is written (D51): first words ~1-2 s after you stop talking.
-- Which brain answers is the orchestrator's choice: Claude Haiku, Sonnet for hard requests, or
+- Which brain answers is the orchestrator's choice: Claude Haiku, Sonnet for questions (D226), or
   Groq when Claude can't answer (router.py; Groq is paused in v1, D181). The turn is marked with
   the brain that really answered, for the Timeline, History and "why did you do that?".
 - Tool calls become typed Actions that the ONE safety gate checks, runs, verifies and records for
@@ -22,7 +22,7 @@ import contextlib
 import re
 import time
 
-from jarvis.actions import registry
+from jarvis.actions import registry, study_mode
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.core import config, log, paths
@@ -32,14 +32,31 @@ from jarvis.services import delivery, learning, screen_agent, screen_peek, speak
 from jarvis.stt import whisper
 
 logger = log.get("brain")
-NOT_SPOKEN = re.compile(r"[*#`]+")  # markdown marks a brain might still write: never read aloud
+# markdown marks a brain might still write: never shown or read aloud. Only marks that format: "C#" and "a * b" stay
+NOT_SPOKEN = re.compile(r"\*\*+|`+|^#{1,6} ", re.M)
+
+# F284 (12-02 19:34, 19:42): with one question's picture still in its conversation, Haiku answered the next two from it
+LOOK_NOW = ("The screen may have changed: anything you saw on it earlier is old, and its question may be a different "
+            "one now. If the user asks about what is on the screen, call the screen tool (op read) first and answer "
+            "only from that new look.")
+
+
+# F303 (the owner, 12-04: stopping study mode "won't ask why … it's not that much strict"): the answer to "why do
+# you want to stop?" is judged here; a distraction gets one push-back, and the user can always insist (D203)
+STOP_WHY = (
+    "You just asked the user why they want to stop study mode; these words are their answer. A real reason (a meal, a "
+    "class or a call, an errand, feeling unwell or very tired, done for the day): call studymode.stop with reason = "
+    "their reason in a few words, or studymode.break (minutes) if they ask for a break. A distraction (a game, videos, "
+    "social media, chatting, boredom): don't stop yet; say in one short sentence what is left and that it is worth "
+    "finishing, and ask if they still want to stop; if they then insist, call studymode.stop with their reason. If "
+    "they say they'll keep studying, call nothing.")
 
 
 # ---------- starting a turn ----------
 
 async def think(conv, text: str, origin: str, hard: bool = False, only: str | None = None,
                 about_screen: bool | None = None) -> None:
-    """Answer `text` with a model brain. A hard request about the screen may first ask to send a picture.
+    """Answer `text` with a model brain. A question about the screen for Sonnet (hard) may first ask to send a picture.
 
     only: one brain and no other (an escalation goes to Sonnet only). about_screen: None = decide from
     the words; an escalation passes what YOUR words said, since Haiku's task text may not mention it.
@@ -50,12 +67,15 @@ async def think(conv, text: str, origin: str, hard: bool = False, only: str | No
                           + orchestrator.untrusted(hindi, "speech"))
     # F258: what Jarvis said by itself lately ("something new is listening on port 5173"), so "what's listening on
     # those boards?" is understood even in a fresh brain process after a restart (told for this turn only)
-    orchestrator.focus("said_lately", delivery.lately_line(), 120)
-    about_screen = orchestrator.wants_screen(text) if about_screen is None else about_screen
-    hard = hard and orchestrator.sonnet_on()  # D148: Sonnet paused -> Haiku, with no "picture for Sonnet" question
+    spoken_last = conv.said[-1][1] if conv is not None and conv.said else ""  # F294: what "what did you say" means
+    orchestrator.focus("said_lately", delivery.lately_line(last=spoken_last), 120)
+    if study_mode.asked_why():  # F303: Jarvis just asked why the user wants to stop study mode
+        orchestrator.note(STOP_WHY)
+    about_screen = orchestrator.about_screen(text) if about_screen is None else about_screen
+    hard = hard and orchestrator.questions_sonnet()  # D226: Haiku chosen -> no "picture for Sonnet" question
     # F263: the system prompt alone left the full answer to the model, which once skipped it. Only for the brain that
-    # writes it: Sonnet, or Haiku while Sonnet is paused (with Sonnet on, Haiku escalates instead)
-    if orchestrator.is_study(text) and (hard or not orchestrator.sonnet_on()):
+    # writes it: the one chosen for questions (with Sonnet chosen, Haiku escalates instead)
+    if orchestrator.is_study(text) and (hard or not orchestrator.questions_sonnet()):
         orchestrator.note(f"This is a study question: after the short spoken answer, write {orchestrator.FULL_MARK} "
                           "and the full explanation for the reader (the concept in detail, the intuition, worked "
                           "examples, common mistakes; if the user asked for the concept only, don't give the "
@@ -63,10 +83,14 @@ async def think(conv, text: str, origin: str, hard: bool = False, only: str | No
     setting = str(config.get("privacy.screen_to_cloud"))
     if hard and about_screen and setting != "never":
         try:  # taken now, while the window you mean is in front; kept in memory, sent only if allowed
-            picture, title = await asyncio.get_running_loop().run_in_executor(None, screen.window_picture)
+            loop = asyncio.get_running_loop()
+            private = await loop.run_in_executor(None, screen.target_is_private)
+            picture, title = await loop.run_in_executor(None, screen.window_picture)
         except (hand_tools.Unavailable, RuntimeError, OSError) as error:
             logger.warning("no window picture: %s", error)
             picture, title = None, ""
+        if picture is not None and setting == "always" and private:  # no question asked, so never a private window
+            picture = None
         if picture is not None and setting == "always":
             await answer(conv, text, hard=True, picture=picture, only=only)
             return
@@ -81,6 +105,8 @@ async def think(conv, text: str, origin: str, hard: bool = False, only: str | No
                                             question, origin, "a picture of your screen would leave this computer",
                                             on_yes=send))
             return
+    if about_screen:  # F284: no picture goes along, so the brain must look itself; never left to the prompt alone
+        orchestrator.note(LOOK_NOW)
     await answer(conv, text, hard=hard, only=only)
 
 
@@ -137,10 +163,12 @@ async def answer(conv, text: str, hard: bool = False, picture: bytes | None = No
         with contextlib.suppress(RuntimeError):  # F30: closed now, not whenever it is garbage-collected
             await stream.aclose()
     if split.full.strip():
-        if not reply.replace(ACK, "").strip():  # F265: only the full answer came: say its gist, not just "on screen"
+        spoken = bool(reply.replace(ACK, "").strip())
+        if not spoken:  # F265: only the full answer came: say its gist, not just "on screen"
             if said := gist(split.full):
                 await conv.speak(said)
-        await _show_full(conv, text, split.full.strip())
+                spoken = True
+        await _show_full(conv, text, split.full.strip(), spoken)
     escalation = (conv.current or {}).pop("escalate", None)
     if escalation:  # Haiku handed it over: Sonnet answers now (it may also ask to see your window)
         await think(conv, escalation, conv.current.get("origin", "voice") if conv.current else "voice",
@@ -237,14 +265,23 @@ def gist(full: str) -> str:
     return " ".join(sentences[:2])[:300].strip()
 
 
-async def _show_full(conv, request: str, full: str) -> None:
+async def _show_full(conv, request: str, full: str, spoken: bool = False) -> None:
     """Save the full answer (~/.jarvis/data/answers, private) and show it: in the answer reader, docked on the right
-    of the screen with its formulas (D214, ipc/reader.py opens it on reader=True), and on the Chat page."""
+    of the screen with its formulas (D214, ipc/reader.py opens it on reader=True), and on the Chat page.
+    spoken: a short answer was said first. F311 (42 turns since 11-28): the "on your screen" line then became the
+    turn's saved reply and what "say that again" repeated; it is now a progress line, so the spoken answer stays."""
     file = paths.folder("data") / "answers" / time.strftime("answer-%Y%m%d-%H%M%S.md")
     paths.write_text_atomic(file, f"# {request}\n\n{full}\n")
     # F120: English letters on screen
     conv.bus.publish("answer", text=speaking.shown(full), file=str(file), reader=True)
-    await conv.speak("The full answer is on your screen.")
+    if not spoken:
+        await conv.speak("The full answer is on your screen.")
+        return
+    try:
+        await speaking.say(conv, "The full answer is on your screen.", progress=True)
+    finally:
+        if asyncio.current_task() is not conv.turn:  # outside a turn nothing else clears "speaking" (as speak())
+            conv.state.update(turn=None)
 
 
 # ---------- tool calls ----------
@@ -256,6 +293,7 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
     second closed WhatsApp anyway). Returns (text for the brain, is_error)."""
     turn = conv.current if conv.current is not None else {}
     given = _leave_unless_everyone(given, str(turn.get("text") or ""))
+    asked_at = time.monotonic()  # F287: asked before a step failed = planned together with it, not a corrected try
     async with turn.setdefault("steps_lock", asyncio.Lock()):  # never side by side, even if asked together
         if (later := turn.get("later")) is not None:
             # F34 (11-20 23:03): "close WhatsApp and then switch to workspace one" asked about the close and the
@@ -268,12 +306,22 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
         # changes nothing and needs nothing from the failed one, so it runs. F274 (12-02 12:51): a screen peek failed
         # and the next look was skipped; a read-only step also runs when the failed step was itself read-only
         harmless = {"view", "read"} if turn.get("read_failed") else {"view"}
-        if turn.get("stopped") and not (turn.get("step_failed") and _risks(name, given) <= harmless):
+        corrected = _corrected(turn, name, given, asked_at)
+        if turn.get("stopped") and not corrected and not (turn.get("step_failed") and _risks(name, given) <= harmless):
             return (f"NOT DONE: this step was not run because an earlier step {turn['stopped']}. Tell the user "
                     "which step did not happen and that the rest was not done."), True
         before = set(conv.gate.pending)
         text, failed = await _run_step(conv, name, given)
+        if failed and text.startswith(NOT_RUN):  # F313: a call that never ran changed nothing: later steps still run
+            return text, failed
+        if corrected and not failed:  # F287: the corrected try worked, so the request goes on
+            for key in ("stopped", "step_failed", "read_failed", "failed_call"):
+                turn.pop(key, None)
         if failed:
+            if corrected or "failed_call" not in turn:  # a look that fails meanwhile is not the step to correct
+                turn["failed_call"] = {"name": name, "given": given, "at": time.monotonic(),
+                                       "tries": (turn["failed_call"]["tries"] + 1) if corrected else 0,
+                                       "refused": not text.startswith(("failed:", "error:"))}
             turn["stopped"], turn["step_failed"] = f"({name}) failed", True
             turn["read_failed"] = _risks(name, given) <= {"view", "read"}
         elif "NOT DONE YET" in text or text.startswith("NOT "):  # asked, or WhatsApp's own NOT SENT / NOT DONE
@@ -283,6 +331,23 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
                 for token in [t for t in conv.later if t not in conv.gate.pending]:  # expired questions
                     conv.later.pop(token, None)
         return text, failed
+
+
+# F313 (12-03 16:32): a wrong call ('studymode.break' as a scene name) blocked the right call after it, and the
+# dinner break never happened. A call that couldn't be turned into actions did nothing, so it stops nothing
+NOT_RUN = "error (nothing was done; call the right tool now)"
+CORRECTED_TRIES = 2  # F287: corrected tries of a failed step in one request
+CORRECTED_TOOLS = ("browser", "web")  # only where a wrong profile, tab or address is usual, and trying again is safe
+
+
+def _corrected(turn: dict, name: str, given: dict, asked_at: float) -> bool:
+    """F287 (12-02 22:38): is this call a corrected try of the step that failed (a wrong profile name), not the
+    request's next step? The same tool and op with other arguments, asked after the failure was known, at most
+    CORRECTED_TRIES times; never after a refusal, nor for a step that can't be taken back (a send, leaving a call)."""
+    failed = turn.get("failed_call")
+    return bool(failed and not failed["refused"] and failed["tries"] < CORRECTED_TRIES and asked_at >= failed["at"]
+                and name == failed["name"] and name in CORRECTED_TOOLS and given.get("op") == failed["given"].get("op")
+                and given != failed["given"] and _risks(name, given) <= {"view", "read", "change"})
 
 
 FOR_EVERYONE = re.compile(r"\bfor (?:everyone|everybody|all)\b", re.I)  # the owner's words that end a call for everyone
@@ -388,7 +453,7 @@ async def _run_step(conv, name: str, given: dict) -> tuple[str, bool]:
         # turn failed. The op and the argument names are logged, never the values (they may be your words)
         logger.warning("tool %s (%s) could not run: %s: %s (op %r, args %s)", name, orchestrator.answering(),
                        type(error).__name__, error, (given or {}).get("op", ""), sorted(given or {}))
-        return f"error: {error}", True
+        return f"{NOT_RUN}: {error}", True
     if isinstance(found, str):  # find_action (or an escalation that isn't possible): a plain answer
         return found, False
     # mutating actions run one by one, never together (Kayra: a concurrent batch once typed into

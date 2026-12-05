@@ -85,6 +85,14 @@ def temp_jarvis_home(tmp_path, monkeypatch):
     whatsapp_sort.ME.clear()  # D131: the owner's WhatsApp names (memory only) start unknown in every test
     whatsapp_sort.ME["names"] = set()
     orchestrator._STATE["focus"].clear()
+    # F126's Hindi words heard lately are module state: one test's words must never reach another's voice
+    import sys
+
+    from jarvis.stt import whisper
+
+    whisper.HEARD.clear()
+    if "jarvis.tts.hindi" in sys.modules:
+        sys.modules["jarvis.tts.hindi"].LEARNED.clear()
     from jarvis.actions import day
 
     day.forget_loaded()  # v1.35: today's totals belong to the previous test's data folder
@@ -110,6 +118,11 @@ def no_desktop(monkeypatch):
     from jarvis.brain.claude import agent
 
     monkeypatch.setattr(agent, "CLAUDE", ["false"])
+    # F301: the watcher's study judge never asks in the background (it would fail on "false" and rest the brain);
+    # tests/test_study_mode.py calls it with a fake answer
+    from jarvis.services import study_judge
+
+    monkeypatch.setattr(study_judge, "start", lambda seen, now=None: None)
     monkeypatch.setattr(hyprland, "SEND", lambda command: None)
     from jarvis.browser import obu
 

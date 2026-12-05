@@ -1,11 +1,18 @@
 """Study mode (v1.37, D203): a timed session that keeps you on study, without taking control away from you.
 
     studymode.start {minutes?, until?}   from now (study_mode.minutes when neither is said); a focus session too
-    studymode.stop {}                    ends it now, whenever you like: never locked
+    studymode.stop {reason?}             ends it; without a reason it first asks why (F303), and a second "stop"
+                                         within three minutes ends it anyway: never locked
     studymode.status {}                  "Study mode until 18:00, sir: 1 hour 20 minutes left. Two warnings so far."
     studymode.break {minutes?}           a break (study_mode.break_minutes): nothing is counted until it ends
-    studymode.allow {}                   "this is for study": the app or site in front counts as study until the end;
-                                         a playing lecture's course becomes a study word for good (F242)
+    studymode.allow / studymode.not_study  "this is for study" / "this isn't study": in actions/study_counts.py
+    (registered when this file is imported)
+    studymode.allow {}                   "this is for study": the site in front counts as study for good (F300), a
+                                         playing lecture's course becomes a study word (F242); any other window
+                                         (any app, a YouTube page) by its title for good (F301), and in study
+                                         mode the whole app until the session ends
+    studymode.not_study {}               "this isn't study": the window in front's title is not study, for good,
+                                         whatever the rules or Claude said (F302); never changes Work
     studymode.put_away {label, minutes}  the watcher's step (services/study_push.py): the distraction in front put away
     studymode.reopen {}                  the tabs put away during the last session opened again
 
@@ -31,6 +38,7 @@ with "this is for study". The session is kept in ~/.jarvis/data/study_mode.json,
 import json
 import re
 import time
+import unicodedata
 from datetime import datetime
 
 from jarvis.actions import browser, day, focus, study
@@ -41,6 +49,8 @@ from jarvis.hands import hyprland, media, tools
 
 MAX_MINUTES = 8 * 60  # like focus: a longer session is more likely a misheard number than a plan
 RESET_S = 120  # two minutes back on study and the drift count starts again
+ASK_WHY_S = 180  # F303: "why?" stands for three minutes; "stop study mode" again within them ends it
+JUST_END_S = 5 * 60  # F303: with five minutes or less left, "stop study mode" just ends it
 HIDDEN = "special:study"  # the hidden workspace windows are put away on
 CHROME_TITLE = re.compile(r" [-–] (?:Google Chrome|Chromium)$")
 NEUTRAL_APPS = ("jarvis", "screensaver")  # Jarvis's own windows and the screensaver never count as drifting
@@ -93,7 +103,10 @@ def label(seen: day.Seen) -> str:
     title = seen.key[1] if len(seen.key) > 1 else ""
     if seen.app == "Chrome" and title:
         # "Funny cats - YouTube - Google Chrome" -> "YouTube": most sites put their name last
-        return CHROME_TITLE.sub("", title).split(" - ")[-1].strip()[:40] or "Chrome"
+        name = CHROME_TITLE.sub("", title).split(" - ")[-1]
+        # F300: without marks that are no letter of their own ("َQuizHub" starts with an Arabic vowel sign)
+        name = "".join(c for c in name if unicodedata.category(c) != "Mn")
+        return name.strip()[:40] or "Chrome"
     return seen.app or "that window"
 
 
@@ -133,6 +146,8 @@ def counts_as(seen: day.Seen, session: dict, in_call: bool = False) -> str:
     app = seen.app.lower()
     if seen.kind == "none" or in_call or any(name in app for name in NEUTRAL_APPS):
         return "neutral"
+    if day.stored(seen) == "you:other":  # F302: you said this isn't study, so not even a PDF or an allowed app
+        return "drift"
     title = seen.key[1] if len(seen.key) > 1 else ""
     allowed = {str(a).lower() for a in (config.get("study_mode.allowed_apps") or [])}
     if seen.kind == "study" or app in allowed or label(seen).lower() in set(session.get("allowed") or []):
@@ -149,7 +164,7 @@ def step(session: dict, seen: day.Seen, kind: str, now: float) -> tuple | None:
     if now < float(session.get("break_until") or 0):
         return None  # on a break: nothing is counted
     drift = session.get("drift") or {}
-    if kind == "study":
+    if kind == "study" and seen.app != day.READER:  # F280: a put-away goes back to the assignment, not to its answer
         session["study_window"] = seen.key[0] if seen.key else session.get("study_window", "")
     if kind != "drift":
         if drift and kind == "study":
@@ -287,11 +302,32 @@ def ran_out(now: float | None = None) -> str:
 
 
 def _stop(args: dict) -> str:
-    """End the session now (always allowed: you stay in control)."""
+    """End the session, once you have said why. F303 (the owner, 12-04: "it won't ask why you are turning it off …
+    it's not that much strict"): "stop study mode" with no reason first asks why and says what is left; your answer
+    goes to Claude, which ends it for a real reason and pushes back once on a distraction (services/brain_turn.py).
+    Never locked (D203): a second "stop study mode" within ASK_WHY_S ends it, and so does one in the last minutes."""
     session = load()
     if not session or not active():
         return "You're not in study mode, sir."
+    now = time.time()
+    reason = str(args.get("reason") or "").strip()
+    left = float(session["until"]) - now
+    if not reason and left > JUST_END_S and not asked_why(now):
+        # 1. no reason yet: ask, and remember that it was asked (the next words are the answer)
+        session["asked_why"] = now
+        save(session)
+        return (f"Study mode has {day.spoken(left)} left, sir, until {_clock(session['until'])}. Why do you want to "
+                "stop? If it's a meal or a rest, I can give you a break instead.")
+    # 2. a reason, asked twice, or nearly over: it ends (the reason is kept in the session file, not said back)
+    session["stop_reason"] = reason or ("asked twice" if asked_why(now) else "nearly over")
+    session.pop("asked_why", None)
     return "Study mode off, sir: " + end(session)
+
+
+def asked_why(now: float | None = None) -> bool:
+    """Did Jarvis just ask why you want to stop study mode (F303)? Then your next words are the answer."""
+    session = load()
+    return active(now) and (now or time.time()) - float(session.get("asked_why") or 0) < ASK_WHY_S
 
 
 def _status(args: dict) -> str:
@@ -310,7 +346,7 @@ def _check_start(args: dict) -> None:
     _end_at(args, time.time())
 
 
-# ---------- break and "this is for study" ----------
+# ---------- a break ----------
 
 def _break(args: dict) -> str:
     """A break: nothing is counted until it ends (the watcher says when it is over)."""
@@ -323,42 +359,6 @@ def _break(args: dict) -> str:
     session.update(break_until=time.time() + minutes * 60, break_said=False, drift={})
     save(session)
     return f"A {minutes}-minute break, sir. I'll call you back at {_clock(session['break_until'])}."
-
-
-def _allow(args: dict) -> str:
-    """'This is for study': the app or site in front counts as study until the session ends.
-    F242 (11-30 01:23): for a video playing in the browser, allowing all of "YouTube" was too broad and was
-    forgotten at the session's end; the video's course is added to worktime.study_words instead, for good."""
-    session = load()
-    if not active():
-        return "You're not in study mode, sir."
-    seen = day.look()
-    session["drift"] = {}
-    if course := _playing_course(seen):
-        words = [str(w) for w in config.get("worktime.study_words") or []]
-        if course.lower() not in {w.lower() for w in words}:
-            config.set_value("worktime.study_words", words + [course])
-        day.forget_look()  # the window in front is looked at again, now with the new word
-        save(session)
-        return f"Noted, sir: {course} counts as study from now on."
-    name = label(seen)
-    session["allowed"] = sorted(set(session.get("allowed") or []) | {name.lower()})
-    save(session)
-    return f"Noted, sir: {name} counts as study until this session ends."
-
-
-def _allow_snapshot(args: dict) -> dict:
-    """The study words and the session's allowed apps before a "this is for study" (undo puts them back)."""
-    return {"words": list(config.get("worktime.study_words") or []), "allowed": list(load().get("allowed") or [])}
-
-
-def _allow_undo(args: dict, before: dict) -> None:
-    """Undo "this is for study": the study words and the allowed apps as they were."""
-    config.set_value("worktime.study_words", before["words"])
-    session = load()
-    session["allowed"] = before["allowed"]
-    save(session)
-    day.forget_look()
 
 
 # ---------- putting a distraction away ----------
@@ -419,18 +419,21 @@ register(Spec(kind="studymode.start", title="Start study mode", risk="change", r
                     "until": "or the clock time it ends: epoch seconds or \"16:00\" (optional)"},
               example={"minutes": 9999}))  # refused by the check: the usertest never starts a session
 register(Spec(kind="studymode.stop", title="End study mode", risk="change", run=_stop,
-              describe=lambda a: "end study mode", example={}))
+              describe=lambda a: "end study mode" + (f" ({a['reason']})" if a.get("reason") else ""),
+              args={"reason": "optional: why the user stops, in their words (without one, it asks why first)"},
+              example={}))
 register(Spec(kind="studymode.status", title="How study mode is going", risk="read", run=_status,
               describe=lambda a: "say how long study mode has left", example={}))
 register(Spec(kind="studymode.break", title="A break from study mode", risk="change", run=_break,
               describe=lambda a: f"a {a.get('minutes') or config.get('study_mode.break_minutes')}-minute study break",
               args={"minutes": "how long (optional)"}, example={"minutes": 999}))
-register(Spec(kind="studymode.allow", title="Count the app in front as study", risk="change", run=_allow,
-              describe=lambda a: "count the window in front as study (a playing lecture's course, for good)",
-              snapshot=_allow_snapshot, undo=_allow_undo, example={}))
 register(Spec(kind="studymode.put_away", title="Put the distraction in front away", risk="change", run=_put_away,
               describe=lambda a: f"put {a.get('label') or 'the window in front'} away and go back to study",
               args={"label": "its spoken name", "minutes": "how long you were on it"},
               example={"label": "YouTube", "minutes": 15}))  # refused outside a session: the usertest changes nothing
 register(Spec(kind="studymode.reopen", title="Open the tabs study mode put away", risk="change", run=_reopen,
               describe=lambda a: "open the tabs study mode put away again", example={}))
+
+# "this is for study" and "this isn't study" live in their own file (size limit); importing it here registers them
+# wherever study mode is used. At the end on purpose: study_counts uses this file's names, all defined by now.
+from jarvis.actions import study_counts  # noqa: E402, F401

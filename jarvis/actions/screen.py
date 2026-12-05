@@ -84,12 +84,10 @@ def _picture() -> str:
     (privacy.screen_to_cloud), the window is private (password manager, bank, sign-in …), or no picture came."""
     if str(config.get("privacy.screen_to_cloud")) != "always":
         return ""
-    window = screen._target() or {}
-    title = str(window.get("title", ""))
-    if screen.PRIVATE_WINDOW.search(f"{window.get('class', '')} {title}"):
+    if screen.target_is_private():
         return ""
     try:
-        image, _title = screen.window_picture("jpeg")
+        image, title = screen.window_picture("jpeg")
     except (tools.Unavailable, RuntimeError, OSError) as error:
         logger.warning("no window picture, reading its text instead: %s", error)
         return ""

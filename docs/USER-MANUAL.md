@@ -79,7 +79,8 @@ All commands are run in the Jarvis folder (`~/Documents/Jarvis`).
 turns to "listening", then "thinking", then speaks. Pressing Super+Z while Jarvis talks interrupts it.
 
 **Keyboard shortcuts (D218)**, all changeable in the web UI's **Settings → Shortcuts**: Super+Z talk, Super+A
-stop everything, Super+Y yes, Super+Shift+J the web UI, Super+Shift+R the answer reader. Click Change and press the
+stop everything, Super+Y yes, Super+Shift+J the web UI, Super+Shift+R the answer reader (press it again to close the
+reader, D236). Click Change and press the
 new keys (Escape cancels), or type them ("Super + Alt + R"); Off turns one off, Reset brings its first key back. A
 shortcut needs Super, Ctrl or Alt, and one that Omarchy or another Jarvis shortcut already uses is refused, with what
 uses it. The new key works at once. (Once after updating: `python setup.py --desktop`, so Hyprland reads them.)
@@ -537,8 +538,8 @@ Two commands in one sentence ("switch to workspace 5 and open WhatsApp") run in 
 **Anything else** (questions, chat, "move all my browser windows to workspace 3", "what's 15% of 2400"):
 Claude answers and acts through the same tools and safety gate.
 
-**Hard thinking**: start with "think step by step", "solve this", "work it out" → Sonnet answers
-(see [section 7](#7-the-brains)).
+**Questions** (an assignment or quiz question, a concept, "think step by step", "solve this", the question on your
+screen): the model you chose for questions answers, Sonnet unless you change it (see [section 7](#7-the-brains)).
 
 ---
 
@@ -615,9 +616,12 @@ Jarvis picks the fastest one that can answer:
 1. **Control words and instant rules**: under 1 ms (sections 4 and 5).
 2. **Learned shortcuts**: sentences Claude answered the same way 3 times (Memory page).
 3. **Claude Haiku**: everything else, through your `claude` login. ~1 s to the first words.
-4. **Claude Sonnet**: hard requests ("think step by step", "solve this") or when Haiku hands it over. Turn it
-   off in Settings → Brain → Sonnet (or `python run.py ctl set brain.sonnet false`): Haiku then does
-   everything, the screen agent included.
+4. **Questions**: assignment, quiz and exam questions, concepts to explain, "think step by step", "solve this", and
+   the question on your screen go to the model you choose in Settings → Brain → **Questions** (web UI and phone):
+   **Haiku or Sonnet**, effort **low, medium or high** (Sonnet and medium unless you change it; D226). Or
+   `python run.py ctl set brain.question_model haiku` and `brain.question_effort high`. More effort answers later.
+   Haiku hands a question it notices itself to Sonnet when Sonnet is chosen. "Sonnet for other work" on the same page
+   is only the screen agent's second look and research reports.
    Jarvis says "Let me think about that.", speaks a short answer, and opens the full worked answer in the
    **answer reader** (D214, D216, D217): a window beside the hover bot (on the side with room, like its bubble)
    that stays until you close it (its X). It moves with the bot: drag the bot and the reader follows. Drag the grip
@@ -625,12 +629,22 @@ Jarvis picks the fastest one that can answer:
    hear the short answer first (for a multiple-choice question, which option is right). It is formatted like a chat app's answer, with headings, numbered steps, tables, code
    and real formulas (fractions, sums, integrals); scroll it while you work, step back with ‹ › through your last
    20 answers, Copy puts the text (with its LaTeX) on the clipboard. A new answer replaces what it shows. It
-   doesn't take the keyboard, so your typing stays where it was. Open it again with **Super+Shift+R**, by saying
+   doesn't take the keyboard when it opens, so your typing stays where it was; like any window, it takes the
+   focus when you move the pointer onto it, even over a fullscreen window (F295: without the focus it scrolled
+   late, in jumps). Open it again with **Super+Shift+R** (or the key you set; pressed while the reader is open,
+   it closes it, D236), by saying
    "show the answer" (or "open the answer panel"), or `python run.py ctl reader`.
+   **Trial (D229):** the reader is now drawn by Quickshell, like the hover bot, instead of a Chrome window: the same
+   card and buttons, real formulas, no scrollbar, above a fullscreen window too; the touchpad scrolls smoothly and
+   naturally: the text follows your fingers and stops when they stop. Code sits in a rounded box with coloured
+   words, and its lines never wrap: a long line scrolls sideways when you swipe sideways over the box (F297).
+   Tables have faint lines; in a narrow reader each row shows as a bold title with its other cells beside their
+   column names (F298). Click in it to select text (Ctrl+C copies the part). Don't like it? `python run.py ctl set ui.reader web`
+   brings the Chrome window back.
    The answer is also on the **Chat page** and saved in `~/.jarvis/data/answers/`. Every study question (a concept,
    an assignment or quiz question, "how to calculate …") gets a full answer, taught in detail with worked examples;
-   "just the concept" keeps the answer to your own question back. With Sonnet off, Haiku writes it.
-   - For a hard question **about your screen** ("solve the question on my screen") it asks *"Send a
+   "just the concept" keeps the answer to your own question back. The model chosen for questions writes it.
+   - For a question **about your screen** answered by Sonnet ("solve the question on my screen") it asks *"Send a
      picture of … to Claude?"*: only your yes sends it (Settings → *Picture of your window*: ask /
      always / never).
 In v1 **only Claude answers** (D181, 2026-11-26). If Claude can't answer (usage limit, no internet), Jarvis
@@ -749,7 +763,7 @@ opens the panel from a key. Keys in the panel: arrows / hjkl, Enter, Esc, and **
 | Speaking up | speak up on / off, every kind Jarvis may bring up (in the phone's groups), the daily study goal |
 | (every page) | the status (top right) and the footer's wide buttons, each with its icon and name: Turn on/off, Restart, Web UI, Log, History, Memory, Settings |
 | Character | Jarvis, Panda, Owl or Penguin (switches live; with "voice follows character" it also changes voice and says hello); bubble, sleep animation, calm animations, show in screen shares, fade, size, show/hide, reset place |
-| Voice | the 10 voices (click = hear it), speed; push-to-talk or hands-free, enrol your voice, follow-up seconds, the speech engine |
+| Voice | the 10 voices (click = hear it), speed, quality; push-to-talk or hands-free, enrol your voice, follow-up seconds, the speech engine |
 | Brain | model, effort, manner, window pictures, safety level, who can answer now, today's numbers |
 | Phone | phone access on / off (and the Wi-Fi and Tailscale addresses phones reach), **Pair a phone** (a QR for the app, valid 2 minutes; when the phone sends its code, check the 6 digits match and Confirm or Refuse), the paired phones (connected now or when last seen) with Remove for each |
 
@@ -762,11 +776,13 @@ Change settings in the web UI, by voice (voice, speed, safety level), or with
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `voice.name` / `speed` | M1 / 1.0 | voice F1–F5 (Imogen, Maeve, Pippa, Hadley, Harper), M1–M5 (Edwin, Toby, Hugh, Miles, Preston); speed 0.8–1.25 (D178: Phonon) |
+| `voice.name` / `speed` / `steps` | M1 / 1.0 / 8 | voice F1–F5 (female), M1–M5 (male); speed 0.8–1.4; quality: 2 fast, 4 balanced, 8 best (D227: Supertonic 3, Hindi and English) |
 | `safety.level` | task | ask / task / free |
 | `stt.keep_open_s` | 30 | seconds the cloud connection stays open after you speak, so the next answer starts at once (0 = close at once; no audio is sent while it waits) |
 | `brain.enabled` | true | any AI brain at all |
-| `brain.model` / `effort` / `persona` | haiku / low / jarvis | Claude's model, effort (low = complex requests such as study questions or "check the bugs" are answered at medium, D224), manner (jarvis / plain) |
+| `brain.model` / `effort` / `persona` | haiku / low / jarvis | Claude's model, effort (low = complex requests such as "check the bugs" are answered at medium, D224; questions have their own, below), manner (jarvis / plain) |
+| `brain.question_model` / `question_effort` | sonnet / medium | who answers questions (haiku / sonnet) and how long it thinks (low / medium / high), D226 |
+| `brain.sonnet` | true | Sonnet for the screen agent's second look and research reports (off: Haiku) |
 | `brain.providers` | claude, groq | the order brains are tried |
 | `brain.groq` | false | Groq as the backup brain (paused in v1: Claude only, D181) |
 | `privacy.screen_to_cloud` | ask | may Sonnet see a picture of your window: ask / always / never |
@@ -774,6 +790,7 @@ Change settings in the web UI, by voice (voice, speed, safety level), or with
 | `handsfree.verify_voice`, `voice_accept`, `voice_reject` | true, 0.55, 0.40 | your-voice check and its thresholds |
 | `user.name` | your login name | how Jarvis greets you |
 | `ui.port`, `ui.chrome_profile` | 28653, Default | web UI port; the Chrome profile its app window opens in |
+| `ui.reader` | quickshell | the answer reader: quickshell (a Quickshell card, the D229 trial) or web (the Chrome window) |
 | `companion.enabled`, `companion.character` | true, jarvis | show the desktop character; which one: jarvis, panda, owl, penguin (an old auren, veyra or orb shows Jarvis) |
 | `companion.bubble`, `sleep_animation`, `calm`, `voice_follows` | true, false, false, true | the bubble; breathing while asleep (~6 % CPU); calm animations; picking a character also picks its voice |
 | `companion.size` | medium | how big the character is: small, medium or large (changes at once) |

@@ -447,3 +447,41 @@ def test_no_picture_falls_back_to_the_text(monkeypatch):
     monkeypatch.setattr(hands_screen, "window_picture", lambda fmt="png": (_ for _ in ()).throw(RuntimeError("grim")))
     message = run(Gate().submit(Action("screen.read", {"full": True, "picture": True}, "claude"))).message
     assert message == "broken" and reads
+
+
+# ---------- F284: every question about the screen gets a new look ----------
+
+def test_every_question_about_the_screen_gets_a_new_look(monkeypatch):
+    """F284 (12-02 19:34, 19:42): a second and a third question on the screen were answered from the first one's
+    picture (no tool ran). The turn itself now tells the brain that an earlier look is old."""
+    from jarvis.brain import orchestrator
+    from jarvis.services import brain_turn
+
+    async def nothing(*args, **kwargs):
+        """No Hindi was heard; the brain's answer is not under test."""
+        return ""
+    monkeypatch.setattr(brain_turn.whisper, "hindi_heard", nothing)
+    monkeypatch.setattr(brain_turn, "answer", nothing)
+
+    def told(text: str) -> bool:
+        """Was this turn told to look at the screen now?"""
+        monkeypatch.setitem(orchestrator._STATE, "notes", [])
+        run(brain_turn.think(None, text, "voice"))
+        return brain_turn.LOOK_NOW in orchestrator._STATE["notes"]
+
+    for said in ("Tell me something about this question. Basically the options, why my options are wrong.",
+                 "tell me the incorrectness of the question on my screen",
+                 "Check out the current question and their options and tell me about the concept",
+                 "Tell me the concept about these options.", "And what about this question on my screen?",
+                 "why is my selected option wrong"):
+        assert told(said), said
+    for said in ("What is a thin server?", "share my screen", "take a screenshot of the screen", "open whatsapp",
+                 "what does codex say about this error"):  # the coding desk has no screen tool
+        assert not told(said), said
+
+
+def test_the_prompt_says_an_earlier_look_is_old():
+    from jarvis.brain.claude.prompts import FULL_ANSWER
+    words = " ".join(FULL_ANSWER.split())
+    assert "even if you looked a moment ago" in words
+    assert "unless a picture came with this very request" in words  # D226: Sonnet looked twice (~3 s)

@@ -33,8 +33,8 @@ String? Function(String) checkWhole(int min, int max) => (v) {
 
 // ---------- Voice ----------
 
-/// The ten voices (▶ plays a sample on the PC; each tile shows its Phonon name, D178), how fast, and out loud or
-/// text only.
+/// The ten voices (▶ plays a sample on the PC; Male / Female), how fast, the quality (D227), and out
+/// loud or text only.
 /// F167: the voices are two equal columns, Female and Male, one tile per voice (they wrapped into ragged rows).
 class VoiceSection extends StatelessWidget {
   const VoiceSection(this.d, {super.key});
@@ -62,7 +62,7 @@ class VoiceSection extends StatelessWidget {
         padding: const EdgeInsets.only(left: 14, right: 4),
         child: Row(children: [
           if (on) ...[Icon(AppIcons.check, size: 16, color: ink), const SizedBox(width: 6)],
-          Expanded(child: Text(d.voiceNames[v] ?? voiceName(v), overflow: TextOverflow.ellipsis,
+          Expanded(child: Text(voiceName(v), overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: ink))),
           IconButton(tooltip: 'Hear ${voiceName(v)}', visualDensity: VisualDensity.compact,
               onPressed: () => d.run('audition', {'voice': v}),
@@ -96,8 +96,7 @@ class VoiceSection extends StatelessWidget {
         SliderTheme(
           data: SliderTheme.of(context).copyWith(tickMarkShape: SliderTickMarkShape.noTickMark,
               activeTrackColor: look.strongA, thumbColor: look.strongA, overlayColor: look.strongA.withValues(alpha: 0.12)),
-          // D178: Phonon's speed reaches 1.25x (beyond that it gets slower again)
-          child: Slider(value: speed.clamp(0.8, 1.25), min: 0.8, max: 1.25, divisions: 9, onChanged: (_) {},
+          child: Slider(value: speed.clamp(0.8, 1.4), min: 0.8, max: 1.4, divisions: 12, onChanged: (_) {},
               onChangeEnd: (v) => d.set('voice.speed', double.parse(v.toStringAsFixed(2)))),
         ),
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
@@ -105,6 +104,9 @@ class VoiceSection extends StatelessWidget {
           Text('Faster', style: TextStyle(fontSize: 12, color: look.ink3)),
         ]),
         const SizedBox(height: 6),
+        ChoiceRow<int>(label: 'Quality', help: 'Best sounds clearer and answers a little later', choices: const [
+          Choice(2, 'Fast', AppIcons.bolt), Choice(4, 'Balanced', AppIcons.speed), Choice(8, 'Best', AppIcons.hourglass)],
+            value: (d['voice.steps'] as num?)?.toInt() ?? 8, onChanged: (v) => d.set('voice.steps', v)),
         SwitchRow(label: 'Speak replies out loud', help: 'Off: text only',
             value: d['voice.enabled'] != false, onChanged: (v) => d.set('voice.enabled', v)),
       ]),
@@ -164,7 +166,7 @@ class HandsFreeSection extends StatelessWidget {
 
 // ---------- Brain ----------
 
-/// Claude: on or off, model, effort, manner and Sonnet; memory; and who can answer now. Screen pictures are in
+/// Claude: on or off, model, effort, manner and Sonnet; who answers questions (D226); memory; and who can answer now. Screen pictures are in
 /// Safety and privacy (D184).
 class BrainSection extends StatelessWidget {
   const BrainSection(this.d, {super.key});
@@ -187,8 +189,18 @@ class BrainSection extends StatelessWidget {
         ChoiceRow<String>(label: 'Manner', choices: const [Choice('jarvis', 'Jarvis', AppIcons.face),
           Choice('plain', 'Plain', AppIcons.notes)],
             value: '${d['brain.persona'] ?? 'jarvis'}', onChanged: (v) => d.set('brain.persona', v)),
-        SwitchRow(label: 'Sonnet for hard requests', help: 'Off: Haiku does everything',
+        SwitchRow(label: 'Sonnet for other work', help: 'The screen agent and research reports (off: Haiku)',
             value: d['brain.sonnet'] != false, onChanged: (v) => d.set('brain.sonnet', v)),
+      ]),
+      Group('Questions', [
+        ChoiceRow<String>(label: 'Answered by', help: 'Assignments, quizzes, concepts, the question on your screen',
+            choices: const [Choice('haiku', 'Haiku', AppIcons.bolt), Choice('sonnet', 'Sonnet', AppIcons.brain)],
+            value: '${d['brain.question_model'] ?? 'sonnet'}', onChanged: (v) => d.set('brain.question_model', v)),
+        ChoiceRow<String>(label: 'Effort', help: 'More thinks longer and answers later', choices: const [
+          Choice('low', 'Low', AppIcons.speed), Choice('medium', 'Medium', AppIcons.hourglass),
+          Choice('high', 'High', AppIcons.hourglass)],
+            value: '${d['brain.question_effort'] ?? 'medium'}',
+            onChanged: (v) => d.set('brain.question_effort', v)),
       ]),
       Group('Memory', [
         SwitchRow(label: 'Memory', help: 'Remembered facts go with each request',

@@ -70,7 +70,7 @@ and [BUILD-ORDER](overview/BUILD-ORDER.md); each step's details are in [updates/
 
 | Feature | What it does | Use | Step |
 |---|---|---|---|
-| **Local voice (Phonon, D178)** | 10 voices (F1–F5, M1–M5: Imogen, Maeve, Pippa, Hadley, Harper, Edwin, Toby, Hugh, Miles, Preston), on your CPU, no cloud. English only. A short reply starts in ~0.6 s; long answers are spoken while still being written. | A fast, private voice. | v1.5, v1.12 |
+| **Local voice (Supertonic 3, D227)** | 10 voices (F1–F5, M1–M5), on your CPU, no cloud. Hindi and English. Quality: Fast, Balanced or Best. A short reply starts in ~0.6 s; long answers are spoken while still being written. | A fast, private voice. | v1.5, v1.12 |
 | **Voice by voice** | "speak faster / slower / normal speed", "use a female voice", "voice F2". Undo works. | Change how it sounds without settings. | v1.11 |
 | **Earcons** | Short sounds for listening, done, failed, question, stop. | "Done." isn't spoken after every volume change. | v1.5, v1.10 |
 | **Repeat** | "say that again". | You missed it. | v1.7 |

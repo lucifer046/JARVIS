@@ -204,7 +204,7 @@ def test_corrected_names_are_sent_first():
     repair.save_vocabulary(["Alpha", "Bravo", "Charlie", "Delta"])
     for meant in ("Charlie", "Delta", "Charlie", "Gone"):  # Gone was removed from the list: never sent
         history.append_jsonl("corrections.jsonl", {"heard": "x", "meant": meant})
-    assert repair.keyterms() == ["Charlie", "Delta", "Alpha", "Bravo"]
+    assert repair.keyterms()[:4] == ["Charlie", "Delta", "Alpha", "Bravo"]  # then the study words (F305)
 
 
 def test_replay_shows_what_changed(capsys):

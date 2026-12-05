@@ -34,24 +34,29 @@ _RESTING: dict[str, tuple[float, str]] = {}  # brain -> (until, why)
 
 
 def chain(hard: bool = False, coding: bool = False) -> list[str]:
-    """The brains to try, in order. A hard request tries Sonnet first (T3); a coding-agent request the coding desk
-    (D182); then the normal chain (so a failure before the answer starts falls back to Jarvis's own Haiku)."""
+    """The brains to try, in order. A question for Sonnet (D226) tries it first (T3); a coding-agent request the coding
+    desk (D182); then the normal chain (so a failure before the answer starts falls back to Jarvis's own Haiku)."""
     order = [p for p in config.get("brain.providers") if p in ("claude", "groq")]  # an old "local" is ignored (D181)
     first = ["sonnet"] if hard else ["coding"] if coding else []
     return (first if "claude" in order else []) + order
 
 
 def sonnet_on() -> bool:
-    """Is Sonnet in use? brain.sonnet = false pauses it: Haiku then does everything (D148)."""
+    """Does Sonnet do the screen agent's second look and research? brain.sonnet = false: Haiku does them (D148)."""
     return bool(config.get("brain.sonnet"))
+
+
+def questions_sonnet() -> bool:
+    """Does Sonnet answer questions (D226)? Its own setting: brain.sonnet doesn't matter for them."""
+    return config.get("brain.question_model") == "sonnet"
 
 
 def unavailable(provider: str) -> str:
     """'' if this brain may be tried now, else why not (said plainly, never guessed)."""
     if not config.get("brain.enabled"):
         return "my brains are switched off (brain.enabled)"
-    if provider == "sonnet" and not sonnet_on():
-        return "Sonnet is paused (brain.sonnet): Haiku answers"
+    if provider == "sonnet" and not sonnet_on() and not questions_sonnet():
+        return "Sonnet is off (brain.question_model, brain.sonnet): Haiku answers"
     if provider == "groq" and not config.get("brain.groq"):
         return "Groq is paused (brain.groq)"  # D181: Claude only in v1, Groq kept for later
     until, why = _RESTING.get(provider, (0.0, ""))

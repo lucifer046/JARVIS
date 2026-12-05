@@ -4,7 +4,7 @@ This is the ONLY brain file the rest of Jarvis imports (AGENTS.md §3). Each bra
 tried fastest first:
   T0  fastpath/     control words (v1.7), exact desktop rules (v1.10), learned (v1.13)    < 1 ms
   T2  claude/       Haiku agent with tools (v1.12)                                         1-4 s
-  T3  claude/       Sonnet, a separate process for hard requests (v1.14)                    several s
+  T3  claude/       Sonnet, a separate process for questions, when chosen (v1.14, D226)     several s
       claude/       the coding desk: its own process for coding-agent requests (v1.34, D182)  1-4 s
       chat_api.py   Groq, the backup brain when Claude can't answer (v1.14; paused in v1, D181)
 Which model brain answers, and who is resting after a failure, is decided by router.py.
@@ -31,7 +31,8 @@ from jarvis.brain.claude import tools as claude_tools
 from jarvis.brain.claude.agent import BrainError, Claude, Vision, oneshot
 from jarvis.brain.claude.prompts import FULL_MARK
 from jarvis.brain.fastpath import control, hinglish, learned, rules
-from jarvis.brain.requests import SCREEN, is_coding, is_hard, is_study, needs_thought, wants_screen
+from jarvis.brain.requests import SCREEN, about_screen, is_coding, is_question, is_study, needs_thought
+from jarvis.browser import profiles
 from jarvis.core import config, log
 from jarvis.hands import hyprland
 from jarvis.hands import tools as hand_tools
@@ -41,14 +42,14 @@ ESCALATE = claude_tools.ESCALATE  # Haiku's "hand this to Sonnet" tool (services
 untrusted = claude_tools.untrusted  # wrap outside text as data for a model (a fake closing tag is disarmed)
 SCREEN_TOOL = claude_tools.SCREEN  # the screen tool: op agent is the conversation's (services/screen_agent.py)
 WHATSAPP = claude_tools.WHATSAPP  # the WhatsApp tool (services/whatsapp.py handles it; sends go through the gate)
-__all__ = ["BrainError", "FULL_MARK", "SCREEN", "is_study", "wants_screen"]  # used through this file only
+__all__ = ["BrainError", "FULL_MARK", "SCREEN", "about_screen", "is_question", "is_study"]  # used through here only
 
 
 @dataclass
 class Decision:
     """Who answers a request, and with what."""
     tier: str  # "control" | "rule" | "learned" (T0) | "agent" (a model brain) | "placeholder"
-    action: str  # control: cancel, yes … ; rule/learned: an action kind or "say"; agent: "sonnet" when hard
+    action: str  # control: cancel, yes … ; rule/learned: an action kind or "say"; agent: "sonnet" for its questions
     text: str  # the request as heard or typed
     arg: str = ""  # extra detail for some control words: the corrected name for "correct"
     args: dict = field(default_factory=dict)  # rule: the action's arguments ("say": {"text": reply})
@@ -59,8 +60,10 @@ class Decision:
 # the brains (made on first use), news for them, the last thing acted on, and who is answering now
 _STATE: dict = {"claude": None, "sonnet": None, "coding": None, "groq": None, "notes": [], "target": None,
                 "answering": None, "focus": {},  # focus: name -> (text, until), see focus()
+                "untold": {"claude": [], "sonnet": []},  # what each was not told yet of the other's answers, D226
                 "desk_asked": 0.0}  # F205: until when an answer goes back to the coding desk that asked
 DESK_ANSWER_S = 90  # how long the coding desk's question stays open ("which project?" ... "it's workspace 2")
+UNTOLD_EXCHANGES, UNTOLD_CHARS = 3, 2000  # D226: how much one model is told of the other's answers
 FOLLOW_UP_S = 120  # "close it" means the last window/app Jarvis acted on, for this long after the action
 
 def decide(text: str) -> Decision:
@@ -77,7 +80,7 @@ def decide(text: str) -> Decision:
     found = _hinglish_or_parts(text) or _scene(text)
     if isinstance(found, Decision):
         return found
-    hard = is_hard(text)
+    hard = questions_sonnet() and is_question(text)
     return Decision("placeholder" if unavailable(hard) else "agent", "sonnet" if hard else "", text)
 
 
@@ -242,13 +245,8 @@ async def _ask(provider: str, text: str, run_tool, picture: bytes | None):
     snap = await asyncio.get_running_loop().run_in_executor(None, coding_snapshot if provider == "coding" else snapshot,
                                                             text)
     if provider in router.SAME_PLAN:
-        carry = ""
-        if provider == "sonnet" and _STATE["claude"] is not None and _STATE["claude"].recent:
-            carry = "Earlier in this conversation (with the quicker model):\n" + "\n".join(
-                f"User: {you}\nAssistant: {me}" for you, me in _STATE["claude"].recent) + "\n\n"
-        # D224: only Haiku's own complex requests get more thinking; the coding desk and Sonnet keep their effort
-        events = brain.ask(text, snap, picture if provider == "sonnet" else None, carry,
-                           think=provider == "claude" and needs_thought(text))
+        events = brain.ask(text, snap, picture if provider == "sonnet" else None, _untold(provider),
+                           effort=_effort(provider, text))
     else:
         events = brain.ask(text, snap, run_tool)
     # F30 (reproduced 2026-11-21): a turn cut off while its answer was being spoken left this generator paused
@@ -257,6 +255,30 @@ async def _ask(provider: str, text: str, run_tool, picture: bytes | None):
     async with contextlib.aclosing(events):
         async for event in events:
             yield event
+    if provider in _STATE["untold"] and brain.recent:  # D226: the other model is told this on its next request
+        other = _STATE["untold"]["sonnet" if provider == "claude" else "claude"]
+        other[:] = [*other[1 - UNTOLD_EXCHANGES:], brain.recent[-1]]
+
+
+def _untold(provider: str) -> str:
+    """D226: Haiku and Sonnet are two processes: what the other one answered since this one last spoke, so "and why
+    not B?" after Sonnet's answer makes sense to Haiku. Told once; '' when there is nothing new."""
+    news = _STATE["untold"].get(provider) or []
+    if not news:
+        return ""
+    lines = "\n".join(f"User: {you}\nAssistant: {me[:UNTOLD_CHARS]}" for you, me in news)
+    news.clear()
+    return f"Earlier in this conversation (another model answered):\n{lines}\n\n"
+
+
+def _effort(provider: str, text: str) -> str:
+    """The effort for one request ('' = the process's own). A question: brain.question_effort, whichever model answers
+    it (D226). Haiku's other complex requests: medium, unless brain.effort is higher (D224). Coding desk: its own."""
+    if provider == "sonnet" or provider == "claude" and is_question(text):
+        return str(config.get("brain.question_effort"))
+    if provider == "claude" and needs_thought(text) and config.get("brain.effort") == "low":
+        return "medium"
+    return ""
 
 
 async def ask_once(system: str, text: str, model: str = "haiku") -> str:
@@ -302,8 +324,13 @@ async def look(seeing: Vision, text: str, image: bytes, media: str, hard: bool =
 
 
 def sonnet_on() -> bool:
-    """Is Sonnet in use (brain.sonnet)? When paused, Haiku answers everything (D148)."""
+    """Does Sonnet do the screen agent's second look and research (brain.sonnet, D148)? Else Haiku does them."""
     return router.sonnet_on()
+
+
+def questions_sonnet() -> bool:
+    """Does Sonnet answer questions (brain.question_model, D226)?"""
+    return router.questions_sonnet()
 
 
 def answering() -> str | None:
@@ -312,8 +339,8 @@ def answering() -> str | None:
 
 
 def can_escalate() -> bool:
-    """May the answering brain hand its request to Sonnet? Only Haiku, and only if Sonnet can answer."""
-    return _STATE["answering"] == "claude" and not router.unavailable("sonnet")
+    """May the answering brain hand its request to Sonnet? Only Haiku, and only if Sonnet answers questions (D226)."""
+    return _STATE["answering"] == "claude" and questions_sonnet() and not router.unavailable("sonnet")
 
 
 def settings_changed() -> None:
@@ -328,6 +355,8 @@ def fresh() -> None:
     exchanges carried) and "it"/"that" no longer point at the last thing acted on. Rests are kept."""
     for process in _processes():
         process.stale = True
+    for news in _STATE["untold"].values():
+        news.clear()
     _STATE["target"] = None
 
 
@@ -341,6 +370,7 @@ async def housekeeping() -> None:
     """Once a minute: let an idle Claude process exit (D47)."""
     for process in _processes():
         if process.idle_too_long():
+            process.keep_recent()  # F310: the next question still knows the last few exchanges
             await process.close(f"unused for {config.get('brain.idle_minutes')} minutes")
 
 
@@ -448,6 +478,15 @@ def coding_snapshot(_text: str = "") -> str:
             + (untrusted(lines, "coding agents") if lines else "no coding agents are running") + "</snapshot>")
 
 
+def _front_profile(window) -> str:
+    """' in the Work profile' for a Chrome window, '' for any other (F290: Claude took Chrome's own label "School" for a
+    profile name). From Chrome's saved sessions: a few milliseconds, in snapshot's worker thread."""
+    if window.app != "google-chrome":  # an installed app's window (WhatsApp) is not a page to open things in
+        return ""
+    found = profiles.holding(re.sub(r" - Google Chrome$", "", window.title).strip())
+    return f" in the {found.name} profile" if found else ""
+
+
 def snapshot(text: str = "") -> str:
     """What Claude should know right now (time, focused window, workspace, news since, and the memories that fit
     `text`, v1.24), as data."""
@@ -459,7 +498,7 @@ def snapshot(text: str = "") -> str:
         window = hyprland.active()
         parts.append(f"workspace: {hyprland.current_workspace()}")
         if window:
-            parts.append(f"focused: {window.app} \"{window.title[:80]}\"")
+            parts.append(f"focused: {window.app} \"{window.title[:80]}\"{_front_profile(window)}")
     except (hand_tools.Unavailable, RuntimeError):
         pass  # no Hyprland (tests, another desktop): time only
     for text, until in list(_STATE["focus"].values()):  # F2: what "that group" means (until it runs out)

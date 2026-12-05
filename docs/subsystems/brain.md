@@ -21,7 +21,7 @@ committed utterance
   │     ├─ novel / multi-step / browser / "do this on the page" ─► T2
   │     └─ hard reasoning (assignment on screen, math, code, long analysis) ─► T3
   T2  Haiku 5.5 agent loop (claude -p, MCP tools, low effort, medium for complex requests: D224)       Auren brain
-  T3  Sonnet 5.5 agent (on-demand process, higher effort)           escalation
+  T3  Sonnet 5.5 agent (on-demand process, brain.question_effort)   questions, when chosen (D226)
   │
   ▼
 typed Action  ──► policy gate (ALLOW/CONFIRM/DENY + tokens)  ──► executor ──► verify ──► speak
@@ -34,6 +34,9 @@ Why this beats both originals:
 ### Escalation to Sonnet (T3)
 
 > **D148 (2026-11-21):** `brain.sonnet = false` pauses Sonnet: hard requests, escalation, the screen agent's second look and research reports all use Haiku, and no picture is asked for. Since F262 (2026-12-01) Haiku then also writes the full worked answer for the answer reader (D214) itself, with the same rules as Sonnet.
+
+> **D226 (2026-12-02):** questions have their own model and effort (`brain.question_model`, `brain.question_effort`; Settings → Brain → Questions). The triggers below go to Sonnet only when it is chosen, and study questions do too; `brain.sonnet` now decides only the screen agent's second look and research. Each model is told what the other answered.
+
 Triggers (any):
 1. Voice/typed "think harder", "solve this", "explain step by step".
 2. Router sees reasoning/vision work: "solve the assignment on my screen", "what's the answer to question 3".
@@ -49,7 +52,7 @@ Note: screenshots and page text go to the cloud on T3/T2; setting `privacy.scree
 | State | all state in the daemon (Unix socket JSON-lines `tools.sock`), not in the model → brain is restartable/swappable |
 | Isolation | cwd outside `$HOME`, `--setting-sources local` so your personal `CLAUDE.md` / Kayra's 45 KB `CLAUDE.md` are never loaded |
 | Prompt | static system prompt (persona + voice rules + redacted machine profile + user instructions + routines) + per-message `<snapshot>` (focused window, workspaces, media, battery, vocabulary; since F258 also what Jarvis said by itself in the last 12 hours, from `~/.jarvis/data/said-lately.json`, so a question about an alert is understood after a restart) |
-| Context | track `usage`, rollover at **~25 k tokens** with a short carried summary, and start fresh after an idle gap longer than the prompt-cache lifetime (D53); "start fresh" command clears |
+| Context | track `usage`, rollover at **~25 k tokens** with a short carried summary, and a fresh process after an idle gap longer than the prompt-cache lifetime (D53), led by the last 3 exchanges when the next request comes within an hour (F310); "start fresh" command clears |
 | Interrupt | `control_request` interrupt, kill fallback; mapped to barge-in / key press |
 | Untrusted data | web/page/screen text wrapped in `<untrusted>`; confirmations proven by the *user's* next message, never by the model |
 | Judge | separate tool-less Haiku process, fresh per verdict, with screenshot input, for hands-free "send/post" (see safety.md) |

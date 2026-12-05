@@ -87,6 +87,7 @@ async def transcribe(pcm: bytes, key: str, hints: list[str] | tuple = (), timeou
     start = time.perf_counter()
     said = prompt(hints)
     data = await _ask(pcm, key, said, timeout)
+    remember_hindi(keep_spoken(data))  # F126: so the voice can say these words in Hindi again
     raw = roman(keep_spoken(data))  # Hindi may come back in Devanagari; Jarvis's rules and searches use Roman
     text, junk = clean(raw, said)
     language = str(data.get("language") or "")
@@ -95,10 +96,11 @@ async def transcribe(pcm: bytes, key: str, hints: list[str] | tuple = (), timeou
     if language.lower() in HINDI_LIKE and junk != "letters from another script":
         # F129: asked for Roman letters, Whisper writes Hindi names as English words ("To He Is Aashiq's" for
         # "tu hi aashiqui"). The same recording asked as Hindi gives them in Devanagari: fetched in the background
-        # (the turn doesn't wait), for the brain (hindi_heard())
+        # (the turn doesn't wait), for the brain and the voice (hindi_heard())
         HINDI_TASK = asyncio.create_task(_hindi_script(pcm, key, said, timeout))
     if junk == "letters from another script" and language.lower() in HINDI_LIKE:
         again = await _ask(pcm, key, said, timeout, language="hi")
+        remember_hindi(keep_spoken(again))
         raw = roman(keep_spoken(again))
         text, junk = clean(raw, said)
         junk = junk or "Urdu letters: asked again as Hindi"
@@ -110,7 +112,8 @@ HINDI_TASK: asyncio.Task | None = None  # F129: the last Hindi turn's Devanagari
 
 
 async def _hindi_script(pcm: bytes, key: str, said: str, timeout: float) -> str:
-    """The recording transcribed as Hindi: the Devanagari text ("" when it fails or has no Devanagari)."""
+    """The recording transcribed as Hindi: the Devanagari text ("" when it fails or has no Devanagari). Its words
+    are remembered for the voice (remember_hindi)."""
     try:
         text = keep_spoken(await _ask(pcm, key, said, timeout, language="hi"))
     except Exception as error:  # only a help for names: a failure changes nothing else
@@ -118,6 +121,7 @@ async def _hindi_script(pcm: bytes, key: str, said: str, timeout: float) -> str:
         return ""
     if not re.search(r"[\u0900-\u097f]", text):
         return ""
+    remember_hindi(text)
     return text
 
 
@@ -209,6 +213,22 @@ def _roman_word(word: str) -> str:
                 and kinds[j + 1] == "c" and kinds[j + 2] in "av" and j - 3 not in dropped:
             dropped.add(j)
     return "".join(letter for j, (_, letter) in enumerate(units) if j not in dropped)
+
+
+HEARD: dict[str, str] = {}  # F126: Hindi words heard lately, English letters -> Devanagari ("shayri" -> "शायरी")
+HEARD_MAX = 400  # the newest words only; a song name said today is what a reply will quote
+
+
+def remember_hindi(text: str) -> None:
+    """Note each Devanagari word Groq wrote with its English-letter spelling, so a reply that quotes it ("Searched
+    YouTube for tu shayar hai …") can be spoken in Hindi (tts/hindi.py). Kept in memory only, never on disk."""
+    for word in re.findall(r"[\u0900-\u097f]+", text):
+        spelled = roman(word).lower()
+        if spelled and spelled.isascii():
+            HEARD.pop(spelled, None)
+            HEARD[spelled] = word
+    while len(HEARD) > HEARD_MAX:
+        HEARD.pop(next(iter(HEARD)))
 
 
 def keep_spoken(data: dict) -> str:

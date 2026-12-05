@@ -289,3 +289,69 @@ def test_a_command_run_on_your_yes_is_explained_at_once(monkeypatch):
     assert shown == [("crashed twice. " * 12).strip()]
     [(text, note)] = thought
     assert text == "Yes." and "Answer the user's request with its output" in note and "crashed twice" in note
+
+
+# ---------- from the log, 12-03 and 12-04 (F304, F309, F313) ----------
+
+def test_no_for_both_answers_every_open_question_and_a_late_answer_is_explained():
+    """F304 (12-03): two questions were open and "No for both" answered only one; the next "No" then heard "nothing
+    waiting". Now "no for both" answers all of them, and an answer just after says it was already answered."""
+    from jarvis.actions.registry import Action
+
+    async def scenario():
+        conv = quiet_conversation()
+        conv.gate.ask([Action("shell.run", {"command": "true"}, "voice")], "Run true?", "voice")
+        conv.gate.ask([Action("shell.run", {"command": "false"}, "voice")], "Run false?", "voice")
+        await conv.respond("No for both.", "voice")
+        left = dict(conv.gate.pending)
+        conv.said_text.clear()
+        await conv.respond("No.", "voice")
+        return left, conv.said_text
+
+    left, said = asyncio.run(scenario())
+    assert left == {} and said == ["That one's already answered, sir."]
+
+
+def test_super_a_during_a_countdown_says_it_was_not_done(monkeypatch):
+    """F309 (12-03 16:31): Super+A during a reply's read-back cancelled it silently. A stop still cancels a
+    countdown (the owner's escape), but now says so, and Claude hears what was not done."""
+    from jarvis.services import controls
+
+    monkeypatch.setattr(controls, "COUNTDOWN_S", 5)
+
+    async def scenario():
+        conv = quiet_conversation()
+        waiting = asyncio.create_task(conv.gate.countdown("Sending your reply to Asha"))
+        await asyncio.sleep(0.05)
+        await conv.stop_everything("key")
+        went = await waiting
+        await conv.stop_everything("key")  # nothing counting down: nothing more is said
+        return went, conv.said_text, orchestrator.snapshot()
+
+    went, said, snapshot = asyncio.run(scenario())
+    assert went is False and said[-1] == "Stopped. That wasn't sent or done; ask again if you still want it."
+    assert said.count(said[-1]) == 1 and "NOT done: Sending your reply to Asha" in snapshot
+
+
+def test_a_call_that_could_not_run_does_not_block_the_right_call_after_it():
+    """F313 (12-03 16:32): "pause study mode for half an hour": Claude called the scene tool with 'studymode.break'
+    as the name (it could not run), and its next, right call was blocked. A call that did nothing stops nothing,
+    and an action's kind given as a scene name now runs as that action."""
+    from jarvis.actions import study_mode  # noqa: F401  (registers studymode.break)
+    from jarvis.brain import orchestrator
+    from jarvis.services import brain_turn
+
+    found = orchestrator.tool_actions("routine", {"op": "scene_run", "name": "studymode.break", "minutes": 30})
+    assert [(a.kind, a.args) for a in found] == [("studymode.break", {"minutes": 30})]
+
+    async def scenario():
+        conv = quiet_conversation()
+        conv.current = {"marks": {}}
+        wrong = await brain_turn.run_tool(conv, "routine", {"op": "no_such_op"})
+        right = await brain_turn.run_tool(conv, "workspace", {"op": "go", "number": 2})
+        return wrong, right, conv.current
+
+    wrong, right, turn = asyncio.run(scenario())
+    assert wrong[1] and wrong[0].startswith(brain_turn.NOT_RUN)
+    assert not right[0].startswith("NOT DONE")  # it ran (here it fails only because there is no Hyprland)
+    assert turn["raw_actions"] == [("workspace.go", {"number": "2"}, "failed")]

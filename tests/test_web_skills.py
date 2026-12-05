@@ -402,6 +402,38 @@ def test_leaving_as_the_host_answers_meets_choice_and_checks_the_call_is_gone(mo
         registry.get("web.call").run({"op": "leave"})
 
 
+def test_joining_a_call_is_checked(monkeypatch):
+    """F291 (12-02 22:39): Claude clicked "Join now" and said "you should be in the call"; nothing had checked it.
+    Done = the Leave button shows; waiting for the host is said as that; anything else is a failure."""
+    from jarvis.brain.claude import schemas
+
+    monkeypatch.setattr(web_skills, "JOIN_S", 0.2)
+    fake_call(monkeypatch, [["Join now"], ["Join now"], ["Leave call", "Turn off microphone"]])
+    assert registry.get("web.call").run({"op": "join"}) == "You're in the call."
+    fake_call(monkeypatch, [["Leave call"]])
+    assert registry.get("web.call").run({"op": "join"}) == "You're already in the call."
+    fake_call(monkeypatch, [["Ask to join"], ["Cancel request"]])
+    assert "host" in registry.get("web.call").run({"op": "join"})
+    fake_call(monkeypatch, [["Join now"]])  # the click did nothing
+    with pytest.raises(RuntimeError, match="don't see the call"):
+        registry.get("web.call").run({"op": "join"})
+    # F317 (12-03 01:27): the join page went away but no Leave button showed (Meet hides its bar): unsure, not failed
+    fake_call(monkeypatch, [["Join now"], ["Turn off microphone"]])
+    assert "can't see the call's buttons to be sure" in registry.get("web.call").run({"op": "join"})
+    web = next(t for t in schemas.TOOLS if t["name"] == "web")
+    assert "join" in web["description"].split("op call")[1].split("leave =")[0]  # Claude can choose it
+
+
+def test_the_call_joined_is_the_one_jarvis_just_opened(monkeypatch):
+    """F291: with an old Meet tab still open in another profile, "join" must press the new one's button."""
+    monkeypatch.setattr(call_site, "call_tabs", lambda: [("Default", 1, "https://meet.google.com/old", "meet"),
+                                                         ("Profile 1", 9, "https://meet.google.com/new", "meet")])
+    monkeypatch.setitem(web_skills.browser.CURRENT, "tab", 9)
+    assert web_skills._call_tab()[:2] == ("Profile 1", 9)
+    monkeypatch.setitem(web_skills.browser.CURRENT, "tab", None)
+    assert web_skills._call_tab()[:2] == ("Default", 1)
+
+
 def test_a_call_ends_for_everyone_only_when_those_words_are_said():
     """F276 (12-02 13:19): "end this meet for me" ended it for everyone. Ending or leaving a call means leaving it;
     it ends for everyone only when the owner says everyone, everybody or all."""

@@ -96,5 +96,7 @@ def test_doctor_runs(temp_jarvis_home):
 def test_ctl_set_takes_both_styles():
     """F217 (11-26 23:49): "ctl set key=worktime.study_words value=[…]" was refused as an unknown setting."""
     assert cli.ctl_args("set", ["voice.speed", "1.2"]) == {"key": "voice.speed", "value": 1.2}
+    # D236: the reader key runs "ctl reader toggle" (close it when open); plain "ctl reader" only opens
+    assert cli.ctl_args("reader", ["toggle"]) == {"toggle": True} and cli.ctl_args("reader", []) == {}
     assert cli.ctl_args("set", ["key=worktime.study_words", 'value=["lecture"]']) == \
         {"key": "worktime.study_words", "value": ["lecture"]}

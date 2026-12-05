@@ -47,7 +47,7 @@ OPEN_WAIT_S = 45  # Chrome start + page load + chat list (F17); F131: after a Ja
 LOADING_S = 20
 # what the extension says while the app is still starting; worth another try until OPEN_WAIT_S is up
 STARTING = ("isn't open in this chrome profile", "logged out", "changed its page", "didn't answer",
-            "receiving end")
+            "receiving end", "still loading")
 
 
 # F38 (11-21 09:43-09:50): a background check found no WhatsApp page and opened the app, seconds after the owner
@@ -127,8 +127,9 @@ class Channel:
             try:
                 return await self._send(cmd, args, timeout)
             except RuntimeError as error:  # the extension is there but no WhatsApp window is open
-                if "changed its page" in str(error).lower() and self._loading():
-                    return await self._send_when_loaded(cmd, args, timeout)  # F86
+                said = str(error).lower()
+                if "still loading" in said or ("changed its page" in said and self._loading()):
+                    return await self._send_when_loaded(cmd, args, timeout, "still loading" in said)  # F86, F308
                 if "isn't open" not in str(error).lower():
                     raise
         # 3. only a request the owner made may open the app (F38): background work skips this round
@@ -140,17 +141,20 @@ class Channel:
         """Did the extension connect less than LOADING_S ago (so WhatsApp may still be drawing its chat list)?"""
         return asyncio.get_running_loop().time() - self.connected_at < LOADING_S
 
-    async def _send_when_loaded(self, cmd: str, args: dict, timeout: float):
-        """F86: try the command once a second until the page is drawn or LOADING_S after the connect is up; then
-        one plain failure that says WhatsApp is still loading. The extension refuses before doing anything while
-        the page isn't ready, so a retry can never send or delete twice."""
+    async def _send_when_loaded(self, cmd: str, args: dict, timeout: float, page_says_loading: bool = False):
+        """F86: try the command once a second until the page is drawn or LOADING_S is up (counted from the connect,
+        or from now when the page itself says it is still loading, F308: it took over a minute at 12-03 20:55);
+        then one plain failure that says WhatsApp is still loading. The extension refuses before doing anything
+        while the page isn't ready, so a retry can never send or delete twice."""
         logger.info("WhatsApp is still loading; %s waits for the chat list", cmd)
-        while self._loading() and self.connected:
+        loop = asyncio.get_running_loop()
+        deadline = (loop.time() if page_says_loading else self.connected_at) + LOADING_S
+        while loop.time() < deadline and self.connected:
             await asyncio.sleep(1)
             try:
                 return await self._send(cmd, args, timeout)
             except RuntimeError as error:
-                if "changed its page" not in str(error).lower():
+                if not any(words in str(error).lower() for words in ("still loading", "changed its page")):
                     raise
         raise RuntimeError("WhatsApp is still loading; ask me again in a moment")
 

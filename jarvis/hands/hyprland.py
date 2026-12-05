@@ -25,6 +25,8 @@ from jarvis.core import config, log
 from jarvis.hands import tools
 
 TIMEOUT_S = 0.5
+# the answer reader's window class (Chrome names an app window after its address; "-<profile>" follows)
+READER_CLASS = "chrome-jarvis.localhost__reader"
 OWN_CLASSES = ("jarvis",)  # window classes that belong to Jarvis itself (never closed or moved)
 _LUA = {"works": None}  # learned from the first dispatch: does this Hyprland speak Lua?
 

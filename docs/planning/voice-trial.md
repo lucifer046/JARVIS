@@ -5,6 +5,9 @@ jump to Supertonic again if needed." This page holds everything needed for that 
 exact steps, so the switch is quick.
 
 **Status:** Phonon 31M is Jarvis's voice since 2026-11-25 (D178). **Check-in: around 2026-11-30.**
+**Decided 2026-12-02 (the owner): back to Supertonic 3** (Hindi words said badly, English sometimes garbled: F285, F286).
+**Closed 2026-12-02 (D227):** switched, with §4.1 (one call per clause, with no language set: the owner picked sample
+C), §4.2 (8 steps) and §4.3 (a fixed seed) kept.
 
 ## 1. Why there is a choice
 

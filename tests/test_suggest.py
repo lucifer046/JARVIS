@@ -330,3 +330,32 @@ def test_a_browser_or_a_share_is_never_read(terminal):
 
 def test_off_by_default():
     assert "screen" not in config.get("proactive.kinds")
+
+
+def test_the_answer_reader_is_never_a_habit():
+    """F280: Jarvis opens the reader itself, so "you usually open Answer reader" would be nonsense."""
+    from jarvis.actions import day
+    from jarvis.services import suggest
+
+    assert suggest.habit_key(day.Seen("study", "Answer reader", "", ("0x8", "Answers"))) == ""
+
+
+def test_two_noes_in_a_row_rest_the_offer_for_a_week_and_a_yes_resets(morning):
+    """F315 (12-02 to 12-04): the morning setup was offered and declined every day. Two no's in a row rest it for
+    REST_DAYS; it is never asked while another question is open."""
+    conv = FakeConv()
+    conv.gate.pending = {"x": object()}  # another question is open: not now
+    look(conv, morning, at(8))
+    assert conv.asked == []
+    conv.gate.pending = {}
+    for _ in range(2):
+        suggest.STATE["token"] = "tok"
+        suggest.answered("tok", yes=False)
+    saved = suggest.load()
+    assert saved["noes"] == 2 and suggest.resting(saved, saved["no_at"] + 86400)
+    assert not suggest.resting(saved, saved["no_at"] + 8 * 86400)
+    look(conv, morning, at(8, 1))
+    assert conv.asked == []
+    suggest.STATE["token"] = "tok"
+    suggest.answered("tok")
+    assert suggest.load()["noes"] == 0

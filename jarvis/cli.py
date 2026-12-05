@@ -397,6 +397,8 @@ def ctl_args(cmd: str, rest: list[str]) -> dict:
         return {"on": rest[0].lower() in ("on", "true", "yes", "1")} if rest else {}
     if cmd == "talk":
         return {"action": rest[0] if rest else "toggle"}
+    if cmd == "reader":  # ctl reader toggle: the reader key (D236) closes an open reader; plain ctl reader opens
+        return {"toggle": True} if rest[:1] == ["toggle"] else {}
     if cmd == "set":
         if len(rest) != 2:
             raise SystemExit("usage: ctl set <key> <value>   e.g. ctl set voice.name F2")
