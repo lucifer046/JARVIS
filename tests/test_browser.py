@@ -413,6 +413,7 @@ def test_a_plain_window_opens_in_a_profile_without_open_browser_use(chrome, monk
     """F216 (11-27 18:21): "open chrome on study profile" failed twice; a window is only a Chrome launch."""
     launched = []
     monkeypatch.setattr(obu, "LAUNCH", launched.append)
+    monkeypatch.setattr(obu.shutil, "which", lambda name: f"/usr/bin/{name}")  # Chrome "installed" (D249: a clean box)
     window = hyprland.Window(address="0xnew", app="google-chrome", title="New Tab", workspace="1", floating=False,
                              fullscreen=0, pinned=False, recent=0)
     monkeypatch.setattr(hyprland, "windows", lambda: [window] if launched else [])
@@ -713,6 +714,7 @@ def test_setup_opens_the_extension_page_in_that_profile_only(chrome, monkeypatch
     chrome://extensions; an unknown profile or page is refused, never guessed."""
     launched = []
     monkeypatch.setattr(obu, "LAUNCH", launched.append)
+    monkeypatch.setattr(obu.shutil, "which", lambda name: f"/usr/bin/{name}")  # Chrome "installed" (D249: a clean box)
     setup = registry.get("browser.setup")
     assert "Study" in setup.run({"profile": "Profile 2", "page": "store"})  # a profile without the extension yet
     assert launched[-1][1:] == ["--profile-directory=Profile 2", obu.STORE_URL]

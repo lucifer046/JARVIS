@@ -186,7 +186,8 @@ def test_the_daemon_passes_the_place_file_to_the_overlay(monkeypatch):
 
     config.set_value("companion.enabled", True)
     run_with_web(check)
-    args, env = started[0]
+    # D249: on a clean system a library lookup (ldconfig) may start first; the overlay is the qs start
+    args, env = next((a, e) for a, e in started if a[:1] == ["qs"])
     assert args[:2] == ["qs", "-p"] and args[2].endswith("ui/quickshell")
     assert env["JARVIS_COMPANION_PLACE"] == str(paths.folder("data") / "companion.json")
 

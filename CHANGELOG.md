@@ -16,6 +16,8 @@ your phone.
   extension in each profile, the default profile, and connecting WhatsApp.
 - **Android app** as a download (`jarvis-android-arm64.apk`): talk or type, files, screenshots, and approvals with
   your fingerprint.
+- **Container image** `ghcr.io/lucifer046/jarvis` (the repository's Packages): Jarvis installed in a clean Arch
+  Linux, for running the tests and trying the commands.
 - **Privacy check** (`privacy_check.py`) that runs before every commit and push, and keeps personal details out of
   the repository.
 - HUD and About pages in the web UI.

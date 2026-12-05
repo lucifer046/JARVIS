@@ -171,6 +171,7 @@ def fake_programs(monkeypatch, answers: dict):
 
 def test_waiting_updates_are_counted_and_the_kernel_is_named(monkeypatch):
     from jarvis.actions import sysadmin  # noqa: F401  (registers the kinds)
+    monkeypatch.setattr(tools, "have", lambda name: True)  # checkupdates and yay "installed" (D249: a clean box)
     fake_programs(monkeypatch, {"checkupdates": (0, "linux 6.1 -> 6.2\nfirefox 1 -> 2\n"),
                                 "yay -Qua": (0, "voisu-bin 1 -> 2\n")})
     said = registry.get("sys.updates").run({})

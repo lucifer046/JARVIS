@@ -2,9 +2,13 @@
 secrets.env (0600); a done step is offered again only on request; the new doctor checks say what is missing.
 No sound is recorded or played, no service is started, nothing reaches the network."""
 
+import os
+import shutil
 import stat
+import subprocess
 import sys
 import types
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -12,6 +16,8 @@ import pytest
 from jarvis import firstrun
 from jarvis.core import config, paths
 from jarvis.stt import repair
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def answers(*replies):
@@ -82,3 +88,14 @@ def test_the_hearing_keys_check(monkeypatch, keys, status):
     assert found[0] == status
     assert {"Claude (the brain)", "microphone", "web UI built", "Jarvis service", "free disk space", "memory model",
             "updates"} <= {c[1] for c in checks}
+
+
+@pytest.mark.skipif(not (shutil.which("bash") and shutil.which("pacman")), reason="install.sh is for Arch (pacman)")
+def test_install_sh_works_without_the_user_variable():
+    """F325 (12-06): building the container image ran install.sh where $USER isn't set (no login), and `set -u`
+    stopped it at the input-group step. Its dry run (prints, runs nothing) now goes through without $USER."""
+    env = {k: v for k, v in os.environ.items() if k != "USER"}
+    done = subprocess.run(["bash", str(ROOT / "install.sh"), "--dry-run", "--no-wizard"], env=env,
+                          capture_output=True, text=True, timeout=60, check=False)
+    assert done.returncode == 0, done.stderr[-300:]
+    assert "unbound variable" not in done.stderr

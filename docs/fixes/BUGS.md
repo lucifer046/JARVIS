@@ -6,6 +6,17 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FOUND WHILE BUILDING THE CONTAINER IMAGE, 2026-12-06 (D249)
+
+### F325 — install.sh stops where $USER isn't set · fixed 2026-12-06
+- **Seen:** the first `podman build -f Containerfile`: `install.sh: line 107: USER: unbound variable`, then the build
+  failed. A container's build step has no login, so `$USER` is unset, and `set -u` stops at the input-group step. The
+  same happens from cron or a bare script; the earlier container check ran through `su -`, a login, so it never showed.
+- **What changed:** the name is `${USER:-$(id -un)}`. The Containerfile also sets `USER=jarvis`.
+- **Files:** `install.sh`, `Containerfile`.
+- **Test:** `test_firstrun.py` "install.sh works without the user variable" (its dry run with `USER` removed; fails
+  without the fix).
+
 ## FROM THE OWNER, 2026-12-06 02:22 ("it was not able to restart")
 
 ### F324 — After Restart, the web UI never came back: Jarvis was on another port · fixed 2026-12-06

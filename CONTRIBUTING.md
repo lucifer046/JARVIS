@@ -13,6 +13,9 @@ python run.py doctor        # check the machine
 
 Python 3.13 and 3.14 must both work. Everything Jarvis saves goes in `~/.jarvis/`, never in the project folder.
 
+No Omarchy computer at hand? The container image has Jarvis installed in a clean Arch Linux, for the tests and the
+commands: `podman run --rm ghcr.io/lucifer046/jarvis uv run pytest -q`.
+
 ## Before you open a pull request
 
 1. **Bugs first.** Open bugs in [docs/fixes/BUGS.md](docs/fixes/BUGS.md) are fixed before new features.

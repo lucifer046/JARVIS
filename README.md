@@ -241,9 +241,28 @@ python privacy_check.py --all   # nothing personal in the project (it also runs 
 </details>
 
 <details>
+<summary><strong>Container image</strong></summary>
+
+Jarvis installed in a clean Arch Linux, from the repository's
+[Packages](https://github.com/lucifer046/JARVIS/pkgs/container/jarvis): run the tests or try the commands without
+touching your own system. It isn't a working assistant: a container has no microphone, desktop or screen.
+
+```bash
+podman run --rm ghcr.io/lucifer046/jarvis                    # jarvis doctor
+podman run --rm ghcr.io/lucifer046/jarvis uv run pytest -q    # the automated tests
+podman run --rm -it ghcr.io/lucifer046/jarvis bash            # look around
+```
+
+Docker works the same way. The image is built from [Containerfile](Containerfile).
+
+</details>
+
+<details>
 <summary><strong>Shipping an update</strong></summary>
 
-Merge into `main`, raise `__version__` in `jarvis/__init__.py`, push. Every install sees it within 6 hours.
+Merge into `main`, raise `__version__` in `jarvis/__init__.py`, push. Every install sees it within 6 hours. For a
+release: tag it on `main`, attach `jarvis-android-arm64.apk` (and its SHA-256), and publish the container image
+(`podman build -f Containerfile`, then push `ghcr.io/lucifer046/jarvis` with the version and `latest` tags).
 
 </details>
 
