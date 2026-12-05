@@ -7,8 +7,15 @@
 A voice assistant for [Omarchy](https://omarchy.org) (Arch Linux · Hyprland · Wayland), with a desktop character,
 a web UI and an Android app. Every action goes through one safety gate you control.
 
-[Set up](#set-up-in-six-steps) · [What it can do](#what-it-can-do) · [First five minutes](#your-first-five-minutes) ·
-[Privacy](#your-data-and-privacy) · [Docs](#documentation) · [Developers](#for-developers)
+[![Release](https://img.shields.io/github/v/release/lucifer046/JARVIS?label=release)](https://github.com/lucifer046/JARVIS/releases/latest)
+[![License: MIT or GPL-3.0](https://img.shields.io/badge/license-MIT%20or%20GPL--3.0-blue)](#license)
+[![Python 3.13 | 3.14](https://img.shields.io/badge/python-3.13%20%7C%203.14-3776AB)](pyproject.toml)
+[![Platform: Omarchy](https://img.shields.io/badge/platform-Omarchy%20%7C%20Hyprland-1793D1)](https://omarchy.org)
+[![Android app](https://img.shields.io/badge/Android-download%20APK-3DDC84)](https://github.com/lucifer046/JARVIS/releases/latest/download/jarvis-android-arm64.apk)
+
+[Set up](#set-up-in-six-steps) · [What it can do](#what-it-can-do) · [Android app](#the-android-app) ·
+[First five minutes](#your-first-five-minutes) · [Privacy](#your-data-and-privacy) · [Docs](#documentation) ·
+[Developers](#for-developers) · [License](#license)
 
 </div>
 
@@ -92,7 +99,7 @@ Settings → WhatsApp. [The full steps](docs/USER-MANUAL.md#step-6-connect-whats
 
 | You'll need | Why | Cost |
 |---|---|---|
-| An Omarchy laptop with a microphone | Jarvis runs on Arch Linux with Hyprland | — |
+| An Omarchy laptop with a microphone | Jarvis runs on Arch Linux with Hyprland | your own |
 | A Claude account | the brain (Claude Code, `claude -p`) | your Claude plan |
 | AssemblyAI and Groq keys | the two speech engines | free tiers |
 | Google Chrome | the browser and WhatsApp (optional) | free |
@@ -100,6 +107,22 @@ Settings → WhatsApp. [The full steps](docs/USER-MANUAL.md#step-6-connect-whats
 **Updates** come from GitHub by themselves: Jarvis checks every 6 hours and asks before installing. You can also
 press **Check for update** in the bar panel or **Update** in the web UI, say *"update Jarvis"*, or run
 `jarvis update`. If a new version doesn't start, the old one comes back on its own.
+
+## The Android app
+
+Talk to Jarvis from your phone, type, browse your PC's files, get screenshots, and approve risky actions with your
+fingerprint. It reaches your PC over your home Wi-Fi, or anywhere through [Tailscale](https://tailscale.com); never
+over the open internet.
+
+**[Download the APK](https://github.com/lucifer046/JARVIS/releases/latest/download/jarvis-android-arm64.apk)**
+(Android 11 or newer, 64-bit phones, about 39 MB) · [all releases](https://github.com/lucifer046/JARVIS/releases)
+
+1. Open the downloaded file on your phone. Android asks to allow installs from your browser or file manager: allow it
+   once.
+2. On the PC, turn on phone access and pair: the bar panel's **Phone** page, or the web UI's Settings, Devices.
+   Scan the QR code with the app, check that both screens show the same 6 digits, and confirm on the PC.
+
+The full guide: [User manual, The phone app](docs/USER-MANUAL.md#13-the-phone-app).
 
 ## Your first five minutes
 
@@ -224,6 +247,15 @@ Merge into `main`, raise `__version__` in `jarvis/__init__.py`, push. Every inst
 
 </details>
 
+**Changes:** see the [changelog](CHANGELOG.md) and the [releases](https://github.com/lucifer046/JARVIS/releases).
+**Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md) · **Security:** [SECURITY.md](SECURITY.md)
+
 **Status:** version 1 is built (steps v1.1 to v1.38, see [updates/v1](updates/v1/README.md)). Hands-free listening
 and the Groq backup brain are paused for now. A fresh install on a second laptop is still to be tried. Version 2
 starts after that.
+
+## License
+
+Jarvis is dual licensed: you may use it under the **[MIT License](LICENSE-MIT)** or the
+**[GNU General Public License v3.0](LICENSE-GPL-3.0)**, whichever you choose. The code ported from Auren keeps its own
+MIT licence ([ui/quickshell/LICENSE-AUREN](ui/quickshell/LICENSE-AUREN)).

@@ -705,9 +705,10 @@ Tailscale, never the open internet.
 
 ### Set it up
 
-1. **Install the app:** connect the phone by USB with USB debugging on, then
-   `python usertests/phone_app.py --install` (or copy `mobile/build/app/outputs/flutter-apk/app-release.apk` to the
-   phone and open it).
+1. **Install the app:** on the phone, download
+   [jarvis-android-arm64.apk](https://github.com/lucifer046/JARVIS/releases/latest/download/jarvis-android-arm64.apk)
+   from the latest release, open it, and allow installs from your browser or file manager once. (From the code
+   instead: connect the phone by USB with USB debugging on, then `python usertests/phone_app.py --install`.)
 2. **Turn on phone access** (off by default): the bar panel's **Phone** page, web UI → Settings → Devices,
    *"turn on phone access"*, or `python run.py phone on`.
 3. **Pair:** **Pair a phone** on the same pages (or `python run.py phone pair`), scan the QR with the app within 2

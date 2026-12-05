@@ -1,0 +1,47 @@
+name: Bug report
+description: Something Jarvis does wrong, or doesn't do.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for the report. Please remove personal details (names, groups, messages, addresses) before pasting logs.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you said or did, and what Jarvis did.
+      placeholder: 'I said "open Files", Jarvis said "Done" but nothing opened.'
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Press Super+Z
+        2. Say "..."
+  - type: input
+    id: version
+    attributes:
+      label: Jarvis version
+      description: From Settings, About, or `jarvis version`.
+      placeholder: 0.1.29
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `jarvis doctor`
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Log lines
+      description: From `~/.jarvis/logs/jarvis.log`, around the time it happened.
+      render: text

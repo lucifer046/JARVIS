@@ -1,8 +1,11 @@
 [project]
 name = "jarvis"
 version = "0.1.29"
-description = "Voice-controlled desktop assistant for Linux (Hyprland / Wayland / PipeWire)"
+description = "A voice assistant for Linux desktops: Omarchy, Hyprland, Wayland and PipeWire"
 readme = "README.md"
+# D248: dual licensed, you choose either one; the code ported from Auren stays MIT (ui/quickshell/LICENSE-AUREN)
+license = "MIT OR GPL-3.0-only"
+license-files = ["LICENSE-MIT", "LICENSE-GPL-3.0", "ui/quickshell/LICENSE-AUREN"]
 requires-python = ">=3.13"
 dependencies = [
     "aiohttp>=3.14.5",

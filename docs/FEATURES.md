@@ -36,13 +36,13 @@ what the feature does and gives a sentence to try. How to use each one in detail
 |---|---|---|
 | **Push-to-talk** | Press Super+Z, speak, press Super+Z again. The mic is open only between the two presses. | Super+Z, *"what time is it"*, Super+Z |
 | **Typing** | Type in the web UI's top bar, its Chat page, the phone app, or a terminal. Typed requests are handled exactly like spoken ones. | `python run.py ctl ask "volume 40"` |
-| **Two speech engines** | AssemblyAI and Groq Whisper both hear every turn; a referee picks the better result and drops the junk Whisper sometimes invents. | — |
+| **Two speech engines** | AssemblyAI and Groq Whisper both hear every turn; a referee picks the better result and drops the junk Whisper sometimes invents. | |
 | **Hindi and Hinglish** | Speak the way you talk. Common Hinglish commands are instant; Hindi words keep their Hindi spelling, so song names come out right. Jarvis answers in English. | *"WhatsApp kholo"*, *"awaaz badhao"* |
 | **Two commands at once** | Both parts run in order; a part that asks waits for your yes. | *"switch to workspace 5 and open WhatsApp"* |
 | **Unfinished sentences** | A request cut off after "and" is kept: Jarvis asks "And then?" and joins your next words to it. | *"close Chrome and…"* |
 | **Your name list** | Names you add (people, places, apps) are sent to the speech engines, and misheard ones are repaired by sound. | Settings → Hearing |
 | **"No, I said …"** | Correct a misheard name by voice, or with *Fix* in Chat. It is remembered. | *"no, I said Rekha"* |
-| **"Did you say …?"** | When the hearing isn't sure, Jarvis checks before acting. | — |
+| **"Did you say …?"** | When the hearing isn't sure, Jarvis checks before acting. | |
 | **Dictation** | Types what you say where your cursor is, with spoken punctuation. | *"start dictation"* … *"stop dictation"* |
 | **Text only** | Answers on screen without speaking. | *"text only"* / *"voice on"* |
 | **Standby** | Jarvis stays quiet unless you ask; timers only notify. | *"go to sleep"* / *"wake up"* |
@@ -53,12 +53,12 @@ what the feature does and gives a sentence to try. How to use each one in detail
 
 | Feature | What it does | Try |
 |---|---|---|
-| **A local voice** | Runs on your CPU, nothing in the cloud. Setup picks the model for your computer: **Supertonic 3** (English and Hindi) on a strong CPU, the lighter **Phonon** (English) on a weak one. A short reply starts in about 0.6 s; long answers are spoken while still being written. | — |
+| **A local voice** | Runs on your CPU, nothing in the cloud. Setup picks the model for your computer: **Supertonic 3** (English and Hindi) on a strong CPU, the lighter **Phonon** (English) on a weak one. A short reply starts in about 0.6 s; long answers are spoken while still being written. | |
 | **10 voices** | F1–F5 and M1–M5, with speed and quality. | *"use a female voice"*, *"voice F2"* |
 | **Speed** | Faster, slower or back to normal; "undo" works. | *"speak faster"* |
-| **Hindi words in Hindi** | Song names and quoted Hindi messages in an English reply are spoken by the Hindi voice. | — |
-| **Spoken, not read out** | Code, symbols, maths, links and file names are said the way a person would say them. | — |
-| **Short sounds** | A chime for listening, done, failed, a question and stop, so "done" isn't said after every volume change. | — |
+| **Hindi words in Hindi** | Song names and quoted Hindi messages in an English reply are spoken by the Hindi voice. | |
+| **Spoken, not read out** | Code, symbols, maths, links and file names are said the way a person would say them. | |
+| **Short sounds** | A chime for listening, done, failed, a question and stop, so "done" isn't said after every volume change. | |
 | **Repeat** | Says the last answer again. | *"say that again"* |
 
 ## 3. Your desktop
@@ -112,7 +112,7 @@ never touched.
 | **Results by number** | Instant clicks on search results. | *"open the first result"* |
 | **Recipes** | Save a browser task once, replay it later with no AI, step by step, checked. | *"remember this as attendance"*, *"run recipe attendance"* |
 | **Screen sharing** | Shares your entire screen in the call open in Chrome and checks you are really presenting; says where it got stuck if not. | *"share my screen"* *(asks)*, *"stop sharing"* |
-| **No shopping** | Shopping is search, sort and open only: never cart, buy or pay. | — |
+| **No shopping** | Shopping is search, sort and open only: never cart, buy or pay. | |
 | **Browser setup** | A checklist: Chrome, browser control, the extension in each profile with an **Add** button, the default profile, and connecting WhatsApp. In the bar panel (Browser page) and the web UI (Settings → Browser, or Work → Browser). | bar panel → Browser |
 
 ## 6. WhatsApp
@@ -125,7 +125,7 @@ another workspace.
 | **What needs you** | Reads your groups and tells you what needs you, each with a suggested reply. | *"check my WhatsApp"*, *"what's new in PR team"* |
 | **Reply by voice** | Sends what you dictate, or your clipboard, after reading it back. | *"reply to the design group: done by 6"* |
 | **Edit and tag** | Fixes your last message with WhatsApp's own Edit; makes real @mentions. | *"edit my last message, it's Rahul not Hush"*, *"tag everyone and say …"* |
-| **Groups by initials** | "PR team" finds the Press Relations group; two matches get "which one?". | — |
+| **Groups by initials** | "PR team" finds the Press Relations group; two matches get "which one?". | |
 | **Watch my groups** | Checks every few minutes. Speaks at once only when someone tags you with something only you can answer; the rest comes as one round-up an hour. | Settings → WhatsApp |
 | **Modes per group** | **off**, **read** (the start), **draft** (replies wait for you), **auto** (everyday replies sent by itself within limits, then told to you). | Settings → WhatsApp |
 | **Links from a group** | Opens a link someone shared today. | *"open the Canva link from the design group in Chrome"* |
@@ -134,13 +134,13 @@ another workspace.
 
 | Feature | What it does | Try |
 |---|---|---|
-| **Instant rules** | Known command shapes, recognised in under 1 ms with no AI. | — |
-| **Learned shortcuts** | A sentence Claude answers the same simple way 3 times becomes instant. Listed and removable on the Memory page. | — |
+| **Instant rules** | Known command shapes, recognised in under 1 ms with no AI. | |
+| **Learned shortcuts** | A sentence Claude answers the same simple way 3 times becomes instant. Listed and removable on the Memory page. | |
 | **Claude Haiku** | Everything else: questions, chat, multi-step requests. Acts only through Jarvis's tools and the safety gate. First words in about a second. | *"move all my browser windows to workspace 3"* |
 | **Sonnet for questions** | Assignments, quiz questions, concepts, "think step by step". You choose the model (Haiku or Sonnet) and effort (low, medium, high) for questions. | *"explain eigenvalues with an example"* |
 | **The answer reader** | You hear a short answer; the full worked answer opens beside the character, with real formulas, coloured code boxes and tables. Step back through your last 20 answers; Copy puts it on the clipboard. | Super+Shift+R, *"show the answer"* |
-| **Follow-up questions** | Ask about the answer in the reader's own box, typed or spoken, like a chat. | — |
-| **Your own instructions** | Shape how Jarvis talks in `~/.jarvis/config/instructions.md`, and pick its manner (Jarvis or Plain). Safety can't be changed this way. | — |
+| **Follow-up questions** | Ask about the answer in the reader's own box, typed or spoken, like a chat. | |
+| **Your own instructions** | Shape how Jarvis talks in `~/.jarvis/config/instructions.md`, and pick its manner (Jarvis or Plain). Safety can't be changed this way. | |
 | **"Why did you do that?"** | Says which brain answered, what it did, and whether it asked. | *"why did you do that"* |
 | **"That was wrong"** | Notes it, blocks that shortcut, tells Claude, and offers undo. | *"that was wrong"* |
 
@@ -198,7 +198,7 @@ Jarvis only types in and reads out; it never answers an agent's approvals by its
 | **Start one** | A new terminal window and session, in the project you name. | *"open Claude Code in my site and add dark mode"* |
 | **Prompt one** | Your words are read back (or shown for 3 s at the free level) and then typed in. | *"tell it to add tests"* |
 | **Pick a choice** | Presses the option you choose in the agent's window. | *"option 2"* |
-| **Done, spoken** | Jarvis says when a job finishes or waits for you. | — |
+| **Done, spoken** | Jarvis says when a job finishes or waits for you. | |
 | **Talk mode** | Everything you say goes to the agent until you say "back to Jarvis". | *"connect me to Claude Code"* |
 | **Claude Desktop** | Reads its open chat; types and sends a prompt (never while your screen is shared). | *"ask Claude Desktop to …"* |
 
