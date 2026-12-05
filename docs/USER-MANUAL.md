@@ -291,6 +291,9 @@ These are understood instantly (no AI). Other wordings usually work too: Claude 
   (a timer, a coding agent waiting for you, a battery about to die, a message with an urgent word, someone tagging
   you on WhatsApp with something only you can answer) and the notification banners go off; at the end it says what
   it held. WhatsApp's hourly round-up waits too. It never stops you doing anything.
+- **The study push** (D200): when today's study is behind your goal (2 hours by 22:00), Jarvis offers a focus
+  session, firmer each time. "Not now" only waits for the next one. **"No study today"** (or "I'm not studying
+  today", "don't remind me about study today") quiets it, and the end-of-day line, until midnight (F321).
 - "study mode for 2 hours" (or "start study mode", "study mode until 6") → focus, plus Jarvis keeps you on study:
   something that isn't study in front for 2 minutes gets a warning, again at 5 and 8 minutes (the last one says
   when), and at 10 minutes it is **put away** and your study window comes back. A browser tab is saved and emptied
@@ -776,7 +779,8 @@ Change settings in the web UI, by voice (voice, speed, safety level), or with
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `voice.name` / `speed` / `steps` | M1 / 1.0 / 8 | voice F1–F5 (female), M1–M5 (male); speed 0.8–1.4; quality: 2 fast, 4 balanced, 8 best (D227: Supertonic 3, Hindi and English) |
+| `voice.name` / `speed` / `steps` | M1 / 1.0 / 8 | voice F1–F5 (female), M1–M5 (male); speed 0.8–1.4; quality: 2 fast, 4 balanced, 8 best (D227: Supertonic 3, Hindi and English; Phonon has no quality) |
+| `voice.engine` | chosen by setup | `supertonic` (strong CPU, Hindi and English) or `phonon` (weak CPU, English only, lighter); written by `python setup.py` after it checks your computer (D237). Change it with `python setup.py --voice supertonic`, `--voice phonon` or `--voice auto` (check again), then restart Jarvis |
 | `safety.level` | task | ask / task / free |
 | `stt.keep_open_s` | 30 | seconds the cloud connection stays open after you speak, so the next answer starts at once (0 = close at once; no audio is sent while it waits) |
 | `brain.enabled` | true | any AI brain at all |

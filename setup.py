@@ -3,7 +3,11 @@
   python setup.py              do everything (safe to run again: only missing things are done)
                                includes building the web UI (needs Node.js/npm; skipped with a note if missing)
                                and browser control (the open-browser-use program, linked to Chrome, D221)
-  python setup.py --no-models  skip the model download (~100 MB)
+  python setup.py --no-models  skip the model download (the voice: 383 MB Supertonic or 66 MB Phonon; ~100 MB more)
+  python setup.py --voice phonon|supertonic|auto
+                               the voice model: setup picks one for this computer the first time (Supertonic 3 on a
+                               strong CPU, Phonon 31M on a weak one, D237) and keeps it; this changes it (auto: check
+                               the computer again)
   python setup.py --service    also install Jarvis as a systemd user service (not started automatically)
   python setup.py --desktop    add the Super+Z talk and Super+Y "yes" keys (Hyprland) and the Jarvis bar widget
   python setup.py --undo-desktop   remove both again
@@ -75,22 +79,57 @@ def run(argv: list) -> None:
     subprocess.run([str(a) for a in argv], cwd=ROOT, check=True)
 
 
-def install_libraries() -> None:
-    """Create .venv and install the libraries (uv sync, or venv + pip without uv)."""
+def voice_engine(asked: str | None = None) -> str:
+    """D237: which voice model this computer gets, "supertonic" or "phonon". asked: --voice (a name, or "auto" to
+    check the computer again). Otherwise the saved setting voice.engine, or (first setup) the computer check."""
+    from jarvis.tts import engine  # standard library only, so it works before anything is installed
+
+    if asked in engine.ENGINES:
+        print(f"   voice: {asked} (your choice)")
+        return asked
+    if asked is None and engine.saved() != "auto":
+        return engine.saved()  # chosen before: kept, so an update never switches the voice by itself
+    name, why = engine.pick(engine.machine())
+    label = "Supertonic 3 (Hindi and English)" if name == "supertonic" else "Phonon 31M (English only, lighter)"
+    print(f"   voice: {label}, because of {why}\n   (change it with: python setup.py --voice supertonic|phonon)")
+    return name
+
+
+def save_voice_engine(name: str) -> None:
+    """Write voice.engine into config.toml with the venv's Python (tomlkit keeps the file's comments)."""
+    code = f"from jarvis.core import config; config.set_value('voice.engine', {name!r})"
+    subprocess.run([str(VENV_PYTHON), "-c", code], cwd=ROOT, check=True)
+
+
+def install_libraries(voice: str | None = None) -> None:
+    """Create .venv and install the libraries (uv sync, or venv + pip without uv), with the one voice library this
+    computer uses (D237; voice: already chosen by setup(), else decided here) and gestures if you chose them."""
     python = pick_python()
     uv = shutil.which("uv")
     gesture = GESTURE_MARK.exists()
+    voice = voice or voice_engine()
+    extras = [voice, *(["gesture"] if gesture else [])]
     if uv:  # fast path: exact versions from uv.lock; recreates .venv if its Python version differs
-        run([uv, "sync", "--python", python, *(["--extra", "gesture"] if gesture else [])])
+        # an exact sync: the other voice's library is removed (switching from Supertonic frees its ~100 MB)
+        run([uv, "sync", "--python", python, *[arg for extra in extras for arg in ("--extra", extra)]])
     else:  # no uv: standard venv + pip (pip >= 25.1 understands --group)
         if not VENV_PYTHON.exists():
             run([python, "-m", "venv", VENV])
         run([VENV_PYTHON, "-m", "pip", "install", "--quiet", "--upgrade", "pip"])
-        run([VENV_PYTHON, "-m", "pip", "install", "--quiet", "-e", ".[gesture]" if gesture else ".", "--group", "dev",
+        run([VENV_PYTHON, "-m", "pip", "install", "--quiet", "-e", f".[{','.join(extras)}]", "--group", "dev",
              "--group", "eval"])
     if gesture and GESTURE_MARK.parent.exists():
         GESTURE_MARK.touch()  # uv recreates .venv when its Python changes: keep the choice
+    if paths_config().exists():  # a first setup saves it after the data folder is made (setup())
+        save_voice_engine(voice)
     STAMP.write_text(requirements_hash())  # lets run.py skip setup next time unless the libraries change
+
+
+def paths_config() -> Path:
+    """~/.jarvis/config/config.toml (or under $JARVIS_HOME), the same place jarvis/core/paths.py gives."""
+    from jarvis.core import paths  # standard library only
+
+    return paths.config_file()
 
 
 def build_web_ui() -> None:
@@ -105,19 +144,22 @@ def build_web_ui() -> None:
     run([npm, "run", "build", "--prefix", web])
 
 
-def setup(models: bool = True) -> None:
-    """Full setup: libraries, browser control, data folder + machine check, the web UI, then the speech models."""
+def setup(models: bool = True, voice: str | None = None) -> None:
+    """Full setup: libraries, browser control, data folder + machine check, the web UI, then the speech models.
+    voice: --voice (supertonic, phonon or auto); None keeps the saved choice or checks the computer (D237)."""
     print("1/5 libraries (virtual environment in .venv)")
-    install_libraries()
+    engine = voice_engine(voice)
+    install_libraries(engine)
     print("2/5 browser control (open-browser-use, linked to Chrome)")
     install_browser()
     print("3/5 your data folder and machine check")
     # a failed check is shown, never a reason to stop: the rest of the setup may be what fixes it
     subprocess.run([str(VENV_PYTHON), str(ROOT / "main.py"), "doctor"], cwd=ROOT, check=False)
+    save_voice_engine(engine)  # the data folder exists now (doctor made it with the full default config.toml)
     print("4/5 web UI (Vue, built into ui/web/dist)")
     build_web_ui()
     if models:
-        print("5/5 speech models into ~/.jarvis/models (only missing ones)")
+        print("5/5 speech models into ~/.jarvis/models (only missing ones; the voice: only this computer's)")
         run([VENV_PYTHON, "-m", "eval.run", "fetch"])
     else:
         print("5/5 models skipped (--no-models)")
@@ -417,6 +459,9 @@ if __name__ == "__main__":
     parser.add_argument("--whatsapp", action="store_true", help="register the WhatsApp extension's host with Chrome")
     parser.add_argument("--undo-whatsapp", action="store_true", help="unregister it")
     parser.add_argument("--gesture", action="store_true", help="install hand gestures (OpenCV + MediaPipe)")
+    parser.add_argument("--voice", choices=["supertonic", "phonon", "auto"],
+                        help="the voice model: supertonic (strong CPU, Hindi), phonon (weak CPU, English only), "
+                             "auto (check this computer again)")
     options = parser.parse_args()
     if options.undo_desktop:
         undo_desktop()
@@ -424,7 +469,7 @@ if __name__ == "__main__":
     if options.undo_whatsapp:
         undo_whatsapp()
         sys.exit(0)
-    setup(models=not options.no_models)
+    setup(models=not options.no_models, voice=options.voice)
     if options.service:
         install_service()
     if options.desktop:

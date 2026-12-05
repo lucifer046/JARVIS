@@ -8,6 +8,8 @@ exact steps, so the switch is quick.
 **Decided 2026-12-02 (the owner): back to Supertonic 3** (Hindi words said badly, English sometimes garbled: F285, F286).
 **Closed 2026-12-02 (D227):** switched, with §4.1 (one call per clause, with no language set: the owner picked sample
 C), §4.2 (8 steps) and §4.3 (a fixed seed) kept.
+**2026-12-05 (D237):** Phonon is back as the voice of weak computers only; `python setup.py` checks the CPU and
+installs one of the two (see tts.md).
 
 ## 1. Why there is a choice
 

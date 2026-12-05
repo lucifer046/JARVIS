@@ -22,8 +22,10 @@ DEFAULTS = {
     "assistant": {"name": "Jarvis"},
     "user": {"name": ""},  # how Jarvis greets you; blank = your login name
     "safety": {"level": "task"},  # ask | task | free
-    # voice (D227, Supertonic 3): name F1-F5 / M1-M5; speed 0.8-1.4; steps: the quality, 2 fast, 4 balanced, 8 best
-    "voice": {"enabled": True, "name": "M1", "speed": 1.0, "steps": 8},
+    # voice: name F1-F5 / M1-M5; speed 0.8-1.4; steps: Supertonic's quality, 2 fast, 4 balanced, 8 best (D227);
+    # engine: supertonic (strong CPUs, Hindi) | phonon (weak CPUs, English only) | auto (not decided yet), written by
+    # python setup.py after it checks this computer (tts/engine.py, D237)
+    "voice": {"enabled": True, "name": "M1", "speed": 1.0, "steps": 8, "engine": "auto"},
     "log": {"level": "info"},  # debug | info | warning | error
     # stt.primary (D146): groq = Groq Whisper's text is used (Hindi/Hinglish), AssemblyAI is the backup; cloud = the
     # old order (a confident AssemblyAI is used at once).

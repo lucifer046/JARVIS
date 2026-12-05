@@ -1,6 +1,6 @@
 """The study push (v1.36, D200): the pace of today's study goal, when a push is due, the focus offer, the end of
-day line, "not now" only waiting, and the study kind added to a saved config once. Today's numbers and the window
-in front are fakes; nothing is spoken or started."""
+day line, "not now" only waiting, "no study today" (F321), and the study kind added to a saved config once. Today's
+numbers and the window in front are fakes; nothing is spoken or started."""
 
 import asyncio
 import time
@@ -92,8 +92,43 @@ def test_held_as_a_plain_line_when_you_cant_answer(today):
 
 def test_not_now_only_waits(today):
     day.LAST_SAID.update(kind="study", at=time.time())
-    assert day._quiet({}) == "Very well, sir. I'll ask again in a while."
+    reply = day._quiet({})
+    assert reply.startswith("Very well, sir. I'll ask again in a while.") and "no study today" in reply  # F321
     assert not day.quiet_today("study")
+
+
+def test_no_study_today_stops_every_push_until_midnight(today):
+    """F321 (12-05, an exam day): "I'm not studying today" was agreed to, and the push came back at 21:52. Now it is
+    an action that keeps the push, and the end-of-day line, quiet for the rest of the day; undo brings them back."""
+    from jarvis.actions import registry
+    from jarvis.actions.registry import Action
+
+    spec = registry.get("study.today_off")
+    saved = spec.snapshot({})
+    assert "rest of today" in spec.run({})
+    assert study_push.due(OTHER, {}, at(15, 30)) is None
+    assert study_push.due(OTHER, {}, at(22, 5)) is None  # not even "It's ten, sir …"
+    day.forget_loaded()
+    assert day.today().get("study_off")  # saved in today's file: a restart keeps it
+    spec.undo({}, saved)
+    assert study_push.due(OTHER, {}, at(15, 30))[0] == "first"
+    assert Action("study.today_off", {}, "voice").kind == "study.today_off"
+
+
+@pytest.mark.parametrize("words", ["no study today", "i'm not studying today", "don't remind me about study today",
+                                   "don't remind me today again for study", "no study reminders today",
+                                   "i am not going to study anything today", "turn off the study reminders for today"])
+def test_the_ways_of_saying_no_study_today(words):
+    from jarvis.brain.fastpath import control, day_rules
+
+    assert day_rules.match(control.normalise(words)) == ("study.today_off", {})
+
+
+@pytest.mark.parametrize("words", ["not now", "don't remind me", "today is my day off", "how much did i study today"])
+def test_other_words_are_not_no_study_today(words):
+    from jarvis.brain.fastpath import control, day_rules
+
+    assert day_rules.match(control.normalise(words)) != ("study.today_off", {})
 
 
 def test_the_watcher_pushes_through_the_usual_nudge(today, monkeypatch):

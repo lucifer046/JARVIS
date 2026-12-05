@@ -130,7 +130,7 @@ class Conversation:
         self.loop = asyncio.get_running_loop()
         if config.get("voice.enabled"):
             try:  # like the web UI, a missing sound card never stops Jarvis
-                self.speaker = Speaker()
+                self.speaker = Speaker(speaking.voice_rate())  # the voice's own rate: nothing is resampled (D237)
                 self.speaker.start()
                 self.voice_loading = asyncio.create_task(speaking.load_voice(self))
             except Exception as error:

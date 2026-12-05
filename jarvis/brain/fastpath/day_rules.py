@@ -11,6 +11,7 @@ normalised request -> (action kind, args), or None, in well under a millisecond,
     match("give me twenty more minutes")          -> ("worktime.snooze", {})
     match("set my work limit to 4 hours")         -> ("jarvis.setting", {"key": "worktime.limit_minutes", "value": 240})
     match("turn off the work limit for today")    -> ("worktime.today_off", {})
+    match("no study today")                       -> ("study.today_off", {})   (F321: "i'm not studying today" too)
     match("put my work away")                     -> ("worktime.put_away", {})
     match("reopen my work tabs")                  -> ("worktime.reopen", {})
     match("not now")                              -> ("proactive.quiet", {})
@@ -120,6 +121,16 @@ _ON_OFF = re.compile(rf"(?:turn|switch) (on|off) (?:the |my )?{_LIMIT}|(?:turn|s
                      rf"{_LIMIT} (on|off)")
 _TODAY_OFF = re.compile(rf"(?:turn|switch) (?:off )?(?:the |my )?{_LIMIT}(?: off)? (?:for )?today|"
                         rf"{_LIMIT} off (?:for )?today|no {_LIMIT} today")
+# F321 (12-05 20:40 and 21:53, an exam day): "not studying today" was agreed to by Claude, but the push came back
+# at 21:52. Every phrase says study and today; "not now" still only waits (D200)
+_STUDY_OFF = re.compile(r"no (?:more )?study(?:ing)?(?: reminders?| push(?:es)?| nudges?)? (?:for )?today|"
+                        r"(?:i'm|i am|i'll|i will|im) not (?:going to )?study(?:ing)?(?: anything)? today|"
+                        r"(?:don't|dont|do not|stop|no need to) (?:remind|push|nag|ask) (?:me )?(?:again )?"
+                        r"(?:to |about |for )?study(?:ing)?(?: again)? (?:for )?today(?: again)?|"
+                        r"(?:turn|switch) off (?:the |my )?study (?:reminders?|push(?:es)?|nudges?) (?:for )?today|"
+                        r"(?:don't|dont|do not|stop) (?:remind|push|nag|ask) me today(?: again)? (?:to |about |for )"
+                        r"study(?:ing)?|"
+                        r"(?:skip|cancel) (?:my |the )?study (?:for )?today|today is (?:a |my )?study day off")
 _PUT_AWAY = re.compile(r"put (?:my |the )?work(?: tabs| windows| stuff)? away|"
                        r"put away (?:my |the )?work(?: tabs| windows)?|close (?:my |the )?work (?:tabs|windows)")
 _REOPEN = re.compile(r"(?:reopen|re open|bring back) (?:my |the )?work(?: tabs| windows)?|"
@@ -164,6 +175,8 @@ def match(t: str):
         return ("worktime.snooze", {})
     if _TODAY_OFF.fullmatch(t):  # before on/off: "turn off the work limit for today" is for today only
         return ("worktime.today_off", {})
+    if _STUDY_OFF.fullmatch(t):
+        return ("study.today_off", {})
     if found := _ON_OFF.fullmatch(t):
         word = next(g for g in found.groups() if g)
         return ("jarvis.setting", {"key": "worktime.enabled", "value": word == "on"})

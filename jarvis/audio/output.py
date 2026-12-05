@@ -16,7 +16,7 @@ import numpy as np
 from jarvis.core import log
 
 logger = log.get("audio")
-RATE = 44100  # the voice's own rate (Supertonic, D227): no resampling needed
+RATE = 44100  # Supertonic's rate (D227), the default; with Phonon the Speaker opens at 24 kHz (tts/engine.py, D237)
 BLOCK_MS = 20  # how often the sound card asks for audio; also the worst-case extra delay of stop()
 
 
