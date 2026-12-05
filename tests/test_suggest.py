@@ -29,8 +29,11 @@ def at(hour: int, minute: int = 0, days_back: int = 0) -> float:
 
 
 @pytest.fixture(autouse=True)
-def parser(monkeypatch):
-    """Instant commands as the rules would read them for these apps (no apps are installed in tests)."""
+def parser(monkeypatch, tmp_path):
+    """Instant commands as the rules would read them for these apps (no apps are installed in tests). The home
+    folder is the test's own: in the container image it is /home/jarvis, and the project "Jarvis" was taken for it
+    (D249)."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home" / "rekha"))
     monkeypatch.setattr(orchestrator, "step_action", lambda s, origin="cli": Action(*KNOWN[s], origin)
                         if s in KNOWN else None)
     suggest.STATE.update(token="", ran_at=0.0, agents=set(), day="", repeats_at=0.0)

@@ -103,8 +103,10 @@ if write_root "$UDEV_RULE" "$UDEV_TEXT"; then
 fi
 write_root "$MODULES_FILE" "uinput" || true
 if ! lsmod 2>/dev/null | grep -q '^uinput'; then try_run sudo modprobe uinput; fi
-if ! id -nG "$USER" | tr ' ' '\n' | grep -qx input; then
-  run sudo usermod -aG input "$USER"
+# F325: $USER is unset outside a login (a container build, cron), so the name comes from id when it is missing
+ME="${USER:-$(id -un)}"
+if ! id -nG "$ME" | tr ' ' '\n' | grep -qx input; then
+  run sudo usermod -aG input "$ME"
   RELOGIN=1
 fi
 
