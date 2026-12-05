@@ -229,7 +229,11 @@ def pushed_revisions(stdin: str) -> list[str]:
     for line in stdin.splitlines():
         parts = line.split()
         if len(parts) == 4 and set(parts[1]) != {"0"}:  # a deleted branch pushes nothing
-            revisions.append(parts[1] if set(parts[3]) == {"0"} else f"{parts[3]}..{parts[1]}")
+            # a new branch, or a remote commit this clone doesn't have (a force-push after a history rewrite):
+            # everything the pushed commit holds is checked, never nothing
+            known = set(parts[3]) != {"0"} and not subprocess.run(
+                ["git", "-C", str(ROOT), "cat-file", "-e", parts[3] + "^{commit}"], capture_output=True).returncode
+            revisions.append(f"{parts[3]}..{parts[1]}" if known else parts[1])
     return revisions
 
 

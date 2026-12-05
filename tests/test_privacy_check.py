@@ -90,6 +90,12 @@ def test_the_history_and_a_push_are_checked_commit_by_commit(mine, repo):
     head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     assert privacy_check.pushed_revisions(f"refs/heads/main {head} refs/heads/main {'0' * 40}\n") == [head]
     assert privacy_check.pushed_revisions(f"refs/heads/main {'0' * 40} refs/heads/main {head}\n") == []
+    # after a history rewrite the remote's commit isn't here: the whole pushed history is checked, not nothing
+    gone = "1234567890abcdef1234567890abcdef12345678"
+    assert privacy_check.pushed_revisions(f"refs/heads/main {head} refs/heads/main {gone}\n") == [head]
+    first = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD~1"], capture_output=True,
+                           text=True).stdout.strip()
+    assert privacy_check.pushed_revisions(f"refs/heads/main {head} refs/heads/main {first}\n") == [f"{first}..{head}"]
 
 
 def test_install_writes_the_three_hooks(repo):
