@@ -155,7 +155,8 @@ def test_a_photo_without_a_time_is_answered_by_itself_when_the_message_before_it
 
 
 def test_drafts_jarvis_writes_are_always_english():
-    """D215 (12-01): a Hinglish draft ("haan, bilkul sahi baat") should have been English; dictated words keep theirs."""
+    """D215 (12-01): a Hinglish draft ("haan, bilkul sahi baat") should have been English; dictated words keep
+    theirs."""
     from jarvis.services import whatsapp_compose, whatsapp_sort
     assert "ALWAYS in plain English" in whatsapp_sort.system_prompt(community.load())
     assert "Hinglish in English letters" not in whatsapp_sort.SORT_SYSTEM

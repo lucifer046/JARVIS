@@ -2,200 +2,260 @@
 
 # Jarvis
 
-**A voice-controlled desktop assistant for Linux.**
-Talk to your PC. It hears you accurately, decides what to do, does it, and answers out loud.
+**Talk to your Linux PC. It hears you, does the job, and answers out loud.**
 
-Omarchy · Arch · Hyprland · Wayland · PipeWire — Python 3.13 / 3.14
+A voice assistant for [Omarchy](https://omarchy.org) (Arch Linux · Hyprland · Wayland), with a desktop character,
+a web UI and an Android app. Every action goes through one safety gate you control.
 
-[Quick start](#quick-start) · [What it does](#what-it-does) · [How it works](#how-it-works) · [Status](#build-status) · [Docs](#documentation)
+[![Release](https://img.shields.io/github/v/release/lucifer046/JARVIS?label=release)](https://github.com/lucifer046/JARVIS/releases/latest)
+[![License: MIT or GPL-3.0](https://img.shields.io/badge/license-MIT%20or%20GPL--3.0-blue)](#license)
+[![Python 3.13 | 3.14](https://img.shields.io/badge/python-3.13%20%7C%203.14-3776AB)](pyproject.toml)
+[![Platform: Omarchy](https://img.shields.io/badge/platform-Omarchy%20%7C%20Hyprland-1793D1)](https://omarchy.org)
+[![Android app](https://img.shields.io/badge/Android-download%20APK-3DDC84)](https://github.com/lucifer046/JARVIS/releases/latest/download/jarvis-android-arm64.apk)
+
+[Set up](#set-up-in-six-steps) · [What it can do](#what-it-can-do) · [Android app](#the-android-app) ·
+[First five minutes](#your-first-five-minutes) · [Privacy](#your-data-and-privacy) · [Docs](#documentation) ·
+[Developers](#for-developers) · [License](#license)
 
 </div>
 
 ---
 
-## What it does
+## What it feels like
+
+Press **Super+Z**, speak, press **Super+Z** again.
+
+```
+You     open Chrome in my work profile and search for flight prices
+Jarvis  Opened. Here are the results.
+
+You     close everything and shut down
+Jarvis  Close 6 windows on 3 workspaces, then shut down? (yes / no)
+
+You     solve the question on my screen
+Jarvis  Let me think about that. The answer is (b), 42 m/s. The full working is in the reader.
+
+You     what are my agents doing?
+Jarvis  Claude Code in site is waiting for you: it asks whether to run npm install.
+```
+
+Known commands run in under a millisecond with no AI at all. Everything else goes to Claude, through your own
+Claude Code login. Jarvis replies with a local voice that runs on your CPU.
+
+## What it can do
 
 | | |
 |---|---|
-| **Talk or just say "Jarvis"** | Push-to-talk (Super+Z); hands-free with a wake word is paused for now (D176). Two speech engines hear every turn (AssemblyAI + Groq Whisper); English, Hindi and Hinglish all work; Jarvis answers in English with a local voice on your CPU, chosen by setup for your computer: Supertonic 3, which says Hindi song names and messages in Hindi, or the lighter Phonon 31M on a weak laptop (English only, D237). After `python run.py enrol`, only your voice can make it change things. |
-| **Controls your desktop** | Apps, windows, workspaces, keys, mouse, media, volume, brightness, Wi-Fi, Bluetooth, power, timers. It can also read the screen with OCR and click what it finds, and when words aren't enough its screen agent looks at the screen and moves the real pointer (v1.30). |
-| **Fast for known commands** | Instant rules and learned shortcuts answer known commands in under a millisecond, with no cloud call. |
-| **Smart for hard ones** | Claude Haiku (through your own `claude -p`) and Sonnet for questions (or Haiku, your choice; D226). In v1 Claude is the only brain (D181): Groq is built as a backup but paused, and no local model answers. |
-| **Remote for coding agents** | "Open Claude Code in my site", "tell it to add dark mode", "what are my agents doing?": Jarvis starts Claude Code, Codex and Antigravity's CLI in their own terminal windows and prompts them, reads prompts back first, and says when they're done, without any model in the loop (v1.34; status: [coding-agents.md](docs/planning/coding-agents.md)). |
-| **Safe by design** | Every action that changes the machine goes through one safety gate: risk class, confirmation, verification, undo and an audit log. |
-| **Learns** | Sentences Claude answers the same way three times become instant. It understands "close it", "why did you do that?" and "that was wrong". |
-| **Your real browser** | Opens pages in the right Chrome profile, reads them, acts on any site step by step (with a screenshot when a page doesn't react), shares your screen in Meet, and has fast skills for YouTube, Gmail, Calendar, Flipkart and more. Shopping never goes past search. Saved recipes replay without a model. |
-| **Minds your day** | A daily work limit on your Work Chrome profile ("Sir, your work time is up. Now you have to study."), your work and study time for today and each of the last 7 days (study counts in any app), a study mode that asks why before it stops, focus sessions that hold everything but urgent things, a push toward your daily study goal ("no study today" for a day off), and Jarvis speaking up by itself (v1.35, v1.36): a morning greeting, welcome back with what came in, breaks, late nights, deadlines, battery, coding agents waiting for you, a weekly review. |
-| **Answers you can read** | Detailed answers open in a reader beside the companion, with formulas, code boxes and tables. The Quickshell reader (being tried beside the web one) takes follow-up questions like a chat, typed or spoken into its box, and one key opens or closes it. |
-| **Remembers and researches** | "Remember that …" keeps facts and dates locally; "research …" writes a sourced report; morning briefing, evening wrap-up, scenes, "why is my PC slow?", updates and a security check, your notes, files moved / renamed / converted (with undo), "who messaged me" across apps, deadlines and quizzes, the local model by voice, hand gestures. |
-| **WhatsApp community assistant** | Reads your community's groups (even with WhatsApp on another workspace), tells you what needs you, and sends the replies you dictate or the text on your clipboard, only after your yes. Groups can be named by their initials ("PR team"). See [whatsapp.md](docs/subsystems/whatsapp.md). |
-| **A face** | A desktop companion (Jarvis, Panda, Owl or Penguin, who act out their work and crash their head on the keyboard when something fails) plus a bar panel, and a Vue 3 web UI served by Jarvis itself (phone-ready). |
-| **Your data stays yours** | Everything is saved in `~/.jarvis/`, outside this folder. Re-cloning the project never loses chats, memory or what Jarvis learned. |
+| **Hears you right** | Two speech engines hear every turn. English, Hindi and Hinglish all work, and names you teach it come out right. |
+| **Runs your desktop** | Apps, windows, workspaces, media, volume, brightness, Wi-Fi, Bluetooth, power, timers, keys and mouse. |
+| **Sees your screen** | Reads and clicks what is on screen. When words aren't enough, it moves the real pointer itself. |
+| **Uses your real Chrome** | The right profile every time; acts on any site step by step; fast skills for YouTube, Gmail, Calendar, Meet. |
+| **Minds WhatsApp** | Reads your community's groups, tells you what needs you, sends what you dictate after your yes. |
+| **Answers hard questions** | Sonnet works them out; the full answer opens in a reader with formulas, code and tables. |
+| **Looks after your day** | Work limit, study time, focus sessions, a study mode, and gentle reminders when it matters. |
+| **Drives coding agents** | Starts and prompts Claude Code, Codex and Antigravity by voice, and tells you when they finish. |
+| **Goes in your pocket** | An Android app: talk, type, files, screenshots and approvals with your fingerprint. |
+| **Stays safe** | One safety gate for every change: you pick how careful it is, and you can undo, stop and audit. |
 
-Full list of features: [FEATURES](docs/FEATURES.md). How to use it: [USER-MANUAL](docs/USER-MANUAL.md).
+Everything, area by area: **[FEATURES](docs/FEATURES.md)**.
 
-## How it works
+## Set up in six steps
 
-```
- mic ─▶ speech-to-text ─▶ brain ─▶ safety gate ─▶ hands ─▶ verify ─▶ voice
-        AssemblyAI +       │         every action   desktop          Supertonic
-        Groq (cloud)       │         goes here      or browser
-                           ├─ instant rules          (fast path)
-                           ├─ Claude Haiku           (claude -p)
-                           └─ Claude Sonnet          (questions)
+About 20 minutes. Every step is explained in full, with checks, in the
+**[User manual → Getting started](docs/USER-MANUAL.md#1-getting-started)**.
+
+**1. Claude Code, signed in.** Jarvis thinks with Claude Code on your own Claude plan (Pro or Max); it has no AI
+account of its own.
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash   # or: npm install -g @anthropic-ai/claude-code
+claude                                           # sign in once in the browser, then /exit
 ```
 
-1. **Mic:** push-to-talk, or hands-free with a wake word.
-2. **Speech-to-text:** cloud first, local fallback.
-3. **Brain:** the orchestrator picks one brain; the router moves on to a backup when one fails.
-4. **Safety gate:** the single authority for anything that changes the machine.
-5. **Hands:** desktop automation (Hyprland, keys, mouse, system) or the browser.
-6. **Verify, then speak:** check that it worked, then answer out loud.
+**2. Two free speech keys.** One from [AssemblyAI](https://www.assemblyai.com/dashboard) and one from
+[Groq](https://console.groq.com/keys). Jarvis hears every request with both.
 
-Jarvis is built from two earlier projects: Auren's accurate hearing, cloud brain and browser control, and Kayra's local fast path and automations. Kayra's fragile parts were left out. It was formerly called "Kaira" (renamed 2026-11-15, D75).
-
-## Install on another laptop (Omarchy / Arch, v1.29)
+**3. Install Jarvis** on your Omarchy laptop:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/lucifer046/JARVIS/main/install.sh | bash
 ```
 
-It installs the missing system packages (asks for your password), sets up mouse and keyboard control, clones Jarvis
-into `~/.local/share/jarvis`, picks the voice for that CPU, adds a `jarvis` command and starts the first-run wizard
-(keys, microphone, voice, safety level). **Updates:** Jarvis checks GitHub's `main` every 6 hours and asks before
-installing a new version ("update Jarvis", the About page, or `jarvis update`); a failed update goes back by itself.
-To ship one: merge into `main`, raise `__version__` in `jarvis/__init__.py`, push.
+It installs what is missing (asking for your password once), puts Jarvis in `~/.local/share/jarvis`, picks the
+voice model that suits your CPU, adds the keyboard shortcuts, the bar icon and a `jarvis` command, and makes Jarvis
+start at every login.
 
-## Quick start (in this folder)
+**4. The first-run wizard** starts by itself (later: `jarvis first-run`). It checks the computer and Claude, takes
+your two keys, tests the microphone, and asks your name, voice and safety level. Then Jarvis starts.
 
-Needs Python 3.13 or 3.14 on Linux. `uv` is used if installed (faster), otherwise `venv` + `pip`.
+**5. The browser** *(for websites, Gmail, Meet, research)*. Jarvis works in your own Google Chrome through the
+**Open Browser Use** extension. Open the **Browser setup** checklist: in the bar panel (click the Jarvis icon →
+**Browser**, or key **7**), or in the web UI (**Super+Shift+J** → Settings → **Browser**, or Work → Browser →
+**Browser setup**). Click **Add** next to each Chrome profile, then **Add to Chrome** on the page that opens.
 
-```bash
-python setup.py             # once: .venv + libraries + browser control + ~/.jarvis + speech models; it picks the
-                            # voice for your CPU: Supertonic 3 (383 MB, Hindi) or, on a weak one, Phonon (66 MB)
-python setup.py --desktop   # once: the keyboard shortcuts (Settings -> Shortcuts), the bar panel (undo: --undo-desktop)
-python setup.py --gesture   # optional: hand gestures (OpenCV + MediaPipe); then say "turn on hand gestures"
-python setup.py --voice phonon   # optional: change the voice model setup picked (supertonic | phonon | auto, D237)
-python run.py               # start Jarvis (on a fresh clone it runs the whole setup first)
-python run.py doctor        # check the machine
-python run.py ui            # open the web UI in a Chrome app window at jarvis.localhost
-python run.py restart       # restart the running Jarvis so it uses updated code
-python run.py first-run     # the setup wizard: keys, microphone, voice, safety level, then start (v1.29)
-python run.py update        # install the newest Jarvis from GitHub (--check, --rollback; D238)
-```
+**6. WhatsApp** *(optional)*. Sign in to WhatsApp Web in Chrome, run `python setup.py --whatsapp`, load Jarvis's
+WhatsApp extension (Browser setup → WhatsApp shows the folder and opens the page), then pick your community in
+Settings → WhatsApp. [The full steps](docs/USER-MANUAL.md#step-6-connect-whatsapp).
 
-Super+Z = talk, Super+Z again = send. The character (bottom-right) and the bar icon show what Jarvis is doing.
-
-<details>
-<summary><strong>More commands</strong></summary>
-
-```bash
-python run.py ctl watch                  # (another terminal) every event live; ctl status | ask <text> | shutdown
-python run.py ctl say Hello there        # Jarvis speaks; ctl set voice.name F2 changes the voice live
-python run.py ctl ask "work space three" # desktop commands by text: "volume 40", "what's my battery" …
-python run.py ctl do shell.run command="uptime"   # an action through the safety gate; ctl yes / no / undo / level / audit
-python run.py enrol                      # teach Jarvis your voice for hands-free (6 sentences); --test shows scores
-python run.py replay 20                  # decide your last 20 turns again and show what would change (nothing is done)
-python -m eval.run --help                # eval harness: record your voice, bake-offs
-```
-
-Run-by-hand checks, one per feature (each takes `--help` and changes nothing unless asked):
-
-```bash
-python usertests/hands.py                # desktop control: dry run (--live runs safe checks and undoes them)
-python usertests/screen.py --find Save   # read the focused window with OCR and find a phrase
-python usertests/screen.py --look "click the Join now button"   # one screen-agent look (sends a picture to Claude; clicks nothing)
-python usertests/brain.py "a question"   # ask a brain directly (--brain sonnet|groq, --brains, --show, --mcp)
-python usertests/learning.py             # learned fast path, follow-ups, dictation formatting
-python usertests/agents.py               # coding agents: list, --read, --show, --say; --start/--send change things
-python usertests/handsfree.py --live 30  # say "Jarvis" to your mic and see it heard
-python usertests/stt.py                  # live transcription; --record / --phrases measure both speech engines
-python usertests/browser.py --search "python asyncio"   # the browser agent in a tab of its own (also --open, --tabs)
-python usertests/browser_bench.py        # your usual web tasks, scored (results kept in ~/.jarvis/data)
-python usertests/share.py                # can screen sharing work here? (--live in a test Meet)
-python usertests/memory.py               # long-term memory demo (--model downloads the 23 MB memory model)
-python run.py share setup                # once: let Jarvis answer the screen-share picker itself (asks first)
-```
-
-Automated tests and lint:
-
-```bash
-uv run pytest
-uv run ruff check .
-```
-</details>
-
-## Build status
-
-Jarvis is built step by step, from [BUILD-ORDER](docs/overview/BUILD-ORDER.md). **v1.1 to v1.27 are done (plus the hearing upgrade); v1.30 (the screen agent) is done in code; the gesture accuracy upgrade is done (tuned on your recorded hand); v1.28 (phone access, PC side), v1.31 (the phone app, part 1), v1.33 (its redesign in the web UI's look, with its own icon) and v1.32 (the app, part 2: Settings, screen peek, Files, clipboard, Share to Jarvis, widget and tile, the inbox; your try on the phone pending) are built; next is v1.29.** Every finished step has its own log in [updates/v1](updates/v1/README.md).
-
-| Milestone | Steps | State |
+| You'll need | Why | Cost |
 |---|---|---|
-| **M0 Foundation** | v1.1 skeleton · v1.2 eval harness · v1.3 daemon and `jarvis.sock` · v1.4 web UI base | done |
-| **M1 Voice** | v1.5 voice out · v1.6 voice in · v1.7 voice loop, Super+Z, overlay · v1.8 Vue web UI | done |
-| **M2 Hands and brain** | v1.9 safety gate · v1.10 desktop control · v1.11 screen, undo, standby · v1.12 Claude Haiku brain · v1.13 learning | done |
-| **M3 Failover** | v1.14 backup brains and router · v1.15 local classifier | done (local brain removed and Groq paused in v1.32, D181) |
-| **M4 Hands-free** | v1.16 wake word · v1.17 voice-lock safety · v1.18 desktop companion | done |
-| **M5 Browser and WhatsApp** | v1.19 WhatsApp assistant · hearing upgrade (two engines, Hinglish) · v1.20 browser transport · v1.21 screen-share · v1.22 browser agent · v1.23 site skills | done (screen share still to be tried in a real call) |
-| **M6 Intelligence** | v1.24 long-term memory · v1.25 proactive, research, scenes · v1.26 system services · v1.27 hand gesture | all done |
-| **M7 Ship** | v1.28 phone access (PC side) · v1.31, v1.33, v1.32 the phone app · v1.34 coding agents · v1.35 work limit and speaking up · v1.36 proactive part 2 · v1.37 study mode · v1.38 phone redesign 2 · v1.29 ship it · v1.30 screen agent | v1.28 done; v1.31 done (works on your phone over Wi-Fi); v1.33 done (the redesign); v1.30 done in code (live try pending); v1.32 built (your try pending); v1.34 all 4 parts built (your live checks pending); v1.35 built (your live try pending); v1.36 all 20 parts built (your voice try pending); v1.37 built (your live try pending); v1.38 built and installed (your feel-test pending); v1.29 built (install, first run, updates, doctor, HUD, About; a fresh install on another laptop pending) |
+| An Omarchy laptop with a microphone | Jarvis runs on Arch Linux with Hyprland | your own |
+| A Claude account | the brain (Claude Code, `claude -p`) | your Claude plan |
+| AssemblyAI and Groq keys | the two speech engines | free tiers |
+| Google Chrome | the browser and WhatsApp (optional) | free |
 
-v1 is complete when v1.29 is done. Then v2 starts.
+**Updates** come from GitHub by themselves: Jarvis checks every 6 hours and asks before installing. You can also
+press **Check for update** in the bar panel or **Update** in the web UI, say *"update Jarvis"*, or run
+`jarvis update`. If a new version doesn't start, the old one comes back on its own.
 
-## Where things live
+## The Android app
 
-| Place | What | Survives deleting the project? |
-|---|---|---|
-| this folder | code and setup only: `setup.py`, `run.py`, `main.py`, `jarvis/`, `pyproject.toml`, `uv.lock`, `.venv/` | — |
-| `~/.jarvis/config/` | `config.toml` (settings), `secrets.env` (API keys if not in the keyring), `vocab.txt` (names Jarvis must hear right) | yes |
-| `~/.jarvis/data/` | chats and history, memory, learning, reports | yes |
-| `~/.jarvis/logs/` | `jarvis.log`, audit log | yes |
-| `~/.jarvis/backups/`, `cache/`, `models/`, `bin/` | backups, rebuildable cache, downloaded models, downloaded programs (browser control) | yes |
+Talk to Jarvis from your phone, type, browse your PC's files, get screenshots, and approve risky actions with your
+fingerprint. It reaches your PC over your home Wi-Fi, or anywhere through [Tailscale](https://tailscale.com); never
+over the open internet.
 
-Set `JARVIS_HOME=/other/path` to move the whole folder. Details: [data-and-persistence](docs/subsystems/data-and-persistence.md). Secrets are never committed or logged.
+**[Download the APK](https://github.com/lucifer046/JARVIS/releases/latest/download/jarvis-android-arm64.apk)**
+(Android 11 or newer, 64-bit phones, about 39 MB) · [all releases](https://github.com/lucifer046/JARVIS/releases)
 
-## Folder layout
+1. Open the downloaded file on your phone. Android asks to allow installs from your browser or file manager: allow it
+   once.
+2. On the PC, turn on phone access and pair: the bar panel's **Phone** page, or the web UI's Settings, Devices.
+   Scan the QR code with the app, check that both screens show the same 6 digits, and confirm on the PC.
 
-```
-Jarvis/
-├─ setup.py               one-time setup: .venv, libraries, browser control, ~/.jarvis, models
-├─ run.py                 start Jarvis: python run.py (restarts itself inside .venv)
-├─ main.py                main orchestrator: starts and connects every part
-├─ jarvis/                the Python package
-│  ├─ cli.py              all commands
-│  ├─ core/               paths, config, log, events, platform (used by everything)
-│  ├─ audio/  stt/  tts/  microphone, speech-to-text, text-to-speech
-│  ├─ hands/              desktop control: hyprland, apps, keys/mouse, media, screen, system, timers
-│  ├─ browser/            browser control (v1.20+, on hold)
-│  ├─ whatsapp/           WhatsApp community assistant (separate from browser/)
-│  ├─ actions/            the safety gate: registry, policy, gate (confirm / undo / audit) and the actions
-│  ├─ brain/              orchestrator.py, router.py, chat_api.py + fastpath/ · local/ · claude/
-│  ├─ services/           one turn = listen → decide → act (via the gate) → speak; history
-│  └─ ipc/                jarvis.sock, web server, commands.py, the phone listener (phone.py, devices.py)
-├─ mobile/                the Android phone app (Flutter, v1.31): see mobile/README.md
-├─ ui/quickshell/         desktop companion and bar panel (QML)
-├─ ui/web/                web UI: Vue 3 + Vite, built into dist/ by setup.py
-├─ extension/             browser extensions (jarvis-whatsapp; jarvis-bridge is for v2)
-├─ tests/                 automated tests (pytest)
-├─ usertests/             run-by-hand checks, one file per feature
-├─ eval/  systemd/        eval harness · service file
-├─ docs/                  overview/ · subsystems/ · planning/ · future/
-├─ updates/               build log, one file per finished step
-├─ archive/               held code, not imported (kayra-gesture)
-├─ AGENTS.md              coding rules: read before changing code
-└─ pyproject.toml  requirements.txt  uv.lock
-```
+The full guide: [User manual, The phone app](docs/USER-MANUAL.md#13-the-phone-app).
 
-Imports only go one way: `core` → `audio` → `stt`, `tts` → `hands`, `browser`, `whatsapp` → `actions` → `brain` → `services` → `ipc` → `cli`. `tests/test_layering.py` enforces it.
+## Your first five minutes
+
+1. **Talk:** press **Super+Z**, say *"what's my battery?"*, press **Super+Z** again.
+2. **Do something:** *"open Files"*, then *"close it"*. Jarvis remembers what "it" was.
+3. **Ask something hard:** *"explain how a transformer works, step by step"*.
+4. **Take it back:** *"volume 20"*, then *"undo"*.
+5. **Look around:** **Super+Shift+J** opens the web UI. Click the Jarvis icon in the bar for the quick panel.
+
+The rest is in the **[User manual](docs/USER-MANUAL.md)**, including a full list of things to say.
+
+| Key | Does |
+|---|---|
+| **Super+Z** | talk (press again to send) |
+| **Super+A** | stop everything |
+| **Super+Y** | yes to Jarvis's question |
+| **Super+Shift+J** | open the web UI |
+| **Super+Shift+R** | open or close the answer reader |
+
+Change any of them in the web UI: Settings → Shortcuts.
+
+## Your data and privacy
+
+- **Everything Jarvis keeps is in `~/.jarvis/`**: settings, keys, history, memories, logs and models. The code
+  folder holds only code, so deleting or re-cloning it never loses anything.
+- **What leaves your PC:** your voice while you talk (to AssemblyAI and Groq), requests the rules can't handle
+  (to Claude), and a picture of your screen only when you allow it.
+- **What stays local:** the instant rules, the voice, the screen reading (OCR), your memories and the safety gate.
+- API keys go in your keyring or `~/.jarvis/config/secrets.env` (readable by you only). They are never logged.
 
 ## Documentation
 
-| Group | Files |
+| If you want to … | Read |
 |---|---|
-| **Use it** | [USER-MANUAL](docs/USER-MANUAL.md) · [FEATURES](docs/FEATURES.md) |
-| **Start here (developers)** | [AGENTS.md](AGENTS.md) (rules) · [BLUEPRINT](docs/overview/BLUEPRINT.md) (whole design) · [BUILD-ORDER](docs/overview/BUILD-ORDER.md) · [updates/](updates/v1/README.md) (what was built) |
-| **Overview** | [decisions](docs/overview/decisions.md) (every decision) · [comparisons](docs/overview/comparisons.md) · [walkthrough-and-performance](docs/overview/walkthrough-and-performance.md) |
-| **Subsystems** | [stt](docs/subsystems/stt.md) · [tts](docs/subsystems/tts.md) · [brain](docs/subsystems/brain.md) · [localbrain](docs/subsystems/localbrain.md) · [browser](docs/subsystems/browser.md) · [whatsapp](docs/subsystems/whatsapp.md) · [hands](docs/subsystems/hands.md) · [safety](docs/subsystems/safety.md) · [memory](docs/subsystems/memory.md) · [ui](docs/subsystems/ui.md) · [companion](docs/subsystems/companion.md) · [screen-share](docs/subsystems/screen-share.md) · [data-and-persistence](docs/subsystems/data-and-persistence.md) · [ops](docs/subsystems/ops.md) |
-| **Planning** | [automation-catalog](docs/planning/automation-catalog.md) · [kayra-fixes-ledger](docs/planning/kayra-fixes-ledger.md) · [dev-testing](docs/planning/dev-testing.md) · [phone-app-redesign](docs/planning/phone-app-redesign.md) · [phone-app-part2](docs/planning/phone-app-part2.md) · [work-time-and-proactive](docs/planning/work-time-and-proactive.md) |
-| **Future** | [backlog-ideas](docs/future/backlog-ideas.md) · [jarvis-features](docs/future/jarvis-features.md) · [remote-control-future](docs/future/remote-control-future.md) · [mobile-app-flutter](docs/future/mobile-app-flutter.md) |
-| **Archive** | [kayra-gesture](archive/kayra-gesture/README.md): Kayra hand-gesture code held verbatim; integrated in v1.27 as `jarvis/services/gesture/` ([gesture.md](docs/subsystems/gesture.md)); its tests and hand model are used from here |
+| see everything Jarvis can do | [FEATURES](docs/FEATURES.md) |
+| learn to use it, or fix a problem | [USER-MANUAL](docs/USER-MANUAL.md) |
+| understand the whole design | [BLUEPRINT](docs/overview/BLUEPRINT.md) · [decisions](docs/overview/decisions.md) |
+| see what was built, step by step | [BUILD-ORDER](docs/overview/BUILD-ORDER.md) · [updates/v1](updates/v1/README.md) |
+| change the code | [AGENTS.md](AGENTS.md) (the rules) · [subsystems](docs/subsystems/) · [known bugs](docs/fixes/BUGS.md) |
+| work on the phone app | [mobile/README.md](mobile/README.md) |
+
+## For developers
+
+<details>
+<summary><strong>Run from a clone</strong></summary>
+
+Python 3.13 or 3.14 on Linux. `uv` is used when installed.
+
+```bash
+python setup.py             # once: .venv, libraries, browser control, ~/.jarvis, speech and voice models, web UI
+python setup.py --desktop   # once: keyboard shortcuts, the bar panel, "Jarvis" in the app launcher
+python run.py               # start Jarvis (on a fresh clone it runs setup first)
+python run.py doctor        # check the machine
+python run.py ui            # open the web UI, logged in
+```
+
+Optional: `python setup.py --gesture` (hand gestures), `python setup.py --voice phonon|supertonic|auto` (change
+the voice model), `python setup.py --service` (start at login).
+
+</details>
+
+<details>
+<summary><strong>How it works</strong></summary>
+
+```
+ mic ─▶ speech-to-text ─▶ brain ─────────────▶ safety gate ─▶ hands ─▶ verify ─▶ voice
+        AssemblyAI +       ├─ instant rules      one place for     desktop          Supertonic 3
+        Groq Whisper       ├─ learned shortcuts  every change      or browser       or Phonon
+                           ├─ Claude Haiku
+                           └─ Claude Sonnet (questions)
+```
+
+Jarvis combines two earlier projects: Auren's accurate hearing, cloud brain and browser control, and Kayra's
+local fast path and automations.
+
+</details>
+
+<details>
+<summary><strong>Project layout</strong></summary>
+
+```
+setup.py  run.py  main.py   set up · start · wire the parts together
+update.py  install.sh       updates from GitHub with rollback · the one-command install
+jarvis/
+  core/                     paths, config, log, events (used by everything)
+  audio/ stt/ tts/          microphone, speech-to-text, the voice
+  hands/ browser/ whatsapp/ desktop control, Chrome, the WhatsApp assistant
+  actions/                  the safety gate and every action
+  brain/                    the orchestrator, router, rules, Claude
+  services/                 one turn: listen → decide → act → speak; day, study, proactive
+  ipc/                      jarvis.sock, the web server, the phone listener
+  cli.py  firstrun.py       commands, doctor and the first-run wizard
+ui/quickshell/              desktop character, bar panel, answer reader (QML)
+ui/web/                     web UI (Vue 3)
+mobile/                     Android app (Flutter)
+tests/  usertests/          automated tests · run-by-hand checks, one per feature
+docs/  updates/             design docs · build log
+```
+
+Imports only go one way: `core` → `audio` → `stt`, `tts` → `hands`, `browser`, `whatsapp` → `actions` → `brain`
+→ `services` → `ipc` → `cli` (enforced by `tests/test_layering.py`).
+
+</details>
+
+<details>
+<summary><strong>Tests and checks</strong></summary>
+
+```bash
+uv run pytest               # automated tests
+uv run ruff check .         # lint
+python usertests/<name>.py --help   # run-by-hand checks (stt, tts, hands, screen, brain, companion …)
+python run.py ctl watch     # every event live, in another terminal
+python privacy_check.py --all   # nothing personal in the project (it also runs before every commit and push)
+```
+
+</details>
+
+<details>
+<summary><strong>Shipping an update</strong></summary>
+
+Merge into `main`, raise `__version__` in `jarvis/__init__.py`, push. Every install sees it within 6 hours.
+
+</details>
+
+**Changes:** see the [changelog](CHANGELOG.md) and the [releases](https://github.com/lucifer046/JARVIS/releases).
+**Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md) · **Security:** [SECURITY.md](SECURITY.md)
+
+**Status:** version 1 is built (steps v1.1 to v1.38, see [updates/v1](updates/v1/README.md)). Hands-free listening
+and the Groq backup brain are paused for now. A fresh install on a second laptop is still to be tried. Version 2
+starts after that.
+
+## License
+
+Jarvis is dual licensed: you may use it under the **[MIT License](LICENSE-MIT)** or the
+**[GNU General Public License v3.0](LICENSE-GPL-3.0)**, whichever you choose. The code ported from Auren keeps its own
+MIT licence ([ui/quickshell/LICENSE-AUREN](ui/quickshell/LICENSE-AUREN)).

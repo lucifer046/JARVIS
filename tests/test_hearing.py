@@ -408,7 +408,7 @@ def test_groq_is_waited_for_longer_when_the_cloud_is_unsure(monkeypatch):
     groq = {"text": "In ZC team group send maths ki class kal subah hai", "language": "Hindi"}
     heard, _ = two_ear_turn(monkeypatch, fake_cloud("in zc team group send a maths", confidence=0.72), groq,
                             groq_delay=0.5)
-    assert heard.engine == "groq" and "rishta" in heard.text
+    assert heard.engine == "groq" and "subah" in heard.text
     heard, _ = two_ear_turn(monkeypatch, fake_cloud("open whatsapp", confidence=0.9), {"text": "open whatsapp now"},
                             groq_delay=0.5)
     assert heard.engine == "cloud"

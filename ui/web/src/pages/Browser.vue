@@ -1,11 +1,15 @@
 <!-- Screen & browser (v1.23): your Chrome profiles and which are connected, the tabs Jarvis is driving with an
      annotated screenshot on request, screen sharing (the picker helper, what is shared, the last attempt step by
-     step), saved recipes and the last benchmark run. Read only: nothing here changes the browser. -->
+     step), saved recipes and the last benchmark run.
+     D245: the **Browser setup** button opens the setup checklist (components/BrowserSetup.vue, also Settings →
+     Browser), open by itself while something is missing. -->
 <script setup>
 import { computed, onMounted, ref } from "vue";
+import BrowserSetup from "../components/BrowserSetup.vue";
 import Icon from "../components/Icon.vue";
 import { api } from "../jarvis.js";
 
+const emit = defineEmits(["go"]);
 const info = ref(null);
 const shot = ref(null);
 const looking = ref(false);
@@ -38,6 +42,14 @@ const counts = computed(() => {
 });
 const pickerText = { installed: "set: Jarvis picks the screen itself", "not-installed": "not set: you pick by hand",
   "no-portal": "no Hyprland portal" };
+
+// ---------- browser setup (D245): the checklist is BrowserSetup.vue; open by itself while something is missing ----------
+const showSetup = ref(false);
+const setupReady = ref(true);
+function onReady(ready) {
+  if (!ready && setupReady.value) showSetup.value = true;
+  setupReady.value = ready;
+}
 onMounted(load);
 </script>
 
@@ -46,8 +58,14 @@ onMounted(load);
     <div class="head">
       <div><h1>Screen &amp; browser</h1>
         <p class="muted">Your Chrome profiles, the pages Jarvis is working in, screen sharing and saved recipes.</p></div>
-      <button class="btn" @click="load"><Icon name="undo" :size="15" />Refresh</button>
+      <div class="actions">
+        <button class="btn" :class="{ on: showSetup }" @click="showSetup = !showSetup">
+          <Icon name="settings" :size="15" />Browser setup<i v-if="!setupReady" class="dot"></i></button>
+        <button class="btn" @click="load"><Icon name="undo" :size="15" />Refresh</button></div>
     </div>
+
+    <!-- D245: the setup checklist (kept mounted while hidden, so it can open itself when something is missing) -->
+    <BrowserSetup v-show="showSetup" @ready="onReady" @go="(id) => emit('go', id)" />
 
     <section class="card strip">
       <div class="read"><span class="icon-chip"><Icon name="globe" :size="15" /></span>
@@ -158,6 +176,9 @@ onMounted(load);
 .legend, .trace { margin: 0; padding-left: 18px; display: grid; gap: 3px; max-height: 260px; overflow: auto; }
 .trace { list-style: none; padding-left: 0; }
 .trace li { display: grid; grid-template-columns: 64px 84px 1fr; gap: 8px; }
+/* D245: the Browser setup button (a coral dot while setup isn't finished) */
+.actions { display: flex; gap: 8px; }
+.btn .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--coral); margin-left: 2px; }
 @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
 @media (max-width: 900px) { .strip { grid-template-columns: repeat(2, 1fr); } }
 </style>

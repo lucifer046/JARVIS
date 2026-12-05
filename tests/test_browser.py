@@ -704,3 +704,60 @@ def test_claiming_an_owners_tab_names_the_group_jarvis_first(chrome):
     share.claim("Default", 42)
     commands = [args[1:4] for args in chrome.calls if args[1] in ("name-session", "claim-tab")]
     assert commands == [["name-session", "--name", "jarvis"], ["claim-tab", "--tab-id", "42"]]
+
+
+# ---------- browser setup (D245: the Browser page's checklist) ----------
+
+def test_setup_opens_the_extension_page_in_that_profile_only(chrome, monkeypatch):
+    """Add opens Open Browser Use's store page in exactly the profile asked; WhatsApp's step opens
+    chrome://extensions; an unknown profile or page is refused, never guessed."""
+    launched = []
+    monkeypatch.setattr(obu, "LAUNCH", launched.append)
+    setup = registry.get("browser.setup")
+    assert "Study" in setup.run({"profile": "Profile 2", "page": "store"})  # a profile without the extension yet
+    assert launched[-1][1:] == ["--profile-directory=Profile 2", obu.STORE_URL]
+    setup.run({"profile": "Profile 1", "page": "extensions"})
+    assert launched[-1][-1] == "chrome://extensions"
+    assert "WhatsApp Web" in setup.run({"profile": "Profile 1", "page": "whatsapp"})  # to sign in by QR
+    assert launched[-1][-1] == "https://web.whatsapp.com"
+    with pytest.raises(LookupError, match="no Chrome profile"):
+        setup.run({"profile": "Profile 9", "page": "store"})
+    with pytest.raises(ValueError):
+        setup.run({"profile": "Default", "page": "https://example.com"})
+    assert len(launched) == 3
+    assert setup.risk == "change"  # through the gate like opening an app: asks at "ask"
+
+
+def test_the_setup_checklist_says_what_is_missing(chrome, tmp_path, monkeypatch):
+    """The page's checklist: program found, Chrome linked or not, WhatsApp's host and extension folder."""
+    from jarvis.services import browser as browser_service
+
+    monkeypatch.setattr(browser_service, "CHROME_HOSTS", tmp_path / "hosts")
+    found = browser_service.setup_status()
+    assert found["program"] and not found["linked"] and not found["whatsapp_host"]
+    assert found["whatsapp_folder"].endswith("extension/jarvis-whatsapp") and found["store"] == obu.STORE_URL
+    (tmp_path / "hosts").mkdir()
+    (tmp_path / "hosts" / browser_service.OBU_HOST_FILE).write_text("{}")
+    assert browser_service.setup_status()["linked"]
+    config.set_value("browser.obu_path", str(tmp_path / "missing"))
+    monkeypatch.setattr(obu.shutil, "which", lambda name: None)
+    assert not browser_service.setup_status()["program"]
+
+
+def test_browser_setup_is_on_the_browser_page_in_settings_and_in_the_bar_panel():
+    """D245, D246: one checklist (BrowserSetup.vue) on the Browser page and as Settings → Browser, and the bar
+    panel's Browser page; all three open windows only through the gate (browser.setup), never by themselves."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    setup = (root / "ui/web/src/components/BrowserSetup.vue").read_text()
+    assert 'kind: "browser.setup"' in setup and "Load unpacked" in setup and "v-html" not in setup
+    assert "<BrowserSetup" in (root / "ui/web/src/pages/Browser.vue").read_text()
+    settings = (root / "ui/web/src/pages/Settings.vue").read_text()
+    assert '{ value: "browser", label: "Browser" }' in settings and "<BrowserSetup" in settings
+    panel, page = (root / "ui/quickshell/Panel.qml").read_text(), (root / "ui/quickshell/PageBrowser.qml").read_text()
+    assert "PageBrowser { id: browserPage" in panel and 'label: "Browser"' in panel
+    assert 'kind: "browser.setup"' in page and "Text.RichText" not in page and "StyledText" not in page
+    from jarvis.ipc import web
+
+    assert "browser" in web.PAGES  # the panel's "Open in web UI" opens the Browser page

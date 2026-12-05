@@ -1,0 +1,21 @@
+name: Feature request
+description: Something new Jarvis could do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What you want to do
+      description: The task in your own words, and what you would say to Jarvis.
+      placeholder: 'I want to say "summarise this PDF" and hear the main points.'
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it helps
+  - type: textarea
+    id: safety
+    attributes:
+      label: Does it change anything on the computer?
+      description: Files, settings, messages sent to other people. Jarvis asks first for risky actions.

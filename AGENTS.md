@@ -61,7 +61,9 @@ jarvis/
 - The project folder holds code and setup only: `setup.py`, `run.py`, `main.py`, `pyproject.toml`, `uv.lock`, `.venv/`.
 - Never commit or log secrets. API keys go in the keyring or in `~/.jarvis/config/secrets.env` (permissions `0600`).
 - Tests use a temporary `JARVIS_HOME` and must never touch the real `~/.jarvis/`.
-- **Nothing personal in the repository (D243).** The repo is public: no real names, contacts, groups, places, addresses, phone numbers, emails or quotes about the owner's life in code, tests, docs or commit messages. Use made-up examples (Rekha Verma, Rahul, IIKT, 192.168.1.x). Defaults stay generic; the owner's own values live in `~/.jarvis/config/`. Commits use the GitHub no-reply email.
+- **Nothing personal in the repository (D243, D247).** The repo is public: no real names, contacts, WhatsApp communities or groups, Chrome profile names, courses, places, addresses, device ids, meeting codes, phone numbers, emails or quotes of the owner's words or messages in code, comments, tests, docs or commit messages. Use made-up examples (Rekha Verma, Rahul, IIKT, Tech Wing, Design Team, 192.168.1.x). Defaults stay generic; the owner's own values live in `~/.jarvis/config/`. Commits use the GitHub no-reply email.
+- **When a bug comes from the owner's logs (D247),** write it twice: in `docs/fixes/BUGS.private.md` with the real words, names and times (never committed: `*.private.*` is in .gitignore), and in `docs/fixes/BUGS.md` with the same bug, cause and fix but made-up names and quotes. Tests and comments use the made-up version.
+- **The privacy check (D247)** runs before every commit and push (`privacy_check.py`; `python setup.py` or `python privacy_check.py --install` sets up the git hooks). It reads what is personal from `~/.jarvis` at check time and refuses a commit that contains any of it, or a private file. Never bypass it (`--no-verify`): replace the detail instead. `python privacy_check.py --all` checks the whole project.
 
 ## 5. Behaviour rules (carried over from Kayra and Auren)
 - No side effects at import time. Nothing runs until `run.py` calls it.

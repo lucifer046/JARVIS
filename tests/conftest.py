@@ -24,6 +24,10 @@ def temp_jarvis_home(tmp_path, monkeypatch):
     config.set_value("voice.enabled", False)
     config.set_value("companion.enabled", False)  # and never open windows on your desktop
     config.set_value("brain.enabled", False)  # and never ask the cloud brain (brain tests turn it on with a fake)
+    # F324: any free port, never the real Jarvis's web UI port (28653): a test's Jarvis took it while the real one
+    # restarted on 12-06, and the restarted Jarvis came back on another port its open page couldn't find. (The phone
+    # listener is off in tests; test_phone_server.py gives it port 0 itself.)
+    config.set_value("ui.port", 0)
     from jarvis.brain import chat_api
 
     monkeypatch.setattr(chat_api, "GROQ_URL", "http://127.0.0.1:9/v1")  # never the real Groq (port 9: nothing listens)

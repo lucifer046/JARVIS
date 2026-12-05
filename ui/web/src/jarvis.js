@@ -76,6 +76,36 @@ function say(who, text, extra = {}) {
   if (jarvis.messages.length > 200) jarvis.messages.shift();
 }
 
+// ---------- the GitHub update (D244): the rail's Check update key and the top bar's Install update ----------
+// status is the `updates` command's: {ok, why, behind, version, new_version, count, changes, …} (update.py's)
+// note: what the Install button says after a click (said: Jarvis's words in full)
+export const update = reactive({ status: {}, checking: false, asked: false, note: "", said: "" });
+export const updateReady = computed(() => !!update.status.ok && update.status.behind > 0);
+
+export async function checkUpdate(fetchNow = false) {
+  // fetchNow=false (the page opens): instant, from what the last check brought from GitHub (Jarvis checks every
+  // 6 hours); true (the key, About's Check now): asks GitHub now, a few seconds
+  if (update.checking) return;
+  update.checking = fetchNow;
+  const found = await api("updates", { check: fetchNow })
+    .catch((error) => ({ status: { why: String(error.message || error) } }));
+  update.status = found.status || {};
+  update.checking = false;
+  if (fetchNow) update.asked = true;
+  return found;
+}
+
+export async function installUpdate() {
+  // Through the safety gate, like saying "update Jarvis": at "task" and "ask" Jarvis asks first (the question is
+  // under the bell and spoken), at "free" it counts down. Jarvis restarts once the new version is in.
+  update.note = "Asking Jarvis…";
+  const result = await api("do", { kind: "jarvis.update", args: {} })
+    .catch((error) => ({ status: "failed", message: String(error.message || error) }));
+  update.said = result?.message || ""; // in full, as the button's tooltip
+  update.note = result?.status === "asked" ? "Jarvis asks first: answer under the bell"
+    : result?.status === "done" ? "Installing: Jarvis restarts in a minute or two" : update.said;
+}
+
 export async function refreshAudit() {
   // The newest audit entries (Safety page and Home). 120 lines = about 60 actions (most write two lines).
   jarvis.audit = await api("audit", { count: 120 }).catch(() => jarvis.audit);
@@ -105,6 +135,7 @@ function handle(e) {
       }
     }).catch(() => {});
     refreshAudit();
+    checkUpdate(); // D244: on every (re)connect: Install update shows if one is known, and goes after an update
   } else if (kind === "state") {
     if (e.rev <= jarvis.rev) return; // older than what we show
     jarvis.rev = e.rev; jarvis.status = e.state; jarvis.reason = e.reason || "";

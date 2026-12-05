@@ -37,3 +37,10 @@ graphify-out/
 .idea/
 .vscode/
 .DS_Store
+
+# D247: private files that stay on your own computer, never on GitHub: the full bug log with your real names and
+# words (docs/fixes/BUGS.private.md), and any other *.private.* file. privacy_check.py refuses them too.
+*.private.*
+# tools' own working folders (notes, browser logs): local only, also in a fresh clone (D247)
+.superpowers/
+.playwright-mcp/

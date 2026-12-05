@@ -99,6 +99,22 @@ class FakeJarvis:
                     "first_words_ms": 820}
         if cmd == "ram":
             return {"mb": 712}
+        if cmd == "browser":  # D246: the Browser page: Chrome and browser control ready, one profile still to add
+            return {"profiles": [{"browser": "Chrome", "name": "Personal", "folder": "Default", "obu": True,
+                                  "connected": True},
+                                 {"browser": "Chrome", "name": "Work", "folder": "Profile 1", "obu": True,
+                                  "connected": False},
+                                 {"browser": "Chrome", "name": "Study", "folder": "Profile 2", "obu": False,
+                                  "connected": False}],
+                    "default": "Personal", "tabs": [], "recipes": [], "bench": [],
+                    "setup": {"chrome": True, "program": True, "linked": True, "store": "https://example.com",
+                              "whatsapp_host": False, "whatsapp_folder": "/home/user/jarvis/extension/jarvis-whatsapp"}}
+        if cmd == "whatsapp":
+            return {"connected": False}
+        if cmd == "updates":  # D244: an update is ready, so the footer's last button reads "Install update", lit
+            return {"status": {"ok": True, "why": "", "behind": 3, "count": 3, "version": "0.1.29",
+                               "new_version": "0.1.30", "changes": ["Faster replies"], "checked": time.time()},
+                    "runs": []}
         if cmd == "devices":  # the Phone page (2026-12-01): access on, one phone connected, one not seen today
             return {"enabled": True, "addresses": {"lan": "192.168.1.7", "tailscale": "100.64.0.3"}, "port": 8766,
                     "firewall": "", "tailscale": "",
@@ -278,7 +294,7 @@ async def panel(report: Report, out: str | None) -> None:
                                               questions=[{"token": "t1", "question": "Close the window \"Notes\"?"}]))
         await fake.start()
         env = {**os.environ, "JARVIS_SOCKET": str(fake.path), "JARVIS_PLUGIN_DIR": str(UI), "JARVIS_HOME": tmp,
-               "SHOTS": "0,1,2,3,4,5,2:cursor", "OUT": str(out_dir), "QT_QPA_PLATFORM": "offscreen",
+               "SHOTS": "0,1,2,3,4,5,6,2:cursor", "OUT": str(out_dir), "QT_QPA_PLATFORM": "offscreen",
                "QT_QUICK_BACKEND": "software"}
         with report.timer("panel"):
             process = await asyncio.create_subprocess_exec("qs", "-p", str(cfg), env=env,
@@ -289,7 +305,7 @@ async def panel(report: Report, out: str | None) -> None:
     report.details += [f"QML problem: {line}" for line in problems[:12]]
     pictures = sorted(p.name for p in out_dir.glob("*.png"))
     report.details.append(f"pages saved in {out_dir}: {', '.join(pictures) or 'none'}")
-    if problems or len(pictures) < 7:
+    if problems or len(pictures) < 8:
         report.fail("the panel had QML errors or pages are missing")
 
 
@@ -370,8 +386,9 @@ def main() -> int:
         asyncio.run(cycle(report, options.character))
     elif options.panel:
         report = Report("Companion: the bar panel's pages (v1.18, D202)", "the Omarchy shell installed",
-                        should_see="seven pictures: 0 Home (Yes/No and the Today block), 1 Speaking up, 2 Character, "
-                                   "3 Voice, 4 Brain, 5 Phone, and 2-cursor (the keyboard cursor on Character)")
+                        should_see="eight pictures: 0 Home (Yes/No and the Today block), 1 Speaking up, 2 Character, "
+                                   "3 Voice, 4 Brain, 5 Phone, 6 Browser (D246), and 2-cursor (the keyboard cursor "
+                                   "on Character)")
         asyncio.run(panel(report, options.out))
     elif options.measure:
         report = Report("Companion: memory and CPU (v1.18, companion.md §8)", "a desktop session",

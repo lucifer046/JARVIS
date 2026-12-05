@@ -6,7 +6,7 @@
 import { computed, onMounted, reactive, ref } from "vue";
 import Icon from "../components/Icon.vue";
 import Seg from "../components/Seg.vue";
-import { api, when } from "../jarvis.js";
+import { api, update, when } from "../jarvis.js";
 
 const about = ref({});
 const data = reactive({ status: {}, runs: [] });
@@ -21,6 +21,7 @@ const RESULTS = { updated: "up", undone: "warn", "rolled back": "down" };
 async function load(check = false) {
   checking.value = check;
   Object.assign(data, await api("updates", { check }).catch(() => ({ status: { why: "Jarvis didn't answer" } })));
+  update.status = data.status; // D244: the top bar's Install update and the rail's key follow this check
   checking.value = false;
 }
 onMounted(async () => {

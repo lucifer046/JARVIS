@@ -3,6 +3,7 @@
        Hearing: speech engine, push-to-talk or hands-free | the names Jarvis must hear right
        Brain: model brains, model, effort, manner (v1.12), who answers questions (D226), screen agent looks (v1.30) | who can answer now (v1.14)
        WhatsApp: SettingsWhatsApp.vue (v1.19)
+       Browser: the browser setup checklist and connecting WhatsApp (components/BrowserSetup.vue, D246)
        Shortcuts: Jarvis's keyboard shortcuts, each changeable (SettingsKeys.vue, D218)
        You & keys: the desktop character (on/off and which one, v1.18; picking it here = the bar panel's switch);
                    API keys (write-only: the page only learns whether a key is set) | your name, the light / dark
@@ -15,6 +16,7 @@ import PageSlide from "../components/PageSlide.vue";
 import Pager from "../components/Pager.vue";
 import Seg from "../components/Seg.vue";
 import { api, jarvis, look, paged, setSkin, setTheme, ui } from "../jarvis.js";
+import BrowserSetup from "../components/BrowserSetup.vue"; // D246: Settings → Browser
 import Devices from "./Devices.vue";
 import Safety from "./Safety.vue";
 import SettingsDay from "./SettingsDay.vue";
@@ -27,7 +29,8 @@ const sectionTurn = ref("turn-on");
 // of their own; they are tabs here now, like the phone's "Safety and privacy" and "This phone".
 const SECTIONS = [{ value: "voice", label: "Voice" }, { value: "hearing", label: "Hearing" }, { value: "brain", label: "Brain" },
                   { value: "day", label: "Day" }, { value: "whatsapp", label: "WhatsApp" }, { value: "safety", label: "Safety" },
-                  { value: "devices", label: "Devices" }, { value: "shortcuts", label: "Shortcuts" },
+                  { value: "devices", label: "Devices" }, { value: "browser", label: "Browser" },
+                  { value: "shortcuts", label: "Shortcuts" },
                   { value: "you", label: "You & keys" }];
 const data = reactive({ settings: {}, voices: [], secrets: {}, vocab: [], brains: [] });
 const keyInput = reactive({});
@@ -241,6 +244,7 @@ async function handsFree(on) {
 
       <!-- ---------- devices: your phone (D186: was a page of its own) ---------- -->
       <Devices v-else-if="ui.settingsTab === 'devices'" key="devices" inside />
+      <BrowserSetup v-else-if="ui.settingsTab === 'browser'" key="browser" />
 
       <!-- ---------- keyboard shortcuts (D218) ---------- -->
       <SettingsKeys v-else-if="ui.settingsTab === 'shortcuts'" key="shortcuts" @saved="flash" />

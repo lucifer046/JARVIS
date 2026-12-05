@@ -1,0 +1,41 @@
+# Changelog
+
+Notable changes to Jarvis, newest first. Versions follow the build steps: `0.1.N` is the release that finished build
+step v1.N. The full log of every step, with tests and timings, is in [updates/v1](updates/v1/README.md).
+
+## [0.1.29] - 2026-12-06
+
+The first public release of version 1: install with one command, keep it up to date from GitHub, and use it from
+your phone.
+
+### Added
+- **One-command install** (`install.sh`), a **first-run wizard** (`jarvis first-run`) and a full `jarvis doctor`.
+- **Updates from GitHub** with an automatic rollback when a new version doesn't start. Check and install from the bar
+  panel (**Check for update**), the web UI (**Update**) or by voice ("update Jarvis").
+- **Browser setup checklist** in the bar panel and the web UI (Settings, Browser): Chrome, browser control, the
+  extension in each profile, the default profile, and connecting WhatsApp.
+- **Android app** as a download (`jarvis-android-arm64.apk`): talk or type, files, screenshots, and approvals with
+  your fingerprint.
+- **Privacy check** (`privacy_check.py`) that runs before every commit and push, and keeps personal details out of
+  the repository.
+- HUD and About pages in the web UI.
+- Dual licence: MIT or GPL-3.0, your choice.
+
+### Changed
+- README, feature list and user manual rewritten, with a step-by-step setup guide.
+- The voice model is chosen per computer: Supertonic 3 on a strong CPU, Phonon on a weak one.
+- Shell commands are checked more strictly: what a wrapper runs counts, and key files are never read.
+
+### Fixed
+- After a restart, Jarvis always comes back on its own web UI port (F324).
+- Many fixes from daily use; each one is listed in [docs/fixes/BUGS.md](docs/fixes/BUGS.md).
+
+## Earlier build steps (0.1.1 to 0.1.38)
+
+Built and used day to day before the first public release: the voice loop, the safety gate, desktop control, screen
+reading and the screen agent, the Claude brain with learning, the desktop character and bar panel, the web UI, the
+browser agent and site skills, the WhatsApp assistant, long-term memory and research, system tools, hand gestures,
+phone access and the Android app, coding agents, the work limit, study mode and speaking up by itself. See
+[updates/v1](updates/v1/README.md) for each step.
+
+[0.1.29]: https://github.com/lucifer046/JARVIS/releases/tag/v0.1.29

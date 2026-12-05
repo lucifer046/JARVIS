@@ -9,6 +9,8 @@ Importing this module registers them with the gate. They work in your real Chrom
     browser.history   {words?, profile?}        pages visited, newest first (F289)                read
     browser.profiles  {}                        your profiles and which are connected             read
     browser.close     {profile?}                close the tabs Jarvis opened                      change
+    browser.setup     {profile, page}           D245: a window of that profile on the extension's store page
+                                                ("store"), chrome://extensions or WhatsApp Web          change
 
 No profile named = the browser.profile setting (Personal, the owner's choice). A profile name nobody has is
 refused with the list of yours: never a guess (Kayra B1 opened Work pages in Personal).
@@ -411,6 +413,29 @@ def _close(args: dict) -> str:
     return f"Closed {count} tab{'s' if count != 1 else ''} I opened." if count else "I had no tabs open there."
 
 
+# ---------- browser setup (D245: the web UI's Browser setup buttons) ----------
+
+SETUP_PAGES = {"store": obu.STORE_URL, "extensions": "chrome://extensions", "whatsapp": "https://web.whatsapp.com"}
+SETUP_WORDS = {"store": "the Open Browser Use page", "extensions": "chrome://extensions", "whatsapp": "WhatsApp Web"}
+
+
+def _setup(args: dict) -> str:
+    """Open a window of one Chrome profile on a setup page: Open Browser Use's page in the Chrome Web Store,
+    chrome://extensions (to load the WhatsApp extension) or WhatsApp Web (to sign in). Adding an extension is yours:
+    Chrome asks."""
+    # 1. only a real profile and a known page: never a guess, never an address from outside
+    found = next((p for p in profiles.every() if p.browser == "chrome" and p.directory == args.get("profile")), None)
+    if not found:
+        yours = profiles.names(profiles.every())
+        raise LookupError(f"There's no Chrome profile {args.get('profile')!r}. Yours: {yours}.")
+    url = SETUP_PAGES.get(str(args.get("page") or "store"))
+    if not url:
+        raise ValueError("page must be store, extensions or whatsapp")
+    # 2. a plain window of that profile (Chrome itself, so it works before the extension is there)
+    obu.launch(found.directory, urls=[url])
+    return f"Opened {SETUP_WORDS[str(args.get('page') or 'store')]} in {found.name}."
+
+
 # ---------- registration ----------
 
 register(Spec(kind="browser.open", title="Open a web page", risk="change", run=_open, describe=_describe_open,
@@ -437,3 +462,8 @@ register(Spec(kind="browser.profiles", title="List browser profiles", risk="read
 register(Spec(kind="browser.close", title="Close the tabs Jarvis opened", risk="change", run=_close,
               describe=lambda a: "close the browser tabs I opened", args={"profile": "optional: only this profile"},
               example={}))
+register(Spec(kind="browser.setup", title="Open a Chrome profile's extension page (browser setup)", risk="change",
+              run=_setup, describe=lambda a: f"open the {a.get('page') or 'store'} page in Chrome profile "
+              f"{a.get('profile')}", args={"profile": "the profile's folder (Default, Profile 1 …)",
+                                           "page": "store (Open Browser Use), extensions or whatsapp (WhatsApp Web)"},
+              example={"profile": "Default", "page": "store"}))
