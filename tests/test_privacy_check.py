@@ -120,3 +120,14 @@ def test_the_default_study_words_are_known_without_the_settings_module(monkeypat
     loaded = privacy_check.default_study_words()
     monkeypatch.setattr(builtins, "__import__", no_config)
     assert privacy_check.default_study_words() == loaded and "lecture" in loaded and "exam" in loaded
+
+
+def test_who_made_a_commit_is_checked_too(mine, repo):
+    """12-06: merging a pull request on GitHub's website signed the merge with the owner's real name and personal
+    e-mail; the history check read only messages and changes. The author and committer are checked now."""
+    (repo / "c.md").write_text("clean\n")
+    subprocess.run(["git", "-C", str(repo), "add", "c.md"], check=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=Meenal", "-c", "user.email=rekha.v@example.org",
+                    "-c", "commit.gpgsign=false", "commit", "-q", "-m", "clean message"], check=True)
+    found = privacy_check.check_history(mine, privacy_check.matcher(mine), ["--all"])
+    assert any("a Chrome profile name" in f for f in found) and any("private-words" in f for f in found)
