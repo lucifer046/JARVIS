@@ -208,9 +208,11 @@ def check_all(words, pattern) -> list[str]:
 
 
 def check_history(words, pattern, revisions: list[str]) -> list[str]:
-    """Every commit in `revisions`: who wrote and committed it, its message, the lines and files it added."""
-    # who made each commit too (12-06: a merge on GitHub's website signed it with the owner's real name and e-mail)
-    log = git("log", *revisions, "-p", "--no-color", "--format=commit %H%n%an <%ae>%n%cn <%ce>%n%B")
+    """Every commit in `revisions`: its author's and committer's e-mail, its message, the lines and files it
+    added."""
+    # the e-mail of who wrote and committed each commit too (12-06: a merge on GitHub's website was signed with the
+    # owner's personal e-mail). Names are left alone: the owner's GitHub name is public by their choice
+    log = git("log", *revisions, "-p", "--no-color", "--format=commit %H%n<%ae> <%ce>%n%B")
     problems, commit = [], "?"
     for line in log.splitlines():
         if line.startswith("commit ") and len(line) == 47:
