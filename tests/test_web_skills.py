@@ -417,6 +417,9 @@ def test_joining_a_call_is_checked(monkeypatch):
     fake_call(monkeypatch, [["Join now"]])  # the click did nothing
     with pytest.raises(RuntimeError, match="don't see the call"):
         registry.get("web.call").run({"op": "join"})
+    # F317 (12-03 01:27): the join page went away but no Leave button showed (Meet hides its bar): unsure, not failed
+    fake_call(monkeypatch, [["Join now"], ["Turn off microphone"]])
+    assert "can't see the call's buttons to be sure" in registry.get("web.call").run({"op": "join"})
     web = next(t for t in schemas.TOOLS if t["name"] == "web")
     assert "join" in web["description"].split("op call")[1].split("leave =")[0]  # Claude can choose it
 

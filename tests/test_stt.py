@@ -151,7 +151,7 @@ def test_listener_cloud_path_repairs_unsure_names(monkeypatch):
     assert heard.engine == "cloud"
     assert heard.text == "open Rekha Verma chat" and heard.raw == "open Reka Verma chat"
     assert heard.unsure  # 0.5 < 0.55: Jarvis would ask "Did you say …?"
-    assert listen.CloudSession.made.keyterms == ["Rekha Verma", "IIKT"]  # vocab sent as keyterms
+    assert listen.CloudSession.made.keyterms[:2] == ["Rekha Verma", "IIKT"]  # vocab sent first (study words after)
 
 
 def test_a_fairly_sure_cloud_turn_is_not_read_back(monkeypatch):
@@ -167,7 +167,8 @@ def test_a_fairly_sure_cloud_turn_is_not_read_back(monkeypatch):
 def test_known_group_names_are_added_to_the_keyterms(monkeypatch):
     """F1: "All Regional Coordinators" was heard as "personal coordinators": the group names go to the cloud too,
     after your own vocabulary, and a failing name source never stops listening."""
-    assert repair.keyterms(extra=["IIKT", "All Regional Coordinators"])[-1] == "All Regional Coordinators"
+    terms = repair.keyterms(extra=["IIKT", "All Regional Coordinators"])  # after your names, before study words
+    assert terms.index("All Regional Coordinators") == terms.index("lecture") - 1
     monkeypatch.setenv("ASSEMBLYAI_API_KEY", "test-key")
     monkeypatch.setattr(listen, "CloudSession", fake_cloud("hi"))
     repair.vocab_file().write_text("Rekha Verma\nIIKT\n")
@@ -181,9 +182,9 @@ def test_known_group_names_are_added_to_the_keyterms(monkeypatch):
         await listener.cancel()
 
     asyncio.run(scenario(lambda: ["All Regional Coordinators", "IIKT"]))
-    assert listen.CloudSession.made.keyterms == ["Rekha Verma", "IIKT", "All Regional Coordinators"]
+    assert listen.CloudSession.made.keyterms[:3] == ["Rekha Verma", "IIKT", "All Regional Coordinators"]
     asyncio.run(scenario(lambda: 1 / 0))
-    assert listen.CloudSession.made.keyterms == ["Rekha Verma", "IIKT"]
+    assert listen.CloudSession.made.keyterms[:3] == ["Rekha Verma", "IIKT", "lecture"]  # no extra names
 
 
 def test_only_one_cloud_session_is_open_and_a_busy_refusal_is_tried_again(monkeypatch):
@@ -466,3 +467,13 @@ def test_spelled_letters_become_the_word():
     assert repair.join_spelled("it's d o n t not drawn") == "it's dont not drawn"
     assert repair.join_spelled("d o n apostrophe t") == "don't"
     assert repair.join_spelled("send a message to X") == "send a message to X"  # single letters stay
+
+
+def test_study_words_reach_both_engines_after_your_names():
+    """F305 (12-03): "REST API" was heard as "Parashat API". The study words go to the cloud's keyterms and
+    Whisper's prompt, after your own names, so they are the first cut when the list is full."""
+    from jarvis.stt import repair, whisper
+    terms = repair.keyterms(extra=["Tech Wing"])
+    assert terms.index("Jarvis") < terms.index("Tech Wing") < terms.index("REST API") and "lecture" in terms
+    assert len(repair.keyterms(limit=5)) == 5 and "REST API" not in repair.keyterms(limit=5)
+    assert "REST API" in whisper.prompt(repair.vocabulary() + repair.study_terms())

@@ -44,11 +44,11 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 
-from jarvis.actions import day, inbox, registry, routines, study
+from jarvis.actions import day, inbox, registry, routines, study, study_mode
 from jarvis.actions.registry import Action
 from jarvis.core import config, log
 from jarvis.hands import hyprland, media
-from jarvis.services import care, day_ahead, delivery, presence, study_push, suggest, watch_jobs
+from jarvis.services import care, day_ahead, delivery, presence, study_judge, study_push, suggest, watch_jobs
 
 logger = log.get("proactive")
 TICK_S = 30  # one look at the window in front (a Hyprland call; Chrome's tabs only when the window changed)
@@ -124,16 +124,28 @@ async def _studying(watch: Watch, seen: day.Seen) -> day.Seen:
       the lecture is paused, has ended, or a friend shares theirs: the phone's player then says "Stopped" and the
       call ("Meet - Study / Movie") has no study word of its own, so it counted as other. Only during a call
       (another app on the mic), so a paused video behind any other window is not study.
+    - F301 (owner, 12-04, "the study count should be done system wide"): any other window still "other" is judged
+      by Claude from its app and title (services/study_judge.py), once per title; day.look() then counts it;
+    - F300 (owner, 12-04): during study mode, what study mode counts as study (an app you said is for study, a PDF
+      or notes in front) is study in the day's time too; it counted as other, so 4 hours of study showed as none.
     Asked only for "other": work stays work (the limit can't be dodged), and nothing plays is the common case."""
     if seen.kind != "other" or not seen.key:
         return seen
     loop = asyncio.get_running_loop()
+    if await loop.run_in_executor(None, _study_mode_study, seen):  # reads study mode's small file
+        return replace(seen, kind="study")
     if await loop.run_in_executor(None, day.lecture_playing):
         watch.lecture_in = seen.key
         return replace(seen, kind="study")
     if seen.key == watch.lecture_in and await loop.run_in_executor(None, _in_call):
         return replace(seen, kind="study")
+    study_judge.start(seen)  # F301: any app, judged by its title in the background; counted from the next look
     return seen
+
+
+def _study_mode_study(seen: day.Seen) -> bool:
+    """Is study mode on and the window in front study by its rules (an allowed app, a document)? F300."""
+    return study_mode.active() and study_mode.counts_as(seen, study_mode.load()) == "study"
 
 
 def _in_call() -> bool:
@@ -171,8 +183,8 @@ async def _listen(events: asyncio.Queue, watch: Watch) -> None:
         name = event.get("event")
         if name in ACTIVITY and event.get("origin") != "proactive":
             watch.activity_at = time.time()
-        if name == "confirm_done" and event.get("answer") == "yes":  # D198 part 17: the morning setup ran
-            suggest.answered(str(event.get("token") or ""))
+        if name == "confirm_done" and event.get("answer") in ("yes", "no"):  # D198 part 17, F315: the setup's answer
+            suggest.answered(str(event.get("token") or ""), event.get("answer") == "yes")
         if name == "phone_seen":  # D198 part 20: the phone app connected (its home address is kept)
             presence.seen(str(event.get("device") or ""), str(event.get("address") or ""))
         if name == "action" and event.get("status") == "failed" and event.get("origin") != "proactive":
@@ -193,8 +205,11 @@ async def tick(conv, watch: Watch, now: float | None = None) -> None:
             if away_for >= WELCOME_AFTER_S:
                 watch.back = (now - away_for, away_for)
         day.add(seen.kind, TICK_S, seen.app)  # "none" (no window in front) is not counted
-        if key := suggest.habit_key(seen):  # D186: when each app was first in front today (habit learning)
-            day.first_seen(key, datetime.fromtimestamp(now).hour)
+        # D186: when each app was first in front today (habit learning). F314: not before MORNING_FROM, so
+        # working past midnight never teaches "Claude at midnight" (the morning's first look is kept instead)
+        hour = datetime.fromtimestamp(now).hour
+        if (key := suggest.habit_key(seen)) and hour >= suggest.MORNING_FROM:
+            day.first_seen(key, hour)
     elif watch.away_since is None:
         watch.away_since = max(watch.changed_at, watch.activity_at)  # the away began at the last change
         watch.left = (seen.app, seen.profile, seen.key[1] if seen.key else "")  # part 11: what you were on
@@ -462,8 +477,9 @@ def left_on(left: tuple) -> str:
 # ---------- habits (D186) ----------
 
 def habits(hour: int) -> list[str]:
-    """The apps you usually open first in `hour`, from the last HABIT_DAYS days' files."""
-    days = day.first_hours(HABIT_DAYS)
+    """The apps you usually open first in `hour`, from the last HABIT_DAYS days' files. Hours before MORNING_FROM
+    (kept before F314) are left out: they are last night's work, not a habit."""
+    days = [{k: h for k, h in first.items() if h >= suggest.MORNING_FROM} for first in day.first_hours(HABIT_DAYS)]
     used = Counter(key for first in days for key in first)
     at_hour = Counter(key for first in days for key, h in first.items() if h == hour)
     return sorted(key for key, n in at_hour.items() if n >= HABIT_MIN and n * 2 >= used[key])
@@ -472,6 +488,8 @@ def habits(hour: int) -> list[str]:
 async def _habit(watch: Watch, now: float) -> str | None:
     """An app you usually open about now isn't open yet today: say so, once a day per app."""
     when = datetime.fromtimestamp(now)
+    if when.hour < suggest.MORNING_FROM:  # F314: at midnight a new day's empty file is not "not open yet"
+        return None
     slot = (when.date().isoformat(), when.hour)
     if watch.habits[0] != slot:  # read the day files once an hour, not every 30 s
         watch.habits = (slot, tuple(await asyncio.get_running_loop().run_in_executor(None, habits, when.hour)))

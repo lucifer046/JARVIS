@@ -45,22 +45,37 @@ PASTE_SETTLE_S = 0.3  # the app reads the clipboard after Ctrl+V arrives; only t
 def type_text(text: str) -> str:
     """Type text into the focused app. Apps other than terminals get it PASTED (from Auren: wtype drops letters
     in Chrome and Electron apps, and a typed newline presses Enter, which sends in a chat); your clipboard is put
-    back afterwards. Terminals get wtype (Ctrl+V isn't paste there), unless the text is very long."""
+    back afterwards. Terminals get wtype (Ctrl+V isn't paste there), unless the text is very long. F318 (12-04
+    14:28): "typed into the box" was said, but the text wasn't there: the answer now names the window that got it,
+    and with no window in front (or only Jarvis's own) nothing is typed."""
     if not text:
         raise ValueError("there's nothing to type")
-    if len(text) > MAX_TYPED or not _in_terminal():
-        return _paste(text)
-    tools.change(["wtype", "-"], stdin=text)  # stdin: no quoting problems, text never on a command line
-    return f"Typed {len(text)} characters."
+    known, window = _front()
+    if len(text) > MAX_TYPED or (known and not _is_terminal(window)):
+        said = _paste(text)
+    else:  # a terminal, or no Hyprland to ask (wtype is the old, safe way)
+        tools.change(["wtype", "-"], stdin=text)  # stdin: no quoting problems, text never on a command line
+        said = f"Typed {len(text)} characters."
+    return f"{said[:-1]} into {window.title[:40] or window.app}." if window else said
 
 
-def _in_terminal() -> bool:
-    """Is a terminal in front? (No Hyprland = assume one: wtype is the old, safe way.)"""
+def _front() -> tuple[bool, "hyprland.Window | None"]:
+    """(Hyprland answered, the window in front). F318: typing with nothing in front, or into Jarvis's own window,
+    would land nowhere you can see, so it is refused (LookupError)."""
     try:
         window = hyprland.active()
     except (tools.Unavailable, RuntimeError):
-        return True
-    return window is None or any(name in window.app.lower() for name in TERMINALS)
+        return False, None
+    if window is None:
+        raise LookupError("no window is in front, so the text would go nowhere; click the box first")
+    if window.own:
+        raise LookupError("my own window is in front; click the box you want the text in first")
+    return True, window
+
+
+def _is_terminal(window) -> bool:
+    """Is this window a terminal (Ctrl+V isn't paste there)?"""
+    return any(name in window.app.lower() for name in TERMINALS)
 
 
 def _paste(text: str) -> str:

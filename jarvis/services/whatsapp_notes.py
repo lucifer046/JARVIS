@@ -3,6 +3,7 @@ reads only the messages after the newest one instead of the whole day again.
 
     notes = whatsapp_notes.load(settings, group)        # oldest first, at most summary_keep, none older than 3 days
     after = whatsapp_notes.last_id(notes)               # the extension reads only the messages after this one
+    newer = whatsapp_notes.after_by_words(notes, msgs)  # F307: the same, by sender, time and words (None: gone)
     text = whatsapp_notes.context(notes)                # the saved summaries, for the sorting request (untrusted)
     whatsapp_notes.add(settings, group, sorted, messages)   # after a check: a new summary; the oldest drops out
     whatsapp_notes.forget(group)  /  forget()           # "refresh that group" / ctl whatsapp_forget (all chats)
@@ -52,6 +53,25 @@ def last_id(notes: list[dict]) -> str:
     return str(notes[-1].get("last_id", "")) if notes else ""
 
 
+def words_of(message: dict) -> str:
+    """A message known by what it says: sender, time and the start of its text (F307: its id may change)."""
+    return f"{message.get('sender', '')}|{message.get('time', '')}|{str(message.get('text', ''))[:80]}"
+
+
+def after_by_words(notes: list[dict], messages: list[dict]) -> list[dict] | None:
+    """F307 (group 11, 12-02 to 12-04: "summarised message gone" nine times, each time with the day re-read): the
+    newest summarised message wasn't found by its id, though it was still in the chat. Found again by its words
+    (the newest match), the messages after it are given back; None when it is really gone."""
+    wanted = str(notes[-1].get("last_words", "")) if notes else ""
+    if not wanted.split("|", 2)[-1]:  # no words to go by (an older summary, or a message with no text)
+        return None
+    at = max((i for i, m in enumerate(messages) if words_of(m) == wanted), default=-1)
+    if at < 0:
+        return None
+    logger.info("whatsapp: a summarised message was found again by its words (its id changed)")
+    return messages[at + 1:]
+
+
 def context(notes: list[dict]) -> str:
     """The summaries as plain lines for the sorting request, inside <untrusted> (other people's words)."""
     if not notes:
@@ -70,6 +90,7 @@ def add(settings: dict, group: str, sorted_group: dict, messages: list[dict]) ->
     note = {"seq": (notes[-1]["seq"] + 1) if notes else 1, "at": time.time(),
             "first_id": str(messages[0].get("id", "")), "last_id": str(messages[-1].get("id", "")),
             "first_time": str(messages[0].get("time", "")), "last_time": str(messages[-1].get("time", "")),
+            "last_words": words_of(messages[-1]),
             "summary": str(sorted_group.get("summary") or "")[:600],
             "open": [str(i.get("question") or i.get("reason") or "")[:160] for i in sorted_group.get("items", [])
                      if i.get("category") == "needs_you"][:5]}

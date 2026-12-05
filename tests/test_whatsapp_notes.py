@@ -188,3 +188,35 @@ def test_a_chat_still_unread_after_its_summary_is_not_said_again(monkeypatch):
     chat.append(message(4, "msg 4"))  # a real new message is read and said
     assert asyncio.run(whatsapp.check(Conv())).startswith("3 new messages in 1 group.")
     assert len(sorted_) == 2
+
+
+def test_a_summarised_message_whose_id_changed_is_found_by_its_words(monkeypatch):
+    """F307 (group 11, 12-02 to 12-04): "summarised message gone; reading the day fresh" again and again, though the
+    message was still there: its id had changed. It is found again by sender, time and words, the summaries stay,
+    and only the newer messages are read."""
+    from jarvis.brain import orchestrator
+    from jarvis.services import whatsapp, whatsapp_notes
+
+    setup_groups()
+    settings = community.load()
+    events = "𝘌𝘷𝘦𝘯𝘵𝘴 𝘛𝘦𝘢𝘮 • 2026-27"
+    chat = [message(n, f"msg {n}") for n in range(1, 4)]
+    link = NotesLink({events: 0}, {events: chat})
+    sent = []
+
+    async def haiku(system, text):
+        sent.append(text)
+        return json.dumps({"summary": f"Talk {len(sent)}.", "items": []})
+
+    monkeypatch.setattr(orchestrator, "ask_once", haiku)
+
+    class Conv:
+        whatsapp = link
+
+    asyncio.run(whatsapp.summary(Conv(), "events"))
+    for m in chat:
+        m["id"] += "_redrawn"  # WhatsApp gave the same messages new ids
+    chat.append(message(4, "msg 4"))
+    asyncio.run(whatsapp.summary(Conv(), "events"))
+    assert sent[-1].count("[m") == 1 and "Earlier summaries" in sent[-1]  # only msg 4, the summary kept
+    assert [n["seq"] for n in whatsapp_notes.load(settings, events)] == [1, 2]

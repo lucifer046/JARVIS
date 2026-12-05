@@ -36,6 +36,15 @@ PHRASES = {
             "yes do it", "okay do it", "ok do it", "sure do it", "yes yes", "confirm", "confirmed", "affirmative",
             "just go ahead", "just do it", "yes just do it", "go ahead please"],  # F268: was asked about
     "no": ["no", "nope", "don't", "do not", "no thanks", "no don't", "no don't do that", "don't do that"],
+    # F304 (12-04 13:13): two questions open at once ("the morning setup" and "a focus session?"), "no for both" was
+    # heard right twice and still asked "was that a yes or a no?". These answer every open question
+    "yes_all": [f"{yes} {to} {what}" for yes in ("yes", "yeah", "okay", "ok", "sure") for to in ("to", "for")
+                for what in ("both", "all", "all of them", "both of them", "everything")]
+               + ["both yes", "yes both", "yes all", "yes yes for both", "do both", "do all"],
+    "no_all": [f"{no} {to} {what}" for no in ("no", "nope") for to in ("to", "for")
+               for what in ("both", "all", "all of them", "both of them", "everything")]
+              + ["both no", "no both", "no all", "no no", "neither", "none of them", "neither of them",
+                 "no to any", "no for any"],
     "undo": ["undo", "undo that", "undo it", "put it back", "revert that", "change it back"],
     # the WhatsApp kill switch (whatsapp.md §8): stop the check and every countdown, auto groups back to draft
     "whatsapp_off": ["stop whatsapp", "whatsapp off", "turn off whatsapp", "stop whatsapp replies",

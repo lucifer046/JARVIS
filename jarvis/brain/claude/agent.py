@@ -23,8 +23,9 @@ need thinking. Its own short prompt (prompts.coding_prompt), ONLY the coding_age
 context never fills with code talk.
 
 Context (D53): after ~25 k tokens the process is restarted with the last few exchanges carried over,
-and after idle_minutes without use it exits; the next request starts fresh (the prompt cache would
-have expired anyway). Tests never start the real CLI (they swap CLAUDE for a fake script).
+and after idle_minutes without use it exits; the next request starts a fresh process (the prompt cache
+would have expired anyway), led by the last few exchanges when it comes within an hour (F310). Tests
+never start the real CLI (they swap CLAUDE for a fake script).
 """
 
 import asyncio
@@ -47,7 +48,8 @@ ROLLOVER_TOKENS = 25_000  # D53: a small context keeps turns fast and light on y
 # exchange), so this lasts weeks. Kept well under Haiku's window so a turn never fails for size
 CODING_ROLLOVER_TOKENS = 100_000
 CODING_TOOLS = ("coding_agent",)  # the only tool the coding process gets (mcp_server allow-list)
-CARRY_EXCHANGES = 3  # exchanges carried into a fresh process after a rollover
+CARRY_EXCHANGES = 3  # exchanges carried into a fresh process after a rollover or an idle close (F310)
+CARRY_WITHIN_S = 3600  # F310: after an idle close, the last exchanges still lead a question asked within an hour
 INTERRUPT_GRACE_S = 2.0  # after asking Claude to stop, kill the process if it hasn't within this
 LIMIT_WORDS = ("usage limit", "rate limit", "limit reached", "quota", "too many requests")
 
@@ -76,7 +78,7 @@ class Claude:
         self.context_tokens = 0  # size of the conversation as of the latest model call
         self.stderr: deque[str] = deque(maxlen=30)
         self.recent: deque[tuple[str, str]] = deque(maxlen=CARRY_EXCHANGES)  # (you said, Jarvis said)
-        self.carry = ""  # earlier exchanges to prepend to the first message after a rollover
+        self.carry = ""  # earlier exchanges to prepend to the first message after a rollover or an idle close
         self.interrupted = False
         self.unfinished = False  # a request was abandoned (barge-in) before its "result" line was read
         self.effort = ""  # the effort the running process has now (D224)
@@ -168,10 +170,11 @@ class Claude:
         (D224, D226); '' = base_effort().
         """
         async with self.lock:
+            if self.carry and time.monotonic() - self.last_used > CARRY_WITHIN_S:
+                self.carry = ""  # F310: an hour after an idle close it's a new conversation (checked before a start)
             if self.context_tokens > (CODING_ROLLOVER_TOKENS if self.coding else ROLLOVER_TOKENS):
                 # D53: fresh process, last exchanges carried over (the coding desk also has agents.json)
-                self.carry = "Earlier in this conversation:\n" + "\n".join(
-                    f"User: {you}\nYou: {me}" for you, me in self.recent) + "\n\n"
+                self.keep_recent()
                 await self.close("rollover (long conversation)")
             if self.stale:  # new model / effort / manner: a fresh process (the conversation restarts)
                 self.stale = False
@@ -290,6 +293,13 @@ class Claude:
         if self.interrupted and self.lock.locked() and proc.returncode is None:
             logger.warning("claude didn't stop in %.0f s: killing it", INTERRUPT_GRACE_S)
             proc.kill()
+
+    def keep_recent(self) -> None:
+        """Put the last exchanges in front of the next message, for a fresh process to read (D53 rollover; F310: an
+        idle close, so "and what about this one?" after ten quiet minutes still has the talk before it)."""
+        if self.recent:
+            self.carry = "Earlier in this conversation:\n" + "\n".join(
+                f"User: {you}\nYou: {me}" for you, me in self.recent) + "\n\n"
 
     def idle_too_long(self) -> bool:
         """True when the process has been unused for brain.idle_minutes (D47: it should exit)."""

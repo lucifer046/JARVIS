@@ -2,8 +2,11 @@
 window that sits beside the hover bot, moves with it, and can be resized.
 
     ctl reader                              open the reader window (it shows the newest answer)
+    ctl reader toggle                       the reader key (D236): open it, or close it when it is open
     ctl answers {"count": 20}               the newest saved answers, newest first: [{at, request, text}]
     ctl reader_resize {"op": "start"}       the page's corner grip: the size follows the pointer ({"op": "end"})
+    ctl reader_ask {"name": …, "text": …}   a follow-up about that answer, replied below it (D234, Quickshell)
+    ctl reader_listen {"op": "start"}       the follow-up box's mic: words into the box ({"op": "stop"}; D235)
     asyncio.create_task(reader.watch(bus))  main.py: open the window whenever a full answer arrives
 
 brain_turn saves each full answer as ~/.jarvis/data/answers/answer-YYYYmmdd-HHMMSS.md ("# <request>", a blank line,
@@ -36,6 +39,7 @@ import time
 from jarvis.core import config, log, paths
 from jarvis.hands import hyprland, tools
 from jarvis.ipc import reader_qt, web
+from jarvis.services import reader_chat
 
 logger = log.get("web")
 
@@ -63,7 +67,8 @@ LAUNCH = _launch  # tests replace it (tests/conftest.py): a test never opens a r
 # ---------- the answers on disk ----------
 
 def answers(count: int = KEEP) -> list[dict]:
-    """The newest saved full answers, newest first: {at, request, text}. A file that can't be read is skipped."""
+    """The newest saved full answers, newest first: {name, at, request, text} (name: the file's, so a follow-up finds
+    its answer even after a newer one arrived, D234). A file that can't be read is skipped."""
     folder = paths.folder("data") / "answers"
     found = []
     for file in sorted(folder.glob("answer-*.md"), reverse=True)[:max(1, min(count, KEEP))]:
@@ -74,7 +79,8 @@ def answers(count: int = KEEP) -> list[dict]:
             continue
         # "# <request>\n\n<answer>": the request is the first line, without its "# "
         head, _, text = content.partition("\n")
-        found.append({"at": round(at), "request": head.removeprefix("# ").strip(), "text": text.strip()})
+        found.append({"name": file.name, "at": round(at), "request": head.removeprefix("# ").strip(),
+                      "text": text.strip()})
     return found
 
 
@@ -160,6 +166,20 @@ def open_window() -> str:
     except (tools.Unavailable, OSError) as error:  # no browser at all, or a test
         return f"The reader is unavailable: {error}"
     return "The reader is opening beside the hover bot." if bot else "The reader is opening on the right of the screen."
+
+
+def close_window() -> str:
+    """Close the open web reader window (D236: the reader key pressed again). Returns what happened, or '' when no
+    reader window is open (then the key opens one). Closing Jarvis's own window changes nothing on the machine."""
+    try:
+        window = _reader_window()
+        if window is None:
+            return ""
+        hyprland.close(window)
+    except (tools.Unavailable, RuntimeError) as error:  # no Hyprland: it can't be found, so the key opens instead
+        logger.info("reader: could not close the window (%s)", error)
+        return ""
+    return "The reader is closed."
 
 
 def _reader_window() -> hyprland.Window | None:
@@ -309,12 +329,16 @@ def quickshell() -> bool:
     return config.get("ui.reader") == "quickshell"
 
 
-async def show(bus) -> str:
+async def show(bus, toggle: bool = False) -> str:
     """Open the reader ui.reader picks: Quickshell's (Reader.qml shows itself on "reader_show") or the Chrome window.
-    Returns what happened. Publishes on the event loop (the bus isn't thread-safe); only the launch runs in a thread."""
+    toggle (D236, the reader key, like Super+Z's press-again): an open reader closes instead. Returns what happened.
+    Publishes on the event loop (the bus isn't thread-safe); only the launch runs in a thread."""
     if quickshell():
-        bus.publish("reader_show")
-        return "The reader is opening beside the hover bot."
+        # only Reader.qml knows whether it is open, so it decides: open, or close when toggle finds it open
+        bus.publish("reader_show", toggle=toggle)
+        return "The reader is opening or closing." if toggle else "The reader is opening beside the hover bot."
+    if toggle and (said := await asyncio.to_thread(close_window)):
+        return said
     said = await asyncio.to_thread(open_window)
     start_following()  # D217: it moves with the bot from now on
     return said
@@ -338,15 +362,17 @@ async def watch(bus) -> None:
 
 class ReaderCommands:
     """`answers` (the web reader's list), `reader` (open the reader by hand), `reader_resize` (the web reader's grip),
-    and for the Quickshell reader (D229) `reader_page` (one answer as Qt rich text) and `reader_size` (its grip)."""
+    and for the Quickshell reader (D229) `reader_page` (one answer as Qt rich text), `reader_size` (its grip) and the
+    follow-up chat (D234): `reader_ask`, `reader_live`, `reader_stop`, and its mic (D235): `reader_listen`."""
 
     async def cmd_answers(self, args: dict, origin: str) -> list:
         """the answer reader's list (D214): the newest saved full answers {count=20}, newest first"""
         return await asyncio.to_thread(answers, int(args.get("count") or KEEP))
 
     async def cmd_reader(self, args: dict, origin: str) -> str:
-        """open the answer reader (D214): the newest full answer with its formulas, beside the hover bot"""
-        return await show(self.conv.bus)
+        """open the answer reader (D214): the newest full answer with its formulas, beside the hover bot;
+        {toggle: true} (the reader key, D236) closes it when it is open"""
+        return await show(self.conv.bus, bool(args.get("toggle")))
 
     async def cmd_reader_resize(self, args: dict, origin: str) -> str:
         """resize the reader with the pointer (D216): {op: start|end}; start answers when the drag ends"""
@@ -357,7 +383,8 @@ class ReaderCommands:
     async def cmd_reader_page(self, args: dict, origin: str) -> dict:
         """the Quickshell reader's page (D229): answer {index=0} (0 = newest) as blocks of Qt rich text (each code
         block apart, coloured: F297), formulas as pictures sized by {ex} and {ascent} (the text's x-height and ascent,
-        px), coloured {ink}, no wider than {width} px; also the saved size"""
+        px), coloured {ink}, no wider than {width} px; a table stacked only when its words don't fit {width} at {char}
+        px a character (F299); also the saved size"""
         found = await asyncio.to_thread(answers, KEEP)
         w, h = saved_size()
         if not found:
@@ -365,12 +392,55 @@ class ReaderCommands:
         index = max(0, min(int(args.get("index") or 0), len(found) - 1))
         shown = found[index]
         blocks = await asyncio.to_thread(reader_qt.page, shown, float(args.get("ex") or 8), str(args.get("ink") or ""),
-                                       float(args.get("width") or 0), float(args.get("ascent") or 0))
-        return {"count": len(found), "index": index, "at": shown["at"], "request": shown["request"],
-                "text": shown["text"], "blocks": blocks, "size": [w, h]}
+                                       float(args.get("width") or 0), float(args.get("ascent") or 0),
+                                       float(args.get("char") or reader_qt.CHAR_PX))
+        return {"count": len(found), "index": index, "name": shown["name"], "at": shown["at"],
+                "request": shown["request"], "text": shown["text"], "blocks": blocks, "size": [w, h]}
 
     async def cmd_reader_size(self, args: dict, origin: str) -> str:
         """remember the Quickshell reader's size (D229): {w, h} in layout points, at least 260 x 180"""
         w, h = max(SMALLEST[0], int(args.get("w") or 0)), max(SMALLEST[1], int(args.get("h") or 0))
         await asyncio.to_thread(paths.write_text_atomic, _state_file(), json.dumps({"w": w, "h": h}))
         return "ok"
+
+    async def cmd_reader_ask(self, args: dict, origin: str) -> str:
+        """a follow-up about one answer in the Quickshell reader (D234): {name: its file, as reader_page gives it,
+        text}. Answered silently and added below that answer; the reader follows it through reader_chat events"""
+        text = str(args.get("text", "")).strip()
+        if not text:
+            raise ValueError("reader_ask needs text")
+        # only a file reader_page could show: the name is looked up, never used as a path
+        found = await asyncio.to_thread(answers, KEEP)
+        if not any(a["name"] == args.get("name") for a in found):
+            raise ValueError("that answer is no longer among the last 20")
+        await self.conv.cancel(origin)  # a new request replaces the one still running, as for typed `ask`
+        file = paths.folder("data") / "answers" / str(args["name"])
+        self.conv.begin(reader_chat.ask(self.conv, file, text), origin, "typed")
+        return "started"
+
+    async def cmd_reader_live(self, args: dict, origin: str) -> dict:
+        """the follow-up being answered (D234): {phase: thinking|writing|done|stopped|failed|"", name, question, error,
+        blocks}; blocks as reader_page's, for the same {ex, ascent, ink, width, char}"""
+        live = dict(reader_chat.LIVE)  # a copy: the reply may grow while it is rendered
+        blocks, reply = [], live.pop("reply")
+        if reply:
+            draw = reader_qt.drawer(float(args.get("ex") or 8), str(args.get("ink") or ""),
+                                    float(args.get("width") or 0), float(args.get("ascent") or 0))
+            blocks = await asyncio.to_thread(reader_qt.to_html, reply, draw,
+                                             float(args.get("width") or 0),
+                                             float(args.get("char") or reader_qt.CHAR_PX))
+        return {**live, "blocks": blocks}
+
+    async def cmd_reader_listen(self, args: dict, origin: str) -> dict:
+        """the follow-up box's mic (D235): {op: start|stop|cancel}; the words come in reader_listen events (live ones
+        as "partial"); returns {state, send}, send = ui.reader_voice_send (ending sends them by itself)"""
+        op = str(args.get("op") or "start")
+        if op not in ("start", "stop", "cancel"):
+            raise ValueError("op is start, stop or cancel")
+        return await reader_chat.listen(self.conv, op)
+
+    async def cmd_reader_stop(self, args: dict, origin: str) -> str:
+        """stop the follow-up being answered (D234); what it wrote so far stays. Any other turn is left alone"""
+        if reader_chat.LIVE["phase"] not in ("thinking", "writing"):
+            return "nothing to stop"
+        return await self.conv.cancel(origin)

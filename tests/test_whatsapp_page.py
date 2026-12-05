@@ -232,6 +232,32 @@ def test_a_new_message_popup_does_not_keep_the_chat_open(tmp_path):
     run_page(tmp_path, steps)
 
 
+POPUP_OVER_TITLE = """(() => {
+  const title = document.querySelector("[data-testid='conversation-info-header-chat-title']").getBoundingClientRect();
+  const el = document.createElement('div');
+  el.setAttribute('role', 'dialog');
+  el.style.cssText = `position:fixed; left:${title.left}px; top:${title.top}px; width:${title.width + 40}px;
+                      height:${title.height + 10}px; background:#fff; z-index:9`;
+  el.innerHTML = '<button>Rohan Team : https://example.</button>';
+  document.body.appendChild(el);
+  return true;
+})()"""
+
+
+def test_a_message_popup_over_the_title_is_known_by_its_button(tmp_path):
+    """F306 (12-03, 12-04, just after a start): "the chat stayed open: a WhatsApp window is open (its buttons: Rohan
+    Team : https://example.)". A popup whose only button is a message never stops a close, wherever it is drawn;
+    a real window (no "Name : text" button) still does."""
+    async def steps(page):
+        await page.ask("open_group", group="Events Team")
+        await page.evaluate(POPUP_OVER_TITLE)
+        closed = await page.ask("close_chat")
+        assert closed.get("result") == {"closed": True, "group": "Events Team"}, closed
+        assert await page.evaluate("window.escapes") == 1
+
+    run_page(tmp_path, steps)
+
+
 def test_a_window_left_by_a_delete_is_cancelled_before_the_chat_closes(tmp_path):
     """F137 (11-23 15:53): "close the chat" refused because a delete's window was still on the page. A window with
     its own Cancel button is cancelled (nothing chosen in it), then the chat closes."""
@@ -461,5 +487,19 @@ def test_the_owner_name_and_tags_come_from_the_account(tmp_path):
         assert tags["B2"] == (["@Sammy"], True) and tags["B3"] == (["@Leo"], False)
         fresh = (await page.ask("fresh"))["result"]
         assert fresh["scrolled"] is False and {g["group"] for g in fresh["groups"]} <= {"Events Team", "Tech Wing"}
+
+    run_page(tmp_path, steps)
+
+
+def test_a_page_with_none_of_its_parts_drawn_is_loading_not_changed(tmp_path):
+    """F308 (12-03 20:56): WhatsApp's start screen (nothing of the app drawn yet) was called "changed its page".
+    No main part at all = still loading; some parts missing = a real change."""
+    async def steps(page):
+        await page.evaluate('document.querySelector("[data-testid=chat-list-search-container]").remove(); true')
+        assert (await page.ask("unread"))["error"] == "WhatsApp changed its page: reading is paused"
+        await page.evaluate('document.querySelectorAll("[data-testid=wa-web-main-screen], [data-testid=chat-list]")'
+                            '.forEach((e) => e.remove()); true')
+        assert (await page.ask("health"))["result"]["state"] == "loading"
+        assert (await page.ask("unread"))["error"] == "WhatsApp is still loading"
 
     run_page(tmp_path, steps)

@@ -227,6 +227,35 @@ def test_rollover_carries_recent_exchanges(fake_claude):
     assert sent[1].startswith("Earlier in this conversation:") and "BIG first question" in sent[1]
 
 
+def test_an_idle_close_carries_the_last_exchanges_for_an_hour(fake_claude, monkeypatch):
+    """F310 (12-03, 12-04: 32 idle closes, often mid study session): after ten quiet minutes the next question
+    reached a Claude that had never seen the talk before it. The idle close now carries the last exchanges, as a
+    rollover does; more than an hour later the question starts fresh."""
+    from jarvis.brain import orchestrator
+
+    async def scenario():
+        claude = agent.Claude()
+        monkeypatch.setattr(orchestrator, "_processes", lambda: [claude])
+        try:
+            await collect(claude, "what is a REST API")
+            claude.last_used -= 11 * 60  # ten quiet minutes
+            await orchestrator.housekeeping()
+            gone = claude.proc is None
+            await collect(claude, "and its limits?")
+            claude.last_used -= 11 * 60
+            await orchestrator.housekeeping()
+            claude.last_used -= 2 * 3600  # two hours later
+            await collect(claude, "hello again")
+            return gone
+        finally:
+            await claude.close()
+
+    assert run(scenario())
+    sent = [json.loads(line) for line in fake_claude.read_text().splitlines()]
+    assert sent[1].startswith("Earlier in this conversation:") and "what is a REST API" in sent[1]
+    assert not sent[2].startswith("Earlier") and sent[2].endswith("hello again")
+
+
 # ---------- effort per request (D224) ----------
 
 def test_effort_is_switched_in_the_running_process_only_when_it_changes(fake_claude, monkeypatch, tmp_path):

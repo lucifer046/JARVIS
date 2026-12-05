@@ -62,7 +62,11 @@ a safe moment to speak, a model only to word a line); its size and scoring formu
   (["web.whatsapp.com"]): the WhatsApp web-app window, and a WhatsApp tab in a normal Work window (by its url).
 - `study` = a window of a profile in `worktime.study_profiles` (["Study", "Study 2"]), or a window of any other
   profile (not Work) whose title has one of `worktime.study_words`: the owner watches most lectures on YouTube in
-  Personal (added 2026-11-26 after the first live day). Also study: a window that would be `other` while media
+  Personal (added 2026-11-26 after the first live day), or on a site in `worktime.study_sites` whatever its title
+  (F300, D231: a practice site, ChatGPT; "this is for study" adds the site in front). During study mode, what study
+  mode counts as study (an app allowed for the session, a document in front) is study here too (F300). Any window
+  still `other`, in any app, is judged study or other by Claude Haiku from its app, title and site, once per title
+  (F301, D232, `services/study_judge.py`; `worktime.study_judge` turns it off). Also study: a window that would be `other` while media
   plays whose title or channel (MPRIS artist: a YouTube video's channel) has a study word (F201, 2026-11-27: a
   lecture watched together over Meet keeps the call in front); and that window stays study while a call goes on
   (another app on the mic) after the lecture pauses or ends (F253, 2026-11-30). Work stays work whatever plays.
@@ -140,7 +144,9 @@ by itself). **Not** protected: the phone may change them (see question 4).
 | `worktime.profiles` | ["Work"] | Chrome profiles that count as work |
 | `worktime.exclude` | ["web.whatsapp.com"] | sites that never count |
 | `worktime.study_profiles` | ["Study", "Study 2"] | counted as study |
-| `worktime.study_words` | ["lecture", "live session", "tutorial", "course", "lesson", "nptel"] | a title with one (or its plural) is study, outside Work |
+| `worktime.study_words` | ["lecture", "live session", "tutorial", "course", "lesson", "nptel", "practice", "PYQ", "question", "quiz", "assignment", "exam"] | a title with one (or its plural) is study, outside Work (the last six F300) |
+| `worktime.study_sites` | [] | every page of these sites is study, outside Work (F300, D231) |
+| `worktime.study_judge` | true | Claude judges any window the rules leave as other, by its app and title (F301, D232) |
 | `worktime.offer_after_minutes` | 30 | when Jarvis offers the study switch (0 = never) |
 | `worktime.study_goal_minutes`, `worktime.study_by`, `worktime.study_push_minutes` | 120, 22:00, 30 | D200 (2026-11-29): the daily study goal and the push while you are behind it ([proactive-jarvis.md](proactive-jarvis.md), `services/study_push.py`) |
 | `routines.proactive` | (kept) | now means the whole proactive Jarvis |
@@ -203,4 +209,6 @@ profile) was first in front (`first` in the day file). An app first opened in th
 last 14 days, and on at least half of the days it was used, is a habit; when that hour comes and it isn't open yet,
 Jarvis says so once that day ("Sir, you usually open WhatsApp around this time."). It is the `habit` kind in
 `proactive.kinds` (on by default; Settings → Day, the phone's Speaking up), and "not now" quiets it like the others.
+F314 (2026-12-04): hours before 05:00 are neither learnt nor nudged (working past midnight once taught "Claude at
+midnight").
 

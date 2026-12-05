@@ -20,10 +20,20 @@ function openWindow() {
   }) || null;
 }
 
+function messagePopup(window_) {
+  // Is this a new message's popup? Its only buttons are the message itself, "Name : text" (F239, F306: "Rohan
+  // Team : https://example.", "Rekha : Design_Notes_Draft"). A real WhatsApp window has words like Cancel or OK.
+  const buttons = $$("button, [role='button']", window_).map((b) => plain(b));
+  return buttons.length > 0 && buttons.length <= 2 && buttons.every((words) => / : /.test(words));
+}
+
 function coversChat(window_) {
   // Is this window over the open chat, as a real WhatsApp window is (it dims the whole app)? F239 (11-29 22:53):
   // the small new-message popup ("Rekha : <group>") sits in a corner and leaves the chat clear, so it must not
-  // stop a close. The chat's title is checked: what is drawn on top of its middle. Unsure = it covers (the safe way).
+  // stop a close. F306 (12-03, 12-04): just after a start the popup was still called a window over the chat (the
+  // page was being laid out), so a message popup is known by its button first. Otherwise the chat's title is
+  // checked: what is drawn on top of its middle. Unsure = it covers (the safe way).
+  if (messagePopup(window_)) return false;
   const title = $(SELECTORS.chatTitle);
   const box = title && title.getBoundingClientRect();
   if (!box || !box.width || !box.height) return true;
@@ -56,16 +66,27 @@ async function closeChat(allowed) {
                       "close it first");
     }
   }
+  // closed = the chat panel is gone (its title alone may linger in the page for a moment). F306 (12-03 17:10,
+  // after a send): one Escape was not enough (a popup that came up meanwhile took it), so a second one is pressed,
+  // again only when no window covers the chat.
+  for (let tries = 0; tries < 2; tries += 1) {
+    const covering = openWindow();
+    if (tries && covering && coversChat(covering)) break;
+    escape();
+    if (await until(() => !$(SELECTORS.chat) || openChatName() !== name, tries ? 2000 : 3000)) {
+      return { closed: true, group: name };
+    }
+  }
+  throw new Error("WhatsApp didn't close the chat");
+}
+
+function escape() {
+  // Press Escape where the cursor is, as the owner would (WhatsApp closes the open chat on it).
   const target = document.activeElement || document.body;
   for (const type of ["keydown", "keyup"]) {
     target.dispatchEvent(new KeyboardEvent(type, { key: "Escape", code: "Escape", keyCode: 27, which: 27,
       bubbles: true, cancelable: true }));
   }
-  // closed = the chat panel is gone (its title alone may linger in the page for a moment)
-  if (!(await until(() => !$(SELECTORS.chat) || openChatName() !== name, 3000))) {
-    throw new Error("WhatsApp didn't close the chat");
-  }
-  return { closed: true, group: name };
 }
 
 async function leaveAsFound(before, allowed) {

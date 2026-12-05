@@ -117,6 +117,9 @@ def test_chain_and_who_is_unavailable(monkeypatch):
 def test_hard_requests_and_screen_words():
     assert orchestrator.decide("think step by step about recursion").action == "sonnet"
     assert orchestrator.about_screen("solve the question on my screen")
+    # F312 (12-03 13:34): answered in general without looking; it meant the question on the screen
+    assert orchestrator.about_screen("Don't tell me the solution, just tell me how to solve these type of questions")
+    assert not orchestrator.about_screen("what types of questions come in the exam")
 
 
 # ---------- D226: who answers questions (brain.question_model, brain.question_effort) ----------
@@ -411,6 +414,9 @@ def test_haiku_escalates_to_sonnet_and_the_full_answer_is_shown(monkeypatch):
     assert shown["text"] == "## Working\n6 x 7 = 42" and Path(shown["file"]).stat().st_mode & 0o777 == 0o600
     assert shown["reader"] is True and "The full answer is on your screen." in captions  # D214: the reader opens
     assert turn["tier"] == "sonnet"
+    # F311: the spoken answer stays the turn's reply ("say that again"), not the "on your screen" line
+    assert "It is 42." in turn["reply"] and "on your screen" not in turn["reply"]
+    assert "It is 42." in holder[0].last_reply
 
 
 @pytest.mark.parametrize("setting, answer, picture", [("ask", True, b"PNG"), ("ask", False, None),

@@ -324,7 +324,8 @@ SAID = {"mute": "Muted.", "unmute": "Unmuted.", "camera_off": "Camera off.", "ca
         "end_all": "Ended the call for everyone."}
 CHANGE_S = 2.5  # F113: how long a toggled button may take to show its new name (one look after 0.6 s missed it)
 LEAVE_S = 5.0  # F168: how long leaving (and the host's choice box) may take before it counts as not done
-JOIN_S = 12.0  # Meet connects for a few seconds after Join (F291)
+JOIN_S = 25.0  # Meet connects for a few seconds after Join (F291); F317: a late-night rejoin took longer than 12 s
+HOVER_EVERY_S = 3.0  # F317: Meet hides its bar (and its Leave button) while the mouse is still (F168)
 # F113: Meet's own shortcuts (Ctrl+D microphone, Ctrl+E camera), tried once when a click didn't change the button
 MEET_KEYS = {"mute": ("d", "KeyD", 68), "unmute": ("d", "KeyD", 68), "camera_off": ("e", "KeyE", 69),
              "camera_on": ("e", "KeyE", 69)}
@@ -413,7 +414,7 @@ def _join(profile: str, tab: int) -> str:
             raise LookupError("I can't find the Join button on the call's page")
         asking = "ask to join" in snap.labels[button].lower()
         act.click(*page.resolve(button))
-        end = time.monotonic() + JOIN_S
+        end, hovered = time.monotonic() + JOIN_S, time.monotonic()
         while time.monotonic() < end:
             snap = _snap(profile, tab)
             if skills.call_control(snap, "leave"):
@@ -421,7 +422,15 @@ def _join(profile: str, tab: int) -> str:
                 return "You're in the call." if not asking else "I asked to join; the host has to let you in."
             if asking and not skills.call_control(snap, "join"):
                 return "I asked to join; the host has to let you in."
+            if time.monotonic() - hovered > HOVER_EVERY_S:  # F317: bring Meet's bar back to see its Leave button
+                with contextlib.suppress(obu.Unavailable):
+                    act.hover_page(profile, tab)
+                hovered = time.monotonic()
             time.sleep(0.3)
+        # F317 (12-03 01:27): "I don't see the call yet" though it may have worked. The Join button gone = the page
+        # moved on: said as unsure, never as failed; still on the page = the press did nothing
+        if not skills.call_control(_snap(profile, tab), "join"):
+            return "I pressed Join and the join page is gone, but I can't see the call's buttons to be sure you're in."
     raise RuntimeError("I pressed Join, but I don't see the call yet")
 
 

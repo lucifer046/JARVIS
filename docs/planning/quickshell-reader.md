@@ -33,7 +33,8 @@ The same reader as today, drawn by Quickshell:
 - A grip in the bottom-right corner resizes it (at least 260 x 180); the size is remembered in
   `~/.jarvis/data/reader.json`, shared with the web reader.
 - Opens by itself when a full worked answer arrives, by "show the answer", by Super+Shift+R and by
-  `python run.py ctl reader`, exactly like the web reader. A new answer replaces what it shows.
+  `python run.py ctl reader`, exactly like the web reader. A new answer replaces what it shows. The reader key
+  pressed while it is open closes it (D236, below).
 - It takes no keyboard focus when it opens; click in it to select text and copy a part with Ctrl+C.
 
 ## How it works
@@ -133,8 +134,9 @@ pixel measurements, and Qt 6.12's own source):
 
 - **Layout.** Headings are `<p class="h1">`…: Qt ignored the style sheet's size on `<h1>`-`<h6>` and drew "Intuition"
   far bigger than the text. Formulas are drawn at 0.88 of the text's x-height (`MATH_SCALE`, the web reader's KaTeX
-  size), not 1.0 (they looked too big). A table whose columns don't fit (`COLUMN_PX` = 120 px each) is one block per
-  row with each cell under its column's name, like the web reader's narrow tables (F281); the page is made for the
+  size), not 1.0 (they looked too big). A table whose words don't fit (F299: each column's longest word, about 12
+  characters a line for sentences; it was a fixed 120 px a column) is one block per
+  row with each cell beside its column's name, like the web reader's narrow tables (F281); the page is made for the
   reader's width and made again when you let go of the grip. A small reader (under 340 px) has less padding and
   hides the n / 20 count.
 - **Scrolling.** The Flickable no longer scrolls itself (`interactive: false`; a drag selects text). Every input moves
@@ -166,8 +168,87 @@ page moves 7x the fingers at any speed and stops when they stop; the 50 ms "fing
   table. Real tables have faint lines and grey column names; a table that really is too wide shows each row as a
   bold title with its other cells beside their column names.
 
+## Follow-ups, like a chat (D234, 2026-12-04)
+
+The owner: "the follow-up should work like a chatbot … just like we used to ask questions in Claude website or ChatGPT
+website … so that I don't have to give the screenshot of page again and again … it shows the follow-up question, then
+the follow-up question's answer, then again the follow-up of the follow-up question."
+
+- **The box** (`ui/quickshell/ReaderAsk.qml`): at the bottom of the card, "Ask a follow-up…". Enter sends, Shift+Enter
+  starts a new line, Esc clears it (or lets go of the keys when empty); it grows to four lines, then scrolls. While
+  Jarvis answers, its round button is a stop square. Clicking it gives the reader the keys (opening still never does).
+- **The thread**: your question shows at once as a bubble on the right under the answer, then "Thinking…", then the
+  reply written below it as it comes (formulas, code boxes and tables as in the answer); the page follows it down
+  unless you scroll up. The next follow-up goes below that. The blocks are drawn by `ReaderBlock.qml` (split out of
+  `Reader.qml`), so the saved thread and the reply being written look the same. A failure is said in the reader
+  ("Couldn't answer: …") and the question goes back in the box.
+- **Saved in the answer's own file** (`~/.jarvis/data/answers/answer-….md`), below the answer:
+  `---`, `> **You asked:** <question>` (every line quoted, no blank line inside), the reply. ‹ › to an older answer
+  shows its whole thread; Copy copies it all; the web reader shows it as plain Markdown (a rule and a quote).
+- **What the brain knows** (`jarvis/services/reader_chat.py`): with every follow-up, the whole thread (the request,
+  the answer and the follow-ups so far, as untrusted data; a thread over 30 000 characters keeps its start and its
+  newest 18 000) and the rules (Markdown for the reader only, no spoken part, no `===FULL===`, don't repeat, don't look
+  at the screen unless asked about it now). It goes in the snapshot (`orchestrator.focus`, forgotten when the
+  follow-up ends), so the Claude process's carried "recent exchanges" stay small, and it doesn't depend on that
+  process still remembering (it restarts after ~25 k tokens or when idle). The question model answers (Sonnet by
+  default, D226); the screen is never sent again: the saved answer already has the question written out.
+- **A turn of its own**: typed, never spoken; the bot shows it thinking; a voice request or the stop replaces it (what
+  was written stays, marked "(stopped)"). History lists it as `follow_up`, tier `reader` (never teaches the fast path).
+- **Commands** (`ipc/reader.py`): `reader_ask {name, text}` (the answer by its file name, which `reader_page` now
+  gives, looked up among the last 20: never a path), `reader_live {ex, ascent, ink, width, char}` (phase, question,
+  error, the reply so far as blocks), `reader_stop` (only a follow-up, never another turn). Event `reader_chat`
+  (at most 4 a second while the reply grows; the reader then asks `reader_live`, one request at a time).
+- Tests: `tests/test_reader_chat.py` (the thread in the file, the Qt page with question blocks, the mark, the context,
+  streaming and saving, failing, stopping, the commands). Usertest: `python usertests/reader.py --quickshell` draws a
+  sample thread; `--follow-up "…"` asks the running Jarvis about the newest answer and times it.
+
+## The follow-up box's mic (D235, 2026-12-04)
+
+The owner chose, of three ways (speak into the box; speak and it sends; the talk key or wake word goes to the reader),
+the first "with switch": speak into the box, and a switch to send by itself when you stop talking.
+
+- **Using it**: the mic button sits beside the send arrow. Tap it: it turns red and breathes, the hint says
+  "Listening…", and your words appear in the box as you speak (after anything you had typed). Tap again, or pause
+  for 1.5 s, and the final words stay in the box with the cursor at the end: fix a word if needed, then Enter.
+  Right-click the mic to switch **send when I stop talking** (`ui.reader_voice_send`, off by default; also in the
+  phone's Advanced settings): then the words go at once, as if you pressed Enter. Esc while listening drops them;
+  nothing heard says "I didn't catch that" above the box (offline: "speech is unavailable: no internet").
+- **How** (`services/reader_chat.listen`, command `reader_listen {op}`): Jarvis's one `Listener` is started like
+  Super+Z (whatever Jarvis says stops; hands-free's open mic is lent when it is on; the bot shows the open mic), but
+  ending it gives the words to the reader in a `reader_listen` event (`listening`, `done {text, send}`, `cancelled`,
+  `failed {error}`) instead of running a request. A small watch looks at the new audio every 0.1 s with the same peak
+  check the listener uses (`stt.listen.quiet`, -30 dB): 1.5 s of quiet after speech ends it (hands-free waits 0.7 s,
+  too short for a question said while thinking), 8 s with nothing said, or 90 s at most. The live words are the
+  `partial` events every UI already gets (only with the cloud engine; the local one gives the words at the end).
+- **One mic**: it never opens while Super+Z, the wake word or a reply holds Jarvis's attention (the mic is greyed
+  while a follow-up is answered: opening it would stop that reply). Super+Z pressed while the reader listens takes
+  the mic over and its words become an ordinary voice request; the reader is told and puts back what was typed.
+- Tests: 6 in `tests/test_reader_chat.py` (the words in the box, the pause and auto-send, nothing heard and offline,
+  cancel with hands-free's mic, one mic at a time and the talk key winning, the command's ops). Usertest:
+  `python usertests/reader.py --mic` prints the live and final words.
+
+## The reader key opens and closes it (D236, 2026-12-05)
+
+The owner (12-05): "if quick shell UI is open and I click Alt plus T, it should close the quick shell UI, just like
+window plus Z", and the same for any key set for it. The reader key (`keys.reader`, Settings → Shortcuts; Super+Shift+R
+by default, Alt+T on the owner's PC) now runs `ctl reader toggle`:
+
+```
+reader key ── ctl reader toggle ──> ipc/reader.show(toggle=True) ── ui.reader?
+                                         ├─ "quickshell" -> "reader_show" {toggle: true}: Reader.qml closes itself
+                                         │                  if it is open (only it knows), else opens as before
+                                         └─ "web"        -> closes the open Chrome reader window, else opens one
+```
+
+The toggle is in the command, not in the key, so any key you set does the same (keys.lua is written again at every
+change and every start). A new answer, "show the answer" and plain `ctl reader` still only open it. Closing by the key
+is the X button: an open mic closes, a reply being written still finishes and is saved. Tried live 12-05: Alt+T
+pressed three times opened, closed and opened the reader (its layer appearing and going in `hyprctl layers`).
+
 ## Stepping back
 
 `python run.py ctl set ui.reader web` (or Settings), and the web reader opens again. To remove the trial:
-delete `Reader.qml`, `reader_qt.py`, `tex2svg.mjs`, the `readerShow` lines in `JarvisLink.qml` and `shell.qml`,
-the switch in `reader.py`, the setting and the three dependencies (markdown-it-py, mathjax-full, pygments).
+delete `Reader.qml`, `ReaderBlock.qml`, `ReaderAsk.qml`, `reader_qt.py`, `services/reader_chat.py`, `tex2svg.mjs`,
+the `readerShow` and `readerChat` lines in `JarvisLink.qml` and `shell.qml`, the switch and the `reader_ask`,
+`reader_live`, `reader_stop` and `reader_listen` commands in `reader.py`, the `ui.reader_voice_send` setting, the setting and the three dependencies (markdown-it-py,
+mathjax-full, pygments). Follow-ups already saved stay in the answers' files as plain Markdown.

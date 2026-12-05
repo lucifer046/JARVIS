@@ -1,7 +1,8 @@
 """The Quickshell answer reader's page (D229, trial): one saved answer as Qt rich text with its formulas as pictures.
 
     page(answer, ex=8.2, ink="#ece6da", width=330, ascent=14.5)  -> the answer's blocks for Reader.qml:
-        [{"kind": "text", "html": …}, {"kind": "code", "language": "python", "html": "<pre>…</pre>"}, …]
+        [{"kind": "text", "html": …}, {"kind": "code", "language": "python", "html": "<pre>…</pre>"},
+         {"kind": "ask", "text": "a follow-up question (D234)"}, …]
     to_html("Since $x^2 \\ge 0$ …", draw)           -> the same, with `draw` making the formula pictures (tests)
 
 The saved answer is Markdown with LaTeX formulas, the same text the web reader shows (D214). Here:
@@ -35,6 +36,7 @@ from pygments.token import Token
 from pygments.util import ClassNotFound
 
 from jarvis.core import log, paths
+from jarvis.services import reader_chat
 
 logger = log.get("web")
 
@@ -43,7 +45,12 @@ NODE_TIMEOUT_S = 20  # MathJax makes ~30 formulas in well under a second; a hung
 SHARP = 3  # pictures are saved 3x larger than shown, so they stay sharp on the 2.25x screen
 MIDDLE_EX = 0.25  # an align="middle" picture's centre sits this many x-heights above the baseline (see fit)
 MATH_SCALE = 0.88  # a formula's x-height / the text's: the web reader's KaTeX size (1.12 em), so maths isn't too big
-COLUMN_PX = 120  # a table needs about this much width per column, or it is shown one block per row (like the web)
+# a table is a real table when its words fit the reader, else one block per row (like the web reader's narrow tables)
+CHAR_PX = 7.5  # px a character when Reader.qml doesn't send it (its 15 px text measures 7.0, spaces included)
+HEAD_SCALE = 0.9  # a column name is 12.5 px semi-bold beside 15 px text: about 0.9 of the text's width a character
+COMFORT_CHARS = 12  # a column of sentences gets at least this many characters a line, or it is a ribbon one word wide
+CELL_PAD_PX = 16  # cellpadding 7 on each side of a cell, and its line
+CELLS = r"<t([hd])(?:\s[^>]*)?>(.*?)</t\1>"  # one cell: its kind (h = column name, d = value) and its HTML
 OPEN, SHUT = "", ""  # private-use markers for a formula's place; markdown-it never touches them
 
 md = MarkdownIt("commonmark", {"html": False, "linkify": False, "typographer": False}).enable("table")
@@ -82,10 +89,12 @@ def take_formulas(text: str) -> tuple[str, list[tuple[str, bool]]]:
 
 # ---------- 2. Markdown -> Qt rich text ----------
 
-def to_html(text: str, draw: Callable[[list[tuple[str, bool]]], list[str]], width: float = 0) -> list[dict]:
+def to_html(text: str, draw: Callable[[list[tuple[str, bool]]], list[str]], width: float = 0,
+            char: float = CHAR_PX) -> list[dict]:
     """The answer's Markdown as blocks Reader.qml shows (see the top of the file): text as Qt rich text, and each code
     block apart, coloured. draw(formulas) gives each formula's <img> (or its LaTeX as code when it couldn't be drawn),
-    in order. width (px, 0 = any): a table with more columns than fit is shown one block per row."""
+    in order. width (px, 0 = any): a table whose words don't fit is shown one block per row; char is the text's
+    average character width (px), to measure them."""
     prose, formulas = take_formulas(text)
     body = md.render(prose)
     shown = draw(formulas) if formulas else []
@@ -117,7 +126,7 @@ def to_html(text: str, draw: Callable[[list[tuple[str, bool]]], list[str]], widt
     # headings: Qt ignores a style sheet's size on <h1>-<h6> (its own sizes win, measured 12-03), so they become
     # paragraphs with a class Reader.qml's style sheet sizes
     body = re.sub(r"<h([1-6])>(.*?)</h\1>", r'<p class="h\1">\2</p>', body, flags=re.S)
-    body = re.sub(r"<table>.*?</table>", lambda m: _table(m.group(0), width), body, flags=re.S)
+    body = re.sub(r"<table>.*?</table>", lambda m: _table(m.group(0), width, char), body, flags=re.S)
     return _blocks(body)
 
 
@@ -178,21 +187,46 @@ def _blocks(body: str) -> list[dict]:
     return blocks
 
 
-def _table(table: str, width: float) -> str:
-    """One table for Qt: a real table with faint lines, or, when its columns don't fit the width, one block per row
-    (the web reader's narrow tables, F281): the row's first cell as its title, and each other cell beside its column's
-    name, the names lined up in a column of their own (F298: a name and a value on lines of their own each made a
-    table four times as tall). width <= 0 means not known yet: a real table."""
-    cells = r"<t([hd])(?:\s[^>]*)?>(.*?)</t\1>"
-    names = [text for kind, text in re.findall(cells, table, flags=re.S) if kind == "h"]
-    if width <= 0 or len(names) < 3 or len(names) * COLUMN_PX <= width:
+def _fits(table: str, width: float, char: float) -> bool:
+    """Whether a table fits `width` px as a real table (F299). Each column needs room for its longest word (Qt never
+    breaks a word, so a narrower column spills over) and, for a column of sentences, COMFORT_CHARS characters a line.
+    Column names may wrap at their spaces ("In / candidate"), so only their longest word counts. A word is measured
+    as its characters x char; a formula's picture by its own width (pictures are already no wider than the reader)."""
+    needs: list[float] = []  # px, one per column
+    for row in re.findall(r"<tr>(.*?)</tr>", table, flags=re.S):
+        for column, (kind, cell) in enumerate(re.findall(CELLS, row, flags=re.S)):
+            # 1. the cell's words and pictures
+            pictures = [float(w) for w in re.findall(r'<img[^>]*\swidth="([\d.]+)"', cell)]
+            words = html.unescape(re.sub(r"<[^>]+>", " ", cell)).split()
+            size = char * (HEAD_SCALE if kind == "h" else 1)
+            longest = max([len(word) * size for word in words] + pictures + [0.0])
+            # 2. a value's whole text up to COMFORT_CHARS a line; a column name only its longest word
+            whole = sum(len(word) + 1 for word in words) * size + sum(pictures)
+            need = (longest if kind == "h" else max(longest, min(whole, COMFORT_CHARS * size))) + CELL_PAD_PX
+            # 3. the column needs what its widest cell needs
+            if column < len(needs):
+                needs[column] = max(needs[column], need)
+            else:
+                needs.append(need)
+    return sum(needs) <= width
+
+
+def _table(table: str, width: float, char: float = CHAR_PX) -> str:
+    """One table for Qt: a real table with faint lines, or, when its words don't fit the width (_fits), one block per
+    row (the web reader's narrow tables, F281): the row's first cell as its title, and each other cell beside its
+    column's name, the names lined up in a column of their own (F298: a name and a value on lines of their own each
+    made a table four times as tall). width <= 0 means not known yet: a real table."""
+    names = [text for kind, text in re.findall(CELLS, table, flags=re.S) if kind == "h"]
+    # F299: measured by its words, not a fixed 120 px a column, so a table of short words stays a table in a narrow
+    # reader (the owner's 4-column BLEU table came stacked at 331 px with half the reader empty)
+    if width <= 0 or len(names) < 3 or _fits(table, width, char):
         # Qt draws a table's lines only with border="1", and then on every side of every cell (measured 12-04:
         # one-sided cell borders are ignored); Reader.qml's style sheet makes them faint
         return table.replace("<table>", '<table width="100%" border="1" cellspacing="0" cellpadding="7">')
     rows = re.findall(r"<tr>(.*?)</tr>", table.split("</thead>", 1)[-1], flags=re.S)
     blocks = []
     for row in rows:
-        values = [text for kind, text in re.findall(cells, row, flags=re.S) if kind == "d"]
+        values = [text for kind, text in re.findall(CELLS, row, flags=re.S) if kind == "d"]
         title = f'<p class="rowtitle">{values[0]}</p>' if values and values[0].strip() else ""
         pairs = [f'<tr><td class="label" width="34%">{name}</td><td class="cell">{value}</td></tr>'
                  for name, value in zip(names[1:], values[1:], strict=False) if value.strip()]
@@ -317,6 +351,14 @@ def _cached_size(file: Path) -> tuple[float, float] | None:
 
 # ---------- the page ----------
 
-def page(answer: dict, ex: float, ink: str, width: float, ascent: float = 0) -> list[dict]:
-    """One saved answer {at, request, text} -> its blocks for Reader.qml (formulas from the cache or MathJax)."""
-    return to_html(answer.get("text", ""), drawer(ex, ink, width, ascent), width)
+def page(answer: dict, ex: float, ink: str, width: float, ascent: float = 0, char: float = CHAR_PX) -> list[dict]:
+    """One saved answer {text, …} -> its blocks for Reader.qml (see the top of the file); char is the text's average
+    character width (px), to decide whether a table fits. Its follow-ups (D234) come after it, each as an "ask" block
+    (the question as plain text, never HTML: Reader.qml shows it as a bubble) and then the reply's blocks."""
+    draw = drawer(ex, ink, width, ascent)
+    first, turns = reader_chat.thread(answer.get("text", ""))
+    blocks = to_html(first, draw, width, char)
+    for question, reply in turns:
+        blocks.append({"kind": "ask", "text": question})
+        blocks += to_html(reply, draw, width, char)
+    return blocks

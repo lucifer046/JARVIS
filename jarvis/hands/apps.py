@@ -189,9 +189,7 @@ def open_app(app: App, workspace: str = "", quiet: bool = False) -> str:
             raise RuntimeError(f"{app.name} opened, but its window didn't move to workspace {workspace}")
         return f"{app.name} is open on workspace {workspace}, out of sight."
     if not workspace:
-        if open_now:
-            hyprland.focus(window)
-        return f"{app.name} is in front." if open_now else f"{app.name} is open."
+        return _bring_forward(app, window) if open_now else f"{app.name} is open."
     if window.workspace != workspace:
         hyprland.move_to_workspace(window, workspace)
     hyprland.go_to_workspace(workspace)
@@ -200,6 +198,23 @@ def open_app(app: App, workspace: str = "", quiet: bool = False) -> str:
         raise RuntimeError(f"{app.name} opened, but its window didn't move to workspace {workspace}")
     hyprland.focus(moved)
     return f"{app.name} is on workspace {workspace}."
+
+
+FRONT_WAIT_S = 1.5  # F316: a focused window shows as active within a few hundred ms
+
+
+def _bring_forward(app: App, window: hyprland.Window) -> str:
+    """Focus an app that is already open and check it is really in front. F316 (12-03 01:44-01:59): "open Chrome"
+    was said done four times in a row while Chrome sat on another workspace; done now means the window is active,
+    and the answer says which workspace it is on when Jarvis had to go there."""
+    before = hyprland.current_workspace()
+    hyprland.focus(window)
+    if tools.DRY_RUN is None and not tools.wait_for(
+            lambda: (hyprland.active() or window).address == window.address and hyprland.active(), FRONT_WAIT_S, 0.1):
+        raise RuntimeError(f"{app.name} is open on workspace {window.workspace}, but I couldn't bring it to the front")
+    if window.workspace != before:
+        return f"{app.name} is in front, on workspace {window.workspace}."
+    return f"{app.name} is in front."
 
 
 # F26 (11-20 22:52): "close claude which is running on workspace 5" was about to close the owner's Claude Code session

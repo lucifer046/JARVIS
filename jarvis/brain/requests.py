@@ -39,8 +39,9 @@ def is_study(text: str) -> bool:
     return bool(STUDY.search(control.normalise(text)))
 
 
-# F284: more ways to point at what is on the screen, besides SCREEN's
-POINTING = re.compile(r"\b(?:(?:current|next|these) (?:question|problem|options?)|(?:my|these) (?:\w+ )?options?)\b")
+# F284: more ways to point at what is on the screen, besides SCREEN's; F312: "these type of questions"
+POINTING = re.compile(r"\b(?:(?:current|next|these) (?:question|problem|options?)|(?:my|these) (?:\w+ )?options?|"
+                      r"(?:these|this|such|that) (?:types?|kinds?|sorts?) of (?:questions?|problems?))\b")
 
 
 def about_screen(text: str) -> bool:

@@ -45,7 +45,9 @@ Item {
   property double lastActivity: Date.now()      // for fading when idle
 
   signal settingChanged(string key)              // any setting changed (the panel reloads its settings)
-  signal readerShow()                            // D229: open the Quickshell answer reader (ui.reader = quickshell)
+  signal readerShow(bool toggle)                 // D229: open the Quickshell answer reader; toggle (D236): or close
+  signal readerChat()                            // D234: a follow-up in the reader moved on (it asks reader_live)
+  signal readerListen(var e)                     // D235: the reader's mic opened, or ended with words (or why not)
 
   // JARVIS_SOCKET: a fake Jarvis for usertests/companion.py (the gallery-free checks); normally unset
   readonly property string socketPath: Quickshell.env("JARVIS_SOCKET") || Quickshell.env("XDG_RUNTIME_DIR") + "/jarvis/jarvis.sock"
@@ -89,7 +91,9 @@ Item {
     if (e.event === undefined) return                     // the reply to "subscribe"
     lastActivity = Date.now()
     if (e.event === "setting") settingChanged(e.key)
-    if (e.event === "reader_show") readerShow()          // a full answer arrived, or "show the answer" (D229)
+    if (e.event === "reader_show") readerShow(!!e.toggle)   // a full answer, "show the answer", the reader key (D229)
+    if (e.event === "reader_chat") readerChat()          // a follow-up's reply grew, ended or failed (D234)
+    if (e.event === "reader_listen") readerListen(e)     // the reader's mic: listening, done, cancelled, failed (D235)
     if (e.event === "snapshot") {                          // (re)connected: trust it fully
       rev = e.rev; status = e.state; reason = e.reason || ""; muted = !!e.muted; standby = !!e.standby
       handsFree = !!e.hands_free; dictating = !!e.dictating; answering = e.answering || ""; cameraOn = !!e.camera

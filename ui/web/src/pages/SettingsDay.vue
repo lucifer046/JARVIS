@@ -114,6 +114,10 @@ function toggleKind(kind) {
                @change="(e) => setList('worktime.study_profiles', e.target.value)" /></label>
         <label>Words in a title or a playing video's channel that make it study (any profile but Work)<input class="field"
                :value="(work.study_words || []).join(', ')" @change="(e) => setList('worktime.study_words', e.target.value)" /></label>
+        <label>Sites that are study whatever the page (any profile but Work)<input class="field"
+               :value="(work.study_sites || []).join(', ')" @change="(e) => setList('worktime.study_sites', e.target.value)" /></label>
+        <div class="ctl"><span class="label">Claude judges any other window by its title (the title is sent; off = only these rules)</span>
+          <Seg :model-value="work.study_judge !== false" :options="ON_OFF" @update:model-value="(v) => setWork('worktime.study_judge', v)" /></div>
         <label>Sites that never count as work<input class="field" :value="(work.exclude || []).join(', ')"
                @change="(e) => setList('worktime.exclude', e.target.value)" /></label>
         <label>Study goal (minutes a day; 0 = none)<input class="field" type="number" min="0" max="960"
