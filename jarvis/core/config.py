@@ -38,8 +38,9 @@ DEFAULTS = {
     # ui.port: web UI on http://jarvis.localhost:<port> (a free one if busy; D223: 28653 is registered to no service
     # and below 32768, where Linux starts handing out ports by itself); ui.chrome_profile: the Chrome
     # profile the "Open full web UI" button uses (D101); ui.reader: which answer reader opens, quickshell (the D229
-    # trial: a Quickshell card beside the hover bot) or web (the D214 Chrome window)
-    "ui": {"port": 28653, "chrome_profile": "Default", "reader": "quickshell"},
+    # trial: a Quickshell card beside the hover bot) or web (the D214 Chrome window); ui.reader_voice_send: a question
+    # spoken into the reader's follow-up box is sent by itself when you stop (D235), instead of waiting for Enter
+    "ui": {"port": 28653, "chrome_profile": "Default", "reader": "quickshell", "reader_voice_send": False},
     # companion (v1.18, D102): the desktop character. enabled: show it at all; character jarvis | panda |
     # owl | penguin (D111); bubble: the speech bubble; sleep_animation: breathe while faded/asleep (~6 % CPU);
     # idle_opacity: how faded it gets; fade_after_s / sleep_after_s: quiet seconds before fading / sleeping;
@@ -109,13 +110,19 @@ DEFAULTS = {
                   "meal_hours": ["13:30", "20:30"], "eyes_minutes": 0},
     # worktime (v1.35, D183): the daily work limit. Work = Chrome windows of these profiles, except the excluded
     # sites (WhatsApp runs in the Work profile but is not work); study_profiles are counted as study, and so is any
-    # other window whose title has one of study_words (a lecture on YouTube in Personal), and so is a video playing
+    # other window whose title has one of study_words (a lecture on YouTube in Personal, a practice page) or is on one
+    # of study_sites (F300; "this is for study" adds the site in front), and so is a video playing
     # behind an "other" window whose title or channel has one (F201: watched together over Meet). The limit
     # starts again at midnight; after it, the reminder repeats every repeat_minutes while work is in front, and at
     # offer_after_minutes past it Jarvis offers to put the work tabs away (0 = never)
     "worktime": {"enabled": False, "limit_minutes": 180, "repeat_minutes": 10, "profiles": ["Work"],
                  "study_profiles": ["Study", "Study 2"], "exclude": ["web.whatsapp.com"], "offer_after_minutes": 30,
-                 "study_words": ["lecture", "live session", "tutorial", "course", "lesson", "nptel"],
+                 "study_words": ["lecture", "live session", "tutorial", "course", "lesson", "nptel", "practice",
+                                 "PYQ", "question", "quiz", "assignment", "exam"],
+                 "study_sites": [],
+                 # F301 (D232): a window the rules leave as "other" (any app) is judged study or other by Claude
+                 # Haiku from its app name and title, once per title; false = nothing is sent
+                 "study_judge": True,
                  # v1.36 (D200): the daily study goal and the push while you are behind it (services/study_push.py):
                  # study_goal_minutes of study by study_by ("HH:MM"; 0 = no goal), a push every study_push_minutes
                  "study_goal_minutes": 120, "study_by": "22:00", "study_push_minutes": 30},

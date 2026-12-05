@@ -39,13 +39,26 @@ def test_text_is_pasted_outside_terminals_and_the_clipboard_is_put_back(hypr, ru
         return original(args, timeout, stdin)
     monkeypatch.setattr(tools, "EXEC", wl_copy)
     hypr.clients[0]["class"] = "google-chrome"  # Chrome in front
-    assert keymouse.type_text("line one\nline two") == "Pasted 17 characters."
+    assert keymouse.type_text("line one\nline two") == "Pasted 17 characters into main.py."  # F318: where it went
     lines = [line for line, _ in runner.calls]
     assert lines == ["wl-copy --sensitive --", "wtype -M ctrl -k v -m ctrl"] and board["text"] == "my old clipboard"
     runner.calls.clear()
     hypr.clients[0]["class"] = "kitty"  # a terminal: Ctrl+V isn't paste there
     keymouse.type_text("ls")
     assert runner.calls == [("wtype -", "ls")]
+
+
+def test_nothing_is_typed_with_no_window_or_only_jarvis_in_front(hypr, runner):
+    """F318 (12-04 14:28): "typed into the box" was said, but the text was not on the screen. With nothing in front,
+    or Jarvis's own window, nothing is typed and the answer says why."""
+    hypr.clients.clear()
+    with pytest.raises(LookupError, match="no window is in front"):
+        keymouse.type_text("hello")
+    hypr.clients.append({"address": "0xj", "class": "jarvis-bubble", "title": "Jarvis", "workspace": {"name": "2"},
+                         "floating": True, "fullscreen": 0, "pinned": True, "focusHistoryID": 0, "mapped": True})
+    with pytest.raises(LookupError, match="my own window"):
+        keymouse.type_text("hello")
+    assert runner.calls == []
 
 
 def test_ctrl_and_a_digit_are_pressed_as_real_keys(monkeypatch):
@@ -250,3 +263,13 @@ def test_an_app_still_quitting_stops_the_shutdown(hypr, runner, monkeypatch):
     finally:
         slow.kill()
         slow.wait()
+
+
+def test_an_open_app_is_done_only_when_its_window_is_really_in_front(desktop_entries, hypr, monkeypatch):
+    """F316 (12-03 01:44-01:59): "open Chrome" was said done four times in a row. An app already open is done only
+    once its window is active; a focus that doesn't take is said as that."""
+    hypr.clients[1]["focusHistoryID"] = 3  # VS Code in front, Files open on workspace 5
+    monkeypatch.setattr(hyprland, "focus", lambda window: None)  # a focus that doesn't take
+    monkeypatch.setattr(apps, "FRONT_WAIT_S", 0.2)
+    with pytest.raises(RuntimeError, match="open on workspace 5, but I couldn't bring it to the front"):
+        apps.open_app(apps.find("files"))

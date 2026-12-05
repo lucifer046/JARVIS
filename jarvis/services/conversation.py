@@ -345,7 +345,7 @@ class Conversation:
         if origin in ("voice", "guest") and decision.tier in ("agent", "placeholder") \
                 and await self._unclear_words(text):
             return
-        if not (decision.tier == "control" and decision.action in ("yes", "no")):
+        if not (decision.tier == "control" and decision.action in ("yes", "no", "yes_all", "no_all")):
             self.unsure_heard = (0.0, "")  # F143: anything else said meanwhile drops the "Did you say …?"
         self.mark("decided", text=text, tier=decision.tier, action=decision.action)
         self.bus.publish("turn", origin=origin, text=text, tier=decision.tier, action=decision.action)
@@ -389,6 +389,7 @@ class Conversation:
         words = text.split()
         asked = self.gate.latest()
         if asked and len(words) <= 5:  # "I can be able to": 5 words
+            self.mark("decided", text=text, tier="control", action="reask")  # F304: the turn keeps its words
             if self.reasked != asked.token:
                 self.reasked = asked.token
                 await self.speak(f"Sorry, was that a yes or a no? {asked.question}")
@@ -495,7 +496,7 @@ class Conversation:
         if self.gate.latest() is None:
             return False
         decision = orchestrator.decide(text)
-        return decision.tier == "control" and decision.action in ("yes", "no")
+        return decision.tier == "control" and decision.action in ("yes", "no", "yes_all", "no_all")
 
     def status(self) -> str:
         """'Safety level task. Voice M1, text only, standby.' — how Jarvis is set right now."""

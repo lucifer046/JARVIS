@@ -26,6 +26,7 @@ The first warning names the video and says how to correct it ("this is a lecture
 """
 
 import asyncio
+import json
 import random
 import time
 from datetime import datetime
@@ -154,23 +155,25 @@ async def nudge(conv, watch, seen: day.Seen, now: float) -> bool:
 
 async def guard(conv, seen: day.Seen, here: bool, now: float) -> None:
     """One look at study mode: the end of a session, the end of a break, then a warning or a put-away when due.
-    Away from the PC nothing is counted (the drift waits)."""
-    if text := study_mode.ran_out(now):
+    Away from the PC nothing is counted (the drift waits). F319 (12-03: the event loop blocked 50-180 ms every 30 s
+    in study mode): the session file's reads and writes (a write waits for the disk) run off the event loop, and
+    the file is written only when the look changed something."""
+    loop = asyncio.get_running_loop()
+    if text := await loop.run_in_executor(None, study_mode.ran_out, now):
         await delivery.deliver(conv, delivery.Item("study_mode", "Study mode's over, sir: " + text, "normal"))
         return
-    if not here or not study_mode.active(now):
+    if not here or not await loop.run_in_executor(None, study_mode.active, now):
         return
-    session = study_mode.load()
+    session = await loop.run_in_executor(None, study_mode.load)
     if session.get("break_until") and not session.get("break_said") and now >= float(session["break_until"]):
         session["break_said"] = True
-        study_mode.save(session)
+        await loop.run_in_executor(None, study_mode.save, session)
         await delivery.deliver(conv, delivery.Item("study_mode", BREAK_OVER, "urgent", keep_s=600))
         return
     in_call = False
     if seen.kind != "study":  # only asked when it matters: a call (another app on the mic) never counts
         in_call = bool(await _mic_in_use())
-    found = study_mode.step(session, seen, study_mode.counts_as(seen, session, in_call), now)
-    study_mode.save(session)
+    found = await loop.run_in_executor(None, _step, session, seen, in_call, now)
     if found is None:
         return
     if found[0] == "warn":
@@ -197,6 +200,15 @@ async def guard(conv, seen: day.Seen, here: bool, now: float) -> None:
         study_mode.put_away_done(session, now)
         study_mode.save(session)
     await conv.report(outcome)
+
+
+def _step(session: dict, seen: day.Seen, in_call: bool, now: float) -> tuple | None:
+    """One look's counting (study_mode.step), saved only when it changed the session (F319: in a worker thread)."""
+    before = json.dumps(session, sort_keys=True)
+    found = study_mode.step(session, seen, study_mode.counts_as(seen, session, in_call), now)
+    if json.dumps(session, sort_keys=True) != before:
+        study_mode.save(session)
+    return found
 
 
 def _hint(seen: day.Seen) -> str:

@@ -370,6 +370,7 @@ async def housekeeping() -> None:
     """Once a minute: let an idle Claude process exit (D47)."""
     for process in _processes():
         if process.idle_too_long():
+            process.keep_recent()  # F310: the next question still knows the last few exchanges
             await process.close(f"unused for {config.get('brain.idle_minutes')} minutes")
 
 

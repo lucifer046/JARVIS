@@ -3,7 +3,7 @@
 //
 // A layer surface on the Overlay layer, like the bot: drawn above every window, fullscreen ones too, and it takes the
 // pointer without needing focus (F295 can't happen here). It opens when Jarvis sends "reader_show" (a full worked
-// answer, "show the answer", Super+Shift+R, `ctl reader`), beside the bot on the side with more room, and moves when
+// answer, "show the answer", the reader key, `ctl reader`), beside the bot on the side with more room, and moves when
 // the bot moves (a binding: no polling, no window rules). A resize never moves it, like the web reader (D217).
 //
 // The answer comes from Jarvis as blocks of Qt rich text (reader_page: ipc/reader_qt.py) with each formula as an SVG
@@ -11,8 +11,16 @@
 // Ctrl+C after a click); each code block is a rounded, padded box of its own with coloured code, and a line too wide
 // for it scrolls sideways instead of wrapping (F297: Qt's rich text can't round or pad a block, and wrapped code lost
 // its indentation). All of it is inside a Flickable without a scrollbar (the owner, 12-03). ‹ › step through the
-// last 20 answers, Copy puts the whole answer (Markdown and LaTeX) on the clipboard, X closes. The bottom-right grip
+// last 20 answers, Copy puts the whole answer (Markdown and LaTeX) on the clipboard, X closes, and so does the reader
+// key (keys.reader, Super+Shift+R or the one you set) pressed while it is open (D236). The bottom-right grip
 // resizes it (at least 260 x 180); the size is saved by Jarvis (reader_size, ~/.jarvis/data/reader.json).
+//
+// Follow-ups (D234), like a chat on Claude's or ChatGPT's site: the box at the bottom (ReaderAsk.qml) asks Jarvis about
+// the answer shown (reader_ask), without sending the screen again. Your question appears at once as a bubble under the
+// answer, then the reply as it is written (reader_chat events -> reader_live), then the next follow-up below that.
+// Finished follow-ups are saved in the answer's own file, so stepping back to an older answer shows its whole thread.
+// Its mic (D235, in ReaderAsk.qml) puts spoken words into the box, and can send them by itself when you stop.
+// The blocks themselves are drawn by ReaderBlock.qml.
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
@@ -21,7 +29,7 @@ PanelWindow {
   id: reader
 
   // ---------- given by shell.qml ----------
-  required property var link                      // JarvisLink: reader_show, reader_page, reader_size
+  required property var link                      // JarvisLink: reader_show/chat, reader_page/size/ask/live/stop
   property real botX: 0
   property real botY: 0
   property real botW: 0
@@ -41,6 +49,8 @@ PanelWindow {
   readonly property color knob: "#d9e0e4"
   readonly property color knobInk: "#0e1215"
   readonly property color selection: Qt.rgba(79 / 255, 216 / 255, 1, 0.35)   // selected text: the accent, see-through
+  readonly property color bubble: "#262b30"       // your follow-up questions (D234): a step lighter than the header
+  readonly property color warn: "#ff9b8a"         // "Couldn't answer: …"
   readonly property int gap: 12                   // from the bot (reader.py GAP)
   readonly property int edge: 12                  // from the screen's edges (MARGIN)
   readonly property int top: 48                   // clears the bar (TOP)
@@ -58,6 +68,10 @@ PanelWindow {
   property bool resizing: false
   readonly property bool small: implicitWidth < 340
   property bool copied: false
+  // scrolling (see the Flickable): page px per touchpad finger px, at any speed (3 was "too slow"), and px a wheel
+  // click (Qt's own was about half: "too slow")
+  readonly property real touchGain: 7
+  readonly property real wheelStep: 120
 
   visible: open
   color: "transparent"
@@ -94,17 +108,24 @@ PanelWindow {
   onViewportHeightChanged: if (open) place()
 
   // ---------- the answer ----------
-  function load(at) {
-    // ask Jarvis for answer `at` as Qt rich text, its formulas sized for this text and no wider than the page
+  // what the page is drawn for: the text's x-height and ascent (formulas), ink colour, width and character width (F299)
+  function measures() {
+    return { ex: metrics.xHeight, ascent: metrics.ascent, ink: String(ink), width: textWidth - 4, char: charWidth }
+  }
+  function load(at, keep, then) {
+    // ask Jarvis for answer `at` as Qt rich text, its formulas sized for this text and no wider than the page; the
+    // text's character width (charWidth) lets it measure a table's words, to keep a table that fits a table (F299).
+    // keep: stay where the page is scrolled (a resize, a follow-up just saved), else start at the top. then(): after
+    var args = measures()
     index = Math.max(0, at)
-    link.request("reader_page", { index: index, ex: metrics.xHeight, ascent: metrics.ascent, ink: String(ink),
-                                  width: textWidth - 4 },
-                 function (ok, result) {
+    args.index = index
+    link.request("reader_page", args, function (ok, result) {
       if (!ok || !result) return
       var first = page.count === 0 && result.size
       page = result
       index = result.index || 0
-      flick.jump(0)
+      if (!keep) flick.jump(0)
+      if (then) then()
       if (first && (result.size[0] !== wantW || result.size[1] !== wantH)) {
         // the size you picked last time: take it, and ask again for that width (tables, formulas)
         wantW = result.size[0]; wantH = result.size[1]; place()
@@ -122,10 +143,70 @@ PanelWindow {
     open = true
     if (!wasOpen) place()
     load(0)
+    pullLive()                                    // a follow-up may be running, or have ended while it was closed
+  }
+  function hide() {                               // X, or the reader key pressed again (D236)
+    composer.cancelMic()                          // an open mic closes too; a reply being written still finishes and
+    open = false                                  // is saved, and shows when the reader opens again
   }
   Connections {
     target: reader.link
-    function onReaderShow() { reader.show() }
+    // the reader key toggles (D236): pressed again while the reader is open, it closes, like Super+Z's second press.
+    // A new answer or "show the answer" (toggle false) only ever opens
+    function onReaderShow(toggle) { if (toggle && reader.open) reader.hide(); else reader.show() }
+    function onReaderChat() { if (reader.open) reader.pullLive() }
+  }
+
+  // ---------- follow-ups (D234) ----------
+  // live: the follow-up being answered, as reader_live gives it: {phase: thinking|writing|done|stopped|failed,
+  // name: its answer's file, question, error, blocks: the reply so far}. Shown only under the answer it belongs to
+  property var live: ({ phase: "" })
+  readonly property bool busy: live.phase === "thinking" || live.phase === "writing"
+  readonly property bool liveHere: live.phase !== "" && live.name === page.name
+  property bool pulling: false                    // one reader_live at a time; events meanwhile ask once more after
+  property bool pullAgain: false
+
+  function sendFollowUp() {
+    // your question shows at once (a bubble and "Thinking…"); Jarvis answers it as a turn of its own (reader_ask)
+    var text = composer.text.trim()
+    if (text === "" || busy || !page.name) return
+    composer.text = ""
+    var name = page.name
+    live = { phase: "thinking", name: name, question: text, error: "", blocks: [] }
+    flick.stick = true                            // follow the reply down as it is written
+    flick.scrollTo(flick.lowest)
+    link.request("reader_ask", { name: name, text: text }, function (ok, result) {
+      if (!ok) took({ phase: "failed", name: name, question: text, error: String(result), blocks: [] })
+    })
+  }
+  function stopFollowUp() {
+    // stop it; and ask where it is, so a reader left "busy" (Jarvis restarted meanwhile) is never stuck
+    link.send("reader_stop", {})
+    pullLive()
+  }
+
+  function pullLive() {
+    // the reply so far, rendered for this page (formulas, tables, code boxes like the answer's)
+    if (pulling) { pullAgain = true; return }
+    pulling = true
+    link.request("reader_live", measures(), function (ok, result) {
+      pulling = false
+      if (ok && result) took(result)
+      if (pullAgain) { pullAgain = false; pullLive() }
+    })
+  }
+  function took(result) {
+    if (result.phase === "done" || result.phase === "stopped") {
+      // saved in the answer's file now: show the thread again where it is scrolled, then drop the live copy (in that
+      // order, so the reply never vanishes for a moment). Nothing live here (one that ended before the reader
+      // opened): the page just loaded has it already
+      if (live.phase === "") return
+      if (result.name === page.name && open) load(index, true, function () { reader.live = ({ phase: "" }) })
+      else live = ({ phase: "" })
+      return
+    }
+    if (result.phase === "failed" && composer.text === "") composer.text = result.question   // to try again
+    live = result
   }
 
   function when(seconds) {
@@ -137,6 +218,10 @@ PanelWindow {
   }
 
   FontMetrics { id: metrics; font.pixelSize: 15 }   // the answer's text (the TextEdits below use the same size)
+  // px a character of ordinary text, spaces included (7.0 in Adwaita Sans 15 px). Not averageCharacterWidth: that is
+  // the font's own figure, weighted towards capitals (9.6 here), and it stacked tables that fit (F299)
+  readonly property string sample: "the clipped count of each word in a reference"
+  readonly property real charWidth: metrics.advanceWidth(sample) / sample.length
 
   // one round header button: a light knob with a glyph, like the web reader's
   component Knob: Rectangle {
@@ -217,7 +302,7 @@ PanelWindow {
           enabled: !!reader.page.text
           onClicked: { Quickshell.clipboardText = reader.page.text || ""; reader.copied = true; copiedTimer.restart() }
         }
-        Knob { label: "✕"; onClicked: reader.open = false }
+        Knob { label: "✕"; onClicked: reader.hide() }
       }
     }
 
@@ -225,8 +310,10 @@ PanelWindow {
     Flickable {
       id: flick
       // a small reader (under 340 px, like the web reader's D216 rule) keeps more room for the text
-      anchors { left: parent.left; right: parent.right; top: header.bottom; bottom: parent.bottom
-                leftMargin: reader.small ? 13 : 20; rightMargin: reader.small ? 10 : 16; topMargin: 12; bottomMargin: 14 }
+      anchors { left: parent.left; right: parent.right; top: header.bottom
+                bottom: composer.visible ? composer.top : parent.bottom
+                leftMargin: reader.small ? 13 : 20; rightMargin: reader.small ? 10 : 16; topMargin: 12
+                bottomMargin: composer.visible ? 8 : 14 }
       clip: true
       contentWidth: width
       contentHeight: answer.implicitHeight + 24
@@ -242,29 +329,28 @@ PanelWindow {
       // while the fingers move and stops with them: no glide after a swipe, so a fast swipe goes no further than a
       // slow one of the same length (F296: the glide made it feel accelerated).
       property real target: 0              // where the page is heading (contentY)
+      // D234: stay at the bottom while a follow-up's reply grows; set when you send one, let go when you scroll up
+      property bool stick: false
       readonly property real lowest: Math.max(0, contentHeight - height)
       function scrollTo(y) { target = Math.max(0, Math.min(lowest, y)) }
-      function jump(y) { scrollTo(y); contentY = target }                   // a new page starts at once
-      onLowestChanged: if (target > lowest) scrollTo(target)                // the reader got taller
+      function jump(y) { stick = false; scrollTo(y); contentY = target }    // a new page starts at once
+      function wheel(dy) { scrollTo(target - dy); stick = target >= lowest - 2 }   // every wheel and touchpad move
+      onLowestChanged: if (stick || target > lowest) scrollTo(stick ? lowest : target)   // grew, or got shorter
 
-      WheelHandler {                       // two fingers on the touchpad
-        id: touchWheel
+      WheelHandler {                       // two fingers on the touchpad: touchGain times as far as they move
         acceptedDevices: PointerDevice.TouchPad
         target: null
-        readonly property real gain: 7     // page px per finger px, the same at any speed (3 was "too slow")
         onWheel: event => {
-          flick.scrollTo(flick.target - event.pixelDelta.y * gain)
+          flick.wheel(event.pixelDelta.y * reader.touchGain)
           event.accepted = true
         }
       }
 
-      WheelHandler {                       // a mouse wheel
-        id: mouseWheel
+      WheelHandler {                       // a mouse wheel: wheelStep px a click
         acceptedDevices: PointerDevice.Mouse
         target: null
-        readonly property real step: 120   // px a wheel click (Qt's own was about half: "too slow")
         onWheel: event => {
-          flick.scrollTo(flick.target - event.angleDelta.y / 120 * step)
+          flick.wheel(event.angleDelta.y / 120 * reader.wheelStep)
           event.accepted = true
         }
       }
@@ -296,90 +382,45 @@ PanelWindow {
 
         Repeater {
           model: reader.page.blocks || []
-          delegate: Item {
-            id: block
-            required property var modelData
-            readonly property bool isCode: modelData.kind === "code"
-            width: answer.width
-            height: isCode ? box.height + 16 : prose.implicitHeight   // a code box: 4 px above, 12 below
+          delegate: ReaderBlock { view: reader; pager: flick; width: answer.width }
+        }
 
-            // text: Qt rich text with the page's style sheet
-            TextEdit {
-              id: prose
-              visible: !block.isCode
-              width: parent.width
-              readOnly: true
-              selectByMouse: true
-              textFormat: TextEdit.RichText
-              wrapMode: TextEdit.Wrap
-              color: reader.ink
-              selectionColor: reader.selection
-              selectedTextColor: reader.ink
-              font.pixelSize: 15
-              text: block.isCode ? "" : reader.rich(reader.css(), block.modelData.html)
-            }
-
-            // code (F297): a rounded box with room around the code; lines never wrap, a wide one scrolls sideways
-            Rectangle {
-              id: box
-              readonly property int pad: 12
-              visible: block.isCode
-              y: 4
-              width: parent.width
-              height: block.isCode ? codeText.implicitHeight + 2 * pad : 0
-              radius: 12
-              color: reader.well
-              border.color: reader.line
-              border.width: 1
-
-              Flickable {
-                id: sideways
-                anchors { fill: parent; margins: box.pad }
-                clip: true
-                contentWidth: codeText.implicitWidth
-                contentHeight: height
-                interactive: false               // the WheelHandler below moves it; a drag selects text
-                boundsBehavior: Flickable.StopAtBounds
-                readonly property real widest: Math.max(0, contentWidth - width)
-                function scrollTo(x) { contentX = Math.max(0, Math.min(widest, x)) }
-                onWidestChanged: scrollTo(contentX)   // the reader got wider: never past the end
-                Behavior on contentX { NumberAnimation { duration: 90 } }   // smooths the touchpad's steps
-
-                TextEdit {
-                  id: codeText
-                  readOnly: true
-                  selectByMouse: true
-                  textFormat: TextEdit.RichText
-                  wrapMode: TextEdit.NoWrap
-                  color: reader.ink
-                  selectionColor: reader.selection
-                  selectedTextColor: reader.ink
-                  font.family: "monospace"
-                  font.pixelSize: 13
-                  text: block.isCode ? reader.rich(reader.codeCss(), block.modelData.html) : ""
-                }
-              }
-
-              // sideways moves scroll the code, and the up-down part of the same move still scrolls the page. Only
-              // moves with a sideways part come here (orientation), so plain up-down scrolling is the page's as before
-              WheelHandler {
-                orientation: Qt.Horizontal
-                acceptedDevices: PointerDevice.TouchPad | PointerDevice.Mouse
-                target: null
-                enabled: sideways.widest > 0
-                onWheel: event => {
-                  var touch = event.pixelDelta.x !== 0 || event.pixelDelta.y !== 0   // a touchpad gives px
-                  var dx = touch ? event.pixelDelta.x * touchWheel.gain : event.angleDelta.x / 120 * mouseWheel.step
-                  var dy = touch ? event.pixelDelta.y * touchWheel.gain : event.angleDelta.y / 120 * mouseWheel.step
-                  sideways.scrollTo(sideways.contentX - dx)
-                  if (dy !== 0) flick.scrollTo(flick.target - dy)
-                  event.accepted = true
-                }
-              }
-            }
+        // the follow-up being answered (D234): your question at once, then the reply as it is written
+        Repeater {
+          model: reader.liveHere ? [{ kind: "ask", text: reader.live.question }].concat(reader.live.blocks || []) : []
+          delegate: ReaderBlock { view: reader; pager: flick; width: answer.width }
+        }
+        Text {                             // waiting for the first words: a slow, soft pulse
+          id: thinking
+          visible: reader.liveHere && reader.busy && !(reader.live.blocks && reader.live.blocks.length)
+          text: "Thinking…"
+          color: reader.ink2
+          font.pixelSize: 14
+          SequentialAnimation on opacity {
+            running: thinking.visible
+            loops: Animation.Infinite
+            NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutSine }
+            NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutSine }
           }
         }
+        Text {                             // it failed: said plainly (the question is back in the box to try again)
+          visible: reader.liveHere && reader.live.phase === "failed"
+          width: parent.width
+          wrapMode: Text.Wrap
+          text: "Couldn't answer: " + (reader.live.error || "unknown") + "."
+          color: reader.warn
+          font.pixelSize: 14
+        }
+        Item { width: 1; height: 8 }       // a little room under the last line
       }
+    }
+
+    // the follow-up box (D234), once there is an answer to ask about
+    ReaderAsk {
+      id: composer
+      view: reader
+      visible: reader.page.count > 0
+      anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 10 }
     }
 
     // the grip: drag to resize, top-left kept; the size is saved when you let go
@@ -421,7 +462,7 @@ PanelWindow {
         onReleased: {
           reader.resizing = false
           reader.link.send("reader_size", { w: Math.round(reader.wantW), h: Math.round(reader.wantH) })
-          reader.load(reader.index)   // formulas wider than the new width are scaled to fit
+          reader.load(reader.index, true)   // formulas wider than the new width are scaled to fit; stays in place
         }
       }
     }

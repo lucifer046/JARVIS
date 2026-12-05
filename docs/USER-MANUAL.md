@@ -79,7 +79,8 @@ All commands are run in the Jarvis folder (`~/Documents/Jarvis`).
 turns to "listening", then "thinking", then speaks. Pressing Super+Z while Jarvis talks interrupts it.
 
 **Keyboard shortcuts (D218)**, all changeable in the web UI's **Settings → Shortcuts**: Super+Z talk, Super+A
-stop everything, Super+Y yes, Super+Shift+J the web UI, Super+Shift+R the answer reader. Click Change and press the
+stop everything, Super+Y yes, Super+Shift+J the web UI, Super+Shift+R the answer reader (press it again to close the
+reader, D236). Click Change and press the
 new keys (Escape cancels), or type them ("Super + Alt + R"); Off turns one off, Reset brings its first key back. A
 shortcut needs Super, Ctrl or Alt, and one that Omarchy or another Jarvis shortcut already uses is refused, with what
 uses it. The new key works at once. (Once after updating: `python setup.py --desktop`, so Hyprland reads them.)
@@ -630,7 +631,8 @@ Jarvis picks the fastest one that can answer:
    20 answers, Copy puts the text (with its LaTeX) on the clipboard. A new answer replaces what it shows. It
    doesn't take the keyboard when it opens, so your typing stays where it was; like any window, it takes the
    focus when you move the pointer onto it, even over a fullscreen window (F295: without the focus it scrolled
-   late, in jumps). Open it again with **Super+Shift+R**, by saying
+   late, in jumps). Open it again with **Super+Shift+R** (or the key you set; pressed while the reader is open,
+   it closes it, D236), by saying
    "show the answer" (or "open the answer panel"), or `python run.py ctl reader`.
    **Trial (D229):** the reader is now drawn by Quickshell, like the hover bot, instead of a Chrome window: the same
    card and buttons, real formulas, no scrollbar, above a fullscreen window too; the touchpad scrolls smoothly and

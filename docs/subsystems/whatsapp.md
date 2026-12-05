@@ -468,7 +468,7 @@ everyone"), and a way to send messages. So:
 - Each summary covers only its own slice, so details do not blur through summaries of summaries.
 - A summary from an earlier day is context only when the early-morning rule (18.1) reaches back that far.
 - **No new messages:** answer from the summaries, read nothing.
-- **Rebuild** (clear the queue, then a fresh same-day read): "refresh that group" by voice, the last summarised message cannot be found (deleted or cleared), or `jarvis whatsapp forget` (every chat). Summaries older than 3 days are deleted on start-up and when a new one is saved.
+- **Rebuild** (clear the queue, then a fresh same-day read): "refresh that group" by voice, the last summarised message cannot be found (deleted or cleared; F307: it is looked for by its id, then by its sender, time and words, since WhatsApp sometimes changes an id), or `jarvis whatsapp forget` (every chat). Summaries older than 3 days are deleted on start-up and when a new one is saved.
 - Open items are checked against the newest messages before a reply is offered. A summary alone never causes an auto-send.
 
 **18.3 Safety and storage.**

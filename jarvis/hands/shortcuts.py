@@ -29,7 +29,7 @@ ACTIONS: dict[str, tuple[str, str, str]] = {
     "stop": ("SUPER + A", "Jarvis: stop everything now", "ctl stop"),
     "yes": ("SUPER + Y", "Jarvis: yes (answer the open question)", "ctl yes"),
     "web_ui": ("SUPER + SHIFT + J", "Jarvis: open the web UI", "ui"),
-    "reader": ("SUPER + SHIFT + R", "Jarvis: open the answer reader", "ctl reader"),
+    "reader": ("SUPER + SHIFT + R", "Jarvis: open or close the answer reader", "ctl reader toggle"),  # D236
 }
 MODS = ("SUPER", "CTRL", "ALT", "SHIFT")  # in the order Hyprland is written to; SHIFT alone is not enough
 MASK = {"SHIFT": 1, "CTRL": 4, "ALT": 8, "SUPER": 64}  # Hyprland's modmask bits (`hyprctl binds`)

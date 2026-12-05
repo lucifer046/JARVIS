@@ -26,6 +26,7 @@ class FakeConv:
 
     def __init__(self):
         self.bus, self.speech, self.said, self.asked, self.reported = Bus(), None, [], [], []
+        self.pending: dict = {}  # the gate's open questions (the fake never keeps one open)
         self.gate = self
         self.events = self.bus.subscribe()
 
@@ -323,6 +324,19 @@ def test_the_habit_nudge_once_a_day_and_only_when_not_open_yet(chatty):
     look(conv, w, at(10, 40))
     assert len(conv.said) == 1  # once a day
     assert day.today()["first"]["Chrome:Work"] == 10  # what was in front is learnt as it goes
+
+
+def test_no_habit_is_learnt_or_nudged_before_five(chatty):
+    """F314 (12-02 to 12-04, 00:00-00:17): "you usually open Claude around this time" at midnight. Working past
+    midnight taught hour 0; hours before 05:00 are now neither learnt nor nudged."""
+    w, front = chatty
+    config.set_value("proactive.kinds", ["habit"])
+    _past_days([{"claude": 0, "web.whatsapp.com": 10}] * 5)
+    assert proactive.habits(0) == [] and proactive.habits(10) == ["web.whatsapp.com"]
+    _past_days([{"Chrome:Work": 0}] * 5)  # even a habit from old files at hour 0 is never said at night
+    conv = FakeConv()
+    look(conv, w, at(0, 5))
+    assert conv.said == [] and "Chrome:Work" not in (day.today().get("first") or {})
 
 
 def test_no_habit_nudge_for_an_app_already_open_today(chatty):

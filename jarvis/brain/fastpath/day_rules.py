@@ -22,6 +22,7 @@ normalised request -> (action kind, args), or None, in well under a millisecond,
     (a bare "study mode" is not a rule: it stays the name of a scene you may have saved)
     match("give me a 10 minute break")            -> ("studymode.break", {"minutes": 10})
     match("this is for study")                    -> ("studymode.allow", {})      ("this is a lecture" too, F241)
+    match("this isn't study")                     -> ("studymode.not_study", {})  (F302)
     match("reopen my study tabs")                 -> ("studymode.reopen", {})
 
 Every rule needs a work / study / limit word, except "not now" and its few friends, which only act on a nudge said
@@ -76,6 +77,12 @@ _SM_ALLOW = re.compile(r"(?:this|that|it) (?:is|counts as) (?:for )?(?:my )?stud
                        r"(?:lecture|class|lesson|tutorial|course)(?: video)?"
                        r"(?: (?:which|that|what) i(?: am|'m) (?:playing|watching)(?: right)?)?|"
                        r"i(?: am|'m) (?:studying|watching a lecture|watching my lecture)(?: this| here)?")
+# F302: the other way round, about what is in front: never study, whatever the rules or Claude said
+_SM_DENY = re.compile(r"(?:this|that|it)(?: is not|'s not| isn't| is no|'s no) (?:for )?(?:my )?(?:study|studying|"
+                      r"(?:a |an )?(?:lecture|class|lesson|tutorial|course))|"
+                      r"(?:this|that|it) (?:doesn't|does not|shouldn't|should not) count (?:as|for) "
+                      r"(?:my )?study(?:ing)?|"
+                      r"i(?: am|'m) not studying(?: this| here)?|(?:this|that|it) is not study(?:ing)?")
 _SM_REOPEN = re.compile(r"(?:reopen|re open|bring back) (?:my |the )?study(?: mode)? tabs|"
                         r"open (?:my |the )?study(?: mode)? tabs again")
 # F196: a question is often wrapped: "tell me …", "i need to know …"; the rest must still be a whole work question
@@ -190,6 +197,8 @@ def _study_mode(t: str):
         if said and amount is None:
             return None  # "give me a coffee break": not a length, Claude answers it
         return ("studymode.break", {"minutes": amount} if amount else {})
+    if _SM_DENY.fullmatch(t):  # first: "this is not for study" must never be "this is for study"
+        return ("studymode.not_study", {})
     if _SM_ALLOW.fullmatch(t):
         return ("studymode.allow", {})
     if _SM_REOPEN.fullmatch(t):

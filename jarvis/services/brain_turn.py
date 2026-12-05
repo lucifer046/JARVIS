@@ -22,7 +22,7 @@ import contextlib
 import re
 import time
 
-from jarvis.actions import registry
+from jarvis.actions import registry, study_mode
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.core import config, log, paths
@@ -39,6 +39,17 @@ NOT_SPOKEN = re.compile(r"\*\*+|`+|^#{1,6} ", re.M)
 LOOK_NOW = ("The screen may have changed: anything you saw on it earlier is old, and its question may be a different "
             "one now. If the user asks about what is on the screen, call the screen tool (op read) first and answer "
             "only from that new look.")
+
+
+# F303 (the owner, 12-04: stopping study mode "won't ask why … it's not that much strict"): the answer to "why do
+# you want to stop?" is judged here; a distraction gets one push-back, and the user can always insist (D203)
+STOP_WHY = (
+    "You just asked the user why they want to stop study mode; these words are their answer. A real reason (a meal, a "
+    "class or a call, an errand, feeling unwell or very tired, done for the day): call studymode.stop with reason = "
+    "their reason in a few words, or studymode.break (minutes) if they ask for a break. A distraction (a game, videos, "
+    "social media, chatting, boredom): don't stop yet; say in one short sentence what is left and that it is worth "
+    "finishing, and ask if they still want to stop; if they then insist, call studymode.stop with their reason. If "
+    "they say they'll keep studying, call nothing.")
 
 
 # ---------- starting a turn ----------
@@ -58,6 +69,8 @@ async def think(conv, text: str, origin: str, hard: bool = False, only: str | No
     # those boards?" is understood even in a fresh brain process after a restart (told for this turn only)
     spoken_last = conv.said[-1][1] if conv is not None and conv.said else ""  # F294: what "what did you say" means
     orchestrator.focus("said_lately", delivery.lately_line(last=spoken_last), 120)
+    if study_mode.asked_why():  # F303: Jarvis just asked why the user wants to stop study mode
+        orchestrator.note(STOP_WHY)
     about_screen = orchestrator.about_screen(text) if about_screen is None else about_screen
     hard = hard and orchestrator.questions_sonnet()  # D226: Haiku chosen -> no "picture for Sonnet" question
     # F263: the system prompt alone left the full answer to the model, which once skipped it. Only for the brain that
@@ -150,10 +163,12 @@ async def answer(conv, text: str, hard: bool = False, picture: bytes | None = No
         with contextlib.suppress(RuntimeError):  # F30: closed now, not whenever it is garbage-collected
             await stream.aclose()
     if split.full.strip():
-        if not reply.replace(ACK, "").strip():  # F265: only the full answer came: say its gist, not just "on screen"
+        spoken = bool(reply.replace(ACK, "").strip())
+        if not spoken:  # F265: only the full answer came: say its gist, not just "on screen"
             if said := gist(split.full):
                 await conv.speak(said)
-        await _show_full(conv, text, split.full.strip())
+                spoken = True
+        await _show_full(conv, text, split.full.strip(), spoken)
     escalation = (conv.current or {}).pop("escalate", None)
     if escalation:  # Haiku handed it over: Sonnet answers now (it may also ask to see your window)
         await think(conv, escalation, conv.current.get("origin", "voice") if conv.current else "voice",
@@ -250,14 +265,23 @@ def gist(full: str) -> str:
     return " ".join(sentences[:2])[:300].strip()
 
 
-async def _show_full(conv, request: str, full: str) -> None:
+async def _show_full(conv, request: str, full: str, spoken: bool = False) -> None:
     """Save the full answer (~/.jarvis/data/answers, private) and show it: in the answer reader, docked on the right
-    of the screen with its formulas (D214, ipc/reader.py opens it on reader=True), and on the Chat page."""
+    of the screen with its formulas (D214, ipc/reader.py opens it on reader=True), and on the Chat page.
+    spoken: a short answer was said first. F311 (42 turns since 11-28): the "on your screen" line then became the
+    turn's saved reply and what "say that again" repeated; it is now a progress line, so the spoken answer stays."""
     file = paths.folder("data") / "answers" / time.strftime("answer-%Y%m%d-%H%M%S.md")
     paths.write_text_atomic(file, f"# {request}\n\n{full}\n")
     # F120: English letters on screen
     conv.bus.publish("answer", text=speaking.shown(full), file=str(file), reader=True)
-    await conv.speak("The full answer is on your screen.")
+    if not spoken:
+        await conv.speak("The full answer is on your screen.")
+        return
+    try:
+        await speaking.say(conv, "The full answer is on your screen.", progress=True)
+    finally:
+        if asyncio.current_task() is not conv.turn:  # outside a turn nothing else clears "speaking" (as speak())
+            conv.state.update(turn=None)
 
 
 # ---------- tool calls ----------
@@ -288,6 +312,8 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
                     "which step did not happen and that the rest was not done."), True
         before = set(conv.gate.pending)
         text, failed = await _run_step(conv, name, given)
+        if failed and text.startswith(NOT_RUN):  # F313: a call that never ran changed nothing: later steps still run
+            return text, failed
         if corrected and not failed:  # F287: the corrected try worked, so the request goes on
             for key in ("stopped", "step_failed", "read_failed", "failed_call"):
                 turn.pop(key, None)
@@ -307,6 +333,9 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
         return text, failed
 
 
+# F313 (12-03 16:32): a wrong call ('studymode.break' as a scene name) blocked the right call after it, and the
+# dinner break never happened. A call that couldn't be turned into actions did nothing, so it stops nothing
+NOT_RUN = "error (nothing was done; call the right tool now)"
 CORRECTED_TRIES = 2  # F287: corrected tries of a failed step in one request
 CORRECTED_TOOLS = ("browser", "web")  # only where a wrong profile, tab or address is usual, and trying again is safe
 
@@ -424,7 +453,7 @@ async def _run_step(conv, name: str, given: dict) -> tuple[str, bool]:
         # turn failed. The op and the argument names are logged, never the values (they may be your words)
         logger.warning("tool %s (%s) could not run: %s: %s (op %r, args %s)", name, orchestrator.answering(),
                        type(error).__name__, error, (given or {}).get("op", ""), sorted(given or {}))
-        return f"error: {error}", True
+        return f"{NOT_RUN}: {error}", True
     if isinstance(found, str):  # find_action (or an escalation that isn't possible): a plain answer
         return found, False
     # mutating actions run one by one, never together (Kayra: a concurrent batch once typed into

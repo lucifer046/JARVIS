@@ -83,7 +83,7 @@ async function askPage(message) {
       if (!answer.error) return answer.result;
       lastError = new Error(answer.error);
       // this tab's WhatsApp isn't ready (another tab may be the live one): try the next; anything else is final
-      if (!/logged out|changed its page/.test(answer.error)) break;
+      if (!/logged out|changed its page|still loading/.test(answer.error)) break;
     } catch (error) {
       lastError = error;
     }

@@ -36,9 +36,13 @@ from jarvis.actions.day_look import (
     _site,
     chrome_profile,
     forget_look,
+    judge_key,
+    judged,
     kind_of,
     lecture_playing,
     look,
+    remember,
+    stored,
 )
 from jarvis.actions.registry import NO_UNDO, Spec, register
 from jarvis.browser import obu, profiles
@@ -46,7 +50,8 @@ from jarvis.core import config, log, paths
 from jarvis.hands import hyprland
 
 logger = log.get("day")
-__all__ = ["READER", "Seen", "lecture_playing", "look"]  # used through this file
+# used through this file
+__all__ = ["READER", "Seen", "judge_key", "judged", "lecture_playing", "look", "remember", "stored"]
 KINDS = ("work", "study", "other")
 SNOOZE_MIN, SNOOZES = 20, 2  # "give me 20 more minutes", at most twice a day
 KEEP_DAYS = 60

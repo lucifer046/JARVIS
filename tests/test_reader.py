@@ -3,6 +3,8 @@
 import asyncio
 import os
 import time
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -23,7 +25,8 @@ def test_the_reader_lists_the_newest_answers_first():
     save("20261201-090000", "solve question 3", "**Answer:** $x = 2$", 2000)
     found = reader.answers()
     assert [a["request"] for a in found] == ["solve question 3", "explain jensen"]
-    assert found[0] == {"at": 2000, "request": "solve question 3", "text": "**Answer:** $x = 2$"}
+    assert found[0] == {"name": "answer-20261201-090000.md", "at": 2000, "request": "solve question 3",
+                        "text": "**Answer:** $x = 2$"}
     assert found[1]["text"].endswith("\\mathbb{E}[f(X)]$$")  # the LaTeX is kept exactly
     assert len(reader.answers(1)) == 1
 
@@ -125,6 +128,44 @@ def test_a_full_answer_opens_the_reader_ui_reader_picks(monkeypatch, style):
     monkeypatch.setattr(reader, "start_following", lambda: None)
     asyncio.run(scenario())
     assert (len(opened), len(shown)) == ((1, 0) if style == "web" else (0, 1))
+
+
+def test_the_reader_key_toggles_the_quickshell_reader_and_an_answer_only_opens(monkeypatch):
+    """D236 (the owner, 12-05: "like Super+Z, one click starts and the other stops"): the reader key sends
+    reader_show with toggle (Reader.qml closes itself when it is open); a new answer or `ctl reader` never closes."""
+    from jarvis.core import config
+    from jarvis.core.events import Bus
+    from jarvis.ipc.commands import Commands
+
+    config.set_value("ui.reader", "quickshell")
+    bus = Bus()
+    seen = bus.subscribe()
+    commands = SimpleNamespace(conv=SimpleNamespace(bus=bus))
+    asyncio.run(Commands.cmd_reader(commands, {"toggle": True}, "cli"))
+    asyncio.run(Commands.cmd_reader(commands, {}, "cli"))
+    sent = [seen.get_nowait() for _ in range(seen.qsize())]
+    assert [(e["event"], e["toggle"]) for e in sent] == [("reader_show", True), ("reader_show", False)]
+    shell = Path(__file__).parent.parent / "ui" / "quickshell"
+    qml = (shell / "Reader.qml").read_text()
+    assert "function onReaderShow(toggle) { if (toggle && reader.open) reader.hide(); else reader.show() }" in qml
+    assert "readerShow(!!e.toggle)" in (shell / "JarvisLink.qml").read_text()
+
+
+def test_the_reader_key_closes_an_open_web_reader_and_opens_a_closed_one(monkeypatch):
+    """D236 for ui.reader = web: the key closes the open Chrome reader window; with none open it opens one."""
+    from jarvis.core import config
+    from jarvis.core.events import Bus
+
+    config.set_value("ui.reader", "web")
+    windows, closed, opened = [SimpleNamespace(selector="address:0x1")], [], []
+    monkeypatch.setattr(reader, "_reader_window", lambda: windows[0] if windows else None)
+    monkeypatch.setattr(reader.hyprland, "close", lambda window: closed.append(window) or windows.clear())
+    monkeypatch.setattr(reader, "open_window", lambda: opened.append(1) or "opened")
+    monkeypatch.setattr(reader, "start_following", lambda: None)
+    assert asyncio.run(reader.show(Bus(), toggle=True)) == "The reader is closed."
+    assert asyncio.run(reader.show(Bus(), toggle=True)) == "opened"  # nothing open now: the key opens it
+    assert asyncio.run(reader.show(Bus())) == "opened"  # an answer never closes it
+    assert (len(closed), len(opened)) == (1, 2)
 
 
 def test_with_sonnet_paused_haiku_writes_the_full_answer_itself():
@@ -466,7 +507,8 @@ def test_the_quickshell_reader_pages_through_answers_and_keeps_its_size(monkeypa
     size, never below 260 x 180. An empty answers folder gives count 0."""
     from jarvis.ipc import reader_qt
     monkeypatch.setattr(reader_qt, "page",
-                        lambda answer, ex, ink, width, ascent: [{"kind": "text", "html": f"<p>{answer['text']}</p>"}])
+                        lambda answer, ex, ink, width, ascent, char: [{"kind": "text",
+                                                                       "html": f"<p>{answer['text']}</p>"}])
     commands = reader.ReaderCommands()
     empty = asyncio.run(commands.cmd_reader_page({}, "test"))
     assert empty["count"] == 0
@@ -484,15 +526,15 @@ def test_the_quickshell_reader_pages_through_answers_and_keeps_its_size(monkeypa
 
 def test_the_qt_page_sizes_its_headings_and_stacks_a_table_too_wide_for_the_reader():
     """The owner (12-03, "fix the responsiveness"): Qt ignored the style sheet's size on <h2> (a giant "Intuition"),
-    so headings are classed paragraphs Reader.qml sizes; a table whose columns don't fit the reader (COLUMN_PX each)
-    is one block per row, like the web reader's narrow tables (F281): the first cell as the row's title and each other
-    cell beside its column's name (F298: a name and a value on lines of their own made the table four times as tall).
-    A width not known yet (0 or below: a reader not laid out) gives a real table, never a stacked one (F298)."""
+    so headings are classed paragraphs Reader.qml sizes; a table whose words don't fit the reader is one block per row,
+    like the web reader's narrow tables (F281): the first cell as the row's title and each other cell beside its
+    column's name (F298: a name and a value on lines of their own made the table four times as tall). A width not
+    known yet (0 or below: a reader not laid out) gives a real table, never a stacked one (F298)."""
     from jarvis.ipc import reader_qt
     text = ("## Intuition\n\n| Option | Text | Verdict | Why |\n|---|---|---|---|\n"
             "| A | one | Wrong | why not |\n| B | two | Right | |")
-    narrow = joined(reader_qt.to_html(text, lambda formulas: [], 330))
-    wide = joined(reader_qt.to_html(text, lambda formulas: [], 4 * reader_qt.COLUMN_PX))
+    narrow = joined(reader_qt.to_html(text, lambda formulas: [], 180, 7.0))
+    wide = joined(reader_qt.to_html(text, lambda formulas: [], 330, 7.0))
     assert '<p class="h2">Intuition</p>' in narrow and "<h2>" not in narrow
     assert 'border="1"' not in narrow and narrow.count('<p class="rowtitle">') == 2
     assert '<p class="rowtitle">B</p>' in narrow and ">Option<" not in narrow  # the first cell is the title
@@ -503,6 +545,32 @@ def test_the_qt_page_sizes_its_headings_and_stacks_a_table_too_wide_for_the_read
         assert '<table width="100%" border="1"' in joined(reader_qt.to_html(text, lambda formulas: [], unknown))
 
 
+def test_a_table_of_short_words_stays_a_table_in_a_narrow_reader():
+    """F299 (the owner, 12-04, two screenshots of one BLEU answer): at 331 px of text a 4-column table of short words
+    came one block per row with half the reader empty, while a wider reader showed it as a table. The old rule wanted
+    120 px a column whatever was in it; now a table is measured by its words: column names may wrap at their spaces,
+    a column of sentences needs about COMFORT_CHARS a line, a word never breaks."""
+    from jarvis.ipc import reader_qt
+    bleu = ("| Word | In candidate | In reference | Clipped count |\n|---|---|---|---|\n"
+            "| the | 2 | 2 | 2 |\n| cat | 1 | 1 | 1 |\n| mat | 1 | 1 | 1 |")
+    prose = ("| Step | What it does | Why it matters | Example |\n|---|---|---|---|\n"
+             "| Clip | Limits each word's count to the most times it is in a reference | Stops a candidate from "
+             "gaming precision by repeating words | the the the |")
+    for width in (331, 562):  # the owner's two readers: both a real table now
+        assert '<table width="100%" border="1"' in joined(reader_qt.to_html(bleu, lambda formulas: [], width, 7.0))
+    assert 'border="1"' not in joined(reader_qt.to_html(bleu, lambda formulas: [], 237, 7.0))  # the smallest reader
+    assert 'border="1"' not in joined(reader_qt.to_html(prose, lambda formulas: [], 331, 7.0))  # sentences: stacked
+    assert 'border="1"' in joined(reader_qt.to_html(prose, lambda formulas: [], 562, 7.0))
+    # a formula's picture is measured by its own width: one wider than the reader stacks the table
+    wide_formula = '<img src="file:///f.svg" width="400" height="20" align="middle">'
+    shown = joined(reader_qt.to_html("| a | b | c |\n|---|---|---|\n| $x$ | 1 | 2 |", lambda formulas: [wide_formula],
+                                     331, 7.0))
+    assert 'border="1"' not in shown
+    from pathlib import Path
+    qml = (Path(__file__).parent.parent / "ui" / "quickshell" / "Reader.qml").read_text(encoding="utf-8")
+    assert "char: charWidth" in qml and "averageCharacterWidth" not in qml.split("readonly property real charWidth")[1]
+
+
 def test_the_quickshell_reader_scrolls_naturally_without_a_glide():
     """F296 (the owner, 12-03): the Quickshell reader's touchpad scrolling felt accelerated; it should be "smooth and
     natural". The page moves a fixed number of px per finger px and stops when the fingers stop: no glide after a
@@ -511,7 +579,7 @@ def test_the_quickshell_reader_scrolls_naturally_without_a_glide():
     from pathlib import Path
     qml = (Path(__file__).parent.parent / "ui" / "quickshell" / "Reader.qml").read_text(encoding="utf-8")
     assert "glideSpeed" not in qml and "id: lift" not in qml
-    assert "flick.scrollTo(flick.target - event.pixelDelta.y * gain)" in qml  # linear: the same at any speed
+    assert "flick.wheel(event.pixelDelta.y * reader.touchGain)" in qml  # linear: the same at any speed
     assert "FrameAnimation" in qml  # still eased each frame
 
 

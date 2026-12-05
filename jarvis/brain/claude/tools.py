@@ -268,6 +268,10 @@ def _routine(a: dict):
     if op == "scene_run":  # the scene's own steps, each through the gate in order (resolved like "study mode")
         from jarvis.brain import orchestrator  # here: orchestrator imports this module
 
+        name = str(a.get("name", ""))
+        # F313 (12-03 16:32): an action's kind given as a scene name ('studymode.break') runs as that action
+        if "." in name and name in {spec.kind for spec in registry.specs()}:
+            return _run_action({"kind": name, "args": {k: v for k, v in a.items() if k not in ("op", "name")}})
         decision = orchestrator.decide(f"run scene {a.get('name', '')}")
         if decision.tier != "rule" or decision.action == "say":
             raise LookupError(decision.args.get("text") or f"I have no scene called {a.get('name')!r}")

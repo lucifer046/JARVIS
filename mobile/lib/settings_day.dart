@@ -73,6 +73,10 @@ class WorkSection extends StatelessWidget {
               words: _words(d, 'worktime.study_profiles'), onChanged: (l) => d.set('worktime.study_profiles', l)),
           WordsRow(label: 'Study words', help: 'A page titled with one, or a video playing from a channel named with one, counts as study (not Work)',
               words: _words(d, 'worktime.study_words'), onChanged: (l) => d.set('worktime.study_words', l)),
+          WordsRow(label: 'Study sites', help: 'Every page of these sites counts as study, like chatgpt.com (not Work)',
+              words: _words(d, 'worktime.study_sites'), onChanged: (l) => d.set('worktime.study_sites', l)),
+          SwitchRow(label: 'Claude judges other windows', help: 'Any app, by its title (the title is sent to Claude); off = only the rules above',
+              value: d['worktime.study_judge'] != false, onChanged: (v) => d.set('worktime.study_judge', v)),
         ]),
       ]);
 }

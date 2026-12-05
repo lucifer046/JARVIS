@@ -86,6 +86,7 @@ class Gate:
         """publish(event, **data) sends events to the UIs (the daemon passes bus.publish)."""
         self.publish = publish or (lambda *a, **k: None)
         self.pending: dict[str, Pending] = {}
+        self.answered_at = -1e9  # time.monotonic() of the last answer (F304: a late spoken yes after a button)
         self.undo_stack: deque = deque(maxlen=UNDO_DEPTH)  # (action, snapshot, when) of things that can be undone
         self.cannot_undo = ""  # the newest finished change that can't be undone, in words ("" = none since)
         # D128: says "Closing X, say stop to cancel" and waits; True = go ahead. Called as countdown(words, quiet,
@@ -222,6 +223,7 @@ class Gate:
         elif origin not in LOCAL_ORIGINS and origin != pending.origin:
             return [Outcome("denied", "That question can only be answered on this computer.")]
         del self.pending[pending.token]  # single use: gone whatever the answer
+        self.answered_at = time.monotonic()
         if not yes:
             for action in pending.actions:
                 self._audit(action, "DECLINED", "user said no", pending.token)

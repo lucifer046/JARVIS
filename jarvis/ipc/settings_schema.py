@@ -35,6 +35,7 @@ ROWS: dict[str, dict] = {
     "ui.port": {"min": 1024, "max": 65535, "help": "The web UI's port (takes effect after a restart)"},
     "ui.chrome_profile": {"help": "The Chrome profile the 'Open full web UI' button uses"},
     "ui.reader": {"choices": ["quickshell", "web"], "help": "The answer reader: Quickshell card (trial) or web window"},
+    "ui.reader_voice_send": {"help": "A question spoken into the reader is sent when you stop (off: Enter sends it)"},
     "companion.enabled": {"help": "Show the desktop character"},
     "companion.character": {"choices": ["jarvis", "owl", "panda", "penguin"], "help": "The desktop character"},
     "companion.bubble": {"help": "The character's speech bubble"},
@@ -107,6 +108,10 @@ ROWS: dict[str, dict] = {
     "worktime.study_profiles": {"help": "Chrome profiles that count as study"},
     "worktime.study_words": {"help": "Words in a page's title, or a playing video's title or channel, that count "
                                      "it as study (not in Work)"},
+    "worktime.study_sites": {"help": "Sites that count as study whatever the page (not in Work); \"this is for "
+                                     "study\" adds the site in front"},
+    "worktime.study_judge": {"help": "Claude judges any other window's app and title as study or not, once per "
+                                     "title (the title is sent to Claude; off = only the rules above)"},
     "worktime.exclude": {"help": "Sites that never count as work (WhatsApp)"},
     "worktime.study_goal_minutes": {"min": 0, "max": 960, "help": "Minutes of study you want each day; Jarvis pushes "
                                     "you when you fall behind (0 = no goal)"},
@@ -136,7 +141,7 @@ ROWS: dict[str, dict] = {
     "keys.stop": {"help": "Stop everything now"},
     "keys.yes": {"help": "Yes to the open question"},
     "keys.web_ui": {"help": "Open the web UI"},
-    "keys.reader": {"help": "Open the answer reader"},
+    "keys.reader": {"help": "Open the answer reader (press again to close it)"},
 }
 
 

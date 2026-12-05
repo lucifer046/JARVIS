@@ -12,7 +12,7 @@ import json
 import re
 from difflib import SequenceMatcher
 
-from jarvis.core import paths
+from jarvis.core import config, paths
 
 DEFAULT_VOCAB = """# Names Jarvis should hear correctly: one per line (contacts, WhatsApp chats, apps, files, places).
 # The most important ones first: only the first 100 are sent to the cloud engine.
@@ -39,6 +39,11 @@ volume brightness up down left right full screen screenshot timer remind me time
 more less louder quieter again repeat undo that wrong said say first last latest one two three four five
 six seven eight nine ten all other both chat group file folder page result share sharing meet camera mic
 """.split())
+# F305 (12-03: "REST API" heard as "Parashat API"): the technical words of study questions, sent last (after your
+# names) so both engines know them; they are the first to be cut when the list is full
+STUDY_TERMS = ["API", "REST API", "GraphQL", "JSON", "HTTP", "SQL", "Flask", "Vue", "JavaScript", "Python",
+               "RNN", "LSTM", "CNN", "transformer", "BLEU", "gradient descent", "loss function", "validation loss",
+               "training loss", "overfitting", "regression", "PYQ", "NPTEL", "quiz", "assignment", "algorithm"]
 MIN_SCORE = 0.82  # how alike (0..1) a heard phrase must sound to a name before it is replaced
 TIE_MARGIN = 0.03  # two names this close in score = ambiguous = leave it alone
 
@@ -64,11 +69,18 @@ def save_vocabulary(names: list[str]) -> None:
     paths.write_text_atomic(vocab_file(), header + "".join(f"{n}\n" for n in unique))
 
 
+def study_terms() -> list[str]:
+    """The study words: your own (worktime.study_words, e.g. your course names) then STUDY_TERMS (F305)."""
+    own = [str(w) for w in config.get("worktime.study_words") or []]
+    return list(dict.fromkeys(own + STUDY_TERMS))
+
+
 def keyterms(limit: int = 100, extra: list[str] | tuple = ()) -> list[str]:
     """The names sent to the cloud engine before you speak (max 100).
 
     Ranking (D54): names you corrected come first (most corrected, then most recent), then the rest in
-    your vocab.txt order, then `extra` (names other parts of Jarvis know, e.g. your WhatsApp groups: F1).
+    your vocab.txt order, then `extra` (names other parts of Jarvis know, e.g. your WhatsApp groups: F1), then the
+    study words (F305), so they are the first to be cut.
     A corrected name you later removed from vocab.txt is not sent.
     TODO(v1.23): names visible in the focused window or tab go first of all.
     """
@@ -86,7 +98,7 @@ def keyterms(limit: int = 100, extra: list[str] | tuple = ()) -> list[str]:
             counts.setdefault(meant, [0, 0])
             counts[meant] = [counts[meant][0] + 1, position]
     corrected = [known[n] for n in sorted(counts, key=lambda n: counts[n], reverse=True)]
-    return list(dict.fromkeys(corrected + names + [n for n in extra if n]))[:limit]
+    return list(dict.fromkeys(corrected + names + [n for n in extra if n] + study_terms()))[:limit]
 
 
 def sound_key(text: str) -> str:

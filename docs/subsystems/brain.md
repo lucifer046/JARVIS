@@ -52,7 +52,7 @@ Note: screenshots and page text go to the cloud on T3/T2; setting `privacy.scree
 | State | all state in the daemon (Unix socket JSON-lines `tools.sock`), not in the model → brain is restartable/swappable |
 | Isolation | cwd outside `$HOME`, `--setting-sources local` so your personal `CLAUDE.md` / Kayra's 45 KB `CLAUDE.md` are never loaded |
 | Prompt | static system prompt (persona + voice rules + redacted machine profile + user instructions + routines) + per-message `<snapshot>` (focused window, workspaces, media, battery, vocabulary; since F258 also what Jarvis said by itself in the last 12 hours, from `~/.jarvis/data/said-lately.json`, so a question about an alert is understood after a restart) |
-| Context | track `usage`, rollover at **~25 k tokens** with a short carried summary, and start fresh after an idle gap longer than the prompt-cache lifetime (D53); "start fresh" command clears |
+| Context | track `usage`, rollover at **~25 k tokens** with a short carried summary, and a fresh process after an idle gap longer than the prompt-cache lifetime (D53), led by the last 3 exchanges when the next request comes within an hour (F310); "start fresh" command clears |
 | Interrupt | `control_request` interrupt, kill fallback; mapped to barge-in / key press |
 | Untrusted data | web/page/screen text wrapped in `<untrusted>`; confirmations proven by the *user's* next message, never by the model |
 | Judge | separate tool-less Haiku process, fresh per verdict, with screenshot input, for hands-free "send/post" (see safety.md) |

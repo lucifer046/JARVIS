@@ -118,6 +118,11 @@ def no_desktop(monkeypatch):
     from jarvis.brain.claude import agent
 
     monkeypatch.setattr(agent, "CLAUDE", ["false"])
+    # F301: the watcher's study judge never asks in the background (it would fail on "false" and rest the brain);
+    # tests/test_study_mode.py calls it with a fake answer
+    from jarvis.services import study_judge
+
+    monkeypatch.setattr(study_judge, "start", lambda seen, now=None: None)
     monkeypatch.setattr(hyprland, "SEND", lambda command: None)
     from jarvis.browser import obu
 

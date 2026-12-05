@@ -4,7 +4,7 @@ Covers conversation context, long-term memory (D14), history. Proactive suggesti
 
 | Layer | What | Store | Notes |
 |---|---|---|---|
-| Working context | Haiku process conversation | claude process (~25 k token rollover with carried summary, fresh start after idle — D53) | "start fresh" restarts; brain is disposable, state isn't |
+| Working context | Haiku process conversation | claude process (~25 k token rollover with carried summary, fresh process after idle, the last 3 exchanges carried for an hour — D53, F310) | "start fresh" restarts; brain is disposable, state isn't |
 | Conversation context | what the conversation is about: last turns, intent, targets, pending question, topic words | RAM (`conversation_context.py`, never persisted) | feeds transcript repair + proactive |
 | **Long-term memory** | facts/preferences from "remember this", stable ids | **SQLite + FTS5** (`memory.db`), atomic writes + backup | delete-one / clear-all / list in UI; recalled facts injected as a short block per turn; **local only** |
 | Learned aliases & recipes | answers to "which one?", replayable browser runs | private store (`learning`), keyed by role+name | self-healing |
