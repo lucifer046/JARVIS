@@ -1,4 +1,4 @@
-"""Jarvis's voice: Supertonic 3 (Hindi and English) on the CPU, plus the phrase cache (D227, replaced Phonon).
+"""Jarvis's voice on strong computers: Supertonic 3 (Hindi and English) on the CPU, plus the phrase cache (D227).
 
     voice = Voice("M1", steps=8, speed=1.0)   # loads the model (~0.5 s) and warms it up
     samples = voice.synth("Done.")            # float32 at voice.rate (44.1 kHz); memory -> disk cache -> synthesis
@@ -7,6 +7,7 @@
 One call per clause, with no language set ("na"): the model reads Hindi from Devanagari and English from English
 letters in the same breath. The old way (one call per language, glued) made the voice change between words. Every
 call starts from the same random state (SEED), so the voice doesn't drift from clause to clause.
+Weak computers get Phonon 31M instead (tts/phonon.py, the same Voice interface; tts/engine.py decides, D237).
 Common short replies ("Done.", "Okay.") are rendered once at start-up and kept in memory; everything else spoken is
 also kept in a small disk cache (~/.jarvis/cache/tts) for repeats. Synthesis is slow work (~0.3 s a clause at 4 steps,
 ~0.6 s at 8): it runs in a worker thread, never on the event loop (D59).
@@ -27,6 +28,8 @@ logger = log.get("tts")
 
 # ---------- the model files (pinned, kept in ~/.jarvis/models/supertonic-3) ----------
 
+ENGINE = "supertonic"
+HINDI = True  # says Hindi from Devanagari (tts/hindi.py writes Hinglish in it)
 MODEL = "supertonic-3"
 # the pinned copy: Supertonic's own repository is archived
 MODEL_REPO, MODEL_REVISION = "supertone-oss-archive/supertonic-3", "aafc6e32416a594460b32413efc49d7fe4ce6d46"
@@ -87,6 +90,8 @@ def ensure_model(say=print) -> Path:
 class Voice:
     """A loaded Supertonic model with one chosen voice, quality (steps) and speed."""
 
+    engine, hindi = ENGINE, HINDI  # read by services/speaking.py and the UIs (D237)
+
     def __init__(self, name: str = "M1", steps: int = 8, speed: float = 1.0):
         """Load the model (about 0.5 s) and warm it up, so the first real sentence isn't slow."""
         from supertonic import TTS
@@ -136,8 +141,15 @@ class Voice:
 
     def _render(self, text: str) -> np.ndarray:
         """Run Supertonic once on one clause (the slow part), Hinglish in Devanagari; trimmed and kept below PEAK."""
+        text = hindi.for_speech(text)
+        # F322: one letter outside the model's alphabet (Chinese, a rare symbol) made it refuse the whole clause, so
+        # the sentence was never said: those letters are left out instead
+        _ok, unsupported = self.tts.model.text_processor.validate_text(text)
+        if unsupported:
+            logger.info("left out letters the voice can't say: %s", "".join(sorted(set(unsupported))))
+            text = "".join(ch for ch in text if ch not in set(unsupported))
         np.random.seed(SEED)  # Supertonic draws its starting noise from numpy's global generator
-        wav, _ = self.tts.synthesize(text=hindi.for_speech(text), voice_style=self.style, total_steps=self.steps,
+        wav, _ = self.tts.synthesize(text=text, voice_style=self.style, total_steps=self.steps,
                                      speed=self.speed, silence_duration=0.1, lang=LANG)
         samples = trim(np.asarray(wav, np.float32).reshape(-1), self.rate)
         peak = float(np.abs(samples).max()) if samples.size else 0.0

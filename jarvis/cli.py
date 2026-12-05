@@ -183,6 +183,16 @@ def doctor_checks() -> list[tuple[str, str, str]]:
     add(share.picker_status() == "installed", "screen-share picker helper",
         "set" if share.picker_status() == "installed" else "not set: `python run.py share setup` (you'd pick by hand)",
         WARN)
+    from jarvis.tts import engine  # D237: Supertonic or Phonon, whichever setup.py installed for this computer
+
+    voice = engine.current()
+    if voice is None:
+        add(False, "voice model", "no voice library installed: run python setup.py", WARN)
+    else:
+        module = engine.module(voice)
+        ready = module.model_ready(module.model_dir())
+        add(ready, "voice model", f"{voice} (setting voice.engine = {engine.saved()})" if ready
+            else f"{voice}: model not downloaded yet (python setup.py)", WARN)
     mouse = platform.uinput_writable()
     add(mouse, "mouse control (/dev/uinput)",
         "can write" if mouse else "no permission: clicks/scroll unavailable (udev rule comes in v1.29)", WARN)

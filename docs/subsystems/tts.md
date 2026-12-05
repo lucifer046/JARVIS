@@ -2,7 +2,15 @@
 
 Decisions: D6 Supertonic 3 only (speed + very low resource use, English output only), D7 CPU by default / GPU opt-in, D8 user-selectable male or female voice.
 
-> **Now (D227, 2026-12-02): the voice is Supertonic 3 again** (Phonon, D178, was tried 2026-11-25 to 12-02).
+> **Now (D237, 2026-12-05): one voice model per computer.** `python setup.py` checks the computer
+> (`jarvis/tts/engine.py`: CPU threads, RAM, AVX2, a short speed test) and installs only one: **Supertonic 3** on a
+> strong CPU (below) or **Phonon 31M** on a weak one (`jarvis/tts/phonon.py`, D178's code: English only, 24 kHz,
+> ~300 MB RAM, 66 MB model, about twice as fast as Supertonic at 8 steps on one or two cores). The choice is saved as
+> `voice.engine` and kept; `python setup.py --voice supertonic|phonon|auto` changes it. Both files give the same
+> `Voice(name, steps, speed)`; Phonon ignores steps (the UIs hide Quality) and gets Hindi in English letters
+> (`services/speaking.for_voice`).
+
+> **Supertonic (D227, 2026-12-02): the strong-CPU voice** (Phonon, D178, was the only voice 2026-11-25 to 12-02).
 > `jarvis/tts/supertonic.py`: one call per clause with `lang="na"` (no language label), 8 steps by default
 > (`voice.steps`: 2 fast, 4 balanced, 8 best), a fixed random seed per call, 44.1 kHz, 4 threads. Measured: ~0.58 s a
 > clause at 8 steps, ~0.3 s at 4, ~500 MB RAM. Every clause first gets its spoken form (D225) and its Hinglish written

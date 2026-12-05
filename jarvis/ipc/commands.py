@@ -28,7 +28,7 @@ from jarvis.services import browser as browser_service
 from jarvis.services import controls, history, learning, speaking
 from jarvis.services.conversation import Conversation
 from jarvis.stt import repair
-from jarvis.tts.supertonic import VOICES
+from jarvis.tts.engine import VOICES
 from jarvis.whatsapp.channel import Channel
 
 # the panel's on/off switches -> the control words that turn them (on, off); services/controls.py

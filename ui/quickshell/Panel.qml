@@ -291,7 +291,12 @@ Panel {
   // companion.size (D167): the same three sizes as the web UI's Settings
   readonly property var sizes: [{ value: "small", label: "Small" }, { value: "medium", label: "Medium", tip: "The default" },
                                 { value: "large", label: "Large" }]
-  readonly property var qualities: [  // the voice's steps (D227)
+  // D237: Quality is Supertonic's; a weak PC's Phonon voice has one quality, shown as a single choice that changes
+  // nothing (the row stays, so the keyboard rows keep their places)
+  readonly property bool phonon: conf("voice.engine", "auto") === "phonon"
+  readonly property var qualities: phonon ? [
+    { value: String(conf("voice.steps", 8)), label: "Phonon", tip: "This computer's lighter voice: no quality setting" }
+  ] : [  // the voice's steps (D227)
     { value: "2", label: "Fast", tip: "2 steps: least CPU" }, { value: "4", label: "Balanced", tip: "4 steps" },
     { value: "8", label: "Best", tip: "8 steps: clearest, more CPU (the default)" }
   ]
@@ -363,7 +368,7 @@ Panel {
       { n: voices.length, act: c => { set("voice.name", voices[c]); jarvis.send("audition", { voice: voices[c] }) } },
       { n: 1, act: () => jarvis.send("audition", { voice: jarvis.voice }) },
       { n: 1, adjust: dx => nudge("speed", dx) },
-      { n: qualities.length, act: c => set("voice.steps", Number(qualities[c].value)) },
+      { n: qualities.length, act: c => { if (!phonon) set("voice.steps", Number(qualities[c].value)) } },
       { n: 2, act: c => jarvis.send("handsfree", { on: c === 1 }) },
       { n: 1, act: () => enrol() },
       { n: followChoices.length, act: c => set("handsfree.follow_up_s", Number(followChoices[c].value)) },
