@@ -163,7 +163,7 @@ def test_blank_saved_settings_get_the_new_defaults_and_set_ones_stay():
     paths.config_file().write_text('[routines]\nbriefing_at = ""\nwrapup_at = "21:00"\n[notes]\nfolder = ""\n'
                                    '[proactive]\nkinds = ["greeting"]\nkinds_version = 3\nimportant_people = []\n')
     added = config.upgrade()
-    assert set(added) == {"routines.briefing_at", "notes.folder", "proactive.important_people"}  # study came at 3
+    assert set(added) == {"routines.briefing_at", "notes.folder"}  # study came at 3; D243: no people by default
     text = paths.config_file().read_text()
     assert 'briefing_at = "09:00"' in text and 'wrapup_at = "21:00"' in text  # 21:00 was yours: kept
-    assert 'important_people = ["Mom", "Dad"]' in text and 'folder = "Documents"' in text
+    assert 'important_people = []' in text and 'folder = "Documents"' in text  # D243: yours to fill

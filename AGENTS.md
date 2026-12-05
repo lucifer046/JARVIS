@@ -61,6 +61,7 @@ jarvis/
 - The project folder holds code and setup only: `setup.py`, `run.py`, `main.py`, `pyproject.toml`, `uv.lock`, `.venv/`.
 - Never commit or log secrets. API keys go in the keyring or in `~/.jarvis/config/secrets.env` (permissions `0600`).
 - Tests use a temporary `JARVIS_HOME` and must never touch the real `~/.jarvis/`.
+- **Nothing personal in the repository (D243).** The repo is public: no real names, contacts, groups, places, addresses, phone numbers, emails or quotes about the owner's life in code, tests, docs or commit messages. Use made-up examples (Rekha Verma, Rahul, IIKT, 192.168.1.x). Defaults stay generic; the owner's own values live in `~/.jarvis/config/`. Commits use the GitHub no-reply email.
 
 ## 5. Behaviour rules (carried over from Kayra and Auren)
 - No side effects at import time. Nothing runs until `run.py` calls it.
