@@ -134,3 +134,32 @@ def test_the_web_ui_s_port_is_one_no_other_program_gets_by_chance():
     services = Path("/etc/services")
     if services.exists():  # the registered services on this machine
         assert f"\t{port}/" not in services.read_text() and f" {port}/" not in services.read_text()
+
+
+def test_the_port_is_waited_for_after_a_restart(monkeypatch):
+    """F324: right after a restart something held 28653 for a moment and Jarvis came back on another port, which the
+    open web UI never found. Now the configured port is tried for a few seconds first."""
+    import socket
+
+    from jarvis.core.events import Bus
+    from jarvis.ipc import web as web_module
+
+    monkeypatch.setattr(web_module, "PORT_WAIT_S", 0.05)
+    holder = socket.socket()
+    holder.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    holder.bind(("127.0.0.1", 0))
+    holder.listen()
+    wanted = holder.getsockname()[1]
+
+    async def run():
+        ui = web_module.WebUI({}, Bus(), lambda: {}, wanted)
+        asyncio.get_running_loop().call_later(0.2, holder.close)  # the other program lets go after 0.2 s
+        port = await ui.start()
+        await ui.stop()
+        return port
+
+    assert asyncio.run(run()) == wanted
+
+
+def test_tests_never_use_the_real_web_ui_port():
+    assert config.get("ui.port") == 0  # conftest (F324)

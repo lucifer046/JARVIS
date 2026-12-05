@@ -354,7 +354,7 @@ def test_held_says_what_was_held_and_forgets_it():
 
 def test_the_panel_pages_match_their_files_and_speech_stays_plain_text():
     panel = (UI / "Panel.qml").read_text()
-    for page in ("PageHome", "PageSpeaking", "PageCharacter", "PageVoice", "PageBrain"):
+    for page in ("PageHome", "PageSpeaking", "PageCharacter", "PageVoice", "PageBrain", "PagePhone", "PageBrowser"):
         assert f"{page} {{ id:" in panel and (UI / f"{page}.qml").is_file(), page
     assert "PageListening" not in panel and "PageOpen" not in panel  # joined Voice / moved to the footer
     assert not (UI / "PageListening.qml").exists() and not (UI / "PageOpen.qml").exists()

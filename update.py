@@ -7,7 +7,8 @@
 
 Updates come from the `main` branch on GitHub (setting updates.branch). An install is a git clone; an update is a
 fast-forward to origin/main (never a merge, never a reset of your changes), then setup.py again (libraries, the voice
-for this CPU, models, web UI), then a restart of the Jarvis service. If the new Jarvis isn't up within RESTART_WAIT_S,
+for this CPU, models, web UI), then a restart of the Jarvis service (and of the Omarchy bar when the bar panel's
+files changed: it keeps the files it loaded). If the new Jarvis isn't up within RESTART_WAIT_S,
 the old version comes back the same way. A developer's checkout (another branch, local changes, local commits not on
 main) is never updated: it is told why.
 
@@ -38,6 +39,7 @@ FETCH_TIMEOUT_S = 60  # a slow network: give up and say "couldn't reach GitHub",
 RESTART_WAIT_S = 120  # the new Jarvis must be up (systemd: active, running) by then, else it goes back
 SETUP_TIMEOUT_S = 1800  # setup may download a voice model (383 MB) on a slow line
 KEEP_RUNS = 30  # updates.json keeps the last 30 runs
+BAR_PLUGIN = Path.home() / ".config" / "omarchy" / "plugins" / "jarvis.assistant"  # setup.py --desktop's link
 CHANGES_SHOWN = 10
 
 
@@ -184,6 +186,20 @@ def restart(say) -> bool:
     return wait_ready()
 
 
+def refresh_bar(before: str, say) -> None:
+    """D244: restart the Omarchy bar when the bar panel's files changed since `before`. The bar keeps the plugin
+    files it loaded until it restarts, so a new panel (the update button, for one) would not show until then."""
+    if not BAR_PLUGIN.exists() or not shutil.which("omarchy-restart-shell"):
+        return  # no bar panel on this computer
+    try:
+        changed = git("diff", "--name-only", before, "HEAD", "--", "ui/quickshell")
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        return
+    if changed:
+        say("restarting the Omarchy bar so it shows the new Jarvis panel")
+        subprocess.run(["omarchy-restart-shell"], capture_output=True, timeout=60, check=False)
+
+
 # ---------- update and rollback ----------
 
 def apply(say=print) -> dict:
@@ -213,6 +229,7 @@ def apply(say=print) -> dict:
             run.update(result="rolled back", why=f"{type(error).__name__}: {str(error)[:200]}")
             go_back(found["head"], say)
         record(run)
+        refresh_bar(found["head"], say)  # rolled back: nothing changed, so nothing restarts
         say(f"{run['result']}" + (f": {run['why']}" if run["why"] else ""))
         return run
 
@@ -241,6 +258,7 @@ def rollback(say=print) -> dict:
                "to_version": last["from_version"], "changes": [], "result": "undone", "why": "", "said": False}
         go_back(last["from"], say)
         record(run)
+        refresh_bar(last["to"], say)
         return run
 
 

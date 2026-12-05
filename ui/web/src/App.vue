@@ -14,7 +14,8 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import Icon from "./components/Icon.vue";
 import Orb from "./components/Orb.vue";
 import Seg from "./components/Seg.vue";
-import { STATE_WORDS, api, dark, jarvis, median, setTheme, ui } from "./jarvis.js";
+import { STATE_WORDS, api, checkUpdate, dark, installUpdate, jarvis, median, setTheme, ui, update, updateReady }
+  from "./jarvis.js";
 import Chat from "./pages/Chat.vue";
 import History from "./pages/History.vue";
 import Home from "./pages/Home.vue";
@@ -159,7 +160,21 @@ const RAIL = [
    { icon: "hand", label: "Gestures", on: () => jarvis.camera,
      run: () => api("switch", { name: "gestures", on: !jarvis.camera }) }],
   [{ icon: "undo", label: "Undo", run: () => api("undo") }],
+  // D244: Update checks GitHub now; once an update is ready it is lit, reads Install and installs it (the gate)
+  [{ icon: "download", label: () => updateWords.value, title: () => updateTip.value, on: () => updateReady.value,
+     run: () => (updateReady.value ? installUpdate() : checkUpdate(true)) }],
 ];
+// at most 10 letters, like "Hands-free": a longer label runs past the rail's edge (12-06, "Can't update" did);
+// the tooltip says the rest
+const updateWords = computed(() => update.checking ? "Checking" : updateReady.value ? "Install"
+  : update.asked ? (update.status.ok ? "Up to date" : "No update") : "Update");
+const updateTip = computed(() => {
+  const s = update.status;
+  if (updateReady.value) return `Version ${s.new_version || "new"} is ready (${s.count || s.behind} changes): `
+    + "install it; Jarvis restarts in a minute or two";
+  if (update.asked) return s.ok ? `Jarvis ${s.version || ""} is up to date` : `Can't update here: ${s.why || "unknown"}`;
+  return "Check for update: look for a new Jarvis version on GitHub";
+});
 const initial = computed(() => (jarvis.userName || "?").slice(0, 1).toUpperCase());
 
 // ---------- talk knob: its LED ring fills with your voice while Jarvis listens ----------
@@ -195,6 +210,10 @@ const flipTheme = () => setTheme(dark.value ? "light" : "dark");
       <div class="side">
         <button v-if="jarvis.updateWaiting" class="update" title="Jarvis's code was updated: restart to use it"
                 @click="restartJarvis">{{ restartWords }}</button>
+        <!-- D244: an update from GitHub is ready (seen when the page opened, by the rail's key or by Jarvis's own
+             check): one click installs it; afterwards it shows what Jarvis said (it asks first at task and ask) -->
+        <button v-else-if="updateReady" class="update" :title="update.said || updateTip" @click="installUpdate">
+          <Icon name="download" :size="13" />{{ update.note || `Install update ${update.status.new_version || ""}` }}</button>
         <span class="state" :class="jarvis.status" :title="jarvis.reason || ''"><i></i>{{ STATE_WORDS[jarvis.status] || jarvis.status }}</span>
         <button class="level" title="Safety level (open Safety)" @click="go('safety')"><Icon name="shield" :size="14" />{{ jarvis.safetyLevel }}</button>
         <button class="round knob" :title="dark ? 'Switch to the light look' : 'Switch to the dark look'"
@@ -215,8 +234,9 @@ const flipTheme = () => setTheme(dark.value ? "light" : "dark");
       <template v-for="(group, g) in RAIL" :key="g">
         <hr v-if="g" class="rail-gap" />
         <button v-for="a in group" :key="a.icon" class="rail-btn" :class="{ on: a.on?.() }"
-                :aria-pressed="a.on ? a.on() : undefined" @click="a.run()">
-          <span class="rail-key knob"><Icon :name="a.icon" :size="17" /></span><span class="rail-label">{{ a.label }}</span>
+                :aria-pressed="a.on ? a.on() : undefined" :title="a.title?.()" @click="a.run()">
+          <span class="rail-key knob"><Icon :name="a.icon" :size="17" /></span>
+          <span class="rail-label">{{ typeof a.label === "function" ? a.label() : a.label }}</span>
         </button>
       </template>
     </nav>
@@ -284,7 +304,8 @@ const flipTheme = () => setTheme(dark.value ? "light" : "dark");
 .state.off i { background: var(--taupe); box-shadow: none; }
 /* one line, never squeezed (F162: it wrapped into a three-line circle beside the state) */
 .update { font-size: 12px; height: 30px; padding: 0 12px; border-radius: 999px; color: var(--coral); border: 1px solid var(--coral);
-          background: transparent; cursor: pointer; white-space: nowrap; flex: none; }
+          background: transparent; cursor: pointer; white-space: nowrap; flex: none;
+          display: inline-flex; align-items: center; gap: 6px; } /* D244: Install update carries an icon */
 .level { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 99px;
          cursor: pointer; font-size: 12px; font-weight: 500; color: var(--on-choc-2); background: rgba(255, 255, 255, 0.06);
          text-transform: capitalize; transition: color var(--mid), background var(--mid); }

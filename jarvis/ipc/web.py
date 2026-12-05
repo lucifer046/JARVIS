@@ -37,8 +37,9 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'se
 # stay Jarvis's own files, as everywhere
 READER_CSP = CSP.replace("style-src 'self'", "style-src 'self' 'unsafe-inline'")
 HOST = "jarvis.localhost"  # the friendly name (D101); browsers map every *.localhost name to this computer
+PORT_TRIES, PORT_WAIT_S = 20, 0.25  # F324: the configured port is tried for 5 s before another one is taken
 # web UI pages that can be opened straight on (App.vue; "agents": v1.34)
-PAGES = ("home", "chat", "timeline", "history", "memory", "safety", "settings", "devices", "agents")
+PAGES = ("home", "chat", "timeline", "history", "memory", "safety", "settings", "devices", "agents", "browser")
 CHROMES = ("google-chrome-stable", "google-chrome", "chromium", "brave")  # the first one installed opens the app window
 NOT_BUILT = ("The Jarvis web UI isn't built yet.\n\nBuild it with:  python setup.py   (needs Node.js)\n"
              "or by hand:      cd ui/web && npm install && npm run build\n")
@@ -118,11 +119,18 @@ class WebUI:
         #    ::1, because this computer answers jarvis.localhost with ::1 (no IPv6 = IPv4 only, still works)
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            sock.bind(("127.0.0.1", self.wanted_port))
-        except OSError:
-            logger.warning("port %s is busy; using a free one", self.wanted_port)
-            sock.bind(("127.0.0.1", 0))
+        # F324: right after a restart something may hold the port for a moment (on 12-06 a test's Jarvis took it in
+        # the 2 s between stop and start). An open web UI only finds Jarvis on its own port, so wait for it first
+        for attempt in range(PORT_TRIES):
+            try:
+                sock.bind(("127.0.0.1", self.wanted_port))
+                break
+            except OSError:
+                if attempt == PORT_TRIES - 1 or not self.wanted_port:
+                    logger.warning("port %s is busy; using a free one", self.wanted_port)
+                    sock.bind(("127.0.0.1", 0))
+                    break
+                await asyncio.sleep(PORT_WAIT_S)
         self.port = sock.getsockname()[1]
         sock6 = None
         with contextlib.suppress(OSError):

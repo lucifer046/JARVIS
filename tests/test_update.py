@@ -45,6 +45,7 @@ def repos(tmp_path, monkeypatch):
     monkeypatch.setattr(update, "ROOT", install)
     monkeypatch.setattr(update, "set_up", lambda say: None)
     monkeypatch.setattr(update, "restart", lambda say: True)
+    monkeypatch.setattr(update, "BAR_PLUGIN", tmp_path / "no-bar")  # never the real Omarchy bar
     return github, author, install
 
 
@@ -211,3 +212,70 @@ def test_the_ways_of_asking(words, kind):
     from jarvis.brain.fastpath import control, rules
 
     assert rules.match(control.normalise(words))[0] == kind
+
+
+# ---------- the update buttons (D244): the bar panel's footer and the web UI ----------
+
+def test_the_updates_command_asks_github_only_when_told(monkeypatch):
+    """Opening the panel or the web UI asks without fetching (instant); the Check update button fetches."""
+    from jarvis.ipc.commands import Commands
+
+    fetched = []
+    monkeypatch.setattr(update_actions, "check", lambda fetch=True: fetched.append(fetch) or dict(READY))
+    monkeypatch.setattr(update_actions, "history", lambda: {"runs": [{"result": "updated"}]})
+    for check in (False, True):
+        found = asyncio.run(Commands.cmd_updates(None, {"check": check}, "overlay"))
+        assert found["status"]["new_version"] == "0.1.30" and found["runs"] == [{"result": "updated"}]
+    assert fetched == [False, True]
+
+
+def test_the_update_buttons_check_then_install_through_the_gate():
+    """Both UIs: the panel opening / the page connecting looks without GitHub, the button checks GitHub, and once
+    an update is ready it installs through `do` (the safety gate), never by starting update.py itself."""
+    root = update.ROOT
+    link = (root / "ui/quickshell/JarvisLink.qml").read_text()
+    footer = (root / "ui/quickshell/PanelFooter.qml").read_text()
+    panel = (root / "ui/quickshell/Panel.qml").read_text()
+    web = (root / "ui/web/src/jarvis.js").read_text()
+    app = (root / "ui/web/src/App.vue").read_text()
+    assert 'request("updates", {check: fetch}' in link and 'send("do", {kind: "jarvis.update"' in link
+    assert "jarvis.checkUpdate(false)" in panel.split("onOpenedChanged:")[1].splitlines()[0]
+    assert "p.jarvis.installUpdate()" in footer and "p.jarvis.checkUpdate(true)" in footer
+    assert "PanelFooter { id: footer" in panel and "footer.actions" in panel
+    assert 'api("updates", { check: fetchNow })' in web and 'kind: "jarvis.update"' in web
+    assert "checkUpdate(); // D244" in web  # every (re)connect, so the button goes after an update
+    assert "checkUpdate(true)" in app and "installUpdate" in app and 'v-else-if="updateReady"' in app
+    for text in (link, footer, panel, web, app):
+        assert "/update.py" not in text and "systemd-run" not in text  # only named in comments
+
+
+def test_an_update_that_changes_the_bar_panel_restarts_the_bar(repos, monkeypatch, tmp_path):
+    """D244: the Omarchy bar keeps the panel files it loaded, so a new panel needs a bar restart; other updates
+    leave the bar alone."""
+    _, author, install = repos
+    monkeypatch.setattr(update, "BAR_PLUGIN", tmp_path)  # "the bar panel is installed"
+    monkeypatch.setattr(update.shutil, "which", lambda name: f"/usr/bin/{name}")
+    ran = []
+    real_run = update.subprocess.run
+
+    def run(argv, **kw):
+        """git runs for real; the bar's restart is only noted."""
+        return ran.append(argv) if argv[0] == "omarchy-restart-shell" else real_run(argv, **kw)
+
+    monkeypatch.setattr(update.subprocess, "run", run)
+    release(author)  # only jarvis/__init__.py
+    assert update.apply(say=lambda line: None)["result"] == "updated" and ran == []
+    (author / "ui" / "quickshell").mkdir(parents=True)
+    (author / "ui" / "quickshell" / "Panel.qml").write_text("// new panel\n")
+    release(author, "0.1.31", "The update button")
+    assert update.apply(say=lambda line: None)["result"] == "updated" and ran == [["omarchy-restart-shell"]]
+
+
+def test_the_web_rails_update_labels_fit_under_the_key():
+    """12-06: "Can't update" ran past the rail's edge; every label is at most 10 letters, like "Hands-free"."""
+    import re
+
+    app = (update.ROOT / "ui/web/src/App.vue").read_text()
+    words = app[app.index("const updateWords"):app.index("const updateTip")]
+    labels = re.findall(r'"([^"]+)"', words)
+    assert {"Update", "Install", "No update"} <= set(labels) and all(len(label) <= 10 for label in labels)

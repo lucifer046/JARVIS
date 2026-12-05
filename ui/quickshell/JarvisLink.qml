@@ -43,6 +43,19 @@ Item {
   property var pairing: null                    // a phone sent its pairing code: {device_id, name, model, check} (Phone page)
   readonly property var question: questions.length ? questions[questions.length - 1] : null
   property double lastActivity: Date.now()      // for fading when idle
+  // D244: the GitHub update (the panel's Check for update / Install update button); `update` is the `updates`
+  // command's status: {ok, why, behind, version, new_version, count, …} (update.py's)
+  property var update: ({})
+  property bool updateChecking: false
+  property bool updateAsked: false              // checked by hand: the button says "Up to date" or "Can't update"
+  readonly property bool updateReady: !!update.ok && update.behind > 0
+  readonly property string updateLabel: updateChecking ? "Checking…" : updateReady ? "Install update"
+                                        : updateAsked ? (update.ok ? "Up to date" : "Can't update") : "Check for update"
+  readonly property string updateTip: updateReady
+    ? "Version " + (update.new_version || "new") + " is ready (" + (update.count || update.behind)
+      + " changes): install it, Jarvis restarts in a minute or two"
+    : updateAsked && !update.ok ? "Can't update here: " + (update.why || "unknown")
+    : updateAsked ? "Jarvis " + (update.version || "") + " is up to date" : "Look for a new Jarvis version on GitHub"
 
   signal settingChanged(string key)              // any setting changed (the panel reloads its settings)
   signal readerShow(bool toggle)                 // D229: open the Quickshell answer reader; toggle (D236): or close
@@ -78,6 +91,23 @@ Item {
 
   // Change a setting (same as the web UI): set("companion.character", "panda").
   function set(key, value) { send("set", {key: key, value: value}) }
+
+  // D244: where this install stands. fetch=false (the panel opens): instant, from what the last check (every 6 h,
+  // or by hand) brought from GitHub; fetch=true (the button): asks GitHub now, a few seconds.
+  function checkUpdate(fetch) {
+    if (updateChecking) return
+    updateChecking = fetch
+    request("updates", {check: fetch}, function(ok, r) {
+      updateChecking = false
+      if (ok) update = r.status || ({})
+      else if (fetch) update = ({why: String(r)})    // e.g. "Jarvis isn't running"
+      if (fetch) updateAsked = true
+    })
+  }
+
+  // D244: install the ready update through the safety gate, like saying "update Jarvis": at "task" and "ask"
+  // Jarvis asks first (the question shows on Home), at "free" it counts down. Jarvis restarts once it is in.
+  function installUpdate() { send("do", {kind: "jarvis.update", args: {}}) }
 
   // Answer the newest open question (the overlay's Yes/No buttons).
   function answer(yes) {

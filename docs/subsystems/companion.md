@@ -89,14 +89,15 @@ in the header (a lit, breathing dot while Jarvis listens, works, speaks or waits
 (Esc, or clicking outside); the old **Open** page's buttons and on / off, restart and the log are the footer's **icon
 buttons**, wide rectangles four to a row with the icon and its name (Turn on/off, Restart, Web UI, Log, History,
 Memory, Settings; 2026-12-01, the owner had to hover small icon squares to tell them apart; `Choice.qml`'s
-`columns`). A sixth page, **Phone** (`PagePhone.qml`, 2026-12-01, the owner's request), does what the web UI's
+`columns`), and since D244 *Check for update*, which reads *Install update*, lit, once an update is ready (opening
+the panel looks too, without GitHub); the footer is `PanelFooter.qml`. A sixth page, **Phone** (`PagePhone.qml`, 2026-12-01, the owner's request), does what the web UI's
 Devices tab does: phone access on / off, Pair a phone (the QR drawn on a white card from the daemon's rows, the
 6-digit check with Confirm / Refuse from the `phone_pairing` event, now in `JarvisLink.qml`), and the paired phones
 with Remove; the same PC-only commands (`devices`, `phone_pair`, `device_confirm`, `device_revoke`,
 `phone_access`). The panel runs inside the
 Omarchy bar, which keeps the plugin files it loaded: after changing them run `omarchy-restart-shell`; the plugin
-reload, `omarchy-shell shell rescanPlugins`, reuses the cached files and is not enough), over a **key line** like a terminal program's: `hjkl move · ⏎ select · t talk · f focus · y/n answer ·
-s stop · m held · 1-6 pages · esc`. Secondary text is the main colour at 72 % (readable on dark themes); the accent
+reload, `omarchy-shell shell rescanPlugins`, reuses the cached files and is not enough; an update from GitHub that changes these files restarts the bar by itself, D244), over a **key line** like a terminal program's: `hjkl move · ⏎ select · t talk · f focus · y/n answer ·
+s stop · m held · 1-7 pages · esc`. Secondary text is the main colour at 72 % (readable on dark themes); the accent
 marks state only (dots, the pace tick, borders), and important words are bold. Animations stop with Omarchy's
 `Style.reduceMotion`. The **bar icon** (`BarIcon.qml`) adds a small number when something waits for you (held
 things, an agent waiting) and a thin line under the character while a focus session runs; its tooltip has a

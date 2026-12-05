@@ -10,6 +10,8 @@ import asyncio
 import base64
 import contextlib
 import json
+import shutil
+from pathlib import Path
 
 from jarvis.actions import browser as browser_actions
 from jarvis.actions import browser_recipes, share
@@ -44,11 +46,35 @@ async def end_all() -> None:
     await asyncio.get_running_loop().run_in_executor(None, obu.end_turns)
 
 
+# ---------- browser setup (D245: the Browser page's setup checklist) ----------
+
+# the same places setup.py writes to (Chrome reads its native-messaging hosts there, for every profile)
+CHROME_HOSTS = Path.home() / ".config" / "google-chrome" / "NativeMessagingHosts"
+OBU_HOST_FILE = "com.ifuryst.open_browser_use.extension.json"  # setup.py install_browser
+WHATSAPP_HOST_FILE = "com.jarvis.whatsapp.json"                # setup.py --whatsapp
+WHATSAPP_EXTENSION = Path(__file__).resolve().parents[2] / "extension" / "jarvis-whatsapp"  # code, not user data
+
+
+def setup_status() -> dict:
+    """What browser control still needs, step by step (read only): Chrome installed, the open-browser-use program,
+    Chrome linked to it, and for WhatsApp the host registered and where its extension folder is. The profiles and
+    which have the extension are in page_status's "profiles"."""
+    try:
+        program = bool(obu.binary())
+    except obu.Unavailable:
+        program = False
+    return {"chrome": bool(shutil.which(obu.BROWSERS["chrome"])), "program": program,
+            "linked": (CHROME_HOSTS / OBU_HOST_FILE).is_file(), "store": obu.STORE_URL,
+            "whatsapp_host": (CHROME_HOSTS / WHATSAPP_HOST_FILE).is_file(),
+            "whatsapp_folder": str(WHATSAPP_EXTENSION)}
+
+
 # ---------- the "Screen & browser" web page (v1.23) ----------
 
 def page_status() -> dict:
     """Everything the Screen & browser page shows, read now (blocking: run it in a worker thread):
-    profiles (and which are connected), Jarvis's own tabs, recipes, the last benchmark run, the share trace."""
+    profiles (and which are connected), Jarvis's own tabs, recipes, the last benchmark run, the share trace, and
+    the setup checklist (D245)."""
     try:
         live = {row["directory"] for row in obu.connected()}
         tabs = [{"profile": d, "title": page.clean_text(str(t.get("title") or ""))[:80],
@@ -69,7 +95,8 @@ def page_status() -> dict:
             "recipes": [{"name": n, "steps": len(r["steps"]), "start": page.mask_url(r["start"])[:80]}
                         for n, r in sorted(browser_recipes.load().items())],
             "bench": last_run, "picker": call_site.picker_status(), "sharing": share.STATE["sharing"],
-            "trace": json.loads(trace.read_text(encoding="utf-8")) if trace.exists() else None}
+            "trace": json.loads(trace.read_text(encoding="utf-8")) if trace.exists() else None,
+            "setup": setup_status()}
 
 
 def look_now() -> dict:

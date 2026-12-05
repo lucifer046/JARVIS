@@ -1,6 +1,26 @@
 # BUGS.md — open and fixed bugs
 
+> **Public copy (D247):** names, WhatsApp groups, quotes, courses, places and ids here are made up (Rekha Verma,
+> Rahul, Tech Wing, Design Team, Press Relations …); the bugs, causes, fixes and tests are the real ones. The owner's
+> full record with the real details is `BUGS.private.md`, which stays on their computer and is never committed.
+
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
+
+## FROM THE OWNER, 2026-12-06 02:22 ("it was not able to restart")
+
+### F324 — After Restart, the web UI never came back: Jarvis was on another port · fixed 2026-12-06
+- **Seen:** 12-06 02:21:36 "restart asked", Jarvis up again at 02:21:38, then `port 28653 is busy; using a free one`
+  (the first time in the log). Jarvis listened on 37745; the open web UI (on 28653) kept saying it was reconnecting,
+  so the restart looked failed.
+- **Cause:** the full test run was going at the same time. `tests/conftest.py` gave every test its own data folder
+  but left `ui.port` at 28653, so tests that start the whole daemon tried 28653 too. Normally the real Jarvis holds it
+  and they quietly took another port; in the 2 s of the restart a test got it first. And the web server took any
+  free port at the first refusal.
+- **What changed:** tests always use a free port (`ui.port = 0` in conftest). The web server tries its own port for
+  5 s (20 × 0.25 s) before taking another one, so a port held for a moment after a restart is waited for.
+- **Files:** `jarvis/ipc/web.py`, `tests/conftest.py`.
+- **Test:** `test_web.py` "the port is waited for after a restart" (another program lets go after 0.2 s; fails
+  without the fix) and "tests never use the real web UI port".
 
 ## FROM THE OWNER, 2026-12-04 18:10 (a desktop crash)
 

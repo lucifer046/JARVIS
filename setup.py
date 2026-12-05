@@ -156,6 +156,8 @@ def setup(models: bool = True, voice: str | None = None) -> None:
     # a failed check is shown, never a reason to stop: the rest of the setup may be what fixes it
     subprocess.run([str(VENV_PYTHON), str(ROOT / "main.py"), "doctor"], cwd=ROOT, check=False)
     save_voice_engine(engine)  # the data folder exists now (doctor made it with the full default config.toml)
+    if (ROOT / ".git").exists():  # D247: a clone gets the privacy check before its first commit
+        run([sys.executable, str(ROOT / "privacy_check.py"), "--install"])
     print("4/5 web UI (Vue, built into ui/web/dist)")
     build_web_ui()
     if models:

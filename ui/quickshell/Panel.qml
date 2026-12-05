@@ -23,8 +23,9 @@ import qs.Ui
 //                              follow-up seconds, speech engine
 //                  Brain       model, effort, manner, window pictures, safety level, who can answer, today
 //                  Phone       phone access, pairing a phone by QR, the paired phones (PagePhone.qml)
-//                footer, wide named buttons: on/off (the systemd user service "jarvis"), restart, the web UI, the
-//                log, History, Memory, Settings
+//                  Browser     the browser setup checklist and connecting WhatsApp (PageBrowser.qml, D246)
+//                footer (PanelFooter.qml): wide named buttons (on/off, restart, the web UI, the log, History,
+//                Memory, Settings, Check for update / Install update, D244) over a line of keys
 //   bar icon     the character; a small number when something waits for you (held things, an agent waiting),
 //                a thin line under it while a focus session runs
 //   right-click  open the full web UI (the owner's choice)
@@ -33,7 +34,7 @@ import qs.Ui
 // Keys (Auren's): arrows or hjkl. Up/down on the pages changes page; right (or Enter) goes into the
 // page, left from its first column comes back. In a page, up/down moves between rows, left/right between
 // buttons or along a slider; Enter acts, Esc closes, Tab goes to the next bar panel. D202's shortcuts, from
-// anywhere in the panel: t talk, f focus on / off, y / n answer, s stop, m say what was held, 1-6 the pages.
+// anywhere in the panel: t talk, f focus on / off, y / n answer, s stop, m say what was held, 1-7 the pages.
 //
 // Everything goes through jarvis.sock (JarvisLink): the same commands as the web UI and `ctl`, so there is
 // no logic of its own here. Only on/off and restart go to systemd (`systemctl --user … jarvis`). The character's place belongs to the overlay: changed through its IPC.
@@ -169,7 +170,8 @@ Panel {
     var section = root.cfg[parts[0]]
     return section && section[parts[1]] !== undefined ? section[parts[1]] : fallback
   }
-  onOpenedChanged: if (opened) { refresh(); showPage(page) }
+  // D244: opening the panel also asks where the install stands (instant, no GitHub): Install update if one is known
+  onOpenedChanged: if (opened) { refresh(); showPage(page); jarvis.updateAsked = false; jarvis.checkUpdate(false) }
   Connections {
     target: jarvis
     function onSettingChanged(key) { if (root.opened) root.refresh() }
@@ -218,10 +220,6 @@ Panel {
   function togglePref(name) { set("companion." + name, !prefs[name]) }
   function enrol() {   // python run.py enrol in a terminal (it asks you to read six sentences)
     if (projectDir) Quickshell.execDetached(["xdg-terminal-exec", projectDir + "/.venv/bin/python", projectDir + "/run.py", "enrol"])
-    root.close()
-  }
-  function openLog() {
-    Quickshell.execDetached(["omarchy-launch-or-focus-tui", "less +G " + root.jarvisHome + "/logs/jarvis.log"])
     root.close()
   }
   function round(v, step) { return Math.round(v / step) * step }
@@ -323,18 +321,6 @@ Panel {
     { value: "task", label: "Once per task", icon: "󰒓", tip: "A yes covers the rest of that task (the default)" },
     { value: "free", label: "Free", icon: "󰒙", tip: "Only risky actions ask (it asks you before switching to this)" }
   ]
-  // D202: the old Open page's buttons; 2026-12-01: wide rectangles with the icon and its name, 4 to a row (the
-  // owner couldn't tell small icon squares apart without hovering each one)
-  readonly property var footerActions: [
-    { label: jarvisOn ? "Turn off" : "Turn on", icon: "󰐥", tip: jarvisOn ? "Turn Jarvis off" : "Turn Jarvis on",
-      on: jarvisOn, enabled: !switching, run: () => turnOn(!jarvisOn) },
-    { label: "Restart", icon: "󰜉", tip: "Restart Jarvis", enabled: jarvisOn && !switching, run: restart },
-    { label: "Web UI", icon: "󰖟", tip: "Open the full web UI", enabled: alive, run: () => openUi("") },
-    { label: "Log", icon: "󰦪", tip: "Jarvis's log", run: openLog },
-    { label: "History", icon: "󰋚", tip: "Everything you asked", enabled: alive, run: () => openUi("history") },
-    { label: "Memory", icon: "󰧑", tip: "What Jarvis remembers", enabled: alive, run: () => openUi("memory") },
-    { label: "Settings", icon: "󰒓", tip: "All settings, in the web UI", enabled: alive, run: () => openUi("settings") }
-  ]
   function asOptions(list) {
     return list.map((a, i) => ({ value: String(i), label: a.label, icon: a.icon, tip: a.tip || "", enabled: a.enabled, on: a.on }))
   }
@@ -343,7 +329,8 @@ Panel {
   // ---------- pages and the keyboard cursor ----------
   readonly property var pages: [
     { label: "Home", icon: "󰋜" }, { label: "Speaking up", icon: "󰍡" }, { label: "Character", icon: "󰚩" },
-    { label: "Voice", icon: "󰗋" }, { label: "Brain", icon: "󰧑" }, { label: "Phone", icon: "󰄜" }
+    { label: "Voice", icon: "󰗋" }, { label: "Brain", icon: "󰧑" }, { label: "Phone", icon: "󰄜" },
+    { label: "Browser", icon: "󰇧" }   // D246: the browser setup (PageBrowser.qml)
   ]
   property int page: 0
   function showPage(p) {
@@ -374,6 +361,7 @@ Panel {
       { n: followChoices.length, act: c => set("handsfree.follow_up_s", Number(followChoices[c].value)) },
       { n: engines.length, act: c => set("stt.engine", engines[c].value) }]
     if (page === 5) return phonePage.rows  // 2026-12-01: phone access, pairing, the paired phones (PagePhone.qml)
+    if (page === 6) return browserPage.rows  // D246: the browser setup checklist (PageBrowser.qml)
     if (page === 4) return [
       { n: models.length, act: c => set("brain.model", models[c].value) },
       { n: efforts.length, act: c => set("brain.effort", efforts[c].value) },
@@ -387,7 +375,7 @@ Panel {
       .concat(alive && heldCount > 0 ? [{ n: 1, act: () => sayHeld() }] : [])
       .concat([{ n: quickActions.length, act: c => runAction(quickActions, c) }])
   }
-  readonly property var rows: pageRows.concat([{ n: footerActions.length, act: c => runAction(footerActions, c) }])
+  readonly property var rows: pageRows.concat([{ n: footer.actions.length, act: c => runAction(footer.actions, c) }])
   readonly property int footerRow: rows.length - 1
   onRowsChanged: {
     cursorRow = Math.min(cursorRow, rows.length - 1)
@@ -541,7 +529,7 @@ Panel {
           }
         }
 
-        // ---- the page (all five exist so the panel keeps the height of the tallest; one is visible)
+        // ---- the page (all seven exist so the panel keeps the height of the tallest; one is visible)
         Flickable {
           id: pagesBox
           anchors.top: header.bottom
@@ -554,7 +542,7 @@ Panel {
           clip: true
           boundsBehavior: Flickable.StopAtBounds
           contentWidth: width
-          readonly property var all: [homePage, speakingPage, characterPage, voicePage, brainPage, phonePage]
+          readonly property var all: [homePage, speakingPage, characterPage, voicePage, brainPage, phonePage, browserPage]
           readonly property real tallest: Math.max.apply(null, all.map(p => p.implicitHeight))
           contentHeight: all[root.page].implicitHeight
 
@@ -564,35 +552,11 @@ Panel {
           PageVoice { id: voicePage; p: root; width: parent.width; visible: root.page === 3 }
           PageBrain { id: brainPage; p: root; width: parent.width; visible: root.page === 4 }
           PagePhone { id: phonePage; p: root; width: parent.width; visible: root.page === 5 }
+          PageBrowser { id: browserPage; p: root; width: parent.width; visible: root.page === 6 }
         }
 
-        // ---- footer
-        Column {
-          id: footer
-          anchors.bottom: parent.bottom
-          width: parent.width
-          spacing: Style.space(10)
-          PanelSeparator { foreground: root.fg }
-          Choice {   // D202: the footer's buttons, wide rectangles 4 to a row
-            id: footerButtons
-            width: parent.width
-            columns: 4
-            options: root.asOptions(root.footerActions)
-            foreground: root.fg; fontFamily: root.font
-            cursorIndex: root.has(root.footerRow) ? root.cursorCol : -1
-            onPicked: function(v, i) { root.runAction(root.footerActions, i) }
-            onHoveredIndex: function(i) { root.hover(root.footerRow, i) }
-          }
-          Text {     // D202: the keys, like a terminal program's bottom line
-            width: parent.width
-            text: "hjkl move · ⏎ select · t talk · f focus · " + (root.awaiting ? "y/n answer · " : "") + "s stop · "
-                  + (root.heldCount > 0 ? "m held · " : "") + "1-" + root.pages.length + " pages · esc"
-            color: root.dim
-            font.family: root.font
-            font.pixelSize: Style.font.caption
-            elide: Text.ElideRight
-          }
-        }
+        // ---- footer: the named buttons and the keys (PanelFooter.qml)
+        PanelFooter { id: footer; p: root; anchors.bottom: parent.bottom; width: parent.width }
       }
     }
   }
