@@ -35,6 +35,15 @@ def test_policy_table(risk, level, expected):
     ("coredumpctl list --since=-1d", "read"), ("coredumpctl info 10295", "read"), ("journalctl -b -p err", "read"),
     ("journalctl", "read"), ("coredumpctl debug 10295", "floor"), ("coredumpctl dump -o core", "floor"),
     ("coredumpctl", "floor"), ("journalctl --vacuum-time=1d", "floor"), ("journalctl --rotate", "floor"),
+    # D241 (v1.29): a wrapped command counts, shells can't hide a command line, key files are never read, a
+    # "read-only" program that changes something asks, a program named by a path isn't trusted
+    ("env rm -rf ~", "deny"), ("timeout 5 rm -rf /", "deny"), ("nice -n 5 shred x", "deny"), ("xargs rm", "deny"),
+    ("env FOO=1 uptime", "floor"), ("env", "floor"), ("printenv", "floor"), ("sh -c ls", "deny"),
+    ("bash -lc ls", "deny"), ("bash script.sh", "floor"), ("cat ~/.jarvis/config/secrets.env", "deny"),
+    ("cat ~/.ssh/id_ed25519", "deny"), ("grep -r key /home/a/.jarvis/config", "deny"), ("ip addr", "read"),
+    ("ip link set wlan0 down", "floor"), ("ss -tlnp", "read"), ("ss -K dst 1.2.3.4", "floor"),
+    ("nvidia-smi", "read"), ("nvidia-smi -pl 50", "floor"), ("/tmp/x/ls", "floor"), ("hostname", "read"),
+    ("hostname newbox", "floor"), ("date -s 2020-01-01", "floor"), ("find . -okdir echo x", "floor"),
 ])
 def test_shell_analysis(command, risk):
     assert policy.shell_risk(command)[0] == risk

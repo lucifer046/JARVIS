@@ -11,6 +11,7 @@ and the kinds of nudge you told Jarvis to stop mentioning.
                             what=week: each of the last 7 days; day=yesterday / monday: that one day
     worktime.snooze {}      20 more minutes of work today, at most twice a day                (change, undo)
     worktime.today_off {}   no work limit for the rest of today; asks at every level once the limit is used up
+    study.today_off {}      F321: no study push for the rest of today ("no study today"; an exam day)  (change, undo)
     worktime.put_away {}    save the Work profile's tabs and close its windows (WhatsApp stays) (change, undo)
     worktime.reopen {}      open the tabs put away last time again, in the Work profile        (change)
     proactive.quiet {}      "not now" right after a nudge: that kind is quiet for the rest of the day
@@ -317,6 +318,24 @@ def _today_off(_args: dict) -> str:
     return "The work limit is off for the rest of today. It starts again at midnight."
 
 
+def _study_off(_args: dict) -> str:
+    """F321: no study push for the rest of today (services/study_push.py reads `study_off`). Unlike "not now", which
+    only waits for the next push (D200), this is a choice for the whole day, said in so many words."""
+    found = today()
+    with _LOCK:
+        found["study_off"] = True
+    save()
+    return "Very well, sir. No study reminders for the rest of today; they start again tomorrow."
+
+
+def _set_study_off(was) -> None:
+    """Undo of 'no study today'."""
+    found = today()
+    with _LOCK:
+        found["study_off"] = bool(was)
+    save()
+
+
 def _set_off(was) -> None:
     """Undo of 'off for today'."""
     found = today()
@@ -434,7 +453,7 @@ def _quiet(_args: dict) -> str:
     if kind == "worklimit":  # the no-cheat rule: the limit is snoozed or switched off, never just hushed
         return "The work limit can't be hushed: say \"give me twenty more minutes\", or turn it off for today."
     if kind == "study":  # D200: the study push isn't hushed for the day either; it only waits for the next push
-        return "Very well, sir. I'll ask again in a while."
+        return "Very well, sir. I'll ask again in a while. If you're not studying today, say \"no study today\"."
     state, today_ = _quiet_state(), date.today().isoformat()
     if state.get("date") != today_:
         state.update(date=today_, quiet=[])
@@ -471,6 +490,10 @@ register(Spec(kind="worktime.today_off", title="No work limit for the rest of to
               # the no-cheat rule (D183): once the limit is used up, this asks at every level
               risk_of=lambda a: "always" if used_up() else "change",
               snapshot=lambda a: bool(today()["off"]), undo=lambda a, saved: _set_off(saved), example={}))
+register(Spec(kind="study.today_off", title="No study reminders for the rest of today", risk="change",
+              run=_study_off, describe=lambda a: "stop the study reminders for the rest of today",
+              snapshot=lambda a: bool(today().get("study_off")), undo=lambda a, saved: _set_study_off(saved),
+              example={}))
 register(Spec(kind="worktime.put_away", title="Put the work tabs away (close the Work profile's windows)",
               risk="change", run=_put_away, check=_check_put_away,
               describe=lambda a: "put your work tabs away: save them and close the Work windows",

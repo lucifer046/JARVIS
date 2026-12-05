@@ -7,7 +7,7 @@ PACKAGE = Path(__file__).resolve().parent.parent / "jarvis"
 
 # Lower number = lower layer. A file may import only from its own folder or lower layers.
 RANK = {"core": 0, "audio": 1, "stt": 2, "tts": 2, "hands": 3, "browser": 3, "whatsapp": 3,
-        "actions": 4, "brain": 5, "services": 6, "ipc": 7, "cli": 8}
+        "actions": 4, "brain": 5, "services": 6, "ipc": 7, "firstrun": 7.5, "cli": 8}  # firstrun: doctor + wizard
 MAX_LINES = 600
 
 

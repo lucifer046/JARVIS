@@ -20,6 +20,53 @@ Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.json
   and no newer qt6 or quickshell package is out yet (checked 12-04). Next: update when qt6 6.12.x or a new quickshell
   arrives; if it keeps happening after that, report it to Quickshell with the stack above.
 
+## FROM THE LOG, 2026-12-04 16:00 to 2026-12-05 22:33 (read 12-05 with the D237 voice work)
+
+Read: `jarvis.log` (592 lines: 1 voice warning, 9 "event loop was blocked" warnings of 54-94 ms, already known as
+F319's kind), the turns in `turns.jsonl` and `audit.jsonl` for both days.
+
+### F323 — The evening wrap-up shows as the "next deadline" · fixed 2026-12-05
+- **Seen:** 12-05 23:07 on the new HUD (and the same data feeds the bar panel's Today block, the morning plan and
+  the deadline radar): "Next deadline: On Saturday 05 December 2026 we did 18 requests, mostly screen (4) …".
+- **Cause:** a deadline is any dated memory due in the next days (`study.upcoming`); the evening wrap-up saves the
+  day's record as a memory, and its date gives it a "valid until" like a deadline's. One showed every evening.
+- **What changed:** memory rows carry their source; `study.upcoming` leaves out the wrap-up's records.
+- **Files:** `jarvis/actions/memory.py`, `jarvis/actions/study.py`.
+- **Test:** `test_inbox_study.py` "the evening wrap-up is never a deadline" (fails without the fix).
+- **Still:** a note dated today (F321's note "no study reminders … for the rest of that day") is listed until
+  midnight: it can't be told apart from a real deadline due today.
+
+### F321 — "I'm not studying today" is agreed to, but the study push comes back · fixed 2026-12-05
+- **Seen:** 12-05 ~20:40 "No, today I am not going to study anything": Sonnet said
+  "Understood, sir: no studying tonight". 21:52:42 the study push came anyway ("No more putting it off: shall I start
+  a focus session now?"); you said no, then at 21:53 "Don't remind me today again for study … I don't want to study
+  today. Now I want to relax." Claude saved a memory and started a 126-minute focus session
+  (notifications held until 23:59), because a focus session is the only thing that quiets the push.
+- **Cause:** the study push has no "not today": "not now" only waits for the next push by design (D200, like the
+  work limit's no-cheat rule), and Claude had no action for it, so its words were not kept.
+- **What changed:** a new action `study.today_off` (actions/day.py: `study_off` in today's file, undo puts it back)
+  keeps every study push and the end-of-day line quiet until midnight. Rules: "no study today", "I'm not studying
+  today", "don't remind me (today) about study (today)", "no study reminders today", "turn off the study reminders
+  for today". Claude's run_action list names it and says never to start a focus session to quiet the push. "Not now"
+  to a study push now adds: say "no study today" to stop for the day.
+- **Files:** `jarvis/actions/day.py`, `jarvis/services/study_push.py`, `jarvis/brain/fastpath/day_rules.py`,
+  `jarvis/brain/claude/schemas.py`.
+- **Test:** `test_study_push.py` "no study today stops every push until midnight", the ways of saying it, and
+  words that are not it.
+
+### F322 — A line with decorative letters is never spoken · fixed 2026-12-05
+- **Seen:** 12-04 19:29:18 the welcome-back nudge named two WhatsApp groups written in decorative letters
+  ("𝑷𝒖𝒃𝒍𝒊𝒄 𝑹𝒆𝒍𝒂𝒕𝒊𝒐𝒏𝒔 𝑪𝒐𝒓𝒆 𝑻𝒆𝒂𝒎", "ɴᴏʀᴛʜᴡɪɴᴅ ʜᴏᴜꜱᴇ"); 19:29:31 "Found 12 unsupported character(s)": Supertonic
+  refused the clause and the line was not heard. Tried with Phonon (D237): no error, but 45 s of babble for one line.
+- **Cause:** Supertonic checks every letter against its alphabet and refuses the whole clause for one it lacks;
+  maths-style and small-capital letters are separate Unicode letters, not styles of a, b, c.
+- **What changed:** `tts/spoken.py` turns them into plain letters first (NFKC for the maths and full-width letters,
+  a table for small capitals; Hindi and accents untouched), for both voices; `tts/supertonic.py` leaves out any other
+  letter its model can't say (logged) instead of refusing the clause. The line is now said in 8.3 s (Supertonic) and
+  6.5 s (Phonon).
+- **Files:** `jarvis/tts/spoken.py`, `jarvis/tts/supertonic.py`.
+- **Test:** `test_spoken.py` "decorative letters are said as plain ones", "letters the voice cannot say are left out".
+
 ## FROM THE LOG, 2026-12-03 and 2026-12-04 (read 12-04 16:00 at the owner's request)
 
 Read: `jarvis.log` (1478 lines, 52 warnings), the 89 turns in `turns.jsonl` and `audit.jsonl` for both days.

@@ -11,7 +11,7 @@ a row by itself (kind from its default); tests/test_settings_schema.py checks th
 
 from jarvis.actions import policy
 from jarvis.core import config
-from jarvis.tts.supertonic import VOICES
+from jarvis.tts.engine import ENGINES, VOICES
 
 KINDS = ("bool", "int", "float", "choice", "text", "list")
 
@@ -23,7 +23,11 @@ ROWS: dict[str, dict] = {
     "voice.enabled": {"help": "Speak replies out loud (off: text only)"},
     "voice.name": {"choices": VOICES, "help": "F1-F5 female, M1-M5 male"},
     "voice.speed": {"min": 0.8, "max": 1.4, "help": "How fast Jarvis speaks"},
-    "voice.steps": {"min": 1, "max": 16, "help": "Voice quality: 2 fast, 4 balanced, 8 best (slower)"},
+    "voice.steps": {"min": 1, "max": 16, "help": "Voice quality: 2 fast, 4 balanced, 8 best (slower; Supertonic only)"},
+    "updates.check": {"help": "Look for a new Jarvis version now and then, and ask before installing it"},
+    "updates.branch": {"help": "Where updates come from (main: the released versions)"},
+    "voice.engine": {"choices": ["auto", *ENGINES], "help": "Voice model: chosen by python setup.py for this computer "
+                     "(change with python setup.py --voice supertonic|phonon, then restart)"},
     "log.level": {"choices": ["debug", "info", "warning", "error"], "help": "How much goes in jarvis.log"},
     "stt.final_timeout_s": {"min": 0.3, "max": 5, "help": "Seconds to wait for the cloud's final words"},
     "stt.keep_open_s": {"min": 0, "max": 300, "help": "Seconds the cloud session stays open for the next turn"},

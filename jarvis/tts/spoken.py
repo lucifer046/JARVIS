@@ -4,12 +4,14 @@
     spoken("if a === b")                   -> "if a triple equals b"
     spoken("see https://example.com/x")    -> "see example dot com"
 
-Voice.synth (supertonic.py) calls this on every clause, so whatever wrote the words (Claude, a rule, a nudge) is said
-the same way. Only the sound changes: captions, the Chat page and the reader keep the text as written. Ordinary
-sentences come back unchanged. The steps run in order: longer things first (a link, a tag), single symbols last.
+Voice.synth (supertonic.py and phonon.py, D237) calls this on every clause, so whatever wrote the words (Claude, a
+rule, a nudge) is said the same way. Only the sound changes: captions, the Chat page and the reader keep the text as
+written. Ordinary sentences come back unchanged. The steps run in order: decorative letters as plain ones (F322),
+longer things next (a link, a tag), single symbols last.
 """
 
 import re
+import unicodedata
 
 # ---------- whole pieces: links, tags, calls ----------
 
@@ -49,6 +51,12 @@ MONEY = {"₹": "rupees", "$": "dollars", "€": "euros", "£": "pounds"}
 ENDINGS = {"py": "P Y", "js": "J S", "ts": "T S", "css": "C S S", "html": "H T M L", "md": "M D", "pdf": "P D F",
            "json": "jason", "sh": "S H", "csv": "C S V", "png": "P N G", "jpg": "J P G", "xml": "X M L", "sql": "S Q L"}
 EMOJI = re.compile("[\U0001f300-\U0001faff\u2600-\u27bf\ufe0f]")
+# F322 (12-04 19:29): WhatsApp group names in decorative letters ("𝑷𝒖𝒃𝒍𝒊𝒄", "ɴᴏʀᴛʜᴡɪɴᴅ") made Supertonic refuse the
+# whole sentence and Phonon babble for 45 s. The maths letters and full-width letters have plain forms (NFKC); the
+# small capitals don't, so they are listed
+FANCY = re.compile("[\U0001d400-\U0001d7ff\uff01-\uff5e\u1d00-\u1d2b\ua730-\ua7ff\u0262\u026a\u0274\u0280"
+                   "\u028f\u0299\u029c\u029f]")
+SMALL_CAPS = str.maketrans("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘꞯʀꜱᴛᴜᴠᴡʏᴢ", "abcdefghijklmnopqrstuvwyz")
 
 
 def _tag(found: re.Match) -> str:
@@ -79,6 +87,9 @@ def _ending(found: re.Match) -> str:
 def spoken(text: str) -> str:
     """The text as it should be said. Ordinary sentences are returned unchanged."""
     said = text
+    # 0. decorative letters as plain ones (F322); NFKC only on those, so Hindi and accents stay as written
+    if FANCY.search(said):
+        said = FANCY.sub(lambda m: unicodedata.normalize("NFKC", m.group()).translate(SMALL_CAPS), said)
     # 1. markdown and maths marks that only format
     said = re.sub(r"(?m)^\s*(?:#{1,6}|[-•])\s+", "", said.replace("`", ""))
     said = re.sub(r"(\*\*|__)(?=\S)(.+?)(?<=\S)\1", r"\2", said)

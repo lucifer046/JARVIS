@@ -82,6 +82,8 @@ def test_the_voice_says_the_spoken_form_and_the_screen_keeps_the_written_one(mon
     heard = []
 
     class FakeTTS:
+        model = FakeModel()
+
         def synthesize(self, text, **_):
             """Note what the model is given."""
             heard.append(text)
@@ -100,3 +102,44 @@ def test_the_marks_taken_out_of_a_brains_words_leave_code_alone():
     from jarvis.services.brain_turn import NOT_SPOKEN
 
     assert NOT_SPOKEN.sub("", "**C#** and `a * b`\n## Next") == "C# and a * b\nNext"
+
+
+def test_decorative_letters_are_said_as_plain_ones():
+    """F322 (12-04 19:29): WhatsApp names in maths or small-capital letters made Supertonic refuse the whole welcome
+    line (and Phonon babble); they become plain letters. Hindi and accents are never touched."""
+    said = spoken("1 from 𝑷𝒖𝒃𝒍𝒊𝒄 𝑻𝒆𝒂𝒎 • 𝟐𝟎𝟐𝟔, 1 from ɴᴏʀᴛʜᴡɪɴᴅ ʜᴏᴜꜱᴇ")
+    assert said == "1 from Public Team • 2026, 1 from northwind house"
+    assert spoken("Ｈｅｌｌｏ") == "Hello"
+    assert spoken("ठीक है, café naïve.") == "ठीक है, café naïve."
+
+
+class FakeModel:
+    """Supertonic's model as _render uses it: only the text check (F322), which knows no Chinese."""
+
+    class text_processor:  # noqa: N801 (named like Supertonic's attribute)
+        @staticmethod
+        def validate_text(text):
+            """(ok, unsupported letters): CJK letters are unsupported."""
+            bad = [ch for ch in text if "\u4e00" <= ch <= "\u9fff"]
+            return not bad, bad
+
+
+def test_letters_the_voice_cannot_say_are_left_out_not_the_whole_clause():
+    """F322: one unsupported letter made Supertonic refuse the clause; now only that letter is dropped."""
+    from jarvis.tts import supertonic
+
+    heard = []
+
+    class FakeTTS:
+        model = FakeModel()
+
+        def synthesize(self, text, **_):
+            """Note what the model is given."""
+            heard.append(text)
+            return np.full(4410, 0.5, np.float32), None
+
+    voice = supertonic.Voice.__new__(supertonic.Voice)
+    voice.tts, voice.speed, voice.name, voice.rate, voice.memory = FakeTTS(), 1.0, "M1", 44100, {}
+    voice.style, voice.steps = None, 8
+    voice._render("A message from 你好 friend.")
+    assert heard == ["A message from  friend."]

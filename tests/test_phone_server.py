@@ -162,6 +162,8 @@ def test_too_many_requests_are_slowed_down(monkeypatch):
 class FakeSpeech:
     """Stands in for tts/streamer.Speech: each reply is 0.1 s of silence played through the router."""
 
+    voice = type("SupertonicLike", (), {"hindi": True})  # D237: speaking.for_voice asks whether it speaks Hindi
+
     def __init__(self, conv):
         self.conv = conv
 

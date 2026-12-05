@@ -56,6 +56,9 @@ All commands are run in the Jarvis folder (`~/Documents/Jarvis`).
 | What | How |
 |---|---|
 | First-time setup (already done on this laptop) | `python setup.py`, then `python setup.py --desktop` (adds Jarvis's keyboard shortcuts, the bar panel and "Jarvis" in the app launcher) |
+| Another laptop (v1.29) | `curl -fsSL https://raw.githubusercontent.com/lucifer046/JARVIS/main/install.sh \| bash`: system packages, mouse and keyboard control, the code in `~/.local/share/jarvis`, the `jarvis` command, then the wizard |
+| The first-run wizard | `jarvis first-run` (or `python run.py first-run`): doctor, Claude signed in, the AssemblyAI and Groq keys, a mic test with what was heard, your name and names to hear right, the voice, the safety level, then Jarvis starts. Any step can be skipped; run it again any time |
+| Updates (D238) | An install follows GitHub's `main`: Jarvis checks every 6 hours and asks "a Jarvis update is ready … Shall I install it?". Say "update Jarvis", "is there a Jarvis update?", "undo the Jarvis update", or use Settings → About, or `jarvis update` (`--check`, `--rollback`). It restarts itself; if the new version doesn't start, the old one comes back. This laptop (branch v1) is never updated: it is your working copy |
 | Browser control (part of `python setup.py`) | Setup installs the program and links Chrome by itself. Add the Open Browser Use extension once in each Chrome profile Jarvis may control (setup opens its page when no profile has it) |
 | WhatsApp assistant (v1.19, being built) | `python setup.py --whatsapp`, then load `extension/jarvis-whatsapp` unpacked in Chrome Profile 1 (Developer mode); check with `python usertests/whatsapp.py --health`. The community is set in Settings → WhatsApp |
 | **Jarvis starts at login** (installed) | It runs as a systemd user service: nothing to start. The Jarvis character appears bottom-right. If it ever freezes for 30 s, systemd restarts it. |
@@ -291,6 +294,9 @@ These are understood instantly (no AI). Other wordings usually work too: Claude 
   (a timer, a coding agent waiting for you, a battery about to die, a message with an urgent word, someone tagging
   you on WhatsApp with something only you can answer) and the notification banners go off; at the end it says what
   it held. WhatsApp's hourly round-up waits too. It never stops you doing anything.
+- **The study push** (D200): when today's study is behind your goal (2 hours by 22:00), Jarvis offers a focus
+  session, firmer each time. "Not now" only waits for the next one. **"No study today"** (or "I'm not studying
+  today", "don't remind me about study today") quiets it, and the end-of-day line, until midnight (F321).
 - "study mode for 2 hours" (or "start study mode", "study mode until 6") → focus, plus Jarvis keeps you on study:
   something that isn't study in front for 2 minutes gets a warning, again at 5 and 8 minutes (the last one says
   when), and at 10 minutes it is **put away** and your study window comes back. A browser tab is saved and emptied
@@ -724,6 +730,8 @@ tab bar at the bottom (D186); a group with several pages has a small switch at t
 | Work | Agents · Research · Browser · Tasks | Coding agents; research reports; Chrome profiles; background tasks and diagnostics |
 | Memory | Memory | What Jarvis remembers, learned shortcuts, corrected names |
 | Settings | Voice · Hearing · Brain · Day · WhatsApp · Safety · Devices · You & keys | Everything you set; **Safety** (level, waiting questions, undo, audit log, screen pictures) and **Devices** (your phone) are tabs here now |
+| About (Settings group, v1.29) | version, branch, voice model, folders · Updates | **Check now**, a ready version's changes with **Update now**, **Undo the last update**, the updates so far, "look for updates by itself" (D238, D242) |
+| HUD (the HUD button on Overview, v1.29) | `#/hud`, full screen | the reactor large with the state, the live words and the last reply; the time, work and study, focus, the next deadline, battery, CPU, memory, heat, the music. Esc returns (D242) |
 
 The left rail has round keys, each with its name under it: Stop, Text only, Standby, Hands-free, Gestures, Undo (a
 switch stays pressed in while it is on). The big round knob at the end of the tab bar is Talk.
@@ -776,7 +784,8 @@ Change settings in the web UI, by voice (voice, speed, safety level), or with
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `voice.name` / `speed` / `steps` | M1 / 1.0 / 8 | voice F1–F5 (female), M1–M5 (male); speed 0.8–1.4; quality: 2 fast, 4 balanced, 8 best (D227: Supertonic 3, Hindi and English) |
+| `voice.name` / `speed` / `steps` | M1 / 1.0 / 8 | voice F1–F5 (female), M1–M5 (male); speed 0.8–1.4; quality: 2 fast, 4 balanced, 8 best (D227: Supertonic 3, Hindi and English; Phonon has no quality) |
+| `voice.engine` | chosen by setup | `supertonic` (strong CPU, Hindi and English) or `phonon` (weak CPU, English only, lighter); written by `python setup.py` after it checks your computer (D237). Change it with `python setup.py --voice supertonic`, `--voice phonon` or `--voice auto` (check again), then restart Jarvis |
 | `safety.level` | task | ask / task / free |
 | `stt.keep_open_s` | 30 | seconds the cloud connection stays open after you speak, so the next answer starts at once (0 = close at once; no audio is sent while it waits) |
 | `brain.enabled` | true | any AI brain at all |

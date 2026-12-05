@@ -14,8 +14,8 @@ more behind that pace, Jarvis pushes, at most every worktime.study_push_minutes 
 A yes starts focus mode (focus.start through the gate: do-not-disturb on, everything else held) for the rest of
 the goal, at most proactive.focus_minutes. At the goal's time, once, if it wasn't met: "It's ten, sir. Today's study
 came to forty minutes of your two hours." Like the work limit (D183's no-cheat rule), "not now" doesn't hush it for
-the day: it only waits for the next push. The usual manners hold: one nudge every 15 minutes, held during a call,
-a share or a film.
+the day: it only waits for the next push. F321: "no study today" (study.today_off) stops it until midnight, the end
+line too. The usual manners hold: one nudge every 15 minutes, held during a call, a share or a film.
 
 Study mode (v1.37, D203) is watched here too, on the same 30-second look:
     await study_push.guard(conv, seen, here, now)    # services/proactive.py's tick, every look
@@ -101,6 +101,8 @@ def due(seen: day.Seen, said_at: dict, now: float) -> tuple[str, str] | None:
     today = day.today()
     if STATE["day"] != today["date"]:
         STATE.update(day=today["date"], pushes=0)
+    if today.get("study_off"):  # F321: "no study today": not even the end-of-day line
+        return None
     studied = float(today.get("study") or 0)
     found = pace(studied, now)
     if found is None:

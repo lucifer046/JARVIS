@@ -141,8 +141,11 @@ async function handsFree(on) {
           <label class="ctl"><span class="label">Speed <span class="mono">{{ Number(data.settings.voice?.speed ?? 1).toFixed(2) }}×</span></span>
             <input type="range" min="0.8" max="1.4" step="0.05" :value="data.settings.voice?.speed ?? 1"
                    @change="set('voice.speed', Number($event.target.value))" /></label>
-          <div class="ctl"><span class="label">Quality</span>
+          <!-- D237: Quality is Supertonic's; a weak PC's Phonon voice has none, so its name is shown instead -->
+          <div v-if="data.settings.voice?.engine !== 'phonon'" class="ctl"><span class="label">Quality</span>
             <Seg :model-value="data.settings.voice?.steps ?? 8" :options="STEPS" @update:model-value="(v) => set('voice.steps', v)" /></div>
+          <div v-else class="ctl"><span class="label">Voice model</span>
+            <span class="faint small">Phonon, the lighter voice chosen for this computer (no quality setting)</span></div>
           <div class="ctl"><span class="label">Speak replies</span>
             <Seg :model-value="jarvis.muted ? 'off' : 'on'" :options="[{ value: 'on', label: 'Out loud' }, { value: 'off', label: 'Text only' }]"
                  @update:model-value="(v) => api('ask', { text: v === 'off' ? 'text only' : 'voice on' })" /></div>

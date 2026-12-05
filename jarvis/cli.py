@@ -3,7 +3,9 @@
   (no command)  start Jarvis (the daemon) — handled by main.py
   version       print the version
   paths         show where Jarvis keeps your data
-  doctor        check this machine and the data folder, and say how to fix problems
+  doctor        check this machine and the data folder, and say how to fix problems (jarvis/firstrun.py)
+  first-run     the setup wizard after install.sh: keys, microphone, voice, safety level, then start (v1.29)
+  update        install the newest Jarvis from GitHub: update [--check | --rollback] (update.py, D238)
   ui            open the web UI in your browser, already logged in (--print-url to just show the address)
   enrol         teach Jarvis your voice for hands-free (reads 6 sentences; --test shows your scores)
   replay        decide saved turns again with today's rules and learned shortcuts, and show what changed:
@@ -16,14 +18,14 @@
 
 import argparse
 import json
-import sys
 import time
 
 from jarvis import __version__
-from jarvis.core import config, log, paths, platform
-from jarvis.ipc import socket as ipc
+from jarvis.core import config, log, paths
 
-OK, WARN, BAD = "ok  ", "warn", "FAIL"
+# doctor moved to firstrun.py (v1.29, size limit); kept importable from here for the usertests and tests
+from jarvis.firstrun import BAD, OK, WARN, cmd_doctor, cmd_first_run, doctor_checks  # noqa: F401
+from jarvis.ipc import socket as ipc
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -33,6 +35,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("version", help="print the version")
     sub.add_parser("paths", help="show where Jarvis keeps your data")
     sub.add_parser("doctor", help="check the machine and the data folder")
+    sub.add_parser("first-run", help="the setup wizard: keys, microphone, voice, safety level, then start")
+    upd = sub.add_parser("update", help="install the newest Jarvis from GitHub (or --check, --rollback)")
+    upd.add_argument("--check", action="store_true", help="only say whether there is an update")
+    upd.add_argument("--rollback", action="store_true", help="go back to the version before the last update")
     ui = sub.add_parser("ui", help="open the web UI in your browser")
     ui.add_argument("--print-url", action="store_true", help="print the address instead of opening it")
     enrol = sub.add_parser("enrol", help="teach Jarvis your voice (hands-free speaker check)")
@@ -66,6 +72,10 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_replay(args.which, args.run)
     if args.command == "enrol":
         return cmd_enrol(args.test)
+    if args.command == "first-run":
+        return cmd_first_run()
+    if args.command == "update":
+        return cmd_update(args.check, args.rollback)
     if args.command == "share":
         return cmd_share(args.what)
     if args.command == "restart":
@@ -116,90 +126,15 @@ def cmd_paths() -> int:
     return 0
 
 
-def doctor_checks() -> list[tuple[str, str, str]]:
-    """Every check as (status, what, detail). Used by `doctor` and by the usertest."""
-    checks = []
-    info = platform.detect()
-
-    def add(good: bool, what: str, detail: str, bad: str = BAD) -> None:
-        """Record one check as ok, or as `bad` (FAIL by default, or WARN) when `good` is false."""
-        checks.append((OK if good else bad, what, detail))
-
-    add(info["os"] == "Linux", "Linux", f"{info['os']} {info['kernel']}")
-    add(sys.version_info >= (3, 13), "Python 3.13+", info["python"])
-    add(sys.prefix != sys.base_prefix, "running inside the project venv", sys.prefix, WARN)
-    add(info["wayland"], "Wayland session", info["desktop"], WARN)
-    add(info["hyprland"], "Hyprland", "running" if info["hyprland"] else "not found", WARN)
-    add(info["pipewire"], "PipeWire", "socket found" if info["pipewire"] else "socket not found", WARN)
-
-    home = paths.home()
-    private = home.exists() and (home.stat().st_mode & 0o077) == 0
-    add(private, "data folder is private (0700)", str(home))
-    missing = [name for name in paths.FOLDERS if not paths.folder(name).is_dir()]
-    add(not missing, "data sub-folders", "all present" if not missing else f"missing: {', '.join(missing)}")
-    add(paths.config_file().exists(), "config.toml", str(paths.config_file()))
-    add(config.secrets_file_is_private(), "secrets.env is 0600 (or absent)", str(paths.secrets_file()))
-    try:
-        config.load()
-        add(True, "config.toml parses", "ok")
-    except Exception as error:  # a broken file should be reported, not crash doctor
-        add(False, "config.toml parses", str(error))
-
-    for name, where in platform.tools().items():
-        step, fix = platform.TOOLS[name]
-        add(where is not None, f"tool {name}", where or f"missing (needed from {step}): {fix}", WARN)
+def cmd_update(check: bool, back: bool) -> int:
+    """D238: run update.py here, in this terminal (the same updater Jarvis starts after your yes)."""
     import subprocess
 
-    try:  # F29: without a notification service (mako, dunst, swaync …) timers can only be spoken
-        names = subprocess.run(["busctl", "--user", "--no-pager", "--no-legend", "list"], capture_output=True,
-                               text=True, timeout=5, check=False).stdout
-        add("org.freedesktop.Notifications" in names, "desktop notifications",
-            "a notification service is running" if "org.freedesktop.Notifications" in names
-            else "no notification service: timers are only spoken (start mako, dunst or swaync)", WARN)
-    except (OSError, subprocess.TimeoutExpired):
-        add(False, "desktop notifications", "couldn't ask the session bus (busctl missing)", WARN)
-    from jarvis.browser import obu  # v1.20: browser control needs Open Browser Use (setup.py installs it)
+    from jarvis.actions import update
 
-    try:
-        add(True, "Open Browser Use (browser control)", obu.binary())
-    except obu.Unavailable as error:
-        add(False, "Open Browser Use (browser control)", str(error), WARN)
-    from jarvis.browser import profiles  # F95: OBU's WebMCP scripts load into every page unless switched off
-
-    for profile in [p for p in profiles.every() if p.obu]:
-        off = profiles.webmcp_off(profile)
-        add(off, f"OBU page scripts off ({profile.name})",
-            "off" if off else "on: Open Browser Use runs code in every tab you open (see browser.md, F95)", WARN)
-    # F119 (D155): Chrome's debugger bar flashes on every Jarvis page command unless this switch is set; with it,
-    # Chrome warns for no extension at all, so the ones that can use the debugger are listed for the owner
-    silenced = profiles.debugger_silenced()
-    users = sorted({name for p in profiles.every() if p.browser == "chrome"
-                    for name in profiles.debugger_extensions(p)})
-    add(silenced, "Chrome debugger bar hidden",
-        f"on; extensions that can use the debugger: {', '.join(users) or 'none'}" if silenced
-        else f"off: add {profiles.SILENT_FLAG} to ~/.config/chrome-flags.conf and restart Chrome (F119)", WARN)
-    from jarvis.browser import share  # v1.21: the screen-share picker helper
-
-    add(share.picker_status() == "installed", "screen-share picker helper",
-        "set" if share.picker_status() == "installed" else "not set: `python run.py share setup` (you'd pick by hand)",
-        WARN)
-    mouse = platform.uinput_writable()
-    add(mouse, "mouse control (/dev/uinput)",
-        "can write" if mouse else "no permission: clicks/scroll unavailable (udev rule comes in v1.29)", WARN)
-    return checks
-
-
-def cmd_doctor() -> int:
-    """Print every doctor check and a summary. Exit code 1 if any check failed."""
-    checks = doctor_checks()
-    print(f"jarvis {__version__} doctor — data folder {paths.home()}\n")
-    for status, what, detail in checks:
-        print(f"  [{status}] {what:<34} {detail}")
-    failed = sum(status == BAD for status, _, _ in checks)
-    warned = sum(status == WARN for status, _, _ in checks)
-    print(f"\n{len(checks)} checks: {failed} failed, {warned} warnings")
-    log.get("cli").info("doctor: %d failed, %d warnings", failed, warned)
-    return 1 if failed else 0
+    command = [update.python(), str(update.ROOT / "update.py"), *(["--check"] if check else []),
+               *(["--rollback"] if back else [])]
+    return subprocess.run(command, cwd=update.ROOT, check=False).returncode
 
 
 def cmd_ui(print_only: bool) -> int:

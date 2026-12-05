@@ -13,6 +13,7 @@ import re
 import time
 
 from jarvis.actions import share
+from jarvis.actions import update as update_actions  # v1.29 (D238): also registers the update actions
 from jarvis.actions.gate import Outcome
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
@@ -133,6 +134,8 @@ async def run(conv, action: str, origin: str, arg: str = "") -> None:
     elif action == "quit":
         await conv.report(conv.gate.ask([Action("jarvis.quit", {}, origin)], "Shut myself down?", origin,
                                         "stopping Jarvis", on_yes=conv._quit))
+    elif action == "restart" and update_ready():  # D238: "update yourself" with a GitHub update ready installs it
+        await conv.report(await conv.gate.submit(Action("jarvis.update", {}, origin)))
     elif action == "restart":  # F88: a yes, then systemd restarts the service with the code now on disk
         await conv.report(conv.gate.ask([Action("jarvis.restart", {}, origin)], "Restart myself to use the new code?",
                                         origin, "restarting Jarvis", on_yes=lambda: restart(conv)))
@@ -154,6 +157,13 @@ async def phone_access(action: str, origin: str) -> str:
 
 
 # ---------- restarting with new code (F88) ----------
+
+def update_ready() -> bool:
+    """D238: the last check found a GitHub update this install can take (so "update yourself" means installing it,
+    not only a restart with the code already on disk)."""
+    found = update_actions.STATE["status"]
+    return bool(found.get("ok") and found.get("behind"))
+
 
 RESTART = ["systemctl", "--user", "--no-block", "restart", "jarvis.service"]
 
