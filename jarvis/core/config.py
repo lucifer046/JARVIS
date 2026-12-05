@@ -100,7 +100,7 @@ DEFAULTS = {
                   "break_minutes": 90, "hold_max_hours": 3, "focus_minutes": 45, "kinds_version": 4,
                   # part 3: messages from these people (as their notifications name them) are said at once, and any
                   # message with one of these words
-                  "important_people": ["Mom", "Dad"], "urgent_words": ["urgent", "asap", "call me", "emergency"],
+                  "important_people": [], "urgent_words": ["urgent", "asap", "call me", "emergency"],
                   # part 4: a coding agent waiting for your answer / working with nothing new this many minutes
                   "agent_wait_minutes": 3, "agent_stuck_minutes": 15,
                   # part 5: a finished download this big (megabytes) or bigger is said
@@ -185,7 +185,7 @@ KIND_VERSIONS = {2: V136_KINDS, 3: ["study"], 4: []}
 # D201: settings that used to be blank by default and now have a value; a saved config whose value is still blank
 # (never set) gets the default once, at version 4. A value you set is never touched
 FILLED = ["agents.default", "browser.obu_path", "routines.briefing_at", "routines.wrapup_at",
-          "proactive.important_people", "proactive.meal_hours", "notes.folder"]
+          "proactive.meal_hours", "notes.folder"]  # D243: important_people is yours to fill (empty by default)
 
 
 def upgrade() -> list[str]:
