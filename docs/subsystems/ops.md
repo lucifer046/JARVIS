@@ -24,6 +24,11 @@ TOML via `tomlkit` (comments preserved), live reload (`jarvis-ctl reload`), ever
 > **As built (v1.3, D82):** `python run.py` starts the daemon (main.py). `python run.py ctl status | watch | ask <text> | talk [start|stop] | cancel | set <key> <value> | shutdown | help | ping` is `jarvis-ctl`. `python run.py doctor | paths | version`. Systemd: `python setup.py --service`.
 `jarvis daemon | chat | ask | doctor | update | voice audition | eval run | logs`; `jarvis-ctl talk | cancel | yes | no | brain <mode> | level <ask|task|free> | reload`.
 
+> **As built (v1.29, 2026-12-05):** install = `install.sh` (D239), first run = `jarvis first-run` and the full doctor
+> in `jarvis/firstrun.py` (D240), updates = `update.py` + `services/updates.py` + `actions/update.py` (D238: GitHub's
+> `main`, asked before installing, rollback when the new version doesn't start), the HUD and About pages (D242). The
+> plan is [ship-it.md](../planning/ship-it.md). Sections 5-7 below are the original design.
+
 ## 5. Install (`install.sh`)
 Check Arch/Omarchy/Hyprland/PipeWire; install deps (`uv`, `pipewire` echo-cancel module, `grim slurp wtype wl-clipboard tesseract brightnessctl playerctl`, `quickshell`, Qt6); create venv (uv + lockfile); download Supertonic models at the pinned commit; **udev rule + group for `/dev/uinput`**; systemd user units; Hyprland keybind snippet (`Super+A`); optional LM Studio detection; browser extension instructions. Idempotent.
 

@@ -53,7 +53,7 @@ Column {
     value: String(p.conf("voice.steps", 8))
     foreground: p.fg; fontFamily: p.font
     cursorIndex: p.has(3) ? p.cursorCol : -1
-    onPicked: function(v) { p.set("voice.steps", Number(v)) }
+    onPicked: function(v) { if (!p.phonon) p.set("voice.steps", Number(v)) }  // D237: Phonon has no quality
     onHoveredIndex: function(i) { p.hover(3, i) }
   }
   Text {

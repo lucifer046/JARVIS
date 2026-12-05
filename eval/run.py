@@ -3,7 +3,7 @@
   uv run python -m eval.run fetch            download the models (~60 MB) into ~/.jarvis/models
   uv run python -m eval.run record           record the utterances in eval/utterances.txt
   uv run python -m eval.run stt              speech-to-text bake-off on your recordings
-  uv run python -m eval.run vad | wake | tts | machine
+  uv run python -m eval.run vad | wake | tts | machine   (tts --engine phonon|supertonic; machine: which voice)
   uv run python -m eval.run synth            fake clips from the TTS voice, to test the harness
   uv run python -m eval.run report           write ~/.jarvis/data/eval/report.md
 
@@ -139,10 +139,15 @@ def cmd_fetch(args) -> None:
             download.unlink()
         else:
             shutil.move(download, target)
-    # the voice model (Supertonic 3, D227): same code the daemon uses (downloads the pinned revision, ~383 MB)
-    from jarvis.tts.supertonic import ensure_model
+    # the voice model: only this computer's (D237: Supertonic ~383 MB or Phonon ~66 MB, whichever setup.py
+    # installed), through the same code the daemon uses (pinned revisions)
+    from jarvis.tts import engine
 
-    print(f"[have] supertonic {ensure_model(lambda text: print(f'[get ] {text}'))}")
+    name = engine.current()
+    if name is None:
+        print("[skip] voice     no voice library is installed (python setup.py installs one)")
+    else:
+        print(f"[have] {name:<9} {engine.module(name).ensure_model(lambda text: print(f'[get ] {text}'))}")
     # the memory model (v1.24, D66): 23 MB, pinned; memory works without it (a simpler fallback) until it is here
     from jarvis.core import embed
 
@@ -267,12 +272,17 @@ def cmd_wake(args) -> None:
 
 
 def cmd_tts(args) -> None:
-    """Time Jarvis's voice (Supertonic 3, D227) on this CPU for short and long sentences."""
+    """Time Jarvis's voice (this computer's, or --engine) on this CPU for short and long sentences."""
+    from jarvis.tts import engine
+
+    name = args.engine or engine.current()
+    if name is None:
+        raise SystemExit("no voice library is installed: run python setup.py")
     sentences = ["Done.", "Opening Chrome on workspace two.",
                  "You have three unread emails, the latest one is from Rekha about the project deadline."]
-    result = engines.supertonic_timing(sentences, args.voice, [2, 4, 8])
+    result = engines.voice_timing(name, sentences, args.voice, [2, 4, 8] if name == "supertonic" else [8])
     rows = [[r["steps"], r["text"][:40], r["synth_ms"], r["audio_s"], r["rtf"]] for r in result["rows"]]
-    summary = (f"## TTS: Supertonic 3 on CPU (voice {result['voice']})\n\nmodel load {result['load_ms']} ms, "
+    summary = (f"## TTS: {name} on CPU (voice {result['voice']})\n\nmodel load {result['load_ms']} ms, "
                f"peak RAM {result['peak_rss_mb']} MB\n\n"
                + table(rows, ["steps", "sentence", "synth ms (= first audio)", "audio s", "RTF"]))
     save("tts", result, summary)
@@ -282,9 +292,11 @@ def cmd_synth(args) -> None:
     """Make fake recordings with the TTS voice (condition 'synthetic'), to check the harness end to end."""
     import numpy as np
 
-    from jarvis.tts.supertonic import Voice
+    from jarvis.tts import engine
 
-    tts = Voice(args.voice)  # Jarvis's own voice (Supertonic, D227)
+    if engine.current() is None:
+        raise SystemExit("no voice library is installed: run python setup.py")
+    tts = engine.module(engine.current()).Voice(args.voice)  # Jarvis's own voice (Supertonic or Phonon, D237)
     rate = tts.rate
     folder = eval_dir("recordings", "synthetic")
     items = [u for u in load_utterances() if u["category"] != "noise"][: args.count]
@@ -332,6 +344,10 @@ def cmd_machine(args) -> None:
         "vram_used_mb": _vram_used(), "quickshell": shells,
         "claude_cli": _run(["claude", "--version"]), "disk_free_gb": shutil.disk_usage(paths.home()).free // 2**30,
     }
+    from jarvis.tts import engine  # D237: which voice model setup.py would pick here, and why
+
+    data["voice_check"] = "{} ({})".format(*engine.pick(engine.machine()))
+    data["voice_engine"] = f"{engine.current()} in use (setting voice.engine = {engine.saved()})"
     if args.with_model:  # loads the local model once to see how much VRAM it really takes (D68)
         before = _vram_used()
         start = time.perf_counter()
@@ -374,6 +390,7 @@ def main() -> None:
     p.add_argument("--threshold", type=float, default=0.25)
     p = sub.add_parser("tts")
     p.add_argument("--voice", default="M1")
+    p.add_argument("--engine", choices=["supertonic", "phonon"], help="default: the one this computer uses")
     p = sub.add_parser("synth")
     p.add_argument("--voice", default="M1")
     p.add_argument("--count", type=int, default=40)

@@ -215,6 +215,16 @@ def test_whats_due_lists_the_coming_days_soonest_first_and_remove_cancels_the_re
         registry.get("study.deadline_remove").run({"text": "zzzz"})  # never a deadline that only "means" close
 
 
+def test_the_evening_wrap_up_is_never_a_deadline(reminders):
+    """F323 (12-05): the wrap-up's record "On Saturday 05 December we did 18 requests" carries its date, so it was
+    the HUD's and the bar panel's "next deadline" every evening."""
+    soon = study.datetime.now() + study.timedelta(days=1)  # a date inside the window, like the real record's
+    memory.save(f"On {soon:%A %d %B %Y} we did 18 requests, mostly screen", source="wrapup")
+    assert memory.everything()["active"][0]["valid_until"]  # it is dated: only its source keeps it out
+    registry.get("study.deadline_add").run({"text": "physics viva in 2 days"})
+    assert [m["text"] for m in study.upcoming(31)] == ["Physics viva in 2 days"]
+
+
 # ---------- study: quiz ----------
 
 def test_a_quiz_reads_the_named_document_or_the_one_open_in_front(tmp_path, monkeypatch):

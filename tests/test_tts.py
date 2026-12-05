@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from jarvis.audio.output import EARCONS, RATE, Speaker, earcon
-from jarvis.tts import supertonic
+from jarvis.tts import engine, supertonic
 from jarvis.tts.streamer import MAX_WORDS, clauses
 
 # read before any test swaps JARVIS_HOME: the real model, only read (never written) by test_real_voice_synth_and_cache
@@ -89,6 +89,9 @@ def test_the_ten_voice_slots_are_kept():
 def fake_voice(calls: list):
     """A Voice whose model only notes how it was called (and the random state it would start from)."""
     class FakeTTS:
+        model = type("Model", (), {"text_processor": type("Check", (), {  # F322's letter check: all letters fine
+            "validate_text": staticmethod(lambda text: (True, []))})})
+
         def synthesize(self, text, **given):
             """Note the call."""
             calls.append((text, given["lang"], given["total_steps"], float(np.random.random())))
@@ -205,6 +208,8 @@ def test_the_voice_gets_devanagari_and_the_captions_english_letters(monkeypatch)
     spoken, captions = [], []
 
     class FakeSpeech:
+        voice = type("SupertonicLike", (), {"hindi": True})  # D237: Supertonic speaks Hindi, so no English letters
+
         async def say(self, text, on_clause=None):
             spoken.append(text)
             on_clause(text, 0)
@@ -230,3 +235,122 @@ def test_the_voice_gets_devanagari_and_the_captions_english_letters(monkeypatch)
     asyncio.run(scenario())
     assert spoken == ["ठीक है, WhatsApp खोल दिया", "Asha wrote: ठीक है"]
     assert captions == ["thik hai, WhatsApp khol diya", "Asha wrote: thik hai"]
+
+
+# ---------- which voice model a computer gets (D237): Supertonic 3 on strong CPUs, Phonon 31M on weak ones ----------
+
+STRONG = {"threads": 16, "ram_gb": 14.9, "avx2": True, "loop_ms": 13.0}  # the owner's Ryzen 9 8945HS
+
+
+@pytest.mark.parametrize(("change", "reason"), [({"threads": 4}, "4 CPU threads"), ({"ram_gb": 3.7}, "3.7 GB"),
+                                                ({"avx2": False}, "no AVX2"), ({"loop_ms": 55.0}, "slow CPU core")])
+def test_any_weak_sign_picks_phonon_and_says_why(change, reason):
+    name, why = engine.pick({**STRONG, **change})
+    assert name == "phonon" and reason in why
+
+
+def test_a_strong_computer_keeps_supertonic_and_unknown_ram_is_no_reason():
+    assert engine.pick(STRONG)[0] == "supertonic"
+    assert engine.pick({**STRONG, "ram_gb": 0})[0] == "supertonic"  # /proc/meminfo unreadable: not a weak sign
+
+
+def test_the_saved_choice_is_read_without_tomlkit():
+    """setup.py reads voice.engine before any library is installed (tomllib); anything odd counts as not decided."""
+    from jarvis.core import config
+
+    assert engine.saved() == "auto"  # no config.toml yet
+    config.set_value("voice.engine", "phonon")
+    assert engine.saved() == "phonon"
+    config.set_value("voice.engine", "kokoro")
+    assert engine.saved() == "auto"
+
+
+def test_the_daemon_loads_the_installed_voice(monkeypatch):
+    """The saved engine if its library is there; else whichever is installed (Supertonic first); else none."""
+    from jarvis.core import config
+
+    have = {"supertonic"}
+    monkeypatch.setattr(engine, "installed", lambda name: name in have)
+    config.set_value("voice.engine", "phonon")
+    assert engine.current() == "supertonic" and engine.rate() == 44100  # phonon chosen but not installed
+    have.add("phonon")
+    assert engine.current() == "phonon" and engine.rate() == 24000  # the speaker opens at Phonon's own rate
+    have.clear()
+    assert engine.current() is None
+
+
+def test_both_voices_have_the_same_ten_slots_and_the_same_interface():
+    from jarvis.tts import phonon
+
+    assert supertonic.VOICES == phonon.VOICES == engine.VOICES
+    for module in (supertonic, phonon):
+        assert engine.module(module.ENGINE) is module
+        assert all(hasattr(module, name) for name in ("Voice", "ensure_model", "model_ready", "model_dir", "trim"))
+    assert supertonic.Voice.hindi and not phonon.Voice.hindi
+    with pytest.raises(ValueError):
+        engine.module("kokoro")
+
+
+def fake_phonon(calls: list):
+    """A Phonon Voice whose model only notes what it was asked to say and its speed condition."""
+    from jarvis.tts import phonon
+
+    class FakeTTS:
+        def synth(self, text, voice):
+            """Note the call."""
+            calls.append((text, voice))
+            return np.full(2400, 0.5, np.float32)
+
+        def set_conditions(self, conditions):
+            """Note the speed condition."""
+            calls.append(("conditions", conditions["duration_delta"]))
+
+    voice = phonon.Voice.__new__(phonon.Voice)
+    voice.tts, voice.rate, voice.name, voice.speed, voice.memory = FakeTTS(), 24000, "M1", -1.0, {}
+    return voice
+
+
+def test_phonon_takes_supertonics_quality_but_ignores_it(temp_jarvis_home):
+    """Callers give both voices the same arguments (name, steps, speed); steps changes nothing for Phonon."""
+    calls = []
+    voice = fake_phonon(calls)
+    voice.configure("F2", 4, 2.0)  # speed beyond Phonon's range is held at 1.25x
+    assert (voice.name, voice.steps, voice.speed) == ("F2", 4, 1.25) and calls == [("conditions", -0.45)]
+    voice.synth("Volume 40%.")
+    assert calls[-1] == ("Volume 40 percent.", "F2")  # F282: said the way a person would
+    assert voice.synth("...").size and calls[-1] == ("Volume 40 percent.", "F2")  # only marks: never sent
+
+
+def test_phonon_gets_english_letters_and_supertonic_gets_devanagari():
+    """Phonon is English only: Devanagari would be read as nonsense (D178), so it gets the words in English
+    letters; Supertonic says Hindi from the Devanagari (D227)."""
+    from types import SimpleNamespace
+
+    from jarvis.services import speaking
+
+    conv = SimpleNamespace(speech=SimpleNamespace(voice=SimpleNamespace(hindi=False)))
+    assert speaking.for_voice(conv, "ठीक है, done.") == speaking.shown("ठीक है, done.") == "thik hai, done."
+    conv.speech.voice.hindi = True
+    assert speaking.for_voice(conv, "ठीक है, done.") == "ठीक है, done."
+    assert speaking.for_voice(SimpleNamespace(speech=None), "ठीक है") == "ठीक है"  # text only: nothing loaded
+
+
+def phonon_ready() -> bool:
+    """True when ptts and the real Phonon model are on this machine (read only, never written)."""
+    from jarvis.tts import phonon
+
+    return engine.installed("phonon") and phonon.model_ready(REAL_MODEL.parent / phonon.MODEL)
+
+
+@pytest.mark.skipif(not phonon_ready(), reason="no Phonon library or model on this machine")
+def test_real_phonon_synth(temp_jarvis_home, monkeypatch):
+    """The real Phonon model (read from ~/.jarvis/models; the disk cache goes to the test's own home)."""
+    from jarvis.tts import phonon
+
+    monkeypatch.setattr(phonon, "model_dir", lambda: REAL_MODEL.parent / phonon.MODEL)
+    voice = phonon.Voice("M1", 8, 1.0)
+    assert voice.rate == engine.RATES["phonon"] == 24000
+    samples = voice.synth("Opening Chrome.")
+    assert samples.dtype == np.float32 and 0.3 < len(samples) / voice.rate < 3
+    assert np.abs(samples).max() <= phonon.PEAK + 1e-6
+    assert np.allclose(voice.synth("Opening Chrome."), samples, atol=1e-3)  # from the disk cache now

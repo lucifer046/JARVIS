@@ -21,9 +21,15 @@ from jarvis.stt.whisper import roman
 
 
 def shown(text: str) -> str:
-    """Jarvis's words in English letters ("ठीक है" -> "theek hai"; other text unchanged). For the screen only
-    (F120, D156): the voice says Hindi from the Devanagari (D227)."""
+    """Jarvis's words in English letters ("ठीक है" -> "theek hai"; other text unchanged). For the screen, and for
+    the voice when it is Phonon (English only, D237); Supertonic says Hindi from the Devanagari (D227)."""
     return roman(text) if any("\u0900" <= ch <= "\u097f" for ch in text) else text
+
+
+def for_voice(conv, text: str) -> str:
+    """The words as the loaded voice should get them: as they are for Supertonic (it speaks Hindi), in English
+    letters for Phonon (Devanagari would be read as nonsense; D237). No voice loaded (text only): unchanged."""
+    return text if not conv.speech or conv.speech.voice.hindi else shown(text)
 
 
 def _learn_hindi() -> None:
@@ -69,7 +75,7 @@ async def say(conv, text: str, progress: bool = False) -> None:
         conv.mark("first_words")  # only the first clause counts (setdefault)
         conv.bus.publish("caption", who="jarvis", text=shown(clause), part=index)
 
-    await conv.speech.say(text, on_clause)
+    await conv.speech.say(for_voice(conv, text), on_clause)
 
 
 async def say_stream(conv, chunks) -> str:
@@ -82,7 +88,7 @@ async def say_stream(conv, chunks) -> str:
         async for chunk in chunks:
             said.append(chunk)
             conv.mark("replied", reply=shown("".join(said).strip()))
-            yield chunk
+            yield for_voice(conv, chunk)
 
     if conv.voice_loading and not conv.voice_loading.done():
         await conv.voice_loading  # the first answer after start-up waits for the voice model
@@ -125,18 +131,38 @@ async def audition(conv, name: str) -> None:
         asyncio.get_running_loop().run_in_executor(conv.speech.worker, voice.prewarm)
 
 
-async def load_voice(conv) -> None:
-    """Load the voice (Supertonic, D227) in a worker thread, render the fixed phrases, announce it."""
-    from jarvis.tts.streamer import Speech  # here: the voice model's libraries load only when needed
-    from jarvis.tts.supertonic import Voice
+def voice_rate() -> int:
+    """The sample rate the PC speaker opens at: the voice that will load (Supertonic 44.1 kHz, Phonon 24 kHz; D237)."""
+    from jarvis.tts import engine
 
+    return engine.rate()
+
+
+async def load_voice(conv) -> None:
+    """Load this computer's voice in a worker thread (Supertonic or Phonon, whichever setup.py installed: D237),
+    render the fixed phrases, announce it. No voice library at all: said once in the log, Jarvis stays text only."""
+    from jarvis.tts import engine
+    from jarvis.tts.streamer import Speech  # here: the voice model's libraries load only when needed
+
+    name = engine.current()
+    if name is None:
+        conv.bus.publish("log", level="error", text="voice unavailable: no voice model is installed "
+                         "(run python setup.py)")
+        return
+    if name != engine.saved() and engine.saved() != "auto":  # the chosen one isn't installed: say why it differs
+        conv.bus.publish("log", level="warning", text=f"voice.engine is {engine.saved()} but only {name} is "
+                         f"installed: using {name} (python setup.py --voice {engine.saved()} installs it)")
+    if engine.saved() == "auto":  # set up before D237: note what is installed (the UIs hide Supertonic's Quality)
+        config.set_value("voice.engine", name)
+    voice_class = engine.module(name).Voice
     loop = asyncio.get_running_loop()
-    voice = await loop.run_in_executor(None, lambda: Voice(
+    voice = await loop.run_in_executor(None, lambda: voice_class(
         str(config.get("voice.name")), int(config.get("voice.steps")), float(config.get("voice.speed"))))
     conv.outputs.pc = conv.speaker  # v1.28: Speech plays through the router (PC, phone or both)
     conv.speech = Speech(voice, conv.outputs)
     await loop.run_in_executor(conv.speech.worker, voice.prewarm)  # same thread as all synthesis
-    conv.bus.publish("log", level="info", text=f"voice ready ({voice.name}, loaded in {voice.load_ms:.0f} ms)")
+    conv.bus.publish("log", level="info",
+                     text=f"voice ready ({voice.engine} {voice.name}, loaded in {voice.load_ms:.0f} ms)")
 
 
 async def publish_levels(conv) -> None:

@@ -158,6 +158,12 @@ Command palette (`Ctrl+K`) to run any action/setting; global search; keyboard-fi
 
 > **Character themes (D123):** `skins.css` gives each desktop character its own light and dark palette (Jarvis Lab White / Graphite Reactor, Owl Library / Night Owl, Panda Snow & Ink / Bamboo Night, Penguin Ice Floe / Polar Night). The page follows `companion.character` live and crossfades; Settings → Colours can pin one. The reactor glows in the character's colour. The character itself can be picked in Settings → You & keys (four tiles; same setting as the bar panel).
 
+> **v1.29 (D242, 2026-12-05):** two pages: **About** in the Settings group (`pages/About.vue`: version, folders, voice
+> model, updates with Check now / Update now / Undo, D238) and the **HUD** (`pages/Hud.vue`, `#/hud`, opened from the
+> Overview's HUD button): full screen with no top bar, rail or tab bar (App.vue shows it alone), the reactor and
+> tiles from the `panel` and `pc_status` commands; Esc returns. No new motion (the reactor's own respects
+> reduced motion).
+
 > **Elements from the phone's look (D213, 2026-12-01):** the web keeps its D173/D186 frame and takes five things from the phone: round raised rail keys with their names under them, the open tab's reactor glow with a sliding glowing line, the raised talk knob, the light-key segmented switch and pager thumb, and the Your day card (`components/DayCard.vue`, Today | Week) on Overview.
 
 > **Shortcuts (D218, 2026-12-01):** Settings → Shortcuts (`src/pages/SettingsKeys.vue`) lists Jarvis's keyboard shortcuts from the `shortcuts` command and changes them with `set keys.<name>`; the daemon checks the keys (`hands/shortcuts.py`: a modifier and one key, not another Jarvis shortcut's, not one Hyprland already binds), writes `~/.jarvis/config/keys.lua` and has Hyprland run it (`eval dofile`), so the key works at once. Recording uses `KeyboardEvent.code` (the physical key); keys Hyprland already binds never reach the page.

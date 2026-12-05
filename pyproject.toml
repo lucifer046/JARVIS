@@ -1,6 +1,6 @@
 [project]
 name = "jarvis"
-version = "0.1.17"
+version = "0.1.29"
 description = "Voice-controlled desktop assistant for Linux (Hyprland / Wayland / PipeWire)"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -19,6 +19,10 @@ gesture = [
     "opencv-python>=4.9",
     "mediapipe>=0.10.14,<1.0",
 ]
+# D237: the voice model, one per computer. python setup.py checks the CPU (jarvis/tts/engine.py) and installs only
+# one: Supertonic 3 on strong computers (Hindi and English, D227), Phonon 31M on weak ones (English only, D178)
+supertonic = ["supertonic>=1.3.1"]
+phonon = ["ptts>=0.7.1"]
 
 [project.scripts]
 jarvis = "jarvis.cli:main"
@@ -28,15 +32,14 @@ dev = [
     "pytest>=8",
     "ruff>=0.8",
 ]
-# D227: Supertonic is the voice again (D178's Phonon removed). huggingface-hub and onnxruntime are listed because
-# core/embed.py (memory search) and tts/supertonic.py (model download) use them directly
+# The voice libraries are extras (above, D237). huggingface-hub and onnxruntime are listed because core/embed.py
+# (memory search) and both voice files (model download) use them directly
 eval = [
     "huggingface-hub>=2.4.0",
     "numpy>=2.5.4",
     "onnxruntime>=1.32.0",
     "sentencepiece>=0.2.3",
     "sherpa-onnx>=2.0.1",
-    "supertonic>=1.3.1",
     "websockets>=17.4",
 ]
 

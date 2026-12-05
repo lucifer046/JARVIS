@@ -13,7 +13,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 from jarvis.audio.output import Speaker, earcon
 from jarvis.core import log
-from jarvis.tts.supertonic import Voice
 
 logger = log.get("tts")
 MAX_WORDS = 14  # a clause longer than this is cut at a word boundary, so first audio never waits long
@@ -66,7 +65,7 @@ def ready_clauses(buffer: str) -> tuple[list[str], str]:
 class Speech:
     """Connects a Voice (makes audio) to the Speaker (plays it). One worker thread does all synthesis."""
 
-    def __init__(self, voice: Voice, speaker: Speaker):
+    def __init__(self, voice, speaker: Speaker):
         """Keep the voice and speaker; synthesis runs in one background thread, never on the event loop."""
         self.voice, self.speaker = voice, speaker
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tts")

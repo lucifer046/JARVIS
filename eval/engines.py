@@ -169,16 +169,17 @@ class WakeWord:
         return hits
 
 
-# ---------- TTS: Supertonic 3 (Jarvis's voice, D227) time on this CPU ----------
+# ---------- TTS: Jarvis's voice (Supertonic 3 or Phonon 31M, D237) time on this CPU ----------
 
-def supertonic_timing(sentences: list[str], voice: str, steps_list: list[int]) -> dict:
-    """Time Jarvis's own voice (tts/supertonic.py) on this CPU: model load, then each sentence at each quality."""
+def voice_timing(engine_name: str, sentences: list[str], voice: str, steps_list: list[int]) -> dict:
+    """Time one of Jarvis's voices (tts/supertonic.py or tts/phonon.py) on this CPU: model load, then each sentence
+    at each quality (Phonon has no quality setting: give it one steps value)."""
     import resource
 
-    from jarvis.tts.supertonic import Voice
+    from jarvis.tts import engine
 
     start = time.perf_counter()
-    tts = Voice(voice)
+    tts = engine.module(engine_name).Voice(voice)
     load_ms = (time.perf_counter() - start) * 1000
     rows = []
     for steps in steps_list:
@@ -191,4 +192,5 @@ def supertonic_timing(sentences: list[str], voice: str, steps_list: list[int]) -
             rows.append({"steps": steps, "text": text, "synth_ms": round(synth_ms, 1),
                          "audio_s": round(audio_s, 2), "rtf": round(synth_ms / 1000 / max(audio_s, 0.01), 3)})
     peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
-    return {"load_ms": round(load_ms, 1), "peak_rss_mb": round(peak_mb, 1), "voice": voice, "rows": rows}
+    return {"load_ms": round(load_ms, 1), "peak_rss_mb": round(peak_mb, 1), "voice": voice, "engine": engine_name,
+            "rows": rows}

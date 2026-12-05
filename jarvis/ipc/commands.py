@@ -28,7 +28,7 @@ from jarvis.services import browser as browser_service
 from jarvis.services import controls, history, learning, speaking
 from jarvis.services.conversation import Conversation
 from jarvis.stt import repair
-from jarvis.tts.supertonic import VOICES
+from jarvis.tts.engine import VOICES
 from jarvis.whatsapp.channel import Channel
 
 # the panel's on/off switches -> the control words that turn them (on, off); services/controls.py
@@ -232,12 +232,7 @@ class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands):
         name, value = str(args.get("name", "")), str(args.get("value", "")).strip()
         if name not in SECRET_NAMES:
             raise ValueError(f"name must be one of {', '.join(SECRET_NAMES)}")
-        file = paths.secrets_file()
-        lines = [line for line in (file.read_text().splitlines() if file.exists() else [])
-                 if not line.strip().startswith(f"{name}=")]
-        if value:
-            lines.append(f"{name}={value}")
-        paths.write_text_atomic(file, "\n".join(lines) + "\n")  # 0600, atomic
+        config.set_secret(name, value)  # 0600, atomic (v1.29: the one writer, shared with the first-run wizard)
         logger.info("API key %s %s (from %s)", name, "set" if value else "removed", origin)  # never the value
         orchestrator.settings_changed()  # a new key: a brain resting after "key refused" may be tried again
         return "saved" if value else "removed"
@@ -418,6 +413,27 @@ class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands):
     async def cmd_task_cancel(self, args: dict, origin: str) -> str:
         """ask one background task to stop: id"""
         return "stopping" if tasks.cancel(int(args.get("id", 0))) else "not running"
+
+    async def cmd_about(self, args: dict, origin: str) -> dict:
+        """v1.29 (D242): this install for the About page: version, where the code and your data are, the voice"""
+        import platform as python_platform
+
+        from jarvis import __version__
+        from jarvis.actions import update
+        from jarvis.tts import engine
+
+        return {"version": __version__, "code": str(update.ROOT), "data": str(paths.home()),
+                "python": python_platform.python_version(), "voice": engine.current() or "none"}
+
+    async def cmd_updates(self, args: dict, origin: str) -> dict:
+        """v1.29 (D238): the update state (check=true: ask GitHub now, a few seconds) and the last runs, newest
+        first. Installing and undoing go through `do` (jarvis.update / jarvis.update_undo): the gate decides"""
+        from jarvis.actions import update
+
+        loop = asyncio.get_running_loop()
+        found = await loop.run_in_executor(None, update.check, bool(args.get("check")))
+        runs = (await loop.run_in_executor(None, update.history)).get("runs", [])
+        return {"status": found, "runs": list(reversed(runs))[:10]}
 
     async def cmd_diagnosis(self, args: dict, origin: str) -> dict:
         """the last "why is my PC slow" report (run=true: check again now, ~1 s, read only)"""

@@ -1,5 +1,6 @@
 """setup.py's browser control step (F275, D221): the open-browser-use download, its checksum, Chrome's link file, and
-what a fresh clone's first `python run.py` does. Nothing is downloaded and no real Chrome file is touched."""
+what a fresh clone's first `python run.py` does; the voice model chosen for the computer (D237). Nothing is downloaded,
+nothing is installed and no real Chrome file is touched."""
 
 import base64
 import hashlib
@@ -132,8 +133,70 @@ def test_run_on_a_fresh_clone_does_the_whole_setup(monkeypatch, tmp_path, venv_e
 
 def test_setup_includes_the_browser(monkeypatch):
     ran = []
-    for name in ("install_libraries", "install_browser", "build_web_ui"):
+    for name in ("install_browser", "build_web_ui"):
         monkeypatch.setattr(setup, name, lambda name=name: ran.append(name))
+    monkeypatch.setattr(setup, "install_libraries", lambda voice: ran.append("install_libraries"))
+    monkeypatch.setattr(setup, "save_voice_engine", lambda name: None)
     monkeypatch.setattr(setup, "run", lambda argv: None)
     setup.setup(models=False)
     assert "install_browser" in ran
+
+
+# ---------- the voice model for this computer (D237) ----------
+
+WEAK = {"threads": 4, "ram_gb": 3.7, "avx2": False, "loop_ms": 55.0}  # a cheap dual-core laptop
+
+
+@pytest.fixture
+def voice_setup(monkeypatch):
+    """setup() with every slow or machine-changing step replaced: records what it installs and saves."""
+    done = {"saved": [], "installed": []}
+    for name in ("install_browser", "build_web_ui"):
+        monkeypatch.setattr(setup, name, lambda: None)
+    monkeypatch.setattr(setup, "run", lambda argv: None)
+    monkeypatch.setattr(setup.subprocess, "run", lambda *args, **kwargs: None)  # doctor
+    monkeypatch.setattr(setup, "install_libraries", lambda voice: done["installed"].append(voice))
+    monkeypatch.setattr(setup, "save_voice_engine", lambda name: done["saved"].append(name))
+    return done
+
+
+def test_a_weak_computer_gets_phonon_and_the_choice_is_saved(voice_setup, monkeypatch, capsys):
+    from jarvis.tts import engine
+
+    monkeypatch.setattr(engine, "machine", lambda: dict(WEAK))
+    setup.setup(models=False)
+    assert voice_setup == {"installed": ["phonon"], "saved": ["phonon"]}
+    assert "Phonon 31M" in capsys.readouterr().out  # the person setting up is told which voice and why
+
+
+def test_a_saved_choice_is_kept_and_never_re_checked(voice_setup, monkeypatch):
+    """An update must never switch the voice by itself (a busy CPU during setup could look weak)."""
+    from jarvis.tts import engine
+
+    config.set_value("voice.engine", "supertonic")
+    monkeypatch.setattr(engine, "machine", lambda: pytest.fail("the computer was checked again"))
+    setup.setup(models=False)
+    assert voice_setup["installed"] == ["supertonic"]
+
+
+@pytest.mark.parametrize(("asked", "expected"), [("phonon", "phonon"), ("supertonic", "supertonic"),
+                                                 ("auto", "phonon")])
+def test_voice_flag_chooses_or_checks_again(voice_setup, monkeypatch, asked, expected):
+    from jarvis.tts import engine
+
+    config.set_value("voice.engine", "supertonic")
+    monkeypatch.setattr(engine, "machine", lambda: dict(WEAK))  # auto: checked again, so the weak PC gets Phonon
+    setup.setup(models=False, voice=asked)
+    assert voice_setup["installed"] == [expected] and voice_setup["saved"] == [expected]
+
+
+def test_only_the_chosen_voice_library_is_installed(monkeypatch, tmp_path):
+    """uv gets --extra phonon (and gesture, if chosen), never both voices: an exact sync removes the other one."""
+    commands = []
+    monkeypatch.setattr(setup, "run", lambda argv: commands.append([str(a) for a in argv]))
+    monkeypatch.setattr(setup.shutil, "which", lambda name: "/usr/bin/uv" if name == "uv" else None)
+    monkeypatch.setattr(setup, "STAMP", tmp_path / "stamp")
+    monkeypatch.setattr(setup, "GESTURE_MARK", tmp_path / "gesture")
+    setup.install_libraries("phonon")
+    extras = [commands[0][i + 1] for i, arg in enumerate(commands[0]) if arg == "--extra"]
+    assert extras == ["phonon"]

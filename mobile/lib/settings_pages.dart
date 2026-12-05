@@ -104,9 +104,11 @@ class VoiceSection extends StatelessWidget {
           Text('Faster', style: TextStyle(fontSize: 12, color: look.ink3)),
         ]),
         const SizedBox(height: 6),
-        ChoiceRow<int>(label: 'Quality', help: 'Best sounds clearer and answers a little later', choices: const [
-          Choice(2, 'Fast', AppIcons.bolt), Choice(4, 'Balanced', AppIcons.speed), Choice(8, 'Best', AppIcons.hourglass)],
-            value: (d['voice.steps'] as num?)?.toInt() ?? 8, onChanged: (v) => d.set('voice.steps', v)),
+        // D237: Quality is Supertonic's; a weak PC's Phonon voice has no such setting, so the row is left out
+        if (d['voice.engine'] != 'phonon')
+          ChoiceRow<int>(label: 'Quality', help: 'Best sounds clearer and answers a little later', choices: const [
+            Choice(2, 'Fast', AppIcons.bolt), Choice(4, 'Balanced', AppIcons.speed), Choice(8, 'Best', AppIcons.hourglass)],
+              value: (d['voice.steps'] as num?)?.toInt() ?? 8, onChanged: (v) => d.set('voice.steps', v)),
         SwitchRow(label: 'Speak replies out loud', help: 'Off: text only',
             value: d['voice.enabled'] != false, onChanged: (v) => d.set('voice.enabled', v)),
       ]),
