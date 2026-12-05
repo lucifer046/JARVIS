@@ -223,7 +223,7 @@ def check_history(words, pattern, revisions: list[str]) -> list[str]:
             # one line at a time, so findings' line number says nothing here: dropped
             problems += [p.replace(f"commit {commit}:1:", f"commit {commit}:", 1)
                          for p in findings(line, f"commit {commit}", words, pattern)]
-    return problems
+    return list(dict.fromkeys(problems))  # the same finding twice in one commit (author and committer) once
 
 
 def pushed_revisions(stdin: str) -> list[str]:
