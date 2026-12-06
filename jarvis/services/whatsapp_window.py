@@ -54,7 +54,9 @@ async def open_at_start(conv) -> str:
         return "off"
     settings = community.load()
     if not [g for g in settings["groups"] if g["mode"] != "off"]:
-        return "the WhatsApp assistant isn't set up"
+        # F327: this used to say "the WhatsApp assistant isn't set up", even with the extension connected, and sent
+        # people to a setup they had already done. What it means is that no group is switched on yet
+        return "no WhatsApp groups are switched on yet (Settings → WhatsApp)"
     # F244 (owner, 11-30): with "Watch my groups" off nothing checks by itself, so there is no reason to open it
     if not settings["periodic"].get("enabled"):
         return "watch my groups is off"

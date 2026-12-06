@@ -489,3 +489,33 @@ def test_web_op_result_plays_a_result_with_the_browser():
 
     action = claude_tools.to_actions("web", {"op": "result", "n": 1})[0]
     assert (action.kind, action.args) == ("browser.result", {"n": 1})
+
+
+def test_a_join_counts_when_chrome_takes_the_mic_even_if_meet_hides_its_bar(monkeypatch):
+    """F336 (12-06 15:04): Join worked (Chrome took the mic 20 s later) but no Leave button showed in time, so it was
+    said to have failed. Chrome starting to record after the click is the call's own sign."""
+    monkeypatch.setattr(web_skills, "JOIN_S", 0.3)
+    fake_call(monkeypatch, [["Join now"], ["Join now"]])  # the page never shows the call's buttons
+    mic = iter(["", "", "Google Chrome input"])
+    monkeypatch.setattr(web_skills.media, "mic_user", lambda: next(mic, "Google Chrome input"))
+    assert registry.get("web.call").run({"op": "join"}) == "You're in the call."
+    # Chrome already had the mic before the click (Meet's preview): not a sign, still a failure
+    fake_call(monkeypatch, [["Join now"]])
+    monkeypatch.setattr(web_skills.media, "mic_user", lambda: "Google Chrome input")
+    with pytest.raises(RuntimeError, match="don't see the call"):
+        registry.get("web.call").run({"op": "join"})
+
+
+def test_ending_for_everyone_answers_meets_last_question(monkeypatch):
+    """F337 (12-06 16:05): "end this meet for everyone" pressed Leave and "End the call for everyone", then Meet
+    asked once more and Jarvis said "the call is still on". The box's End call button is pressed too; and the call
+    letting go of the mic counts as ended."""
+    done = fake_call(monkeypatch, [["Leave call"], ["Leave call", "Just leave the call", "End the call for everyone"],
+                                   ["Leave call", "Cancel", "End call"], ["Rejoin"]])
+    monkeypatch.setattr(web_skills.media, "mic_user", lambda: "")
+    assert registry.get("web.call").run({"op": "end_all"}) == "Ended the call for everyone."
+    assert done == [("hover",), ("click", "0"), ("click", "2"), ("click", "2")]
+    fake_call(monkeypatch, [["Leave call"], ["Leave call"]])  # the page looks the same, but the mic was let go
+    mic = iter(["Google Chrome input"])
+    monkeypatch.setattr(web_skills.media, "mic_user", lambda: next(mic, ""))
+    assert registry.get("web.call").run({"op": "leave"}) == "Left the call."

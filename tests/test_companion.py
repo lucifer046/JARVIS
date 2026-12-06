@@ -63,7 +63,10 @@ def test_open_command_prefers_a_chrome_app_window(monkeypatch):
     paths.ensure()
     monkeypatch.setattr(web.shutil, "which", lambda name: "/usr/bin/" + name if name == "google-chrome" else None)
     command = web.open_command("http://jarvis.localhost:8765/#token=x")
-    assert command == ["google-chrome", "--profile-directory=Default", "--app=http://jarvis.localhost:8765/#token=x"]
+    # D250 (F326): Jarvis's own Chrome, so Open Browser Use never sees the window and never puts a tab in it
+    assert command[0] == "google-chrome" and command[-1] == "--app=http://jarvis.localhost:8765/#token=x"
+    assert f"--user-data-dir={paths.folder('cache') / 'ui-chrome'}" in command
+    assert not [part for part in command if part.startswith("--profile-directory")]
     monkeypatch.setattr(web.shutil, "which", lambda name: None)
     assert web.open_command("http://x/")[0] == "xdg-open"  # no Chrome: the default browser
 

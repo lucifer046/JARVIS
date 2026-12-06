@@ -10,7 +10,9 @@ import qs.Ui
 //                extension's store page (the gate's browser.setup), where you click Add to Chrome yourself
 //   Default      the profile Jarvis uses when you name none (browser.profile)
 //   WhatsApp     connected or not; open WhatsApp Web (to sign in) or chrome://extensions in WhatsApp's profile,
-//                copy the extension's folder (Load unpacked), the web UI's Settings for the community
+//                show the extension's folder to drag onto that page (its path copied too, for Load unpacked;
+//                F331), the web UI's Settings for the community. Opening the extensions page first lets Chrome
+//                talk to Jarvis when it can't yet (browser.whatsapp_host, what setup.py --whatsapp did)
 // Rows for the keyboard (Panel.qml asks for `rows`): profiles, [default], WhatsApp, refresh / web UI.
 Column {
   id: page
@@ -47,8 +49,15 @@ Column {
   }
   function whatsappAction(i) {      // the WhatsApp row: sign in, extensions page, the folder, the community
     if (i === 0 && whatsappProfile) open(whatsappProfile.folder, "whatsapp")
-    if (i === 1 && whatsappProfile) open(whatsappProfile.folder, "extensions")
-    if (i === 2) { Quickshell.clipboardText = info.setup.whatsapp_folder || ""; note = "Copied the extension's folder" }
+    if (i === 1 && whatsappProfile) {
+      if (!info.setup.whatsapp_host)  // F331: the host first, through the gate, so no terminal is needed
+        p.jarvis.request("do", { kind: "browser.whatsapp_host", args: {} }, function(ok, result) { Qt.callLater(load) })
+      open(whatsappProfile.folder, "extensions")
+    }
+    if (i === 2 && whatsappProfile) {  // F331: the folder to drag in; the copied path is for Load unpacked + Ctrl+L
+      Quickshell.clipboardText = info.setup.whatsapp_folder || ""
+      open(whatsappProfile.folder, "folder")
+    }
     if (i === 3) p.openUi("settings")
   }
   function line(good, text) { return (good ? "󰄬  " : "󰅖  ") + text }
@@ -110,8 +119,9 @@ Column {
                 tip: "Opens WhatsApp Web in " + (whatsappProfile ? whatsappProfile.name : "Chrome") + ": sign in with the QR code" },
               { value: "ext", label: "Extensions page", icon: "󰏗", enabled: !!whatsappProfile,
                 tip: "Opens chrome://extensions in " + (whatsappProfile ? whatsappProfile.name : "Chrome")
-                     + ": Developer mode on, Load unpacked, pick the folder" },
-              { value: "copy", label: "Copy folder", icon: "󰆏", tip: info.setup.whatsapp_folder || "" },
+                     + ": turn on Developer mode" },
+              { value: "folder", label: "Show folder", icon: "󰉋", enabled: !!whatsappProfile,
+                tip: "Drag it onto the extensions page (its path is copied too): " + (info.setup.whatsapp_folder || "") },
               { value: "settings", label: "Community", icon: "󰒓", tip: "Pick your community in the web UI's Settings → WhatsApp" }]
     foreground: p.fg; fontFamily: p.font
     cursorIndex: p.has(whatsappRow) ? p.cursorCol : -1
@@ -121,8 +131,7 @@ Column {
   Text {
     width: parent.width
     visible: !whatsappOn
-    text: (info.setup.whatsapp_host ? "" : "First run python setup.py --whatsapp. ")
-          + "Sign in to WhatsApp Web in Chrome, then load the extension in that profile."
+    text: "Sign in to WhatsApp Web, open the extensions page (Developer mode on), then drag the folder onto it."
     textFormat: Text.PlainText
     color: p.dim; font.family: p.font; font.pixelSize: Style.font.caption
     wrapMode: Text.Wrap

@@ -107,7 +107,7 @@ never touched.
 | **Read a page** | Reads the page Jarvis opened, with secrets stripped. | *"what does this page say"* |
 | **Tabs and profiles** | Lists tabs by profile; closes the tabs Jarvis opened. | *"what tabs are open"*, *"close the tabs you opened"* |
 | **Any site, step by step** | Claude reads the page, clicks and types one step at a time, and looks at a screenshot when the page doesn't react. Never types passwords, card numbers or codes. | *"sign in with Google"* |
-| **Site skills** | One-step, checked tasks: YouTube, Flipkart, Amazon, GitHub, Maps searches; Gmail inbox and unread; today's Calendar; YouTube speed, seek and skip ad; Meet mute, camera, admit, leave. | *"search lofi beats on YouTube"*, *"read my unread emails"* |
+| **Site skills** | One-step, checked tasks: songs by name on YouTube Music (found, opened and playing); YouTube, Flipkart, Amazon, GitHub, Maps searches; Gmail inbox and unread; today's Calendar; YouTube speed, seek and skip ad; Meet mute, camera, admit, leave. | *"search lofi beats on YouTube"*, *"read my unread emails"* |
 | **Gmail compose** | Fills Gmail's compose window and reads it back; sending always asks. | *"write a mail to Rahul about tomorrow's class"* |
 | **Results by number** | Instant clicks on search results. | *"open the first result"* |
 | **Recipes** | Save a browser task once, replay it later with no AI, step by step, checked. | *"remember this as attendance"*, *"run recipe attendance"* |

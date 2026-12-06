@@ -197,7 +197,23 @@ def ensure(directory: str, browser: str = "chrome", wait_s: float = CONNECT_WAIT
 # ---------- tabs and pages ----------
 
 def open_tab(directory: str, url: str) -> int:
-    """Open `url` in a new Jarvis tab of that profile; returns Chrome's tab id."""
+    """Open `url` in a new Jarvis tab of that profile; returns Chrome's tab id.
+    F326: Chrome allows tab groups only in normal windows, and Open Browser Use may pick an installed web app's window
+    (WhatsApp, say) for the new tab. So a normal window is brought in front first when one of those is in the way,
+    and if Chrome still refuses the group, the tab is opened by Chrome itself and then taken into the Jarvis group."""
+    with _normal_window_in_front(directory):
+        try:
+            return _open_tab(directory, url)
+        except Unavailable as error:
+            if isinstance(error, NotConnected) or "grouping is not supported" not in str(error).lower():
+                raise
+            logger.warning("Chrome refused the Jarvis tab group in %s (%s); opening the tab through Chrome",
+                           directory, error)
+            return _open_through_chrome(directory, url)
+
+
+def _open_tab(directory: str, url: str) -> int:
+    """open_tab's work: ask the extension for a new tab, with the F78, F94 and F118 recoveries."""
     call(directory, ["name-session", "--name", SESSION])
     before = [t.get("id") for t in session_tabs(directory)]
     every_before = {t.get("id") for t in _user_tabs_or_none(directory)}  # F118: the owner's tabs too
@@ -229,6 +245,93 @@ def open_tab(directory: str, url: str) -> int:
             logger.info("Chrome gave no tab id for the new tab in %s; trying once more", directory)
             time.sleep(1)
     raise Unavailable("Chrome didn't open a tab")  # not reached; keeps the return type honest
+
+
+# ---------- a normal Chrome window for new tabs (F326) ----------
+
+# What Hyprland calls a normal Chrome window. An installed web app's window is "chrome-<site>__-<profile folder>"
+# instead (the WhatsApp app is "chrome-web.whatsapp.com__-Default"), and Chrome refuses tab groups in those.
+NORMAL_CLASSES = ("google-chrome", "chromium", "brave-browser")
+FOCUS_WAIT_S = 1.5  # F326: Chrome needs this long to notice the new focus (0.6 s was not enough on the first try)
+CHROME_TAB_WAIT_S = 5.0  # how long a tab opened through Chrome itself is looked for before giving up
+
+
+def _hyprctl(args: list[str]) -> str:
+    """Ask Hyprland something as JSON: hyprctl's output, or "" when there is no Hyprland (never raises).
+    The browser layer may not import hands/ (layering), and hands.windows() hides Jarvis's own windows, so
+    hyprctl is asked directly."""
+    try:
+        code, out, _ = _run(["hyprctl", "-j", *args], 3)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return out if code == 0 else ""
+
+
+HYPRCTL = _hyprctl  # tests swap this for a fake
+
+
+def _hypr(what: str) -> list | dict:
+    """hyprctl clients / activewindow as parsed JSON; [] or {} when it can't be read."""
+    try:
+        return json.loads(HYPRCTL([what]) or "null") or ([] if what == "clients" else {})
+    except json.JSONDecodeError:
+        return [] if what == "clients" else {}
+
+
+def _focus(address: str) -> None:
+    """Focus one window by its Hyprland address (on another workspace, Hyprland switches to it)."""
+    HYPRCTL(["dispatch", "focuswindow", f"address:{address}"])
+
+
+@contextlib.contextmanager
+def _normal_window_in_front(directory: str):
+    """F326: while the block runs, a normal Chrome window is focused when an app window of that profile could be
+    picked instead; afterwards the window you were in gets the focus back. Nothing happens when no such app window
+    is open, or when you are already in a normal Chrome window, so there is no flash in the usual case.
+    Open Browser Use puts a new tab in the focused window of the profile, or else the first one, and Chrome lists
+    app windows there too, so a hidden WhatsApp window could be picked even though it was never in front."""
+    clients, active = _hypr("clients"), _hypr("activewindow")
+    suffix = "__-" + directory.replace(" ", "_")  # Chrome writes "Profile 1" as Profile_1 in a window's class
+    apps = [c for c in clients if str(c.get("class", "")).startswith("chrome-")
+            and str(c.get("class", "")).endswith(suffix)]
+    back = ""
+    if apps and active.get("class") not in NORMAL_CLASSES:
+        # 1. the normal Chrome window used most recently (Hyprland counts focus from 0 = now)
+        normal = sorted((c for c in clients if c.get("class") in NORMAL_CLASSES),
+                        key=lambda c: c.get("focusHistoryID", 99))
+        back = str(active.get("address") or "")
+        if normal:
+            _focus(str(normal[0]["address"]))
+        else:  # 2. none open: a new window in that profile (it takes the focus by itself)
+            with contextlib.suppress(Unavailable):
+                launch(directory)
+        time.sleep(FOCUS_WAIT_S)
+        logger.info("a Chrome app window could take the new tab in %s; a normal window was put in front", directory)
+    try:
+        yield
+    finally:
+        if back:  # 3. back to where you were
+            _focus(back)
+
+
+def _open_through_chrome(directory: str, url: str) -> int:
+    """F326's last resort: Chrome itself opens the address (it always uses a normal window of that profile), then
+    the new tab is taken into the Jarvis group. Raises Unavailable, in words Jarvis can say, when that fails too."""
+    before = {t.get("id") for t in _user_tabs_or_none(directory)}
+    back = str(_hypr("activewindow").get("address") or "")
+    launch(directory, urls=[url])
+    end = time.monotonic() + CHROME_TAB_WAIT_S
+    while time.monotonic() < end:
+        time.sleep(0.5)
+        new = [t for t in _user_tabs_or_none(directory)
+               if t.get("id") not in before and str(t.get("url") or "") not in ("", "about:blank")]
+        if new:
+            tab = int(new[0]["id"])
+            call(directory, ["claim-tab", "--tab-id", str(tab)])
+            if back:
+                _focus(back)  # Chrome came to the front to open it
+            return tab
+    raise Unavailable("Chrome couldn't open a tab for Jarvis. Please open a normal Chrome window and try again")
 
 
 def _user_tabs_or_none(directory: str) -> list[dict]:
@@ -272,10 +375,12 @@ def cdp(directory: str, tab: int, method: str, params: dict | None = None, timeo
     return result if isinstance(result, dict) else {}
 
 
-def evaluate(directory: str, tab: int, script: str, timeout: float = 15.0):
-    """Run a small script in the page and return its value (Runtime.evaluate, by value, promises awaited)."""
+def evaluate(directory: str, tab: int, script: str, timeout: float = 15.0, gesture: bool = False):
+    """Run a small script in the page and return its value (Runtime.evaluate, by value, promises awaited).
+    gesture: run it as if the user had clicked (F334: Chrome blocks video.play() in a tab nobody touched)."""
     result = cdp(directory, tab, "Runtime.evaluate",
-                 {"expression": script, "returnByValue": True, "awaitPromise": True}, timeout)
+                 {"expression": script, "returnByValue": True, "awaitPromise": True,
+                  **({"userGesture": True} if gesture else {})}, timeout)
     if result.get("exceptionDetails"):
         raise Unavailable("the page script failed: " + str(result["exceptionDetails"].get("text"))[:160])
     return (result.get("result") or {}).get("value")

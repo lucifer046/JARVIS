@@ -10,14 +10,17 @@ Importing this module registers them with the gate. They work in your real Chrom
     browser.profiles  {}                        your profiles and which are connected             read
     browser.close     {profile?}                close the tabs Jarvis opened                      change
     browser.setup     {profile, page}           D245: a window of that profile on the extension's store page
+    browser.whatsapp_host {}                    F331: register the WhatsApp extension's host (setup.py --whatsapp)
                                                 ("store"), chrome://extensions or WhatsApp Web          change
 
 No profile named = the browser.profile setting (Personal, the owner's choice). A profile name nobody has is
 refused with the list of yours: never a guess (Kayra B1 opened Work pages in Personal).
 """
 
+import json
 import re
 import time
+from pathlib import Path
 from urllib.parse import quote_plus, urlsplit
 
 from jarvis.actions.registry import Spec, progress, register
@@ -416,7 +419,14 @@ def _close(args: dict) -> str:
 # ---------- browser setup (D245: the web UI's Browser setup buttons) ----------
 
 SETUP_PAGES = {"store": obu.STORE_URL, "extensions": "chrome://extensions", "whatsapp": "https://web.whatsapp.com"}
-SETUP_WORDS = {"store": "the Open Browser Use page", "extensions": "chrome://extensions", "whatsapp": "WhatsApp Web"}
+SETUP_WORDS = {"store": "the Open Browser Use page", "extensions": "chrome://extensions", "whatsapp": "WhatsApp Web",
+               "folder": "the WhatsApp extension's folder"}
+
+# the same places and values setup.py --whatsapp writes (setup.py may not be imported: it runs before the libraries)
+CHROME_HOSTS = Path.home() / ".config" / "google-chrome" / "NativeMessagingHosts"  # read by every Chrome profile
+WHATSAPP_HOST_FILE = "com.jarvis.whatsapp.json"
+WHATSAPP_EXTENSION = Path(__file__).resolve().parents[2] / "extension" / "jarvis-whatsapp"  # code, not user data
+WHATSAPP_EXTENSION_ID = "gfnfolfpbeanjbanjgdkmhebmakfgfai"  # fixed by the "key" in the extension's manifest.json
 
 
 def _setup(args: dict) -> str:
@@ -428,12 +438,45 @@ def _setup(args: dict) -> str:
     if not found:
         yours = profiles.names(profiles.every())
         raise LookupError(f"There's no Chrome profile {args.get('profile')!r}. Yours: {yours}.")
+    if args.get("page") == "folder":
+        # F331: the extension's folder in the file manager, to drag onto chrome://extensions. The code lives in a
+        # hidden folder (~/.local/share/jarvis) that Chrome's "Load unpacked" picker doesn't show, and on some
+        # desktops that picker doesn't open at all; dragging the folder needs no picker
+        obu.LAUNCH(["xdg-open", str(WHATSAPP_EXTENSION)])
+        return f"Opened {SETUP_WORDS['folder']}. Drag it onto the chrome://extensions page in {found.name}."
     url = SETUP_PAGES.get(str(args.get("page") or "store"))
     if not url:
-        raise ValueError("page must be store, extensions or whatsapp")
+        raise ValueError("page must be store, extensions, whatsapp or folder")
     # 2. a plain window of that profile (Chrome itself, so it works before the extension is there)
     obu.launch(found.directory, urls=[url])
     return f"Opened {SETUP_WORDS[str(args.get('page') or 'store')]} in {found.name}."
+
+
+def _whatsapp_host(args: dict) -> str:
+    """F331: register the WhatsApp extension's host with Chrome, what `python setup.py --whatsapp` does, so the web
+    UI's setup needs no terminal. Chrome then starts host.py for the Jarvis extension only (allowed_origins)."""
+    CHROME_HOSTS.mkdir(parents=True, exist_ok=True)
+    manifest = {"name": WHATSAPP_HOST_FILE.removesuffix(".json"),
+                "description": "Jarvis WhatsApp assistant (pipes the extension to the Jarvis daemon)",
+                "path": str(WHATSAPP_EXTENSION / "host.py"), "type": "stdio",
+                "allowed_origins": [f"chrome-extension://{WHATSAPP_EXTENSION_ID}/"]}
+    (CHROME_HOSTS / WHATSAPP_HOST_FILE).write_text(json.dumps(manifest, indent=2) + "\n")
+    return "Chrome can talk to Jarvis's WhatsApp extension now."
+
+
+def _whatsapp_host_snapshot(args: dict) -> str | None:
+    """The host file as it was before (None = there was none), so undo can put it back."""
+    file = CHROME_HOSTS / WHATSAPP_HOST_FILE
+    return file.read_text() if file.is_file() else None
+
+
+def _whatsapp_host_undo(args: dict, before: str | None) -> None:
+    """Put the host file back as it was: removed when there was none."""
+    file = CHROME_HOSTS / WHATSAPP_HOST_FILE
+    if before is None:
+        file.unlink(missing_ok=True)
+    else:
+        file.write_text(before)
 
 
 # ---------- registration ----------
@@ -465,5 +508,10 @@ register(Spec(kind="browser.close", title="Close the tabs Jarvis opened", risk="
 register(Spec(kind="browser.setup", title="Open a Chrome profile's extension page (browser setup)", risk="change",
               run=_setup, describe=lambda a: f"open the {a.get('page') or 'store'} page in Chrome profile "
               f"{a.get('profile')}", args={"profile": "the profile's folder (Default, Profile 1 …)",
-                                           "page": "store (Open Browser Use), extensions or whatsapp (WhatsApp Web)"},
+                                           "page": "store (Open Browser Use), extensions, whatsapp (WhatsApp Web) "
+                                                   "or folder (the WhatsApp extension's folder, to drag in)"},
               example={"profile": "Default", "page": "store"}))
+register(Spec(kind="browser.whatsapp_host", title="Let Chrome talk to Jarvis's WhatsApp extension", risk="change",
+              run=_whatsapp_host, describe=lambda a: "register the WhatsApp extension's host with Chrome",
+              verify=lambda a, result: (CHROME_HOSTS / WHATSAPP_HOST_FILE).is_file(),
+              snapshot=_whatsapp_host_snapshot, undo=_whatsapp_host_undo, example={}))

@@ -93,8 +93,8 @@ your two keys, tests the microphone, and asks your name, voice and safety level.
 **Browser**, or key **7**), or in the web UI (**Super+Shift+J** → Settings → **Browser**, or Work → Browser →
 **Browser setup**). Click **Add** next to each Chrome profile, then **Add to Chrome** on the page that opens.
 
-**6. WhatsApp** *(optional)*. Sign in to WhatsApp Web in Chrome, run `python setup.py --whatsapp`, load Jarvis's
-WhatsApp extension (Browser setup → WhatsApp shows the folder and opens the page), then pick your community in
+**6. WhatsApp** *(optional)*. Sign in to WhatsApp Web in Chrome, then in Browser setup → WhatsApp: **Allow**,
+**Open extensions**, and drag the folder **Show folder** opens onto that page. Then pick your community in
 Settings → WhatsApp. [The full steps](docs/USER-MANUAL.md#step-6-connect-whatsapp).
 
 | You'll need | Why | Cost |

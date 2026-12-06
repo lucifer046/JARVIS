@@ -3,6 +3,22 @@
 Notable changes to Jarvis, newest first. Versions follow the build steps: `0.1.N` is the release that finished build
 step v1.N. The full log of every step, with tests and timings, is in [updates/v1](updates/v1/README.md).
 
+## [Unreleased]
+
+### Fixed
+- Web tasks no longer fail with "Grouping is not supported by tabs in this window": the web UI opens in Jarvis's own
+  small Chrome, and new tabs never land in an app window such as WhatsApp's.
+- WhatsApp setup needs no terminal and no file picker: **Allow** and **Show folder** (drag it onto the extensions page).
+- A very loud microphone was taken for silence; a turn that heard nothing now says why (no key, too quiet, too loud).
+- Fewer slow turns when Groq is slow, and short noise is no longer taken as a request.
+- The start message no longer says WhatsApp "isn't set up" when it works.
+- `jarvis doctor` checks that the desktop can show a file picker.
+- "Play <song>" and "open YouTube Music and play <song>" find the song and start it; a loaded song no longer sits
+  paused, and YouTube Music tabs answer "pause" and "play".
+- "Close all the apps and then shut down" no longer stops because Chrome keeps running in the background.
+- Joining a Meet is no longer reported as failed when it worked, and "end the meet for everyone" answers Meet's last
+  question.
+
 ## [0.1.29] - 2026-12-06
 
 The first public release of version 1: install with one command, keep it up to date from GitHub, and use it from

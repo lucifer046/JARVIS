@@ -6,6 +6,167 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER'S LOG, 2026-12-06 13:19 to 20:00 (songs, Meet, close all then shut down)
+
+### F333 — "Open YouTube Music and play <song>" was taken for a file · fixed 2026-12-06
+- **Seen:** 13:19:45 "Open YouTube Music and Play Kesariya Song" -> rule `files.open` -> "I didn't find a file
+  called 'youtube music and play kesariya'". Then "Play Kesariya song" went to Claude, which tried the player
+  of a video that wasn't open (`web.youtube` failed: "no YouTube video is open in Chrome") and asked instead of
+  searching.
+- **Cause:** "song" and "music" are file types for `files.open`, so "open <anything> song" was a file. And no
+  action played a song by name: it took a search, a click and the player, in three tool calls.
+- **What changed:** a new action `music.play` {query, site} finds the song on YouTube Music (or YouTube), opens it
+  and starts it, done only when the player says it is playing. Rules: "open YouTube Music" opens the site; "open
+  YouTube Music and play X", "play X on YouTube Music", "play X song" are `music.play`; "play the music" stays the
+  player. `files.open` no longer takes a name with youtube, spotify, "and" or "play" in it. Claude's web tool has
+  op play.
+- **Files:** `jarvis/actions/music.py` (new), `jarvis/brain/fastpath/web_rules.py`,
+  `jarvis/brain/fastpath/system_rules.py`, `jarvis/brain/claude/schemas.py`, `jarvis/brain/claude/tools.py`,
+  `jarvis/services/conversation.py`.
+- **Test:** `test_music.py` (all four).
+
+### F334 — The song was loaded but never played; later "play the music" found no video · fixed 2026-12-06
+- **Seen:** 13:20 the search and the click opened the song and Claude said "Playing", but it sat paused. 13:33
+  "switch to the workspace where the music was playing and play the music": `web.youtube` failed "no YouTube video
+  is open in Chrome" and `window.focus_title` found no tab named after the song. The phone's play button worked.
+- **Cause:** Chrome doesn't start a video in a tab nobody clicked, and `video.play()` from Jarvis had no click's
+  permission. And the player controls looked only for youtube.com watch pages, not music.youtube.com.
+- **What changed:** play runs with a click's permission (`obu.evaluate(gesture=True)`, CDP `userGesture`);
+  `music.play` presses play until the player says it is playing; YouTube Music watch pages count as the player.
+- **Files:** `jarvis/browser/obu.py`, `jarvis/browser/skills.py`, `jarvis/actions/music.py`.
+- **Test:** `test_music.py` "a song is found, opened and really playing", "youtube music tabs count as the
+  player". Checked live: the first result's link is found on the real YouTube Music and YouTube search pages.
+
+### F335 — "Close all the apps and then shut down" refused: "google, com__ are still quitting" · fixed 2026-12-06
+- **Seen:** 14:09:20, after the fingerprint: "Closed 3 windows. google, com__ are still quitting, so I didn't shut
+  down". A plain "shut down" right after worked.
+- **Cause:** Chrome keeps running for its background apps when its last window closes, so F209's wait for it to quit
+  ran out after 15 s every time. And the names were cut from the window class badly (google-chrome -> "google",
+  chrome-web.whatsapp.com__-Default -> "com__").
+- **What changed:** an app still running after the wait is asked to quit by its own process id (SIGTERM, the way a
+  logout asks), then gets 5 s more; only one that still won't quit stops the shutdown. Names are spoken plainly
+  ("Chrome", "Whatsapp"), one per app.
+- **Files:** `jarvis/actions/desktop.py`, `jarvis/hands/apps.py`.
+- **Test:** `test_hands_windows.py` "an app that keeps running after its windows close is asked to quit", "window app
+  names are said plainly", "an app still quitting stops the shutdown" (now one that ignores the request).
+
+### F336 — "Join this meet" said it failed, but the call was joined · fixed 2026-12-06
+- **Seen:** 15:04:41 "Join this meet and turn off my camera" -> 15:05:07 "I pressed Join, but I don't see the call
+  yet". At 15:05:02 the log already had "mic in use by Google Chrome input" and "in a call on Meet".
+- **Cause:** joining took about 20 s, and Meet hides its bar (and the Leave button Jarvis looks for) while the mouse
+  is still; the page check ran out first.
+- **What changed:** Chrome starting to record after the click (it wasn't before) counts as being in the call.
+- **Files:** `jarvis/actions/web_skills.py`.
+- **Test:** `test_web_skills.py` "a join counts when chrome takes the mic even if meet hides its bar".
+
+### F337 — "End this meet for everyone" said the call was still on · fixed 2026-12-06
+- **Seen:** 16:05:30 (heard as "sent this meet for everyone") -> 16:05:49 "I pressed Leave, but the call is still
+  on"; the call ended 13 s later.
+- **Cause:** after "End the call for everyone" Meet can ask once more in a box with its own "End call" button, and
+  the 5 s wait ran out while it was open.
+- **What changed:** that box's End button is pressed too; the wait is 8 s; the call letting go of the mic counts
+  as ended.
+- **Files:** `jarvis/actions/web_skills.py`.
+- **Test:** `test_web_skills.py` "ending for everyone answers meets last question".
+
+### F338 — "Tell me the last few chats of that group" can't be answered word for word · deferred
+- **Seen:** 13:32:18 "tell me what's going on in the Design Team group, the last few chats" -> Claude gave the summary and said "I can't read out the individual messages".
+- **Cause:** the WhatsApp tool has summaries, links and sends, but no op that gives the last messages as written.
+- **Why deferred:** `jarvis/services/whatsapp.py` is at 599 lines (the limit is 600); it has to be split before a new
+  op goes in. The extension's `read` command already returns the messages.
+
+### Also in this log
+- 12-05 23:00:44 "and more." from a 1.1 s clip, heard by Groq alone, went to Claude: F329 now asks about it.
+
+## FROM AN INSTALL REPORT, ANOTHER COMPUTER, 2026-12-06 (Omarchy, Hyprland, Chrome; Jarvis 0.1.29)
+
+Someone installed Jarvis on a fresh Omarchy laptop and wrote down every problem, with log lines. The report's group
+names and spoken words are replaced here by made-up ones (D247).
+
+### F326 — Web tasks failed: "Grouping is not supported by tabs in this window." · fixed 2026-12-06
+- **Seen:** `RAN web.search (claude) failed: browser: Grouping is not supported by tabs in this window.`, and the same
+  from `browser.open` 11 minutes later. Each failure also left an empty tab hidden in an app window.
+- **Cause:** Open Browser Use puts a new tab in the profile's focused Chrome window, or else the first one, and Chrome
+  lists installed web app windows there too (the Jarvis web UI opened with `--app` in the same profile, and the
+  WhatsApp app). Chrome refuses tab groups in app windows; F118's recovery (`claim-tab`) then failed the same way.
+  The extension is from the Chrome Web Store, so its window choice can't be changed here.
+- **What changed:** (1) the web UI opens in Jarvis's own small Chrome (`--user-data-dir` under `~/.jarvis/cache`,
+  D250), so the extension never sees it. (2) Before a new tab, `hyprctl` is asked: when an app window of that profile
+  is open and you are not in a normal Chrome window, a normal one is focused for the moment the tab opens (one is
+  opened if none exists), then focus goes back. No flash otherwise. (3) If Chrome still refuses the group, Chrome
+  itself opens the address (always in a normal window) and the tab is claimed into the Jarvis group; if that fails
+  too, Jarvis says "please open a normal Chrome window" instead of a raw error.
+- **Files:** `jarvis/browser/obu.py`, `jarvis/ipc/web.py`, `jarvis/core/config.py` (`ui.chrome_profile` removed),
+  `jarvis/ipc/settings_schema.py`, `tests/conftest.py`.
+- **Test:** `test_browser.py` "a normal Chrome window is put in front while a tab opens and focus comes back", "no
+  window moves when nothing is in the way", "a refused tab group opens the tab through Chrome and takes it";
+  `test_companion.py` "open command prefers a chrome app window" (Jarvis's own Chrome).
+
+### F327 — "WhatsApp at start: the WhatsApp assistant isn't set up" while WhatsApp worked · fixed 2026-12-06
+- **Seen:** logged 12 s after `WhatsApp extension connected`; a minute later group checks and sends worked.
+- **Cause:** the message meant "no group is switched on yet" (`whatsapp_window.open_at_start`), not that setup was
+  missing, and sent people to a setup they had done.
+- **What changed:** it says "no WhatsApp groups are switched on yet (Settings → WhatsApp)".
+- **Files:** `jarvis/services/whatsapp_window.py`.
+- **Test:** `test_whatsapp_flows.py` (the start check's words).
+
+### F328 — Groq Whisper too slow for its 1.5 s wait, five turns in a row · fixed 2026-12-06
+- **Seen:** `Groq Whisper slow: no answer 1.5 s after release; the cloud's text is used`, five times in 3 minutes;
+  every turn paid the full 1.5 s.
+- **Cause:** with `stt.primary = groq` each turn waits for Groq even when it is slow all the time.
+- **What changed:** after 3 slow turns in a row Groq rests for 5 minutes: a confident cloud answer is used at once
+  (as with `stt.primary = cloud`); unsure answers still wait for Groq. An answer in time ends the streak.
+- **Files:** `jarvis/stt/listen.py`.
+- **Test:** `test_hearing.py` "groq rests after three slow turns in a row".
+
+### F329 — A short noise clip became a request for the brain · fixed 2026-12-06
+- **Seen:** `heard 'Windows Excel listening' via groq (conf None, 1.5 s audio …)` then `turn from voice … -> agent`.
+- **Cause:** Whisper sometimes turns noise into words; a Groq-only answer was never "unsure".
+- **What changed:** 1 to 3 words that only Groq found in a clip under 2 s, where the cloud listened and heard
+  nothing, are unsure: Jarvis asks "Did you say …?" instead of acting. A command Jarvis knows ("skip") still acts.
+- **Files:** `jarvis/stt/listen.py`.
+- **Test:** `test_hearing.py` "a few words only groq heard in a short clip are asked, not obeyed".
+
+### F330 — Jarvis heard nothing on every turn, with no reason given · fixed 2026-12-06
+- **Seen:** `heard '' via nothing (conf None, 5.8 s audio, None ms after release)` on every turn of the first run.
+- **Cause:** three things. The AssemblyAI key was missing. The mic input was very hot (a peak of 0.0 dB), and
+  `(peak_db or -99) > -30` read a peak of exactly 0.0 as -99 (0.0 is falsy), so the loudest recordings counted as
+  silence and Groq was never asked. And the log and the reply never said why.
+- **What changed:** `loud_enough()` checks the peak properly. An empty turn gets a `reason` (no internet, no speech
+  key, too quiet, clipping, speech service failed), logged and spoken with what to do. The first-run key step asks
+  again until a key is set, or you skip it on purpose.
+- **Files:** `jarvis/stt/listen.py`, `jarvis/services/conversation.py`, `jarvis/firstrun.py`.
+- **Test:** `test_stt.py` "a full scale peak counts as sound, not silence", "an empty turn says why nothing was
+  heard"; `test_handsfree_safety.py` "a turn heard with no speech key says so"; `test_firstrun.py` "the key step
+  does not go on without any key".
+
+### F331 — WhatsApp setup needed a terminal and a file picker that didn't open · fixed 2026-12-06
+- **Seen:** Chrome's "Load unpacked" picker didn't open (the portal settings named a file manager that had been
+  removed), and the extension folder is inside a hidden folder (`~/.local/share/jarvis`) the picker doesn't show.
+  The host had to be registered with `python setup.py --whatsapp`.
+- **What changed:** Browser setup's WhatsApp step (web UI and bar panel): an **Allow** button registers the host
+  (the new action `browser.whatsapp_host`, through the gate, with undo); **Show folder** opens the extension folder
+  in the file manager to drag onto `chrome://extensions` (no picker), and the path is copied for Load unpacked +
+  Ctrl+L. The checklist checks again every 4 s while a step is open. `setup.py --whatsapp` says the same. Doctor
+  has a "file picker" check that names a removed backend, or the GNOME picker with `GDK_BACKEND` set, with the fix.
+  The code stays where it is.
+- **Files:** `jarvis/actions/browser.py`, `jarvis/services/browser.py`, `jarvis/firstrun.py`, `setup.py`,
+  `ui/web/src/components/BrowserSetup.vue`, `ui/web/src/components/Icon.vue`, `ui/quickshell/PageBrowser.qml`.
+- **Test:** `test_browser.py` "the whatsapp host is registered from the web ui and can be undone", "the whatsapp
+  folder opens to be dragged in"; `test_firstrun.py` "a file picker that points at a removed program is found".
+
+### F332 — The event loop was blocked for up to 159 ms, 87 times in one session · deferred
+- **Seen:** `event loop was blocked for N ms` (this computer has it too, about 50 to 150 ms now and then).
+- **Why deferred:** which call blocks is not known yet; it needs a measuring run (asyncio's slow-callback report)
+  before anything is moved to a worker thread. Actions already run in worker threads, so F326's wait is not one.
+
+### Checked, no change needed
+- `command ram from overlay failed: Jarvis is shutting down`: the overlay asked during a restart; it is logged at
+  info and the overlay asks again on its next poll.
+- "The send countdown gave no preview": the countdown reads the exact text aloud and shows it as captions; the
+  cancelled send in the report was the countdown working.
+- Mixed Hindi and English goes to Groq only: AssemblyAI knows only English. Now written in the user manual.
+
 ## FOUND WHILE BUILDING THE CONTAINER IMAGE, 2026-12-06 (D249)
 
 ### F325 — install.sh stops where $USER isn't set · fixed 2026-12-06

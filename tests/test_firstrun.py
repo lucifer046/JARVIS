@@ -99,3 +99,38 @@ def test_install_sh_works_without_the_user_variable():
                           capture_output=True, text=True, timeout=60, check=False)
     assert done.returncode == 0, done.stderr[-300:]
     assert "unbound variable" not in done.stderr
+
+
+def test_the_key_step_does_not_go_on_without_any_key(capsys):
+    """F330: with no key Jarvis is deaf, so the step asks again; s skips on purpose and the step stays unfinished."""
+    typed = iter(["", "", "", "gsk-test-groq"])  # round 1: Enter twice (nothing); round 2: only the Groq key
+    assert firstrun._keys(answers(""), lambda prompt: next(typed))
+    assert "can't hear you" in capsys.readouterr().out
+    from jarvis.core import config
+
+    config.set_secret("GROQ_API_KEY", "")
+    assert not firstrun._keys(answers("s"), lambda prompt: "")
+
+
+def test_a_file_picker_that_points_at_a_removed_program_is_found(monkeypatch, tmp_path):
+    """F331 (seen on another computer): the portal settings still named a removed file manager, so Chrome's "Load
+    unpacked" picker never opened. Doctor names the line and the fix; the GNOME picker with GDK_BACKEND set too."""
+    mine, system, portals = tmp_path / "mine", tmp_path / "system", tmp_path / "portals"
+    for folder in (mine, system, portals):
+        folder.mkdir()
+    monkeypatch.setattr(firstrun, "PORTAL_CONFIGS", (mine, system))
+    monkeypatch.setattr(firstrun, "PORTALS", portals)
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "Hyprland")
+    monkeypatch.delenv("GDK_BACKEND", raising=False)
+    assert firstrun.file_picker()[0]  # no settings at all: the default
+    (portals / "gtk.portal").write_text("[portal]\n")
+    (system / "hyprland-portals.conf").write_text("[preferred]\ndefault=hyprland;gtk\n"
+                                                   "org.freedesktop.impl.portal.FileChooser=gonefm;gtk\n")
+    good, detail = firstrun.file_picker()
+    assert not good and "'gonefm'" in detail and "FileChooser=gtk" in detail
+    (mine / "hyprland-portals.conf").write_text("[preferred]\norg.freedesktop.impl.portal.FileChooser=gtk\n")
+    assert firstrun.file_picker() == (True, "gtk")  # your own file wins over the system's
+    (portals / "gnome.portal").write_text("[portal]\n")
+    (mine / "hyprland-portals.conf").write_text("[preferred]\norg.freedesktop.impl.portal.FileChooser=gnome;gtk\n")
+    monkeypatch.setenv("GDK_BACKEND", "wayland,x11,*")
+    assert "UnsetEnvironment=GDK_BACKEND" in firstrun.file_picker()[1]

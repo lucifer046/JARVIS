@@ -11,7 +11,6 @@ import base64
 import contextlib
 import json
 import shutil
-from pathlib import Path
 
 from jarvis.actions import browser as browser_actions
 from jarvis.actions import browser_recipes, share
@@ -49,10 +48,10 @@ async def end_all() -> None:
 # ---------- browser setup (D245: the Browser page's setup checklist) ----------
 
 # the same places setup.py writes to (Chrome reads its native-messaging hosts there, for every profile)
-CHROME_HOSTS = Path.home() / ".config" / "google-chrome" / "NativeMessagingHosts"
+CHROME_HOSTS = browser_actions.CHROME_HOSTS
 OBU_HOST_FILE = "com.ifuryst.open_browser_use.extension.json"  # setup.py install_browser
-WHATSAPP_HOST_FILE = "com.jarvis.whatsapp.json"                # setup.py --whatsapp
-WHATSAPP_EXTENSION = Path(__file__).resolve().parents[2] / "extension" / "jarvis-whatsapp"  # code, not user data
+WHATSAPP_HOST_FILE = browser_actions.WHATSAPP_HOST_FILE        # setup.py --whatsapp, or the web UI's button (F331)
+WHATSAPP_EXTENSION = browser_actions.WHATSAPP_EXTENSION
 
 
 def setup_status() -> dict:

@@ -193,19 +193,18 @@ so it needs the browser from step 5.
    Web** button, or [web.whatsapp.com](https://web.whatsapp.com)) and sign in: on your phone, WhatsApp → Settings →
    Linked devices → Link a device, and scan the QR code. Keeping WhatsApp as an app window helps: Chrome's ⋮ menu →
    **Cast, save and share → Install page as app**.
-2. **Register Jarvis's WhatsApp host with Chrome** (once), in the Jarvis folder:
-
-   ```bash
-   python setup.py --whatsapp
-   ```
-
-3. **Load the extension** into that profile. In the **Browser setup** checklist's WhatsApp step, click **Open
-   extensions** (in the bar panel: **Extensions page**): a window of that profile opens on `chrome://extensions`.
-   Then:
+2. **Let Chrome talk to Jarvis** (once): in the **Browser setup** checklist's WhatsApp step, click **Allow** (the
+   bar panel does it when you press **Extensions page**). Or, in the Jarvis folder: `python setup.py --whatsapp`.
+3. **Load the extension** into that profile. Click **Open extensions** (in the bar panel: **Extensions page**): a
+   window of that profile opens on `chrome://extensions`. Then:
    - turn on **Developer mode** (top right);
-   - click **Load unpacked**;
-   - pick the folder the checklist shows (`…/jarvis/extension/jarvis-whatsapp`; **Copy** puts it on the clipboard);
-   - reload the WhatsApp tab.
+   - click **Show folder**: the `jarvis-whatsapp` folder opens in your file manager. Drag it onto the extensions
+     page. Jarvis's code lives in a hidden folder (`~/.local/share/jarvis`), so you don't have to look for it;
+   - or, if dragging doesn't work: click **Load unpacked**, press **Ctrl+L**, paste the path (**Show folder** and
+     **Copy** put it on the clipboard) and press Enter;
+   - reload the WhatsApp tab. The checklist turns green by itself within a few seconds.
+   - If **Load unpacked** shows no window at all, run `jarvis doctor`: its **file picker** line says what is wrong
+     and how to fix it.
 4. **Check the connection:** the web UI → Settings → **WhatsApp** shows **WhatsApp connected**. Or run
    `python usertests/whatsapp.py --health`.
 5. **Choose your community** in Settings → WhatsApp:
@@ -281,7 +280,8 @@ Type in the web UI's top bar or its Chat page, in the phone app, or in a termina
 
 Speak the way you talk. Two speech engines hear every turn (AssemblyAI and Groq Whisper); Groq's Hindi always wins,
 and Jarvis also gets the words in Hindi script, so song and film names are right. Jarvis answers in English, but
-Hindi it quotes (a song name, a WhatsApp message) is spoken by the Hindi voice. Text you dictate is sent exactly as
+Hindi it quotes (a song name, a WhatsApp message) is spoken by the Hindi voice. AssemblyAI knows only English, so
+a sentence with Hindi in it is heard by Groq alone: keep the Groq key set if you speak Hindi or Hinglish. Text you dictate is sent exactly as
 spoken.
 
 Try: *"WhatsApp kholo"*, *"Chrome band karo"*, *"awaaz badhao"*, *"workspace 5 pe jao aur wahan WhatsApp open
@@ -444,7 +444,10 @@ Jarvis never types passwords, card numbers or codes. Shopping stops at search an
   *"search … on maps"*
 - *"check my email"*, *"read my unread emails"*, *"read the third mail"*, *"what's on my calendar today"*
 - *"write a mail to Rahul about tomorrow's class"*: Gmail's compose is filled and read back; sending always asks.
-- On a YouTube video: *"play at 1.5x speed"*, *"skip forward 10 seconds"*, *"skip the ad"*
+- A song by name: *"play Kesariya song"*, *"open YouTube Music and play Kesariya"*, *"play Believer on YouTube"*:
+  Jarvis finds it, opens it in its own tab and starts it (it says so only when it is really playing). *"Open
+  YouTube Music"* opens the site.
+- On a YouTube or YouTube Music video: *"play at 1.5x speed"*, *"skip forward 10 seconds"*, *"skip the ad"*
 - In a call: *"mute me"*, *"turn off my camera"*, *"admit them"*, *"raise my hand"*, *"leave the call"* *(asks)*,
   *"end the call for everyone"* *(asks; only as host)*, *"read the chat box of this meet"*
 

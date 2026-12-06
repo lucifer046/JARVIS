@@ -160,6 +160,38 @@ def _share(t: str):
     return None
 
 
+# ---------- songs (F333) ----------
+
+# words after "play" that mean the player, not a song's name: they stay media controls (rules.MEDIA) or go to Claude
+_NOT_A_SONG = re.compile(r"(?:the |a |this |that |some |my )?(?:music|song|songs|video|it|something|anything)"
+                         r"|(?:the |a )?(?:next|previous|last|same|another|other|new|this|that|any|some|my|the|a)"
+                         r"|(?:the )?(?:first|second|third|fourth|fifth|last|\d\w*) (?:search )?(?:result|link|video|"
+                         r"song|one).*")
+
+
+def _song(query: str, site: str):
+    """("music.play", …) for a real song name, or None (the player, a result number, nothing)."""
+    query = re.sub(r"^(?:the )?song ", "", query).removesuffix(" songs").removesuffix(" song").strip()
+    if not query or _NOT_A_SONG.fullmatch(query):
+        return None
+    return "music.play", {"query": query, **({"site": "youtube"} if site == "youtube" else {})}
+
+
+def _music(t: str):
+    """F333 (12-06 13:19): "open YouTube Music and play <song>" was read as a file called "youtube music and play
+    …". YouTube Music opens as a site; a song by name is music.play. A bare "play <name>" without "song" or a site
+    is left to Claude, which has the same action (it could be a game or a video)."""
+    if re.fullmatch(r"(?:open|launch|start|go to) (?:the )?youtube music(?: app)?", t):
+        return "browser.open", {"url": "music.youtube.com"}
+    if found := re.fullmatch(r"(?:open|launch|go to) (?:the )?(youtube music|youtube)(?: app)? and play (.+)", t):
+        return _song(found.group(2), "music" if found.group(1) == "youtube music" else "youtube")
+    if found := re.fullmatch(r"play (.+?) (?:on|in|from) (youtube music|youtube)", t):
+        return _song(found.group(1), "music" if found.group(2) == "youtube music" else "youtube")
+    if found := re.fullmatch(r"play (?:the )?song (.+)|play (.+?) songs?", t):
+        return _song(found.group(1) or found.group(2), "music")
+    return None
+
+
 def match(t: str, text: str):
-    """The first web rule that fits: browser, site skills, then screen sharing."""
-    return _browser(t, text) or _skills(t) or _share(t)
+    """The first web rule that fits: browser, songs, site skills, then screen sharing."""
+    return _browser(t, text) or _music(t) or _skills(t) or _share(t)

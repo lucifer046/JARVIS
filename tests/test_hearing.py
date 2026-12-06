@@ -481,3 +481,48 @@ def test_an_english_turn_asks_nothing_more(monkeypatch):
         return await whisper.hindi_heard()
 
     assert asyncio.run(turn()) == "" and asked == [""]
+
+
+def test_a_few_words_only_groq_heard_in_a_short_clip_are_asked_not_obeyed(monkeypatch):
+    """F329 (seen on another computer): a 1.5 s noise clip became "Windows Excel listening" via Groq alone and went
+    to the brain as a request. It is now unsure ("Did you say …?"); a command Jarvis knows still acts."""
+    heard, _ = two_ear_turn(monkeypatch, fake_cloud(""), {"text": "Windows Excel listening"})
+    assert heard.engine == "groq" and heard.unsure and "asked, not obeyed" in heard.note
+    first_init = listen.Listener.__init__
+
+    def knows_skip(self, *args, **kwargs):
+        """The daemon tells the listener which words are commands (F102); here only "skip" is."""
+        first_init(self, *args, **kwargs)
+        self.is_command = lambda text: text == "skip"
+    monkeypatch.setattr(listen.Listener, "__init__", knows_skip)
+    heard, _ = two_ear_turn(monkeypatch, fake_cloud(""), {"text": "skip"})
+    assert heard.engine == "groq" and not heard.unsure
+
+
+def test_groq_rests_after_three_slow_turns_in_a_row(monkeypatch):
+    """F328 (seen on another computer): Groq missed the 1.5 s wait five turns running and each turn paid it. After
+    SLOW_STREAK slow turns a confident cloud answer is used at once for GROQ_REST_S; an answer in time resets it."""
+    listener = listen.Listener(source_factory=FakeSource)
+    for _ in range(listen.SLOW_STREAK - 1):
+        listener._groq_was_slow()
+    assert listener.groq_rest_until == 0.0 and listener.groq_slow == listen.SLOW_STREAK - 1
+    listener._groq_was_slow()
+    assert listener.groq_rest_until > time.monotonic() + listen.GROQ_REST_S - 5 and listener.groq_slow == 0
+
+    async def resting_turn():
+        monkeypatch.setenv("ASSEMBLYAI_API_KEY", "test-key")
+        monkeypatch.setenv("GROQ_API_KEY", "groq-key")
+        monkeypatch.setattr(listen, "CloudSession", fake_cloud("open the notes", confidence=0.95))
+        monkeypatch.setattr(whisper, "TINY_CLIP_S", 0.0)  # the fake clip is short; a normal clip is wanted here
+
+        async def never(pcm, key, hints, timeout=4.0):
+            await asyncio.sleep(5)
+        monkeypatch.setattr(whisper, "transcribe", never)
+        await listener.start()
+        await asyncio.sleep(0.05)
+        started = time.monotonic()
+        heard = await listener.stop()
+        return heard, time.monotonic() - started
+
+    heard, took = asyncio.run(resting_turn())
+    assert heard.text == "open the notes" and "resting" in heard.referee and took < 1.0

@@ -41,6 +41,13 @@ UNSURE_BELOW = 0.55  # average cloud word confidence under this = "did you say �
 CLOSE_WAIT_S = 1.5  # F5: wait at most this long for old sessions to close before opening a new one
 RETRY_WAIT_S = 0.6  # F5: after "Too many concurrent sessions", wait this long and try once more
 SPEECH_PEAK_DB = -30  # quieter than this all the way through = nobody spoke (room noise only)
+# F329: a clip this short where only Groq found words (the cloud listened and heard none) is often noise that
+# Whisper turned into words ("Windows Excel listening", 1.5 s); a few words like that are asked about, not obeyed
+NOISE_CLIP_S, NOISE_WORDS = 2.0, 3
+# F328: Groq missed SECOND_WAIT_S this many turns in a row = it is slow right now; it then rests for GROQ_REST_S
+# (the cloud's confident text is used at once, as with stt.primary = cloud), and is waited for again after that
+SLOW_STREAK, GROQ_REST_S = 3, 300.0
+CLIPPING_PCT = 0.5  # more of the recording than this at full scale = the mic input is too loud (as capture.health)
 GRACE_S = 0.25  # D132: after Groq answers, the cloud gets this much longer to show a word before it is skipped
 SECOND_WAIT_S = 1.5  # F85: with the cloud's text in hand, Groq is waited for at most this long after release
 # F124 (11-21 20:39): "Maths ki class kal subah hai" (9.8 s, cloud 0.72) came from Groq at 1.6 s and was
@@ -70,6 +77,43 @@ class Heard:
     second: dict = field(default_factory=dict)  # Groq Whisper's answer: text, language, ms, junk (D132)
     referee: str = ""  # why this text was chosen ("both agree", "the cloud heard nothing" …)
     offline: bool = False  # F215: nothing heard because no speech service could be reached (no network)
+    reason: str = ""  # F330: why nothing was heard (UNHEARD_REASONS), "" when words were heard or none were said
+
+
+# F330: why a turn heard nothing, for the log, the spoken reply and the UI. On another computer every turn was
+# logged "heard '' via nothing" for a while with no reason: no AssemblyAI key, a hot mic input, Groq not asked
+UNHEARD_REASONS = ("no internet", "no speech key", "too quiet", "clipping", "speech service failed")
+UNHEARD_SAY = {  # what Jarvis says for each reason (plain words and what to do, D228)
+    "no internet": "Speech is unavailable: no internet.",
+    "no speech key": "I can't hear you: no speech key is set. Run jarvis first-run, or add one in Settings.",
+    "too quiet": "I heard only silence. Check that the right microphone is on and loud enough.",
+    "clipping": "Your microphone is too loud and the sound is distorted. Lower its input volume.",
+    "speech service failed": "The speech service failed. Please try again.",
+}
+
+
+def loud_enough(heard: Heard) -> bool:
+    """Did the recording get louder than SPEECH_PEAK_DB anywhere (someone spoke)? No audio counts as quiet.
+    F330: this was `(peak_db or -99) > -30`, and a peak of exactly 0.0 dB (full scale: a hot mic) is falsy, so
+    the loudest recordings were taken for silence and Groq was never asked ("heard '' via nothing")."""
+    peak = heard.mic.get("peak_db")
+    return peak is not None and peak > SPEECH_PEAK_DB
+
+
+def why_unheard(heard: Heard) -> str:
+    """F330: the reason an empty turn heard nothing (one of UNHEARD_REASONS), or "" when there was sound and the
+    engines answered but found no words in it. Checked in this order: the first true one is the real cause."""
+    if heard.offline:
+        return "no internet"
+    if not config.secret("ASSEMBLYAI_API_KEY") and not config.secret("GROQ_API_KEY"):
+        return "no speech key"
+    if not loud_enough(heard):  # the engines are not even asked below this
+        return "too quiet"
+    if heard.mic.get("clipping_pct", 0) > CLIPPING_PCT:
+        return "clipping"
+    if "failed" in heard.note:  # the cloud failed and Groq gave nothing either
+        return "speech service failed"
+    return ""
 
 
 def no_network(error: BaseException) -> bool:
@@ -100,6 +144,8 @@ class Listener:
         self.audio = bytearray()
         self.started = 0.0
         self.released = 0.0  # when the key came up (timings are measured from here)
+        self.groq_slow = 0  # F328: turns in a row Groq didn't answer within SECOND_WAIT_S
+        self.groq_rest_until = 0.0  # F328: until then (monotonic) Groq isn't waited for when the cloud is sure
         self.warm: CloudSession | None = None  # the last turn's session, kept open for the next turn
         self.warm_closer: asyncio.Task | None = None  # closes it after stt.keep_open_s
         self.closing: set[asyncio.Task] = set()  # F5: sessions still saying goodbye; a new one waits for them
@@ -271,7 +317,8 @@ class Listener:
         self.source = None
         words: list[dict] | None = None
         cloud_offline = False  # F215: the cloud failed because the network is down
-        loud_enough = (heard.mic.get("peak_db") or -99) > SPEECH_PEAK_DB  # quieter all through = nobody spoke
+        cloud_empty = False  # F329: the cloud listened to the whole clip and found no words in it
+        loud = loud_enough(heard)  # quieter all through = nobody spoke
 
         # 1. the cloud, if it was asked for and is (or becomes) connected in time
         if self.connecting:
@@ -279,7 +326,7 @@ class Listener:
                 await asyncio.wait_for(asyncio.shield(self.connecting), timeout=2.0)
                 keep = float(config.get("stt.keep_open_s")) > 0
                 result = await self.session.finish(timeout=float(config.get("stt.final_timeout_s")),
-                                                   expect_speech=loud_enough, keep=keep, enough=self._enough(second))
+                                                   expect_speech=loud, keep=keep, enough=self._enough(second))
                 if keep:
                     self._keep(self.session)
                 elif self.session.closing:  # closing in the background: the next connect waits for it (F5)
@@ -288,6 +335,7 @@ class Listener:
                 heard.timings["cloud_connect"] = self.session.connect_ms
                 heard.timings["final_after_release"] = round((time.perf_counter() - released) * 1000, 1)
                 heard.timings["cloud_final"] = heard.timings["final_after_release"]
+                cloud_empty = not result["text"]
                 if result["text"]:
                     heard.text, heard.engine, heard.confidence = result["text"], "cloud", result["confidence"]
                     words = result["words"]
@@ -305,6 +353,7 @@ class Listener:
             words = await self._referee(heard, second, words)
         # F215: nothing heard and no engine could be reached: the turn says "unavailable", not "didn't catch that"
         heard.offline = not heard.text and cloud_offline and (second is None or heard.second.get("offline", False))
+        heard.reason = "" if heard.text else why_unheard(heard)
 
         # 2. names and confidence (layers L4 + L5)
         heard.raw = heard.text
@@ -315,12 +364,21 @@ class Listener:
             # only a cloud-only answer can be "unsure": a Groq or agreed answer has no word confidence to doubt
             heard.unsure = heard.engine == "cloud" and heard.confidence is not None \
                 and heard.confidence < UNSURE_BELOW
+            # F329: ... except a few words only Groq found in a short clip the cloud heard as silence: likely noise.
+            # A command Jarvis knows ("skip", "pause") still acts: the cloud often misses one short word
+            known = self.is_command is not None and self.is_command(heard.text)
+            if heard.engine == "groq" and cloud_empty and heard.audio_s < NOISE_CLIP_S \
+                    and len(heard.text.split()) <= NOISE_WORDS and not known:
+                heard.unsure = True
+                heard.note = heard.note or "only Groq heard words in a short clip: asked, not obeyed"
         # Kayra bug B9: always log what was heard, how, and how fast
         logger.info("heard %r via %s (conf %s, %.1f s audio, %s ms after release)%s%s%s", heard.text,
                     heard.engine or "nothing", heard.confidence, heard.audio_s,
                     heard.timings.get("final_after_release"),
                     f" repaired {heard.repaired}" if heard.repaired else "", f" — {heard.note}" if heard.note else "",
                     f" [referee: {heard.referee}]" if heard.referee else "")
+        if heard.reason:  # F330: "via nothing" alone said nothing about why
+            logger.warning("heard nothing: %s", heard.reason)
         return heard
 
     # ---------- the second ear (D132) ----------
@@ -342,7 +400,7 @@ class Listener:
     def _ask_second(self, heard: Heard) -> asyncio.Task | None:
         """Start Groq Whisper on the whole recording, unless switched off, keyless or silent."""
         key = config.secret("GROQ_API_KEY")
-        loud = (heard.mic.get("peak_db") or -99) > SPEECH_PEAK_DB
+        loud = loud_enough(heard)
         if not config.get("stt.second_engine") or not key or not loud \
                 or len(self.audio) < 9600:  # under 0.3 s: too short for Whisper to say anything useful
             return None
@@ -373,10 +431,12 @@ class Listener:
         heard.cloud = cloud_text
         answer = bool(cloud_text) and self.is_answer is not None and self.is_answer(cloud_text)
         groq_first = str(config.get("stt.primary")) == "groq"  # owner's choice 2026-11-21: Groq is the main ear
-        if answer or (not groq_first and not whisper.need_second(cloud_text, confidence, heard.audio_s)):
+        resting = groq_first and time.monotonic() < self.groq_rest_until  # F328: Groq has been slow lately
+        if answer or ((not groq_first or resting) and not whisper.need_second(cloud_text, confidence, heard.audio_s)):
             # the fast path: act on the cloud now; Groq's answer is only written to the measurement log.
             # F50: a plain yes/no to an open question too (short words always score low with the cloud)
-            heard.referee = "an answer to the open question" if answer else "the cloud was confident"
+            heard.referee = "an answer to the open question" if answer else \
+                "Groq is resting after slow answers" if resting else "the cloud was confident"
             asyncio.create_task(self._log_later(heard, second))
             return words
         start = time.perf_counter()
@@ -393,9 +453,12 @@ class Listener:
             if slow:
                 logger.warning("Groq Whisper slow: no answer %.1f s after release; the cloud's text is used",
                                time.perf_counter() - self.released)
+                self._groq_was_slow()
             else:
                 logger.warning("Groq Whisper failed: %s: %s", type(error).__name__, error)
             answer = {"offline": True} if not slow and no_network(error) else None  # F215
+        if not slow:
+            self.groq_slow = 0  # an answer in time (or a plain failure) ends a slow streak
         heard.timings["second_wait"] = round((time.perf_counter() - start) * 1000, 1)
         heard.second = answer or {}
         pick = whisper.choose_groq_first(cloud_text, confidence, answer, self.is_command) if groq_first \
@@ -415,6 +478,15 @@ class Listener:
         else:
             self._measure(cloud_text, confidence, heard)
         return words if heard.engine in ("cloud", "both") and heard.text == cloud_text else None
+
+    def _groq_was_slow(self) -> None:
+        """F328: count a turn Groq didn't answer in time; SLOW_STREAK in a row and it rests for GROQ_REST_S.
+        On another computer Groq missed the 1.5 s wait five turns running, and each turn paid the full wait."""
+        self.groq_slow += 1
+        if self.groq_slow >= SLOW_STREAK:
+            self.groq_slow, self.groq_rest_until = 0, time.monotonic() + GROQ_REST_S
+            logger.warning("Groq Whisper was slow %d turns in a row; the cloud's confident text is used for %.0f s",
+                           SLOW_STREAK, GROQ_REST_S)
 
     async def _log_later(self, heard: Heard, second: asyncio.Task) -> None:
         """Fast path: once Groq answers, write both engines' text to the measurement log (nothing else changes)."""

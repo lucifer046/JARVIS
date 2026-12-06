@@ -38,11 +38,11 @@ DEFAULTS = {
     "stt": {"final_timeout_s": 1.2, "keep_open_s": 30, "second_engine": True,
             "second_timeout_s": 3.0, "tail_s": 0.3, "trust_above": 0.75, "primary": "groq"},
     # ui.port: web UI on http://jarvis.localhost:<port> (a free one if busy; D223: 28653 is registered to no service
-    # and below 32768, where Linux starts handing out ports by itself); ui.chrome_profile: the Chrome
-    # profile the "Open full web UI" button uses (D101); ui.reader: which answer reader opens, quickshell (the D229
+    # and below 32768, where Linux starts handing out ports by itself; the window opens in Jarvis's own Chrome,
+    # D250, so ui.chrome_profile is gone); ui.reader: which answer reader opens, quickshell (the D229
     # trial: a Quickshell card beside the hover bot) or web (the D214 Chrome window); ui.reader_voice_send: a question
     # spoken into the reader's follow-up box is sent by itself when you stop (D235), instead of waiting for Enter
-    "ui": {"port": 28653, "chrome_profile": "Default", "reader": "quickshell", "reader_voice_send": False},
+    "ui": {"port": 28653, "reader": "quickshell", "reader_voice_send": False},
     # companion (v1.18, D102): the desktop character. enabled: show it at all; character jarvis | panda |
     # owl | penguin (D111); bubble: the speech bubble; sleep_animation: breathe while faded/asleep (~6 % CPU);
     # idle_opacity: how faded it gets; fade_after_s / sleep_after_s: quiet seconds before fading / sleeping;

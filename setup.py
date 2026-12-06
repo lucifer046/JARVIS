@@ -357,7 +357,9 @@ def install_whatsapp() -> None:
     print(f"Registered the WhatsApp host with Chrome: {HOST_MANIFEST}\n"
           "Now load the extension once, in the Chrome profile WhatsApp opens in (Profile 1):\n"
           "  1. open chrome://extensions in that profile and turn on Developer mode (top right)\n"
-          f"  2. Load unpacked -> {ROOT / 'extension' / 'jarvis-whatsapp'}\n"
+          "  2. drag this folder onto that page (it is hidden, so Chrome's Load unpacked picker may not show it;\n"
+          "     there: Load unpacked, Ctrl+L, paste the path, Enter):\n"
+          f"     {ROOT / 'extension' / 'jarvis-whatsapp'}\n"
           f"  3. check the ID is {WHATSAPP_EXTENSION_ID}, then reload the WhatsApp tab\n"
           "Check it with:  python usertests/whatsapp.py --health")
 

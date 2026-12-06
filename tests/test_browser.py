@@ -763,3 +763,100 @@ def test_browser_setup_is_on_the_browser_page_in_settings_and_in_the_bar_panel()
     from jarvis.ipc import web
 
     assert "browser" in web.PAGES  # the panel's "Open in web UI" opens the Browser page
+
+
+# ---------- F326: a Chrome app window must never get Jarvis's new tab ----------
+
+class FakeHyprland:
+    """Answers hyprctl like Hyprland: a list of windows, the focused one, and focuswindow changes the focus."""
+
+    def __init__(self, windows, active):
+        self.windows, self.active, self.focused = windows, active, []
+
+    def __call__(self, args):
+        """hyprctl's JSON output for one request."""
+        if args[0] == "clients":
+            return json.dumps(self.windows)
+        if args[0] == "activewindow":
+            return json.dumps(next(w for w in self.windows if w["address"] == self.active))
+        if args[:2] == ["dispatch", "focuswindow"]:
+            self.active = args[2].removeprefix("address:")
+            self.focused.append(self.active)
+        return ""
+
+
+WINDOWS = [{"address": "0xterm", "class": "kitty", "focusHistoryID": 0},
+           {"address": "0xwa", "class": "chrome-web.whatsapp.com__-Default", "focusHistoryID": 2},
+           {"address": "0xchrome", "class": "google-chrome", "focusHistoryID": 1}]
+
+
+def test_a_normal_chrome_window_is_put_in_front_while_a_tab_opens_and_focus_comes_back(chrome, monkeypatch):
+    """F326: the hidden WhatsApp app window of the same profile could take the new tab (Chrome then refuses the
+    group). A normal Chrome window is focused while the tab opens, and the terminal gets the focus back."""
+    hypr = FakeHyprland(WINDOWS, "0xterm")
+    monkeypatch.setattr(obu, "HYPRCTL", hypr)
+    monkeypatch.setattr(obu, "FOCUS_WAIT_S", 0)
+    seen = []
+    real = chrome.__call__
+    monkeypatch.setattr(obu, "RUN", lambda args, timeout: (seen.append(hypr.active) if "open-tab" in args else None,
+                                                           real(args, timeout))[1])
+    assert obu.open_tab("Default", "https://example.com")
+    assert seen == ["0xchrome"] and hypr.focused == ["0xchrome", "0xterm"]
+
+
+def test_no_window_moves_when_nothing_is_in_the_way(chrome, monkeypatch):
+    """F326: no flash in the usual case: no app window in that profile, or already in a normal Chrome window."""
+    other_profile = [{**w, "class": w["class"].replace("__-Default", "__-Profile_1")} for w in WINDOWS]
+    for windows, active in ((other_profile, "0xterm"), (WINDOWS, "0xchrome")):
+        hypr = FakeHyprland(windows, active)
+        monkeypatch.setattr(obu, "HYPRCTL", hypr)
+        assert obu.open_tab("Default", "https://example.com") and hypr.focused == []
+
+
+def test_a_refused_tab_group_opens_the_tab_through_chrome_and_takes_it(chrome, monkeypatch):
+    """F326 (seen on another computer): "Grouping is not supported by tabs in this window." The tab is opened by
+    Chrome itself, which always uses a normal window, then claimed into the Jarvis group."""
+    real, launched = chrome.__call__, []
+
+    def refused(args, timeout):
+        if "open-tab" in args:
+            return 1, json.dumps({"error": {"message": "Grouping is not supported by tabs in this window."}}), ""
+        return real(args, timeout)
+
+    def chrome_opens(args):
+        launched.append(args)
+        chrome.user["Default"].insert(0, {"id": 77, "title": "Example", "url": args[-1]})
+
+    monkeypatch.setattr(obu, "RUN", refused)
+    monkeypatch.setattr(obu, "LAUNCH", chrome_opens)
+    assert obu.open_tab("Default", "https://example.com") == 77
+    assert launched[0][-1] == "https://example.com" and "--profile-directory=Default" in launched[0]
+    assert ["claim-tab", "--tab-id", "77"] == [c for c in chrome.calls if "claim-tab" in c][0][1:4]
+    # and when Chrome opens nothing either, the reason is said in plain words
+    monkeypatch.setattr(obu, "LAUNCH", lambda args: None)
+    monkeypatch.setattr(obu, "CHROME_TAB_WAIT_S", 0.6)
+    with pytest.raises(obu.Unavailable, match="open a normal Chrome window"):
+        obu.open_tab("Default", "https://example.com")
+
+
+def test_the_whatsapp_host_is_registered_from_the_web_ui_and_can_be_undone(tmp_path, monkeypatch):
+    """F331: setup.py --whatsapp was the only way to let Chrome talk to the extension. browser.whatsapp_host does it
+    through the gate (the web UI's Allow button); undo puts the file back as it was."""
+    monkeypatch.setattr(actions, "CHROME_HOSTS", tmp_path / "hosts")
+    spec = registry.get("browser.whatsapp_host")
+    before = spec.snapshot({})
+    spec.run({})
+    written = json.loads((tmp_path / "hosts" / actions.WHATSAPP_HOST_FILE).read_text())
+    assert written["path"].endswith("extension/jarvis-whatsapp/host.py") and spec.verify({}, None)
+    assert written["allowed_origins"] == [f"chrome-extension://{actions.WHATSAPP_EXTENSION_ID}/"]
+    spec.undo({}, before)
+    assert not (tmp_path / "hosts" / actions.WHATSAPP_HOST_FILE).exists() and spec.risk == "change"
+
+
+def test_the_whatsapp_folder_opens_to_be_dragged_in(chrome, monkeypatch):
+    """F331: the extension's folder is hidden and Chrome's picker may not open; "folder" shows it in the file
+    manager, to drag onto chrome://extensions."""
+    launched = []
+    monkeypatch.setattr(obu, "LAUNCH", launched.append)
+    said = registry.get("browser.setup").run({"profile": "Default", "page": "folder"})
+    assert launched == [["xdg-open", str(actions.WHATSAPP_EXTENSION)]] and "Drag it" in said
