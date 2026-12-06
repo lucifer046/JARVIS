@@ -115,7 +115,7 @@ function move(event) {
 .chart { position: relative; }
 svg { width: 100%; display: block; overflow: visible; }
 .grid line { stroke: var(--line); }
-.grid text { font-size: 10px; fill: var(--ink-3); }
+.grid text { font-size: 11px; fill: var(--ink-3); }
 .grid .unit { font-weight: 600; }
 .line { fill: none; stroke-width: 2.6; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .cursor { stroke: var(--ink-3); stroke-dasharray: 3 3; }

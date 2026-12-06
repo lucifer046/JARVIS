@@ -1,9 +1,11 @@
 """`jarvis doctor` and `jarvis first-run` (v1.29, D240): is this computer ready for Jarvis, and the first setup.
 
     python run.py doctor        every check, each with its fix; exit code 1 when one failed
-    python run.py first-run     the wizard after install.sh: doctor, Claude, the hearing keys, the microphone, your
-                                name and words, the voice, the safety level, then Jarvis starts. Every step can be
-                                skipped; run it again any time (done steps are remembered and offered again)
+    python run.py first-run     the wizard after install.sh, few questions (D252): doctor, Claude (only if it isn't
+                                ready), the hearing keys, the microphone, your name (only if your account has none),
+                                then Jarvis starts. Voice and safety level keep their defaults (changed in Settings)
+    python run.py first-run --full   every step with its question: also your words, the voice and the safety level;
+                                each step can be skipped or done again
 
 Split out of cli.py (its size limit); cli.py runs these. The wizard's questions go through `ask` and `secret`
 (input and getpass), so tests answer them; nothing in it changes the machine except what each step says.
@@ -12,6 +14,7 @@ Split out of cli.py (its size limit); cli.py runs these. The wizard's questions 
 import getpass
 import json
 import os
+import pwd
 import shutil
 import subprocess
 import sys
@@ -231,9 +234,13 @@ def _systemctl(*args: str) -> str:
 
 # ---------- the first-run wizard ----------
 
-STEPS = ("doctor", "claude", "keys", "microphone", "you", "voice", "safety", "start")
+# D252: the wizard asks only what Jarvis can't work without or can't find out itself (about 4 questions instead of
+# about 17). Everything else keeps a sensible default, said in one line, and is changed in Settings or with --full
+STEPS = ("doctor", "claude", "keys", "microphone", "name", "defaults", "start")
+FULL_STEPS = ("doctor", "claude", "keys", "microphone", "you", "voice", "safety", "start")
 TITLES = {"doctor": "Checking this computer", "claude": "Claude, Jarvis's brain",
           "keys": "Hearing: the two speech services' keys", "microphone": "Your microphone",
+          "name": "Your name", "defaults": "Voice and safety level",
           "you": "Your name and the words Jarvis must hear right", "voice": "Jarvis's voice",
           "safety": "How often Jarvis asks first", "start": "Starting Jarvis"}
 KEY_HELP = {"ASSEMBLYAI_API_KEY": "AssemblyAI (live captions; free key at assemblyai.com/dashboard)",
@@ -257,19 +264,30 @@ def load_done() -> dict:
         return {}
 
 
-def cmd_first_run(ask=input, secret=getpass.getpass, steps=STEPS) -> int:
-    """Walk through the steps. `ask` / `secret` read an answer (input / getpass; tests give their own)."""
-    print(f"Jarvis {__version__}: first run. Enter goes on, s skips a step, q stops (run  jarvis first-run  again "
-          "any time).")
+def cmd_first_run(ask=input, secret=getpass.getpass, steps=None, full: bool = False) -> int:
+    """Walk through the steps. `ask` / `secret` read an answer (input / getpass; tests give their own).
+    The short wizard (D252) goes straight through and passes over steps done before; `full` asks before each step
+    whether to do it (s skips, q stops) and offers done steps again."""
+    steps = steps or (FULL_STEPS if full else STEPS)
+    print(f"Jarvis {__version__}: first run. " + ("Enter goes on, s skips a step, q stops." if full else
+          "Only a few questions; Enter keeps what is shown, Ctrl+C stops. (jarvis first-run --full asks about "
+          "everything.)"))
     done = load_done()
     for number, step in enumerate(steps, 1):
         print(f"\n[{number}/{len(steps)}] {TITLES[step]}")
-        prompt = "  Done before: again? [y/N] " if step in done else "  Enter to start, s to skip: "
-        answer = ask(prompt).strip().lower()
-        if answer == "q":
-            break
-        if (step in done and answer != "y") or answer == "s":
-            continue
+        if not full:
+            # 1. short: no "Enter to start" before each step; a step done before is passed over (doctor and start
+            #    always run: they only check and start)
+            if step in done and step not in ("doctor", "start"):
+                print("  done before (jarvis first-run --full to change it)")
+                continue
+        else:
+            prompt = "  Done before: again? [y/N] " if step in done else "  Enter to start, s to skip: "
+            answer = ask(prompt).strip().lower()
+            if answer == "q":
+                break
+            if (step in done and answer != "y") or answer == "s":
+                continue
         try:
             finished = WIZARD[step](ask, secret)
         except (KeyboardInterrupt, EOFError):
@@ -359,6 +377,42 @@ def _microphone(ask, secret) -> bool:
     return health["verdict"] == "ok"
 
 
+def account_name() -> str:
+    """The full name on your Linux account ("Rekha Verma"), or "" when it has none (only a login name)."""
+    try:
+        return pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0].strip()
+    except (KeyError, OSError):
+        return ""
+
+
+def _name(ask, secret) -> bool:
+    """D252: your name for greetings, taken from your account when it has one; asked only when it hasn't."""
+    if config.get("user.name"):
+        print(f"  Hello, {config.user_name()}.")
+        return True
+    if found := account_name():
+        config.set_value("user.name", found)
+        print(f"  Hello, {found} (from your account; change it in Settings).")
+        return True
+    name = ask(f"  Your name (Enter keeps \"{config.user_name()}\"): ").strip()
+    if name:
+        config.set_value("user.name", name)
+    return True
+
+
+def _defaults(ask, secret) -> bool:
+    """D252: the voice and the safety level keep their defaults; one line says what they are and where to change
+    them, instead of three or more questions a new user can't answer yet."""
+    from jarvis.tts import engine
+
+    model = engine.current()
+    sound = ("Supertonic 3" if model == "supertonic" else "Phonon 31M") if model else "no voice model yet"
+    print(f"  Voice: {config.get('voice.name')} ({sound}), speed {config.get('voice.speed')}. Safety level: "
+          f"{config.get('safety.level')} ({LEVELS.get(str(config.get('safety.level')), '')}).")
+    print("  Change them any time in the web UI's Settings, or with: jarvis first-run --full")
+    return True
+
+
 def _you(ask, secret) -> bool:
     """How Jarvis greets you, and names it must hear right (contacts, chats, apps: stt/repair.py's vocabulary)."""
     from jarvis.stt import repair
@@ -438,5 +492,5 @@ def _start(ask, secret) -> bool:
     return done.returncode == 0
 
 
-WIZARD = {"doctor": _doctor, "claude": _claude, "keys": _keys, "microphone": _microphone, "you": _you,
-          "voice": _voice, "safety": _safety, "start": _start}
+WIZARD = {"doctor": _doctor, "claude": _claude, "keys": _keys, "microphone": _microphone, "name": _name,
+          "defaults": _defaults, "you": _you, "voice": _voice, "safety": _safety, "start": _start}

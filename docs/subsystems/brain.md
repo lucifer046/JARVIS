@@ -35,7 +35,7 @@ Why this beats both originals:
 
 > **D148 (2026-11-21):** `brain.sonnet = false` pauses Sonnet: hard requests, escalation, the screen agent's second look and research reports all use Haiku, and no picture is asked for. Since F262 (2026-12-01) Haiku then also writes the full worked answer for the answer reader (D214) itself, with the same rules as Sonnet.
 
-> **D226 (2026-12-02):** questions have their own model and effort (`brain.question_model`, `brain.question_effort`; Settings → Brain → Questions). The triggers below go to Sonnet only when it is chosen, and study questions do too; `brain.sonnet` now decides only the screen agent's second look and research. Each model is told what the other answered.
+> **D226 (2026-12-02):** questions have their own model and effort (`brain.question_model`, `brain.question_effort`; web UI: Jarvis → Brain → Questions). The triggers below go to Sonnet only when it is chosen, and study questions do too; `brain.sonnet` now decides only the screen agent's second look and research. Each model is told what the other answered.
 
 Triggers (any):
 1. Voice/typed "think harder", "solve this", "explain step by step".

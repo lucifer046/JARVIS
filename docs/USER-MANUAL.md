@@ -48,7 +48,7 @@ Setting up Jarvis takes about 20 minutes. Do the steps in this order; each one e
 | [1](#step-1-install-claude-code-and-sign-in) | Install Claude Code and sign in | everything Jarvis thinks about |
 | [2](#step-2-get-the-two-speech-keys) | Get the two speech keys | hearing you |
 | [3](#step-3-install-jarvis) | Install Jarvis | everything |
-| [4](#step-4-the-first-run-wizard) | Run the first-run wizard | your keys, mic, voice and safety level |
+| [4](#step-4-the-first-run-wizard) | Run the first-run wizard | your keys and a mic test (`--full`: everything) |
 | [5](#step-5-set-up-the-browser) | Set up the browser | websites, Gmail, Meet, research |
 | [6](#step-6-connect-whatsapp) | Connect WhatsApp *(optional)* | the WhatsApp assistant |
 | [7](#step-7-optional-extras) | Optional extras | the phone app, hand gestures, voice lock |
@@ -94,7 +94,7 @@ English accent) and **Groq Whisper** (Hindi and Hinglish). Both have free tiers.
 2. **Groq:** sign up at [console.groq.com](https://console.groq.com/keys), click **Create API Key** and copy it.
 3. Keep both at hand: the wizard in step 4 asks for them.
 
-You can add or change them later in the web UI → Settings → **You & keys** (the boxes are write-only: a saved key
+You can add or change them later in the web UI → You → **API keys** (the boxes are write-only: a saved key
 is never shown again). Keys are kept in your keyring, or in `~/.jarvis/config/secrets.env` readable by you only.
 
 ### Step 3: Install Jarvis
@@ -129,18 +129,20 @@ python run.py first-run     # the wizard
 
 ### Step 4: The first-run wizard
 
-`jarvis first-run` (install.sh starts it for you). It walks through:
+`jarvis first-run` (install.sh starts it for you). It asks only what Jarvis can't work without:
 
-1. **Checking this computer**: the doctor's checks, with fixes for anything missing.
-2. **Claude**: installed and signed in (step 1).
-3. **Keys**: paste the AssemblyAI and Groq keys (step 2).
-4. **Microphone**: say a sentence and see what was heard.
-5. **You**: your name, and names Jarvis must hear right (people, places, apps you say often).
-6. **Voice**: pick one of the 10 voices and hear it.
-7. **Safety level**: ask, task (recommended) or free (see [3. Safety](#3-safety)).
-8. **Start**: Jarvis starts, the character appears bottom-right, and the Jarvis icon appears in the bar.
+1. **Checking this computer**: the doctor's checks, with fixes for anything missing (no question).
+2. **Claude**: asked only when Claude isn't installed or signed in yet (step 1).
+3. **Keys**: paste the AssemblyAI and Groq keys (step 2). Enter skips one; with neither, Jarvis can't hear you.
+4. **Microphone**: press Enter, say a sentence, and see what was heard.
+5. **Your name**: taken from your computer account; asked only when the account has none.
+6. **Voice and safety level**: they keep their defaults (the voice chosen for this computer, and **task**: Jarvis
+   asks only for risky steps). One line says so; change them in Settings.
+7. **Start**: Jarvis starts, the character appears bottom-right, and the Jarvis icon appears in the bar.
 
-Any step can be skipped, and you can run the wizard again any time.
+Run it again any time: steps done before are passed over. **`jarvis first-run --full`** asks about everything,
+step by step (each can be skipped or done again): also the names Jarvis must hear right, the voice (hear each of
+the 10) and its speed, and the safety level (ask, task or free; see [3. Safety](#3-safety)).
 
 **Check:** press **Super+Z**, say *"what's my battery?"*, press **Super+Z** again. Jarvis answers out loud.
 
@@ -152,9 +154,8 @@ Use**. It only acts in the Chrome profiles where you add the extension, and only
 **The easy way: the Browser setup checklist.** It is in three places; use whichever is closest:
 
 - **The bar panel:** click the Jarvis icon in the bar → the **Browser** page (or press **7** in the panel).
-- **The web UI's Settings:** **Super+Shift+J** → **Settings** → the **Browser** tab.
-- **The web UI's Browser page:** **Work → Browser** → the **Browser setup** button (top right; a coral dot on it while
-  something is missing, and the checklist opens by itself then).
+- **The web UI:** **Super+Shift+J** → **Browser** → **Setup** in the sidebar. The Browser page's **Setup** button (top
+  right) goes there too; it has a coral dot, and the page a warning line, while something is missing.
 
 Each step has a light (lit = done):
 
@@ -189,11 +190,11 @@ sends replies only after your yes. It works in **WhatsApp Web inside Google Chro
 so it needs the browser from step 5.
 
 1. **Pick the Chrome profile WhatsApp will live in** (a profile called *Profile 1* is used by default; the
-   checklist's WhatsApp step has a switch for it). Open WhatsApp Web in that profile (the checklist's **Open WhatsApp
+   web UI's WhatsApp → **Setup** checklist has a switch for it). Open WhatsApp Web in that profile (the checklist's **Open WhatsApp
    Web** button, or [web.whatsapp.com](https://web.whatsapp.com)) and sign in: on your phone, WhatsApp → Settings →
    Linked devices → Link a device, and scan the QR code. Keeping WhatsApp as an app window helps: Chrome's ⋮ menu →
    **Cast, save and share → Install page as app**.
-2. **Let Chrome talk to Jarvis** (once): in the **Browser setup** checklist's WhatsApp step, click **Allow** (the
+2. **Let Chrome talk to Jarvis** (once): in WhatsApp → **Setup**, click **Allow** (the
    bar panel does it when you press **Extensions page**). Or, in the Jarvis folder: `python setup.py --whatsapp`.
 3. **Load the extension** into that profile. Click **Open extensions** (in the bar panel: **Extensions page**): a
    window of that profile opens on `chrome://extensions`. Then:
@@ -205,9 +206,9 @@ so it needs the browser from step 5.
    - reload the WhatsApp tab. The checklist turns green by itself within a few seconds.
    - If **Load unpacked** shows no window at all, run `jarvis doctor`: its **file picker** line says what is wrong
      and how to fix it.
-4. **Check the connection:** the web UI → Settings → **WhatsApp** shows **WhatsApp connected**. Or run
+4. **Check the connection:** the web UI → WhatsApp → **Setup** shows **connected**. Or run
    `python usertests/whatsapp.py --health`.
-5. **Choose your community** in Settings → WhatsApp:
+5. **Choose your community** in WhatsApp → Community & groups:
    - type its name (fancy fonts are fine) and press **Switch**;
    - press **1. Find my community**: Jarvis looks through your chats. If several match, or none, pick yours from the
      list WhatsApp shows;
@@ -231,8 +232,8 @@ Good to know:
 | **Hand gestures** | `python setup.py --gesture`, then *"turn on hand gestures"*: [16](#16-hand-gestures-and-hands-free) |
 | **Your voice only** | `python run.py enrol` (read 6 sentences), for hands-free when it returns |
 | **Screen sharing** | *"set up screen sharing"* once, so Jarvis answers the screen picker itself |
-| **Speaking up by itself** | Settings → Day → Speaking up: On |
-| **Phone notifications (ntfy)** | install ntfy on the phone, subscribe to a private topic, put it in Settings → You & keys |
+| **Speaking up by itself** | Your day → Speaking up: On |
+| **Phone notifications (ntfy)** | install ntfy on the phone, subscribe to a private topic, put it in You → API keys |
 
 ### Starting and stopping
 
@@ -267,7 +268,7 @@ Press **Super+Z**, speak, press **Super+Z** again. The character shows *listenin
 | **Super+Shift+J** | open the web UI |
 | **Super+Shift+R** | open or close the answer reader |
 
-Change them in the web UI → Settings → **Shortcuts**: click Change and press the new keys (or type them, like
+Change them in the web UI → Jarvis → **Shortcuts**: click Change and press the new keys (or type them, like
 "Super + Alt + R"). A shortcut needs Super, Ctrl or Alt, and one already used by Omarchy or another Jarvis key is
 refused with what uses it. A new key works at once.
 
@@ -291,7 +292,7 @@ karo"*.
 
 - Speak right after pressing the key. Pauses are fine: the key ends the turn, not silence. The mic stays open
   0.3 s after the second press, so your last word isn't cut.
-- Add names you use often to your **name list** (Settings → Hearing, or `~/.jarvis/config/vocab.txt`).
+- Add names you use often to your **name list** (Jarvis → Hearing, or `~/.jarvis/config/vocab.txt`).
 - If a name comes out wrong, say *"no, I said Rekha"*. It is remembered.
 - If Jarvis isn't sure what it heard, it asks *"Did you say …?"* before doing anything.
 
@@ -323,7 +324,7 @@ shortcut or Claude. It checks the action, runs it, verifies it worked and logs i
 
 ### Safety levels
 
-Change it in the web UI (Settings → Safety, or the shield in the top bar), by voice, or with
+Change it in the web UI (Safety → Level & audit), by voice, or with
 `python run.py ctl level task`. Only you can change it, and it stays after a restart.
 
 | Level | What happens |
@@ -348,7 +349,7 @@ phone (with your fingerprint). A question lasts 5 minutes and approves exactly w
   settings, Wi-Fi, files. If the last thing can't be undone (a closed window, typed text), Jarvis says so instead of
   undoing something older.
 - **Stop everything:** Super+A or *"stop everything"*. What already happened stays done.
-- **Audit log:** web UI → Settings → Safety. What was done, who asked, the decision and why; never the contents of
+- **Audit log:** web UI → Safety → Level & audit. What was done, who asked, the decision and why; never the contents of
   what was typed.
 - **Dry run:** *"dry run on"* and Jarvis only says what each request would do. *"dry run off"* to act again.
 
@@ -409,7 +410,7 @@ disk space is left"*, *"what's my IP address"*, *"which Wi-Fi am I on"*, *"what'
 **The screen agent.** When there are no words to find (an icon, an empty search box, a dialog, another app), Jarvis
 looks at the screen, glides the real pointer there so you can see it, clicks and checks, up to 8 steps. Try:
 *"click on the search bar"*, *"click on the search button and search lofi beats"*, *"join this meet"*. The first time
-after each start it asks *"May I send pictures of your screen to Claude?"* (Settings → Brain to stop asking).
+after each start it asks *"May I send pictures of your screen to Claude?"* (Safety → Privacy to stop asking).
 Password and bank windows are never sent.
 
 **Screen peek.** *"What's happening on workspace 2?"* is answered in words. *"Send me a screenshot of workspace 2"*
@@ -418,7 +419,7 @@ Password and bank windows are never sent.
 a screen share.
 
 **A question about your screen.** *"Solve the question on my screen"* sends one picture of your window to Claude,
-only after your yes (Settings → Brain → *Picture of your window*: ask, always or never).
+only after your yes (Safety → Privacy → *Pictures of your screen*: ask, always or never).
 
 ---
 
@@ -486,11 +487,11 @@ A community assistant for the WhatsApp groups you choose.
 - *"tag Rahul and say make the reel today"*, *"tag everyone and say …"*: real @mentions from the members list.
 - *"what did you reply today?"*: everything Jarvis sent, by itself or with your yes.
 
-**Watching.** With **Watch my groups** on (Settings → WhatsApp), Jarvis checks every few minutes. It speaks at once
+**Watching.** With **Watch my groups** on (WhatsApp → Community & groups), Jarvis checks every few minutes. It speaks at once
 only when someone tags or replies to you with something only you can answer; everything else comes as one round-up
 at most once an hour. During focus, a call or standby it waits and tells you afterwards.
 
-**Modes per group** (Settings → WhatsApp):
+**Modes per group** (WhatsApp → Community & groups):
 
 | Mode | Jarvis may … |
 |---|---|
@@ -515,7 +516,7 @@ Jarvis picks the fastest brain that can answer:
 2. **Learned shortcuts**: sentences Claude answered the same way 3 times (listed on the Memory page).
 3. **Claude Haiku**: everything else, through your `claude` login; about a second to the first words.
 4. **Questions** (assignments, quizzes, concepts, *"think step by step"*, *"solve this"*): the model you choose in
-   Settings → Brain → **Questions**: Haiku or Sonnet, effort low, medium or high (Sonnet and medium by default).
+   Jarvis → Brain → **Questions**: Haiku or Sonnet, effort low, medium or high (Sonnet and medium by default).
 
 In version 1 only Claude answers. If Claude can't (a usage limit, no internet), Jarvis says why, and rules and
 shortcuts keep working. *"Why did you do that?"* tells you which brain answered.
@@ -538,7 +539,7 @@ The reader is drawn by Quickshell, like the character. To use the older Chrome w
 ### Your own instructions
 
 Write how Jarvis should talk in `~/.jarvis/config/instructions.md` ("answer in one sentence"), and pick its manner
-(Jarvis or Plain) in Settings → Brain. Safety rules can't be changed this way.
+(Jarvis or Plain) in Jarvis → Brain. Safety rules can't be changed this way.
 
 ---
 
@@ -546,7 +547,7 @@ Write how Jarvis should talk in `~/.jarvis/config/instructions.md` ("answer in o
 
 Jarvis counts your **work** (your **Work** Chrome profile; WhatsApp never counts) and your **study** (your **Study**
 profiles, lectures, PDFs, notes, Obsidian, Anki, and any window whose title has a study word). Anything unclear is
-judged by its app and title. Settings → **Day** (or the phone's Work and study) holds all of it.
+judged by its app and title. **Your day** in the web UI (or the phone's Work and study) holds all of it.
 
 ### Work limit
 
@@ -593,7 +594,7 @@ When today's study is behind your goal (2 hours by 22:00 by default), Jarvis off
 
 ### Speaking up by itself
 
-Off until you turn it on (Settings → Day, or `routines.proactive`). Then Jarvis brings up, in its own voice: a
+Off until you turn it on (Your day, or `routines.proactive`). Then Jarvis brings up, in its own voice: a
 morning greeting with the briefing, "welcome back" with what came in, a break after 90 minutes, a note after 1 AM,
 an offer after the same thing fails three times, battery, disk and heat warnings, deadlines, coding agents waiting,
 habits (*"you usually open WhatsApp around this time"*) and a weekly review. Each kind can be turned off on its own.
@@ -647,7 +648,7 @@ writes a report with sources (web UI → Research), and tells you when it's read
 Telegram, Slack, Discord, Teams and others in the last 6 hours. It only reads, and never keeps the message text.
 
 **To your phone:** *"send buy milk to my phone"* sends a notification through the **ntfy** app. Once: install ntfy,
-subscribe to a topic only you know, and put it in Settings → You & keys → ntfy topic.
+subscribe to a topic only you know, and put it in You → API keys → ntfy topic.
 
 ---
 
@@ -712,12 +713,18 @@ Tailscale, never the open internet.
    [jarvis-android-arm64.apk](https://github.com/lucifer046/JARVIS/releases/latest/download/jarvis-android-arm64.apk)
    from the latest release, open it, and allow installs from your browser or file manager once. (From the code
    instead: connect the phone by USB with USB debugging on, then `python usertests/phone_app.py --install`.)
-2. **Turn on phone access** (off by default): the bar panel's **Phone** page, web UI → Settings → Devices,
+2. **Turn on phone access** (off by default): the bar panel's **Phone** page, web UI → Phone,
    *"turn on phone access"*, or `python run.py phone on`.
 3. **Pair:** **Pair a phone** on the same pages (or `python run.py phone pair`), scan the QR with the app within 2
    minutes, check both screens show the same 6 digits, and confirm on the PC.
-4. **Away from home:** install Tailscale on the PC and the phone, signed in to the same account, and keep it on.
-5. **Firewall:** if ufw is on, Settings → Devices and `python run.py phone list` show the two commands to let phones
+4. **Away from home:** Tailscale on the PC and the phone, signed in to the same account, and kept on:
+   - **PC:** `sudo pacman -S --needed tailscale`, `sudo systemctl enable --now tailscaled` (it then starts at every
+     boot), `sudo tailscale up` and sign in at the link it prints. In the Tailscale admin console, **Disable key
+     expiry** for the PC so it never signs out.
+   - **Phone:** install Tailscale from the Play Store, sign in with the same account, and turn on Android's
+     **Always-on VPN** for it (Settings → Network & internet → VPN → Tailscale).
+   - **Check:** `tailscale status` on the PC lists the phone; the app connects on mobile data.
+5. **Firewall:** if ufw is on, the web UI's Phone page and `python run.py phone list` show the two commands to let phones
    in.
 
 *"turn off phone access"* stops it at once; *"forget my phone"* removes every paired phone.
@@ -784,21 +791,37 @@ The **footer** on every page: Turn on/off, Restart, Web UI, Log, History, Memory
 Open it with **Super+Shift+J**, "Jarvis" in the app launcher, a right-click on the bar icon, or `python run.py ui`.
 It runs in its own Chrome window at `http://jarvis.localhost:28653`, already logged in.
 
-| Group (bottom bar) | Pages |
-|---|---|
-| **Overview** | Jarvis's state, the last exchange, today's numbers, your day, open questions, the latest actions; the **HUD** button |
-| **Talk** | **Chat** (type, fix misheard words, full answers) · **History** (search everything, *Ask again*, *Wrong*, export) · **Speed** (how fast each turn was) |
-| **Work** | **Agents** · **Research** · **Browser** (profiles, Jarvis's tabs, screen sharing, recipes, and the **Browser setup** button) · **Tasks** (background tasks and diagnosis) |
-| **Memory** | what Jarvis remembers, learned shortcuts, corrected names |
-| **Settings** | **Settings** (Voice, Hearing, Brain, Day, WhatsApp, Safety, Devices, **Browser** (the setup checklist), Shortcuts, You & keys) · **About** (version, updates) |
+Every page is in the sidebar on the left, in three groups. A section with several pages opens them under itself.
 
-- **Left rail:** Stop, Text only, Standby, Hands-free, Gestures, Undo, and **Update** (see [15. Updates](#15-updates)).
-  A switch stays pressed in while it is on.
-- **Top bar:** type to Jarvis, its state, the safety level, the light/dark switch, and the bell for waiting
-  questions. **Install update** appears here when an update is ready.
-- **Talk knob:** the big round button at the end of the bottom bar.
-- **Colours** follow your character, in light and dark (Settings → You & keys to pin one).
-- **HUD:** a full-screen dashboard (Overview → HUD; Esc returns).
+| Group | Section | Pages |
+|---|---|---|
+| Deck | **Overview** | **Command**: the core (parts ready, Jarvis's state and live words; click it to talk) with panels left and right, joined to it by lines: today, your day, pulse, reply speed, parts, activity, and what waits for you · **Full-screen HUD** (Esc returns) |
+| | **Talk** | **Chat** (type, fix misheard words, full answers) · **History** (search everything, *Ask again*, *Wrong*, export) · **Speed** (how fast each turn was) |
+| | **Work** | **Coding agents** · **Research** · **Tasks & diagnostics** |
+| | **Memory** | what Jarvis remembers, learned shortcuts, corrected names |
+| Connected | **Browser** | **Pages & profiles** (profiles, Jarvis's tabs, screen sharing, recipes) · **Setup** (the checklist) |
+| | **WhatsApp** | **Community & groups** (community, groups and their modes, limits) · **Setup** (connecting WhatsApp Web) |
+| | **Phone** | phone access, pairing, paired phones |
+| Setup | **Safety** | **Level & audit** (the level, questions waiting, what Jarvis can do, the audit log) · **Privacy** (pictures of your screen) |
+| | **Jarvis** | **Voice** · **Hearing** · **Brain** · **Shortcuts** |
+| | **Your day** | the work limit, speaking up, briefing and wrap-up |
+| | **You** | **Profile & look** (name, desktop character, colours) · **API keys** · **About & updates** |
+
+- **Top bar:** only Jarvis's state and live words, the **palette** switch (Cyan, Bamboo, Ember, Ice), **Stop**,
+  **Undo**, **Modes** (Text only, Standby, Hands-free, Gestures) and **Talk**. **Install update** appears here when an
+  update is ready.
+- **Check for updates** at the bottom of the sidebar (it becomes **Install**): see [15. Updates](#15-updates).
+- **Footer:** where you are, the uptime, the version, the reply speed and the level, after the end of each page.
+- **Ctrl+K** (or **Jump to…** under the sections): go to any page or switch, or press Enter on *Ask Jarvis* to send
+  what you typed.
+- **Cards:** hover one and brackets snap onto its corners (on the Overview its line into the core lights up too).
+  A click on a card does nothing by itself.
+- **Removing asks first:** removing a phone, deleting a memory or a learned shortcut, removing a name, cancelling a
+  task, closing a coding agent or replacing a saved key shows a short "are you sure?" box. Cancel is the default.
+- **Colours:** four palettes, dark only: Cyan (Jarvis's), Bamboo (Panda's green), Ember (Owl's warm amber) and Ice
+  (Penguin's white-silver). They follow your character; the palette switch or You → Profile & look pins one. The
+  switch changes only the colours: the character itself is chosen in You → Profile & look.
+- **On a phone or a narrow window:** the sidebar is a drawer behind the menu button.
 - Data updates live, and after an update the page reloads itself (not while you are typing).
 
 ---
@@ -810,8 +833,8 @@ version 0.1.30, 3 changes. Shall I install it?"*
 
 **To check or install yourself:**
 - the bar panel's **Check for update** button, which turns into **Install update** when one is ready;
-- the web UI's **Update** key on the left rail (it becomes **Install**), or **Install update** in the top bar;
-- Settings → **About**: Check now, the changes in the new version, Update now;
+- the web UI's **Check for updates** at the bottom of the sidebar (it becomes **Install**), or **Install update** in the top bar;
+- You → **About & updates**: Check now, the changes in the new version, Update now;
 - *"is there a Jarvis update?"*, *"update Jarvis"*;
 - `jarvis update` (`--check` only looks).
 
@@ -877,7 +900,7 @@ In the web UI (Settings), the bar panel, the phone, by voice (voice, speed, safe
 | `ui.reader` | quickshell | the answer reader: quickshell or web |
 | `ui.port` | 28653 | the web UI's port |
 | `updates.check` | true | look for Jarvis updates by itself |
-| `keys.*` | Super+Z, A, Y … | the keyboard shortcuts (Settings → Shortcuts) |
+| `keys.*` | Super+Z, A, Y … | the keyboard shortcuts (Jarvis → Shortcuts) |
 | `user.name` | your login name | how Jarvis greets you |
 
 ### Your data
@@ -905,9 +928,9 @@ the safety gate stay on the laptop.
 | Super+Z does nothing | Is Jarvis running? The character is grey and asleep when it isn't: the bar panel's **Turn on**, or `systemctl --user restart jarvis`. Re-add the keys: `python setup.py --desktop`. |
 | It hears me wrong | Speak right after the key; add names to your list; say *"no, I said …"*. Check the mic: `python usertests/stt.py`. |
 | "Speech is unavailable: no internet." | Both speech engines are online. Typing still works: the web UI, the phone, or `python run.py ctl ask "…"`. |
-| "I can't answer that right now: …" | It says why (Claude not installed, signed out, or a usage limit). Settings → Brain → *Who can answer now*. Rules and shortcuts keep working. |
+| "I can't answer that right now: …" | It says why (Claude not installed, signed out, or a usage limit). Jarvis → Brain → *Who can answer now*. Rules and shortcuts keep working. |
 | The bar icon or panel is missing or old | `omarchy-restart-shell` (the bar reads its plugin files only when it starts), or `python setup.py --desktop`. |
-| "I can't control Chrome: Open Browser Use isn't installed there" | The Browser setup checklist (bar panel → Browser, or web UI → Settings → Browser) → **Add** next to that profile. |
+| "I can't control Chrome: Open Browser Use isn't installed there" | The Browser setup checklist (bar panel → Browser, or web UI → Browser → Setup) → **Add** next to that profile. |
 | WhatsApp says "not connected" | Is WhatsApp Web open in Chrome, in the profile with Jarvis's extension? Browser setup → WhatsApp lists what is missing; `python usertests/whatsapp.py --health` checks it. |
 | Screen sharing gets stuck | `python run.py share trace` shows where; *"set up screen sharing"* once if you haven't. |
 | WhatsApp doesn't answer | `python usertests/whatsapp.py --health`. |
@@ -916,7 +939,7 @@ the safety gate stay on the laptop.
 | The update button says "Can't update" | Hover it for the reason. A developer's copy (another branch or local changes) is never updated. |
 | An update went wrong | The old version comes back by itself. To go back by hand: *"undo the Jarvis update"* or `jarvis update --rollback`. |
 | Sound devices wrong after a crash | Start Jarvis once: it puts them back. |
-| Something odd happened | *"why did you do that?"*, the History page, the audit log (Settings → Safety), `~/.jarvis/logs/jarvis.log`. |
+| Something odd happened | *"why did you do that?"*, the History page, the audit log (Safety → Level & audit), `~/.jarvis/logs/jarvis.log`. |
 | General check | `jarvis doctor` |
 
 ---

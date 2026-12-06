@@ -34,22 +34,22 @@ def answers(*replies):
 
 def test_the_wizard_sets_your_name_words_and_level():
     ask = answers("", "Asha", "Rekha, PR team", "", "free")
-    assert firstrun.cmd_first_run(ask, steps=("you", "safety")) == 0
+    assert firstrun.cmd_first_run(ask, steps=("you", "safety"), full=True) == 0
     assert config.get("user.name") == "Asha" and config.get("safety.level") == "free"
     assert {"Rekha", "PR team"} <= set(repair.vocabulary())
     assert set(firstrun.load_done()) == {"you", "safety"}
 
 
 def test_a_done_step_is_skipped_unless_asked_again():
-    firstrun.cmd_first_run(answers("", "", "", "", "ask"), steps=("you", "safety"))
+    firstrun.cmd_first_run(answers("", "", "", "", "ask"), steps=("you", "safety"), full=True)
     ask = answers("", "")  # Enter at "again?" = no, for both
-    firstrun.cmd_first_run(ask, steps=("you", "safety"))
+    firstrun.cmd_first_run(ask, steps=("you", "safety"), full=True)
     assert all("again?" in q for q in ask.asked) and config.get("safety.level") == "ask"
 
 
 def test_skip_and_quit():
     ask = answers("s", "q")
-    assert firstrun.cmd_first_run(ask, steps=("you", "safety", "start")) == 0
+    assert firstrun.cmd_first_run(ask, steps=("you", "safety", "start"), full=True) == 0
     assert firstrun.load_done() == {} and len(ask.asked) == 2
 
 
@@ -134,3 +134,28 @@ def test_a_file_picker_that_points_at_a_removed_program_is_found(monkeypatch, tm
     (mine / "hyprland-portals.conf").write_text("[preferred]\norg.freedesktop.impl.portal.FileChooser=gnome;gtk\n")
     monkeypatch.setenv("GDK_BACKEND", "wayland,x11,*")
     assert "UnsetEnvironment=GDK_BACKEND" in firstrun.file_picker()[1]
+
+
+def test_the_short_wizard_asks_only_what_jarvis_needs(monkeypatch, capsys):
+    """D252: no "Enter to start" before each step; the name comes from the account; the voice and the safety level
+    keep their defaults and are said in one line. Only the keys and the mic's Enter are asked here."""
+    monkeypatch.setattr(firstrun, "account_name", lambda: "Rekha Verma")
+    monkeypatch.setattr(firstrun, "_microphone", lambda ask, secret: bool(ask("  Press Enter: ")) or True)
+    monkeypatch.setitem(firstrun.WIZARD, "microphone", firstrun._microphone)
+    ask, typed = answers(""), iter(["gsk-test-groq", ""])
+    steps = ("keys", "microphone", "name", "defaults")
+    assert firstrun.cmd_first_run(ask, lambda prompt: next(typed), steps=steps) == 0
+    assert len(ask.asked) == 1 and config.get("user.name") == "Rekha Verma"
+    assert config.get("safety.level") == "task" and "Settings" in capsys.readouterr().out
+    # a second run passes over what was done, asking nothing
+    again = answers()
+    assert firstrun.cmd_first_run(again, lambda prompt: "", steps=steps) == 0 and again.asked == []
+    assert set(firstrun.STEPS) - {"voice", "safety", "you"} == set(firstrun.STEPS)  # not in the short wizard
+
+
+def test_the_name_is_asked_only_when_the_account_has_none(monkeypatch):
+    monkeypatch.setattr(firstrun, "account_name", lambda: "")
+    ask = answers("Rahul")
+    assert firstrun._name(ask, None) and config.get("user.name") == "Rahul" and len(ask.asked) == 1
+    ask = answers()
+    assert firstrun._name(ask, None) and ask.asked == []  # set now: just a hello

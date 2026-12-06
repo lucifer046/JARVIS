@@ -92,7 +92,7 @@ function exportCsv() {
         <div v-for="t in turnPages.shown" :key="t.id" class="turn">
           <span class="faint mono">{{ clock(t.at) }}</span>
           <span class="text"><b>{{ t.text || "…" }}</b><span class="faint"> → {{ t.reply || t.status }}</span></span>
-          <span class="chip" :style="{ color: TIER_COLOURS[t.tier] || 'var(--ink-2)' }">{{ tierName(t.tier) }}</span>
+          <span class="chip tint" :style="{ color: TIER_COLOURS[t.tier] || 'var(--ink-2)' }">{{ tierName(t.tier) }}</span>
           <span class="stages inset" :title="`heard ${t.ms?.heard ?? '–'} · decided ${t.ms?.decided ?? '–'} · first words ${t.ms?.first_words ?? '–'} · total ${t.ms?.total} ms`">
             <span class="s heard" :style="{ width: ((t.ms?.heard || 0) / widest) * 100 + '%' }"></span>
             <span class="s speak" :style="{ width: (((t.ms?.first_words || 0) - (t.ms?.heard || t.ms?.decided || 0)) / widest) * 100 + '%' }"></span>

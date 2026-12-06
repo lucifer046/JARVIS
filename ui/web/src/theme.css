@@ -1,349 +1,289 @@
-/* Jarvis web UI theme (v1.8, light + dark since v1.19 fixes): warm cream + chocolate, skeuomorphic, fluid motion,
-   with an instrument-panel touch (D118): amber LEDs, monospace readouts, corner brackets on panels, a faint dot grid.
+/* Jarvis web UI theme: the command deck (D253). Dark only: near-black with a fine grid, cut-corner panels,
+   one lit "signal" colour and a "second" colour per character (skins.css), amber for "needs you", red for risk.
+   Readability (12-07): no text under 11px, muted text at least 7:1 on a panel, the dim colour never used for
+   text, words in Saira (normal width: the condensed cut was too thin at small sizes).
 
-   Surfaces feel physical: a light top edge (inset highlight), a soft deep shadow underneath,
-   and pressed states that sink. Every colour is a token below; pages and components use only these.
-   The tokens below are the base: cream light (the Owl's light look) and "Graphite Reactor" dark (Jarvis, D122).
-   Each character theme (D123: jarvis, owl, panda, penguin) changes some of them in skins.css, chosen by
-   <html data-skin> and <html data-theme> (jarvis.js keeps both set). Change colours here and in skins.css only.
-   Motion: one easing curve, short and calm; everything stops with "reduce motion" (bottom). */
+   Two layers of tokens:
+     1. The deck tokens (--void … --alert). skins.css sets them per character (<html data-skin>, set by
+        jarvis.js). New components (Panel, Core, Meter, App) use only these.
+     2. The older token names (--ink, --card-a, --coral …) mapped onto the deck, kept for the pages that are not
+        redrawn yet, so they already take the deck's colours. Remove a name once no page uses it.
+   Fonts are served from the build (@fontsource; the CSP forbids outside fonts): Chakra Petch for labels,
+   Saira for words, JetBrains Mono for numbers. Motion: two curves (arrive, snap); everything
+   stops under "reduce motion" (bottom). */
 
-@import "@fontsource-variable/inter";
+@import "@fontsource/saira/latin-400.css";
+@import "@fontsource/saira/latin-500.css";
+@import "@fontsource/saira/latin-600.css";
+@import "@fontsource/chakra-petch/latin-500.css";
+@import "@fontsource/chakra-petch/latin-600.css";
+@import "@fontsource/jetbrains-mono/latin-400.css";
+@import "@fontsource/jetbrains-mono/latin-500.css";
 
-/* ---------- light (default) ---------- */
+/* ---------- 1. deck tokens (Jarvis's arc cyan; the other characters in skins.css) ---------- */
 :root {
-  color-scheme: light;
-  /* page and big surfaces */
-  --page-glow: #f6f1ea;
-  --page-a: #e9e2d7;
-  --page-b: #e2d9cc;
-  --sheet-a: #f1ece4;
-  --sheet-b: #ebe4da;
-  /* cream: cards, plain panels, insets */
-  --cream-2: #f8f5f0;       /* plain panel (tooltips, chips, notes) */
-  --card-a: #f8f5f0;
-  --card-b: #f1ece4;
-  --cream-3: #e7dfd3;       /* sunken wells: inputs, tracks, insets */
-  --cream-edge: rgba(255, 255, 255, 0.85);
-  --btn-a: #fbf8f4;
-  --btn-b: #ece5db;
-  /* chocolate: top bar, rail, tab bar */
-  --bar-a: #3b2e26;
-  --bar-b: #2a201a;
-  --well: #1f1713;          /* the command pill sunk into the top bar */
-  --on-choc: #f3ece3;
-  --on-choc-2: #b7a89c;
-  /* knobs: the light round buttons that sit on the chocolate bars (avatar, bell, talk, active tab) */
-  --knob-a: #f8f2ea;
-  --knob-b: #dccfc1;
-  --knob-ink: #3b2e26;
-  /* strong: the one emphasised control in a group (dark buttons, chosen option, your chat bubble) */
-  --strong-a: #514035;
-  --strong-b: #2a201a;
-  --strong-ink: #f3ece3;
-  --strong-ink-2: #b7a89c;
-  /* text */
-  --ink: #2a211c;
-  --ink-2: #6e6158;
-  --ink-3: #a3958a;
-  --line: rgba(80, 55, 35, 0.08);  /* row dividers and chart gridlines */
-  --focus: #514035;
-  /* accents (charts, chips, states) */
-  --coral: #e0745e;
-  --coral-soft: rgba(224, 116, 94, 0.18);
-  --accent: #e0745e;     /* charts and trend lines: coral in light, cyan in dark */
-  --mint: #6fc2ab;
-  --mint-soft: #d6efe7;
-  --green: #4c9a67;
-  --green-soft: rgba(76, 154, 103, 0.12);
-  --red: #cf5a49;
-  --red-soft: rgba(207, 90, 73, 0.12);
-  --amber: #e3a73f;
-  --amber-ink: #9a6a12;     /* amber text needs to be darker than the amber fill to be readable */
-  --amber-soft: rgba(227, 167, 63, 0.18);
-  --blue: #4f7fe0;
-  --blue-deep: #2b4fa8;
-  --violet: #8a6cf0;
-  --taupe: #b9a597;
-  /* instrument details (D118): the LED accent, metal for bezels, the dot grid */
-  --led: #d98f1f;
-  --led-glow: rgba(227, 160, 50, 0.45);
-  --led-off: rgba(60, 40, 25, 0.16);
-  --metal-a: #f4eee7;
-  --metal-b: #b8aa9c;
-  --dot: rgba(80, 55, 35, 0.07);
-  /* the pairing QR code (v1.28): always black on white in both themes, so every phone camera reads it */
+  color-scheme: dark;
+  --void: #05080c;        /* the page */
+  --glass: #0a1219;       /* panel fill */
+  --grid: #0f1e28;        /* grid lines, empty meter cells, row dividers */
+  --line: #1d3a48;        /* panel edges, borders */
+  --signal: #3fd8f0;      /* the lit colour: values, lines, the core */
+  --signal-hi: #a8f2ff;   /* the brightest: chosen tab, big numbers, traces */
+  --signal-dim: #2a6f82;  /* resting icons, hover edges */
+  --second: #5fa8b8;      /* the character's second colour: notes, second series */
+  --text: #cdebf2;
+  --muted: #8aa9b3;        /* 7.5:1 on a panel */
+  --warn: #ffb547;        /* needs you */
+  --alert: #ff4d3d;       /* risk, deny */
+  --ch: "Chakra Petch", sans-serif;
+  --sa: "Saira", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --arrive: cubic-bezier(0.2, 0.8, 0.2, 1);   /* things settling into place */
+  --snap: cubic-bezier(0.3, 1.6, 0.5, 1);     /* small things that overshoot a little (brackets, knobs) */
+  --cut: 14px;                                /* the cut corner of a panel */
+  --glow: drop-shadow(0 0 6px color-mix(in srgb, var(--signal) 60%, transparent));
+  /* the pairing QR code (v1.28): always black on white, so every phone camera reads it */
   --qr-dark: #000000;
   --qr-light: #ffffff;
-  --mono: ui-monospace, "JetBrains Mono", "Cascadia Code", "Fira Code", monospace;
-  /* the arc reactor (D120): a lit device, so the same in light and dark */
-  --reactor: #7fe3ff;
-  --reactor-glow: rgba(110, 215, 255, 0.6);
-  --copper-a: #e6a66d;
-  --copper-b: #87491f;
-  --well-dark: #100b08;
-  /* each desktop character's own colours, for its swatches in Settings (D123); the same in every theme */
-  --sw-jarvis-1: #1d2a45; --sw-jarvis-2: #c9a24a; --sw-jarvis-3: #5fe3ff;
-  --sw-owl-1: #6b4a2e; --sw-owl-2: #f1e2c6; --sw-owl-3: #9b7bff;
-  --sw-panda-1: #1f1f1f; --sw-panda-2: #f7f5ef; --sw-panda-3: #8fd694;
-  --sw-penguin-1: #1d2a45; --sw-penguin-2: #ff9f43; --sw-penguin-3: #e0483e;
-  /* shadows: tinted with --shade (r, g, b), so a cool theme casts cool shadows and a warm one warm shadows;
-     --edge-glow is the thin lit edge on top of the bars */
-  --shade: 76, 50, 30;
-  --edge-glow: rgba(255, 255, 255, 0.12);
-  --shadow-card: 0 1px 0 var(--cream-edge) inset, 0 -1px 0 rgba(var(--shade), 0.06) inset,
-                 0 16px 34px -18px rgba(var(--shade), 0.38), 0 2px 5px rgba(var(--shade), 0.07);
-  --shadow-lift: 0 1px 0 var(--cream-edge) inset, 0 26px 44px -20px rgba(var(--shade), 0.45),
-                 0 4px 10px rgba(var(--shade), 0.08);
-  --shadow-choc: 0 1px 0 var(--edge-glow) inset, 0 -1px 0 rgba(0, 0, 0, 0.45) inset,
-                 0 20px 40px -18px rgba(var(--shade), 0.75), 0 3px 8px rgba(var(--shade), 0.28);
-  --shadow-knob: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 4px 10px rgba(0, 0, 0, 0.35);
-  --shadow-inset: inset 0 2px 5px rgba(var(--shade), 0.16), inset 0 -1px 0 var(--cream-edge);
-  --shadow-sheet: 0 1px 0 var(--cream-edge) inset, 0 40px 80px -36px rgba(var(--shade), 0.45),
-                  0 6px 14px rgba(var(--shade), 0.08);
-  /* shape + motion */
-  --r-sheet: 34px;
-  --r-card: 22px;
-  --r-pill: 999px;
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  /* F163: one shared, fluid timing for everything that moves across the screen (sliding pills and thumbs, page
-     changes, the rail opening), so they feel like one system. A long, soft ease-out that settles exactly on its
-     place: no spring, never past the button (F162, like the phone app's F150), never "instant" either. */
-  /* ease-in-out (a gentle start, a long soft stop): the first curve tried, (0.32, 0.72, 0, 1), covered 60 % of
-     the way in the first 100 ms and still looked instant */
-  --glide-ease: cubic-bezier(0.4, 0, 0.2, 1);
-  --glide: 520ms;
-  --slide: var(--glide) var(--glide-ease);
-  --fast: 160ms;
-  --mid: 320ms;
-  --slow: 620ms;
-  font-family: "Inter Variable", system-ui, sans-serif;
-  color: var(--ink);
+  /* each desktop character's own colours, for its swatches in Settings (D123) */
+  --sw-jarvis-1: #05080c; --sw-jarvis-2: #5fa8b8; --sw-jarvis-3: #3fd8f0;
+  --sw-owl-1: #0a0e12; --sw-owl-2: #3bb3a6; --sw-owl-3: #f0a060;
+  --sw-panda-1: #070807; --sw-panda-2: #edeee8; --sw-panda-3: #8ee38a;
+  --sw-penguin-1: #07080a; --sw-penguin-2: #8f9aa3; --sw-penguin-3: #d9e4ec;
+  font-family: var(--sa);
+  color: var(--text);
   -webkit-font-smoothing: antialiased;
 }
 
-/* ---------- dark: "Graphite Reactor" (D122) ----------
-   Near-black graphite, cyan as the lead accent (the reactor's light), amber kept for status lights.
-   The same tokens twice: once when pinned, once when the system asks for dark and nothing is pinned.
-   Kept identical on purpose; if you change one block, change the other. */
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  /* graphite: near-black metal, almost no brown */
-  --page-glow: #10171c; --page-a: #0a0b0c; --page-b: #070809;
-  --sheet-a: #121416; --sheet-b: #0f1113;
-  --cream-2: #1c2023; --card-a: #1b1e21; --card-b: #15181a; --cream-3: #060708;
-  --cream-edge: rgba(200, 235, 255, 0.06);
-  --btn-a: #252a2e; --btn-b: #1a1d20;
-  /* bars: dark gunmetal with a thin cyan edge (in --shadow-choc) */
-  --bar-a: #1b1f22; --bar-b: #121416; --well: #040506;
-  --on-choc: #e8ecef; --on-choc-2: #8a949c;
-  /* knobs: brushed silver; the chosen option (strong): lit cyan */
-  --knob-a: #eef2f4; --knob-b: #aeb8bf; --knob-ink: #0e1215;
-  --strong-a: #7ae4ff; --strong-b: #22b3e0; --strong-ink: #021118; --strong-ink-2: #0b4a5e;
-  --ink: #e8ecef; --ink-2: #9aa5ad; --ink-3: #66717a;
-  --line: rgba(170, 215, 255, 0.07); --focus: #4fd8ff;
-  /* cyan leads (charts, rings, tints); amber stays for status lights and warnings */
-  --accent: #4fd8ff;
-  --coral-soft: rgba(224, 116, 94, 0.2); --mint-soft: rgba(79, 216, 255, 0.11);
-  --green: #5fd39a; --green-soft: rgba(95, 211, 154, 0.14);
-  --red: #ff6b5e; --red-soft: rgba(255, 107, 94, 0.14);
-  --amber-ink: #ffc160; --amber-soft: rgba(255, 179, 64, 0.14);
-  --blue-deep: #8fb8ff; --taupe: #7d8890;
-  --led: #ffb340; --led-glow: rgba(255, 179, 64, 0.5); --led-off: rgba(200, 230, 255, 0.08);
-  --metal-a: #9aa4ab; --metal-b: #262b30; --dot: rgba(160, 210, 255, 0.05);
-  --shadow-card: 0 1px 0 var(--cream-edge) inset, 0 16px 34px -18px rgba(0, 0, 0, 0.85), 0 2px 5px rgba(0, 0, 0, 0.4);
-  --shadow-lift: 0 1px 0 var(--cream-edge) inset, 0 26px 44px -20px rgba(0, 0, 0, 0.9), 0 4px 10px rgba(0, 0, 0, 0.45);
-  --edge-glow: rgba(79, 216, 255, 0.14);
-  --shadow-choc: 0 1px 0 var(--edge-glow) inset, 0 -1px 0 rgba(0, 0, 0, 0.6) inset,
-                 0 20px 40px -18px rgba(0, 0, 0, 0.9), 0 3px 8px rgba(0, 0, 0, 0.5);
-  --shadow-knob: 0 1px 0 rgba(255, 255, 255, 0.8) inset, 0 4px 10px rgba(0, 0, 0, 0.55);
-  --shadow-inset: inset 0 2px 6px rgba(0, 0, 0, 0.7), inset 0 -1px 0 var(--cream-edge);
-  --shadow-sheet: 0 1px 0 var(--cream-edge) inset, 0 40px 80px -36px rgba(0, 0, 0, 0.9), 0 6px 14px rgba(0, 0, 0, 0.4);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    /* graphite: near-black metal, almost no brown */
-    --page-glow: #10171c; --page-a: #0a0b0c; --page-b: #070809;
-    --sheet-a: #121416; --sheet-b: #0f1113;
-    --cream-2: #1c2023; --card-a: #1b1e21; --card-b: #15181a; --cream-3: #060708;
-    --cream-edge: rgba(200, 235, 255, 0.06);
-    --btn-a: #252a2e; --btn-b: #1a1d20;
-    /* bars: dark gunmetal with a thin cyan edge (in --shadow-choc) */
-    --bar-a: #1b1f22; --bar-b: #121416; --well: #040506;
-    --on-choc: #e8ecef; --on-choc-2: #8a949c;
-    /* knobs: brushed silver; the chosen option (strong): lit cyan */
-    --knob-a: #eef2f4; --knob-b: #aeb8bf; --knob-ink: #0e1215;
-    --strong-a: #7ae4ff; --strong-b: #22b3e0; --strong-ink: #021118; --strong-ink-2: #0b4a5e;
-    --ink: #e8ecef; --ink-2: #9aa5ad; --ink-3: #66717a;
-    --line: rgba(170, 215, 255, 0.07); --focus: #4fd8ff;
-    /* cyan leads (charts, rings, tints); amber stays for status lights and warnings */
-    --accent: #4fd8ff;
-    --coral-soft: rgba(224, 116, 94, 0.2); --mint-soft: rgba(79, 216, 255, 0.11);
-    --green: #5fd39a; --green-soft: rgba(95, 211, 154, 0.14);
-    --red: #ff6b5e; --red-soft: rgba(255, 107, 94, 0.14);
-    --amber-ink: #ffc160; --amber-soft: rgba(255, 179, 64, 0.14);
-    --blue-deep: #8fb8ff; --taupe: #7d8890;
-    --led: #ffb340; --led-glow: rgba(255, 179, 64, 0.5); --led-off: rgba(200, 230, 255, 0.08);
-    --metal-a: #9aa4ab; --metal-b: #262b30; --dot: rgba(160, 210, 255, 0.05);
-    --shadow-card: 0 1px 0 var(--cream-edge) inset, 0 16px 34px -18px rgba(0, 0, 0, 0.85), 0 2px 5px rgba(0, 0, 0, 0.4);
-    --shadow-lift: 0 1px 0 var(--cream-edge) inset, 0 26px 44px -20px rgba(0, 0, 0, 0.9), 0 4px 10px rgba(0, 0, 0, 0.45);
-    --edge-glow: rgba(79, 216, 255, 0.14);
-    --shadow-choc: 0 1px 0 var(--edge-glow) inset, 0 -1px 0 rgba(0, 0, 0, 0.6) inset,
-                   0 20px 40px -18px rgba(0, 0, 0, 0.9), 0 3px 8px rgba(0, 0, 0, 0.5);
-    --shadow-knob: 0 1px 0 rgba(255, 255, 255, 0.8) inset, 0 4px 10px rgba(0, 0, 0, 0.55);
-    --shadow-inset: inset 0 2px 6px rgba(0, 0, 0, 0.7), inset 0 -1px 0 var(--cream-edge);
-    --shadow-sheet: 0 1px 0 var(--cream-edge) inset, 0 40px 80px -36px rgba(0, 0, 0, 0.9), 0 6px 14px rgba(0, 0, 0, 0.4);
-  }
+/* ---------- 2. older names, mapped onto the deck (pages not redrawn yet) ---------- */
+:root {
+  --ink: var(--text);
+  --ink-2: color-mix(in srgb, var(--text) 62%, var(--void));
+  --ink-3: var(--muted);
+  --page-glow: var(--void); --page-a: var(--void); --page-b: var(--void);
+  --sheet-a: transparent; --sheet-b: transparent;
+  --card-a: var(--glass); --card-b: var(--glass); --cream-2: var(--glass); --cream-3: var(--void);
+  --cream-edge: transparent;
+  --btn-a: var(--line); --btn-b: var(--line);
+  --bar-a: var(--glass); --bar-b: var(--glass); --well: var(--void);
+  --on-choc: var(--text); --on-choc-2: var(--muted);
+  --knob-a: var(--line); --knob-b: var(--line); --knob-ink: var(--text);
+  --strong-a: var(--signal); --strong-b: var(--signal); --strong-ink: var(--void); --strong-ink-2: var(--glass);
+  --focus: var(--signal);
+  --accent: var(--signal);
+  --coral: var(--alert); --coral-soft: color-mix(in srgb, var(--alert) 18%, transparent);
+  --mint: var(--signal); --mint-soft: color-mix(in srgb, var(--signal) 10%, transparent);
+  --green: var(--signal); --green-soft: color-mix(in srgb, var(--signal) 12%, transparent);
+  --red: var(--alert); --red-soft: color-mix(in srgb, var(--alert) 14%, transparent);
+  --amber: var(--warn); --amber-ink: var(--warn); --amber-soft: color-mix(in srgb, var(--warn) 14%, transparent);
+  --blue: var(--second); --blue-deep: var(--second); --violet: var(--second); --taupe: var(--muted);
+  --led: var(--signal); --led-glow: color-mix(in srgb, var(--signal) 50%, transparent);
+  --led-off: var(--grid);
+  --metal-a: var(--line); --metal-b: var(--glass); --dot: transparent;
+  --reactor: var(--signal); --reactor-glow: color-mix(in srgb, var(--signal) 55%, transparent);
+  --copper-a: var(--signal-dim); --copper-b: var(--line); --well-dark: var(--void);
+  --shade: 0, 0, 0;
+  --edge-glow: transparent;
+  --shadow-card: none; --shadow-lift: none; --shadow-choc: none; --shadow-knob: none; --shadow-sheet: none;
+  --shadow-inset: inset 0 0 0 1px var(--line);
+  --r-sheet: 0; --r-card: 0; --r-pill: 0;
+  --ease: var(--arrive);
+  --glide-ease: var(--arrive);
+  --glide: 420ms;
+  --slide: var(--glide) var(--glide-ease);
+  --fast: 150ms;
+  --mid: 250ms;
+  --slow: 600ms;
 }
 
+/* ---------- page ---------- */
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
-/* F162: the scrollbar's space is always kept, so the bars and the page don't jump sideways between a long page
-   (scrollbar) and a short one (none) */
-html { scrollbar-gutter: stable; }
+html { scrollbar-gutter: stable; scrollbar-color: var(--line) var(--void); }
+/* the fine grid, fixed behind everything, with a soft glow where the core sits */
 body {
-  background:
-    radial-gradient(1200px 700px at 50% -10%, var(--page-glow) 0%, transparent 60%),
-    linear-gradient(180deg, var(--page-a), var(--page-b));
-  background-color: var(--page-b);
+  background-color: var(--void);
+  background-image: radial-gradient(circle at 58% 38%, color-mix(in srgb, var(--signal) 8%, transparent), transparent 480px),
+                    linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: auto, 56px 56px, 56px 56px;
   background-attachment: fixed;
+  overflow-x: clip;
 }
 button, input, select, textarea { font: inherit; color: inherit; }
-::selection { background: var(--coral-soft); }
-code { font-family: var(--mono); font-size: 0.92em; }
+button { cursor: pointer; }
+::selection { background: color-mix(in srgb, var(--signal) 30%, transparent); }
+code { font-family: var(--mono); font-size: 0.92em; color: var(--signal-hi); }
+/* Icon.vue draws at 1.8; the deck's line icons are finer */
+svg[aria-hidden="true"] { stroke-width: 1.4; }
 /* --fill (0..1) drives LED rings; registered so it can glide with a transition */
 @property --fill { syntax: "<number>"; inherits: true; initial-value: 0; }
 
-/* ---------- surfaces ---------- */
-.sheet {
-  /* a faint dot grid over the sheet, like the screen of an instrument */
-  background: radial-gradient(circle, var(--dot) 1px, transparent 1.4px) 0 0 / 22px 22px,
-              linear-gradient(180deg, var(--sheet-a), var(--sheet-b));
-  border-radius: var(--r-sheet);
-  box-shadow: var(--shadow-sheet);
-}
-.card {
-  position: relative;
-  background: linear-gradient(180deg, var(--card-a) 0%, var(--card-b) 100%);
-  border-radius: var(--r-card);
-  box-shadow: var(--shadow-card);
-  padding: 18px;
-}
-/* .panel: a card whose list can grow; a <Pager> at its end sits at the bottom, so cards in one row line up */
-.panel { display: flex; flex-direction: column; min-width: 0; }
-.card.hover:hover { box-shadow: var(--shadow-lift); } /* F162: a deeper shadow, no lift */
-.card.mint { background: linear-gradient(160deg, var(--mint-soft) 0%, var(--card-a) 46%); }
-.choc {
-  background: linear-gradient(180deg, var(--bar-a), var(--bar-b));
-  color: var(--on-choc);
-  box-shadow: var(--shadow-choc);
-}
-.strong {
-  background: linear-gradient(180deg, var(--strong-a), var(--strong-b));
-  color: var(--strong-ink);
-  box-shadow: var(--shadow-choc);
-}
-.knob {
-  background: linear-gradient(180deg, var(--knob-a), var(--knob-b));
-  color: var(--knob-ink);
-  box-shadow: var(--shadow-knob);
-}
-.inset { background: var(--cream-3); box-shadow: var(--shadow-inset); border-radius: 14px; }
-
 /* ---------- type ---------- */
-h1 { font-size: clamp(26px, 3.2vw, 38px); font-weight: 600; letter-spacing: -0.02em; margin: 0; }
-h2 { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
-.label { font-size: 13px; color: var(--ink-2); font-weight: 500; }
+h1 { margin: 0; font: 600 21px/1.2 var(--ch); letter-spacing: 0.12em; text-transform: uppercase; }
+h2 { margin: 0 0 10px; font: 600 12.5px var(--ch); letter-spacing: 0.1em; text-transform: uppercase; }
+.label, .lbl { font: 600 11px var(--ch); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .muted { color: var(--ink-2); }
-.faint { color: var(--ink-3); }
-.big { font-family: var(--mono); font-size: 30px; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
-.mono { font-family: var(--mono); }
-/* an LED: a small lit dot in the accent colour */
-.led { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--led);
-       box-shadow: 0 0 6px var(--led-glow); flex: none; }
+.faint { color: var(--muted); }
+.big { font: 500 30px/1 var(--mono); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.mono, .tab { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.led { display: inline-block; width: 7px; height: 7px; background: var(--signal); box-shadow: 0 0 8px var(--signal); flex: none; }
+.ok-t { color: var(--signal); } .warn-t { color: var(--warn); } .alert-t { color: var(--alert); } .mut-t { color: var(--muted); }
+
+/* ---------- surfaces (older pages; new ones use Panel.vue) ---------- */
+.sheet { background: none; }
+.card {
+  position: relative; padding: 16px; background: var(--glass); border: 1px solid var(--line);
+  clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut)));
+}
+.card::before { content: ""; position: absolute; left: -1px; top: -1px; width: 10px; height: 10px;
+                border-left: 2px solid var(--signal); border-top: 2px solid var(--signal); opacity: 0.8; pointer-events: none; }
+.panel { display: flex; flex-direction: column; min-width: 0; }
+.card.hover:hover { border-color: var(--signal-dim); }
+.card.mint { background: color-mix(in srgb, var(--signal) 5%, var(--glass)); }
+.choc { background: var(--glass); color: var(--text); }
+.strong { background: var(--signal); color: var(--void); }
+.knob { background: var(--line); color: var(--text); }
+.inset { background: var(--void); border: 1px solid var(--line); }
 
 /* ---------- controls ---------- */
+/* buttons: cut corners, small tracked capitals; they squash and spring back on press (motion.js) */
 .btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  height: 40px; padding: 0 18px; border: 0; border-radius: var(--r-pill); cursor: pointer;
-  background: linear-gradient(180deg, var(--btn-a), var(--btn-b)); color: var(--ink);
-  box-shadow: var(--shadow-card); font-weight: 500; white-space: nowrap;
-  transition: transform var(--fast) var(--ease), box-shadow var(--fast) var(--ease), background var(--mid);
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 0 12px;
+  border: 0; background: var(--line); color: var(--text); white-space: nowrap;
+  font: 600 11.5px var(--ch); letter-spacing: 0.08em; text-transform: uppercase;
+  clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 5px, 100% 100%, 5px 100%, 0 calc(100% - 5px));
+  transition: background var(--fast), color var(--fast);
 }
-.btn:hover { box-shadow: var(--shadow-lift); }
-.btn:active { transform: translateY(1px); box-shadow: var(--shadow-inset); } /* pressed in: kept, it is feedback */
-.btn.dark { background: linear-gradient(180deg, var(--strong-a), var(--strong-b)); color: var(--strong-ink);
-            box-shadow: var(--shadow-choc); }
-.btn.small { height: 32px; padding: 0 12px; font-size: 13px; }
-.btn:disabled { opacity: 0.5; cursor: default; transform: none; }
-.btn:focus-visible, .seg button:focus-visible, input:focus-visible, button:focus-visible {
-  outline: 2px solid var(--focus); outline-offset: 2px;
-}
+.btn:hover { background: var(--signal-dim); color: var(--signal-hi); }
+.btn.dark, .btn.go { background: var(--signal); color: var(--void); }
+.btn.dark:hover, .btn.go:hover { background: var(--signal-hi); color: var(--void); }
+.btn.no:hover { background: color-mix(in srgb, var(--alert) 30%, var(--line)); color: var(--text); }
+.btn.small { min-height: 32px; padding: 0 10px; font-size: 11px; }
+.btn:disabled { opacity: 0.45; cursor: default; }
+:focus-visible { outline: 1px solid var(--signal); outline-offset: 2px; }
 
 .field {
-  height: 40px; padding: 0 14px; border: 0; border-radius: 12px; min-width: 0;
-  background: var(--cream-3); box-shadow: var(--shadow-inset); outline: none;
+  height: 36px; padding: 0 12px; border: 1px solid var(--line); background: var(--void); min-width: 0; outline: none;
+  font: 400 15px var(--sa); transition: border-color var(--fast);
 }
-.field::placeholder { color: var(--ink-3); }
+.field:focus { border-color: var(--signal-dim); }
+.field::placeholder { color: var(--muted); }
+select { background: var(--void); border: 1px solid var(--line); padding: 6px 8px; font: 400 13px var(--mono); color: var(--text); }
 
-/* segmented control (This week / This month …) with a sliding thumb */
-.seg {
-  position: relative; display: inline-flex; padding: 4px; border-radius: var(--r-pill); max-width: 100%;
-  background: var(--cream-3); box-shadow: var(--shadow-inset);
-  overflow-x: auto; scrollbar-width: none; /* many options on a phone: swipe them, never break the page */
-}
+/* segmented choice (Seg.vue): flat cut-corner cells, the chosen one lit */
+.seg { position: relative; display: inline-flex; gap: 2px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .seg button {
-  position: relative; z-index: 1; border: 0; background: none; cursor: pointer;
-  height: 32px; padding: 0 14px; border-radius: var(--r-pill); font-size: 13px; font-weight: 500;
-  color: var(--ink-2); transition: color var(--mid) var(--ease); white-space: nowrap;
+  position: relative; z-index: 1; border: 0; background: var(--grid); color: var(--muted); min-height: 32px; padding: 0 12px;
+  font: 600 11px var(--ch); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
+  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 6px 100%, 0 calc(100% - 6px));
+  transition: color var(--fast), background var(--fast);
 }
-.seg button.on { color: var(--ink); }
-/* D213 (the phone's switch): the chosen option is a light raised key on the sunken track, not a dark thumb */
-.seg .thumb {
-  position: absolute; top: 4px; bottom: 4px; border-radius: var(--r-pill);
-  background: linear-gradient(180deg, var(--btn-a), var(--btn-b));
-  box-shadow: 0 1px 0 var(--cream-edge) inset, 0 1px 3px rgba(var(--shade), 0.25);
-  transition: left var(--slide), width var(--slide); /* stops exactly on the option (F162) */
-}
+.seg button:hover { color: var(--text); }
+/* the chosen cell lights up itself */
+.seg button.on { color: var(--void); background: var(--signal-hi); }
 
-/* small change chips: ↑ 8% vs last period */
+/* small tags. A plain tag (a label, a count) is quiet; a tag that says a state stands out a little more (D261): its
+   colour, a frame tinted with it and a faint fill. up = good or on (set, connected, ready), warn = needs a look,
+   down = refused or failed. .tint gives a tag coloured by its own style (History's sources) the same faint fill. */
 .chip {
-  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px;
-  border-radius: var(--r-pill); font-size: 12px; font-weight: 600; background: var(--cream-3);
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px; border: 1px solid var(--line);
+  font: 500 11px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); white-space: nowrap;
 }
-.chip.up { color: var(--green); background: var(--green-soft); }
-.chip.down { color: var(--red); background: var(--red-soft); }
-.chip.warn { color: var(--amber-ink); background: var(--amber-soft); }
-.icon-chip {
-  display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%;
-  background: linear-gradient(180deg, var(--btn-a), var(--btn-b)); box-shadow: var(--shadow-card); color: var(--ink-2);
-}
+.chip.up { color: var(--signal-hi); border-color: color-mix(in srgb, var(--signal) 45%, transparent);
+           background: color-mix(in srgb, var(--signal) 10%, transparent); }
+.chip.down { color: var(--alert); border-color: color-mix(in srgb, var(--alert) 55%, transparent);
+             background: color-mix(in srgb, var(--alert) 10%, transparent); }
+.chip.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 70%, transparent);
+             background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.chip.tint { border-color: color-mix(in srgb, currentColor 40%, transparent); background: color-mix(in srgb, currentColor 9%, transparent); }
+.icon-chip { display: inline-grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--line); color: var(--signal); }
 
 /* ---------- motion ---------- */
-/* F162 (2026-11-24, the owner: "every card is popping up, there is no need"): cards no longer rise in one after
-   another, and nothing springs. F163: what moves, moves on one fluid timing (--glide): the page as a whole, the
-   sliding pills, the rail opening; things that arrive or leave fade; a button still presses in. */
-/* F163: a page change glides in from its tab's side (a tab to the right comes from the right), on the same timing
-   as the tab bar's pill, after a quick fade-out of the old page. The whole page moves as one: no cards one by one. */
-.turn-on-enter-active, .turn-back-enter-active { transition: opacity var(--glide) var(--glide-ease),
-                                                             transform var(--glide) var(--glide-ease); }
-.turn-on-leave-active, .turn-back-leave-active { transition: opacity 160ms ease-in, transform 160ms ease-in; }
-.turn-on-enter-from { opacity: 0; transform: translateX(28px); }
-.turn-back-enter-from { opacity: 0; transform: translateX(-28px); }
-.turn-on-leave-to { opacity: 0; transform: translateX(-10px); }
-.turn-back-leave-to { opacity: 0; transform: translateX(10px); }
-
-/* live lists (questions, names, rows that arrive) and small notes ("Saved"): a fade in and out; the rest glide */
-.list-enter-active, .pop-enter-active { transition: opacity 180ms ease-out; }
-.list-leave-active, .pop-leave-active { transition: opacity 140ms ease-in; }
-.list-enter-from, .list-leave-to, .pop-enter-from, .pop-leave-to { opacity: 0; }
+/* page changes (D258): the old page fades and lifts away in 0.2 s, the new one fades in and rises 10 px into place
+   over 0.42 s; turn-back (a Settings page further up the sidebar) comes from above instead */
+.turn-on-enter-active, .turn-back-enter-active { transition: opacity 0.42s var(--arrive), transform 0.42s var(--arrive); }
+.turn-on-leave-active, .turn-back-leave-active { transition: opacity 0.2s ease-in, transform 0.2s ease-in; }
+.turn-on-enter-from { opacity: 0; transform: translateY(10px); }
+.turn-back-enter-from { opacity: 0; transform: translateY(-10px); }
+.turn-on-leave-to, .turn-back-leave-to { opacity: 0; transform: translateY(-4px); }
+.list-enter-active, .pop-enter-active { transition: opacity 260ms ease-out, transform 380ms var(--arrive); }
+.list-leave-active, .pop-leave-active { transition: opacity 180ms ease-in; }
+.list-enter-from, .pop-enter-from { opacity: 0; transform: translateY(-6px); }
+.list-leave-to, .pop-leave-to { opacity: 0; }
 .list-move { transition: transform var(--slide); }
-
-.chip { transition: background var(--mid), color var(--mid); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important;
-                           transition-duration: 1ms !important; }
+                           animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
+
+/* ---------- deck atoms shared by the panels (D253) ---------- */
+.m10 { font: 400 11.5px var(--mono); color: var(--muted); }
+.m11 { font: 500 12.5px var(--mono); }
+.s13 { font: 400 14px/1.4 var(--sa); }
+.n30 { font: 500 30px/1 var(--mono); } .n22 { font: 500 22px/1 var(--mono); }
+.nm { font: 600 12px var(--ch); letter-spacing: 0.1em; text-transform: uppercase; }
+.ell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.kv { display: flex; flex-direction: column; gap: 3px; border-top: 1px solid var(--line); padding-top: 6px; min-width: 0; }
+/* list rows stay still under the mouse (D260: the lift and tint on hover looked like a pop-up) */
+.st { font: 500 11px var(--mono); letter-spacing: 0.06em; white-space: nowrap; text-transform: uppercase; }
+.st.ready, .st.working { color: var(--signal); } .st.needs { color: var(--warn); } .st.off { color: var(--muted); }
+.note { font: 400 13.5px/1.45 var(--sa); color: var(--second); }
+/* the "approved" burst (motion.js burst): a ring and sparks over everything */
+.fx-burst { position: fixed; width: 16px; height: 16px; margin: -8px 0 0 -8px; border: 1.5px solid var(--c); border-radius: 50%;
+            pointer-events: none; z-index: 99; }
+.fx-spark { position: fixed; width: 4px; height: 4px; margin: -2px 0 0 -2px; background: var(--c); pointer-events: none; z-index: 99; }
+
+/* ---------- readability floor for the pages not redrawn yet (12-07) ----------
+   Their scoped styles set 11-12px help text and labels; these rules (more specific than a scoped class) lift them
+   to the deck's minimum. */
+.view .page .small, .view .page .faint.small, .view .page p.faint { font-size: 13.5px; line-height: 1.45; }
+.view .page .mono.small, .view .page .mono.faint { font-size: 12.5px; }
+.view .page .chip { font-size: 11px; white-space: normal; max-width: 100%; }
+/* a link inside a page: the palette's light, never the browser's blue or purple (D255) */
+.view a:not([class]) { color: var(--signal); text-underline-offset: 3px; }
+.view a:not([class]):hover { color: var(--signal-hi); }
+
+/* ---------- one layout for every page (D257) ----------
+   Cards side by side are as tall as each other and columns as wide as each other; these rules keep their insides in
+   line too, so two cards in a row read as one band. */
+/* the page head: the title on the left, its buttons on the right, never wrapped under the title on a wide screen */
+.view .page > .head { flex-wrap: nowrap; align-items: flex-end; }
+.view .page > .head > :first-child { flex: 1 1 auto; min-width: 0; }
+.view .page > .head > :not(:first-child) { flex: none; }
+/* every card's header row is the same height, with or without a button or switch in it, so titles line up */
+.view .page .card > h2:first-child, .view .page .card > .between:first-child, .view .page .card > .top:first-child {
+  display: flex; align-items: center; min-height: 32px; margin: 0 0 12px; }
+/* a card's last note sits at its bottom, level with the note of the card beside it */
+.view .page .panel > p.faint.small:last-child, .view .page .panel > .end:last-child { margin-top: auto; padding-top: 12px; }
+/* fields in a grid: labels of one, two or three lines all end just above their box, so the boxes in a row line up */
+.view .page .fields > label, .view .page .limits > label { display: grid; grid-template-rows: 1fr auto; align-items: end; }
+/* a box with its button: the same height */
+.view .page form > .btn, .view .page .add > .btn { min-height: 36px; align-self: stretch; }
+/* key caps, as square as the rest of the deck */
+.view .page kbd { border-radius: 0; background: var(--grid); border: 1px solid var(--line); box-shadow: none; color: var(--text);
+                  font: 600 11.5px var(--mono); }
+@media (max-width: 760px) { .view .page > .head { flex-wrap: wrap; } }
+
+/* ---------- the panels' hover on every card (D258, motion.js cardHover) ----------
+   One frame on <body> follows the card under the mouse: four brackets snap from just outside its corners onto them,
+   and a light runs along its top edge (left to right) and its bottom edge (right to left), as on Overview's panels.
+   The frame is outside the zoomed deck, so its sizes are multiplied by --z (D257). */
+.view .card { transition: border-color 0.25s var(--arrive); }
+.view .card:hover { border-color: var(--signal-dim); }
+.fx-frame { position: fixed; z-index: 30; pointer-events: none; --b: calc(12px * var(--z, 1)); --o: calc(7px * var(--z, 1)); }
+.fx-frame .bk { position: absolute; width: var(--b); height: var(--b); border: 0 solid var(--signal); opacity: 0;
+                transition: transform 0.32s var(--snap), opacity 0.24s var(--arrive); }
+.fx-frame .bk.tl { top: -3px; left: -3px; border-width: 1px 0 0 1px; transform: translate(calc(var(--o) * -1), calc(var(--o) * -1)); }
+.fx-frame .bk.tr { top: -3px; right: -3px; border-width: 1px 1px 0 0; transform: translate(var(--o), calc(var(--o) * -1)); }
+.fx-frame .bk.bl { bottom: -3px; left: -3px; border-width: 0 0 1px 1px; transform: translate(calc(var(--o) * -1), var(--o)); }
+.fx-frame .bk.br { bottom: -3px; right: -3px; border-width: 0 1px 1px 0; transform: translate(var(--o), var(--o)); }
+.fx-frame.on .bk { transform: none; opacity: 1; }
+.fx-frame .trace { position: absolute; width: calc(56px * var(--z, 1)); height: 1px; opacity: 0; background: var(--signal-hi);
+                   box-shadow: 0 0 6px var(--signal); }
+.fx-frame.on .trace.top { top: 0; left: 0; animation: fx-run 0.85s var(--arrive) forwards; }
+.fx-frame.on .trace.bottom { bottom: 0; right: 0; animation: fx-run-back 0.85s var(--arrive) forwards; }
+@keyframes fx-run { 0% { left: 0; opacity: 0; } 12% { opacity: 1; } 100% { left: calc(100% - 70px); opacity: 0; } }
+@keyframes fx-run-back { 0% { right: 0; opacity: 0; } 12% { opacity: 1; } 100% { right: calc(100% - 70px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .fx-frame .trace { display: none; } }

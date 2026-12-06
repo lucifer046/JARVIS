@@ -40,7 +40,7 @@ what the feature does and gives a sentence to try. How to use each one in detail
 | **Hindi and Hinglish** | Speak the way you talk. Common Hinglish commands are instant; Hindi words keep their Hindi spelling, so song names come out right. Jarvis answers in English. | *"WhatsApp kholo"*, *"awaaz badhao"* |
 | **Two commands at once** | Both parts run in order; a part that asks waits for your yes. | *"switch to workspace 5 and open WhatsApp"* |
 | **Unfinished sentences** | A request cut off after "and" is kept: Jarvis asks "And then?" and joins your next words to it. | *"close Chrome and…"* |
-| **Your name list** | Names you add (people, places, apps) are sent to the speech engines, and misheard ones are repaired by sound. | Settings → Hearing |
+| **Your name list** | Names you add (people, places, apps) are sent to the speech engines, and misheard ones are repaired by sound. | Jarvis → Hearing |
 | **"No, I said …"** | Correct a misheard name by voice, or with *Fix* in Chat. It is remembered. | *"no, I said Rekha"* |
 | **"Did you say …?"** | When the hearing isn't sure, Jarvis checks before acting. | |
 | **Dictation** | Types what you say where your cursor is, with spoken punctuation. | *"start dictation"* … *"stop dictation"* |
@@ -113,7 +113,7 @@ never touched.
 | **Recipes** | Save a browser task once, replay it later with no AI, step by step, checked. | *"remember this as attendance"*, *"run recipe attendance"* |
 | **Screen sharing** | Shares your entire screen in the call open in Chrome and checks you are really presenting; says where it got stuck if not. | *"share my screen"* *(asks)*, *"stop sharing"* |
 | **No shopping** | Shopping is search, sort and open only: never cart, buy or pay. | |
-| **Browser setup** | A checklist: Chrome, browser control, the extension in each profile with an **Add** button, the default profile, and connecting WhatsApp. In the bar panel (Browser page) and the web UI (Settings → Browser, or Work → Browser). | bar panel → Browser |
+| **Browser setup** | A checklist: Chrome, browser control, the extension in each profile with an **Add** button, and the default profile. In the bar panel (Browser page) and the web UI (Browser → Setup); connecting WhatsApp is its own checklist (WhatsApp → Setup). | bar panel → Browser |
 
 ## 6. WhatsApp
 
@@ -126,8 +126,8 @@ another workspace.
 | **Reply by voice** | Sends what you dictate, or your clipboard, after reading it back. | *"reply to the design group: done by 6"* |
 | **Edit and tag** | Fixes your last message with WhatsApp's own Edit; makes real @mentions. | *"edit my last message, it's Rahul not Hush"*, *"tag everyone and say …"* |
 | **Groups by initials** | "PR team" finds the Press Relations group; two matches get "which one?". | |
-| **Watch my groups** | Checks every few minutes. Speaks at once only when someone tags you with something only you can answer; the rest comes as one round-up an hour. | Settings → WhatsApp |
-| **Modes per group** | **off**, **read** (the start), **draft** (replies wait for you), **auto** (everyday replies sent by itself within limits, then told to you). | Settings → WhatsApp |
+| **Watch my groups** | Checks every few minutes. Speaks at once only when someone tags you with something only you can answer; the rest comes as one round-up an hour. | WhatsApp → Community & groups |
+| **Modes per group** | **off**, **read** (the start), **draft** (replies wait for you), **auto** (everyday replies sent by itself within limits, then told to you). | WhatsApp → Community & groups |
 | **Links from a group** | Opens a link someone shared today. | *"open the Canva link from the design group in Chrome"* |
 
 ## 7. Questions and answers
@@ -242,7 +242,7 @@ phone access and pair a phone.
 |---|---|
 | **The character** | Jarvis, Panda, Owl or Penguin, bottom-right, acting out what Jarvis does (listening, thinking, typing, speaking; a crash on the keyboard when something fails), with a speech bubble and Yes/No. Drag it anywhere; three sizes; hidden in screen shares unless you allow it. |
 | **The bar icon and panel** | Click the icon in the Omarchy bar for a panel with seven pages (Home, Speaking up, Character, Voice, Brain, Phone, Browser) and a footer of buttons: on/off, restart, web UI, log, history, memory, settings, and **Check for update** (**Install update** when one is ready). Fully keyboard-driven. |
-| **The web UI** | Overview, Chat, History, Speed, Agents, Research, Browser, Tasks, Memory, Settings and About, in five groups. A left rail of quick keys (Stop, Text only, Standby, Hands-free, Gestures, Undo, Update), a command bar, a light and dark look that follows your character. Opens with Super+Shift+J. |
+| **The web UI** | A command deck: every page in one sidebar tree (Deck, Connected, Setup), each feature with its setup beside it; the top bar holds only Jarvis's state and the controls. The Overview's living core with live panels round it; Stop, Undo, Modes and Talk in the top bar; Ctrl+K to jump anywhere or ask Jarvis; four character palettes, dark only. Opens with Super+Shift+J. |
 | **The HUD** | A full-screen dashboard: the arc reactor, the live words, your day, the next deadline, battery, CPU, memory, heat, the music. |
 | **The answer reader** | The full answers, beside the character (see [section 7](#7-questions-and-answers)). |
 
@@ -252,7 +252,7 @@ phone access and pair a phone.
 |---|---|
 | **One-command install** | Installs what is missing, the code, the right voice model and a `jarvis` command. |
 | **Browser setup** | A checklist for Chrome, the extension in each profile and WhatsApp, in the bar panel and the web UI's Settings. |
-| **First-run wizard** | Checks the computer, signs in Claude, takes your keys, tests the mic, asks your name, voice and safety level. Run again any time with `jarvis first-run`. |
+| **First-run wizard** | Checks the computer and Claude, takes your keys, tests the mic, then starts Jarvis: about four questions (D252). `jarvis first-run --full` also asks your words, voice and safety level. |
 | **Updates** | From GitHub, checked every 6 hours, installed only after your yes; goes back by itself if the new version doesn't start; "undo the Jarvis update" goes back by hand. |
 | **Doctor** | `jarvis doctor` checks everything Jarvis needs and says how to fix what is missing. |
 | **Starts at login** | A systemd user service; restarted by itself if it freezes. |

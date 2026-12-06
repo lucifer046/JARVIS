@@ -4,7 +4,7 @@
   version       print the version
   paths         show where Jarvis keeps your data
   doctor        check this machine and the data folder, and say how to fix problems (jarvis/firstrun.py)
-  first-run     the setup wizard after install.sh: keys, microphone, voice, safety level, then start (v1.29)
+  first-run     the setup wizard after install.sh: keys, microphone, your name, then start (v1.29; --full: all, D252)
   update        install the newest Jarvis from GitHub: update [--check | --rollback] (update.py, D238)
   ui            open the web UI in your browser, already logged in (--print-url to just show the address)
   enrol         teach Jarvis your voice for hands-free (reads 6 sentences; --test shows your scores)
@@ -35,7 +35,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("version", help="print the version")
     sub.add_parser("paths", help="show where Jarvis keeps your data")
     sub.add_parser("doctor", help="check the machine and the data folder")
-    sub.add_parser("first-run", help="the setup wizard: keys, microphone, voice, safety level, then start")
+    first = sub.add_parser("first-run", help="the setup wizard: keys, microphone, your name, then start")
+    first.add_argument("--full", action="store_true", help="ask about everything: also the voice and safety level")
     upd = sub.add_parser("update", help="install the newest Jarvis from GitHub (or --check, --rollback)")
     upd.add_argument("--check", action="store_true", help="only say whether there is an update")
     upd.add_argument("--rollback", action="store_true", help="go back to the version before the last update")
@@ -73,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "enrol":
         return cmd_enrol(args.test)
     if args.command == "first-run":
-        return cmd_first_run()
+        return cmd_first_run(full=args.full)
     if args.command == "update":
         return cmd_update(args.check, args.rollback)
     if args.command == "share":

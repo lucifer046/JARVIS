@@ -1,11 +1,12 @@
-<!-- Browser setup (D245, D246): the checklist that gets Jarvis working in your Chrome, shown on the Browser page
-     (its Browser setup button) and as Settings → Browser. Five steps, each with a round badge (its number, or a tick
-     when done) and its tasks as rows: what to do on the left, its button on the right, commands and folders in a
-     sunken code box with Copy.
-       1 Chrome installed · 2 browser control installed and linked (python setup.py) · 3 Open Browser Use in each
-       Chrome profile, with Add (a window of that profile opens on the extension's store page) · 4 the profile used
-       when you name none · 5 WhatsApp: its profile, sign in, the host (setup.py --whatsapp), chrome://extensions,
-       Load unpacked with the folder, then Settings → WhatsApp.
+<!-- Setup checklists (D245, D246; split in two by D255): `part` picks which one.
+       part="browser"  (Browser → Setup) gets Jarvis working in your Chrome: 1 Chrome installed · 2 browser control
+                       installed and linked (python setup.py) · 3 Open Browser Use in each Chrome profile, with Add (a
+                       window of that profile opens on the extension's store page) · 4 the profile used when you name none.
+       part="whatsapp" (WhatsApp → Setup): 1 the browser setup is finished (a link to it while it isn't) · 2 WhatsApp:
+                       its profile, sign in, the host (setup.py --whatsapp), chrome://extensions, Load unpacked with
+                       the folder, then WhatsApp → Community & groups.
+     Each step has a round badge (its number, or a tick when done) and its tasks as rows: what to do on the left, its
+     button on the right, commands and folders in a sunken code box with Copy.
      Profiles are picked with Seg (the app's own switch; 2026-12-06: the browser's own dropdown looked foreign).
      The buttons that open a window go through the safety gate (browser.setup); adding an extension is always
      yours, because Chrome asks. Emits "ready" (true / false) after each check, and "go" with a page id. -->
@@ -13,8 +14,9 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import Icon from "./Icon.vue";
 import Seg from "./Seg.vue";
-import { api, ui } from "../jarvis.js";
+import { api } from "../jarvis.js";
 
+const props = defineProps({ part: { type: String, default: "browser" } }); // "browser" | "whatsapp"
 const emit = defineEmits(["ready", "go"]);
 const info = ref(null);
 const note = ref("");
@@ -40,7 +42,7 @@ async function load() {
   // WhatsApp's profile is the one named Profile 1 when there is one (setup.py --whatsapp), else the first
   if (!waProfile.value) waProfile.value = chromeProfiles.value.find((p) => p.folder === "Profile 1")?.folder
     || chromeProfiles.value[0]?.folder || "";
-  emit("ready", ready.value);
+  emit("ready", props.part === "whatsapp" ? whatsappOn.value : ready.value);
 }
 async function openInProfile(profile, page) {
   // through the safety gate: at "ask" Jarvis asks first (the question is under the bell)
@@ -65,10 +67,7 @@ function copy(text) {
   navigator.clipboard?.writeText(text);
   note.value = "Copied to the clipboard.";
 }
-function whatsappSettings() {
-  ui.settingsTab = "whatsapp";
-  emit("go", "settings"); // on the Browser page this goes to Settings; inside Settings only the tab changes
-}
+const whatsappSettings = () => emit("go", "whatsapp"); // WhatsApp → Community & groups
 // F331: while a step is still open, look again every 4 s, so an extension added in Chrome turns green by itself
 let timer = 0;
 onMounted(() => {
@@ -82,16 +81,21 @@ defineExpose({ load });
 <template>
   <section class="card panel setup">
     <div class="top">
-      <div><h2>Browser setup</h2>
+      <!-- the page's heading names the checklist; the card starts with what it is for -->
+      <div v-if="part === 'browser'">
         <p class="muted small">Jarvis works in your own Google Chrome through the Open Browser Use extension. Do these
           once, then press Check again.</p></div>
+      <div v-else>
+        <p class="muted small">Jarvis reads and answers your community through WhatsApp Web in one Chrome profile, with
+          its own small extension. Do these once.</p></div>
       <div class="top-actions">
-        <span v-if="info" class="chip" :class="ready ? 'up' : 'warn'">{{ ready ? "Ready" : "Not finished" }}</span>
+        <span v-if="info" class="chip" :class="(part === 'browser' ? ready : steps.whatsapp) ? 'up' : 'warn'">
+          {{ (part === "browser" ? ready : steps.whatsapp) ? "Ready" : "Not finished" }}</span>
         <button class="btn small" @click="load"><Icon name="undo" :size="13" />Check again</button></div>
     </div>
     <p v-if="!info" class="faint small">Checking…</p>
 
-    <ol v-else class="steps">
+    <ol v-else-if="part === 'browser'" class="steps">
       <!-- 1. Chrome -->
       <li class="step" :class="{ done: steps.chrome }">
         <span class="badge"><Icon v-if="steps.chrome" name="check" :size="14" /><template v-else>1</template></span>
@@ -143,12 +147,28 @@ defineExpose({ load });
                                                           : "Add the extension to a profile first (step 3)." }}</p>
         </div>
       </li>
+    </ol>
+    <p v-if="info && part === 'browser'" class="muted small after">WhatsApp has its own setup:
+      <a href="#/whatsapp/setup" @click.prevent="emit('go', 'whatsapp/setup')">WhatsApp → Setup</a>.</p>
 
-      <!-- 5. WhatsApp -->
-      <li class="step" :class="{ done: steps.whatsapp }">
-        <span class="badge"><Icon v-if="steps.whatsapp" name="check" :size="14" /><template v-else>5</template></span>
+    <ol v-if="info && part === 'whatsapp'" class="steps">
+      <!-- 1. the browser part has to work first: WhatsApp's extension lives in one of these Chrome profiles -->
+      <li class="step" :class="{ done: ready }">
+        <span class="badge"><Icon v-if="ready" name="check" :size="14" /><template v-else>1</template></span>
         <div class="body">
-          <div class="title"><h3>WhatsApp <span class="faint">(optional)</span></h3>
+          <div class="title"><h3>Browser setup is finished</h3></div>
+          <div v-if="!ready" class="task">
+            <div class="what">Chrome and browser control come first.</div>
+            <button class="btn small" @click="emit('go', 'browser/setup')"><Icon name="globe" :size="13" />Browser → Setup</button>
+          </div>
+        </div>
+      </li>
+
+      <!-- 2. WhatsApp -->
+      <li class="step" :class="{ done: steps.whatsapp }">
+        <span class="badge"><Icon v-if="steps.whatsapp" name="check" :size="14" /><template v-else>2</template></span>
+        <div class="body">
+          <div class="title"><h3>WhatsApp is connected</h3>
             <span class="chip" :class="steps.whatsapp ? 'up' : 'warn'">{{ steps.whatsapp ? "connected" : "not connected" }}</span></div>
           <template v-if="!steps.whatsapp">
             <div class="field-row"><span class="label">WhatsApp's Chrome profile</span>
@@ -187,10 +207,10 @@ defineExpose({ load });
             <div class="task">
               <span class="num">{{ info.setup.whatsapp_host ? 4 : 5 }}</span>
               <div class="what">Reload the WhatsApp tab, then choose your community and its groups.</div>
-              <button class="btn small dark" @click="whatsappSettings">Settings → WhatsApp</button>
+              <button class="btn small dark" @click="whatsappSettings">Community &amp; groups</button>
             </div>
           </template>
-          <p v-else class="muted small">Your community and its groups: <a href="#" @click.prevent="whatsappSettings">Settings → WhatsApp</a>.</p>
+          <p v-else class="muted small">Your community and its groups: <a href="#/whatsapp" @click.prevent="whatsappSettings">WhatsApp → Community &amp; groups</a>.</p>
         </div>
       </li>
     </ol>
@@ -200,8 +220,8 @@ defineExpose({ load });
 </template>
 
 <style scoped>
-.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 6px; }
-.top h2 { margin: 0 0 4px; }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 6px; }
+.top p { margin: 0; }
 .top-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .small { font-size: 12.5px; }
 .steps { list-style: none; margin: 10px 0 0; padding: 0; display: grid; }
@@ -234,6 +254,7 @@ defineExpose({ load });
 .field-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .label { font-size: 13px; color: var(--ink-2); }
 .led.off { background: var(--led-off); box-shadow: none; }
+.after { margin: 14px 0 0 42px; }
 .note { display: flex; align-items: center; gap: 8px; margin: 12px 0 0 42px; color: var(--ink-2); }
 @media (max-width: 700px) {
   .task, .task:has(.num) { grid-template-columns: minmax(0, 1fr); }

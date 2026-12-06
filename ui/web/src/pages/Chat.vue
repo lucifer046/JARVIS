@@ -1,9 +1,10 @@
-<!-- Chat: the conversation as bubbles — typed and spoken turns together. Spoken turns show how they
-     were heard; "Fix" teaches Jarvis the right word (the name joins your vocabulary). -->
+<!-- Chat: the conversation in one deck panel (D253): typed and spoken turns together, yours marked with a lit
+     edge, Jarvis's on glass. Spoken turns show how they were heard; "Fix" teaches Jarvis the right word (the name
+     joins your vocabulary). The composer under it sends what you type. -->
 <script setup>
 import { nextTick, onMounted, ref, watch } from "vue";
 import Icon from "../components/Icon.vue";
-import Orb from "../components/Orb.vue";
+import Panel from "../components/Panel.vue";
 import { api, clock, jarvis, originName } from "../jarvis.js";
 
 const text = ref("");
@@ -45,11 +46,12 @@ watch(() => jarvis.messages.length, async () => { await nextTick(); toNewest("sm
 
 <template>
   <div class="page">
-    <div class="head"><h1>Chat</h1><span class="muted">Typed and spoken, in one place</span></div>
-    <div class="card thread" ref="list">
+    <Panel title="CONVERSATION" :tag="jarvis.status === 'listening' ? 'LISTENING' : `${jarvis.messages.length} MESSAGES`" :delay="80">
+    <div class="thread" ref="list">
       <TransitionGroup name="list" tag="div" class="stack">
         <div v-for="m in jarvis.messages" :key="m.id" class="msg" :class="m.who">
-          <div class="bubble" :class="[m.who === 'you' ? 'strong' : 'card', { full: m.full }]">
+          <div class="who lbl">{{ m.who === "you" ? "YOU" : "JARVIS" }}</div>
+          <div class="bubble" :class="{ full: m.full }">
             <template v-if="fixing === m.id">
               <input class="field" v-model="fixText" @keyup.enter="saveFix(m)" aria-label="What you really said" />
               <div class="row"><button class="btn small" @click="saveFix(m)"><Icon name="check" :size="14" />Save</button>
@@ -66,36 +68,44 @@ watch(() => jarvis.messages.length, async () => { await nextTick(); toNewest("sm
           </div>
         </div>
       </TransitionGroup>
-      <div v-if="jarvis.status === 'listening'" class="msg you"><div class="bubble strong live">{{ jarvis.partial || "Listening…" }}</div></div>
+      <div v-if="jarvis.status === 'listening'" class="msg you"><div class="bubble live">{{ jarvis.partial || "Listening…" }}</div></div>
       <div v-if="!jarvis.messages.length && jarvis.status !== 'listening'" class="empty faint">
-        <Orb :status="jarvis.status" :size="88" /><p>Say something with Super+Z, or type below.</p>
+        <p>Say something with Super+Z, or type below.</p>
       </div>
     </div>
-    <form class="composer card" @submit.prevent="send">
-      <input class="field grow" v-model="text" placeholder="Type to Jarvis…" aria-label="Message" />
+    <form class="composer" @submit.prevent="send">
+      <span class="lbl">YOU &gt;</span>
+      <input class="grow" v-model="text" placeholder="Type to Jarvis…" aria-label="Message" />
       <button class="btn dark" type="submit"><Icon name="chat" :size="16" />Send</button>
-      <!-- F162: no Talk here; the tab bar's talk button is the one talk button of the app -->
+      <!-- F162: no Talk here; the top bar's Talk is the one talk button of the app -->
     </form>
+    </Panel>
   </div>
 </template>
 
 <style scoped>
 .page { display: grid; gap: 16px; }
 .head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
-/* the thread fills the window: its height minus the top bar, title, composer and tab bar (about 400 px) */
-.thread { height: max(360px, calc(100vh - 400px)); overflow-y: auto; padding: 22px; }
+/* the thread fills the window: its height minus the top bar, the panel's header and the composer (about 300 px) */
+.thread { height: max(340px, calc(100vh / var(--z, 1) - 300px)); overflow-y: auto; padding: 4px 4px 12px; }
 .stack { display: grid; gap: 14px; }
 .msg { display: grid; gap: 4px; max-width: min(720px, 86%); }
 .msg.you { justify-self: end; justify-items: end; }
-.bubble { padding: 12px 16px; border-radius: 18px; font-size: 15px; line-height: 1.45; display: grid; gap: 8px; }
-.msg.you .bubble { border-bottom-right-radius: 6px; }
-.msg.jarvis .bubble { border-bottom-left-radius: 6px; }
+.bubble { padding: 10px 14px; font: 400 15px/1.45 var(--sa); display: grid; gap: 8px; background: var(--void); border: 1px solid var(--line); }
+.msg.you .bubble { background: color-mix(in srgb, var(--signal) 10%, var(--glass)); border-color: transparent; border-right: 2px solid var(--signal); }
+.msg.jarvis .who { color: var(--signal); }
 .bubble.live { opacity: 0.85; font-style: italic; }
 .bubble.full { white-space: pre-wrap; font-size: 14px; overflow-wrap: anywhere; } /* a full answer, as plain text */
 .meta { font-size: 12px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.fix { border: 0; background: none; color: var(--coral); cursor: pointer; font-size: 12px; font-weight: 600; padding: 0 0 0 6px; }
+.fix { border: 0; background: none; color: var(--warn); cursor: pointer; font-size: 12px; font-weight: 600; padding: 0 0 0 6px; }
 .row { display: flex; gap: 8px; }
-.composer { display: flex; gap: 10px; padding: 12px; }
+.composer { display: flex; align-items: center; gap: 12px; height: 48px; margin-top: 10px; padding: 0 6px 0 14px; background: var(--void);
+            border: 1px solid var(--line); transition: border-color var(--fast); }
+.composer:focus-within { border-color: var(--signal-dim); }
+.composer .lbl { color: var(--signal); }
+.composer input { border: 0; background: none; outline: none; font: 400 15px var(--sa); min-width: 0; }
+/* Send sits inside the bar with a margin, not stretched to its full height over the frame (D260) */
+.composer > .btn.dark { align-self: center; min-height: 36px; }
 .grow { flex: 1; }
 .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
          height: 100%; gap: 14px; }

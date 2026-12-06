@@ -5,6 +5,8 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
 import Seg from "../components/Seg.vue";
+import { confirm } from "../components/Confirm.vue"; // D262: ask before removing
+import TimeField from "../components/TimeField.vue"; // D260: the deck's own time picker
 import { api, jarvis } from "../jarvis.js";
 
 const emit = defineEmits(["saved"]);
@@ -42,8 +44,10 @@ function loosens(key, value) {
   if (key === "worktime.limit_minutes") return Number(value) > Number(work.value.limit_minutes);
   return false;
 }
-function setWork(key, value) {
-  if (loosens(key, value) && !window.confirm("Your work time is already used up today. Loosen the limit anyway?")) {
+async function setWork(key, value) {
+  // the deck's own box (D262; it was the browser's confirm)
+  if (loosens(key, value) && !(await confirm({ title: "Loosen the limit?", yes: "Loosen it", danger: false,
+                                               text: "Your work time is already used up today." }))) {
     load(); // put the field back
     return;
   }
@@ -116,14 +120,14 @@ function toggleKind(kind) {
                :value="(work.study_words || []).join(', ')" @change="(e) => setList('worktime.study_words', e.target.value)" /></label>
         <label>Sites that are study whatever the page (any profile but Work)<input class="field"
                :value="(work.study_sites || []).join(', ')" @change="(e) => setList('worktime.study_sites', e.target.value)" /></label>
-        <div class="ctl"><span class="label">Claude judges any other window by its title (the title is sent; off = only these rules)</span>
-          <Seg :model-value="work.study_judge !== false" :options="ON_OFF" @update:model-value="(v) => setWork('worktime.study_judge', v)" /></div>
+        <label class="as-field">Claude judges any other window by its title (the title is sent; off = only these rules)
+          <Seg :model-value="work.study_judge !== false" :options="ON_OFF" @update:model-value="(v) => setWork('worktime.study_judge', v)" /></label>
         <label>Sites that never count as work<input class="field" :value="(work.exclude || []).join(', ')"
                @change="(e) => setList('worktime.exclude', e.target.value)" /></label>
         <label>Study goal (minutes a day; 0 = none)<input class="field" type="number" min="0" max="960"
                :value="work.study_goal_minutes" @change="(e) => setNumber('worktime.study_goal_minutes', e.target.value, 0, 960)" /></label>
-        <label>Study goal done by<input class="field" type="time" :value="work.study_by"
-               @change="(e) => set('worktime.study_by', e.target.value)" /></label>
+        <label>Study goal done by<TimeField :model-value="work.study_by" label="Study goal done by"
+               @change="(v) => set('worktime.study_by', v)" /></label>
         <label>Push me again every (minutes, while behind)<input class="field" type="number" min="10" max="120"
                :value="work.study_push_minutes" @change="(e) => setNumber('worktime.study_push_minutes', e.target.value, 10, 120)" /></label>
       </div>
@@ -172,11 +176,13 @@ function toggleKind(kind) {
                placeholder="09:00" :value="routines.briefing_at" @change="(e) => set('routines.briefing_at', e.target.value.trim())" /></label>
         <label>Evening wrap-up at (HH:MM, or "off" for only when you ask)<input class="field"
                placeholder="22:30" :value="routines.wrapup_at" @change="(e) => set('routines.wrapup_at', e.target.value.trim())" /></label>
+        <!-- D257: the two switches sit on the same row as the two times, in the same shape -->
+        <label class="as-field">The briefing reads Gmail's unread count
+          <Seg :model-value="!!routines.briefing_mail" :options="ON_OFF" @update:model-value="(v) => set('routines.briefing_mail', v)" /></label>
+        <label class="as-field">The briefing reads today's Calendar
+          <Seg :model-value="!!routines.briefing_calendar" :options="ON_OFF" @update:model-value="(v) => set('routines.briefing_calendar', v)" /></label>
       </div>
-      <div class="ctl"><span class="label">Read Gmail's unread count</span>
-        <Seg :model-value="!!routines.briefing_mail" :options="ON_OFF" @update:model-value="(v) => set('routines.briefing_mail', v)" /></div>
-      <div class="ctl"><span class="label">Read today's Calendar</span>
-        <Seg :model-value="!!routines.briefing_calendar" :options="ON_OFF" @update:model-value="(v) => set('routines.briefing_calendar', v)" /></div>
+      <p class="faint small">Say "brief me" or "wrap up my day" any time, whatever these are set to.</p>
     </section>
   </div>
 </template>
@@ -187,17 +193,24 @@ function toggleKind(kind) {
 .between h2 { margin: 0; }
 .today { padding: 12px 14px; display: grid; gap: 8px; margin-bottom: 14px; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-.meter { height: 10px; border-radius: 99px; background: var(--cream-3); box-shadow: var(--shadow-inset); overflow: hidden; }
-.meter i { display: block; height: 100%; border-radius: 99px; background: var(--led); transition: width var(--mid) var(--ease); }
+.meter { height: 6px; background: var(--grid); overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--signal); box-shadow: 0 0 8px var(--signal); transition: width var(--mid) var(--ease); }
 .meter.over i { background: var(--coral); }
-.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px 18px; margin-bottom: 12px; }
+/* four fields a row on a laptop and up, so every row is full and the boxes of a row line up (theme.css) */
+.fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 18px; margin-bottom: 12px; }
+@media (max-width: 1100px) { .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .fields { grid-template-columns: minmax(0, 1fr); } }
+.as-field .seg { justify-self: start; }
 .fields label { display: grid; gap: 6px; font-size: 13px; color: var(--ink-2); }
-.kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-bottom: 14px; }
-.kind { position: relative; border: 0; cursor: pointer; text-align: left; display: grid; gap: 4px; padding: 14px 36px 14px 16px;
-        font: inherit; color: var(--ink); }
-.kind .small { color: var(--ink-3); }
-.kind.on { background: linear-gradient(180deg, var(--strong-a), var(--strong-b)); color: var(--strong-ink); box-shadow: var(--shadow-choc); }
-.kind.on .small { color: var(--strong-ink-2); }
+/* four to a row: the sixteen kinds make four full rows (D257: five a row left one alone) */
+.kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+@media (max-width: 1000px) { .kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.kind { position: relative; border: 1px solid var(--line); cursor: pointer; text-align: left; display: grid; gap: 4px;
+        align-content: start; padding: 14px 36px 14px 16px; font: inherit; color: var(--text); }
+.kind .small { color: var(--muted); }
+/* a kind that is on: a lit edge and a tint (D257: six solid tiles at once were too loud) */
+.kind.on { background: color-mix(in srgb, var(--signal) 12%, var(--glass)); border-color: var(--signal-dim); }
+.kind.on b { color: var(--signal-hi); }
 .kind:disabled { cursor: default; opacity: 0.55; }
 .picked { position: absolute; top: 14px; right: 14px; }
 .ctl { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; flex-wrap: wrap; }

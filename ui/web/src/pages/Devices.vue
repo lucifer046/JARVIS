@@ -8,6 +8,7 @@ defineProps({ inside: Boolean });
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import Icon from "../components/Icon.vue";
 import Seg from "../components/Seg.vue";
+import { confirm as areYouSure } from "../components/Confirm.vue"; // D262: ask before removing (confirm() is the pairing check)
 import { api, jarvis, when } from "../jarvis.js";
 
 const info = ref({ enabled: false, addresses: {}, port: 8766, devices: [], firewall: "", tailscale: "" });
@@ -63,6 +64,8 @@ async function confirm(yes) {
   load();
 }
 async function revoke(device) {
+  if (!(await areYouSure({ title: `Remove ${device.name}?`, yes: "Remove",
+                        text: "It is shut out at once. To use it again you pair it again with a new code." }))) return;
   await api("device_revoke", { id: device.id }).catch((e) => { error.value = e.message; });
   load();
 }
@@ -88,7 +91,8 @@ onUnmounted(() => { clearInterval(ticker); clearInterval(refresher); });
 
 <template>
   <div class="page">
-    <div class="head"><div><h1 v-if="!inside">Devices</h1>
+    <!-- inside Settings the page's own heading says this (D257: it showed twice) -->
+    <div v-if="!inside" class="head"><div><h1>Devices</h1>
       <p class="muted">Control Jarvis from your Android phone, at home and anywhere through Tailscale.</p></div></div>
     <p v-if="error" class="chip down err" role="alert">{{ error }}</p>
     <div class="cols">
@@ -151,6 +155,14 @@ onUnmounted(() => { clearInterval(ticker); clearInterval(refresher); });
           </div>
         </div>
         <p v-if="!info.devices.length" class="faint empty">No phone paired yet.</p>
+        <!-- D257: the steps to connect a phone fill the card beside the longer access card -->
+        <h3>Connect a phone</h3>
+        <ol class="how">
+          <li>Install the Jarvis app on your Android phone.</li>
+          <li>Turn phone access on, then press <b>Pair a phone</b> and scan the code with the app.</li>
+          <li>Check that both screens show the same 6 digits, then let it in.</li>
+          <li>For mobile data, put both on Tailscale; at home the Wi-Fi is enough.</li>
+        </ol>
         <p class="faint small">A removed phone is shut out at once. “Forget my phone” removes every phone.
           Risky requests from a phone always need your fingerprint on the phone.</p>
       </section>
@@ -161,11 +173,14 @@ onUnmounted(() => { clearInterval(ticker); clearInterval(refresher); });
 <style scoped>
 .page { display: grid; gap: 18px; }
 .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
-.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+/* paired cards are as tall as each other (D257) */
+.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: stretch; }
+.how { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 8px; font-size: 14px; }
+.how li::marker { color: var(--signal); font-family: var(--mono); }
 .between { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
 .between h2, .between h3 { margin: 0; }
 .pairbar { margin-top: 18px; }
-h3 { font-size: 14px; }
+h3 { font-size: 14px; margin: 18px 0 0; }
 .rows { display: grid; }
 .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 0;
        border-bottom: 1px solid var(--line); font-size: 14px; }

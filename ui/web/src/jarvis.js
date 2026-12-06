@@ -7,7 +7,7 @@
 // 3. Reconnect: if Jarvis stops or restarts, retry with a growing delay; the next snapshot replaces all.
 // 4. Commands: POST /api/<command> with the X-Jarvis header (the server refuses POSTs without it).
 // 5. New build: when `npm run build` writes a new UI, an open page notices and reloads by itself.
-// 6. Look: light / dark / follow the system, remembered in this browser.
+// 6. Look: the character palette (D253), remembered in this browser.
 import { computed, reactive, ref, unref, watch } from "vue";
 
 export const jarvis = reactive({
@@ -240,18 +240,14 @@ async function checkBuild() {
   if (ready) location.reload();
 }
 
-// ---------- look: light / dark, and the character theme ----------
-// Light / dark: "system" follows the computer; "light" / "dark" are pinned.
-// Character theme (D123): "auto" follows the desktop character (companion.character, live: the bar panel's
-// switch arrives as a setting event); or one theme pinned. Both kept in this browser only (a look, not
-// Jarvis data). jarvis.js always sets <html data-theme> to the look you see and <html data-skin> to the
-// theme in use; theme.css + skins.css read them. Switching crossfades the whole page (View Transitions).
+// ---------- look: the character palette (D253: dark only) ----------
+// "auto" follows the desktop character (companion.character, live: the bar panel's switch arrives as a setting
+// event); or one palette pinned in Settings, kept in this browser only (a look, not Jarvis data). jarvis.js sets
+// <html data-skin> to the palette in use; theme.css + skins.css read it. Switching crossfades the page.
 
-const THEME_KEY = "jarvis.theme";
 const SKIN_KEY = "jarvis.skin";
-export const SKINS = ["jarvis", "owl", "panda", "penguin"];
-export const look = reactive({ choice: "system", systemDark: false, skinChoice: "auto" });
-export const dark = computed(() => look.choice === "dark" || (look.choice === "system" && look.systemDark));
+export const SKINS = ["jarvis", "panda", "owl", "penguin"];
+export const look = reactive({ skinChoice: "auto" });
 // an old or unknown character (auren, veyra, orb) shows Jarvis, as the desktop does
 export const skin = computed(() => look.skinChoice !== "auto" ? look.skinChoice
   : SKINS.includes(jarvis.character) ? jarvis.character : "jarvis");
@@ -259,45 +255,29 @@ export const skin = computed(() => look.skinChoice !== "auto" ? look.skinChoice
 export function startTheme() {
   // Called once by main.js before the app shows, so the first paint already has the right colours.
   try {
-    const saved = localStorage.getItem(THEME_KEY);
-    if (saved === "light" || saved === "dark") look.choice = saved;
+    localStorage.removeItem("jarvis.theme"); // D253: the old light / dark choice is gone
     const pinned = localStorage.getItem(SKIN_KEY);
     if (SKINS.includes(pinned)) look.skinChoice = pinned;
-  } catch { /* storage blocked: follow the system and the character */ }
-  const media = matchMedia("(prefers-color-scheme: dark)");
-  look.systemDark = media.matches;
-  media.addEventListener("change", (e) => (look.systemDark = e.matches));
+  } catch { /* storage blocked: follow the character */ }
   applyTheme();
-  // from now on every change (your switch, the system, the character) crossfades into the new colours
-  watch([dark, skin], () => {
+  // from now on every change (your pick, the character) crossfades into the new colours
+  watch(skin, () => {
     if (document.startViewTransition && !document.hidden) document.startViewTransition(applyTheme);
     else applyTheme();
   });
 }
 
-function remember(key, value, fallback) {
-  // keep a choice in this browser; the default needs no entry
+export function setSkin(choice) {
+  // "auto" (follow the character) | "jarvis" | "panda" | "owl" | "penguin": show it now and remember it
+  look.skinChoice = choice;
   try {
-    if (value === fallback) localStorage.removeItem(key);
-    else localStorage.setItem(key, value);
+    if (choice === "auto") localStorage.removeItem(SKIN_KEY);
+    else localStorage.setItem(SKIN_KEY, choice);
   } catch { /* storage blocked: still works until the page closes */ }
 }
 
-export function setTheme(choice) {
-  // "system" | "light" | "dark": show it now and remember it.
-  look.choice = choice;
-  remember(THEME_KEY, choice, "system");
-}
-
-export function setSkin(choice) {
-  // "auto" (follow the character) | "jarvis" | "owl" | "panda" | "penguin"
-  look.skinChoice = choice;
-  remember(SKIN_KEY, choice, "auto");
-}
-
 function applyTheme() {
-  // the look you see, always written out, so the CSS needs no system rules of its own
-  document.documentElement.dataset.theme = dark.value ? "dark" : "light";
+  document.documentElement.dataset.theme = "dark"; // kept for the answer reader's own styles
   document.documentElement.dataset.skin = skin.value;
 }
 
