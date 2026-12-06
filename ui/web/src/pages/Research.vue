@@ -46,6 +46,7 @@ onMounted(load);
           </button>
         </div>
         <p v-if="!list.length" class="faint empty">No reports yet. Try: “research the best budget earbuds”.</p>
+        <p class="faint small">Reports are kept in ~/.jarvis/data/research. Each one lists the pages it read under Sources.</p>
       </section>
       <section class="card panel report" v-if="text">
         <template v-for="(b, i) in blocks" :key="i">
@@ -63,19 +64,22 @@ onMounted(load);
 <style scoped>
 .page { display: grid; gap: 18px; }
 .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
-.cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 18px; align-items: start; }
+/* paired cards are as tall as each other (D257) */
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 18px; align-items: stretch; }
 .rows { display: grid; gap: 4px; }
-.row { display: grid; gap: 2px; text-align: left; padding: 10px 12px; border-radius: 12px; border: 0; background: none;
-       color: inherit; font: inherit; cursor: pointer; }
-.row.on { background: var(--cream-3); box-shadow: var(--shadow-inset); }
+.row { position: relative; display: grid; gap: 2px; text-align: left; padding: 10px 12px; border: 0; background: none;
+       color: inherit; font: inherit; cursor: pointer; border-bottom: 1px solid var(--grid); }
+/* the open report: lit like the sidebar's open page (D257: it was a rounded inset) */
+.row.on { background: color-mix(in srgb, var(--signal) 9%, transparent); }
+.row.on::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; background: var(--signal); }
 .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .small { font-size: 12px; }
 .empty { text-align: center; margin: 20px 0; }
 .report { line-height: 1.55; }
 .report .title { margin-top: 0; }
-.report h3 { margin: 18px 0 6px; }
+.report h3 { margin: 18px 0 6px; font: 600 12.5px var(--ch); letter-spacing: 0.1em; text-transform: uppercase; color: var(--signal); }
 .report p { margin: 6px 0; }
 .report .li { padding-left: 4px; }
-.report a { color: var(--ink-2, inherit); word-break: break-all; }
+.report a { color: var(--signal); word-break: break-all; }
 @media (max-width: 1000px) { .cols { grid-template-columns: 1fr; } }
 </style>

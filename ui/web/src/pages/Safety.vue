@@ -1,11 +1,13 @@
-<!-- Safety: the level switch, today's numbers with the questions waiting for you, what Jarvis can do (tiles,
-     filtered by risk, in pages) and the audit log (one line per action, filtered, in pages).
-     Cards side by side always end level: long lists page instead of growing (D118). -->
+<!-- Safety (its own section, D253; also inside Settings → Safety): four deck panels: the level switch, today's
+     numbers with the questions waiting for you (Approve with a burst, Deny with a shake), what Jarvis can do
+     (tiles, filtered by risk, in pages) and the audit log (one line per action, filtered, in pages).
+     Panels side by side always end level: long lists page instead of growing (D118). -->
 <script setup>
-// D186: also shown as a tab inside Settings, then without its own big title
-defineProps({ inside: Boolean });
 import { computed, onMounted, ref } from "vue";
+import Count from "../components/Count.vue";
 import Icon from "../components/Icon.vue";
+import Panel from "../components/Panel.vue";
+import { burst, centre, fx } from "../motion.js";
 import PageSlide from "../components/PageSlide.vue";
 import Pager from "../components/Pager.vue";
 import Seg from "../components/Seg.vue";
@@ -21,13 +23,25 @@ const level = computed({
   get: () => jarvis.safetyLevel,
   set: (value) => api("level", { level: value }).catch(() => {}), // "free" asks first; the store updates on the event
 });
+// answering here: a burst at the button, the row slides out (yes) or shakes off (no), then the answer goes
+function answer(q, yes, e) {
+  const [x, y] = centre(e.currentTarget);
+  burst(x, y, yes ? "var(--signal-hi)" : "var(--alert)");
+  const row = e.currentTarget.closest(".question");
+  const anim = fx(row, yes ? [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(56px)" }]
+    : [{ transform: "none" }, { transform: "translateX(-7px)" }, { transform: "translateX(7px)" }, { opacity: 0, transform: "translateX(-60px)" }],
+  { duration: yes ? 300 : 460, easing: "ease-in", fill: "forwards" });
+  const send = () => api("answer", { token: q.token, yes }).catch(() => {});
+  if (anim) anim.onfinish = send; else send();
+}
 const note = ref("");
 async function undo() { note.value = await api("undo").catch((e) => e.message); setTimeout(() => (note.value = ""), 4000); }
 
 // ---------- what Jarvis can do: tiles, a risk filter, 8 per page ----------
 const actions = ref([]);
 onMounted(async () => { actions.value = await api("actions").catch(() => []); refreshAudit(); });
-const RISK = { read: "up", change: "", floor: "warn", deny: "down" };
+// D261: what changes the PC stands out; looking things up stays quiet
+const RISK = { read: "", change: "up", floor: "warn", deny: "down" };
 const risk = ref("all");
 const RISKS = computed(() => counted([{ value: "all", label: "All" }, { value: "read", label: "Read" },
   { value: "change", label: "Change" }, { value: "floor", label: "Floor" }, { value: "deny", label: "Deny" }],
@@ -67,41 +81,42 @@ const today = computed(() => {
 
 <template>
   <div class="page">
-    <div class="head"><div v-if="!inside"><h1>Safety</h1><p class="muted">One gate checks everything Jarvis does. You decide how often it asks.</p></div>
-      <p v-else class="muted">One gate checks everything Jarvis does. You decide how often it asks.</p>
+    <div class="head"><div><h1>Safety</h1><p class="muted">One gate checks everything Jarvis does. You decide how often it asks.</p></div>
       <button class="btn dark" @click="undo"><Icon name="undo" :size="16" />Undo last</button></div>
     <Transition name="pop"><p v-if="note" class="card note">{{ note }}</p></Transition>
 
     <div class="row2">
-      <section class="card mint">
-        <h2>Safety level</h2>
+      <Panel title="SAFETY LEVEL" :tag="jarvis.safetyLevel.toUpperCase()" :delay="100">
         <Seg v-model="level" :options="LEVELS" />
-        <Transition name="page" mode="out-in"><p class="explain" :key="jarvis.safetyLevel">{{ EXPLAIN[jarvis.safetyLevel] }}</p></Transition>
+        <!-- D257: the three levels side by side, the one in force lit, so you can compare before you switch -->
+        <div class="levels">
+          <div v-for="l in LEVELS" :key="l.value" class="lv" :class="{ on: l.value === jarvis.safetyLevel }">
+            <span class="nm">{{ l.label }}</span><span class="s13">{{ EXPLAIN[l.value] }}</span></div>
+        </div>
         <p class="faint small">Only you can change this — here, with <code>ctl level</code>, or by saying "set safety to ask". Jarvis itself never can.</p>
-      </section>
+      </Panel>
 
       <!-- today: the numbers, then any question waiting (it used to be an empty card most of the time) -->
-      <section class="card panel">
-        <h2>Today</h2>
+      <Panel title="TODAY" :tag="`${jarvis.questions.length} PENDING`" :warn="jarvis.questions.length > 0" :delay="170">
         <div class="meters">
-          <div class="meter inset"><span class="big">{{ today.ran }}</span><span class="label">ran</span></div>
-          <div class="meter inset"><span class="big">{{ today.asked }}</span><span class="label">asked you</span></div>
-          <div class="meter inset"><span class="big">{{ today.denied }}</span><span class="label">refused</span></div>
+          <div class="kv"><span class="label">Ran</span><span class="n22 ok-t"><Count :value="today.ran" /></span></div>
+          <div class="kv"><span class="label">Asked you</span><span class="n22 warn-t"><Count :value="today.asked" /></span></div>
+          <div class="kv"><span class="label">Refused</span><span class="n22 alert-t"><Count :value="today.denied" /></span></div>
         </div>
         <TransitionGroup name="list" tag="div" class="stack">
-          <div v-for="q in jarvis.questions" :key="q.token" class="question inset">
-            <span><i class="led"></i> {{ q.question }}</span>
-            <div class="buttons"><button class="btn small dark" @click="api('answer', { token: q.token, yes: true })"><Icon name="check" :size="14" />Yes</button>
-              <button class="btn small" @click="api('answer', { token: q.token, yes: false })"><Icon name="x" :size="14" />No</button></div>
+          <div v-for="q in jarvis.questions" :key="q.token" class="question">
+            <span><i class="led warn"></i> {{ q.question }}</span>
+            <div class="buttons"><button class="btn small go" @click="answer(q, true, $event)"><Icon name="check" :size="14" />Approve</button>
+              <button class="btn small no" @click="answer(q, false, $event)"><Icon name="x" :size="14" />Deny</button></div>
           </div>
         </TransitionGroup>
         <p v-if="!jarvis.questions.length" class="calm"><Icon name="check" :size="15" /> No questions waiting for you.</p>
-      </section>
+      </Panel>
     </div>
 
     <div class="row2">
-      <section class="card panel">
-        <div class="between"><h2>What Jarvis can do</h2><Seg v-model="risk" :options="RISKS" /></div>
+      <Panel title="WHAT JARVIS CAN DO" :tag="`${actions.length} ACTIONS`" :delay="240">
+        <div class="between"><Seg v-model="risk" :options="RISKS" /></div>
         <PageSlide :p="actionPages" :k="risk"><div class="tiles">
           <div v-for="a in actionPages.shown" :key="a.kind" class="tile inset">
             <div class="tile-top"><b>{{ a.title }}</b><span class="chip" :class="RISK[a.risk]">{{ a.risk }}</span></div>
@@ -110,10 +125,10 @@ const today = computed(() => {
         </div></PageSlide>
         <p class="faint small legend">read = just looks · change = asks at "ask" · floor = always asks · deny = never.</p>
         <Pager :p="actionPages" />
-      </section>
+      </Panel>
 
-      <section class="card panel">
-        <div class="between"><h2>Audit log</h2><Seg v-model="show" :options="SHOWS" /></div>
+      <Panel title="AUDIT LOG" tag="LIVE" :delay="310">
+        <div class="between"><Seg v-model="show" :options="SHOWS" /></div>
         <PageSlide :p="stepPages" :k="show"><TransitionGroup name="list" tag="div" class="audit">
           <div v-for="(e, i) in stepPages.shown" :key="e.at + e.decision + i" class="entry" :title="e.reason">
             <span class="mono faint">{{ when(e.at) }}</span>
@@ -124,7 +139,7 @@ const today = computed(() => {
         </TransitionGroup></PageSlide>
         <p v-if="!shownSteps.length" class="faint">Nothing here yet.</p>
         <Pager :p="stepPages" />
-      </section>
+      </Panel>
     </div>
   </div>
 </template>
@@ -137,17 +152,21 @@ const today = computed(() => {
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: stretch; }
 .between { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .between h2 { margin: 0; }
-.explain { font-size: 15px; margin: 16px 0 10px; min-height: 44px; }
+.levels { display: grid; gap: 6px; margin: 14px 0 6px; }
+.lv { position: relative; display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 12px; padding: 8px 10px; color: var(--muted); }
+.lv .s13 { color: var(--muted); }
+.lv.on { background: color-mix(in srgb, var(--signal) 8%, transparent); }
+.lv.on .nm { color: var(--signal-hi); } .lv.on .s13 { color: var(--text); }
+.lv.on::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; background: var(--signal); }
 .small { font-size: 12px; }
 .meters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
-.meter { display: grid; gap: 2px; padding: 12px 14px; }
-.meter .big { font-size: 24px; }
 .stack { display: grid; gap: 10px; }
-.question { padding: 12px 14px; display: grid; gap: 10px; }
+.question { padding: 10px 12px; display: grid; gap: 10px; background: color-mix(in srgb, var(--warn) 6%, transparent); }
+.led.warn { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
 .buttons { display: flex; gap: 8px; }
-.calm { display: flex; align-items: center; gap: 8px; margin: 4px 0 0; color: var(--green); font-size: 14px; }
+.calm { display: flex; align-items: center; gap: 8px; margin: 4px 0 0; color: var(--signal); font-size: 14px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
-.tile { padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
+.tile { padding: 10px 12px; display: grid; gap: 4px; min-width: 0; background: color-mix(in srgb, var(--grid) 70%, transparent); }
 .tile-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; font-size: 14px; }
 .legend { margin: 12px 0 0; }
 .audit { display: grid; }

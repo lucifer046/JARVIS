@@ -3,6 +3,7 @@
 <script setup>
 import { onMounted, onUnmounted, ref } from "vue";
 import Icon from "../components/Icon.vue";
+import { confirm } from "../components/Confirm.vue"; // D262: ask before removing
 import { api, when } from "../jarvis.js";
 
 const list = ref([]);
@@ -14,6 +15,8 @@ async function loadTasks() {
   list.value = await api("tasks").catch(() => []);
 }
 async function cancel(t) {
+  if (!(await confirm({ title: "Cancel this task?", text: `“${t.title}” stops now; what it found so far is kept.`,
+                        yes: "Cancel task", no: "Keep running" }))) return;
   await api("task_cancel", { id: t.id }).catch(() => {});
   loadTasks();
 }
@@ -48,6 +51,8 @@ onUnmounted(() => clearInterval(timer));
           </div>
         </div>
         <p v-if="!list.length" class="faint empty">Nothing has run yet. Research and backups show up here.</p>
+        <span v-else class="faint small sum">{{ list.filter((t) => t.status === "running").length }} running ·
+          {{ list.filter((t) => t.status === "done").length }} done · {{ list.length }} in all</span>
         <p class="faint small">Say “what's running” or “cancel the research” too.</p>
       </section>
       <section class="card panel">
@@ -65,11 +70,14 @@ onUnmounted(() => clearInterval(timer));
         </div>
         <p v-else-if="report.at" class="empty">Nothing is slowing the PC down: CPU, memory, disk, heat and network look fine.</p>
         <p v-else class="faint empty">No check yet. Press Check now, or ask “why is my PC slow?”.</p>
-        <template v-if="report.cpu && report.cpu.length">
-          <h3>Busiest programs</h3>
-          <p class="small mono">CPU: {{ report.cpu.map((p) => `${p[0]} ${p[1]}%`).join(" · ") }}</p>
-          <p class="small mono">Memory: {{ (report.memory || []).map((p) => `${p[0]} ${p[1]}%`).join(" · ") }}</p>
-        </template>
+        <!-- the busiest programs, as bars (D257: they were two lines of text) -->
+        <div v-if="report.cpu && report.cpu.length" class="busy">
+          <div v-for="[label, list] in [['CPU', report.cpu], ['Memory', report.memory || []]]" :key="label">
+            <h3>Busiest · {{ label }}</h3>
+            <div v-for="p in list" :key="p[0]" class="prog"><span class="mono clip">{{ p[0] }}</span><span class="mono faint">{{ p[1] }}%</span>
+              <span class="bar"><i :style="{ width: `${Math.min(100, p[1])}%` }"></i></span></div>
+          </div>
+        </div>
       </section>
     </div>
   </div>
@@ -77,15 +85,23 @@ onUnmounted(() => clearInterval(timer));
 
 <style scoped>
 .stale { color: var(--amber-ink); }
+.sum { margin-top: 10px; }
 .page { display: grid; gap: 18px; }
 .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
-.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+/* paired cards are as tall as each other (D257) */
+.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: stretch; }
 .between { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
 .between h2 { margin: 0; }
 .rows { display: grid; }
-.row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 9px 0;
+/* fixed columns for the tag and the button, so each row's tag sits in the same place with or without Cancel */
+.row { display: grid; grid-template-columns: auto minmax(0, 1fr) 110px 96px; gap: 10px; align-items: center; padding: 9px 0;
        border-bottom: 1px solid var(--line); font-size: 14px; }
-.row.finding { grid-template-columns: auto 1fr; }
+.row.finding { grid-template-columns: 64px 1fr; }
+.row .chip { justify-self: start; }
+.busy { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 4px; }
+.prog { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 4px 10px; align-items: center; font-size: 13.5px; margin-top: 8px; }
+.bar { grid-column: 1 / -1; height: 4px; background: var(--grid); }
+.bar i { display: block; height: 100%; background: var(--signal); }
 .what { display: grid; gap: 2px; min-width: 0; }
 .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .led.off { background: var(--led-off); box-shadow: none; }

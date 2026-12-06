@@ -1,6 +1,6 @@
-<!-- About and updates (v1.29, D242; updates D238): this install (version, where the code and your data are, the
-     voice model) and its updates: the state from the last check, Check now, the changes of a ready version with
-     Update now, Undo the last update, the runs so far, and the "look for updates" switch. Installing and undoing go
+<!-- About and updates (v1.29, D242; updates D238): its updates (the state from the last check, Check now, the changes
+     of a ready version with Update now, the "look for updates" switch, the runs so far and Undo the last update) and
+     this install (version, where the code and your data are, the voice model). Installing and undoing go
      through the safety gate (the `do` command), so the level you chose decides whether Jarvis asks first. -->
 <script setup>
 import { computed, onMounted, reactive, ref } from "vue";
@@ -67,6 +67,18 @@ async function setAuto(value) {
         <p v-if="note" class="small note">{{ note }}</p>
         <div class="row-set"><span class="label">Look for updates by itself</span>
           <Seg :model-value="autoCheck" :options="ON_OFF" @update:model-value="setAuto" /></div>
+        <!-- D257: the runs so far sit under the updates they belong to -->
+        <h3>Updates so far</h3>
+        <div class="rows">
+          <div v-for="(r, i) in data.runs" :key="i" class="row">
+            <span class="chip" :class="RESULTS[r.result]">{{ r.result }}</span>
+            <span class="small">{{ r.from_version }} → {{ r.to_version }}</span>
+            <span class="faint small">{{ when(r.at) }}</span>
+          </div>
+        </div>
+        <p v-if="!data.runs.length" class="faint empty">No updates yet.</p>
+        <button v-if="undoable" class="btn small undo" @click="run('jarvis.update_undo')"><Icon name="undo" :size="14" />
+          Undo the last update</button>
       </section>
       <section class="card panel">
         <h2>This install</h2>
@@ -78,17 +90,8 @@ async function setAuto(value) {
           <dt>Your data</dt><dd class="mono clip">{{ about.data }}</dd>
           <dt>Python</dt><dd class="mono">{{ about.python }}</dd>
         </dl>
-        <h3>Updates so far</h3>
-        <div class="rows">
-          <div v-for="(r, i) in data.runs" :key="i" class="row">
-            <span class="chip" :class="RESULTS[r.result]">{{ r.result }}</span>
-            <span class="small">{{ r.from_version }} → {{ r.to_version }}</span>
-            <span class="faint small">{{ when(r.at) }}</span>
-          </div>
-        </div>
-        <p v-if="!data.runs.length" class="faint empty">No updates yet.</p>
-        <button v-if="undoable" class="btn small" @click="run('jarvis.update_undo')"><Icon name="undo" :size="14" />
-          Undo the last update</button>
+        <p class="faint small">Your data stays in its own folder: an update or a reinstall never touches it. Jarvis keeps the
+          last version, so an update that doesn't start puts it back by itself.</p>
       </section>
     </div>
   </div>
@@ -97,7 +100,8 @@ async function setAuto(value) {
 <style scoped>
 .page { display: grid; gap: 18px; }
 .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
-.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+/* paired cards are as tall as each other (D257) */
+.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: stretch; }
 .between { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
 .between h2 { margin: 0; }
 .big { font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -106,11 +110,12 @@ async function setAuto(value) {
            padding-top: 12px; border-top: 1px solid var(--line); }
 .label { font-size: 14px; }
 .note { color: var(--ink-2); }
-.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0 0 8px; font-size: 14px; }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 18px; margin: 0 0 8px; font-size: 14px; }
 .facts dt { color: var(--ink-2); }
 .facts dd { margin: 0; min-width: 0; }
 .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-h3 { margin: 16px 0 4px; font-size: 14px; }
+h3 { margin: 18px 0 4px; font-size: 14px; }
+.undo { align-self: flex-start; margin-top: 12px; }
 .rows { display: grid; }
 .row { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 8px 0;
        border-bottom: 1px solid var(--line); }

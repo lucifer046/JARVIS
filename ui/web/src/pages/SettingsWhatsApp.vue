@@ -8,6 +8,7 @@ import Icon from "../components/Icon.vue";
 import PageSlide from "../components/PageSlide.vue";
 import Pager from "../components/Pager.vue";
 import Seg from "../components/Seg.vue";
+import TimeField from "../components/TimeField.vue"; // D260: the deck's own time picker
 import { api, counted, paged } from "../jarvis.js";
 
 const emit = defineEmits(["saved"]);
@@ -103,6 +104,14 @@ async function setPeriodic(value) {
   } catch (e) { note(e.message || "Couldn't change that"); }
 }
 const sentPages = paged(sent, 4);
+// the community at a glance (D257): what the card would otherwise leave empty beside the longer Watch card
+const glance = computed(() => {
+  const by = (m) => groups.value.filter((g) => g.mode === m).length;
+  const l = whatsapp.value.limits || {};
+  return [["Groups", groups.value.length], ["Auto", by("auto")], ["Drafts", by("draft")], ["Read only", by("read")],
+          ["Sent today", sent.value.length], ["Per hour, at most", l.per_hour ?? "—"],
+          ["Quiet hours", l.quiet_from ? `${l.quiet_from}–${l.quiet_to}` : "—"], ["Watching", periodic.value === "on" ? "on" : "off"]];
+});
 
 // ---------- limits (part 6): a working copy you edit, saved in one go (the daemon checks every value) ----------
 const limits = reactive({ topics: [], people: [] });
@@ -176,6 +185,9 @@ async function saveLimits() {
             <span v-if="g.announcements" class="faint small">announcements: posts only with your yes</span></label>
           <button v-if="found.length" class="btn small dark" @click="confirmGroups">Confirm these groups</button>
         </div>
+        <div v-if="!found" class="glance">
+          <div v-for="[label, value] in glance" :key="label" class="kv"><span class="lbl">{{ label }}</span><span class="m11">{{ value }}</span></div>
+        </div>
       </section>
 
       <!-- watching, and what was sent today -->
@@ -227,8 +239,8 @@ async function saveLimits() {
           <label>Only to messages from the last (hours)<input class="field" type="number" min="1" max="48" v-model="limits.max_age_hours" /></label>
           <label>At most per check<input class="field" type="number" min="1" max="10" v-model="limits.per_check" /></label>
           <label>At most per hour<input class="field" type="number" min="1" max="50" v-model="limits.per_hour" /></label>
-          <label>Quiet from<input class="field" type="time" v-model="limits.quiet_from" /></label>
-          <label>Quiet until<input class="field" type="time" v-model="limits.quiet_to" /></label>
+          <label>Quiet from<TimeField v-model="limits.quiet_from" label="Quiet from" /></label>
+          <label>Quiet until<TimeField v-model="limits.quiet_to" label="Quiet until" /></label>
           <label>Messages read per group<input class="field" type="number" min="50" max="100" v-model="limits.context_messages" /></label>
           <label>Delete my sent message within (minutes)<input class="field" type="number" min="1" max="60" v-model="limits.undo_minutes" /></label>
         </div>
@@ -238,6 +250,8 @@ async function saveLimits() {
 
       <section class="card panel">
         <h2>Always ask me about</h2>
+        <p class="faint small lead">A message about one of these topics, or from one of these people, never gets a reply by
+          itself, even in an Auto group: Jarvis tells you and waits for you.</p>
         <span class="label">These topics</span>
         <form class="add" @submit.prevent="addTopic">
           <input class="field grow" v-model="newTopic" placeholder="Add a topic (e.g. budget)" />
@@ -267,6 +281,7 @@ async function saveLimits() {
 .small { font-size: 12px; }
 .gap { margin-top: 18px; }
 .later { display: block; margin-top: 16px; }
+.lead { margin: 0 0 14px; }
 .end { margin-top: auto; padding-top: 10px; } /* sits at the card's bottom, level with its partner */
 .community { font-size: 16px; overflow-wrap: anywhere; }
 .add { display: flex; gap: 8px; margin: 10px 0 8px; }
@@ -278,7 +293,9 @@ async function saveLimits() {
 .sent { display: grid; grid-template-columns: auto auto 1fr; gap: 10px; align-items: start; padding: 8px 0; font-size: 14px;
         overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
-.tile { padding: 12px 14px; display: grid; gap: 8px; justify-items: start; min-width: 0; }
+/* the mode switch at the tile's bottom, so tiles of a row line up even when one has a note (D257) */
+.tile { padding: 12px 14px; display: grid; gap: 8px; justify-items: start; align-content: space-between; min-width: 0; }
+.glance { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 12px; margin-top: auto; padding-top: 18px; }
 .tile.auto { box-shadow: var(--shadow-inset), 0 0 0 1px var(--led-glow); } /* auto groups send by themselves: lit */
 .gname { display: flex; align-items: center; gap: 8px; max-width: 100%; font-weight: 600; font-size: 14px;
          overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -286,7 +303,7 @@ async function saveLimits() {
 .limits { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px 16px; margin: 4px 0 6px; }
 .limits label { display: grid; gap: 6px; font-size: 13px; }
 .names { display: flex; flex-wrap: wrap; gap: 8px; }
-.name { height: 28px; padding: 0 6px 0 12px; font-weight: 500; color: var(--ink); background: var(--cream-2); box-shadow: var(--shadow-card); }
+.name { height: 28px; padding: 0 6px 0 12px; font-weight: 500; color: var(--text); background: var(--grid); }
 .name button { border: 0; background: none; cursor: pointer; color: var(--ink-3); display: grid; place-items: center; padding: 2px; }
 .name button:hover { color: var(--red); }
 @media (max-width: 900px) { .row2 { grid-template-columns: 1fr; } }

@@ -30,6 +30,7 @@ const PATHS = {
   cpu: ["M8 8h8v8H8z", "M10 4v4M14 4v4M10 16v4M14 16v4M4 10h4M4 14h4M16 10h4M16 14h4"],
   key: ["M14 10a4 4 0 1 1-1.2-2.8", "M13 9l7 7", "M17 13l2 2"],
   user: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M5 20a7 7 0 0 1 14 0"],
+  group: ["M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M3.5 19a5.5 5.5 0 0 1 11 0", "M16 11a2.5 2.5 0 1 0 0-5", "M17 14a4.5 4.5 0 0 1 3.5 5"],
   bell: ["M6 17h12l-1.5-2v-4a4.5 4.5 0 0 0-9 0v4z", "M10 20h4"],
   pencil: ["M5 19l1-4 9-9 3 3-9 9z", "M14 7l3 3"],
   moon: ["M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"],
@@ -52,6 +53,12 @@ const PATHS = {
     "M10.5 18h3"],
   // an open hand (the gesture switch): four fingers, a thumb and the palm
   // the answer reader (D214): earlier / newer answer, copy
+  // the command deck (D253)
+  target: ["M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z", "M12 2v3M12 19v3M2 12h3M19 12h3"],
+  eye: ["M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z", "M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"],
+  search: ["M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12z", "M20 20l-4.5-4.5"],
+  menu: ["M4 7h16", "M4 12h16", "M4 17h16"],
+  sliders: ["M4 7h10M18 7h2M4 17h4M12 17h8", "M16 5v4M10 15v4"],
   left: ["M15 6l-6 6 6 6"],
   right: ["M9 6l6 6-6 6"],
   copy: ["M9 9h10v10H9z", "M5 15V5h10"],

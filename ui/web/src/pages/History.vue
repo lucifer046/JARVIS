@@ -63,7 +63,7 @@ onUnmounted(() => clearTimeout(timer));
               <span v-for="(a, i) in t.actions" :key="i" class="act small" :class="a.status">{{ a.said }} · {{ a.status }}</span>
             </div>
           </div>
-          <span class="chip" :style="{ color: TIER_COLOURS[t.tier] || 'var(--ink-2)' }">{{ t.tier || "—" }}</span>
+          <span class="chip tint" :style="{ color: TIER_COLOURS[t.tier] || 'var(--ink-2)' }">{{ t.tier || "—" }}</span>
           <div class="buttons">
             <span v-if="t.wrong" class="chip down">wrong</span>
             <button v-else class="btn small" @click="wrong(t)" title="This answer was wrong"><Icon name="x" :size="14" />Wrong</button>
@@ -82,8 +82,9 @@ onUnmounted(() => clearTimeout(timer));
 <style scoped>
 .page { display: grid; gap: 18px; }
 .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
-.tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.search { width: min(360px, 100%); }
+.tools { display: flex; gap: 10px; align-items: center; }
+.search { width: 340px; max-width: 100%; }
+@media (max-width: 760px) { .tools { flex-wrap: wrap; } }
 .note { padding: 12px 16px; margin: 0; }
 .turns { display: grid; }
 .turn { display: grid; grid-template-columns: 96px 1fr auto auto; gap: 14px; align-items: start; padding: 12px 0;

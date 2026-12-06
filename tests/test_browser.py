@@ -747,16 +747,19 @@ def test_the_setup_checklist_says_what_is_missing(chrome, tmp_path, monkeypatch)
 
 
 def test_browser_setup_is_on_the_browser_page_in_settings_and_in_the_bar_panel():
-    """D245, D246: one checklist (BrowserSetup.vue) on the Browser page and as Settings → Browser, and the bar
-    panel's Browser page; all three open windows only through the gate (browser.setup), never by themselves."""
+    """D245, D246, D255: one checklist file (BrowserSetup.vue) shown as two pages, Browser → Setup and WhatsApp →
+    Setup, linked from the Browser page; and the bar panel's Browser page. All open windows only through the gate
+    (browser.setup), never by themselves."""
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1]
     setup = (root / "ui/web/src/components/BrowserSetup.vue").read_text()
     assert 'kind: "browser.setup"' in setup and "Load unpacked" in setup and "v-html" not in setup
-    assert "<BrowserSetup" in (root / "ui/web/src/pages/Browser.vue").read_text()
+    assert "'browser/setup'" in (root / "ui/web/src/pages/Browser.vue").read_text()
     settings = (root / "ui/web/src/pages/Settings.vue").read_text()
-    assert '{ value: "browser", label: "Browser" }' in settings and "<BrowserSetup" in settings
+    assert "ui.settingsTab === 'browser'" in settings and 'part="whatsapp"' in settings
+    app = (root / "ui/web/src/App.vue").read_text()
+    assert 'id: "browser/setup"' in app and 'id: "whatsapp/setup"' in app
     panel, page = (root / "ui/quickshell/Panel.qml").read_text(), (root / "ui/quickshell/PageBrowser.qml").read_text()
     assert "PageBrowser { id: browserPage" in panel and 'label: "Browser"' in panel
     assert 'kind: "browser.setup"' in page and "Text.RichText" not in page and "StyledText" not in page

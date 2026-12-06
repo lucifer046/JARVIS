@@ -125,7 +125,7 @@ A local web app served by the daemon, opened in the default browser by `jarvis u
 | **Timeline** | per-turn stage timings (VAD → STT → tier T0/T1/T2/T3 → safety → executor → verify → TTS), confidence, which tier ran, tool calls, cost/tokens | ✅ |
 | **Safety & approvals** | pending confirmations, audit log (allow/confirm/deny with reason), per-task allowlists, policy viewer, kill switch | ✅ |
 | **Settings** | keys (stored in keyring, never shown back), STT/TTS engines, **voice audition** (all 10 voices), speed/steps/volume, brain tiers & effort, wake word & name (`assistant.name`), safety level, browser profiles, privacy (`privacy.screen_to_cloud`), earcons/verbosity, UI GPU switch | ✅ |
-| **Settings → WhatsApp** *(built v1.19)* | find your community and its groups (tick and confirm); each group's mode (Off / Read only / Drafts / Auto; no Auto for the announcements group); "Watch my groups" (On / Off: a check every 5 min that replies in auto groups, off by default, D114); the limits for replies sent by themselves, quiet hours, messages read per group, the delete time, always-ask topics and people (checked before saving); "Sent today" (memory only); a connected chip. Changes only from this computer (`whatsapp_mode`, `whatsapp_limits`, `whatsapp_periodic`), never by a brain | ✅ |
+| **WhatsApp → Community & groups** *(built v1.19; was Settings → WhatsApp until D255)* | find your community and its groups (tick and confirm); each group's mode (Off / Read only / Drafts / Auto; no Auto for the announcements group); "Watch my groups" (On / Off: a check every 5 min that replies in auto groups, off by default, D114); the limits for replies sent by themselves, quiet hours, messages read per group, the delete time, always-ask topics and people (checked before saving); "Sent today" (memory only); a connected chip. Changes only from this computer (`whatsapp_mode`, `whatsapp_limits`, `whatsapp_periodic`), never by a brain | ✅ |
 | **Memory** | *(v1.13 first version: learned shortcuts with count + Remove, corrected names; typed memories come in v1.24)* typed memories with expiry, edit/delete/clear, learned fast-path entries (list/remove), vocabulary/corrections table, notes search | ✅ |
 | **History & logs** | *(v1.13: page "History" — search all saved turns, ask again, mark wrong, export JSON; the event/audit log stays on Safety; retention in v1.26)* searchable turns, event log, replay a turn, export; retention controls | ✅ |
 | **Tasks & agents** | background task list with cancel, coding-agent sessions (Claude Code/Codex) with live output, scheduled/proactive jobs | ✅ |
@@ -164,9 +164,31 @@ Command palette (`Ctrl+K`) to run any action/setting; global search; keyboard-fi
 > tiles from the `panel` and `pc_status` commands; Esc returns. No new motion (the reactor's own respects
 > reduced motion).
 
-> **Elements from the phone's look (D213, 2026-12-01):** the web keeps its D173/D186 frame and takes five things from the phone: round raised rail keys with their names under them, the open tab's reactor glow with a sliding glowing line, the raised talk knob, the light-key segmented switch and pager thumb, and the Your day card (`components/DayCard.vue`, Today | Week) on Overview.
+> **The command deck (D253, 2026-12-07) replaces the look described below (D173, D186, D213):** sections down the
+> left (Overview, Talk, Work, Memory, Safety, Settings), each section's views as tabs on top (D255 replaced the tabs
+> with one sidebar tree); cut-corner panels
+> (`components/Panel.vue`) round the ringed core (`components/Core.vue`) on Overview → Command, with leader lines;
+> motion in `src/motion.js`; dark only, one palette per character in `skins.css`, the older token names mapped onto
+> the deck in `theme.css` for pages not redrawn yet. See decisions.md D253; D254: the readability floor (11px, muted
+> 7:1, Saira), Ember for Owl and Ice for Penguin, Settings' four groups as a second sidebar level. **D255:** every page in one
+> sidebar tree (Deck: Overview, Talk, Work, Memory · Connected: Browser, WhatsApp, Phone · Setup: Safety, Jarvis, Your
+> day, You), a section's pages opening under it; no page tabs in the top bar; each feature's setup beside it (Browser →
+> Setup, WhatsApp → Setup); the drawer on phones. The map is `GROUPS` in `App.vue`; Settings pages are `tab`s of
+> `pages/Settings.vue`. **D256:** Overview → Command in three equal-height columns whenever the page is at least
+> 1000 px wide (a container query), the core between the greeting and WAITING ON YOU, leader lines with dots into the ring
+> and into WAITING ON YOU (`drawLeaders()` in `pages/Home.vue`). **D257:** one layout on every screen: the deck is drawn for
+> 1420 x 860 and zoomed to fit (`--z`, 0.8-2.2, from 1100 px wide); cards in a row stretch to one height, their headers, notes and
+> field boxes line up (the layout rules at the end of `theme.css`). **D258:** no lean toward the cursor; every card gets the
+> panels' hover (brackets and edge lights, `motion.js` `cardHover()`); the sidebar's lists open by height over 0.5 s; pages fade and
+> rise in over 0.42 s. **D259:** the footer is the last thing in each page (no longer fixed over it); Check for updates at
+> the bottom of the sidebar; the palette switch reads Cyan, Bamboo, Ember, Ice. **D260:** times are picked with
+> `components/TimeField.vue` (the deck's picker, not the browser's); list rows stay still under the mouse. **D261:** state
+> tags (up, warn, down) get a tinted frame and a faint fill, plain tags are muted; a click on a panel does nothing. **D262:**
+> anything that removes, deletes, cancels or overwrites asks first through `components/Confirm.vue`.
 
-> **Shortcuts (D218, 2026-12-01):** Settings → Shortcuts (`src/pages/SettingsKeys.vue`) lists Jarvis's keyboard shortcuts from the `shortcuts` command and changes them with `set keys.<name>`; the daemon checks the keys (`hands/shortcuts.py`: a modifier and one key, not another Jarvis shortcut's, not one Hyprland already binds), writes `~/.jarvis/config/keys.lua` and has Hyprland run it (`eval dofile`), so the key works at once. Recording uses `KeyboardEvent.code` (the physical key); keys Hyprland already binds never reach the page.
+> **Elements from the phone's look (D213, 2026-12-01; replaced by D253):** the web keeps its D173/D186 frame and takes five things from the phone: round raised rail keys with their names under them, the open tab's reactor glow with a sliding glowing line, the raised talk knob, the light-key segmented switch and pager thumb, and the Your day card (`components/DayCard.vue`, Today | Week) on Overview.
+
+> **Shortcuts (D218, 2026-12-01):** Jarvis → Shortcuts (`src/pages/SettingsKeys.vue`) lists Jarvis's keyboard shortcuts from the `shortcuts` command and changes them with `set keys.<name>`; the daemon checks the keys (`hands/shortcuts.py`: a modifier and one key, not another Jarvis shortcut's, not one Hyprland already binds), writes `~/.jarvis/config/keys.lua` and has Hyprland run it (`eval dofile`), so the key works at once. Recording uses `KeyboardEvent.code` (the physical key); keys Hyprland already binds never reach the page.
 
 > **Answer reader (D214, 2026-12-01):** a second page, `/reader` (`reader.html`, `src/reader.js`, `src/Reader.vue`, `src/answer.js`), opened by `jarvis/ipc/reader.py` as a Chrome app window placed beside the hover bot by a Hyprland window rule (D216; on the right when there is no bot). It moves only with the hover bot (D217: `reader.follow` watches the bot's layer and places the reader beside it again when the bot moves; F283: 60 Hz while the bot is still, 240 Hz while it moves). Over a fullscreen or maximized window, Hyprland keeps an unfocused floating window from redrawing (a scroll showed ~1 s late, in one jump), so the same loop gives the reader focus when the pointer moves onto it (F295, `reader.hover_focus`, what `follow_mouse` does elsewhere). Its corner grip calls `reader_resize`: the daemon follows Hyprland's cursor position at 60 Hz and resizes the window with the top-left kept (Hyprland resizes floating windows around their centre) until the page sends `end`; the size is kept in `~/.jarvis/data/reader.json`. Markdown by markdown-it (raw HTML off) and formulas by KaTeX (trust off); the only page with `v-html` and with `style-src 'unsafe-inline'` in its CSP. It shares `jarvis.js` (login keeps its own path; the new-build reload compares `index-…js` or `reader-…js`).
 
@@ -214,7 +236,7 @@ Excluded: Electron/Tauri (RAM, §7), SPA frameworks with a runtime build, any CD
 - **HUD mode** (D33/D34 extension): full-screen route `/hud` showing orb + tiles from existing services; shares the same `jarvis.sock` events, no extra data collection.
 
 ## 12b. Screen agent setting (v1.30)
-Settings → Brain → "Screen agent looks (pointer clicks)": **Ask after each start** (the first look after Jarvis
+Safety → Privacy → "Screen agent looks (pointer clicks)" (in Settings → Brain until D186 and D255): **Ask after each start** (the first look after Jarvis
 starts asks you) or **Don't ask** (`privacy.screen_agent` = ask / allow, owner's choice, D141). "Picture of your
 window for Sonnet: Never" also turns the screen agent off.
 

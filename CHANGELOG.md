@@ -5,6 +5,25 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 
 ## [Unreleased]
 
+### Changed
+- The web UI is a command deck, dark only: a living core in the middle of the Overview with its panels left and right,
+  joined to it by lines with dots; Ctrl+K to jump anywhere or ask Jarvis; four palettes named by colour (Cyan,
+  Bamboo, Ember, Ice) that follow your desktop character. The light/dark switch is gone.
+- Every page is in the sidebar as one tree (Deck, Connected, Setup), with no tabs in the top bar, so nothing scrolls
+  sideways. Each feature keeps its setup beside it (Browser → Setup, WhatsApp → Setup); Phone, Privacy and API keys
+  have their own pages. Check for updates sits at the bottom of the sidebar.
+- One layout on every screen: the deck grows on a big monitor or an ultrawide and shrinks on a small laptop instead
+  of rearranging. Cards side by side are the same height, input boxes line up, and empty corners hold something useful.
+- Easier to read: bigger labels and small text, brighter secondary text, a wider body font; state tags (set,
+  connected, failed) stand out a little from plain ones. The footer comes after the end of each page.
+- Calmer motion: cards don't tilt with the mouse or lock on a click; every card lights up with corner brackets on
+  hover; the sidebar's lists and page changes glide a little slower and smoother. Times are picked with the deck's
+  own picker.
+- Removing a phone, a memory, a learned shortcut or a name, cancelling a task, closing a coding agent or replacing a
+  saved key now asks "are you sure?" first; one click used to do it at once.
+- The first-run wizard asks about 4 questions instead of about 17: the keys and a mic test (and your name if your
+  account has none). The voice and safety level keep their defaults; `jarvis first-run --full` asks about everything.
+
 ### Fixed
 - Web tasks no longer fail with "Grouping is not supported by tabs in this window": the web UI opens in Jarvis's own
   small Chrome, and new tabs never land in an app window such as WhatsApp's.

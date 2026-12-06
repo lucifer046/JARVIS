@@ -85,17 +85,17 @@ It installs what is missing (asking for your password once), puts Jarvis in `~/.
 voice model that suits your CPU, adds the keyboard shortcuts, the bar icon and a `jarvis` command, and makes Jarvis
 start at every login.
 
-**4. The first-run wizard** starts by itself (later: `jarvis first-run`). It checks the computer and Claude, takes
-your two keys, tests the microphone, and asks your name, voice and safety level. Then Jarvis starts.
+**4. The first-run wizard** starts by itself (later: `jarvis first-run`). It asks only a few questions: your two
+keys and a microphone test (your name too, if your account has none). The voice and the safety level keep their
+defaults; change them in Settings, or run `jarvis first-run --full`. Then Jarvis starts.
 
 **5. The browser** *(for websites, Gmail, Meet, research)*. Jarvis works in your own Google Chrome through the
 **Open Browser Use** extension. Open the **Browser setup** checklist: in the bar panel (click the Jarvis icon →
-**Browser**, or key **7**), or in the web UI (**Super+Shift+J** → Settings → **Browser**, or Work → Browser →
-**Browser setup**). Click **Add** next to each Chrome profile, then **Add to Chrome** on the page that opens.
+**Browser**, or key **7**), or in the web UI (**Super+Shift+J** → Browser → **Setup**). Click **Add** next to each Chrome profile, then **Add to Chrome** on the page that opens.
 
-**6. WhatsApp** *(optional)*. Sign in to WhatsApp Web in Chrome, then in Browser setup → WhatsApp: **Allow**,
+**6. WhatsApp** *(optional)*. Sign in to WhatsApp Web in Chrome, then in the web UI's WhatsApp → **Setup**: **Allow**,
 **Open extensions**, and drag the folder **Show folder** opens onto that page. Then pick your community in
-Settings → WhatsApp. [The full steps](docs/USER-MANUAL.md#step-6-connect-whatsapp).
+WhatsApp → Community & groups. [The full steps](docs/USER-MANUAL.md#step-6-connect-whatsapp).
 
 | You'll need | Why | Cost |
 |---|---|---|
@@ -142,7 +142,7 @@ The rest is in the **[User manual](docs/USER-MANUAL.md)**, including a full list
 | **Super+Shift+J** | open the web UI |
 | **Super+Shift+R** | open or close the answer reader |
 
-Change any of them in the web UI: Settings → Shortcuts.
+Change any of them in the web UI: Jarvis → Shortcuts.
 
 ## Your data and privacy
 

@@ -12,7 +12,7 @@
 #   5. python setup.py: libraries, the voice for this CPU (D237), models, web UI, the systemd service, and on
 #      Omarchy the keys and the bar widget
 #   6. a `jarvis` command in ~/.local/bin (jarvis doctor, jarvis first-run, jarvis update …)
-#   7. the first-run wizard (jarvis first-run): keys, mic, voice, safety level, then Jarvis starts
+#   7. the first-run wizard (jarvis first-run): the keys and a mic test, then Jarvis starts (D252: few questions)
 # --dry-run prints every command instead of running it; --no-models leaves the speech models for later
 # (python setup.py fetches them). Updates later: Jarvis asks by itself (D238).
 set -euo pipefail
@@ -168,5 +168,5 @@ if [ "$WIZARD" = 1 ] && [ "$DRY" = 0 ] && [ -r /dev/tty ]; then
   # the wizard reads your answers from the terminal (stdin may be this script, when piped from curl)
   "$BIN/jarvis" first-run < /dev/tty
 else
-  echo "  Next: jarvis first-run   (your keys, the microphone, the voice, the safety level; then Jarvis starts)"
+  echo "  Next: jarvis first-run   (your keys and a microphone test; then Jarvis starts)"
 fi

@@ -7,6 +7,7 @@ import Icon from "../components/Icon.vue";
 import PageSlide from "../components/PageSlide.vue";
 import Pager from "../components/Pager.vue";
 import Seg from "../components/Seg.vue";
+import { confirm } from "../components/Confirm.vue"; // D262: ask before removing
 import { actionTitle, api, counted, jarvis, paged, ui, when } from "../jarvis.js";
 
 const emit = defineEmits(["go"]);
@@ -40,6 +41,7 @@ async function saveEdit() {
   loadMemories();
 }
 async function forget(m) {
+  if (!(await confirm({ title: "Delete this memory?", text: `“${m.text}” is forgotten for good.`, yes: "Delete" }))) return;
   await api("memory_delete", { id: m.id }).catch(() => {});
   loadMemories();
 }
@@ -57,6 +59,8 @@ async function load() {
   corrections.value = await api("corrections", { count: 60 }).catch(() => []);
 }
 async function remove(entry) {
+  if (!(await confirm({ title: "Remove this shortcut?", yes: "Remove",
+                        text: `“${entry.sentence}” goes back to Claude; Jarvis starts learning it again from zero.` }))) return;
   await api("unlearn", { sentence: entry.sentence }).catch(() => {});
   learned.value = learned.value.filter((e) => e.sentence !== entry.sentence);
 }
@@ -147,7 +151,7 @@ onMounted(load);
               <span :style="{ width: Math.min(100, (e.hits / e.needed) * 100) + '%' }"></span></span>
               <span class="faint small">{{ Math.min(e.hits, e.needed) }} of {{ e.needed }} times</span></span>
             <span class="chip" :class="{ up: status(e) === 'learned', down: status(e) === 'blocked' }">{{ status(e) }}</span>
-            <span class="faint small mono">{{ e.uses ? `used ${e.uses}× · ` : "" }}{{ e.last_at ? when(e.last_at) : "" }}</span>
+            <span class="faint small mono clip" :title="e.last_at ? `last ${when(e.last_at)}` : ''">{{ e.uses ? `used ${e.uses}×` : "not used yet" }}</span>
             <button class="btn small" @click="remove(e)" :aria-label="`Remove ${e.sentence}`"><Icon name="x" :size="14" />Remove</button>
           </div>
         </TransitionGroup></PageSlide>
@@ -204,7 +208,8 @@ onMounted(load);
 .side { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .side .how { flex: 1; }
 .rows { display: grid; }
-.row { display: grid; grid-template-columns: minmax(0, 1fr) 96px auto 120px auto; gap: 14px; align-items: center; padding: 10px 0;
+/* fixed columns: every row's bar, tag and date start in the same place (D257) */
+.row { display: grid; grid-template-columns: minmax(0, 1fr) 110px 92px 150px auto; gap: 14px; align-items: center; padding: 10px 0;
        border-bottom: 1px solid var(--line); font-size: 14px; }
 .row.fix { grid-template-columns: 84px 1fr auto; }
 .row.mem { grid-template-columns: 96px minmax(0, 1fr) auto auto; }
@@ -213,9 +218,10 @@ onMounted(load);
 .add input, .row.mem input { flex: 1; min-width: 0; border: 0; padding: 8px 12px; font: inherit; color: inherit; }
 .what { display: grid; gap: 2px; min-width: 0; }
 .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.progress { display: block; height: 8px; border-radius: 99px; overflow: hidden; padding: 0; }
-.progress span { display: block; height: 100%; background: var(--mint); transition: width var(--mid) var(--ease); }
-.meter { display: grid; gap: 4px; }
+.progress { display: block; width: 100%; height: 4px; overflow: hidden; padding: 0; background: var(--grid); border: 0; }
+.progress span { display: block; height: 100%; background: var(--signal); transition: width var(--mid) var(--ease); }
+.meter { display: grid; gap: 6px; width: 100%; }
+.row > .chip { justify-self: start; }
 .empty { text-align: center; margin: 28px 0; }
 .hint { padding: 14px 16px; display: grid; gap: 10px; justify-items: start; font-size: 14px; }
 .hint p { margin: 0; }

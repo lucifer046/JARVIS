@@ -1,37 +1,55 @@
-<!-- Settings, in sections with a tab strip (D118; it was one very long page):
-       Voice: audition all 10 voices, speed, quality, out loud / text only
-       Hearing: speech engine, push-to-talk or hands-free | the names Jarvis must hear right
-       Brain: model brains, model, effort, manner (v1.12), who answers questions (D226), screen agent looks (v1.30) | who can answer now (v1.14)
-       WhatsApp: SettingsWhatsApp.vue (v1.19)
-       Browser: the browser setup checklist and connecting WhatsApp (components/BrowserSetup.vue, D246)
-       Shortcuts: Jarvis's keyboard shortcuts, each changeable (SettingsKeys.vue, D218)
-       You & keys: the desktop character (on/off and which one, v1.18; picking it here = the bar panel's switch);
-                   API keys (write-only: the page only learns whether a key is set) | your name, the light / dark
-                   look (D117) and the colours (D123)
-     Cards side by side end level. The section shown is kept in jarvis.js `ui`, so other pages can open one. -->
+<!-- Settings pages (D118; D255: each one is its own page in the shell's sidebar, which picks it through jarvis.js
+     `ui.settingsTab`). One component holds them, so they share the settings load and the "Saved" chip:
+       voice      audition all 10 voices, speed, quality, out loud / text only            (sidebar: Jarvis → Voice)
+       hearing    push-to-talk or hands-free | the names Jarvis must hear right            (Jarvis → Hearing)
+       brain      model brains, model, effort, manner, who answers questions (D226) | who can answer now   (Jarvis → Brain)
+       shortcuts  Jarvis's keyboard shortcuts, each changeable (SettingsKeys.vue, D218)    (Jarvis → Shortcuts)
+       day        the work limit, speaking up, briefing (SettingsDay.vue, D183)            (Your day)
+       whatsapp   community, groups, limits (SettingsWhatsApp.vue, v1.19)                  (WhatsApp → Community & groups)
+       whatsapp-setup  connecting WhatsApp (components/BrowserSetup.vue part="whatsapp")    (WhatsApp → Setup)
+       browser    the browser setup checklist (components/BrowserSetup.vue, D246)          (Browser → Setup)
+       devices    phone access and pairing (Devices.vue, D186)                              (Phone)
+       privacy    pictures of your screen and the screen agent's looks                      (Safety → Privacy)
+       you        the desktop character (picking it here = the bar panel's switch), your name and the colours (You → Profile & look)
+       keys       API keys (write-only: the page only learns whether a key is set)         (You → API keys)
+     Cards side by side end level. -->
+<script>
+// Each page's heading and the line under it. Exported so the shell can check its sidebar names a page for each.
+export const SECTIONS = [
+  { value: "voice", title: "Voice", about: "How Jarvis sounds." },
+  { value: "hearing", title: "Hearing", about: "How Jarvis listens, and the names it must hear right." },
+  { value: "brain", title: "Brain", about: "Which model answers, and how hard it thinks." },
+  { value: "shortcuts", title: "Shortcuts", about: "Jarvis's keyboard shortcuts." },
+  { value: "day", title: "Your day", about: "The work limit, what Jarvis may bring up by itself, and the briefing." },
+  { value: "whatsapp", title: "WhatsApp", about: "The community Jarvis works in, its groups and the limits on replies." },
+  { value: "whatsapp-setup", title: "WhatsApp setup", about: "Connect WhatsApp Web once." },
+  { value: "browser", title: "Browser setup", about: "Get Jarvis working in your Chrome once." },
+  { value: "devices", title: "Phone", about: "Control Jarvis from your Android phone, at home and anywhere through Tailscale." },
+  { value: "privacy", title: "Privacy", about: "What Jarvis may show Claude of your screen." },
+  { value: "you", title: "Profile & look", about: "Your name, the desktop character and the colours." },
+  { value: "keys", title: "API keys", about: "Saved in ~/.jarvis/config/secrets.env; this page can set a key, never read one." },
+];
+</script>
+
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import Icon from "../components/Icon.vue";
 import PageSlide from "../components/PageSlide.vue";
 import Pager from "../components/Pager.vue";
 import Seg from "../components/Seg.vue";
-import { api, jarvis, look, paged, setSkin, setTheme, ui } from "../jarvis.js";
+import { confirm } from "../components/Confirm.vue"; // D262: ask before removing
+import { api, jarvis, look, paged, setSkin, ui } from "../jarvis.js";
 import BrowserSetup from "../components/BrowserSetup.vue"; // D246: Settings → Browser
 import Devices from "./Devices.vue";
-import Safety from "./Safety.vue";
 import SettingsDay from "./SettingsDay.vue";
 import SettingsKeys from "./SettingsKeys.vue";
 import SettingsWhatsApp from "./SettingsWhatsApp.vue";
 
-// a section to the right of the current one slides in from the right
+const emit = defineEmits(["go"]); // a setup page's links to another page (Browser → Setup, WhatsApp → Community)
+// a section further down the sidebar slides in from the right
 const sectionTurn = ref("turn-on");
-// D186: in the phone app's order (D184): Jarvis itself, your day, your PC, then you. Safety and Devices were pages
-// of their own; they are tabs here now, like the phone's "Safety and privacy" and "This phone".
-const SECTIONS = [{ value: "voice", label: "Voice" }, { value: "hearing", label: "Hearing" }, { value: "brain", label: "Brain" },
-                  { value: "day", label: "Day" }, { value: "whatsapp", label: "WhatsApp" }, { value: "safety", label: "Safety" },
-                  { value: "devices", label: "Devices" }, { value: "browser", label: "Browser" },
-                  { value: "shortcuts", label: "Shortcuts" },
-                  { value: "you", label: "You & keys" }];
+const here = computed(() => SECTIONS.find((s) => s.value === ui.settingsTab) || SECTIONS[0]);
+
 const data = reactive({ settings: {}, voices: [], secrets: {}, vocab: [], brains: [] });
 const keyInput = reactive({});
 const newName = ref("");
@@ -60,6 +78,9 @@ const audition = (voice) => api("audition", { voice }).catch(() => {});
 // "F2" -> "Female 2" (the 10 voice slots: F1-F5 female, M1-M5 male)
 const voiceName = (v) => `${v.startsWith("F") ? "Female" : "Male"} ${v.slice(1)}`;
 async function saveKey(name) {
+  // replacing a key that is set asks first: the old one is gone once the new one is saved
+  if (data.secrets[name] && !(await confirm({ title: "Replace this key?", yes: "Replace",
+      text: `The saved ${KEY_LABELS[name] || name} key is overwritten; this page can't show the old one.` }))) return;
   await api("set_secret", { name, value: keyInput[name] || "" }).catch(() => {});
   keyInput[name] = "";
   flash("Key saved");
@@ -67,6 +88,10 @@ async function saveKey(name) {
 }
 
 // ---------- the names Jarvis must hear right: chips, 30 per page ----------
+async function removeName(name) {
+  if (await confirm({ title: `Remove ${name}?`, text: "The speech engine is no longer told to listen for it.", yes: "Remove" }))
+    saveVocab(data.vocab.filter((x) => x !== name));
+}
 async function saveVocab(names) { data.vocab = await api("vocab", { names }).catch(() => data.vocab); flash("Saved"); }
 function addName() {
   const name = newName.value.trim();
@@ -107,10 +132,10 @@ function pickCharacter(name) {
   // the same setting the bar panel changes; the companion swaps at once and the setting event recolours this page
   if (name !== character.value) set("companion.character", name);
 }
-const LOOKS = [{ value: "system", label: "System" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }];
-// the colours: follow the desktop character (default) or pin one character's theme (D123)
-const COLOURS = [{ value: "auto", label: "My character" }, { value: "jarvis", label: "Jarvis" }, { value: "owl", label: "Owl" },
-                 { value: "panda", label: "Panda" }, { value: "penguin", label: "Penguin" }];
+// the colours: follow the desktop character (default) or pin one character's palette (D253)
+// named by colour like the top bar's switch (D259): Jarvis's palette is Cyan, Panda's Bamboo, Owl's Ember, Penguin's Ice
+const COLOURS = [{ value: "auto", label: "My character" }, { value: "jarvis", label: "Cyan" }, { value: "panda", label: "Bamboo" },
+                 { value: "owl", label: "Ember" }, { value: "penguin", label: "Ice" }];
 const listenNote = ref("");
 async function handsFree(on) {
   // Turn hands-free on/off; Jarvis's answer (e.g. why it can't) is shown under the switch.
@@ -122,9 +147,8 @@ async function handsFree(on) {
 <template>
   <div class="page">
     <div class="head">
-      <div><h1>Settings</h1><p class="muted">Saved in ~/.jarvis/config — they survive reinstalling Jarvis.</p></div>
-      <div class="tools"><Transition name="pop"><span v-if="saved" class="chip up">{{ saved }}</span></Transition>
-        <Seg v-model="ui.settingsTab" :options="SECTIONS" /></div>
+      <div><h1>{{ here.title }}</h1><p class="muted">{{ here.about }}</p></div>
+      <div class="tools"><Transition name="pop"><span v-if="saved" class="chip up">{{ saved }}</span></Transition></div>
     </div>
 
     <Transition :name="sectionTurn" mode="out-in">
@@ -172,7 +196,7 @@ async function handsFree(on) {
             <button class="btn small dark" type="submit"><Icon name="plus" :size="14" />Add</button></form>
           <PageSlide :p="namePages"><TransitionGroup name="list" tag="div" class="names">
             <span v-for="n in namePages.shown" :key="n" class="name chip">{{ n }}
-              <button @click="saveVocab(data.vocab.filter((x) => x !== n))" :aria-label="`Remove ${n}`"><Icon name="x" :size="12" /></button></span>
+              <button @click="removeName(n)" :aria-label="`Remove ${n}`"><Icon name="x" :size="12" /></button></span>
           </TransitionGroup></PageSlide>
           <p v-if="!data.vocab.length" class="faint small">No names yet.</p>
           <Pager :p="namePages" />
@@ -183,34 +207,35 @@ async function handsFree(on) {
       <div v-else-if="ui.settingsTab === 'brain'" key="brain" class="row2">
         <section class="card panel">
           <h2>Brain</h2>
-          <div class="controls">
-            <div class="ctl"><span class="label">Model brains</span>
+          <!-- D257: one row per choice, what it does on the left and its switch on the right -->
+          <div class="setrows">
+            <div class="setrow"><div class="txt"><b>Model brains</b><span class="faint small">Claude answers what the quick rules don't know.</span></div>
               <Seg :model-value="data.settings.brain?.enabled ?? true" :options="ON_OFF" @update:model-value="(v) => set('brain.enabled', v)" /></div>
-            <div class="ctl"><span class="label">Model</span>
+            <div class="setrow"><div class="txt"><b>Model</b><span class="faint small">Haiku answers sooner; Sonnet thinks more.</span></div>
               <Seg :model-value="data.settings.brain?.model ?? 'haiku'" :options="MODELS" @update:model-value="(v) => set('brain.model', v)" /></div>
-            <div class="ctl"><span class="label">Effort</span>
+            <div class="setrow"><div class="txt"><b>Effort</b><span class="faint small">How long it thinks before it answers.</span></div>
               <Seg :model-value="data.settings.brain?.effort ?? 'low'" :options="EFFORTS" @update:model-value="(v) => set('brain.effort', v)" /></div>
-            <div class="ctl"><span class="label">Manner</span>
+            <div class="setrow"><div class="txt"><b>Manner</b><span class="faint small">How it talks: Jarvis's own manner, or plain.</span></div>
               <Seg :model-value="data.settings.brain?.persona ?? 'jarvis'" :options="PERSONAS" @update:model-value="(v) => set('brain.persona', v)" /></div>
-            <div class="ctl"><span class="label">Sonnet for other work</span>
+            <div class="setrow"><div class="txt"><b>Sonnet for other work</b><span class="faint small">The screen agent's second look and research reports; off, Haiku does them.</span></div>
               <Seg :model-value="data.settings.brain?.sonnet ?? true" :options="ON_OFF" @update:model-value="(v) => set('brain.sonnet', v)" /></div>
           </div>
-          <p class="faint small">Claude through your own plan (claude -p). Anything the quick rules don't know goes here; it acts only
-            through the same safety gate. Sonnet's other work is the screen agent's second look and research reports; off,
-            Haiku does them.</p>
+          <p class="faint small">Claude through your own plan (claude -p). It acts only through the same safety gate.</p>
         </section>
+        <!-- D257: the right column holds Questions and Who can answer now, so it ends level with Brain -->
+        <div class="col">
         <section class="card panel">
           <h2>Questions</h2>
-          <div class="controls">
-            <div class="ctl"><span class="label">Answered by</span>
+          <div class="setrows">
+            <div class="setrow"><div class="txt"><b>Answered by</b><span class="faint small">The model for questions to think through.</span></div>
               <Seg :model-value="data.settings.brain?.question_model ?? 'sonnet'" :options="MODELS" @update:model-value="(v) => set('brain.question_model', v)" /></div>
-            <div class="ctl"><span class="label">Effort</span>
+            <div class="setrow"><div class="txt"><b>Effort</b><span class="faint small">More effort thinks longer and answers later.</span></div>
               <Seg :model-value="data.settings.brain?.question_effort ?? 'medium'" :options="QUESTION_EFFORTS" @update:model-value="(v) => set('brain.question_effort', v)" /></div>
           </div>
           <p class="faint small">Assignment, quiz and exam questions, concepts to explain, "think step by step", and the question
-            on your screen. More effort thinks longer and answers later.</p>
+            on your screen.</p>
         </section>
-        <section class="card panel wide">
+        <section class="card panel grow-card">
           <h2>Who can answer now</h2>
           <p class="faint small">Tried in this order; when one can't answer, the next one does.</p>
           <div v-for="(b, i) in data.brains" :key="b.name" class="brain">
@@ -219,6 +244,7 @@ async function handsFree(on) {
             <b>{{ b.label }}</b><span class="faint small">{{ b.why }}</span>
           </div>
         </section>
+        </div>
       </div>
 
       <!-- ---------- WhatsApp ---------- -->
@@ -227,8 +253,8 @@ async function handsFree(on) {
       <!-- ---------- day: the work limit, speaking up, briefing (v1.35, D183) ---------- -->
       <SettingsDay v-else-if="ui.settingsTab === 'day'" key="day" @saved="flash" />
 
-      <!-- ---------- safety and privacy (D186: the Safety page, and the screen pictures moved from Brain) ---------- -->
-      <div v-else-if="ui.settingsTab === 'safety'" key="safety" class="stack">
+      <!-- ---------- privacy: the screen pictures (D255: under Safety; the Safety page itself is Safety → Level & audit) ---------- -->
+      <div v-else-if="ui.settingsTab === 'privacy'" key="privacy" class="stack">
         <section class="card panel">
           <h2>Pictures of your screen</h2>
           <div class="ctl gap"><span class="label">Pictures of your screen to Claude</span>
@@ -239,17 +265,29 @@ async function handsFree(on) {
             (pictures go to Claude). Password, bank and sign-in windows are never sent. "Never" above sends no picture at
             all, which also turns the screen agent and page screenshots off.</p>
         </section>
-        <Safety inside />
       </div>
 
       <!-- ---------- devices: your phone (D186: was a page of its own) ---------- -->
       <Devices v-else-if="ui.settingsTab === 'devices'" key="devices" inside />
-      <BrowserSetup v-else-if="ui.settingsTab === 'browser'" key="browser" />
+      <BrowserSetup v-else-if="ui.settingsTab === 'browser'" key="browser" @go="(id) => emit('go', id)" />
+      <BrowserSetup v-else-if="ui.settingsTab === 'whatsapp-setup'" key="whatsapp-setup" part="whatsapp" @go="(id) => emit('go', id)" />
 
       <!-- ---------- keyboard shortcuts (D218) ---------- -->
       <SettingsKeys v-else-if="ui.settingsTab === 'shortcuts'" key="shortcuts" @saved="flash" />
 
-      <!-- ---------- you & keys ---------- -->
+      <!-- ---------- API keys ---------- -->
+      <section v-else-if="ui.settingsTab === 'keys'" key="keys" class="card panel">
+        <h2>API keys</h2>
+        <p class="faint small">Stored privately in ~/.jarvis/config/secrets.env. This page can set a key but never read one back.</p>
+        <form v-for="(isSet, name) in data.secrets" :key="name" class="keyrow" @submit.prevent="saveKey(name)">
+          <div><div><Icon name="key" :size="14" /> {{ KEY_LABELS[name] || name }}</div>
+            <span class="chip" :class="isSet ? 'up' : ''">{{ isSet ? "set" : "not set" }}</span></div>
+          <input class="field" type="password" autocomplete="off" v-model="keyInput[name]" :placeholder="isSet ? 'Replace key' : 'Paste key'" />
+          <button class="btn small" type="submit" :disabled="!keyInput[name]">Save</button>
+        </form>
+      </section>
+
+      <!-- ---------- profile & look ---------- -->
       <div v-else key="you" class="stack">
         <!-- the desktop character: the same switch as the bar panel; it changes on the desktop at once and,
              with Colours on "My character", this page's colours follow -->
@@ -270,30 +308,17 @@ async function handsFree(on) {
                  @update:model-value="(v) => set('companion.size', v)" /></div>
           <p class="faint small">Character and size change on your desktop at once. On / Off takes effect the next time Jarvis starts.</p>
         </section>
-        <div class="row2">
-          <section class="card panel">
-            <h2>API keys</h2>
-            <p class="faint small">Stored privately in ~/.jarvis/config/secrets.env. This page can set a key but never read one back.</p>
-            <form v-for="(isSet, name) in data.secrets" :key="name" class="keyrow" @submit.prevent="saveKey(name)">
-              <div><div><Icon name="key" :size="14" /> {{ KEY_LABELS[name] || name }}</div>
-                <span class="chip" :class="isSet ? 'up' : ''">{{ isSet ? "set" : "not set" }}</span></div>
-              <input class="field" type="password" autocomplete="off" v-model="keyInput[name]" :placeholder="isSet ? 'Replace key' : 'Paste key'" />
-              <button class="btn small" type="submit" :disabled="!keyInput[name]">Save</button>
-            </form>
-          </section>
+        <div>
           <section class="card panel">
             <h2>You</h2>
             <form class="add" @submit.prevent="set('user.name', $event.target.elements.name.value)">
               <input class="field grow" name="name" :placeholder="jarvis.userName || 'Your name'" />
               <button class="btn small" type="submit">Save</button></form>
-            <h2 class="gap">Look of this page</h2>
-            <Seg :model-value="look.choice" :options="LOOKS" @update:model-value="setTheme" />
-            <p class="faint small">System follows your computer's light or dark setting. Remembered in this browser;
-              the moon / sun button in the top bar switches it too.</p>
             <h2 class="gap">Colours</h2>
             <Seg :model-value="look.skinChoice" :options="COLOURS" @update:model-value="setSkin" />
-            <p class="faint small">Each character has its own colours, in light and dark. "My character" follows the one on
-              your desktop: change it above or in the bar panel and this page changes with it.</p>
+            <p class="faint small">Each character has its own palette: the core, the lines and the lights follow it.
+              "My character" follows the one on your desktop: change it above or in the bar panel and this page changes
+              with it. The palette switch in the top bar (Cyan, Bamboo, Ember, Ice) pins one too.</p>
           </section>
         </div>
       </div>
@@ -305,7 +330,9 @@ async function handsFree(on) {
 .page { display: grid; gap: 18px; }
 .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
 .tools { display: flex; align-items: center; gap: 12px; max-width: 100%; }
-.voices { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
+/* the five female voices on one row, the five male ones under them (D257: 6 + 4 left a hole) */
+.voices { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+@media (max-width: 900px) { .voices { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .voice { cursor: pointer; padding: 14px 52px 14px 14px; display: grid; gap: 2px; position: relative; }
 .voice.on { background: linear-gradient(180deg, var(--strong-a), var(--strong-b)); color: var(--strong-ink); box-shadow: var(--shadow-choc); }
 .voice.on .faint { color: var(--strong-ink-2); }
@@ -320,6 +347,12 @@ async function handsFree(on) {
 .ctl { display: grid; gap: 8px; margin-bottom: 8px; justify-items: start; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: stretch; } /* paired cards end level */
 .wide { grid-column: 1 / -1; }
+.col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.setrows { display: grid; }
+.setrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 11px 0;
+          border-bottom: 1px solid var(--line); font-size: 14px; }
+.setrow > .txt { display: grid; gap: 2px; min-width: 0; }
+.grow-card { flex: 1; }
 .stack { display: grid; gap: 18px; }
 .between { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .between h2 { margin: 0; }

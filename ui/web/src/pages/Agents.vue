@@ -5,6 +5,7 @@
 <script setup>
 import { onMounted, onUnmounted, ref } from "vue";
 import Icon from "../components/Icon.vue";
+import { confirm } from "../components/Confirm.vue"; // D262: ask before removing
 import { api } from "../jarvis.js";
 
 const agents = ref([]);
@@ -28,6 +29,11 @@ async function act(kind, agent) {
   said.value = outcome.message || "";
   busy.value = "";
   load();
+}
+async function closeAgent(agent) {
+  // closing ends the agent's terminal and anything it is doing, so it asks first (D262)
+  if (await confirm({ title: `Close ${agent.label}?`, yes: "Close", text: "Its terminal window closes and any work in progress stops." }))
+    act("agent.close", agent);
 }
 onMounted(() => {
   load();
@@ -62,7 +68,7 @@ onUnmounted(() => clearInterval(timer));
                 <Icon name="globe" :size="14" />Show</button>
               <button v-if="a.status === 'working'" class="btn small" @click="act('agent.stop', a)" :disabled="!!busy"
                       :aria-label="`Stop ${a.label}`"><Icon name="stop" :size="14" />Stop</button>
-              <button v-if="a.own" class="btn small" @click="act('agent.close', a)" :disabled="!!busy"
+              <button v-if="a.own" class="btn small" @click="closeAgent(a)" :disabled="!!busy"
                       :aria-label="`Close ${a.label}`"><Icon name="x" :size="14" />Close</button>
             </div>
           </div>
@@ -88,7 +94,8 @@ onUnmounted(() => clearInterval(timer));
 <style scoped>
 .page { display: grid; gap: 18px; }
 .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
-.cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 18px; align-items: start; }
+/* paired cards are as tall as each other (D257) */
+.cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 18px; align-items: stretch; }
 .rows { display: grid; }
 .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 0;
        border-bottom: 1px solid var(--line); font-size: 14px; }
@@ -98,7 +105,7 @@ onUnmounted(() => clearInterval(timer));
 .wait { color: var(--coral); }
 .small { font-size: 12px; }
 .empty { text-align: center; margin: 20px 0; }
-.said { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--cream-3); box-shadow: var(--shadow-inset);
+.said { margin: 12px 0 0; padding: 10px 12px; background: var(--void); border: 1px solid var(--line);
         white-space: pre-wrap; font-size: 14px; }
 .asked { display: grid; gap: 2px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 @media (max-width: 1000px) { .cols { grid-template-columns: 1fr; } }

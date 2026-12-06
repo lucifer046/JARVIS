@@ -95,13 +95,13 @@ const caps = (keys) => (keys ? keys.split(" + ").map((k) => (k.length === 1 ? k 
        border-bottom: 1px solid var(--line); font-size: 14px; }
 .what { display: grid; gap: 2px; }
 .keys { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-kbd { font: inherit; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 8px; color: var(--ink);
-      background: linear-gradient(180deg, var(--btn-a), var(--btn-b)); box-shadow: var(--shadow-card); }
+kbd { padding: 4px 9px; }
 .listening { color: var(--accent); font-weight: 600; }
 .tools { display: flex; gap: 6px; align-items: center; }
-.type .field { width: 150px; }
+/* the typing box as tall as the buttons beside it (D257) */
+.type .field { width: 160px; height: 32px; font-size: 14px; }
 .bad { color: var(--red); }
-.note { padding: 8px 12px; border-radius: 12px; background: var(--cream-2); box-shadow: var(--shadow-inset); }
+.note { padding: 8px 12px; background: var(--void); border: 1px solid var(--line); }
 .small { font-size: 12px; }
 @media (max-width: 900px) { .row { grid-template-columns: 1fr; } .tools { flex-wrap: wrap; } }
 </style>

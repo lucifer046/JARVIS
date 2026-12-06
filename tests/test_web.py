@@ -125,6 +125,33 @@ def test_no_vue_file_has_a_static_style_attribute():
     assert offenders == []
 
 
+def test_removing_or_deleting_asks_first():
+    """D262: a single click used to remove a phone at once. Every removal, deletion, cancel and key overwrite in the
+    web UI asks through the deck's confirm box (components/Confirm.vue) before it calls Jarvis."""
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[1] / "ui" / "web" / "src"
+    asks = {  # page -> (the command it sends, the function that must ask before it)
+        "pages/Devices.vue": ('"device_revoke", { id: device.id }', "areYouSure("),
+        "pages/Memory.vue": ('"memory_delete"', "confirm("),
+        "pages/System.vue": ('"task_cancel"', "confirm("),
+        "pages/Settings.vue": ('"set_secret"', "confirm("),
+        "pages/Agents.vue": ('act("agent.close"', "confirm("),
+    }
+    for page, (command, ask) in asks.items():
+        text = (src / page).read_text()
+        assert "components/Confirm.vue" in text, page
+        call = text.index(command)
+        assert ask in text[max(0, call - 400):call], f"{page} sends {command} without asking"
+    memory = (src / "pages/Memory.vue").read_text()
+    assert memory.index("confirm(", memory.index("async function remove(")) < memory.index('"unlearn"')
+    settings = (src / "pages/Settings.vue").read_text()
+    assert "removeName(n)" in settings and "saveVocab(data.vocab.filter((x) => x !== n))" not in settings
+    assert "<Confirm />" in (src / "App.vue").read_text()
+    for vue in src.rglob("*.vue"):  # the browser's own confirm box is never used
+        assert "window.confirm" not in vue.read_text(), vue.name
+
+
 def test_the_web_ui_s_port_is_one_no_other_program_gets_by_chance():
     """D223: not a well-known development port (8765 was), and below the range Linux hands out by itself (32768+)."""
     from pathlib import Path
