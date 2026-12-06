@@ -717,7 +717,13 @@ Tailscale, never the open internet.
    *"turn on phone access"*, or `python run.py phone on`.
 3. **Pair:** **Pair a phone** on the same pages (or `python run.py phone pair`), scan the QR with the app within 2
    minutes, check both screens show the same 6 digits, and confirm on the PC.
-4. **Away from home:** install Tailscale on the PC and the phone, signed in to the same account, and keep it on.
+4. **Away from home:** Tailscale on the PC and the phone, signed in to the same account, and kept on:
+   - **PC:** `sudo pacman -S --needed tailscale`, `sudo systemctl enable --now tailscaled` (it then starts at every
+     boot), `sudo tailscale up` and sign in at the link it prints. In the Tailscale admin console, **Disable key
+     expiry** for the PC so it never signs out.
+   - **Phone:** install Tailscale from the Play Store, sign in with the same account, and turn on Android's
+     **Always-on VPN** for it (Settings → Network & internet → VPN → Tailscale).
+   - **Check:** `tailscale status` on the PC lists the phone; the app connects on mobile data.
 5. **Firewall:** if ufw is on, the web UI's Phone page and `python run.py phone list` show the two commands to let phones
    in.
 

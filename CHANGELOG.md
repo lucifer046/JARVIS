@@ -19,6 +19,9 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 - Calmer motion: cards don't tilt with the mouse or lock on a click; every card lights up with corner brackets on
   hover; the sidebar's lists and page changes glide a little slower and smoother. Times are picked with the deck's
   own picker.
+- The README is a complete setup guide: Claude Code, the AssemblyAI and Groq keys, the install and wizard, the
+  browser, WhatsApp, the phone app with Tailscale (installed, started at boot, kept signed in) and the firewall,
+  then starting, updating and troubleshooting.
 - Removing a phone, a memory, a learned shortcut or a name, cancelling a task, closing a coding agent or replacing a
   saved key now asks "are you sure?" first; one click used to do it at once.
 - The first-run wizard asks about 4 questions instead of about 17: the keys and a mic test (and your name if your

@@ -13,116 +13,248 @@ a web UI and an Android app. Every action goes through one safety gate you contr
 [![Platform: Omarchy](https://img.shields.io/badge/platform-Omarchy%20%7C%20Hyprland-1793D1)](https://omarchy.org)
 [![Android app](https://img.shields.io/badge/Android-download%20APK-3DDC84)](https://github.com/lucifer046/JARVIS/releases/latest/download/jarvis-android-arm64.apk)
 
-[Set up](#set-up-in-six-steps) · [What it can do](#what-it-can-do) · [Android app](#the-android-app) ·
-[First five minutes](#your-first-five-minutes) · [Privacy](#your-data-and-privacy) · [Docs](#documentation) ·
-[Developers](#for-developers) · [License](#license)
+[What it does](#what-it-does) · [Setup guide](#setup-guide) · [Phone and Tailscale](#step-7-the-phone-app-and-tailscale-optional) ·
+[Starting and updating](#starting-stopping-and-updating) · [Troubleshooting](#troubleshooting) ·
+[First five minutes](#your-first-five-minutes) · [Privacy](#your-data-and-privacy) · [Developers](#for-developers)
 
 </div>
 
 ---
 
-## What it feels like
+## What it does
 
-Press **Super+Z**, speak, press **Super+Z** again.
-
-```
-You     open Chrome in my work profile and search for flight prices
-Jarvis  Opened. Here are the results.
-
-You     close everything and shut down
-Jarvis  Close 6 windows on 3 workspaces, then shut down? (yes / no)
-
-You     solve the question on my screen
-Jarvis  Let me think about that. The answer is (b), 42 m/s. The full working is in the reader.
-
-You     what are my agents doing?
-Jarvis  Claude Code in site is waiting for you: it asks whether to run npm install.
-```
-
-Known commands run in under a millisecond with no AI at all. Everything else goes to Claude, through your own
-Claude Code login. Jarvis replies with a local voice that runs on your CPU.
-
-## What it can do
+Press **Super+Z**, speak, press **Super+Z** again. Known commands run instantly with no AI at all; everything else
+goes to Claude through your own Claude Code login. Jarvis answers with a voice that runs on your own CPU.
 
 | | |
 |---|---|
-| **Hears you right** | Two speech engines hear every turn. English, Hindi and Hinglish all work, and names you teach it come out right. |
+| **Hears you right** | Two speech engines hear every turn. English, Hindi and Hinglish work, and names you teach it come out right. |
 | **Runs your desktop** | Apps, windows, workspaces, media, volume, brightness, Wi-Fi, Bluetooth, power, timers, keys and mouse. |
-| **Sees your screen** | Reads and clicks what is on screen. When words aren't enough, it moves the real pointer itself. |
-| **Uses your real Chrome** | The right profile every time; acts on any site step by step; fast skills for YouTube, Gmail, Calendar, Meet. |
+| **Uses your real Chrome** | The right profile every time; acts on any site step by step; quick skills for YouTube, Gmail, Calendar, Meet. |
 | **Minds WhatsApp** | Reads your community's groups, tells you what needs you, sends what you dictate after your yes. |
-| **Answers hard questions** | Sonnet works them out; the full answer opens in a reader with formulas, code and tables. |
-| **Looks after your day** | Work limit, study time, focus sessions, a study mode, and gentle reminders when it matters. |
+| **Answers hard questions** | Claude works them out; the full answer opens in a reader with formulas, code and tables. |
+| **Looks after your day** | Work limit, study time, focus sessions and gentle reminders. |
 | **Drives coding agents** | Starts and prompts Claude Code, Codex and Antigravity by voice, and tells you when they finish. |
-| **Goes in your pocket** | An Android app: talk, type, files, screenshots and approvals with your fingerprint. |
-| **Stays safe** | One safety gate for every change: you pick how careful it is, and you can undo, stop and audit. |
+| **Goes in your pocket** | An Android app: talk, type, files, screenshots, and approvals with your fingerprint. |
+| **Stays safe** | One safety gate for every change: you choose how careful it is, and you can undo, stop and audit. |
 
 Everything, area by area: **[FEATURES](docs/FEATURES.md)**.
 
-## Set up in six steps
+## Setup guide
 
-About 20 minutes. Every step is explained in full, with checks, in the
-**[User manual → Getting started](docs/USER-MANUAL.md#1-getting-started)**.
+About 30 minutes for everything; steps 1 to 4 (about 15 minutes) are enough to talk to Jarvis. Each step ends with
+a **Check**. More detail on every step: the **[User manual → Getting started](docs/USER-MANUAL.md#1-getting-started)**.
 
-**1. Claude Code, signed in.** Jarvis thinks with Claude Code on your own Claude plan (Pro or Max); it has no AI
-account of its own.
+| Step | What | Needed for |
+|---|---|---|
+| [1](#step-1-claude-code-the-brain) | Claude Code, signed in | everything Jarvis thinks about |
+| [2](#step-2-the-assemblyai-and-groq-keys) | The AssemblyAI and Groq keys | hearing you |
+| [3](#step-3-install-jarvis) | Install Jarvis | everything |
+| [4](#step-4-the-first-run-wizard) | The first-run wizard | your keys and a microphone test |
+| [5](#step-5-the-browser) | The browser *(recommended)* | websites, Gmail, Meet, research |
+| [6](#step-6-whatsapp-optional) | WhatsApp *(optional)* | the WhatsApp assistant |
+| [7](#step-7-the-phone-app-and-tailscale-optional) | The phone app and Tailscale *(optional)* | Jarvis on your phone, at home and away |
+
+**You'll need:** an Omarchy laptop with a microphone and internet; a Claude account on a paid plan (Pro or Max);
+free accounts at AssemblyAI and Groq; Google Chrome (for steps 5 and 6); an Android phone (for step 7).
+
+### Step 1: Claude Code (the brain)
+
+Jarvis has no AI account of its own: it runs **Claude Code** (`claude -p`) signed in with your Claude account.
 
 ```bash
 curl -fsSL https://claude.ai/install.sh | bash   # or: npm install -g @anthropic-ai/claude-code
-claude                                           # sign in once in the browser, then /exit
+claude                                           # your browser opens: sign in and allow access, then type /exit
 ```
 
-**2. Two free speech keys.** One from [AssemblyAI](https://www.assemblyai.com/dashboard) and one from
-[Groq](https://console.groq.com/keys). Jarvis hears every request with both.
+**Check:** `claude -p "say hello"` prints an answer.
 
-**3. Install Jarvis** on your Omarchy laptop:
+### Step 2: The AssemblyAI and Groq keys
+
+Jarvis hears every request with two speech engines at once: **AssemblyAI** (live, very good with names and an
+Indian English accent) and **Groq Whisper** (Hindi and Hinglish). Both have free tiers.
+
+1. **AssemblyAI:** sign up at [assemblyai.com](https://www.assemblyai.com/dashboard). Your API key is on the
+   dashboard's first page: copy it.
+2. **Groq:** sign up at [console.groq.com](https://console.groq.com/keys), open **API Keys**, click **Create API
+   Key**, give it any name and copy it (Groq shows it only once).
+3. Keep both at hand: the wizard in step 4 asks for them.
+
+You can add or change them later in the web UI → **You → API keys**. Keys are kept in your keyring, or in
+`~/.jarvis/config/secrets.env` readable by you only; they are never shown again or written to a log.
+
+### Step 3: Install Jarvis
+
+One command in a terminal:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/lucifer046/JARVIS/main/install.sh | bash
 ```
 
-It installs what is missing (asking for your password once), puts Jarvis in `~/.local/share/jarvis`, picks the
-voice model that suits your CPU, adds the keyboard shortcuts, the bar icon and a `jarvis` command, and makes Jarvis
-start at every login.
+It installs the missing system packages (asking for your password once), lets Jarvis use the keyboard and mouse,
+puts Jarvis in `~/.local/share/jarvis` with its libraries, voice model (Supertonic 3 on a strong CPU, the lighter
+Phonon on a weak one) and web UI, adds the keyboard shortcuts, the bar icon, "Jarvis" in the app launcher and a
+`jarvis` command, and makes Jarvis **start at every login**. Then it starts the wizard (step 4). It is safe to run
+again: it only does what is missing.
 
-**4. The first-run wizard** starts by itself (later: `jarvis first-run`). It asks only a few questions: your two
-keys and a microphone test (your name too, if your account has none). The voice and the safety level keep their
-defaults; change them in Settings, or run `jarvis first-run --full`. Then Jarvis starts.
+**Check:** `jarvis doctor` shows every check with a tick, or what to do about it.
 
-**5. The browser** *(for websites, Gmail, Meet, research)*. Jarvis works in your own Google Chrome through the
-**Open Browser Use** extension. Open the **Browser setup** checklist: in the bar panel (click the Jarvis icon →
-**Browser**, or key **7**), or in the web UI (**Super+Shift+J** → Browser → **Setup**). Click **Add** next to each Chrome profile, then **Add to Chrome** on the page that opens.
+### Step 4: The first-run wizard
 
-**6. WhatsApp** *(optional)*. Sign in to WhatsApp Web in Chrome, then in the web UI's WhatsApp → **Setup**: **Allow**,
-**Open extensions**, and drag the folder **Show folder** opens onto that page. Then pick your community in
-WhatsApp → Community & groups. [The full steps](docs/USER-MANUAL.md#step-6-connect-whatsapp).
+It starts by itself after the install (any time later: `jarvis first-run`). It asks only what Jarvis can't work
+without:
 
-| You'll need | Why | Cost |
-|---|---|---|
-| An Omarchy laptop with a microphone | Jarvis runs on Arch Linux with Hyprland | your own |
-| A Claude account | the brain (Claude Code, `claude -p`) | your Claude plan |
-| AssemblyAI and Groq keys | the two speech engines | free tiers |
-| Google Chrome | the browser and WhatsApp (optional) | free |
+1. **Claude:** only if it isn't installed or signed in yet (step 1).
+2. **Keys:** paste the AssemblyAI key, then the Groq key (step 2).
+3. **Microphone:** press Enter, say a sentence, and see what was heard.
+4. **Your name:** only if your computer account has none.
 
-**Updates** come from GitHub by themselves: Jarvis checks every 6 hours and asks before installing. You can also
-press **Check for update** in the bar panel or **Update** in the web UI, say *"update Jarvis"*, or run
-`jarvis update`. If a new version doesn't start, the old one comes back on its own.
+The voice and the safety level keep their defaults; `jarvis first-run --full` asks about everything (the names
+Jarvis must hear right, the voice and its speed, the safety level). Then Jarvis starts: the character appears
+bottom-right and the Jarvis icon in the bar.
 
-## The Android app
+**Check:** press **Super+Z**, say *"what's my battery?"*, press **Super+Z** again. Jarvis answers out loud.
 
-Talk to Jarvis from your phone, type, browse your PC's files, get screenshots, and approve risky actions with your
-fingerprint. It reaches your PC over your home Wi-Fi, or anywhere through [Tailscale](https://tailscale.com); never
-over the open internet.
+### Step 5: The browser
 
-**[Download the APK](https://github.com/lucifer046/JARVIS/releases/latest/download/jarvis-android-arm64.apk)**
-(Android 11 or newer, 64-bit phones, about 39 MB) · [all releases](https://github.com/lucifer046/JARVIS/releases)
+Jarvis works in **your own Google Chrome**, with your logins, through the **Open Browser Use** extension. It acts
+only in the Chrome profiles where you add it, and only in tabs it opened itself.
 
-1. Open the downloaded file on your phone. Android asks to allow installs from your browser or file manager: allow it
-   once.
-2. On the PC, turn on phone access and pair: the bar panel's **Phone** page, or the web UI's Settings, Devices.
-   Scan the QR code with the app, check that both screens show the same 6 digits, and confirm on the PC.
+1. Open the **Browser setup** checklist: the web UI (**Super+Shift+J** → **Browser → Setup**), or the bar panel
+   (click the Jarvis icon in the bar → **Browser**, or press **7**).
+2. Go down the list; each step lights up when it is done:
+   - **Google Chrome is installed** (if not: `yay -S google-chrome`);
+   - **Browser control is installed and linked** (the install did this; if not, run `python setup.py` in
+     `~/.local/share/jarvis`);
+   - **Open Browser Use in each profile:** click **Add** next to a profile, then **Add to Chrome** and **Add
+     extension** on the page that opens. Repeat for each profile Jarvis may use (Personal, Work …);
+   - **The default profile:** pick the profile Jarvis uses when you name none.
 
-The full guide: [User manual, The phone app](docs/USER-MANUAL.md#13-the-phone-app).
+A profile shows **connected** while one of its Chrome windows is open; Jarvis opens one by itself when it needs it.
+
+**Check:** say *"list my browser profiles"*, then *"open example.com"*. To use another profile, name it:
+*"open github.com in work profile"*.
+
+### Step 6: WhatsApp *(optional)*
+
+The WhatsApp assistant reads the groups of **one community** you choose, tells you what needs you, and sends
+replies only after your yes. It runs in **WhatsApp Web inside Chrome** with Jarvis's own small extension, so it
+needs step 5. Open the web UI → **WhatsApp → Setup**; it walks you through these steps and lights each one up:
+
+1. **Pick the Chrome profile** WhatsApp will live in (its switch is at the top of the checklist).
+2. **Sign in to WhatsApp Web:** click **Open WhatsApp Web**; on your phone open WhatsApp → Settings → **Linked
+   devices → Link a device** and scan the QR code. Tip: Chrome's ⋮ menu → **Cast, save and share → Install page as
+   app** keeps WhatsApp in its own window.
+3. **Let Chrome talk to Jarvis:** click **Allow** (once).
+4. **Load the extension:** click **Open extensions** and turn on **Developer mode** (top right). Click **Show
+   folder** and drag the `jarvis-whatsapp` folder onto the extensions page. (Or click **Load unpacked**, press
+   **Ctrl+L**, paste the path that **Copy** put on the clipboard, and press Enter.)
+5. **Reload the WhatsApp tab.** The checklist shows **connected** within a few seconds.
+6. **Choose your community:** web UI → **WhatsApp → Community & groups**. Type its name and press **Switch**,
+   press **1. Find my community**, then **2. Find all its groups**, tick the groups Jarvis may read and press
+   **Confirm these groups**. Each group starts in **read only** mode: Jarvis reads and suggests, and sends nothing
+   by itself.
+
+**Check:** say *"check my WhatsApp"*. Later, if you like: **Watch my groups** (Jarvis checks every few minutes and
+speaks only when something needs you), and each group's mode (read only, drafts or auto) with its limits.
+The community's name and your groups stay on this PC, in `~/.jarvis/config/whatsapp.toml`.
+
+### Step 7: The phone app and Tailscale *(optional)*
+
+The Android app talks to Jarvis, types, browses your PC's files, takes screenshots and approves risky actions with
+your fingerprint. It reaches the PC over your **home Wi-Fi**, or from anywhere through **Tailscale** (a private
+network between your own devices). It never goes over the open internet.
+
+#### 7a. Install the app
+
+On the phone (Android 11 or newer, 64-bit, with a fingerprint set up), download
+**[jarvis-android-arm64.apk](https://github.com/lucifer046/JARVIS/releases/latest/download/jarvis-android-arm64.apk)**
+(about 39 MB) and open it. Android asks to allow installs from your browser or file manager: allow it once.
+
+#### 7b. Turn on phone access and pair
+
+Phone access is **off** until you turn it on. On the PC:
+
+1. Web UI → **Phone** → **Phone access: On** (or run `jarvis phone on`, or say *"turn on phone access"*).
+2. Press **Pair a phone** (or `jarvis phone pair`). A QR code shows, valid for 2 minutes.
+3. In the app, scan the QR code. Both screens show the **same 6 digits**: if they match, press **Same number, let it
+   in** on the PC.
+
+**Check:** the phone is listed under **Paired phones** with a lit light, and the app shows Jarvis's state. This
+works on your home Wi-Fi straight away; for mobile data and other Wi-Fi, set up Tailscale (7c and 7d).
+
+#### 7c. Tailscale on the PC
+
+```bash
+sudo pacman -S --needed tailscale            # install it
+sudo systemctl enable --now tailscaled       # start it now and at every boot
+sudo tailscale up                            # prints a link: open it and sign in (Google, GitHub, Microsoft …)
+tailscale ip -4                              # your PC's Tailscale address, 100.x.y.z
+```
+
+- **It starts by itself:** `enable --now` makes `tailscaled` start at every boot, and it stays signed in, so
+  there is nothing to do after a restart. Check with `systemctl is-enabled tailscaled` (it says `enabled`).
+- **Stay signed in for good:** Tailscale signs a device out after about 180 days. In the
+  [Tailscale admin console](https://login.tailscale.com/admin/machines), open your PC's **⋯** menu and choose
+  **Disable key expiry**.
+- **Optional:** `sudo tailscale set --operator=$USER` lets you run `tailscale` commands without `sudo`.
+
+#### 7d. Tailscale on the phone
+
+1. Install **Tailscale** from the Google Play Store.
+2. Open it and sign in with the **same account** as the PC; allow the VPN connection when Android asks.
+3. **Keep it on by itself:** Android Settings → Network & internet → **VPN** → Tailscale (the gear) → turn on
+   **Always-on VPN**. The phone then stays on Tailscale after a restart too.
+
+**Check:** on the PC, `tailscale status` lists your phone. Turn off the phone's Wi-Fi and open the app on mobile
+data: it connects. The web UI's Phone page shows the Tailscale address, and warns **Only the home Wi-Fi works**
+while no phone is on this PC's Tailscale.
+
+#### 7e. If a firewall blocks the phone
+
+If you use `ufw`, the web UI's **Phone** page (and `jarvis phone list`) shows **Phones can't get through the
+firewall** with the two commands for your network. They look like this; run them once:
+
+```bash
+sudo ufw allow from 192.168.1.0/24 to any port 8766 proto tcp     # the home Wi-Fi
+sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale
+```
+
+*"turn off phone access"* stops it at once; *"forget my phone"* removes every paired phone. Full guide:
+[User manual → The phone app](docs/USER-MANUAL.md#13-the-phone-app).
+
+## Starting, stopping and updating
+
+Jarvis **starts by itself when you log in** (a systemd user service) and restarts itself if it ever freezes;
+Tailscale starts at boot (step 7c).
+
+| To … | Do |
+|---|---|
+| turn Jarvis off or on | the bar panel's **Turn off / Turn on**, or `systemctl --user stop jarvis` / `start jarvis` |
+| restart it | the bar panel's **Restart**, or `systemctl --user restart jarvis` |
+| see if it runs | `systemctl --user status jarvis` |
+| stop it starting at login | `systemctl --user disable --now jarvis` (`enable --now` brings it back) |
+| read its log | the bar panel's **Log**, or `~/.jarvis/logs/jarvis.log` |
+| check the whole machine | `jarvis doctor` |
+
+**Updates** come from GitHub: Jarvis checks every 6 hours and asks before installing. To check yourself, press
+**Check for updates** at the bottom of the web UI's sidebar (it becomes **Install** when one is ready), use the bar
+panel, say *"update Jarvis"*, or run `jarvis update`. If a new version doesn't start, the old one comes back by itself.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Jarvis doesn't answer | `jarvis doctor`; then `systemctl --user status jarvis` and the log in `~/.jarvis/logs/jarvis.log`. |
+| "I can't answer that right now" | Claude is signed out or at its usage limit: run `claude`, sign in. Instant commands keep working. |
+| It heard nothing | check the two keys (You → API keys) and the microphone (`jarvis first-run` repeats the mic test). |
+| "I can't control Chrome" | Browser → Setup: add Open Browser Use to that profile. |
+| WhatsApp isn't connected | WhatsApp → Setup: reload the WhatsApp tab; check the extension is on in `chrome://extensions`. |
+| **Load unpacked** opens no window | `jarvis doctor`: its file picker line says what is missing. Dragging the folder works too. |
+| The phone can't pair | phone access must be on; scan within 2 minutes; check the firewall (7e). |
+| The phone works only at home | Tailscale on both, same account, both on (`tailscale status` lists the phone). |
+
+More: [User manual → Troubleshooting](docs/USER-MANUAL.md#18-troubleshooting).
 
 ## Your first five minutes
 
@@ -132,8 +264,6 @@ The full guide: [User manual, The phone app](docs/USER-MANUAL.md#13-the-phone-ap
 4. **Take it back:** *"volume 20"*, then *"undo"*.
 5. **Look around:** **Super+Shift+J** opens the web UI. Click the Jarvis icon in the bar for the quick panel.
 
-The rest is in the **[User manual](docs/USER-MANUAL.md)**, including a full list of things to say.
-
 | Key | Does |
 |---|---|
 | **Super+Z** | talk (press again to send) |
@@ -142,16 +272,17 @@ The rest is in the **[User manual](docs/USER-MANUAL.md)**, including a full list
 | **Super+Shift+J** | open the web UI |
 | **Super+Shift+R** | open or close the answer reader |
 
-Change any of them in the web UI: Jarvis → Shortcuts.
+Change any of them in the web UI → **Jarvis → Shortcuts**. Everything else, with a list of things to say: the
+**[User manual](docs/USER-MANUAL.md)**.
 
 ## Your data and privacy
 
 - **Everything Jarvis keeps is in `~/.jarvis/`**: settings, keys, history, memories, logs and models. The code
-  folder holds only code, so deleting or re-cloning it never loses anything.
-- **What leaves your PC:** your voice while you talk (to AssemblyAI and Groq), requests the rules can't handle
-  (to Claude), and a picture of your screen only when you allow it.
-- **What stays local:** the instant rules, the voice, the screen reading (OCR), your memories and the safety gate.
-- API keys go in your keyring or `~/.jarvis/config/secrets.env` (readable by you only). They are never logged.
+  folder holds only code, so reinstalling never loses anything.
+- **What leaves your PC:** your voice while you talk (to AssemblyAI and Groq), requests the instant rules can't
+  handle (to Claude), and a picture of your screen only when you allow it (Safety → Privacy).
+- **What stays local:** the instant rules, the voice, reading the screen, your memories and the safety gate.
+- **The phone** talks only to your own PC, over your Wi-Fi or your own Tailscale network, after you paired it.
 
 ## Documentation
 
@@ -159,17 +290,16 @@ Change any of them in the web UI: Jarvis → Shortcuts.
 |---|---|
 | see everything Jarvis can do | [FEATURES](docs/FEATURES.md) |
 | learn to use it, or fix a problem | [USER-MANUAL](docs/USER-MANUAL.md) |
-| understand the whole design | [BLUEPRINT](docs/overview/BLUEPRINT.md) · [decisions](docs/overview/decisions.md) |
-| see what was built, step by step | [BUILD-ORDER](docs/overview/BUILD-ORDER.md) · [updates/v1](updates/v1/README.md) |
-| change the code | [AGENTS.md](AGENTS.md) (the rules) · [subsystems](docs/subsystems/) · [known bugs](docs/fixes/BUGS.md) |
-| work on the phone app | [mobile/README.md](mobile/README.md) |
+| understand the design | [BLUEPRINT](docs/overview/BLUEPRINT.md) · [decisions](docs/overview/decisions.md) · [subsystems](docs/subsystems/) |
+| see what was built | [BUILD-ORDER](docs/overview/BUILD-ORDER.md) · [updates/v1](updates/v1/README.md) · [changelog](CHANGELOG.md) |
+| change the code | [AGENTS.md](AGENTS.md) (the rules) · [known bugs](docs/fixes/BUGS.md) · [mobile/README.md](mobile/README.md) |
 
 ## For developers
 
 <details>
 <summary><strong>Run from a clone</strong></summary>
 
-Python 3.13 or 3.14 on Linux. `uv` is used when installed.
+Python 3.13 or 3.14 on Linux; `uv` is used when installed.
 
 ```bash
 python setup.py             # once: .venv, libraries, browser control, ~/.jarvis, speech and voice models, web UI
@@ -179,51 +309,8 @@ python run.py doctor        # check the machine
 python run.py ui            # open the web UI, logged in
 ```
 
-Optional: `python setup.py --gesture` (hand gestures), `python setup.py --voice phonon|supertonic|auto` (change
-the voice model), `python setup.py --service` (start at login).
-
-</details>
-
-<details>
-<summary><strong>How it works</strong></summary>
-
-```
- mic ─▶ speech-to-text ─▶ brain ─────────────▶ safety gate ─▶ hands ─▶ verify ─▶ voice
-        AssemblyAI +       ├─ instant rules      one place for     desktop          Supertonic 3
-        Groq Whisper       ├─ learned shortcuts  every change      or browser       or Phonon
-                           ├─ Claude Haiku
-                           └─ Claude Sonnet (questions)
-```
-
-Jarvis combines two earlier projects: Auren's accurate hearing, cloud brain and browser control, and Kayra's
-local fast path and automations.
-
-</details>
-
-<details>
-<summary><strong>Project layout</strong></summary>
-
-```
-setup.py  run.py  main.py   set up · start · wire the parts together
-update.py  install.sh       updates from GitHub with rollback · the one-command install
-jarvis/
-  core/                     paths, config, log, events (used by everything)
-  audio/ stt/ tts/          microphone, speech-to-text, the voice
-  hands/ browser/ whatsapp/ desktop control, Chrome, the WhatsApp assistant
-  actions/                  the safety gate and every action
-  brain/                    the orchestrator, router, rules, Claude
-  services/                 one turn: listen → decide → act → speak; day, study, proactive
-  ipc/                      jarvis.sock, the web server, the phone listener
-  cli.py  firstrun.py       commands, doctor and the first-run wizard
-ui/quickshell/              desktop character, bar panel, answer reader (QML)
-ui/web/                     web UI (Vue 3)
-mobile/                     Android app (Flutter)
-tests/  usertests/          automated tests · run-by-hand checks, one per feature
-docs/  updates/             design docs · build log
-```
-
-Imports only go one way: `core` → `audio` → `stt`, `tts` → `hands`, `browser`, `whatsapp` → `actions` → `brain`
-→ `services` → `ipc` → `cli` (enforced by `tests/test_layering.py`).
+Optional: `python setup.py --gesture` (hand gestures), `python setup.py --voice phonon|supertonic|auto` (the voice
+model), `python setup.py --service` (start at login), `python setup.py --whatsapp` (let Chrome talk to Jarvis).
 
 </details>
 
@@ -231,50 +318,50 @@ Imports only go one way: `core` → `audio` → `stt`, `tts` → `hands`, `brows
 <summary><strong>Tests and checks</strong></summary>
 
 ```bash
-uv run pytest               # automated tests
-uv run ruff check .         # lint
-python usertests/<name>.py --help   # run-by-hand checks (stt, tts, hands, screen, brain, companion …)
-python run.py ctl watch     # every event live, in another terminal
-python privacy_check.py --all   # nothing personal in the project (it also runs before every commit and push)
+uv run pytest                       # automated tests
+uv run ruff check .                 # lint
+python usertests/<name>.py --help   # run-by-hand checks, one per feature
+python run.py ctl watch             # every event live, in another terminal
+python privacy_check.py --all       # nothing personal in the project (also runs before every commit and push)
 ```
+
+The rules for changing the code, the folder layout and the import order are in [AGENTS.md](AGENTS.md).
 
 </details>
 
 <details>
 <summary><strong>Container image</strong></summary>
 
-Jarvis installed in a clean Arch Linux, from the repository's
-[Packages](https://github.com/lucifer046/JARVIS/pkgs/container/jarvis): run the tests or try the commands without
-touching your own system. It isn't a working assistant: a container has no microphone, desktop or screen.
+Jarvis installed in a clean Arch Linux ([Packages](https://github.com/lucifer046/JARVIS/pkgs/container/jarvis)), for
+running the tests or trying the commands without touching your system. A container has no microphone or desktop, so
+it isn't a working assistant.
 
 ```bash
 podman run --rm ghcr.io/lucifer046/jarvis                    # jarvis doctor
 podman run --rm ghcr.io/lucifer046/jarvis uv run pytest -q    # the automated tests
-podman run --rm -it ghcr.io/lucifer046/jarvis bash            # look around
 ```
 
-Docker works the same way. The image is built from [Containerfile](Containerfile).
+Docker works the same way; the image is built from [Containerfile](Containerfile).
 
 </details>
 
 <details>
 <summary><strong>Shipping an update</strong></summary>
 
-Merge into `main`, raise `__version__` in `jarvis/__init__.py`, push. Every install sees it within 6 hours. For a
-release: tag it on `main`, attach `jarvis-android-arm64.apk` (and its SHA-256), and publish the container image
-(`podman build -f Containerfile`, then push `ghcr.io/lucifer046/jarvis` with the version and `latest` tags).
+Merge into `main`, raise `__version__` in `jarvis/__init__.py`, push: every install sees it within 6 hours. For a
+release, tag it on `main`, attach `jarvis-android-arm64.apk` (and its SHA-256), and push the container image
+(`ghcr.io/lucifer046/jarvis`, the version and `latest` tags).
 
 </details>
 
-**Changes:** see the [changelog](CHANGELOG.md) and the [releases](https://github.com/lucifer046/JARVIS/releases).
-**Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md) · **Code of conduct:** [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · **Security:** [SECURITY.md](SECURITY.md)
+**Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md) · **Code of conduct:** [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) ·
+**Security:** [SECURITY.md](SECURITY.md)
 
 **Status:** version 1 is built (steps v1.1 to v1.38, see [updates/v1](updates/v1/README.md)). Hands-free listening
-and the Groq backup brain are paused for now. A fresh install on a second laptop is still to be tried. Version 2
-starts after that.
+and the Groq backup brain are paused for now.
 
 ## License
 
-Jarvis is dual licensed: you may use it under the **[MIT License](LICENSE-MIT)** or the
+Jarvis is dual licensed: use it under the **[MIT License](LICENSE-MIT)** or the
 **[GNU General Public License v3.0](LICENSE-GPL-3.0)**, whichever you choose. The code ported from Auren keeps its own
 MIT licence ([ui/quickshell/LICENSE-AUREN](ui/quickshell/LICENSE-AUREN)).
