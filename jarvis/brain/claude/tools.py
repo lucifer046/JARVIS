@@ -314,6 +314,8 @@ def _web(a: dict):
         return ("web.mail_rule", {"mode": a.get("mode", ""), "words": a.get("query") or a.get("name") or ""})
     if a["op"] == "call" and a.get("action") == "chat":  # F122: the call's chat, read from the page
         return ("web.call_chat", {})
+    if a["op"] == "play":  # F333: a song or video by name, found and started in one step
+        return ("music.play", {k: a[k] for k in ("query", "site", "profile") if a.get(k) not in (None, "")})
     if a["op"] == "result":  # F129 (23:24): Claude called web op result; playing a result is the browser's op
         return ("browser.result", {"n": a.get("n") or a.get("value") or 1})
     return (f"web.{a['op']}", {**{k: a[k] for k in ("site", "query", "sort", "name", "profile", "value") if k in a},

@@ -28,6 +28,7 @@ from jarvis.actions.registry import Spec, register
 from jarvis.browser import act, look, obu, page, skills
 from jarvis.browser import share as call_site
 from jarvis.core import paths
+from jarvis.hands import media
 from jarvis.stt.whisper import roman
 
 READ_LIMIT = 1500  # characters of calendar text returned
@@ -322,8 +323,10 @@ DONE_SIGN = {"mute": "unmute", "unmute": "mute", "camera_off": "camera_on", "cam
 SAID = {"mute": "Muted.", "unmute": "Unmuted.", "camera_off": "Camera off.", "camera_on": "Camera on.",
         "leave": "Left the call.", "admit": "Let them in.", "hand": "Done.", "join": "Joining the call.",
         "end_all": "Ended the call for everyone."}
+# F337 (12-06 16:05): after "End the call for everyone" Meet can ask once more, in a box with its own End button
+END_CONFIRM = re.compile(r"^(end call|end|end the call|end meeting|end for everyone)$", re.I)
 CHANGE_S = 2.5  # F113: how long a toggled button may take to show its new name (one look after 0.6 s missed it)
-LEAVE_S = 5.0  # F168: how long leaving (and the host's choice box) may take before it counts as not done
+LEAVE_S = 8.0  # F168: how long leaving (and the host's choice box) may take; F337: 5 s missed a confirm box
 JOIN_S = 25.0  # Meet connects for a few seconds after Join (F291); F317: a late-night rejoin took longer than 12 s
 HOVER_EVERY_S = 3.0  # F317: Meet hides its bar (and its Leave button) while the mouse is still (F168)
 # F113: Meet's own shortcuts (Ctrl+D microphone, Ctrl+E camera), tried once when a click didn't change the button
@@ -413,6 +416,7 @@ def _join(profile: str, tab: int) -> str:
         if not button:
             raise LookupError("I can't find the Join button on the call's page")
         asking = "ask to join" in snap.labels[button].lower()
+        before = media.mic_user()  # F336: who records now; Chrome starting to record after the click = in the call
         act.click(*page.resolve(button))
         end, hovered = time.monotonic() + JOIN_S, time.monotonic()
         while time.monotonic() < end:
@@ -422,6 +426,8 @@ def _join(profile: str, tab: int) -> str:
                 return "You're in the call." if not asking else "I asked to join; the host has to let you in."
             if asking and not skills.call_control(snap, "join"):
                 return "I asked to join; the host has to let you in."
+            if not asking and _chrome_took_mic(before):  # F336: Meet hid its bar, but the call has the mic
+                return "You're in the call."
             if time.monotonic() - hovered > HOVER_EVERY_S:  # F317: bring Meet's bar back to see its Leave button
                 with contextlib.suppress(obu.Unavailable):
                     act.hover_page(profile, tab)
@@ -434,25 +440,52 @@ def _join(profile: str, tab: int) -> str:
     raise RuntimeError("I pressed Join, but I don't see the call yet")
 
 
+def _chrome_took_mic(before: str) -> bool:
+    """F336 (12-06 15:04): Join worked (Chrome took the mic 20 s later, and Jarvis's call watch said "in a call on
+    Meet") but the page's Leave button never showed in time, so the join was said to have failed. Chrome starting to
+    record when it wasn't before is the call's own sign. Muted in the call, there is no such sign: nothing changes."""
+    return not before and "chrome" in media.mic_user().lower()
+
+
+def _chrome_let_go(before: str) -> bool:
+    """F337: Chrome was recording (the call had the mic) and has stopped: the call is over for this computer."""
+    return "chrome" in before.lower() and "chrome" not in media.mic_user().lower()
+
+
 def _hang_up(profile: str, tab: int, op: str) -> str:
     """After pressing Leave: answer the host's choice box, then check the call is really left.
     F168 (11-25 00:47 "end this meet" -> "Left the call", but nothing happened): as the host, Meet first asks "Just
     leave the call" or "End the call for everyone", and Jarvis stopped there. Now leave picks "Just leave the call",
     end_all picks "End the call for everyone"; a guest gets no box (Leave leaves at once). It is done only when the
     Leave button is gone or Rejoin shows."""
-    end, chose = time.monotonic() + LEAVE_S, False
+    end, chose, confirmed = time.monotonic() + LEAVE_S, False, False
+    before = media.mic_user()  # F337: the call's mic, to see it let go
     while time.monotonic() < end:
         snap = _snap(profile, tab)
         choice = None if chose else skills.call_control(snap, "end_all" if op == "end_all" else "leave_only")
+        confirm = _end_confirm(snap) if op == "end_all" and chose and not confirmed else None
         if choice:
             act.click(*page.resolve(choice))
             chose = True
-        elif skills.call_control(snap, "left") or not skills.call_control(snap, "leave"):
+        elif confirm:  # F337: Meet asked once more ("End the call for everyone?" … End call)
+            act.click(*page.resolve(confirm))
+            confirmed = True
+        elif skills.call_control(snap, "left") or not skills.call_control(snap, "leave") or _chrome_let_go(before):
             if op == "end_all" and not chose:  # a guest: leaving was all it could do
                 return "Left the call. Only the host can end it for everyone, so it goes on for the others."
             return SAID[op]
         time.sleep(0.3)
     raise RuntimeError("I pressed Leave, but the call is still on")
+
+
+def _end_confirm(snap: page.Snapshot) -> str | None:
+    """F337: the End button of Meet's last "end the call for everyone?" box, or None. Meet's own bar button is
+    "Leave call", so a button named exactly "End call" (or "End") is the box's."""
+    for ref, label in snap.labels.items():
+        role, _, name = label.partition(" ")
+        if role == "button" and END_CONFIRM.match(name.strip('"')):
+            return ref
+    return None
 
 
 # ---------- web.click: an element by name on the tab in front (F39, F41, F46) ----------

@@ -492,7 +492,7 @@ def test_an_open_whatsapp_window_is_never_brought_forward(monkeypatch):
 
 def test_whatsapp_opens_at_start_on_the_first_empty_far_workspace(monkeypatch):
     """D204 (owner, 2026-11-29): at start WhatsApp opens out of sight on the first empty workspace from 5; not when
-    the assistant isn't set up, when it is already open or connected, or when switched off."""
+    no group is switched on (F327), when it is already open or connected, or when switched off."""
     from jarvis.core import config
     from jarvis.hands import hyprland
     from jarvis.services import whatsapp_window
@@ -511,7 +511,9 @@ def test_whatsapp_opens_at_start_on_the_first_empty_far_workspace(monkeypatch):
     clients = [{"address": f"0x{n}", "class": "kitty", "title": "t", "workspace": {"name": str(n)}, "mapped": True}
                for n in (1, 2, 5, 7)]
     monkeypatch.setattr(hyprland, "SEND", lambda command: json.dumps(clients) if command == "j/clients" else "[]")
-    assert asyncio.run(whatsapp_window.open_at_start(Conv())) == "the WhatsApp assistant isn't set up"
+    # F327: it says what is missing (no group switched on), never "isn't set up" while the extension works
+    assert asyncio.run(whatsapp_window.open_at_start(Conv())) == \
+        "no WhatsApp groups are switched on yet (Settings → WhatsApp)"
     setup_groups()
     assert asyncio.run(whatsapp_window.open_at_start(Conv())) == "watch my groups is off"  # F244: nothing to open for
     assert submitted == []

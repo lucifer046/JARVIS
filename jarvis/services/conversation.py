@@ -31,6 +31,7 @@ from jarvis.actions import (  # noqa: F401  (importing registers them)
     inbox,
     local_model,
     memory,
+    music,
     notes,
     registry,
     research,
@@ -69,7 +70,7 @@ from jarvis.services import (
 )
 from jarvis.services.gesture import host as gesture_host
 from jarvis.services.handsfree import HandsFree
-from jarvis.stt.listen import Listener
+from jarvis.stt.listen import UNHEARD_SAY, Listener
 
 logger = log.get("conversation")
 VOICE_KEYS = ("voice.name", "voice.steps", "voice.speed")
@@ -301,8 +302,10 @@ class Conversation:
                     await self.speech.earcon("stop")
                 return
             self.mishap("unheard")
-            # F215: no internet = both speech engines failed; "didn't catch that" made the owner repeat 7 times
-            await self.speak("Speech is unavailable: no internet." if heard.offline else "Sorry, I didn't catch that.")
+            # F215: no internet = both speech engines failed; "didn't catch that" made the owner repeat 7 times.
+            # F330: every other known cause is said too, with what to do, instead of the same apology
+            await self.speak(UNHEARD_SAY.get(heard.reason or ("no internet" if heard.offline else ""),
+                                             "Sorry, I didn't catch that."))
             return
         # Jarvis heard its own words: hands-free's echo ledger, and (F23) push-to-talk while it spoke on speakers
         # F170: never for a phone: its mic is not the PC's, and "yes, and with a screenshot" was dropped as echo

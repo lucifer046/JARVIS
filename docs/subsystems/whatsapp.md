@@ -379,7 +379,8 @@ everyone"), and a way to send messages. So:
     `health` works and the content script refuses any group outside the allowed list. The reading and sending
     commands answer "not built yet": their page parts are checked on the real page in part 3 first.
   - `python setup.py --whatsapp` registers the host with Chrome (`--undo-whatsapp`); loading the unpacked
-    extension in Profile 1 is the owner's step (Chrome's Developer mode).
+    extension in Profile 1 is the owner's step (Chrome's Developer mode). Since F331 the web UI's Browser setup
+    does the host too (**Allow**, action `browser.whatsapp_host`) and shows the folder to drag in (**Show folder**).
 - **Part 3** (2026-11-16): reading. `selectors.js` from two probes of the real page (data-testid names);
   list_communities / list_groups (whole chat-list scan) / unread / read (open by exact name, verify, scroll up).
   Waits use a MutationObserver (works in the background); names come from the title attribute (never the

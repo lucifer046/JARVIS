@@ -10,7 +10,7 @@
      The buttons that open a window go through the safety gate (browser.setup); adding an extension is always
      yours, because Chrome asks. Emits "ready" (true / false) after each check, and "go" with a page id. -->
 <script setup>
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import Icon from "./Icon.vue";
 import Seg from "./Seg.vue";
 import { api, ui } from "../jarvis.js";
@@ -53,6 +53,14 @@ async function setDefault(folder) {
   await api("set", { key: "browser.profile", value: folder }).catch(() => {});
   await load();
 }
+async function registerHost() {
+  // F331: what python setup.py --whatsapp did, as a button; through the safety gate like every change
+  note.value = "Asking Jarvis…";
+  const r = await api("do", { kind: "browser.whatsapp_host", args: {} })
+    .catch((e) => ({ message: String(e.message || e) }));
+  note.value = r?.message || "";
+  await load();
+}
 function copy(text) {
   navigator.clipboard?.writeText(text);
   note.value = "Copied to the clipboard.";
@@ -61,7 +69,13 @@ function whatsappSettings() {
   ui.settingsTab = "whatsapp";
   emit("go", "settings"); // on the Browser page this goes to Settings; inside Settings only the tab changes
 }
-onMounted(load);
+// F331: while a step is still open, look again every 4 s, so an extension added in Chrome turns green by itself
+let timer = 0;
+onMounted(() => {
+  load();
+  timer = setInterval(() => { if (!ready.value || !whatsappOn.value) load(); }, 4000);
+});
+onUnmounted(() => clearInterval(timer));
 defineExpose({ load });
 </script>
 
@@ -148,9 +162,8 @@ defineExpose({ load });
             </div>
             <div v-if="!info.setup.whatsapp_host" class="task">
               <span class="num">2</span>
-              <div class="what">Let Chrome talk to Jarvis (once). In the Jarvis folder run:
-                <code class="code mono inset">python setup.py --whatsapp</code></div>
-              <button class="btn small" @click="copy('python setup.py --whatsapp')"><Icon name="copy" :size="13" />Copy</button>
+              <div class="what">Let Chrome talk to Jarvis (once).</div>
+              <button class="btn small" @click="registerHost"><Icon name="check" :size="13" />Allow</button>
             </div>
             <div class="task">
               <span class="num">{{ info.setup.whatsapp_host ? 2 : 3 }}</span>
@@ -158,11 +171,18 @@ defineExpose({ load });
               <button class="btn small" :disabled="!waProfile" @click="openInProfile(waProfile, 'extensions')">
                 <Icon name="globe" :size="13" />Open extensions</button>
             </div>
+            <!-- F331: the folder is hidden (~/.local/share/jarvis) and on some desktops Chrome's picker won't open,
+                 so dragging the folder onto the page comes first; the picker with a pasted path is the fallback -->
             <div class="task">
               <span class="num">{{ info.setup.whatsapp_host ? 3 : 4 }}</span>
-              <div class="what">Click <b>Load unpacked</b> and pick this folder:
+              <div class="what">Drag the <b>jarvis-whatsapp</b> folder from the window that opens onto the extensions
+                page. Or click <b>Load unpacked</b>, press <b>Ctrl+L</b>, paste the copied path and press Enter:
                 <code class="code mono inset">{{ info.setup.whatsapp_folder }}</code></div>
-              <button class="btn small" @click="copy(info.setup.whatsapp_folder)"><Icon name="copy" :size="13" />Copy</button>
+              <div class="buttons">
+                <button class="btn small" :disabled="!waProfile" @click="openInProfile(waProfile, 'folder')">
+                  <Icon name="folder" :size="13" />Show folder</button>
+                <button class="btn small" @click="copy(info.setup.whatsapp_folder)"><Icon name="copy" :size="13" />Copy</button>
+              </div>
             </div>
             <div class="task">
               <span class="num">{{ info.setup.whatsapp_host ? 4 : 5 }}</span>
@@ -202,6 +222,7 @@ defineExpose({ load });
 .num { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11.5px;
        font-weight: 600; color: var(--ink-2); border: 1px solid var(--line); }
 .what { min-width: 0; line-height: 1.5; }
+.buttons { display: flex; gap: 8px; }  /* F331: Show folder and Copy side by side */
 /* every profile row as tall as one with an Add button, so the list keeps an even rhythm */
 .what.profile { display: flex; align-items: center; gap: 10px; min-height: 32px; }
 /* the app's switch, only as wide as its choices (Seg's root gets this component's scope) */

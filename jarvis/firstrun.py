@@ -11,6 +11,7 @@ Split out of cli.py (its size limit); cli.py runs these. The wizard's questions 
 
 import getpass
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -24,6 +25,9 @@ OK, WARN, BAD = "ok  ", "warn", "FAIL"
 ROOT = Path(__file__).resolve().parents[1]  # the project folder (code only): ui/web/dist is checked here
 MIN_FREE_GB = 2  # under this, models, backups and the cache may not fit
 HEARING_KEYS = ("ASSEMBLYAI_API_KEY", "GROQ_API_KEY")
+# F331: where the desktop portal reads which program shows file pickers (yours first, then the system's)
+PORTAL_CONFIGS = (Path.home() / ".config" / "xdg-desktop-portal", Path("/usr/share/xdg-desktop-portal"))
+PORTALS = Path("/usr/share/xdg-desktop-portal/portals")  # one <name>.portal file per installed backend
 
 
 # ---------- doctor ----------
@@ -144,6 +148,9 @@ def ship_checks(add) -> None:
     # 3. a microphone PipeWire offers
     mics = microphones()
     add(bool(mics), "microphone", mics[0] if mics else "no input device found (plug one in, or check PipeWire)")
+    # 3b. F331: the program that shows file pickers (Chrome's "Load unpacked" uses it)
+    good, detail = file_picker()
+    add(good, "file picker", detail, WARN)
     # 4. the web UI, built by setup.py (needs npm)
     built = (ROOT / "ui" / "web" / "dist" / "index.html").exists()
     add(built, "web UI built", "yes" if built else "not built: install npm, then python setup.py", WARN)
@@ -168,6 +175,35 @@ def ship_checks(add) -> None:
         f"{found.get('version')}, up to date"
     add(found.get("ok") or "branch" in str(found.get("why")) or "commit" in str(found.get("why")),
         "updates", detail, WARN)  # a developer's checkout is fine; a broken check is a warning
+
+
+def file_picker() -> tuple[bool, str]:
+    """F331: can the desktop show a file picker? (good, detail with the fix). Read only.
+    On another computer the portal config still named a file manager that had been removed (FileChooser=folio),
+    so Chrome's "Load unpacked" dialog never opened. The portal uses the first config file it finds, yours first;
+    the first backend it names must be installed. The GNOME picker also refuses to work while GDK_BACKEND is set."""
+    desktop = (os.environ.get("XDG_CURRENT_DESKTOP") or "").split(":")[0].lower()
+    names = [f"{desktop}-portals.conf", "portals.conf"] if desktop else ["portals.conf"]
+    found = next((folder / name for folder in PORTAL_CONFIGS for name in names if (folder / name).is_file()), None)
+    if found is None:
+        return True, "no portal settings (the desktop's default is used)"
+    # 1. the backends named for file pickers ([preferred] FileChooser=…, or default=…), in order
+    lines = dict(line.split("=", 1) for line in found.read_text().splitlines() if "=" in line)
+    named = lines.get("org.freedesktop.impl.portal.FileChooser", lines.get("default", ""))
+    backends = [b.strip() for b in named.split(";") if b.strip() and b.strip() not in ("*", "none")]
+    if not backends:
+        return True, f"the default ({found})"
+    first = backends[0]
+    # 2. the first one must be installed
+    if not (PORTALS / f"{first}.portal").is_file():
+        return False, (f"{found} names '{first}', which isn't installed: change that line to "
+                       f"org.freedesktop.impl.portal.FileChooser=gtk, then: systemctl --user restart "
+                       f"xdg-desktop-portal")
+    # 3. the GNOME picker shows no dialogs while GDK_BACKEND is set (Omarchy sets it for every program)
+    if first == "gnome" and os.environ.get("GDK_BACKEND"):
+        return False, ("the GNOME picker won't open while GDK_BACKEND is set: add UnsetEnvironment=GDK_BACKEND "
+                       "under [Service] in ~/.config/systemd/user/xdg-desktop-portal-gnome.service.d/override.conf")
+    return True, first
 
 
 def microphones() -> list[str]:
@@ -272,14 +308,21 @@ def _claude(ask, secret) -> bool:
 
 
 def _keys(ask, secret) -> bool:
-    """The two hearing keys, typed hidden and saved to secrets.env (0600). Enter keeps a key that is set."""
-    for name in HEARING_KEYS:
-        have = bool(config.secret(name))
-        value = secret(f"  {KEY_HELP[name]}{' [set: Enter keeps it]' if have else ''}: ").strip()
-        if value:
-            config.set_secret(name, value)
-            print("  saved")
-    return any(config.secret(name) for name in HEARING_KEYS)
+    """The two hearing keys, typed hidden and saved to secrets.env (0600). Enter keeps a key that is set.
+    F330: with no key at all Jarvis can't hear anything, so the step asks again until one is set or you skip
+    on purpose (on another computer the wizard went on and every turn was "heard nothing")."""
+    while True:
+        for name in HEARING_KEYS:
+            have = bool(config.secret(name))
+            value = secret(f"  {KEY_HELP[name]}{' [set: Enter keeps it]' if have else ''}: ").strip()
+            if value:
+                config.set_secret(name, value)
+                print("  saved")
+        if any(config.secret(name) for name in HEARING_KEYS):
+            return True
+        print("  Without at least one of these keys Jarvis can't hear you.")
+        if ask("  Enter to type a key, s to skip (Jarvis will be deaf): ").strip().lower() == "s":
+            return False
 
 
 def _microphone(ask, secret) -> bool:

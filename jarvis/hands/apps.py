@@ -14,6 +14,7 @@ is tried (no misspellings, no parts of words); anything else goes to a smarter b
 
 import os
 import re
+import signal
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -323,10 +324,11 @@ def close_everything(keep: list[str] | None = None) -> tuple[list[hyprland.Windo
 EXIT_WAIT_S = 15  # F209: Chrome needs a few seconds after its window is gone to save its session and quit
 
 
-def wait_exited(closed: list[hyprland.Window]) -> list[hyprland.Window]:
+def wait_exited(closed: list[hyprland.Window], seconds: float = EXIT_WAIT_S) -> list[hyprland.Window]:
     """Wait until the apps of closed windows have really quit (F209); the windows whose app still runs after
-    EXIT_WAIT_S. A window going away is not the app being done: on 2026-11-26 Chrome's window was gone in 120 ms and the
-    shutdown that followed killed Chrome while it was still saving, so it restored every tab at the next start.
+    `seconds` (EXIT_WAIT_S). A window going away is not the app being done: on 2026-11-26 Chrome's window was gone
+    in 120 ms and the shutdown that followed killed Chrome while it was still saving, so it restored every tab at
+    the next start.
     An app that still has another window open (one that was kept) is not waited for: it isn't quitting."""
     if tools.DRY_RUN is not None:
         return []
@@ -348,9 +350,23 @@ def wait_exited(closed: list[hyprland.Window]) -> list[hyprland.Window]:
                 alive.add(pid)
         return alive
 
-    tools.wait_for(lambda: not running(), EXIT_WAIT_S, 0.2)
+    tools.wait_for(lambda: not running(), seconds, 0.2)
     left = running()
     return [w for w in closed if w.pid in left]
+
+
+def end_gently(windows: list[hyprland.Window]) -> None:
+    """F335: ask the apps of these (already closed) windows to quit, by their own process id (SIGTERM: an app saves
+    and exits, as at a normal logout). Chrome with "Continue running background apps" on never quits by itself when
+    its last window closes, so on 12-06 a shutdown after "close all the apps" waited 15 s and then refused.
+    Only processes Jarvis itself just closed the windows of; never by name (AGENTS.md §5), never Jarvis."""
+    if tools.DRY_RUN is not None:
+        return
+    for pid in {w.pid for w in windows if w.pid > 1 and w.pid != os.getpid()}:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:  # it quit in the meantime, or isn't ours
+            pass
 
 
 def launch(args: list[str]) -> None:

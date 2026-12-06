@@ -225,8 +225,11 @@ TOOLS = [
           "(site: youtube, amazon, flipkart, wikipedia, github, maps, gmail, drive, images, news, google; query; sort: "
           "price, price high, rating, newest, views); op page (site gmail name inbox/unread/sent/starred/drafts/"
           "scheduled/spam/all/label <name>, read back; site calendar "
-          "name today/week/agenda, read back; site drive name recent/home); op youtube on the open video (action "
-          "speed/seek/at/pause/play/skip_ad/captions, value); op call in the open call (action join = press Join on "
+          "name today/week/agenda, read back; site drive name recent/home); op play (query = the song or video "
+          "by name, site music = YouTube Music, the default, or youtube) finds it, opens it and starts it: use it "
+          "for every 'play <name>'; op youtube on the video already open (action "
+          "speed/seek/at/pause/play/skip_ad/captions, value; it also works on a YouTube Music tab); "
+          "op call in the open call (action join = press Join on "
           "the open Meet page and check it: use it for every join, never a click, and say you joined only when it says "
           "so; mute/unmute/camera_off/camera_on/leave/admit/hand/end_all; leave = 'leave / end the meet (for me)'; "
           "end_all only when the user says 'for everyone' or 'for all'); "
@@ -246,8 +249,8 @@ TOOLS = [
           "never add to cart, buy or pay. op research (question) = deep research in the background (search, read the "
           "top pages, a sourced report; Jarvis says when it is ready), only when asked to research something "
           "thoroughly; op reports = the saved reports.",
-          {"op": _enum("search", "page", "youtube", "call", "research", "reports", "mail", "compose", "send_mail",
-                       "mail_rule"), "question": STR, "site": STR, "query": STR, "sort": STR, "name": STR,
+          {"op": _enum("search", "page", "play", "youtube", "call", "research", "reports", "mail", "compose",
+                       "send_mail", "mail_rule"), "question": STR, "site": STR, "query": STR, "sort": STR, "name": STR,
            "profile": STR, "action": STR, "value": NUM, "n": NUM, "to": STR, "subject": STR, "body": STR,
            "mode": STR}, ["op"]),
     _tool("screen_share", "Share the screen in the call that is open in Chrome (Meet, Zoom, Teams, Discord): op start "

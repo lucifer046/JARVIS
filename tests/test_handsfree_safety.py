@@ -256,3 +256,19 @@ def test_a_turn_with_no_internet_says_speech_is_unavailable(monkeypatch):
 
     reply = run_daemon(check) or ""
     assert "unavailable" in reply and "didn't catch" not in reply
+
+
+def test_a_turn_heard_with_no_speech_key_says_so(monkeypatch):
+    """F330: with no speech key every turn heard nothing; the reply names the cause and the fix."""
+    async def check(daemon):
+        conv = daemon.conversation
+
+        async def stop():
+            return Heard(reason="no speech key")
+
+        monkeypatch.setattr(conv.listener, "stop", stop)
+        await conv._voice_turn("voice")
+        return conv.last_reply
+
+    reply = run_daemon(check) or ""
+    assert "no speech key" in reply and "didn't catch" not in reply

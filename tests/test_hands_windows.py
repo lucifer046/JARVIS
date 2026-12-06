@@ -249,16 +249,21 @@ def test_an_app_still_quitting_stops_the_shutdown(hypr, runner, monkeypatch):
     import subprocess
     import sys
 
-    slow = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    # it won't even quit when asked (SIGTERM ignored): then the shutdown waits for you (F209, F335)
+    slow = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, "
+                             "signal.SIG_IGN); print('ready', flush=True); time.sleep(30)"], stdout=subprocess.PIPE)
+    slow.stdout.readline()  # the ignore is in place before Jarvis asks it to quit
     try:
         for client in hypr.clients:
             client["pid"] = slow.pid
             client["class"] = "google-chrome"
         monkeypatch.setattr(apps, "EXIT_WAIT_S", 0.3)
+        monkeypatch.setattr(desktop, "END_WAIT_S", 0.3)
         gate = Gate()
         outcome = run(gate.submit(Action("windows.close_all", {"then": "shutdown"}, "voice")))
         failed = run(gate.answer(outcome.token, True, "voice"))[0]
         assert failed.status == "failed" and "still quitting, so I didn't shut down" in failed.message
+        assert "windows. Chrome is still quitting" in failed.message and "google" not in failed.message
         assert not any("poweroff" in line for line, _ in runner.calls)
     finally:
         slow.kill()
@@ -273,3 +278,36 @@ def test_an_open_app_is_done_only_when_its_window_is_really_in_front(desktop_ent
     monkeypatch.setattr(apps, "FRONT_WAIT_S", 0.2)
     with pytest.raises(RuntimeError, match="open on workspace 5, but I couldn't bring it to the front"):
         apps.open_app(apps.find("files"))
+
+
+def test_an_app_that_keeps_running_after_its_windows_close_is_asked_to_quit(hypr, runner, monkeypatch):
+    """F335 (12-06 14:09): Chrome keeps running for its background apps when its last window closes, so "close all
+    the apps and shut down" waited 15 s and refused. Such an app is asked to quit (SIGTERM, by its own pid), and the
+    shutdown goes on once it has."""
+    import subprocess
+    import sys
+
+    background = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        for client in hypr.clients:
+            client["pid"] = background.pid
+            client["class"] = "google-chrome"
+        monkeypatch.setattr(apps, "EXIT_WAIT_S", 0.3)
+        gate = Gate()
+        outcome = run(gate.submit(Action("windows.close_all", {"then": "shutdown"}, "voice")))
+        done = run(gate.answer(outcome.token, True, "voice"))[0]
+        assert done.status == "done" and any(line == "systemctl poweroff" for line, _ in runner.calls)
+    finally:
+        background.kill()
+        background.wait()
+
+
+def test_window_app_names_are_said_plainly():
+    """F335: "google, com__ are still quitting" was google-chrome and chrome-web.whatsapp.com__-Default."""
+    def window(app, title=""):
+        return SimpleNamespace(app=app, title=title)
+
+    assert desktop.app_name(window("google-chrome")) == "Chrome"
+    assert desktop.app_name(window("chrome-web.whatsapp.com__-Default", "WhatsApp")) == "Whatsapp"
+    assert desktop.app_name(window("chrome-mail.google.com__-Profile_1", "Inbox")) == "Inbox"
+    assert desktop.app_name(window("org.gnome.Nautilus")) == "Nautilus"

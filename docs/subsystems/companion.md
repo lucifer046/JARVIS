@@ -116,7 +116,8 @@ second line (work, study, focus, held). The Today block comes from the daemon's 
 - **"Open in Chrome" as its own window:** `google-chrome --app=<address>` opens the web UI as an app
   window (no tabs, no address bar, its own icon in the window list), like Omarchy's web apps. A
   **"Jarvis" entry in the app launcher** (a desktop file installed by `setup.py --desktop`) opens the same.
-  Which Chrome profile: decided, `ui.chrome_profile` = Default (§11).
+  Which Chrome profile: Jarvis's own small Chrome (`--user-data-dir` under `~/.jarvis/cache`, D250; it was
+  `ui.chrome_profile` = Default, removed because Open Browser Use could put Jarvis's tabs in that window, F326).
 
 Every switch sends the same command the web UI sends (`set`, `handsfree`, `level`, `answer` …): no new
 daemon logic, and the safety level still changes only by your hand.

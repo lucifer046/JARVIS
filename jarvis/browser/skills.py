@@ -289,7 +289,7 @@ def youtube(profile: str, tab: int, op: str, value: float | None = None) -> str:
         "seek": VIDEO.format(body=f"v.currentTime = Math.max(0, v.currentTime + {float(value or 10)}); {AT}"),
         "at": VIDEO.format(body=f"v.currentTime = {max(0.0, float(value or 0))}; {AT}"),
         "pause": VIDEO.format(body="v.pause(); return 'Paused.';"),
-        "play": VIDEO.format(body="v.play(); return 'Playing.';"),
+        "play": VIDEO.format(body="v.play(); return 'Playing.';"),  # with a click's permission (F334)
         "skip_ad": "(() => { const b = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button, "
                    ".ytp-ad-skip-button-modern'); if (!b) return 'There is no ad to skip.'; b.click();"
                    " return 'Skipped the ad.'; })()",
@@ -299,16 +299,22 @@ def youtube(profile: str, tab: int, op: str, value: float | None = None) -> str:
     }
     if op not in scripts:
         raise ValueError(f"YouTube can't {op!r} (it can {', '.join(scripts)})")
-    said = obu.evaluate(profile, tab, scripts[op])
+    said = obu.evaluate(profile, tab, scripts[op], gesture=op == "play")
     if said is None:
         raise LookupError("there is no video playing in that tab")
     return str(said)
 
 
+# F334: YouTube Music's player is a YouTube watch page too (music.youtube.com/watch?v=…); it wasn't counted, so
+# "play the music" on a YouTube Music tab failed with "no YouTube video is open in Chrome"
+WATCH = re.compile(r"https://(www\.|m\.|music\.)?youtube\.com/(watch|shorts)")
+
+
 def youtube_tab() -> tuple[str, int]:
-    """The YouTube watch tab (yours or Jarvis's) in the connected profiles; LookupError if none or several."""
+    """The YouTube or YouTube Music watch tab (yours or Jarvis's) in the connected profiles, the most recently used;
+    LookupError if there is none."""
     found = [(row["directory"], int(t["id"])) for row in obu.connected() for t in obu.user_tabs(row["directory"])
-             if re.match(r"https://(www\.|m\.)?youtube\.com/(watch|shorts)", str(t.get("url") or ""))]
+             if WATCH.match(str(t.get("url") or ""))]
     if not found:
         raise LookupError("no YouTube video is open in Chrome")
     return found[0]  # most recently used first (getUserTabs order)

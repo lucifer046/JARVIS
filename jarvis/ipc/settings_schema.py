@@ -37,7 +37,6 @@ ROWS: dict[str, dict] = {
     "stt.trust_above": {"min": 0, "max": 1, "help": "Cloud confidence from which a turn acts without Groq"},
     "stt.primary": {"choices": ["groq", "cloud"], "help": "Whose words win: Groq (Hindi too) or the cloud"},
     "ui.port": {"min": 1024, "max": 65535, "help": "The web UI's port (takes effect after a restart)"},
-    "ui.chrome_profile": {"help": "The Chrome profile the 'Open full web UI' button uses"},
     "ui.reader": {"choices": ["quickshell", "web"], "help": "The answer reader: Quickshell card (trial) or web window"},
     "ui.reader_voice_send": {"help": "A question spoken into the reader is sent when you stop (off: Enter sends it)"},
     "companion.enabled": {"help": "Show the desktop character"},

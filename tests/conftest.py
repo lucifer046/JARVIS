@@ -135,6 +135,7 @@ def no_desktop(monkeypatch):
         raise obu.Unavailable("tests never run open-browser-use")
     monkeypatch.setattr(obu, "RUN", no_browser)
     monkeypatch.setattr(obu, "LAUNCH", lambda args: None)
+    monkeypatch.setattr(obu, "HYPRCTL", lambda args: "")  # F326: no Hyprland windows, never a real focus change
     obu._SCAN.update(at=0.0, rows=[])
     monkeypatch.setattr(keymouse, "_mouse", no_mouse)
     from jarvis.actions import inbox

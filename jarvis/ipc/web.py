@@ -24,7 +24,7 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
-from jarvis.core import config, log, paths
+from jarvis.core import log, paths
 from jarvis.core.events import Bus
 
 logger = log.get("web")
@@ -82,11 +82,16 @@ def reader_url() -> str:
 
 
 def open_command(url: str) -> list[str]:
-    """How to open the web UI: a Chrome app window (no tabs or address bar, D101) in the profile from
-    ui.chrome_profile, or the default browser when no Chrome-like browser is installed."""
+    """How to open the web UI: a Chrome app window (no tabs or address bar, D101) in Jarvis's own small Chrome
+    (D250), or the default browser when no Chrome-like browser is installed.
+    D250 (F326): the window used to open in your own Chrome profile. Open Browser Use then counted it as one of that
+    profile's windows and could put a new Jarvis tab in it, where Chrome refuses tab groups ("Grouping is not
+    supported by tabs in this window"). Its own --user-data-dir makes it a separate Chrome that the extension never
+    sees. The UI keeps no logins, so the basic password store avoids a keyring prompt on its first start."""
     for name in CHROMES:
         if shutil.which(name):
-            return [name, f"--profile-directory={config.get('ui.chrome_profile')}", f"--app={url}"]
+            return [name, f"--user-data-dir={paths.folder('cache') / 'ui-chrome'}", "--no-first-run",
+                    "--no-default-browser-check", "--password-store=basic", f"--app={url}"]
     return ["xdg-open", url]
 
 

@@ -87,7 +87,10 @@ def _files(t: str):
     if found := re.fullmatch(r"open (?:the )?(\w+) (?:file|one of those files)", t):
         if (n := ORDINALS.get(found.group(1))) is not None:
             return "files.open", {"n": n}
-    if found := re.fullmatch(rf"open (?:my |the )?(.+?) (?:file|{_TYPE}){_PLACE}", t):
+    # F333: "open youtube music" and "open youtube music and play <song> song" are not files: a site or app name
+    # before the type word, or a second command, is left to the other rules
+    if (found := re.fullmatch(rf"open (?:my |the )?(.+?) (?:file|{_TYPE}){_PLACE}", t)) \
+            and not re.search(r"\b(?:youtube|spotify|and|play)\b", found.group(1)):
         return "files.open", {"name": found.group(1), **_place(found.group(2))}
     # 4. recent work, space, organize
     if re.fullmatch(r"what (?:did i|have i) (?:work(?:ed)? on|change|changed|edit|edited)"

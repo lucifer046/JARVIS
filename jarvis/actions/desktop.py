@@ -108,13 +108,28 @@ register(Spec(
 # ---------- A. close everything (and then shut down) ----------
 
 THEN = {"shutdown": ("poweroff", "shut down the computer"), "restart": ("reboot", "restart the computer")}
+END_WAIT_S = 5  # F335: after being asked to quit, an app gets this long to save and exit
+
+
+def app_name(window) -> str:
+    """A short spoken name for a window's app: "Chrome", "WhatsApp" for Chrome's WhatsApp app window, "Code".
+    F335 (12-06 14:09): the old cut said "google, com__ are still quitting" for google-chrome and
+    chrome-web.whatsapp.com__-Default."""
+    app = window.app
+    if app in ("google-chrome", "google-chrome-stable"):
+        return "Chrome"
+    if app.startswith("chrome-") and "__" in app:  # an installed web app: chrome-<site>__-<profile>
+        labels = app.removeprefix("chrome-").split("__", 1)[0].split(".")
+        site = labels[-2] if len(labels) > 1 else labels[0]  # web.whatsapp.com -> whatsapp
+        return window.title[:20] if site in ("google", "localhost") and window.title else site.capitalize()
+    return app.rsplit(".", 1)[-1].split("-")[0] or window.title[:20]
 
 
 def _app_counts(windows: list) -> str:
     """'Chrome ×3, Code, Files, Claude' (short app names, most windows first)."""
     counts: dict[str, int] = {}
     for window in windows:
-        name = window.app.rsplit(".", 1)[-1].split("-")[0] or window.title[:20]
+        name = app_name(window)
         counts[name] = counts.get(name, 0) + 1
     ordered = sorted(counts.items(), key=lambda item: -item[1])
     return ", ".join(f"{name} ×{n}" if n > 1 else name for name, n in ordered)
@@ -152,8 +167,13 @@ def _close_all(args: dict) -> str:
         # F209: a window going away is not its app being done (Chrome saves its session after): wait for every
         # closed app to quit, or a shutdown kills it halfway and Chrome brings all the tabs back next time
         if busy := apps.wait_exited(closed):
-            names = _app_counts(busy)
-            raise RuntimeError(f"{said} {names} {'is' if len(busy) == 1 else 'are'} still quitting, so I didn't "
+            # F335: one that hasn't quit by itself (Chrome keeps running for its background apps) is asked to
+            apps.end_gently(busy)
+            busy = apps.wait_exited(busy, END_WAIT_S)
+        if busy:
+            apps_left = sorted({app_name(w) for w in busy})  # apps, not windows: "Chrome is", not "Chrome ×2 are"
+            names = ", ".join(apps_left)
+            raise RuntimeError(f"{said} {names} {'is' if len(apps_left) == 1 else 'are'} still quitting, so I didn't "
                                f"{then[1].replace(' the computer', '')}; ask again in a moment")
         return said + " " + system.power(str(args["then"]))
     return said

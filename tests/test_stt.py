@@ -477,3 +477,28 @@ def test_study_words_reach_both_engines_after_your_names():
     assert terms.index("Jarvis") < terms.index("Tech Wing") < terms.index("REST API") and "lecture" in terms
     assert len(repair.keyterms(limit=5)) == 5 and "REST API" not in repair.keyterms(limit=5)
     assert "REST API" in whisper.prompt(repair.vocabulary() + repair.study_terms())
+
+
+def test_an_empty_turn_says_why_nothing_was_heard(monkeypatch):
+    """F330 (seen on another computer): every turn was logged "heard '' via nothing" with no reason. The first true
+    cause is named: no internet, no key at all, a silent mic, a clipping mic, a failed service; else none."""
+    from jarvis.core import config
+
+    keys = {"GROQ_API_KEY": "k"}
+    monkeypatch.setattr(config, "secret", lambda name: keys.get(name))
+    loud = {"peak_db": -6.0, "clipping_pct": 0.0}
+    assert listen.why_unheard(listen.Heard(offline=True)) == "no internet"
+    assert listen.why_unheard(listen.Heard(mic={"peak_db": -50.0})) == "too quiet"
+    assert listen.why_unheard(listen.Heard(mic={"peak_db": 0.0, "clipping_pct": 3.0})) == "clipping"
+    assert listen.why_unheard(listen.Heard(mic=loud, note="cloud failed (TimeoutError: )")) == "speech service failed"
+    assert listen.why_unheard(listen.Heard(mic=loud)) == ""  # sound, answers, just no words
+    keys.clear()
+    assert listen.why_unheard(listen.Heard(mic=loud)) == "no speech key"
+    assert set(listen.UNHEARD_SAY) == set(listen.UNHEARD_REASONS)
+
+
+def test_a_full_scale_peak_counts_as_sound_not_silence():
+    """F330: a peak of exactly 0.0 dB (a hot mic) was read as -99 dB (0.0 is falsy), so Groq was never asked."""
+    assert listen.loud_enough(listen.Heard(mic={"peak_db": 0.0}))
+    assert not listen.loud_enough(listen.Heard(mic={"peak_db": None})) and not listen.loud_enough(listen.Heard())
+    assert not listen.loud_enough(listen.Heard(mic={"peak_db": -45.0}))
