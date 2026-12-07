@@ -1,7 +1,8 @@
 // ReaderBlock: one block of the answer reader's page (Reader.qml), as reader_page and reader_live give them
 // (ipc/reader_qt.py):
 //   text  Qt rich text with the page's style sheet: read-only, select with the mouse, Ctrl+C after a click
-//   code  a rounded, padded box with coloured code; lines never wrap, a wide one scrolls sideways (F297)
+//   code  a rounded, padded box with coloured code; lines never wrap, a wide one scrolls sideways (F297);
+//         a Copy button in its corner copies it (F354)
 //   ask   a follow-up question (D234): a bubble on the right, like your own messages on Claude's or ChatGPT's site;
 //         plain text only, never rich text, since it is what you typed
 // Split out of Reader.qml so the saved thread and the reply still being written are drawn by the same code.
@@ -126,6 +127,41 @@ Item {
         if (dy !== 0) block.pager.wheel(dy)
         event.accepted = true
       }
+    }
+
+    // F354: a Copy button in the top-right corner; it copies this box's code (selected, copied, then unselected)
+    Rectangle {
+      id: copyButton
+      property bool copied: false
+      anchors { top: parent.top; right: parent.right; margins: 6 }
+      width: copyLabel.implicitWidth + 16
+      height: 22
+      radius: 6
+      color: copyArea.containsMouse ? block.view.bar : block.view.well
+      border.color: block.view.line
+      border.width: 1
+      opacity: copyArea.containsMouse ? 1 : 0.8
+      Text {
+        id: copyLabel
+        anchors.centerIn: parent
+        text: copyButton.copied ? "Copied" : "Copy"
+        color: copyArea.containsMouse ? block.view.ink : block.view.ink2
+        font.pixelSize: 11
+      }
+      MouseArea {
+        id: copyArea
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: {
+          codeText.selectAll()
+          codeText.copy()
+          codeText.deselect()
+          copyButton.copied = true
+          copiedTimer.restart()
+        }
+      }
+      Timer { id: copiedTimer; interval: 1500; onTriggered: copyButton.copied = false }
     }
   }
 }

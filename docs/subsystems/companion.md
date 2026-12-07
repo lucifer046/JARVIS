@@ -218,9 +218,11 @@ faded; sleep animation optional (Auren: ~6 %). Nothing animates while the charac
   `ram` (memory of the daemon and everything it started, incl. the overlay, in MB: shown next to the
   panel's title, asked every 3 s while the panel is open; PSS, so shared pages are not counted twice).
   Web UI on `jarvis.localhost` (+ `::1`), opened by `web.open_command()` (Chrome `--app`, else xdg-open).
-- **Show in screen shares** (owner's request after the install): `companion.show_in_shares` (default off). The
+- **Show in screen shares** (owner's request after the install): `companion.show_in_shares` (default on since F355,
+  D270: hidden, Hyprland can only paint it black, and people on a call saw a black dot). The
   bindings.lua rule is the global `JARVIS_NO_SHARE`; Jarvis turns it on/off live over Hyprland's socket
-  (`eval … set_enabled`), and the line reads config.toml so a Hyprland reload keeps the choice.
+  (`eval … set_enabled`), and the line reads config.toml so a Hyprland reload keeps the choice (it hides only when
+  the file says `show_in_shares = false`).
 - **On/off in the panel** (added after the install, owner's request): Home's On switch and the footer's Turn on/off and
   Restart run `systemctl --user start|stop|restart jarvis`; a Jarvis started by hand is stopped with `shutdown`.
 - Measured (usertests/companion.py --measure): CPU awake idle 1.2 % with Jarvis (orb 0.7–0.9 %), faded

@@ -18,6 +18,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import Icon from "./components/Icon.vue";
 import Confirm from "./components/Confirm.vue";
+import CopyCode from "./components/CopyCode.vue";
 import { STATE_WORDS, api, checkUpdate, installUpdate, jarvis, median, setSkin, skin, ui, update, updateReady }
   from "./jarvis.js";
 import { cardHover, pressFeedback } from "./motion.js";
@@ -315,12 +316,12 @@ onUnmounted(() => {
       </header>
 
       <Transition name="list">
-        <div v-if="!jarvis.live && jarvis.loggedIn" class="offline">Jarvis isn't running — start it with <code>python run.py</code>. Reconnecting…</div>
+        <div v-if="!jarvis.live && jarvis.loggedIn" class="offline">Jarvis isn't running — start it with <CopyCode text="python run.py" inline />. Reconnecting…</div>
       </Transition>
       <main class="view" @click="modesOpen = false">
         <div v-if="!jarvis.loggedIn" class="card login">
           <h2>Not logged in</h2>
-          <p class="muted">Open this page with <code>python run.py ui</code> — it logs you in by itself.</p>
+          <p class="muted">Open this page with <CopyCode text="python run.py ui" inline /> — it logs you in by itself.</p>
         </div>
         <Transition name="turn-on" mode="out-in">
           <component :is="component" :key="viewKey" @go="go" />

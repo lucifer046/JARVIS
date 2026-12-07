@@ -13,10 +13,10 @@
      off (no links, no styles from the text). The page's Content-Security-Policy still allows only Jarvis's own
      scripts, so even a mistake here could not run code. -->
 <script setup>
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { render } from "./answer.js";
 import Icon from "./components/Icon.vue";
-import { api, jarvis, when } from "./jarvis.js";
+import { api, copyText, jarvis, when } from "./jarvis.js";
 
 // ---------- the answers: the newest 20, newest first ----------
 const answers = ref([]);
@@ -44,6 +44,28 @@ function startResize(event) {
 function endResize() {
   if (resizing) api("reader_resize", { op: "end" }).catch(() => {});
 }
+
+// ---------- a Copy button on every code block (F354) ----------
+// The answer's HTML comes from markdown-it (D214), so the buttons are added to its <pre> blocks after each render,
+// built with DOM calls (never innerHTML); each copies its own block's text.
+const article = ref(null);
+function addCodeButtons() {
+  for (const block of article.value?.querySelectorAll("pre") || []) {
+    if (block.querySelector(".codecopy")) continue;
+    const button = document.createElement("button");
+    button.className = "codecopy";
+    button.type = "button";
+    button.textContent = "Copy";
+    button.setAttribute("aria-label", "Copy this code");
+    button.addEventListener("click", async () => {
+      const done = await copyText((block.querySelector("code") || block).innerText);
+      button.textContent = done ? "Copied" : "Couldn't copy";
+      setTimeout(() => (button.textContent = "Copy"), 1500);
+    });
+    block.appendChild(button);
+  }
+}
+watch(html, () => nextTick(addCodeButtons), { immediate: true });
 
 // ---------- copy, close ----------
 const close = () => window.close(); // the app window closes itself (a template can't reach window)
@@ -73,7 +95,7 @@ async function copy() {
     </header>
     <main class="page sheet">
       <!-- eslint-disable-next-line vue/no-v-html -- the D214 exception: see the safety note at the top -->
-      <article v-if="shown" class="answer" v-html="html"></article>
+      <article v-if="shown" ref="article" class="answer" v-html="html"></article>
       <p v-else-if="!jarvis.live" class="faint empty">Jarvis isn't running. This window reconnects by itself.</p>
       <p v-else class="faint empty">Ask Jarvis to explain something, and the full answer shows here.</p>
     </main>
@@ -130,6 +152,13 @@ async function copy() {
 .answer :deep(code) { font-variant-ligatures: none; font-size: 0.9em; padding: 1px 5px; border-radius: 6px; background: var(--cream-3); }
 .answer :deep(pre) { margin: 0 0 1em; padding: 12px 14px; border-radius: 12px; overflow-x: auto;
                      background: var(--cream-3); box-shadow: var(--shadow-inset); }
+/* F354: each code block's Copy button, in its top-right corner */
+.answer :deep(pre) { position: relative; }
+.answer :deep(.codecopy) { position: absolute; top: 6px; right: 6px; font: inherit; font-size: 11px; cursor: pointer;
+                           padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line); color: var(--ink-2);
+                           background: var(--cream-3); opacity: 0.75; transition: opacity var(--fast) var(--ease); }
+.answer :deep(.codecopy:hover) { opacity: 1; color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .answer :deep(.codecopy) { transition: none; } }
 .answer :deep(pre code) { padding: 0; background: none; font-size: 13px; line-height: 1.5; }
 .answer :deep(blockquote) { margin: 0 0 1em; padding: 2px 14px; border-left: 3px solid var(--accent); color: var(--ink-2); }
 .answer :deep(table) { border-collapse: collapse; margin: 0 0 1em; font-size: 14px; display: block; overflow-x: auto; }

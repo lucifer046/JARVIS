@@ -423,3 +423,25 @@ export function download(name, text, type = "application/json") {
   link.click();
   URL.revokeObjectURL(link.href);
 }
+
+// ---------- copying to the clipboard (F354) ----------
+
+// Put text on the clipboard; true when it worked. The clipboard API needs a secure page with focus; when it refuses,
+// a hidden text box is selected and copied the old way, so every Copy button works in the app windows too.
+export async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const box = document.createElement("textarea");
+    box.value = text;
+    box.setAttribute("readonly", "");
+    box.style.position = "fixed";
+    box.style.opacity = "0";
+    document.body.appendChild(box);
+    box.select();
+    const done = document.execCommand("copy");
+    box.remove();
+    return done;
+  }
+}

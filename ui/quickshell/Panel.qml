@@ -78,7 +78,7 @@ Panel {
     { kind: "penguin", name: "Penguin", tip: "chilly", voice: "F3" }
   ]
   readonly property var prefs: Object.assign({ character: "jarvis", bubble: true, sleep_animation: false, idle_opacity: 0.45,
-                                               voice_follows: true, calm: false, show_in_shares: false, size: "medium" }, jarvis.prefs)
+                                               voice_follows: true, calm: false, show_in_shares: true, size: "medium" }, jarvis.prefs)
   readonly property string kind: characters.some(c => c.kind === prefs.character) ? prefs.character : "jarvis"
   readonly property var character: characters.find(c => c.kind === kind)
 
