@@ -96,14 +96,14 @@ export async function checkUpdate(fetchNow = false) {
 }
 
 export async function installUpdate() {
-  // Through the safety gate, like saying "update Jarvis": at "task" and "ask" Jarvis asks first (the question is
-  // under the bell and spoken), at "free" it counts down. Jarvis restarts once the new version is in.
-  update.note = "Asking Jarvis…";
-  const result = await api("do", { kind: "jarvis.update", args: {} })
+  // v1.40 (D272): your click on Install is the yes: Jarvis installs the update and restarts by itself, without
+  // asking again (the gate still checks and audits it). This page reconnects once the new version is up.
+  update.note = "Installing…";
+  const result = await api("update_install")
     .catch((error) => ({ status: "failed", message: String(error.message || error) }));
   update.said = result?.message || ""; // in full, as the button's tooltip
-  update.note = result?.status === "asked" ? "Jarvis asks first: answer under the bell"
-    : result?.status === "done" ? "Installing: Jarvis restarts in a minute or two" : update.said;
+  update.note = result?.status === "done" ? "Installing: Jarvis restarts by itself in a minute or two"
+    : result?.status === "asked" ? "Waiting for your fingerprint on the phone" : update.said;
 }
 
 export async function refreshAudit() {

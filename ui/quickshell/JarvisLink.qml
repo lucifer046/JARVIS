@@ -109,7 +109,8 @@ Item {
 
   // D244: install the ready update through the safety gate, like saying "update Jarvis": at "task" and "ask"
   // Jarvis asks first (the question shows on Home), at "free" it counts down. Jarvis restarts once it is in.
-  function installUpdate() { send("do", {kind: "jarvis.update", args: {}}) }
+  // v1.40 (D272): the click on Install is the yes: installs and restarts Jarvis by itself, no second question
+  function installUpdate() { send("update_install", {}) }
 
   // Answer the newest open question (the overlay's Yes/No buttons).
   function answer(yes) {

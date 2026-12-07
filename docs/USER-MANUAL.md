@@ -135,7 +135,8 @@ python run.py first-run     # the wizard
 2. **Claude**: asked only when Claude isn't installed or signed in yet (step 1).
 3. **Keys**: paste the AssemblyAI and Groq keys (step 2). Enter skips one; with neither, Jarvis can't hear you.
 4. **Microphone**: press Enter, say a sentence, and see what was heard.
-5. **Your name**: taken from your computer account; asked only when the account has none.
+5. **Your name**: taken from your computer account; asked only when the account has none. Your gender is set later
+   in You → Profile & look, beside your name (v1.39): Jarvis calls a man "sir" and a woman "ma'am" (not set: "sir").
 6. **Voice and safety level**: they keep their defaults (the voice chosen for this computer, and **task**: Jarvis
    asks only for risky steps). One line says so; change them in Settings.
 7. **Start**: Jarvis starts, the character appears bottom-right, and the Jarvis icon appears in the bar.
@@ -805,15 +806,17 @@ Every page is in the sidebar on the left, in three groups. A section with severa
 | Setup | **Safety** | **Level & audit** (the level, questions waiting, what Jarvis can do, the audit log) · **Privacy** (pictures of your screen) |
 | | **Jarvis** | **Voice** · **Hearing** · **Brain** · **Shortcuts** |
 | | **Your day** | the work limit, speaking up, briefing and wrap-up |
-| | **You** | **Profile & look** (name, desktop character, colours) · **API keys** · **About & updates** |
+| | **You** | **Profile & look** (name, gender, desktop character, colours) · **API keys** · **About & updates** |
 
-- **Top bar:** only Jarvis's state and live words, the **palette** switch (Cyan, Bamboo, Ember, Ice), **Stop**,
+- **Top bar:** Jarvis's state and live words, the **search bar**, the **palette** switch (Cyan, Bamboo, Ember, Ice), **Stop**,
   **Undo**, **Modes** (Text only, Standby, Hands-free, Gestures) and **Talk**. **Install update** appears here when an
   update is ready.
 - **Check for updates** at the bottom of the sidebar (it becomes **Install**): see [15. Updates](#15-updates).
 - **Footer:** where you are, the uptime, the version, the reply speed and the level, after the end of each page.
-- **Ctrl+K** (or **Jump to…** under the sections): go to any page or switch, or press Enter on *Ask Jarvis* to send
-  what you typed.
+- **Search** (the bar in the top bar, **Ctrl+K**, **/**, or **Search…** under the sections; v1.39): type any words
+  you remember and open the page: a page's name, what is on it ("firewall" finds Phone, "gender" finds Profile & look,
+  "work limit" finds Your day), any setting by its description ("how fast Jarvis speaks"), or a switch. Arrow keys
+  and Enter pick; Enter on *Ask Jarvis* sends what you typed to Jarvis instead.
 - **Cards:** hover one and brackets snap onto its corners (on the Overview its line into the core lights up too).
   A click on a card does nothing by itself.
 - **Removing asks first:** removing a phone, deleting a memory or a learned shortcut, removing a name, cancelling a
@@ -839,7 +842,8 @@ version 0.1.30, 3 changes. Shall I install it?"*
 - `jarvis update` (`--check` only looks).
 
 Opening the bar panel or the web UI shows **Install update** straight away if an update is already known.
-Installing goes through the safety gate, so at task and ask Jarvis asks first.
+A click on **Install** is your yes (v1.40): Jarvis installs the update and restarts by itself, with no second
+question; the page reconnects in a minute or two. Saying *"update Jarvis"* still asks first at task and ask.
 
 **What happens:** Jarvis gets the new code, sets it up, and restarts (the bar too, if its panel changed). If the new
 version doesn't start, the old one comes back by itself; Jarvis tells you how it went.
@@ -850,6 +854,11 @@ version doesn't start, the old one comes back by itself; Jarvis tells you how it
 
 A copy on another branch or with your own changes (a developer's copy) is never updated: the button says
 **Can't update** or **No update**, and the tooltip says why.
+
+**To uninstall** (v1.40): `jarvis uninstall` in a terminal (`jarvis doctor` shows it too). It removes the program, its
+service, keys, bar widget, launcher entry, Chrome links, the `/dev/uinput` rule and the code folder, and keeps your data
+(`~/.jarvis`) and your API keys. You type `uninstall jarvis` and then your password; it refuses to run without a
+terminal or from inside Jarvis, and Jarvis's own commands can never start it. `--dry-run` shows what it would do.
 
 ---
 

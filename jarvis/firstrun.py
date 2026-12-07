@@ -129,6 +129,9 @@ def cmd_doctor() -> int:
     failed = sum(status == BAD for status, _, _ in checks)
     warned = sum(status == WARN for status, _, _ in checks)
     print(f"\n{len(checks)} checks: {failed} failed, {warned} warnings")
+    # v1.40 (D272): how to update and how to remove Jarvis, always shown (doctor only prints them, never runs them)
+    print("\n  Update:     jarvis update       (or Check for updates, then Install, in the web UI or the bar panel)")
+    print(f"  Uninstall:  jarvis uninstall    (you type \"uninstall jarvis\" and your password; keeps {paths.home()})")
     log.get("cli").info("doctor: %d failed, %d warnings", failed, warned)  # the name the log has always had
     return 1 if failed else 0
 

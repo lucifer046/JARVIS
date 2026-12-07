@@ -18,9 +18,15 @@ FULL_MARK = "===FULL==="  # what follows this line is shown on screen (the answe
 
 PERSONAS = {
     "jarvis": "Your manner: calm, courteous, a little dry wit, never chatty. You may address the user as "
-              "\"sir\" now and then, not every time.",
+              "\"{honorific}\" now and then, not every time.",   # v1.39: sir or ma'am, from user.gender
     "plain": "Your manner: plain and friendly.",
 }
+
+
+
+def _persona() -> str:
+    """The manner line for brain.persona, with "sir" or "ma'am" filled in from user.gender (v1.39)."""
+    return PERSONAS.get(str(config.get("brain.persona")), PERSONAS["plain"]).replace("{honorific}", config.honorific())
 
 
 HAIKU_EXTRA = """
@@ -75,7 +81,7 @@ def system_prompt(hard: bool | None = None) -> str:
     hard=True: the Sonnet ending; hard=False: the Haiku ending (may escalate); None: neither (backup brains).
     """
     name, user = config.get("assistant.name"), str(config.get("user.name") or os.environ.get("USER", "the user"))
-    persona = PERSONAS.get(str(config.get("brain.persona")), PERSONAS["plain"])
+    persona = _persona()
     own = _own_instructions()
     return f"""You are {name}, the voice assistant on {user.capitalize()}'s Linux laptop (Arch, Omarchy, Hyprland).
 {persona}
@@ -172,7 +178,7 @@ def coding_prompt() -> str:
     with only the coding_agent tool. Jarvis's everyday context never fills with code talk, and this one holds
     only what was asked of the agents and what they answered."""
     name, user = config.get("assistant.name"), str(config.get("user.name") or os.environ.get("USER", "the user"))
-    persona = PERSONAS.get(str(config.get("brain.persona")), PERSONAS["plain"])
+    persona = _persona()
     own = _own_instructions()
     return f"""You are {name}'s coding desk on {user.capitalize()}'s Linux laptop: you run their coding agents
 (Claude Code, Codex) for them by voice, with the coding_agent tool. {persona}

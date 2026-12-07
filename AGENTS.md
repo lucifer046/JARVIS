@@ -33,7 +33,8 @@ Comments are required, not optional. Someone opening any file for the first time
 setup.py            sets everything up: .venv, libraries, ~/.jarvis, models   (python setup.py)
 run.py              what you type to start Jarvis: python run.py  (sets up + restarts inside .venv if needed)
 main.py             the main orchestrator: starts each part in order and connects them
-update.py           updates from GitHub's main, with a rollback (v1.29, D238); install.sh: the one-command install (D239)
+update.py           updates from GitHub's main, with a rollback (v1.29, D238); install.sh: the one-command install (D239);
+                    uninstall.sh: removes Jarvis, keeps ~/.jarvis, only you in a terminal (v1.40, D272)
 mobile/             the Android phone app (Flutter; v1.31, D163, D166): talks to the PC only through ipc/phone.py
 jarvis/
 ├─ cli.py           all commands (firstrun.py: doctor and the first-run wizard, v1.29)

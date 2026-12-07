@@ -5,7 +5,28 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 
 ## [Unreleased]
 
+## [0.1.40] - 2026-12-08
+
+### Added
+- **Search** in the web UI's top bar (also Ctrl+K and /): type any words and open the page, the setting or the switch,
+  even when they aren't a page's name ("firewall", "gender", "how fast Jarvis speaks").
+- **Sir or ma'am:** a gender choice beside your name (You → Profile & look). Jarvis calls a woman "ma'am" and a man
+  "sir" in everything it says and shows, and Claude does too.
+- **Uninstall:** `jarvis uninstall` removes Jarvis and keeps your data (`~/.jarvis`) and API keys. Only you can run
+  it, in your own terminal, with a typed yes and your password; Jarvis itself never can. `jarvis doctor` and the
+  README show how to update and uninstall.
+- **An angry look** for all four desktop characters, on your behalf (never at you): when Jarvis blocks something
+  dangerous or says a security alert.
+- **Copy buttons** on every command the web UI shows and on code blocks in both answer readers.
+
 ### Changed
+- **Install means install:** a click on Install installs the update and restarts Jarvis by itself, with no second
+  question.
+- **The Panda, Owl and Penguin redrawn** as cute baby animals in vector art: sharp at any size, every pose kept.
+- **Leaving with your phone** locks the PC and tells your phone, instead of asking at the PC nobody is at.
+- The desktop character is **shown in screen shares** by default; hidden, it was a black dot to people on a call.
+- Clock times are said in words ("ten PM", not "22:00").
+
 - The web UI is a command deck, dark only: a living core in the middle of the Overview with its panels left and right,
   joined to it by lines with dots; Ctrl+K to jump anywhere or ask Jarvis; four palettes named by colour (Cyan,
   Bamboo, Ember, Ice) that follow your desktop character. The light/dark switch is gone.
@@ -67,6 +88,9 @@ your phone.
 - Shell commands are checked more strictly: what a wrapper runs counts, and key files are never read.
 
 ### Fixed
+- "Restart yourself" said with extra words restarted the whole computer; it now restarts Jarvis, and a model can't
+  turn "restart yourself" into a computer restart.
+- Joining a Meet you opened yourself: a press of Join that did nothing is pressed again.
 - After a restart, Jarvis always comes back on its own web UI port (F324).
 - Many fixes from daily use; each one is listed in [docs/fixes/BUGS.md](docs/fixes/BUGS.md).
 
@@ -78,4 +102,5 @@ browser agent and site skills, the WhatsApp assistant, long-term memory and rese
 phone access and the Android app, coding agents, the work limit, study mode and speaking up by itself. See
 [updates/v1](updates/v1/README.md) for each step.
 
+[0.1.40]: https://github.com/lucifer046/JARVIS/releases/tag/v0.1.40
 [0.1.29]: https://github.com/lucifer046/JARVIS/releases/tag/v0.1.29

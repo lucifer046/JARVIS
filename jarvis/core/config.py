@@ -20,7 +20,9 @@ V136_KINDS = ["messages", "agents", "jobs", "health", "security", "deadline", "c
               "leaving", "routine", "presence"]
 DEFAULTS = {
     "assistant": {"name": "Jarvis"},
-    "user": {"name": ""},  # how Jarvis greets you; blank = your login name
+    # how Jarvis greets you: name (blank = your login name); gender male | female (v1.39: "sir" or "ma'am";
+    # blank = not said, and Jarvis keeps saying "sir" as before)
+    "user": {"name": "", "gender": ""},
     "safety": {"level": "task"},  # ask | task | free
     # voice: name F1-F5 / M1-M5; speed 0.8-1.4; steps: Supertonic's quality, 2 fast, 4 balanced, 8 best (D227);
     # engine: supertonic (strong CPUs, Hindi) | phonon (weak CPUs, English only) | auto (not decided yet), written by
@@ -288,6 +290,24 @@ def write_default_file() -> bool:
 def user_name() -> str:
     """Your name for greetings: the setting user.name, else your login name with a capital letter."""
     return str(get("user.name") or getpass.getuser()).strip().capitalize()
+
+
+GENDERS = ("", "male", "female")  # user.gender: blank (not said), male, female (v1.39)
+_SIR = re.compile(r"\b(sir|Sir|SIR)\b")
+
+
+def honorific() -> str:
+    """How Jarvis addresses you (v1.39): "ma'am" when user.gender is female, else "sir" (male, or not said)."""
+    return "ma'am" if get("user.gender") == "female" else "sir"
+
+
+def addressed(text: str) -> str:
+    """The text with "sir" said as "ma'am" when you are a woman (v1.39), keeping the capital ("Sir" -> "Ma'am").
+    Jarvis's own lines are written with "sir"; this one swap at the speaking and caption layer covers them all, so no
+    line has to know your gender. Whole words only: "desire" stays as it is."""
+    if honorific() == "sir" or "sir" not in text.lower():
+        return text
+    return _SIR.sub(lambda m: {"sir": "ma'am", "Sir": "Ma'am", "SIR": "MA'AM"}[m.group(1)], text)
 
 
 SECRET_MAX = 2048  # an API key or a calendar's secret address is far shorter: longer is a wrong paste

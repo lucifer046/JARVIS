@@ -210,7 +210,8 @@ async def deliver(conv, item: Item, away: bool = False) -> str:
     """Say, show or hold one Item, as its urgency and the moment say. Returns what happened: said | held."""
     if item.urgency not in URGENCIES:
         raise ValueError(f"unknown urgency {item.urgency!r}")
-    conv.bus.publish("caption", who="jarvis", text=item.text)  # on the screens at once, whatever happens next
+    # on the screens at once, whatever happens next; v1.39: "sir" shown as "ma'am" when you are a woman
+    conv.bus.publish("caption", who="jarvis", text=config.addressed(item.text))
     if item.urgency == "low":
         return hold(conv, item, "low")
     why = await why_not(conv, away)
@@ -309,7 +310,7 @@ async def release(conv, why: str, extra: list[str] | None = None, opening: str =
         conv.bus.publish("answer", text=full)
     conv.bus.publish("released", count=len(items), why=why)
     logger.info("released %d held (%s)", len(items), why)
-    conv.bus.publish("caption", who="jarvis", text=spoken)
+    conv.bus.publish("caption", who="jarvis", text=config.addressed(spoken))
     if any(item.kind == "security" for item in items):  # D269: held security alerts said now: angry too
         conv.bus.publish("angry", why="security")
     await _speak(conv, spoken)

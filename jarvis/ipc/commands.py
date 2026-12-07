@@ -23,6 +23,7 @@ from jarvis.ipc import phone_inbox
 from jarvis.ipc.devices import DeviceCommands
 from jarvis.ipc.panel_commands import PanelCommands
 from jarvis.ipc.reader import ReaderCommands
+from jarvis.ipc.update_commands import UpdateCommands
 from jarvis.ipc.whatsapp_commands import WhatsAppCommands
 from jarvis.services import browser as browser_service
 from jarvis.services import controls, history, learning, speaking
@@ -63,7 +64,7 @@ def voice_follows(conv: Conversation, character: str, origin: str) -> None:
         conv.begin(conv.speak(hello), origin, "say")
 
 
-class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands):
+class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands, UpdateCommands):
     """The command table: name -> handler. Built by the daemon, served by ipc/socket.py and ipc/web.py."""
 
     def __init__(self, conversation: Conversation, snapshot: Callable[[], dict], stop: asyncio.Event,
@@ -209,6 +210,8 @@ class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands):
             # D183, the no-cheat rule: once today's work time is used up, a phone loosens the limit only with the
             # owner's fingerprint (the `worklimit` command through /api/signed)
             raise PermissionError("your work time is used up today: loosening the limit needs your fingerprint")
+        if key == "user.gender" and value not in config.GENDERS:  # v1.39: male, female or blank, nothing else
+            raise ValueError("gender must be male, female or blank")
         if str(key).startswith("keys."):  # D218: a usable, free shortcut, written Hyprland's way (or ValueError)
             value = shortcuts.check(str(key).removeprefix("keys."), str(value or ""))
         config.set_value(key, value)
@@ -448,16 +451,6 @@ class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands):
 
         return {"version": __version__, "code": str(update.ROOT), "data": str(paths.home()),
                 "python": python_platform.python_version(), "voice": engine.current() or "none"}
-
-    async def cmd_updates(self, args: dict, origin: str) -> dict:
-        """v1.29 (D238): the update state (check=true: ask GitHub now, a few seconds) and the last runs, newest
-        first. Installing and undoing go through `do` (jarvis.update / jarvis.update_undo): the gate decides"""
-        from jarvis.actions import update
-
-        loop = asyncio.get_running_loop()
-        found = await loop.run_in_executor(None, update.check, bool(args.get("check")))
-        runs = (await loop.run_in_executor(None, update.history)).get("runs", [])
-        return {"status": found, "runs": list(reversed(runs))[:10]}
 
     async def cmd_diagnosis(self, args: dict, origin: str) -> dict:
         """the last "why is my PC slow" report (run=true: check again now, ~1 s, read only)"""
