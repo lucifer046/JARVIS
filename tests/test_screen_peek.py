@@ -122,6 +122,7 @@ def test_the_same_app_on_two_workspaces_asks_which(desk):
     ("what's happening on workspace 2", {"workspace": "2"}),
     ("what is going on on my second workspace", {"workspace": "2"}),
     ("what's happening on my screen", {}),
+    ("can you tell me what's happening on my screen", {}),  # F345: a polite start is the same question
     ("send me a screenshot of workspace 2", {"workspace": "2", "send": True}),
     ("screenshot of the first workspace", {"workspace": "1", "send": True}),
     ("show me workspace two", {"workspace": "2", "send": True}),
@@ -240,11 +241,35 @@ def looks(monkeypatch, answer="VS Code shows listen.py.", error=None):
     return asked
 
 
-def test_whats_happening_is_answered_in_words_and_nothing_is_sent(desk, monkeypatch):
+def test_whats_happening_at_the_pc_is_answered_in_words_and_nothing_is_sent(desk, monkeypatch):
     sent, asked = phone(monkeypatch), looks(monkeypatch)
-    outcome = asyncio.run(screen_peek.run(quiet_conversation(), {"workspace": "2"}, "remote:abc"))
+    outcome = asyncio.run(screen_peek.run(quiet_conversation(), {"workspace": "2"}, "voice"))
     assert outcome.message == "VS Code shows listen.py." and outcome.kind == "screen.describe"
     assert sent == [] and asked[0][1] == "image/png" and "workspace 2" in asked[0][0]
+
+
+def test_whats_happening_asked_on_the_phone_sends_the_picture_and_tells(desk, monkeypatch):
+    """F345: the phone got the words but not the screen it asked about. Asked there, the picture goes to that phone
+    and the same picture is described."""
+    sent, asked = phone(monkeypatch), looks(monkeypatch)
+    outcome = asyncio.run(screen_peek.run(quiet_conversation(), {"workspace": "2"}, "remote:abc"))
+    assert outcome.message == "Here's workspace 2. VS Code shows listen.py."
+    assert len(sent) == 1 and sent[0][0] == "abc" and asked[0][1] == "image/jpeg"
+
+
+def test_claude_reading_the_screen_for_a_phone_sends_it_the_picture_once(desk, monkeypatch):
+    """F345: "can you tell me what's happening on my screen" went to Claude, which read the screen's text; the phone
+    now gets the picture too, once a turn, and a turn at the PC sends nothing."""
+    from jarvis.services import brain_turn
+
+    sent = phone(monkeypatch, connected=("abc", "xyz"))
+    conv = quiet_conversation()
+    conv.current = {"origin": "remote:xyz"}
+    asyncio.run(brain_turn._picture_to_phone(conv))
+    asyncio.run(brain_turn._picture_to_phone(conv))  # a second read in the same turn
+    conv.current = {"origin": "voice"}
+    asyncio.run(brain_turn._picture_to_phone(conv))
+    assert [d for d, _c, _j in sent] == ["xyz"]
 
 
 def test_a_private_window_or_never_is_answered_from_the_titles_only(desk, monkeypatch):

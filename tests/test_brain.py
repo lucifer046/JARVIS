@@ -29,6 +29,36 @@ def test_not_control_words(text):
     assert control.match(text) is None  # only whole requests are control words
 
 
+@pytest.mark.parametrize("text, action", [
+    # F350 (12-07 14:23): said with extra words, these went to Claude, which restarted the computer
+    ("Just do restart yourself once.", "restart"), ("Can you restart Jarvis?", "restart"),
+    ("reboot yourself again please", "restart"), ("restart jarvis", "restart"),
+    ("Okay just shut yourself down", "quit"), ("turn yourself off now", "quit"),
+])
+def test_restarting_jarvis_itself_is_a_control_word(text, action):
+    assert control.match(text) == action
+
+
+@pytest.mark.parametrize("text", [
+    "restart yourself and the computer", "restart the computer jarvis", "Jarvis, turn off the wifi",
+    "jarvis restart the music", "jarvis stop the music", "restart",  # bare "restart" asks "me or the computer?"
+])
+def test_restart_words_that_are_not_about_jarvis(text):
+    assert control.match(text) is None
+
+
+def test_claude_can_not_restart_the_computer_for_restart_yourself():
+    """F350: if "restart yourself" ever reaches a model, its power restart is refused; the computer's still works."""
+    orchestrator._STATE["asked"] = "just do restart yourself once"
+    with pytest.raises(ValueError, match="Jarvis itself"):
+        orchestrator.tool_actions("power", {"op": "restart"})
+    with pytest.raises(ValueError, match="Jarvis itself"):
+        orchestrator.tool_actions("power", {"op": "shutdown"})
+    orchestrator._STATE["asked"] = "restart my laptop"
+    assert [a.kind for a in orchestrator.tool_actions("power", {"op": "restart"})] == ["power.action"]
+    orchestrator._STATE["asked"] = ""
+
+
 def test_orchestrator_routes():
     assert orchestrator.decide("stop").tier == "control"
     decision = orchestrator.decide("put chrome next to the terminal")  # no rule knows it: a brain's request

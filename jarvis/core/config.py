@@ -289,14 +289,22 @@ def user_name() -> str:
     return str(get("user.name") or getpass.getuser()).strip().capitalize()
 
 
+SECRET_MAX = 2048  # an API key or a calendar's secret address is far shorter: longer is a wrong paste
+
+
 def set_secret(name: str, value: str) -> None:
     """Save an API key in secrets.env (0600, written atomically); an empty value removes it. The one writer for
-    keys: the web UI's Settings and the first-run wizard (v1.29) both use it. The value is never logged."""
+    keys: the web UI's Settings and the first-run wizard (v1.29) both use it. The value is never logged.
+    F342: a value with a space, line break or other control letter inside is refused (a line break would write a
+    second line, another key, into secrets.env), and so is one longer than SECRET_MAX."""
+    value = value.strip()
+    if len(value) > SECRET_MAX or any(ch.isspace() or not ch.isprintable() for ch in value):
+        raise ValueError("that doesn't look like a key: it has spaces or line breaks inside, or is too long")
     file = paths.secrets_file()
     lines = [line for line in (file.read_text().splitlines() if file.exists() else [])
              if not line.strip().startswith(f"{name}=")]
-    if value.strip():
-        lines.append(f"{name}={value.strip()}")
+    if value:
+        lines.append(f"{name}={value}")
     paths.write_text_atomic(file, "\n".join(lines) + "\n")
 
 

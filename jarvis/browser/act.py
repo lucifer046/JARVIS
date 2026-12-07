@@ -4,6 +4,8 @@
                                              a script click only if all of it is covered: a cookie banner, an overlay)
     type_into(profile, tab, backend_id, "hi")  focus the field and insert the text
     press(profile, tab, "Enter")             one key
+    press_on(profile, tab, backend_id, "Enter")  focus the element, then press the key on it
+    with OnTab(profile, tab): ...            act on a tab: yours is claimed for the step and given back
 
 Why CDP Input events and not element.click(): a page script's click carries no user gesture, and Chrome only
 lets a page start screen sharing (getDisplayMedia), open a file chooser or a popup from a real gesture. CDP's
@@ -12,6 +14,7 @@ LookupError when the element is gone (the page changed: look again).
 """
 
 from jarvis.browser import obu
+from jarvis.browser import share as call_site
 
 KEYS = {  # key name -> (key, code, Windows virtual key code) as Chrome expects them
     "Enter": ("Enter", "Enter", 13), "Escape": ("Escape", "Escape", 27), "Tab": ("Tab", "Tab", 9),
@@ -133,3 +136,35 @@ def press(profile: str, tab: int, key: str) -> None:
         if kind == "keyDown" and key in ("Enter", "Space"):
             params["text"] = "\r" if key == "Enter" else " "
         obu.cdp(profile, tab, "Input.dispatchKeyEvent", params)
+
+
+def press_on(profile: str, tab: int, backend_id: int, key: str) -> None:
+    """Focus the element and press a key on it (a real key event, so it counts as the user's gesture).
+    F351: the keyboard way to press a button when a click on it did nothing."""
+    try:
+        obu.cdp(profile, tab, "DOM.focus", {"backendNodeId": backend_id})
+    except obu.Unavailable as error:
+        raise LookupError(f"that element can't take the keyboard ({error})") from None
+    press(profile, tab, key)
+
+
+# ---------- acting on your tab ----------
+
+class OnTab:
+    """`with OnTab(profile, tab):` lets Jarvis act on a tab: your tab is claimed and given back afterwards (its
+    debugger detached); a tab Jarvis opened itself is used as it is (giving it back would close it).
+    Shared by the site skills (actions/web_skills.py) and the call controls (actions/calls.py)."""
+
+    def __init__(self, profile: str, tab: int):
+        self.profile, self.tab = profile, tab
+        self.claimed = tab not in {t.get("id") for t in obu.session_tabs(profile)}
+
+    def __enter__(self):
+        if self.claimed:
+            call_site.claim(self.profile, self.tab)
+        return self
+
+    def __exit__(self, *_):
+        if self.claimed:
+            call_site.release(self.profile, self.tab)
+        return False

@@ -69,12 +69,13 @@ Panel {
   }
 
   // ---------- the characters ----------
-  // voice: the voice it speaks with when "voice follows character" is on (owner's choices, D111)
+  // voice: the voice it speaks with when "voice follows character" is on (owner's choices, D111); shown here,
+  // switched by the daemon (CHARACTER_VOICES in jarvis/ipc/commands.py keeps the same list, F339)
   readonly property var characters: [
-    { kind: "jarvis", name: "Jarvis", tip: "arc bot", voice: "M1", hello: "Jarvis here. At your service." },
-    { kind: "panda", name: "Panda", tip: "cuddly", voice: "F1", hello: "Hi, I'm Panda." },
-    { kind: "owl", name: "Owl", tip: "wise", voice: "M3", hello: "Hoo! Owl here, ready to help." },
-    { kind: "penguin", name: "Penguin", tip: "chilly", voice: "F3", hello: "Penguin reporting for duty!" }
+    { kind: "jarvis", name: "Jarvis", tip: "arc bot", voice: "M1" },
+    { kind: "panda", name: "Panda", tip: "cuddly", voice: "F1" },
+    { kind: "owl", name: "Owl", tip: "wise", voice: "M3" },
+    { kind: "penguin", name: "Penguin", tip: "chilly", voice: "F3" }
   ]
   readonly property var prefs: Object.assign({ character: "jarvis", bubble: true, sleep_animation: false, idle_opacity: 0.45,
                                                voice_follows: true, calm: false, show_in_shares: false, size: "medium" }, jarvis.prefs)
@@ -208,14 +209,10 @@ Panel {
   function answer(yes) { jarvis.answer(yes) }
   function openUi(page) { jarvis.send("open_ui", page ? { page: page } : {}); root.close() }
   function pickCharacter(k) {
-    var c = characters.find(x => x.kind === k)
-    if (!c) return
+    if (!characters.some(x => x.kind === k)) return
+    // voice follows character: the daemon switches the voice and says the hello (F339, F341: CHARACTER_VOICES
+    // in jarvis/ipc/commands.py), the same for a pick here, in the web deck or on the phone
     if (k !== kind) set("companion.character", k)
-    // voice follows character: switch to its voice and say hello (not while Jarvis is busy or muted)
-    if (prefs.voice_follows && c.voice && alive && mood === "idle" && !jarvis.muted) {
-      if (c.voice !== jarvis.voice) set("voice.name", c.voice)
-      jarvis.send("say", { text: c.hello })
-    }
   }
   function togglePref(name) { set("companion." + name, !prefs[name]) }
   function enrol() {   // python run.py enrol in a terminal (it asks you to read six sentences)

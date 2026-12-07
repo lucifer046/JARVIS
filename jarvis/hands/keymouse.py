@@ -160,6 +160,23 @@ def clipboard() -> str:
         return ""
 
 
+def selection() -> str:
+    """The text selected in the app in front ('' when nothing is): Ctrl+C over a marker put on the clipboard first,
+    so "nothing was copied" can be told apart from your own clipboard; the clipboard is put back after."""
+    before, mark = clipboard(), f"jarvis-{time.monotonic_ns()}"
+    try:
+        tools.change(["wl-copy", "--sensitive", "--"], stdin=mark)  # sensitive: a clipboard history skips it
+    except RuntimeError:  # an older wl-copy without --sensitive
+        copy(mark)
+    press_keys("ctrl+c")
+    if tools.DRY_RUN is None:
+        time.sleep(PASTE_SETTLE_S)
+    got = clipboard()
+    if before:
+        copy(before)
+    return "" if got == mark else got
+
+
 def copy(text: str) -> str:
     """Put text on the clipboard."""
     tools.change(["wl-copy", "--"], stdin=text)  # "--": text that starts with "-" isn't an option

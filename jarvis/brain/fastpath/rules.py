@@ -141,6 +141,7 @@ _NOT_APPS = {"the", "this", "that", "my", "current", "active", "focused", "whole
 _ASKS_SHOT = (r"\b(?:send|give|share|show) me (?:a |the |my )?screen ?shot\b"
               r"|\bscreen ?shot of (?:my |the |this )?screen\b")
 _TELL = rf"{_HAPPENING}|what(?:'s| is) on\b|\btell me\b|\bdescribe\b|\bexplain\b"
+_POLITE = r"(?:(?:can|could|will|would) you (?:please )?|please )?(?:tell me |say )?"  # before a screen question
 _OTHER_JOB = r"\b(?:paste|post|email|mail|whatsapp|slack|upload|attach|save|edit|crop|print)\b"  # Claude does these
 _WS_IN = rf"{WORKSPACE} (\w+)|({'|'.join(ORDINAL_WS)}) {WORKSPACE}"
 
@@ -156,7 +157,8 @@ def _peek(t: str):
     workspace rules, which would read "show workspace 2" as a switch."""
     if found := re.fullmatch(rf"(?:{_HAPPENING}) (?:on|in) {_WS_NAME}", t):
         return ("screen.peek", {"workspace": n}) if (n := _ws_of(found)) else None
-    if re.fullmatch(rf"(?:{_HAPPENING}) on (?:my |the |this )?screen", t):
+    # F345: "can you tell me what's happening on my screen" went to Claude (only the bare question matched)
+    if re.fullmatch(rf"{_POLITE}(?:{_HAPPENING}) on (?:my |the |this )?screen(?: right now| now)?", t):
         return "screen.peek", {}
     if found := re.fullmatch(rf"(?:(?:send|give|share) me |take |grab |show me )?(?:a |the )?{_PICTURE} of {_WS_NAME}"
                              rf"|show me {_WS_NAME}", t):

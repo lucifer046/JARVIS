@@ -172,7 +172,9 @@ Also found and fixed during the live tests (no F-number; part of building it):
 8. **Part 4 (Claude Desktop)** is built but not tried live: it refuses while the whole screen is shared, and the
    owner was in a call sharing the screen. Jarvis does not follow Claude Desktop's reply as it comes (unlike
    coding agents): ask "what's in Claude Desktop" when it is done. The message box is found by its empty-box
-   words; another Claude Desktop page (its Code tab, settings) has no such box and is refused.
+   words, or on the Code tab by the model line under it, checked empty first (D265, 12-07); while Claude works
+   the prompt is queued with Ctrl+Enter when the box's "Ctrl+Enter to queue" can be read. Settings pages have
+   no box and are refused. The coding desk is told whether Claude Desktop is open and in front (D265).
 
 ## 7. Part 4, Claude Desktop (built 2026-11-26, D191)
 

@@ -91,6 +91,7 @@ class Voice:
     """A loaded Supertonic model with one chosen voice, quality (steps) and speed."""
 
     engine, hindi = ENGINE, HINDI  # read by services/speaking.py and the UIs (D237)
+    phrases = FIXED_PHRASES  # warmed one at a time after a voice change (services/speaking.py, F341)
 
     def __init__(self, name: str = "M1", steps: int = 8, speed: float = 1.0):
         """Load the model (about 0.5 s) and warm it up, so the first real sentence isn't slow."""
@@ -100,28 +101,43 @@ class Voice:
         self.tts = TTS(model=MODEL, model_dir=ensure_model(logger.info), auto_download=False,
                        intra_op_num_threads=THREADS)
         self.rate = int(self.tts.sample_rate)
-        self.memory: dict[str, np.ndarray] = {}  # fixed phrases for the current voice settings
+        # fixed phrases, by cache key (voice, quality, speed and text): F341 keeps them across voice changes, so
+        # switching back to a voice (a character's) costs nothing
+        self.memory: dict[str, np.ndarray] = {}
+        self.styles: dict = {}  # F341: each voice's style, read from its file once (it blocked the daemon ~100 ms)
         self.configure(name, steps, speed)
         self.tts.synthesize(text="Ready.", voice_style=self.style, total_steps=2, lang=LANG)  # warm-up
         self.load_ms = round((time.perf_counter() - start) * 1000, 1)
         logger.info("voice %s loaded in %.0f ms", name, self.load_ms)
 
     def configure(self, name: str | None = None, steps: int | None = None, speed: float | None = None) -> None:
-        """Change voice, quality or speed. Cached phrases are for the old settings, so they are dropped."""
+        """Change voice, quality or speed. Cheap: the voice's style is read once, and the phrases in memory are
+        keyed by these settings, so they stay for the next time."""
         if name is not None:
             if name not in VOICES:
                 raise ValueError(f"unknown voice {name!r}; choose one of {', '.join(VOICES)}")
-            self.name, self.style = name, self.tts.get_voice_style(voice_name=name)
+            if name not in self.styles:
+                self.styles[name] = self.tts.get_voice_style(voice_name=name)
+            self.name, self.style = name, self.styles[name]
         if steps is not None:
             self.steps = max(1, min(int(steps), STEPS_MAX))
         if speed is not None:
             self.speed = max(SPEED_MIN, min(float(speed), SPEED_MAX))
-        self.memory = {}
 
     def prewarm(self) -> None:
-        """Render the fixed phrases now (at idle), so saying them later costs nothing."""
+        """Have the fixed phrases ready in memory, so saying them later costs nothing. services/speaking.py warms
+        them one at a time (warm), so a sentence can go between two of them."""
         for phrase in FIXED_PHRASES:
-            self.memory[phrase] = self._render(phrase)
+            self.warm(phrase)
+
+    def warm(self, phrase: str) -> None:
+        """One fixed phrase into memory for the current settings: already there, from the disk cache, or rendered."""
+        text = spoken(phrase)
+        key = self._key(text)
+        if key not in self.memory:
+            samples = self._clip(text, key)
+            if key == self._key(text):  # the voice changed while it was made: it is the old voice's, not kept
+                self.memory[key] = samples
 
     def synth(self, text: str) -> np.ndarray:
         """Text -> samples, said the way a person would (F282). Order: memory (fixed phrases) -> disk cache -> real
@@ -129,9 +145,12 @@ class Voice:
         text = spoken(text.strip())
         if not any(ch.isalnum() for ch in text):  # only marks: nothing to say (the model would make up a sound)
             return np.zeros(int(0.05 * self.rate), np.float32)
-        if text in self.memory:
-            return self.memory[text]
-        file = paths.folder("cache") / "tts" / f"{self._key(text)}.npy"
+        key = self._key(text)
+        return self.memory[key] if key in self.memory else self._clip(text, key)
+
+    def _clip(self, text: str, key: str) -> np.ndarray:
+        """The clip from the disk cache, or rendered now and saved there (so a voice used once warms in ms)."""
+        file = paths.folder("cache") / "tts" / f"{key}.npy"
         if file.exists():
             file.touch()  # keeps recently used clips when the cache is pruned
             return np.load(file).astype(np.float32) / 32767

@@ -303,6 +303,55 @@ def test_a_failure_or_refusal_makes_the_character_crash_but_your_own_no_does_not
     assert _report(Outcome("done", "Opened Firefox.")) == []
 
 
+def test_a_blocked_dangerous_request_makes_the_character_angry_instead_of_crashing():
+    """D269: the gate refusing something Jarvis never does (here a deny-listed command) sends "angry" (blocked) and
+    marks the outcome blocked, so no head-crash is added on top; an allowed or merely asked action sends nothing."""
+    from jarvis.actions.gate import Gate, Outcome
+    from jarvis.actions.registry import Action
+
+    events = []
+    gate = Gate(lambda event, **data: events.append((event, data)))
+    refused = asyncio.run(gate.submit(Action("shell.run", {"command": "rm -rf /tmp/x"}, "voice")))
+    assert refused.status == "denied" and refused.blocked
+    assert ("angry", {"why": "blocked"}) in events
+    events.clear()
+    asyncio.run(gate.submit(Action("shell.run", {"command": "true"}, "voice")))  # an unknown command only asks
+    assert not any(name == "angry" for name, _ in events)
+    assert _report(Outcome("denied", "I won't do that: 'rm' is on the deny list.", blocked=True)) == []
+
+
+def test_a_security_alert_said_out_loud_makes_the_character_angry(monkeypatch):
+    """D269: a security alert spoken (now, or later in a summary) sends "angry" (security); other news doesn't."""
+    from jarvis.services import delivery
+    from tests.test_proactive import FakeConv
+
+    async def free(conv, away=False):
+        return ""
+    monkeypatch.setattr(delivery, "why_not", free)
+    monkeypatch.setattr(delivery, "_speak", lambda conv, text: asyncio.sleep(0))
+    conv = FakeConv()
+    alert = delivery.Item("security", "Someone tried to unlock the PC once, sir.", "urgent")
+    asyncio.run(delivery.deliver(conv, alert))
+    assert [e["why"] for e in conv.published("angry")] == ["security"]
+    asyncio.run(delivery.deliver(conv, delivery.Item("jobs", "The download finished, sir.")))
+    assert conv.published("angry") == []
+    delivery.STATE["held"][:] = [delivery.Item("security", "x", brief="a new USB device was plugged in")]
+    asyncio.run(delivery.release(conv, "away"))
+    assert [e["why"] for e in conv.published("angry")] == ["security"]
+
+
+def test_every_character_can_be_angry():
+    """D269: the shared base has anger(), the shell passes Jarvis's "angry" event on, the gallery shows it, and each
+    of the four drawings gives it a pose."""
+    base = (UI / "mascots" / "common" / "MascotBase.qml").read_text()
+    assert "function anger(why)" in base and '"angry"' in base
+    assert "onAngryCountChanged" in (UI / "shell.qml").read_text()
+    assert 'e.event === "angry"' in (UI / "JarvisLink.qml").read_text()
+    assert 'label: "angry"' in (UI / "gallery.qml").read_text()
+    for kind in ("jarvis", "panda", "owl", "penguin"):
+        assert "wAngry" in (UI / "mascots" / kind / f"{kind.capitalize()}.qml").read_text(), kind
+
+
 # ---------- the bar panel's new design (D202) ----------
 
 def test_the_panel_command_gives_the_today_block(monkeypatch):
@@ -368,3 +417,28 @@ def test_the_panel_pages_match_their_files_and_speech_stays_plain_text():
     # the shortcuts never take the kit's own keys (h j k l move, x deletes)
     keys = panel[panel.index("function shortcut(key)"):panel.index("function shortcut(key)") + 700]
     assert not any(f'case "{k}"' in keys for k in "hjklx")
+
+
+def test_picking_a_character_switches_to_its_voice_from_any_screen():
+    """Bug F338: the web deck's character picker only changed the character; the voice stayed. The daemon's `set`
+    now switches the voice too (voice follows character, D111), so every screen gets it, and a voice picked by
+    hand afterwards still stays."""
+    from types import SimpleNamespace
+
+    from jarvis.ipc.commands import Commands
+    applied, said = [], []
+    conv = SimpleNamespace(apply_setting=lambda k, v: applied.append((k, v)), speech=object(), muted=False,
+                           standby=False, turn=None, speak=lambda text: text, begin=lambda work, *a: said.append(work))
+    commands = SimpleNamespace(conv=conv)
+    asyncio.run(Commands.cmd_set(commands, {"key": "companion.character", "value": "panda"}, "web"))
+    assert config.get("voice.name") == "F1" and ("voice.name", "F1") in applied  # live, not at the next start
+    assert said == ["Hi, I'm Panda."]  # F341: the daemon says the hello, from any screen
+    asyncio.run(Commands.cmd_set(commands, {"key": "voice.name", "value": "M2"}, "web"))  # a voice by hand stays
+    assert config.get("voice.name") == "M2" and config.get("companion.character") == "panda"
+    conv.muted = True  # text only: the voice still switches, but no hello is said
+    asyncio.run(Commands.cmd_set(commands, {"key": "companion.character", "value": "owl"}, "remote:phone1"))
+    assert config.get("voice.name") == "M3" and said == ["Hi, I'm Panda."]
+    # with "voice follows character" off, the voice stays where it is
+    config.set_value("companion.voice_follows", False)
+    asyncio.run(Commands.cmd_set(commands, {"key": "companion.character", "value": "penguin"}, "web"))
+    assert config.get("voice.name") == "M3"

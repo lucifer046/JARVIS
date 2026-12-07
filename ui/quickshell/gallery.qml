@@ -48,6 +48,7 @@ ShellRoot {
     { label: "crash: refused", mood: "idle", crash: "refused" },
     { label: "crash: stuck", mood: "working", crash: "stuck" },
     { label: "happy", mood: "idle", cheer: true },
+    { label: "angry", mood: "idle", angry: "blocked" },   // D269: a dangerous command blocked, a security alert
     { label: "standby", mood: "idle", standby: true },
     { label: "drowsy", mood: "idle", drowsy: true },
     { label: "asleep", mood: "idle", asleep: true },
@@ -126,11 +127,13 @@ ShellRoot {
                 item.layer.enabled = item.opacity < 1     // faded as one picture, not part by part
                 if (s.cheer) cheerTimer.start()
                 if (s.crash) crashTimer.start()
+                if (s.angry) angryTimer.start()
                 if (s.face) item.workFace = s.face          // the acting face (MascotBase.workFace)
                 if (s.effort) item.workStart = -20            // as if it had worked a while: sweating
               }
               Timer { id: crashTimer; interval: 300; onTriggered: loader.item.crash(cell.spec.crash) }   // the head-crash
               Timer { id: cheerTimer; interval: 400; onTriggered: loader.item.cheer() }
+              Timer { id: angryTimer; interval: 300; onTriggered: loader.item.anger(cell.spec.angry) }   // D269
               Timer {     // keep the voice level up so the pose shows it
                 running: loader.status === Loader.Ready && (cell.spec.level || 0) > 0
                 interval: 50

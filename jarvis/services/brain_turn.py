@@ -162,6 +162,8 @@ async def answer(conv, text: str, hard: bool = False, picture: bytes | None = No
         conv.mark("tools", tools=used)
         with contextlib.suppress(RuntimeError):  # F30: closed now, not whenever it is garbage-collected
             await stream.aclose()
+    if reply.startswith(ACK) and reply[len(ACK):].strip():  # F347: the spoken filler stays out of the written reply
+        conv.mark("replied", reply=speaking.shown(reply[len(ACK):].strip()))  # ("On it. I couldn't send it" read oddly)
     if split.full.strip():
         spoken = bool(reply.replace(ACK, "").strip())
         if not spoken:  # F265: only the full answer came: say its gist, not just "on screen"
@@ -434,6 +436,16 @@ async def run_later(conv, steps: list) -> None:
                 return
 
 
+async def _picture_to_phone(conv) -> None:
+    """F345: Claude reading the screen for a phone's turn also sends that phone the picture, once a turn, so you see
+    what it is talking about. Best effort: a phone that went offline only misses the picture."""
+    turn = conv.current or {}
+    asker = str(turn.get("origin") or "")
+    if asker.startswith("remote:") and not turn.get("screen_sent"):
+        turn["screen_sent"] = True
+        await screen_peek.send(conv, {}, orchestrator.answering() or "claude", asker)
+
+
 async def _run_step(conv, name: str, given: dict) -> tuple[str, bool]:
     """One tool call: its Actions through the gate, one after another. (text for the brain, is_error)."""
     if name == orchestrator.WHATSAPP:  # reads; a send becomes a whatsapp.send action through the gate there
@@ -442,6 +454,8 @@ async def _run_step(conv, name: str, given: dict) -> tuple[str, bool]:
         return await screen_agent.tool(conv, given)
     if name == orchestrator.SCREEN_TOOL and given.get("op") == "peek":  # D177: words, or the picture to the phone
         return await screen_peek.tool(conv, given)
+    if name == orchestrator.SCREEN_TOOL and given.get("op") in ("read", "describe"):
+        await _picture_to_phone(conv)
     if name == orchestrator.ESCALATE and orchestrator.can_escalate():
         if conv.current is not None:
             conv.current["escalate"] = str(given.get("task") or "").strip() or "the user's last request"

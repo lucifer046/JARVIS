@@ -263,6 +263,30 @@ def test_say_on_pc_keeps_the_reply_on_the_pc(monkeypatch):
     assert frames == [] and pc_played
 
 
+def test_the_pc_tabs_cards_asking_mid_reply_leave_the_voice_on_the_phone(monkeypatch):
+    """F344: the reply to a phone turn went half to the phone, half to the laptop. The PC tab's cards ask every few
+    seconds; each request started no turn and gave the voice back to the PC in the middle of the reply."""
+    async def status(args, origin):
+        return {"cpu": 3}
+
+    async def check(client, server, conv):
+        voice_turn_setup(conv, monkeypatch)
+        token = pair()["token"]
+        ws = await client.ws_connect("/ws", headers=auth(token))
+        await ws.send_json({"type": "audio_start", "rate": 16000})
+        await ws.send_bytes(b"M" + bytes(3200))
+        await asyncio.sleep(0.05)
+        during = (conv.outputs.target, conv.outputs.phone)
+        await client.post("/api/pc_status", json={}, headers=auth(token))  # a card asks while the phone talks
+        after = (conv.outputs.target, conv.outputs.phone)
+        await ws.close()
+        return during, after
+
+    during, after = run_phone(check, handlers={"pc_status": status}, plain=True)
+    assert during[0] == "phone" and during[1] is not None
+    assert after == during  # still the phone's: the card's request changed nothing
+
+
 def test_a_phone_that_drops_mid_turn_leaves_nothing_hanging(monkeypatch):
     async def check(client, server, conv):
         got = voice_turn_setup(conv, monkeypatch)

@@ -260,6 +260,7 @@ export function startTheme() {
     if (SKINS.includes(pinned)) look.skinChoice = pinned;
   } catch { /* storage blocked: follow the character */ }
   applyTheme();
+  lockLook();
   // from now on every change (your pick, the character) crossfades into the new colours
   watch(skin, () => {
     if (document.startViewTransition && !document.hidden) document.startViewTransition(applyTheme);
@@ -274,6 +275,30 @@ export function setSkin(choice) {
     if (choice === "auto") localStorage.removeItem(SKIN_KEY);
     else localStorage.setItem(SKIN_KEY, choice);
   } catch { /* storage blocked: still works until the page closes */ }
+}
+
+// F343: theme extensions (dark-mode switchers, colour inverters) must not repaint the deck. Dark Reader and Chrome's
+// auto dark mode stay off through index.html's meta tags; this watches for what any other extension adds to the page
+// and takes it out: a stylesheet that isn't this server's own, a style sheet set from script, a filter on the page.
+// (An extension that inserts CSS through the browser itself never reaches the page, so nothing can catch that.)
+const ours = (node) => node.nodeName === "LINK" ? new URL(node.href, location.href).origin === location.origin
+  : node.hasAttribute("data-vite-dev-id"); // the dev server's own <style> (npm run dev); the build uses <link>
+function unpaint() {
+  // remove foreign stylesheets, sheets set from script and filters on <html> / <body>
+  for (const node of document.querySelectorAll("style, link[rel~='stylesheet']")) if (!ours(node)) node.remove();
+  if (document.adoptedStyleSheets.length) document.adoptedStyleSheets = []; // the deck never uses them
+  for (const el of [document.documentElement, document.body]) {
+    if (el?.style.filter || el?.style.backgroundColor) { el.style.removeProperty("filter"); el.style.removeProperty("background-color"); }
+  }
+}
+function lockLook() {
+  // once now, then whenever something is added to <head>, <html> or <body>, or <html> / <body> is restyled. Not the
+  // whole page: the deck restyles its own parts many times a second (the core's swell), and extensions add up top
+  unpaint();
+  const guard = new MutationObserver(unpaint), restyled = { childList: true, attributes: true, attributeFilter: ["style"] };
+  guard.observe(document.documentElement, restyled);
+  guard.observe(document.head, { childList: true });
+  if (document.body) guard.observe(document.body, restyled);
 }
 
 function applyTheme() {

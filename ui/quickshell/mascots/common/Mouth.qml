@@ -4,7 +4,8 @@ import QtQuick.Shapes
 // A closed mouth that acts out the face (MascotBase.mouthShape), drawn around its centre (this item has
 // no size). Speaking is drawn by each character itself (Jarvis: an equaliser, Panda: an opening mouth),
 // so this hides while the mouth is open.
-//   line, smile, side (a smirk: "hmm"), o (surprised: "aha"), tongue (concentrating), frown, wavy (ouch)
+//   line, smile, side (a smirk: "hmm"), o (surprised: "aha"), tongue (concentrating), frown, wavy (ouch),
+//   grit (gritted teeth: angry, D269)
 Item {
   id: mo
 
@@ -27,6 +28,10 @@ Item {
       case "frown": return `M ${0.15 * w} ${cy + 0.25 * h} Q ${0.5 * w} ${cy - 0.35 * h} ${0.85 * w} ${cy + 0.25 * h}`
       case "side": return `M ${0.3 * w} ${cy + 0.08 * h} Q ${0.62 * w} ${cy + 0.18 * h} ${0.88 * w} ${cy - 0.18 * h}`
       case "o": return `M ${0.5 * w - r} ${cy} A ${r} ${r} 0 1 0 ${0.5 * w + r} ${cy} A ${r} ${r} 0 1 0 ${0.5 * w - r} ${cy}`
+      case "grit": return `M ${0.12 * w} ${cy - 0.2 * h} L ${0.88 * w} ${cy - 0.2 * h} L ${0.88 * w} ${cy + 0.2 * h}`
+                          + ` L ${0.12 * w} ${cy + 0.2 * h} Z M ${0.12 * w} ${cy} L ${0.88 * w} ${cy}`
+                          + ` M ${0.37 * w} ${cy - 0.2 * h} L ${0.37 * w} ${cy + 0.2 * h}`
+                          + ` M ${0.63 * w} ${cy - 0.2 * h} L ${0.63 * w} ${cy + 0.2 * h}`
       case "wavy": return `M ${0.08 * w} ${cy} L ${0.26 * w} ${cy - 0.14 * h} L ${0.44 * w} ${cy + 0.14 * h}`
                           + ` L ${0.62 * w} ${cy - 0.14 * h} L ${0.8 * w} ${cy + 0.14 * h} L ${0.92 * w} ${cy}`
     }
@@ -52,7 +57,7 @@ Item {
     height: mo.h
     preferredRendererType: Shape.CurveRenderer
     ShapePath {
-      fillColor: "transparent"
+      fillColor: mo.shape === "grit" ? "white" : "transparent"   // gritted teeth are white
       strokeColor: mo.color
       strokeWidth: Math.max(1, 0.2 * mo.m.u)
       capStyle: ShapePath.RoundCap

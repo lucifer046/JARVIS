@@ -165,7 +165,11 @@ async def look(conv, given: dict, origin: str) -> Outcome:
 # ---------- the ways in ----------
 
 async def run(conv, given: dict, origin: str, asker: str = "") -> Outcome:
-    """A peek from a rule, a phone or Claude: {workspace?, app?, send?, tell?} (tell only counts with send)."""
+    """A peek from a rule, a phone or Claude: {workspace?, app?, send?, tell?} (tell only counts with send).
+    F345: asked from the phone, "what's happening on my screen?" also sends the picture there (send and tell):
+    the words alone left you without the screen you were asking about."""
+    if not given.get("send") and (asker or origin).startswith("remote:"):
+        given = {**given, "send": True, "tell": True}
     if given.get("send"):
         return await send(conv, given, origin, asker)
     return await look(conv, given, origin)

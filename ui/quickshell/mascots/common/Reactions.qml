@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Shapes
 
 // The cartoon effects every character shows around its head (owner's request, 2026-11-17). Place this item
 // at the top-centre of the head in stage coordinates, following the head (hover, crash); it has no size.
@@ -9,6 +10,7 @@ import QtQuick
 //   crash          stars circle the head, and a sign says why: ? didn't understand, × can't or won't,
 //                  ! failed, … froze
 //   yes/no, stranger   a question mark
+//   angry          a red anger mark pulses at the side of the head, and steam puffs (D269)
 // Nothing here animates unless its effect is showing, so an idle character costs nothing extra.
 Item {
   id: fx
@@ -53,7 +55,8 @@ Item {
     Rectangle {
       required property var modelData
       required property int index
-      visible: fx.m.wDetermined > 0.01
+      readonly property real w: Math.max(fx.m.wDetermined, fx.m.wAngry)   // determined, or fuming (D269)
+      visible: w > 0.01
       readonly property real p: visible ? (fx.m.t * 1.3 + index * 0.5) % 1 : 0
       width: (0.5 + 0.7 * p) * fx.u
       height: width
@@ -61,7 +64,7 @@ Item {
       x: (modelData * (fx.halfWidth - 0.4 + 0.6 * p)) * fx.u - width / 2
       y: (0.2 - 1.6 * p) * fx.u
       color: "white"
-      opacity: fx.m.wDetermined * 0.7 * (1 - p)
+      opacity: w * 0.7 * (1 - p)
       antialiasing: true
     }
   }
@@ -142,5 +145,24 @@ Item {
     x: (fx.halfWidth + 1.0) * fx.u
     y: -5.6 * fx.u + (visible ? fx.m.osc(0.7) * fx.u * 0.35 : 0)
     rotation: 12
+  }
+
+  // ---------- angry: the red anger mark (four curved strokes, as in comics), pulsing (D269) ----------
+  Item {
+    visible: fx.m.wAngry > 0.01
+    x: (fx.halfWidth - 0.6) * fx.u
+    y: -0.4 * fx.u
+    scale: fx.m.wAngry * (visible ? 1 + 0.12 * fx.m.osc(2.2) : 1)
+    Art {
+      u: fx.u
+      ShapePath {
+        fillColor: "transparent"
+        strokeColor: "#FF4D4D"
+        strokeWidth: 0.26
+        capStyle: ShapePath.RoundCap
+        PathSvg { path: "M -0.7 -0.22 Q -0.22 -0.22 -0.22 -0.7 M 0.22 -0.7 Q 0.22 -0.22 0.7 -0.22 "
+                        + "M 0.7 0.22 Q 0.22 0.22 0.22 0.7 M -0.22 0.7 Q -0.22 0.22 -0.7 0.22" }
+      }
+    }
   }
 }

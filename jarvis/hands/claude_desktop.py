@@ -11,6 +11,11 @@ How a prompt is sent: the window to the front (checked), its message box found b
 empty ("Reply to Claude…", "How can I help you today?"), a click there, the text pasted (keymouse: Electron apps
 lose letters when typed), Enter. A box with a draft in it shows no such words, so Jarvis refuses instead of adding
 to your draft. Every step checks Claude Desktop is still in front, so the words never land in another window.
+
+F348: the Code tab's box says other words ("Ctrl+Enter to queue" while Claude works), so when no known words are
+seen the box is found by the model line just under it ("Opus 5.5  Medium"), and it is checked empty by selecting
+all in it (a draft, or a click that missed the box, selects text, and Jarvis refuses). While Claude works the
+prompt is queued with Ctrl+Enter, as the box says, never sent over the running reply.
 """
 
 import re
@@ -21,7 +26,15 @@ from jarvis.hands import hyprland, keymouse, screen, tools
 
 CLASS = "com.anthropic.Claude"
 # what Claude Desktop's message box says while it is empty (a new chat, a reply, older wording), lowercased
-EMPTY_BOX = ("reply to claude", "how can i help you today", "how can i help", "write your prompt", "chat with claude")
+EMPTY_BOX = ("reply to claude", "how can i help you today", "how can i help", "write your prompt", "chat with claude",
+             "ctrl+enter to queue", "type a message", "describe a task", "ask claude")
+BUSY_BOX = "ctrl+enter to queue"  # the Code tab while Claude works: Enter would not queue, Ctrl+Enter does
+BUSY_WORDS = re.compile(r"enter\s+to\s+queue", re.I)  # the same hint read from the box alone (OCR: "Ctri+Enter")
+STRIP_H = 40  # the height read around the box's click point
+# the model line under the Code tab's box (F348): a model name in the lower part of the window
+MODEL_WORD = re.compile(r"^(?:opus|sonnet|haiku|fable)$", re.I)
+MODEL_LOW_SHARE = 0.7  # the model line is in the window's lowest 30%
+BOX_ABOVE_MODEL = 3.0  # the box's middle is about three text heights above the model line's top (measured 12-07)
 # lines that are the app's own frame, not the chat: the box, the disclaimer, the sidebar's headings
 CHROME = re.compile(r"^(?:reply to claude|how can i help|claude can make mistakes|new chat|chats|projects|recents|"
                     r"starred|artifacts|upgrade|free plan|pro plan|max plan|share|search)\b", re.I)
@@ -113,16 +126,53 @@ def ask(text: str) -> str:
         raise ValueError("there's nothing to send")
     with in_front(stay=True) as target:
         words, _title = screen.read_window()
-        spot = next((point for phrase in EMPTY_BOX for point in screen.find(words, phrase)), None)
+        # 1. the box by its empty-box words; 2. else (the Code tab, F348) by the model line under it
+        found = next(((phrase, point) for phrase in EMPTY_BOX for point in screen.find(words, phrase)), None)
+        spot = found[1] if found else _above_model_line(words, target)
         if spot is None:
             raise LookupError("I can't find Claude Desktop's message box "
                               "(is there a draft in it, or another page open?)")
+        busy = found[0] == BUSY_BOX if found else _says_busy(spot, target)  # read before the click moves anything
         keymouse.click(x=spot[0], y=spot[1])
         time.sleep(TYPE_SETTLE_S)
         if not _front_is(target):  # never paste into whatever came up instead
             raise RuntimeError("Claude Desktop left the front before I could type")
+        if found is None and _has_text():  # found by place only: make sure it is the box, and empty
+            raise LookupError("Claude Desktop's message box has a draft in it (or I couldn't click into it), "
+                              "so I didn't add to it")
         keymouse.type_text(text)
         if not _front_is(target):
             raise RuntimeError("Claude Desktop left the front before I could send")
-        keymouse.press_keys("enter")
-    return "Sent to Claude Desktop."
+        keymouse.press_keys("ctrl+enter" if busy else "enter")
+    return "Queued in Claude Desktop: it sends when Claude finishes." if busy else "Sent to Claude Desktop."
+
+
+def _above_model_line(words: list[screen.Word], target: hyprland.Window) -> tuple[int, int] | None:
+    """F348: a click point in the message box from the model line under it (the lowest model name in the window's
+    lower part), or None when there is no such line."""
+    _x, y, _w, h = target.box
+    names = [word for word in words if MODEL_WORD.match(word.text) and word.y > y + h * MODEL_LOW_SHARE]
+    if not names:
+        return None
+    name = max(names, key=lambda word: word.y)
+    return int(name.x + name.w / 2), int(name.y - name.h * BOX_ABOVE_MODEL)
+
+
+def _says_busy(spot: tuple[int, int], target: hyprland.Window) -> bool:
+    """Does the box found by place say "Ctrl+Enter to queue" (Claude is working)? Its grey hint is read from a strip
+    across the box alone; the whole-window read misses it."""
+    x, _y, w, _h = target.box
+    try:
+        return bool(BUSY_WORDS.search(screen.read_strip(x, spot[1] - STRIP_H // 2, w, STRIP_H)))
+    except (tools.Unavailable, RuntimeError):
+        return False  # can't tell: Enter, as in a chat
+
+
+def _has_text() -> bool:
+    """Does the focused box hold any text? Select all in it and see whether anything was selected."""
+    keymouse.press_keys("ctrl+a")
+    held = keymouse.selection().strip()
+    if not held:
+        return False
+    keymouse.press_keys("end")  # leave a draft as it was, only unselected
+    return True

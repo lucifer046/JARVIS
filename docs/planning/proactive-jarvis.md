@@ -40,7 +40,7 @@ back, breaks, late nights, failures, system warnings and habits. This plan adds 
 | 17 | Morning setup: the first hour from 05:00 kept in `data/mornings.json` (steps + workspaces; agents that start); 3+ of 14 mornings (and half) = routine, 2+ steps = a group; offered in the first 15 min as instant commands (`orchestrator.step_action`), the yes counted; after 3 runs the `scene.save` offer | `services/suggest.py` |
 | 18 | Repeated commands: your own single-action `change` commands in `turns.jsonl` (7 days; not cli, not typing / clicks / timers), 10-min runs; the same 2-5 (kind + Jarvis's description = same arguments) on 3+ days → "Shall I save them as one command, 'evening mode'?" (`scene.save`, named by the part of the day); once a day, each repeat once | `services/suggest.py` (`command_runs`, `repeats`, `repeat_check`) |
 | 19 | Error on screen (kind `screen`, off by default): a terminal / editor unchanged 30 s with a new title or size → OCR of that window only (once a minute at most; never a browser, a share, or when you can't answer) → a traceback / error line → "Shall I ask Claude Code to look at it?" (`agent.start`, the error as data, the title's folder) | `services/screen_errors.py` (its own file: suggest.py was at 410) |
-| 20 | Leaving and arriving (D199: the home Wi-Fi, since the app runs only while open): the app's home address kept from `phone_seen`; while away, one `ping` + `ip neigh` each look; 10 quiet min, unlocked, No-lock off → "Shall I lock the PC?" (a gate question on the phone's bell); back after 1 h → "Welcome home, sir. While you were out: …" | `services/presence.py` |
+| 20 | Leaving and arriving (D199: the home Wi-Fi, since the app runs only while open): the app's home address kept from `phone_seen`; while away, one `ping` + `ip neigh` each look; 10 quiet min, unlocked, No-lock off → the PC is locked through the gate and the phone's bell says "Jarvis locked your PC" (D267; was a question, D199); back after 1 h → "Welcome home, sir. While you were out: …" | `services/presence.py` |
 | + | The study push (D200, the owner's addition 2026-11-29): a daily study goal (`worktime.study_goal_minutes` 120 by `worktime.study_by` 22:00, spread over the day); behind by 15 min, not studying, not in focus → a push with a focus session offered, every 30 min, firmer near the end, one line at the goal's time; "not now" only waits | `services/study_push.py` |
 
 **All 20 parts are built**, and the phone app's Settings → Speaking up has them (installed 2026-11-29). Left for
@@ -333,8 +333,9 @@ Each part: **when** it speaks, **what** it says (an example), **where** the fact
 ### The phone
 
 **20. Leaving and arriving** · kind: `presence` · **built 2026-11-29 (D199)**
-- **What:** the paired phone stops answering while the PC is unlocked and you are away: "You've left with your
-  phone, sir. Shall I lock the PC?" (on the phone, as a title; yes = `session.lock`). Back home (the phone answers
+- **What:** the paired phone stops answering while the PC is unlocked and you are away: the PC is locked
+  (`session.lock` through the gate) and the phone's bell says "Jarvis locked your PC" (D267: it used to ask "Shall I
+  lock the PC?", shown on the PC nobody was at; a safety level that asks for a lock still asks, on the bell). Back home (the phone answers
   again after an hour away): the held summary as a welcome home.
 - **Where (as built, D199):** not the phone link (the app runs only while open, D192) but the home Wi-Fi: the
   address the app last connected from at home, probed with one `ping` and read from `ip neigh` while you are away.
