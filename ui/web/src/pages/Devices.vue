@@ -6,6 +6,7 @@
 // D186: also shown as a tab inside Settings, then without its own big title
 defineProps({ inside: Boolean });
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import CopyCode from "../components/CopyCode.vue";
 import Icon from "../components/Icon.vue";
 import Seg from "../components/Seg.vue";
 import { confirm as areYouSure } from "../components/Confirm.vue"; // D262: ask before removing (confirm() is the pairing check)
@@ -112,8 +113,7 @@ onUnmounted(() => { clearInterval(ticker); clearInterval(refresher); });
         <div v-if="info.enabled && info.firewall" class="firewall" role="alert">
           <p class="chip warn">Phones can't get through the firewall</p>
           <p class="small">Run these in a terminal (they ask for your password), then pair:</p>
-          <code class="mono small">{{ firewallCommands[0] }}</code>
-          <code class="mono small">{{ firewallCommands[1] }}</code>
+          <CopyCode v-for="command in firewallCommands" :key="command" :text="command" />
         </div>
         <!-- F149: no phone is on this PC's Tailscale, so phones connect only on the home Wi-Fi -->
         <div v-if="info.enabled && info.tailscale" class="firewall" role="status">
@@ -197,8 +197,7 @@ h3 { font-size: 14px; margin: 18px 0 0; }
 .qr-dark { fill: var(--qr-dark); }
 .firewall { display: grid; gap: 6px; margin-top: 14px; }
 .firewall .chip { justify-self: start; }
-.firewall code { display: block; padding: 8px 10px; border-radius: 8px; background: var(--well); color: var(--on-choc);
-                 overflow-wrap: anywhere; user-select: all; }
+/* the commands are CopyCode boxes (F354): their own look and Copy button */
 .check { display: grid; gap: 6px; margin-top: 8px; text-align: center; }
 .digits { font-size: 34px; letter-spacing: 0.18em; margin: 4px 0; color: var(--ink); }
 .actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }

@@ -47,11 +47,12 @@ DEFAULTS = {
     # owl | penguin (D111); bubble: the speech bubble; sleep_animation: breathe while faded/asleep (~6 % CPU);
     # idle_opacity: how faded it gets; fade_after_s / sleep_after_s: quiet seconds before fading / sleeping;
     # voice_follows: picking a character also picks its voice; calm: fewer, slower animations;
-    # show_in_shares: screen shares and recordings see the character and bubble (off = a black box there);
+    # show_in_shares: screen shares and recordings see the character and bubble (off = a black box there; on by
+    # default since F355: a hidden bot showed people on a call a big black dot);
     # size: small | medium | large, how big it is drawn (changes live; replaced the scroll-wheel resize, D167)
     "companion": {"enabled": True, "character": "jarvis", "bubble": True, "sleep_animation": False,
                   "idle_opacity": 0.45, "fade_after_s": 12, "sleep_after_s": 240, "voice_follows": True,
-                  "calm": False, "show_in_shares": False, "size": "medium"},
+                  "calm": False, "show_in_shares": True, "size": "medium"},
     # brain (v1.12, v1.14). enabled: any model brain at all; model haiku | sonnet; effort low | medium | high;
     # persona jarvis | plain; idle_minutes: the claude processes exit after this long unused (D47);
     # providers: who answers, tried in this order when one fails (claude, groq; D11, D181);

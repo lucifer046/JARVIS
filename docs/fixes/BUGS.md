@@ -78,6 +78,33 @@ Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.json
 ### Also in this log
 - 12-05 23:00:44 "and more." from a 1.1 s clip, heard by Groq alone, went to Claude: F329 now asks about it.
 
+## FROM THE OWNER, 2026-12-08 (copying commands; the bot in screen shares)
+
+### F354 — Commands shown to be copied had no Copy button · fixed 2026-12-08
+- **Seen:** the Devices page's firewall commands ("sudo ufw allow from 192.168.1.0/24 …") had to be selected by hand;
+  the same everywhere a command or code was shown.
+- **Cause:** commands were plain `<code>` text; only the browser setup steps had Copy buttons, and code blocks in the
+  answer readers had none.
+- **What changed:** a shared `CopyCode` component (a command with its own Copy button, boxed or inline in a sentence)
+  for every command the web UI shows (Devices, the offline banner, the login hint, Safety's `ctl level`); one
+  `copyText()` helper with a fallback when the clipboard API refuses; a Copy button on every code block in the web
+  answer reader and in the bar's reader.
+- **Files:** `ui/web/src/components/CopyCode.vue` (new), `ui/web/src/jarvis.js`, `ui/web/src/pages/Devices.vue`,
+  `ui/web/src/pages/Safety.vue`, `ui/web/src/App.vue`, `ui/web/src/components/BrowserSetup.vue`,
+  `ui/web/src/Reader.vue`, `ui/quickshell/ReaderBlock.qml`.
+- **Test:** `test_web_ui.py` "every shown command has a copy button" (and the build).
+
+### F355 — In a screen share people saw a big black dot instead of the hover bot · fixed 2026-12-08
+- **Seen:** while sharing the whole screen on Meet, the others saw a black dot where the hover bot was.
+- **Cause:** the bot was hidden from shares by default (`companion.show_in_shares` off), and Hyprland hides a surface
+  by painting it black; the login rule in bindings.lua also hid it whenever config.toml didn't say "true".
+  (Checked 12-08: with the setting on, a screen capture shows the character.)
+- **What changed (D270, the owner's choice):** shown in shares by default; the login rule hides it only when the
+  file says `show_in_shares = false`.
+- **Files:** `jarvis/core/config.py`, `setup.py`, `ui/quickshell/Panel.qml`, `docs/subsystems/companion.md`.
+- **Test:** `test_companion.py` "the character is shown in screen shares by default", "the share rule is
+  switchable and reads the setting".
+
 ## FROM THE OWNER'S LOG, 2026-12-07 22:01 (times said after a call)
 
 ### F353 — Clock times were said as odd sounds ("22:00 to 22:01") · fixed 2026-12-07

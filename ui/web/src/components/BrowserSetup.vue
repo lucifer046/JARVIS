@@ -14,7 +14,7 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import Icon from "./Icon.vue";
 import Seg from "./Seg.vue";
-import { api } from "../jarvis.js";
+import { api, copyText } from "../jarvis.js";
 
 const props = defineProps({ part: { type: String, default: "browser" } }); // "browser" | "whatsapp"
 const emit = defineEmits(["ready", "go"]);
@@ -63,9 +63,8 @@ async function registerHost() {
   note.value = r?.message || "";
   await load();
 }
-function copy(text) {
-  navigator.clipboard?.writeText(text);
-  note.value = "Copied to the clipboard.";
+async function copy(text) {   // F354: the shared helper, which also works when the clipboard API refuses
+  note.value = (await copyText(text)) ? "Copied to the clipboard." : "I couldn't reach the clipboard.";
 }
 const whatsappSettings = () => emit("go", "whatsapp"); // WhatsApp → Community & groups
 // F331: while a step is still open, look again every 4 s, so an extension added in Chrome turns green by itself

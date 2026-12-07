@@ -190,3 +190,20 @@ def test_the_port_is_waited_for_after_a_restart(monkeypatch):
 
 def test_tests_never_use_the_real_web_ui_port():
     assert config.get("ui.port") == 0  # conftest (F324)
+
+
+def test_every_shown_command_has_a_copy_button():
+    """F354: a command shown to be run (the firewall's "sudo ufw allow …", "python run.py") had to be selected by hand.
+    No page shows a bare <code> any more: commands go through CopyCode, and both answer readers copy code blocks."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "ui"
+    src = root / "web" / "src"
+    bare = [f"{vue.name}: {line.strip()[:60]}" for vue in src.rglob("*.vue") if vue.name != "CopyCode.vue"
+            for line in vue.read_text(encoding="utf-8").splitlines()
+            if "<code" in line and "Copy" not in line and "copy(" not in line]
+    # the browser setup steps keep their own Copy button on the line after the code box
+    assert all(line.startswith("BrowserSetup.vue") for line in bare), bare
+    assert "export async function copyText" in (src / "jarvis.js").read_text(encoding="utf-8")
+    assert "codecopy" in (src / "Reader.vue").read_text(encoding="utf-8")
+    assert "codeText.copy()" in (root / "quickshell" / "ReaderBlock.qml").read_text(encoding="utf-8")

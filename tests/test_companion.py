@@ -240,9 +240,17 @@ def test_an_old_share_rule_line_is_replaced_not_doubled():
 def test_the_share_rule_is_switchable_and_reads_the_setting():
     rule = setup.key_lines()[-1]
     assert rule.startswith("JARVIS_NO_SHARE = hl.layer_rule(") and str(setup.config_toml()) in rule
-    assert "show_in_shares%s*=%s*true" in rule  # what config.toml says when you turn it on
-    config.set_value("companion.show_in_shares", True)
-    assert "show_in_shares = true" in paths.config_file().read_text()
+    # F355: hidden only when config.toml says so; shown is the default, so no setting or no file shows it
+    assert "show_in_shares%s*=%s*false" in rule and "enabled = not" not in rule
+    config.set_value("companion.show_in_shares", False)
+    assert "show_in_shares = false" in paths.config_file().read_text()
+
+
+def test_the_character_is_shown_in_screen_shares_by_default():
+    """F355: people on a call saw a big black dot where the hover bot was (it was hidden from shares by default)."""
+    from jarvis.core.config import DEFAULTS
+    assert DEFAULTS["companion"]["show_in_shares"] is True
+    assert "show_in_shares: true" in (UI / "Panel.qml").read_text()
 
 
 def test_turning_show_in_shares_on_switches_the_rule_off(monkeypatch):

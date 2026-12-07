@@ -4,6 +4,7 @@
      Panels side by side always end level: long lists page instead of growing (D118). -->
 <script setup>
 import { computed, onMounted, ref } from "vue";
+import CopyCode from "../components/CopyCode.vue";
 import Count from "../components/Count.vue";
 import Icon from "../components/Icon.vue";
 import Panel from "../components/Panel.vue";
@@ -93,7 +94,7 @@ const today = computed(() => {
           <div v-for="l in LEVELS" :key="l.value" class="lv" :class="{ on: l.value === jarvis.safetyLevel }">
             <span class="nm">{{ l.label }}</span><span class="s13">{{ EXPLAIN[l.value] }}</span></div>
         </div>
-        <p class="faint small">Only you can change this — here, with <code>ctl level</code>, or by saying "set safety to ask". Jarvis itself never can.</p>
+        <p class="faint small">Only you can change this — here, with <CopyCode text="ctl level" inline />, or by saying "set safety to ask". Jarvis itself never can.</p>
       </Panel>
 
       <!-- today: the numbers, then any question waiting (it used to be an empty card most of the time) -->

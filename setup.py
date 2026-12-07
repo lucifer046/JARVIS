@@ -227,13 +227,15 @@ def key_lines() -> list[str]:
     in the web UI's Settings -> Shortcuts; Jarvis writes the file and reloads it live), and a rule that keeps the
     companion out of screen shares (v1.18, D64: Hyprland draws a black box over these surfaces in a share or
     recording, never over your own screen). The rule is the global JARVIS_NO_SHARE so Jarvis can switch it live, and
-    it reads companion.show_in_shares from config.toml when Hyprland loads it, so a config reload keeps your choice.
+    it reads companion.show_in_shares from config.toml when Hyprland loads it, so a config reload keeps your choice:
+    F355, the rule is on only when the file says "show_in_shares = false" (shown is the default; a missing file or
+    setting no longer hides the character as a black dot in a share).
     pcall: before Jarvis has written keys.lua the first time, the missing file is skipped quietly."""
     return [f"pcall(dofile, {json.dumps(str(keys_lua()))})  -- Jarvis's shortcuts (Settings -> Shortcuts)",
             'JARVIS_NO_SHARE = hl.layer_rule({ match = { namespace = "^jarvis-(overlay|bubble)$" }, '
-            'no_screen_share = true, enabled = not (function() local f = io.open(' + json.dumps(str(config_toml()))
+            'no_screen_share = true, enabled = (function() local f = io.open(' + json.dumps(str(config_toml()))
             + ') if not f then return false end local t = f:read("a") f:close() '
-            'return t:find("show_in_shares%s*=%s*true") ~= nil end)() })']
+            'return t:find("show_in_shares%s*=%s*false") ~= nil end)() })']
 
 
 # every line Jarvis has ever added (the four fixed keys before D218 too, so an update replaces them)
