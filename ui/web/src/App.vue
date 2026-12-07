@@ -1,14 +1,14 @@
 <!-- App shell: the command deck (D253; navigation D255).
        Left: every page in one tree. Three groups (Deck, Connected, Setup) of sections; a section with several pages
              opens under itself while it is open (Talk → Chat, History, Speed), one with a single page is the page.
-             A lit bar marks where you are; Safety shows how many questions wait. At the bottom: Check for updates and Jump to (Ctrl+K).
+             A lit bar marks where you are; Safety shows how many questions wait. At the bottom: Check for updates and Search (Ctrl+K); the search is in the top bar too (v1.39).
              Each thing has one home: a feature's setup sits beside it (Browser → Setup, WhatsApp → Setup).
        Top: only Jarvis's state with its live words, and the controls: the palette switch (Cyan, Bamboo, Ember, Ice),
             Stop, Undo, Modes (the switches), Talk and the clock. A light line under the bar moves with the voice.
        Footer: at the end of every page, after its content (D259: it was fixed to the window and faded the content
                scrolling under it): where you are, uptime, version | reply speed, level, with corner marks. A short
                page pushes it to the bottom of the window.
-       Sidebar's bottom: Check for updates (D259; it was a row in Modes) and Jump to (Ctrl+K); the uptime is in the footer.
+       Sidebar's bottom: Check for updates (D259; it was a row in Modes) and Search (Ctrl+K, v1.39); the uptime is in the footer.
        Under 1100 px the tree is a drawer (the menu button); on a phone too, so nothing scrolls sideways.
        One design on every screen (D257): from 1100 px wide the whole deck is drawn for a 1420 x 860 window and zoomed
             to fit (`--z`, between 0.8 and 2.2), so a 1080p monitor, a 24" or an ultrawide shows the same layout, larger.
@@ -22,6 +22,7 @@ import CopyCode from "./components/CopyCode.vue";
 import { STATE_WORDS, api, checkUpdate, installUpdate, jarvis, median, setSkin, skin, ui, update, updateReady }
   from "./jarvis.js";
 import { cardHover, pressFeedback } from "./motion.js";
+import { buildIndex, search } from "./search.js";
 import Chat from "./pages/Chat.vue";
 import History from "./pages/History.vue";
 import Home from "./pages/Home.vue";
@@ -146,7 +147,7 @@ const updateWords = computed(() => update.checking ? "Checking" : updateReady.va
 const updateTip = computed(() => {
   const s = update.status;
   if (updateReady.value) return `Version ${s.new_version || "new"} is ready (${s.count || s.behind} changes): `
-    + "install it; Jarvis restarts in a minute or two";
+    + "click to install; Jarvis installs it and restarts by itself";
   if (update.asked) return s.ok ? `Jarvis ${s.version || ""} is up to date` : `Can't update here: ${s.why || "unknown"}`;
   return "Check for update: look for a new Jarvis version on GitHub";
 });
@@ -162,33 +163,36 @@ async function restartJarvis() {
   }
 }
 
-// ---------- jump to (Ctrl+K): any view or switch, or say what you typed to Jarvis ----------
+// ---------- search (Ctrl+K, /, or the bar in the top bar; v1.39): pages, settings and switches by any words ----------
+// It used to be "Jump to" at the bottom of the sidebar, matching page names only. search.js holds the index: each
+// page with the words for what is on it, and every setting's help line from the daemon's schema (loaded once).
 const jumpOpen = ref(false);
 const query = ref("");
 const picked = ref(0);
 const jumpInput = ref(null);
+const schema = ref([]);
+const index = computed(() => buildIndex(VIEWS, SECTIONS, MODES, schema.value, go));
 const hits = computed(() => {
-  const q = query.value.trim().toLowerCase();
-  const views = VIEWS.filter((v) => v.id !== "hud" || !q).map((v) => {
-    const s = SECTIONS.find((x) => x.id === v.section);
-    return { kind: s.views.length > 1 ? s.label : "Page", label: v.label, icon: s.icon, run: () => go(v.id) };
-  });
-  const modes = MODES.map((m) => ({ kind: "Switch", label: m.label, icon: "sliders", run: m.run }));
-  const found = [...views, ...modes].filter((h) => !q || `${h.label} ${h.kind}`.toLowerCase().includes(q)).slice(0, 9);
+  const q = query.value.trim();
+  const found = search(index.value, q);
   // the old command pill: whatever you typed can go to Jarvis as a question or a command
-  return q ? [...found, { kind: "Ask Jarvis", label: query.value.trim(), icon: "chat", run: () => api("ask", { text: query.value.trim() }).catch(() => {}) }] : found;
+  return q ? [...found, { kind: "Ask Jarvis", label: q, icon: "chat", run: () => api("ask", { text: q }).catch(() => {}) }] : found;
 });
 function openJump() {
   modesOpen.value = false;
   jumpOpen.value = true;
   query.value = "";
   picked.value = 0;
+  if (!schema.value.length) api("settings_schema").then((rows) => (schema.value = rows || [])).catch(() => {});
   setTimeout(() => jumpInput.value?.focus(), 0);
 }
 function runHit(hit) { if (hit) { jumpOpen.value = false; hit.run(); } }
 watch(query, () => (picked.value = 0));
 function key(e) {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openJump(); return; }
+  // "/" opens the search too, unless you are typing in a field
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "") || e.target?.isContentEditable;
+  if (e.key === "/" && !typing && !jumpOpen.value) { e.preventDefault(); openJump(); return; }
   if (e.key === "Escape") { jumpOpen.value = modesOpen.value = drawer.value = false; return; }
   if (!jumpOpen.value) return;
   if (e.key === "ArrowDown") { picked.value = Math.min(picked.value + 1, hits.value.length - 1); e.preventDefault(); }
@@ -276,7 +280,7 @@ onUnmounted(() => {
              (through the gate, so Jarvis asks first at task and ask) -->
         <button class="upd" :class="{ ready: updateReady }" type="button" :title="updateTip" :disabled="update.checking" @click="updateKey">
           <Icon name="download" :size="14" /><span>{{ updateWords === "Update" ? "Check for updates" : updateWords }}</span></button>
-        <button class="jump" type="button" @click="openJump"><Icon name="search" :size="14" />JUMP TO…<kbd>CTRL K</kbd></button>
+        <button class="jump" type="button" @click="openJump"><Icon name="search" :size="14" />SEARCH…<kbd>CTRL K</kbd></button>
       </div>
     </aside>
     <div v-if="drawer" class="veil" @click="drawer = false"></div>
@@ -287,6 +291,9 @@ onUnmounted(() => {
         <button class="btn menu" type="button" aria-label="Open the pages" @click="drawer = true"><Icon name="menu" :size="16" /></button>
         <span class="state" :class="jarvis.status" :title="jarvis.reason || ''">
           <span class="led"></span>{{ STATE_WORDS[jarvis.status] || jarvis.status }}<em v-if="live" class="ell">{{ live }}</em></span>
+        <!-- v1.39: the search, always in sight: pages, settings and switches by any words -->
+        <button class="tsearch" type="button" aria-label="Search pages and settings (Ctrl+K)" @click="openJump">
+          <Icon name="search" :size="14" /><span class="ph">Search pages, settings…</span><kbd>CTRL K</kbd></button>
         <div class="tb-r">
           <button v-if="jarvis.updateWaiting" class="btn go" type="button" title="Jarvis's code was updated: restart to use it"
                   @click="restartJarvis">{{ restartWords }}</button>
@@ -339,8 +346,8 @@ onUnmounted(() => {
 
     <!-- ---------- jump to ---------- -->
     <div v-if="jumpOpen" class="veil" @click="jumpOpen = false"></div>
-    <div v-if="jumpOpen" class="pop jumpbox" role="dialog" aria-label="Jump to">
-      <input ref="jumpInput" v-model="query" placeholder="A view, a switch, or anything to ask Jarvis" autocomplete="off" aria-label="Jump to" />
+    <div v-if="jumpOpen" class="pop jumpbox" role="dialog" aria-label="Search">
+      <input ref="jumpInput" v-model="query" placeholder="Search a page, a setting or a switch, or ask Jarvis" autocomplete="off" aria-label="Search" />
       <div class="hits">
         <button v-for="(h, i) in hits" :key="h.kind + h.label" class="hit" :class="{ sel: i === picked }" type="button"
                 @mouseenter="picked = i" @click="runHit(h)"><Icon :name="h.icon" :size="15" /><span class="ell">{{ h.label }}</span><small>{{ h.kind.toUpperCase() }}</small></button>
@@ -398,6 +405,14 @@ onUnmounted(() => {
 .upd:disabled { opacity: 0.6; cursor: default; }
 .jump { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border: 1px solid var(--line); background: var(--glass);
         color: var(--muted); font: 400 12px var(--mono); letter-spacing: 0.04em; }
+/* v1.39: the top bar's search: looks like a field, opens the search box; only the icon on a narrow screen */
+.tsearch { display: flex; align-items: center; gap: 8px; height: 34px; flex: 1; min-width: 0; max-width: 340px; padding: 0 10px;
+           border: 1px solid var(--line); background: var(--glass); color: var(--muted); cursor: pointer; font: inherit; font-size: 12.5px;
+           transition: border-color var(--fast) var(--ease), color var(--fast) var(--ease); }
+.tsearch:hover { border-color: var(--signal-dim); color: var(--text); }
+.tsearch .ph { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tsearch kbd { font: 400 11px var(--mono); color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .tsearch { transition: none; } }
 .jump kbd { margin-left: auto; font: 400 11px var(--mono); color: var(--muted); }
 .jump:hover { border-color: var(--signal-dim); color: var(--text); }
 /* ---------- top bar ---------- */
@@ -471,6 +486,8 @@ onUnmounted(() => {
 }
 @media (max-width: 760px) {
   .wide, .clk, .fr { display: none; }
+  .tsearch { flex: none; width: 34px; padding: 0; justify-content: center; }  /* the icon alone on a phone */
+  .tsearch .ph, .tsearch kbd { display: none; }
   .topbar { padding: 0 12px; gap: 8px; }
   .view { padding: 14px 12px 32px; }
   .modes { right: 8px; left: 8px; width: auto; }

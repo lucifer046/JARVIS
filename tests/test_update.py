@@ -231,18 +231,19 @@ def test_the_updates_command_asks_github_only_when_told(monkeypatch):
 
 def test_the_update_buttons_check_then_install_through_the_gate():
     """Both UIs: the panel opening / the page connecting looks without GitHub, the button checks GitHub, and once
-    an update is ready it installs through `do` (the safety gate), never by starting update.py itself."""
+    an update is ready it installs through `update_install` (v1.40: still the safety gate, the click is the yes),
+    never by starting update.py itself."""
     root = update.ROOT
     link = (root / "ui/quickshell/JarvisLink.qml").read_text()
     footer = (root / "ui/quickshell/PanelFooter.qml").read_text()
     panel = (root / "ui/quickshell/Panel.qml").read_text()
     web = (root / "ui/web/src/jarvis.js").read_text()
     app = (root / "ui/web/src/App.vue").read_text()
-    assert 'request("updates", {check: fetch}' in link and 'send("do", {kind: "jarvis.update"' in link
+    assert 'request("updates", {check: fetch}' in link and 'send("update_install"' in link
     assert "jarvis.checkUpdate(false)" in panel.split("onOpenedChanged:")[1].splitlines()[0]
     assert "p.jarvis.installUpdate()" in footer and "p.jarvis.checkUpdate(true)" in footer
     assert "PanelFooter { id: footer" in panel and "footer.actions" in panel
-    assert 'api("updates", { check: fetchNow })' in web and 'kind: "jarvis.update"' in web
+    assert 'api("updates", { check: fetchNow })' in web and 'api("update_install")' in web
     assert "checkUpdate(); // D244" in web  # every (re)connect, so the button goes after an update
     assert "checkUpdate(true)" in app and "installUpdate" in app and 'v-else-if="updateReady"' in app
     for text in (link, footer, panel, web, app):

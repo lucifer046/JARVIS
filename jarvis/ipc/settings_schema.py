@@ -19,6 +19,8 @@ KINDS = ("bool", "int", "float", "choice", "text", "list")
 ROWS: dict[str, dict] = {
     "assistant.name": {"help": "What the assistant calls itself"},
     "user.name": {"help": "How Jarvis greets you (blank: your login name)"},
+    "user.gender": {"choices": list(config.GENDERS),
+                    "help": "Jarvis calls you sir (male) or ma'am (female); blank: sir"},
     "safety.level": {"choices": ["ask", "task", "free"], "help": "How often Jarvis asks first (Safety section)"},
     "voice.enabled": {"help": "Speak replies out loud (off: text only)"},
     "voice.name": {"choices": VOICES, "help": "F1-F5 female, M1-M5 male"},

@@ -322,9 +322,18 @@ async function handsFree(on) {
         <div>
           <section class="card panel">
             <h2>You</h2>
-            <form class="add" @submit.prevent="set('user.name', $event.target.elements.name.value)">
-              <input class="field grow" name="name" :placeholder="jarvis.userName || 'Your name'" />
-              <button class="btn small" type="submit">Save</button></form>
+            <!-- v1.39: your name in the first column, your gender in the second: Jarvis calls you sir or ma'am -->
+            <div class="you">
+              <form class="add" @submit.prevent="set('user.name', $event.target.elements.name.value)">
+                <input class="field grow" name="name" aria-label="Your name" :placeholder="jarvis.userName || 'Your name'" />
+                <button class="btn small" type="submit">Save</button></form>
+              <select class="field gender" aria-label="Gender: how Jarvis addresses you"
+                      :value="data.settings.user?.gender ?? ''" @change="set('user.gender', $event.target.value)">
+                <option value="">Gender: not set</option>
+                <option value="male">Male (sir)</option>
+                <option value="female">Female (ma'am)</option>
+              </select>
+            </div>
             <h2 class="gap">Colours</h2>
             <Seg :model-value="look.skinChoice" :options="COLOURS" @update:model-value="setSkin" />
             <p class="faint small">Each character has its own palette: the core, the lines and the lights follow it.
@@ -385,6 +394,10 @@ async function handsFree(on) {
 .led.ok { background: var(--green); box-shadow: 0 0 6px var(--green-soft); }
 @media (max-width: 640px) { .brain { grid-template-columns: auto auto 1fr; } .brain .small { grid-column: 1 / -1; } }
 .add { display: flex; gap: 8px; margin: 10px 0 12px; }
+/* v1.39: name | gender side by side; the dropdown as tall as the name field */
+.you { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, auto); gap: 10px; align-items: center; }
+.you .add { margin: 10px 0 12px; }
+.gender { height: 100%; max-height: 36px; cursor: pointer; }
 .grow { flex: 1; }
 .names { display: flex; flex-wrap: wrap; gap: 8px; }
 .name { height: 28px; padding: 0 6px 0 12px; font-weight: 500; color: var(--ink); background: var(--cream-2); box-shadow: var(--shadow-card); }

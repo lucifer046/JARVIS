@@ -6,6 +6,7 @@
   doctor        check this machine and the data folder, and say how to fix problems (jarvis/firstrun.py)
   first-run     the setup wizard after install.sh: keys, microphone, your name, then start (v1.29; --full: all, D252)
   update        install the newest Jarvis from GitHub: update [--check | --rollback] (update.py, D238)
+  uninstall     remove Jarvis and keep your data: uninstall [--dry-run] (uninstall.sh; asks you and your password)
   ui            open the web UI in your browser, already logged in (--print-url to just show the address)
   enrol         teach Jarvis your voice for hands-free (reads 6 sentences; --test shows your scores)
   replay        decide saved turns again with today's rules and learned shortcuts, and show what changed:
@@ -18,7 +19,9 @@
 
 import argparse
 import json
+import os
 import time
+from pathlib import Path
 
 from jarvis import __version__
 from jarvis.core import config, log, paths
@@ -40,6 +43,8 @@ def main(argv: list[str] | None = None) -> int:
     upd = sub.add_parser("update", help="install the newest Jarvis from GitHub (or --check, --rollback)")
     upd.add_argument("--check", action="store_true", help="only say whether there is an update")
     upd.add_argument("--rollback", action="store_true", help="go back to the version before the last update")
+    gone = sub.add_parser("uninstall", help="remove Jarvis, keep your data (asks you, then your password; v1.40)")
+    gone.add_argument("--dry-run", action="store_true", help="show what it would remove, change nothing")
     ui = sub.add_parser("ui", help="open the web UI in your browser")
     ui.add_argument("--print-url", action="store_true", help="print the address instead of opening it")
     enrol = sub.add_parser("enrol", help="teach Jarvis your voice (hands-free speaker check)")
@@ -62,6 +67,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "version":
         print(f"jarvis {__version__}")
         return 0
+    if args.command == "uninstall":
+        return cmd_uninstall(args.dry_run)
     start()
     if args.command == "paths":
         return cmd_paths()
@@ -136,6 +143,18 @@ def cmd_update(check: bool, back: bool) -> int:
     command = [update.python(), str(update.ROOT / "update.py"), *(["--check"] if check else []),
                *(["--rollback"] if back else [])]
     return subprocess.run(command, cwd=update.ROOT, check=False).returncode
+
+
+def cmd_uninstall(dry_run: bool) -> int:
+    """v1.40 (D272): hand over to uninstall.sh in the project folder, which asks you to type "uninstall jarvis" and
+    for your sudo password, and refuses to run inside Jarvis's service or without a terminal. It keeps ~/.jarvis.
+    Replaces this process (exec), so the script's questions reach your terminal as they are."""
+    script = Path(__file__).resolve().parents[1] / "uninstall.sh"
+    if not script.exists():
+        print(f"uninstall.sh is missing from {script.parent}")
+        return 1
+    os.execvp("bash", ["bash", str(script), *(["--dry-run"] if dry_run else [])])
+    return 0  # not reached: exec replaced this process
 
 
 def cmd_ui(print_only: bool) -> int:

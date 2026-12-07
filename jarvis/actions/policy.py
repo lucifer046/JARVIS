@@ -63,6 +63,8 @@ SHELLS = {"sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "busybox"} 
 # files with your keys and passwords: never read by a command Jarvis runs (its output reaches the brain and the log)
 KEY_FILES = (".ssh", ".gnupg", "secrets.env", ".credentials.json", "keyring", "shadow", ".password-store", ".netrc",
              "id_rsa", "id_ed25519", ".jarvis/config", ".env", "devices.json")
+# v1.40 (D272): uninstalling Jarvis is yours alone, in your own terminal: no command Jarvis runs may start it
+UNINSTALL = ("uninstall.sh", "uninstall")
 # a "read-only" program with one of these words changes something: it asks like any other command
 SHELL_CHANGING = {"ip": ("add", "del", "delete", "set", "flush", "change", "replace", "append", "prepend"),
                   "ss": ("-K", "--kill"), "sensors": ("-s", "--set"), "date": ("-s", "--set"),
@@ -105,11 +107,20 @@ def classify(action: Action, spec: Spec, level: str) -> Verdict:
     return verdict
 
 
+def _uninstalls(args: dict) -> bool:
+    """v1.40 (D272): do an action's words start Jarvis's uninstall ("uninstall.sh", "jarvis uninstall")? Typing them
+    into a terminal or a coding agent's prompt would get round the shell's deny list."""
+    words = " ".join(str(value) for value in args.values()).lower()
+    return "uninstall.sh" in words or "jarvis uninstall" in words or "run.py uninstall" in words
+
+
 def _classify(action: Action, spec: Spec, level: str) -> Verdict:
     """The verdict as if asked at the PC (classify turns a phone's COUNTDOWN into FINGERPRINT)."""
     if level not in LEVELS:
         level = "ask"  # an unknown level is treated as the safest one
     risk = spec.risk_of(action.args) if spec.risk_of else spec.risk
+    if _uninstalls(action.args):  # v1.40: not typed into a terminal or an agent's prompt either
+        return Verdict("DENY", "only you can uninstall Jarvis, in your own terminal")
     if spec.kind == "jarvis.setting" and protected(action.args.get("key")):
         return Verdict("DENY", f"{action.args.get('key')} can only be changed by you directly")
     if spec.kind == "shell.run":
@@ -179,6 +190,8 @@ def _words_risk(words: list[str]) -> tuple[str, str]:
         return "deny", f"'{program}' is on the deny list"
     if any(marker in word for word in words[1:] for marker in KEY_FILES):  # D241
         return "deny", "it touches files with your keys or passwords"
+    if program in UNINSTALL or any(word.rsplit("/", 1)[-1] in UNINSTALL for word in words[1:]):  # v1.40
+        return "deny", "only you can uninstall Jarvis, in your own terminal"
     if program in SHELLS and any(word.startswith("-") and "c" in word.lstrip("-") for word in words[1:]):
         return "deny", f"'{program} -c' runs a hidden command line: commands run without a shell"
     if program in SHELL_WRAPPERS:  # D241: what it runs decides; a wrapper itself is never read-only

@@ -54,6 +54,7 @@ async def say(conv, text: str, progress: bool = False) -> None:
     progress: a progress line ("Working on it.", "Pressing share…"): it is never kept as the turn's reply or as the
     words "say that again" repeats (F108: a cut-off answer left "Working on it." as the saved reply).
     """
+    text = config.addressed(text)  # v1.39: "sir" said as "ma'am" when you are a woman (spoken and shown alike)
     conv.said.append((time.monotonic(), text))  # the echo ledger (hands-free): progress lines are heard too
     if not progress:
         conv.last_reply = text

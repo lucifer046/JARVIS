@@ -33,9 +33,11 @@ onMounted(async () => {
 const ready = computed(() => data.status.ok && data.status.behind > 0);
 const undoable = computed(() => data.runs[0]?.result === "updated");
 async function run(kind) {
-  // through the safety gate: at "ask" or "task" Jarvis asks first (the question shows in the top bar)
-  note.value = "Asked Jarvis…";
-  const result = await api("do", { kind, args: {} }).catch((error) => ({ message: String(error.message || error) }));
+  // Update now (v1.40): the click is the yes, Jarvis installs and restarts by itself (update_install). Undo still goes
+  // through `do`: at "ask" or "task" Jarvis asks first (the question shows in the top bar)
+  note.value = kind === "jarvis.update" ? "Installing…" : "Asked Jarvis…";
+  const result = await (kind === "jarvis.update" ? api("update_install") : api("do", { kind, args: {} }))
+    .catch((error) => ({ message: String(error.message || error) }));
   note.value = result?.message || "";
 }
 async function setAuto(value) {

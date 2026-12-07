@@ -14,7 +14,7 @@ a web UI and an Android app. Every action goes through one safety gate you contr
 [![Android app](https://img.shields.io/badge/Android-download%20APK-3DDC84)](https://github.com/lucifer046/JARVIS/releases/latest/download/jarvis-android-arm64.apk)
 
 [What it does](#what-it-does) · [Setup guide](#setup-guide) · [Phone and Tailscale](#step-7-the-phone-app-and-tailscale-optional) ·
-[Starting and updating](#starting-stopping-and-updating) · [Troubleshooting](#troubleshooting) ·
+[Starting, updating and uninstalling](#starting-stopping-updating-and-uninstalling) · [Troubleshooting](#troubleshooting) ·
 [First five minutes](#your-first-five-minutes) · [Privacy](#your-data-and-privacy) · [Developers](#for-developers)
 
 </div>
@@ -223,7 +223,7 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale
 *"turn off phone access"* stops it at once; *"forget my phone"* removes every paired phone. Full guide:
 [User manual → The phone app](docs/USER-MANUAL.md#13-the-phone-app).
 
-## Starting, stopping and updating
+## Starting, stopping, updating and uninstalling
 
 Jarvis **starts by itself when you log in** (a systemd user service) and restarts itself if it ever freezes;
 Tailscale starts at boot (step 7c).
@@ -237,9 +237,36 @@ Tailscale starts at boot (step 7c).
 | read its log | the bar panel's **Log**, or `~/.jarvis/logs/jarvis.log` |
 | check the whole machine | `jarvis doctor` |
 
-**Updates** come from GitHub: Jarvis checks every 6 hours and asks before installing. To check yourself, press
-**Check for updates** at the bottom of the web UI's sidebar (it becomes **Install** when one is ready), use the bar
-panel, say *"update Jarvis"*, or run `jarvis update`. If a new version doesn't start, the old one comes back by itself.
+### Updating
+
+Updates come from GitHub; Jarvis checks every 6 hours and tells you when one is ready. To update yourself:
+
+- press **Check for updates** at the bottom of the web UI's sidebar (or in the bar panel). When an update is ready it
+  turns into **Install**: one click installs it and **restarts Jarvis by itself**, no second question. The page
+  reconnects in a minute or two;
+- or in a terminal:
+
+```bash
+jarvis update
+```
+
+(`jarvis update --check` only says whether there is one.) Saying *"update Jarvis"* works too; then Jarvis asks first.
+If a new version doesn't start, the old one comes back by itself; `jarvis update --rollback` goes back by hand.
+
+### Uninstalling
+
+```bash
+jarvis uninstall
+```
+
+(or `bash ~/.local/share/jarvis/uninstall.sh`; `jarvis doctor` shows the command too.) It removes the Jarvis
+service, the `jarvis` command, the keys, the bar widget and the launcher entry, Chrome's links to Jarvis's helpers,
+the `/dev/uinput` rule and the code folder. It **keeps your data**: `~/.jarvis` (settings, memories, chats, history,
+logs, models) and your API keys, so installing again picks up where you left off. Delete `~/.jarvis` yourself to
+remove that too.
+
+Only you can uninstall: it runs only in your own terminal, asks you to type `uninstall jarvis`, then asks for your
+password (sudo). Jarvis itself can't run it, not even when asked. `jarvis uninstall --dry-run` shows what it would do.
 
 ## Troubleshooting
 
@@ -357,7 +384,7 @@ release, tag it on `main`, attach `jarvis-android-arm64.apk` (and its SHA-256), 
 **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md) · **Code of conduct:** [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) ·
 **Security:** [SECURITY.md](SECURITY.md)
 
-**Status:** version 1 is built (steps v1.1 to v1.38, see [updates/v1](updates/v1/README.md)). Hands-free listening
+**Status:** version 1 is built (steps v1.1 to v1.40, see [updates/v1](updates/v1/README.md)). Hands-free listening
 and the Groq backup brain are paused for now.
 
 ## License
