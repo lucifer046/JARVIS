@@ -37,8 +37,30 @@ SWITCHES = {"text_only": ("mute_voice", "unmute_voice"), "standby": ("standby", 
 # API keys the web UI may set (write-only: their values are never sent back to any client)
 # NTFY_TOPIC: v1.26; CALENDAR_ICS (v1.36 part 10): your Google Calendar's secret iCal address
 SECRET_NAMES = ("ASSEMBLYAI_API_KEY", "GROQ_API_KEY", "ANTHROPIC_API_KEY", "NTFY_TOPIC", "CALENDAR_ICS")
+# each desktop character's voice and hello (owner's choices, D111), used while companion.voice_follows is on; the
+# bar panel (ui/quickshell/Panel.qml) shows the same voices. F339/F341: here, so every screen's pick does both.
+CHARACTER_VOICES = {"jarvis": ("M1", "Jarvis here. At your service."), "panda": ("F1", "Hi, I'm Panda."),
+                    "owl": ("M3", "Hoo! Owl here, ready to help."), "penguin": ("F3", "Penguin reporting for duty!")}
 
 logger = log.get("commands")
+
+
+def voice_follows(conv: Conversation, character: str, origin: str) -> None:
+    """A new character brings its voice and says hello in it, when "voice follows character" is on (D111).
+
+    F339: this lived only in the bar panel, so a pick in the web deck or on the phone left the old voice.
+    F341: the hello is said here, right after the switch, and only when Jarvis is quiet (not busy, muted or asleep).
+    A voice picked by hand afterwards stays until the next character change.
+    """
+    voice, hello = CHARACTER_VOICES.get(character, ("", ""))
+    if not voice or not config.get("companion.voice_follows"):
+        return
+    if voice != config.get("voice.name"):
+        config.set_value("voice.name", voice)
+        conv.apply_setting("voice.name", voice)  # the voice changes now, and the UIs show it
+        logger.info("setting voice.name = %r (follows the character %s, from %s)", voice, character, origin)
+    if conv.speech and not (conv.muted or conv.standby or (conv.turn and not conv.turn.done())):
+        conv.begin(conv.speak(hello), origin, "say")
 
 
 class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands):
@@ -191,6 +213,8 @@ class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands):
             value = shortcuts.check(str(key).removeprefix("keys."), str(value or ""))
         config.set_value(key, value)
         self.conv.apply_setting(key, value)
+        if key == "companion.character":
+            voice_follows(self.conv, str(value), origin)
         if str(key).startswith("keys."):  # D218: Hyprland gets the new key now, not at the next login
             if (loaded := await asyncio.to_thread(shortcuts.apply)) != "ok":
                 logger.warning("shortcuts: %s", loaded)

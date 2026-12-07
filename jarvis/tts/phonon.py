@@ -116,6 +116,7 @@ class Voice:
     """A loaded Phonon model with one chosen voice and speed (steps: Supertonic's quality, kept but unused)."""
 
     engine, hindi = ENGINE, HINDI  # read by services/speaking.py and the UIs (D237)
+    phrases = FIXED_PHRASES  # warmed one at a time after a voice change (services/speaking.py, F341)
 
     def __init__(self, name: str = "M1", steps: int = 8, speed: float = 1.0):
         """Load the model and the 10 voices (about 1.5 s), and warm it up so the first real sentence isn't slow."""
@@ -128,7 +129,9 @@ class Voice:
         for slot, (_, voice_id) in VOICE_NAMES.items():
             self.tts.add_voice(slot, str(folder / "voices" / f"{voice_id}.safetensors"))
         self.rate = int(self.tts.sample_rate)
-        self.memory: dict[str, np.ndarray] = {}  # fixed phrases for the current voice settings
+        # fixed phrases, by cache key (voice, quality, speed and text): F341 keeps them across voice changes, so
+        # switching back to a voice (a character's) costs nothing
+        self.memory: dict[str, np.ndarray] = {}
         self.speed = -1.0  # set by configure(); -1 so the first configure() always sets the condition
         self.configure(name, steps, speed)
         self.tts.synth("Ready.", voice=self.name)  # warm-up
@@ -136,8 +139,8 @@ class Voice:
         logger.info("voice %s (%s) loaded in %.0f ms", name, VOICE_NAMES[name][0], self.load_ms)
 
     def configure(self, name: str | None = None, steps: int | None = None, speed: float | None = None) -> None:
-        """Change voice or speed. Cached phrases are for the old settings, so they are dropped. steps is
-        Supertonic's quality: noted (the UIs read it back) but it changes nothing here."""
+        """Change voice or speed. The phrases in memory are keyed by these settings, so they stay for the next
+        time (F341). steps is Supertonic's quality: noted (the UIs read it back) but it changes nothing here."""
         if steps is not None:
             self.steps = int(steps)
         if name is not None:
@@ -149,12 +152,21 @@ class Voice:
             if speed != self.speed:
                 self.tts.set_conditions({"duration_delta": speed_delta(speed)})
             self.speed = speed
-        self.memory = {}
 
     def prewarm(self) -> None:
-        """Render the fixed phrases now (at idle), so saying them later costs nothing."""
+        """Have the fixed phrases ready in memory, so saying them later costs nothing. services/speaking.py warms
+        them one at a time (warm), so a sentence can go between two of them."""
         for phrase in FIXED_PHRASES:
-            self.memory[phrase] = self._render(phrase)
+            self.warm(phrase)
+
+    def warm(self, phrase: str) -> None:
+        """One fixed phrase into memory for the current settings: already there, from the disk cache, or rendered."""
+        text = spoken(phrase)
+        key = self._key(text)
+        if key not in self.memory:
+            samples = self._clip(text, key)
+            if key == self._key(text):  # the voice changed while it was made: it is the old voice's, not kept
+                self.memory[key] = samples
 
     def synth(self, text: str) -> np.ndarray:
         """Text -> samples, said the way a person would (F282). Order: memory (fixed phrases) -> disk cache -> real
@@ -162,9 +174,12 @@ class Voice:
         text = spoken(text.strip())
         if not any(ch.isalnum() for ch in text):  # only marks: nothing to say (the model would make up a sound)
             return np.zeros(int(0.05 * self.rate), np.float32)
-        if text in self.memory:
-            return self.memory[text]
-        file = paths.folder("cache") / "tts" / f"{self._key(text)}.npy"
+        key = self._key(text)
+        return self.memory[key] if key in self.memory else self._clip(text, key)
+
+    def _clip(self, text: str, key: str) -> np.ndarray:
+        """The clip from the disk cache, or rendered now and saved there (so a voice used once warms in ms)."""
+        file = paths.folder("cache") / "tts" / f"{key}.npy"
         if file.exists():
             file.touch()  # keeps recently used clips when the cache is pruned
             return np.load(file).astype(np.float32) / 32767

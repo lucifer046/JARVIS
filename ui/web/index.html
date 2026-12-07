@@ -4,7 +4,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
+  <!-- F343: the colours are locked. "only dark" keeps Chrome's own auto dark mode off the page, darkreader-lock turns
+       Dark Reader off here, and jarvis.js (lockLook) takes out styles any other theme extension puts in -->
+  <meta name="color-scheme" content="only dark">
+  <meta name="darkreader-lock">
   <title>Jarvis</title>
   <link rel="icon" type="image/svg+xml" href="/src/favicon.svg">
 </head>

@@ -76,7 +76,7 @@ def test_real_voice_synth_and_cache(temp_jarvis_home, monkeypatch):
     voice.configure(speed=1.4)  # faster = shorter
     assert len(voice._render("Opening Chrome.")) < len(samples)
     voice.prewarm()
-    assert "Done." in voice.memory
+    assert voice._key("Done.") in voice.memory
     with pytest.raises(ValueError):
         voice.configure(name="Z9")
 
@@ -99,7 +99,7 @@ def fake_voice(calls: list):
 
     voice = supertonic.Voice.__new__(supertonic.Voice)
     voice.tts, voice.rate, voice.style, voice.name, voice.steps, voice.speed = FakeTTS(), 44100, None, "M1", 8, 1.0
-    voice.memory = {}
+    voice.memory, voice.styles = {}, {name: None for name in supertonic.VOICES}  # styles: no real voice files
     return voice
 
 
@@ -114,12 +114,28 @@ def test_a_mixed_clause_is_one_call_with_no_language():
     assert calls[0][3] == calls[1][3]
 
 
-def test_the_quality_is_kept_in_its_range_and_drops_old_phrases():
+def test_the_quality_is_kept_in_its_range_and_each_setting_has_its_own_clips():
     voice = fake_voice([])
-    voice.memory = {"Done.": np.zeros(1)}
     voice.configure(steps=40)
-    assert voice.steps == supertonic.STEPS_MAX and voice.memory == {}
+    assert voice.steps == supertonic.STEPS_MAX
     assert voice._key("Done.") != (voice.configure(steps=4) or voice._key("Done."))  # a clip per quality
+
+
+def test_switching_back_to_a_voice_renders_nothing_again(temp_jarvis_home):
+    """F341: a voice change dropped the fixed phrases and rendered all 8 again before the character's hello. They
+    are kept by voice now, and a voice used once warms from the disk cache: nothing is rendered twice."""
+    calls = []
+    voice = fake_voice(calls)
+    voice.prewarm()
+    assert len(calls) == len(supertonic.FIXED_PHRASES)
+    voice.configure(name="F1")
+    voice.prewarm()
+    voice.configure(name="M1")
+    voice.prewarm()
+    assert len(calls) == 2 * len(supertonic.FIXED_PHRASES)  # M1 again: from memory
+    voice.memory = {}  # Jarvis restarted: the disk cache still has them
+    voice.prewarm()
+    assert len(calls) == 2 * len(supertonic.FIXED_PHRASES) and voice._key("Done.") in voice.memory
 
 
 def test_hinglish_is_written_in_devanagari_for_the_voice_only_when_it_is_clearly_hindi():

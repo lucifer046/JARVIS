@@ -334,8 +334,11 @@ def _keys(ask, secret) -> bool:
             have = bool(config.secret(name))
             value = secret(f"  {KEY_HELP[name]}{' [set: Enter keeps it]' if have else ''}: ").strip()
             if value:
-                config.set_secret(name, value)
-                print("  saved")
+                try:
+                    config.set_secret(name, value)
+                    print("  saved")
+                except ValueError as error:  # F342: a key with spaces or line breaks inside is refused
+                    print(f"  not saved: {error}")
         if any(config.secret(name) for name in HEARING_KEYS):
             return True
         print("  Without at least one of these keys Jarvis can't hear you.")

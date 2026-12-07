@@ -10,9 +10,10 @@ address and when, nothing else). While you are away from the PC, each look sends
 neighbour table (`ip neigh`): a phone that answers there is at home, with the app closed and the screen off too.
 
   left   no phone answering for GONE_S while you are away from the PC and it is unlocked (and No-lock is off: then
-         you keep it unlocked on purpose, D188): "You've left with your phone, sir. Shall I lock the PC?" A gate
-         question, not spoken to the empty room: it reaches the phone's bell as "Jarvis needs your yes"; a yes locks.
-         Once per leaving.
+         you keep it unlocked on purpose, D188): the PC is locked through the gate, and the phone's bell says "Jarvis
+         locked your PC". F352, D267: it used to ASK "Shall I lock the PC?", shown on the PC that nobody was at; the
+         one who could answer had just left. At a safety level that asks for a lock, the gate's question still goes
+         to the phone's bell. Once per leaving.
   home   a phone answering again after HOME_AFTER_S away: what was held is said as a welcome home ("Welcome home,
          sir. While you were out: …"), so the welcome back at the PC doesn't repeat it.
 
@@ -100,14 +101,20 @@ def any_answers() -> bool | None:
 
 
 async def _left(conv, now: float) -> None:
-    """You left with the phone: ask (on the phone's bell) whether to lock the PC, unless it is locked or No-lock."""
+    """You left with the phone: lock the PC (through the gate), unless it is locked already or No-lock is on.
+    D267 (F352, 12-07 21:26): asking first put the question on the PC, which nobody was at. A locked PC loses
+    nothing (your password opens it again), so it is locked and the phone is told; if your safety level makes the
+    gate ask, that question reaches the phone's bell as before."""
     loop = asyncio.get_running_loop()
     STATE["asked"] = True
     if await loop.run_in_executor(None, hyprland.locked) or system.no_lock_until() > now:
         return
-    logger.info("left with the phone: asked about the lock")
-    conv.gate.ask([Action("session.lock", {}, "proactive")], "You've left with your phone, sir. Shall I lock the PC?",
-                  "proactive", "your phone left the home network (D198 part 20)")
+    outcome = await conv.gate.submit(Action("session.lock", {}, "proactive"))
+    if outcome.status == "done":
+        logger.info("left with the phone: locked the PC")
+        conv.bus.publish("nudge_phone", title=delivery.LOCKED_TITLE)  # the phone's bell, title only (D179)
+    else:
+        logger.info("left with the phone: the lock was %s (%s)", outcome.status, outcome.message)
 
 
 async def _home(conv, now: float) -> None:
@@ -122,7 +129,7 @@ async def _home(conv, now: float) -> None:
 
 
 async def check(conv, away: bool, now: float | None = None) -> None:
-    """While you are away from the PC: is the phone still home? Left -> the lock question; back -> welcome home."""
+    """While you are away from the PC: is the phone still home? Left -> the PC is locked; back -> welcome home."""
     now = now or time.time()
     if not _on():
         return

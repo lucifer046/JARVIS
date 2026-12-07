@@ -35,9 +35,10 @@ MascotBase {
   readonly property color edge: off ? "#4b4f57" : "#0E1626"
   readonly property color brass: off ? "#8f8a80" : "#C9A35B"
   readonly property color plate: "#070B14"
-  readonly property color glow: wError > 0.5 || wCrash > 0.3 ? "#FF5D5D" : off ? "#5a5f6a" : deep ? "#B48CFF"
+  // red on errors, crashes and when angry (D269: red LED eyes on your behalf)
+  readonly property color glow: wError > 0.5 || wCrash > 0.3 || wAngry > 0.5 ? "#FF5D5D" : off ? "#5a5f6a" : deep ? "#B48CFF"
                                 : (awaiting || stranger) ? "#FFC857" : "#5FE3FF"
-  readonly property color hot: wError > 0.5 || wCrash > 0.3 ? "#FFD6D6" : deep ? "#EFE4FF" : "#E8FCFF"
+  readonly property color hot: wError > 0.5 || wCrash > 0.3 || wAngry > 0.5 ? "#FFD6D6" : deep ? "#EFE4FF" : "#E8FCFF"
 
   accent: "#5FE3FF"
   padX: 4
@@ -99,6 +100,7 @@ MascotBase {
     if (r) { x = mix(x, 12.2, wAsk); y = mix(y, 1.6 + 0.2 * osc(2.5), wAsk) }            // scratching its head
     x = mix(x, r ? 15.6 : 0.4, wShrug); y = mix(y, 5.4 + 0.25 * osc(1.2), wShrug)        // a shrug
     x = mix(x, r ? 15.4 : 0.6, wError); y = mix(y, 6.0 + 0.8 * osc(5, r ? 0.5 : 0), wError)
+    x = mix(x, r ? 13.4 : 2.6, wAngry); y = mix(y, 9.2 + 0.15 * osc(4, r ? 0.5 : 0), wAngry)  // angry: fists on hips (D269)
     x = mix(x, r ? 12.4 : 3.6, wCrash); y = mix(y, 11.6, wCrash)                          // flat beside the keys
     x = mix(x, r ? 15.2 : 0.8, wHappy); y = mix(y, 4.4 + 0.3 * osc(3, r ? 0.5 : 0), wHappy)
     return Qt.point(x, y)
@@ -239,9 +241,10 @@ MascotBase {
             opacity: 0.22 * c.wError
           }
         }
-        LedEye { u: c.u * 0.85; led: c.glow; core: c.hot; x: 6.8 * c.u; y: 4.0 * c.u
+        // angry (D269): the LED bars slant down towards the middle, a glare
+        LedEye { u: c.u * 0.85; led: c.glow; core: c.hot; x: 6.8 * c.u; y: 4.0 * c.u; rotation: 16 * c.wAngry
                  shape: c.eyes; blink: c.blink; lookX: c.lookX; lookY: c.lookY; opacity: 1 - 0.4 * c.wDoze }
-        LedEye { u: c.u * 0.85; led: c.glow; core: c.hot; x: 9.2 * c.u; y: 4.0 * c.u
+        LedEye { u: c.u * 0.85; led: c.glow; core: c.hot; x: 9.2 * c.u; y: 4.0 * c.u; rotation: -16 * c.wAngry
                  shape: c.eyes; blink: c.blink; lookX: c.lookX; lookY: c.lookY; opacity: 1 - 0.4 * c.wDoze }
         // LED brows: only while it acts (working, thinking, puzzled, an error); half the reach, the plate is small
         Brows { m: c; color: c.glow; gap: 1.2; length: 1.2; thickness: 0.2; reach: 0.5; x: 8 * c.u; y: 2.95 * c.u

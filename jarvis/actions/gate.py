@@ -65,6 +65,7 @@ class Outcome:
     kind: str = ""
     key_only: bool = False  # F4: an "asked" question that only a key or a button can answer (unrecognised voice)
     fingerprint: bool = False  # D174: asked of a phone at "free": answered by the fingerprint, no yes-or-no question
+    blocked: bool = False  # D269: the policy refused it outright (dangerous): the character is angry, not crashed
 
 
 @dataclass
@@ -123,8 +124,12 @@ class Gate:
                                                                      kind=action.kind))
         verdict = policy.classify(action, spec, str(config.get("safety.level")))
         if verdict.decision == "DENY":
+            # D269: something Jarvis never does (a deny-listed command, your key files, a protected setting): the
+            # desktop character is angry on your behalf for a moment ("angry" event; display only)
+            self.publish("angry", why="blocked")
             return self._finish(action, "DENY", verdict.reason,
-                                Outcome("denied", f"I won't do that: {verdict.reason}.", kind=action.kind))
+                                Outcome("denied", f"I won't do that: {verdict.reason}.", kind=action.kind,
+                                        blocked=True))
         words = spec.describe(action.args)  # only the first letter is raised: "Close "Claude"?" keeps its capitals
         risk = spec.risk_of(action.args) if spec.risk_of else spec.risk
         if self.dry_run and risk != "read":  # a preview: say what would happen, change nothing

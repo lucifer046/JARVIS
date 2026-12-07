@@ -107,11 +107,12 @@ const liveParts = computed(() => [
 ]);
 const partsReady = computed(() => parts.value.filter((p) => p.state === "ready" || p.state === "working").length);
 const ring = computed(() => `JARVIS CORE // ${parts.value.map((p) => p.name).join(" // ")} // ${todays.value.length} TURNS TODAY // LEVEL ${jarvis.safetyLevel.toUpperCase()} // V${jarvis.version || "—"} // `);
-// under the core's number: the state, and how many parts need you ("READY · 1 NEEDS YOU")
+// under the core's number: the state, and how many parts need you ("READY · 1 NEEDS YOU"). F340: the turns of
+// today went (the greeting above says them), so the line stays short enough to fit inside the core's dark disc
 const coreSub = computed(() => {
   const needs = parts.value.filter((p) => p.state === "needs").length;
-  return [STATE_WORDS[jarvis.status] || jarvis.status, needs ? `${needs} ${needs === 1 ? "NEEDS" : "NEED"} YOU` : `${todays.value.length} TURNS TODAY`]
-    .join(" · ");
+  return [STATE_WORDS[jarvis.status] || jarvis.status, needs ? `${needs} ${needs === 1 ? "NEEDS" : "NEED"} YOU` : ""]
+    .filter(Boolean).join(" · ");
 });
 const live = computed(() => jarvis.status === "listening" ? jarvis.partial || "LISTENING…"
   : jarvis.status === "speaking" ? jarvis.caption : jarvis.status === "thinking" ? "THINKING…" : "");

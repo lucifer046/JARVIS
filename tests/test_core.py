@@ -3,6 +3,8 @@
 import stat
 from pathlib import Path
 
+import pytest
+
 from jarvis import cli
 from jarvis.core import config, log, paths
 
@@ -67,6 +69,17 @@ def test_secret_from_file(temp_jarvis_home, monkeypatch):
     paths.write_text_atomic(paths.secrets_file(), "# keys\nJARVIS_TEST_KEY='abc123'\n")
     assert config.secret("JARVIS_TEST_KEY") == "abc123"
     assert config.secrets_file_is_private()
+
+
+def test_a_key_with_a_line_break_inside_is_refused(temp_jarvis_home, monkeypatch):
+    """F342: a pasted value with a line break inside would have written a second key into secrets.env."""
+    monkeypatch.setattr(config, "_from_keyring", lambda name: None)
+    paths.ensure()
+    config.set_secret("GROQ_API_KEY", "  gsk_abc123  ")  # spaces round it are trimmed
+    for bad in ("gsk_abc\nANTHROPIC_API_KEY=other", "gsk abc", "x" * (config.SECRET_MAX + 1)):
+        with pytest.raises(ValueError, match="doesn't look like a key"):
+            config.set_secret("GROQ_API_KEY", bad)
+    assert paths.secrets_file().read_text() == "GROQ_API_KEY=gsk_abc123\n"  # the good key is still the only line
 
 
 def test_log_hides_secrets(temp_jarvis_home):

@@ -127,6 +127,27 @@ _GESTURE_ON = re.compile(r"\b(?:on|start|enable|activate|use)\b")
 _GESTURE_OFF = re.compile(r"\b(?:off|stop|disable|deactivate|end|exit|close)\b")
 
 
+# F350 (12-07 14:23): "just do restart yourself once" missed the exact phrase "restart yourself", went to Claude,
+# and Claude restarted the COMPUTER (its power tool was the only "restart" it had). Any short request with a
+# restart or shut-down word right before "yourself" or "Jarvis", and no computer word, is about Jarvis itself.
+# Right before: "Jarvis, turn off the wifi" names Jarvis only as who is spoken to.
+_ME = r"(?:yourself|your self|jarvis)"
+_SELF_RESTART = re.compile(rf"\b(?:restart|reboot|reload|relaunch) {_ME}\b")
+_SELF_QUIT = re.compile(rf"\b(?:(?:shut ?down|turn off|power off|switch off|quit) {_ME}"
+                        rf"|(?:shut|turn|power|switch) {_ME} (?:down|off))\b")
+_COMPUTER = re.compile(r"\b(?:computer|pc|laptop|system|machine|device)\b")
+
+
+def about_jarvis(text: str) -> str | None:
+    """'restart' or 'quit' when the words restart or stop Jarvis itself ("just do restart yourself once",
+    "can you reboot Jarvis"), else None. Never when they name the computer. Short requests only (8 words)."""
+    # tidied without normalise(): that drops a trailing "jarvis", the very word that says who is meant
+    words = re.sub(r"\s+", " ", re.sub(r"[^\w\s']", " ", text.lower().replace("-", " "))).strip()
+    if len(words.split()) > 8 or _COMPUTER.search(words):
+        return None
+    return "restart" if _SELF_RESTART.search(words) else "quit" if _SELF_QUIT.search(words) else None
+
+
 def match(text: str) -> str | None:
     """The control action for this request ("cancel", "repeat" …), or None if it isn't a control word."""
     tidy = normalise(text)
@@ -134,7 +155,7 @@ def match(text: str) -> str | None:
     if found is None and _GESTURE.search(tidy) and len(tidy.split()) <= 7:
         off, on = bool(_GESTURE_OFF.search(tidy)), bool(_GESTURE_ON.search(tidy))
         found = "gesture_off" if off else "gesture_on" if on else None  # both words: off, the safe side
-    return found
+    return found or about_jarvis(text)
 
 
 def correction(text: str) -> str:

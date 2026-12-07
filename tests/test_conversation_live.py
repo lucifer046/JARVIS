@@ -70,6 +70,23 @@ def test_a_brain_turn_that_only_acted_says_what_it_did(monkeypatch):
     assert conv.said_text == ["Done: press ctrl+w; focus the YouTube window."]
 
 
+def test_the_on_it_filler_is_said_but_not_written_into_the_reply(monkeypatch):
+    """F347: a slow coding turn was saved and shown as "On it. I couldn't send the bug report"; the filler is
+    still said while you wait, but the written reply starts with the answer."""
+    from jarvis.services import brain_turn
+
+    async def think(text, run_tool, hard=False, picture=None, only=None):
+        await asyncio.sleep(0.1)
+        yield ("text", "I couldn't send it, sir.")
+
+    monkeypatch.setattr(orchestrator, "think", think)
+    monkeypatch.setattr(brain_turn, "ACK_S", 0.01)
+    conv = quiet_conversation()
+    conv.current = {"marks": {}, "start": 0.0}
+    asyncio.run(brain_turn.answer(conv, "send it to the agent"))
+    assert conv.current["reply"] == "I couldn't send it, sir."
+
+
 def test_newer_code_on_disk_is_noticed_once(monkeypatch):
     """F54 (11-21): v1.30 was on disk but the daemon from 09:42 kept the old code, silently."""
     import main

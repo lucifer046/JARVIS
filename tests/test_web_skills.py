@@ -3,7 +3,7 @@ recipes saved and replayed (and retired), and their rules. No real Chrome: the b
 
 import pytest
 
-from jarvis.actions import browser, browser_agent, browser_recipes, registry, web_skills
+from jarvis.actions import browser, browser_agent, browser_recipes, calls, registry, web_skills
 from jarvis.brain.fastpath import rules
 from jarvis.browser import act, look, obu, page, skills
 from jarvis.browser import share as call_site
@@ -348,17 +348,18 @@ def fake_call(monkeypatch, pages):
     def snap(profile, tab):
         names = looks.pop(0) if len(looks) > 1 else looks[0]
         return SimpleNamespace(labels={str(n): f'button "{name}"' for n, name in enumerate(names)})
-    monkeypatch.setattr(web_skills, "_snap", snap)
+    monkeypatch.setattr(calls, "_snap", snap)
     meet = ("Default", 7, "https://meet.google.com/abc-defg-hij", "meet")
     monkeypatch.setattr(call_site, "call_tabs", lambda: [meet])
-    monkeypatch.setattr(web_skills._OnTab, "__init__", lambda self, p, t: setattr(self, "claimed", False))
+    monkeypatch.setattr(act.OnTab, "__init__", lambda self, p, t: setattr(self, "claimed", False))
     monkeypatch.setattr(page, "resolve", lambda ref: ("Default", 7, ref))
     monkeypatch.setattr(act, "click", lambda p, t, ref: done.append(("click", ref)))
+    monkeypatch.setattr(act, "press_on", lambda p, t, ref, key: done.append(("press", ref, key)))
     monkeypatch.setattr(obu, "cdp", lambda p, t, method, params=None: done.append(("key", params["key"],
                                                                                    params["type"])) or {})
-    monkeypatch.setattr(web_skills.time, "sleep", lambda s: None)
-    monkeypatch.setattr(web_skills, "CHANGE_S", 0)
-    monkeypatch.setattr(web_skills, "LEAVE_S", 0.2)
+    monkeypatch.setattr(calls.time, "sleep", lambda s: None)
+    monkeypatch.setattr(calls, "CHANGE_S", 0)
+    monkeypatch.setattr(calls, "LEAVE_S", 0.2)
     monkeypatch.setattr(act, "hover_page", lambda p, t: done.append(("hover",)))
     return done
 
@@ -407,7 +408,7 @@ def test_joining_a_call_is_checked(monkeypatch):
     Done = the Leave button shows; waiting for the host is said as that; anything else is a failure."""
     from jarvis.brain.claude import schemas
 
-    monkeypatch.setattr(web_skills, "JOIN_S", 0.2)
+    monkeypatch.setattr(calls, "JOIN_S", 0.2)
     fake_call(monkeypatch, [["Join now"], ["Join now"], ["Leave call", "Turn off microphone"]])
     assert registry.get("web.call").run({"op": "join"}) == "You're in the call."
     fake_call(monkeypatch, [["Leave call"]])
@@ -424,14 +425,31 @@ def test_joining_a_call_is_checked(monkeypatch):
     assert "join" in web["description"].split("op call")[1].split("leave =")[0]  # Claude can choose it
 
 
+def test_a_join_press_that_did_nothing_is_pressed_again(monkeypatch):
+    """F351 (12-07 19:00): three joins in a row said "I pressed Join, but I don't see the call yet": the page still
+    showed Join, so the one press had done nothing. Join still showing a while after a press is pressed again: a
+    click, then Enter on the button."""
+    monkeypatch.setattr(calls, "JOIN_S", 5.0)
+    monkeypatch.setattr(calls, "JOIN_RETRY_S", 0.0)
+    done = fake_call(monkeypatch, [["Join now"], ["Join now"], ["Join now"], ["Leave call"]])
+    assert registry.get("web.call").run({"op": "join"}) == "You're in the call."
+    assert [d for d in done if d[0] != "hover"] == [("click", "0"), ("click", "0"), ("press", "0", "Enter")]
+    # it stops after three presses and still says it failed, never pressing a fourth time
+    monkeypatch.setattr(calls, "JOIN_S", 0.3)
+    done = fake_call(monkeypatch, [["Join now"]])
+    with pytest.raises(RuntimeError, match="don't see the call"):
+        registry.get("web.call").run({"op": "join"})
+    assert [d[0] for d in done if d[0] != "hover"] == ["click", "click", "press"]
+
+
 def test_the_call_joined_is_the_one_jarvis_just_opened(monkeypatch):
     """F291: with an old Meet tab still open in another profile, "join" must press the new one's button."""
     monkeypatch.setattr(call_site, "call_tabs", lambda: [("Default", 1, "https://meet.google.com/old", "meet"),
                                                          ("Profile 1", 9, "https://meet.google.com/new", "meet")])
-    monkeypatch.setitem(web_skills.browser.CURRENT, "tab", 9)
-    assert web_skills._call_tab()[:2] == ("Profile 1", 9)
-    monkeypatch.setitem(web_skills.browser.CURRENT, "tab", None)
-    assert web_skills._call_tab()[:2] == ("Default", 1)
+    monkeypatch.setitem(calls.browser.CURRENT, "tab", 9)
+    assert calls._call_tab()[:2] == ("Profile 1", 9)
+    monkeypatch.setitem(calls.browser.CURRENT, "tab", None)
+    assert calls._call_tab()[:2] == ("Default", 1)
 
 
 def test_a_call_ends_for_everyone_only_when_those_words_are_said():
@@ -494,14 +512,14 @@ def test_web_op_result_plays_a_result_with_the_browser():
 def test_a_join_counts_when_chrome_takes_the_mic_even_if_meet_hides_its_bar(monkeypatch):
     """F336 (12-06 15:04): Join worked (Chrome took the mic 20 s later) but no Leave button showed in time, so it was
     said to have failed. Chrome starting to record after the click is the call's own sign."""
-    monkeypatch.setattr(web_skills, "JOIN_S", 0.3)
+    monkeypatch.setattr(calls, "JOIN_S", 0.3)
     fake_call(monkeypatch, [["Join now"], ["Join now"]])  # the page never shows the call's buttons
     mic = iter(["", "", "Google Chrome input"])
-    monkeypatch.setattr(web_skills.media, "mic_user", lambda: next(mic, "Google Chrome input"))
+    monkeypatch.setattr(calls.media, "mic_user", lambda: next(mic, "Google Chrome input"))
     assert registry.get("web.call").run({"op": "join"}) == "You're in the call."
     # Chrome already had the mic before the click (Meet's preview): not a sign, still a failure
     fake_call(monkeypatch, [["Join now"]])
-    monkeypatch.setattr(web_skills.media, "mic_user", lambda: "Google Chrome input")
+    monkeypatch.setattr(calls.media, "mic_user", lambda: "Google Chrome input")
     with pytest.raises(RuntimeError, match="don't see the call"):
         registry.get("web.call").run({"op": "join"})
 
@@ -512,10 +530,10 @@ def test_ending_for_everyone_answers_meets_last_question(monkeypatch):
     letting go of the mic counts as ended."""
     done = fake_call(monkeypatch, [["Leave call"], ["Leave call", "Just leave the call", "End the call for everyone"],
                                    ["Leave call", "Cancel", "End call"], ["Rejoin"]])
-    monkeypatch.setattr(web_skills.media, "mic_user", lambda: "")
+    monkeypatch.setattr(calls.media, "mic_user", lambda: "")
     assert registry.get("web.call").run({"op": "end_all"}) == "Ended the call for everyone."
     assert done == [("hover",), ("click", "0"), ("click", "2"), ("click", "2")]
     fake_call(monkeypatch, [["Leave call"], ["Leave call"]])  # the page looks the same, but the mic was let go
     mic = iter(["Google Chrome input"])
-    monkeypatch.setattr(web_skills.media, "mic_user", lambda: next(mic, ""))
+    monkeypatch.setattr(calls.media, "mic_user", lambda: next(mic, ""))
     assert registry.get("web.call").run({"op": "leave"}) == "Left the call."

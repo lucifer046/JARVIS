@@ -335,7 +335,10 @@ def _find(query: str) -> str:
 
 
 def _coding_agent(a: dict):
-    """coding_agent(op, agent, …) -> agent.* ; agent = claude desktop (part 4, D191) -> claudedesktop.read / .prompt."""
+    """coding_agent(op, agent, …) -> agent.* ; agent = claude desktop (part 4, D191) -> claudedesktop.read / .prompt;
+    op copy -> clipboard.copy (F346: "copy the prompt, I'll do it myself" had no way to be done)."""
+    if a["op"] == "copy":
+        return "clipboard.copy", {"text": str(a.get("text", ""))}
     if "desktop" in str(a.get("agent", "")).lower():
         if a["op"] == "prompt":
             return "claudedesktop.prompt", {"text": str(a.get("text", ""))}

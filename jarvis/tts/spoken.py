@@ -3,6 +3,7 @@
     spoken("Put it in a <script> block")   -> "Put it in a script block"
     spoken("if a === b")                   -> "if a triple equals b"
     spoken("see https://example.com/x")    -> "see example dot com"
+    spoken("in the call, 21:47 to 22:00")  -> "in the call, nine forty-seven PM to ten PM"
 
 Voice.synth (supertonic.py and phonon.py, D237) calls this on every clause, so whatever wrote the words (Claude, a
 rule, a nudge) is said the same way. Only the sound changes: captions, the Chat page and the reader keep the text as
@@ -29,6 +30,37 @@ EMPTY_CALL = re.compile(r"\b(\w+)\(\)(\s+(?:method|function|hook|call|callback)\
 CALL = re.compile(r"\b([A-Za-z]\w*)(?:\(([^()\[\]]*)\)|\[([^()\[\]]*)\])")  # f(x), E[X], resolve("Matched")
 FRACTION = re.compile(r"\\d?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}")
 ROOT = re.compile(r"\\sqrt\s*\{([^{}]*)\}")
+
+# ---------- clock times (F353) ----------
+
+# F353 (12-07 22:01): "While you were in the call on Meet, 22:00 to 22:01" came out as odd sounds, not times: the
+# voice can't read a colon time. 9:05, 21:47, "9:00 PM", "9:00 a.m."; never a part of 00:12:34 (a duration).
+CLOCK = re.compile(r"(?<![\d:.])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])(?:\s?([AaPp])\.?\s?[Mm]\b\.?)?")
+ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+        "seventeen eighteen nineteen").split()
+TENS = {2: "twenty", 3: "thirty", 4: "forty", 5: "fifty"}
+
+
+def _number(n: int) -> str:
+    """0-59 in words: 7 -> 'seven', 47 -> 'forty-seven'."""
+    if n < 20:
+        return ONES[n]
+    tens, ones = divmod(n, 10)
+    return TENS[tens] + (f"-{ONES[ones]}" if ones else "")
+
+
+def _clock(found: re.Match) -> str:
+    """'21:47' -> 'nine forty-seven PM', '22:00' -> 'ten PM', '9:05 am' -> 'nine oh five AM' (a twelve-hour clock,
+    as people say it)."""
+    hour, minute, mark = int(found.group(1)), int(found.group(2)), found.group(3)
+    if mark:  # written with AM / PM: the hour is already on a twelve-hour clock
+        half = "AM" if mark.lower() == "a" else "PM"
+    else:
+        half = "AM" if hour < 12 else "PM"
+    hour = hour % 12 or 12
+    minutes = "" if minute == 0 else f" oh {ONES[minute]}" if minute < 10 else f" {_number(minute)}"
+    return f"{ONES[hour]}{minutes} {half}"
+
 
 # ---------- words for symbols ----------
 
@@ -101,6 +133,7 @@ def spoken(text: str) -> str:
     said = re.sub(r"\$+", "", said)
     for pattern, words in SHORT:
         said = re.sub(pattern, words, said)
+    said = CLOCK.sub(_clock, said)  # F353: before the symbol steps, which would eat the colon
     # 2. links, addresses and paths: what a person would name, not every character
     said = URL.sub(lambda m: m.group(1).replace(".", " dot "), said)
     said = EMAIL.sub(lambda m: f"{m.group(1).replace('.', ' dot ')} at {m.group(2).replace('.', ' dot ')}", said)

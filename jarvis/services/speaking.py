@@ -127,8 +127,17 @@ async def audition(conv, name: str) -> None:
     try:
         await conv.speak(f"Hi, I'm voice {name[0]} {name[1]}. This is how I would sound.")
     finally:
-        voice.configure(name=previous)
-        asyncio.get_running_loop().run_in_executor(conv.speech.worker, voice.prewarm)
+        voice.configure(name=previous)  # its phrases are still in memory (F341): nothing to warm again
+
+
+async def prewarm(conv) -> None:
+    """Have the voice's fixed phrases ready after a voice change, one at a time on the voice's thread. F341: all 8
+    in one go held a character's hello behind them; now a sentence waits for one phrase at most."""
+    if not conv.speech:
+        return
+    voice, loop = conv.speech.voice, asyncio.get_running_loop()
+    for phrase in voice.phrases:
+        await loop.run_in_executor(conv.speech.worker, voice.warm, phrase)
 
 
 def voice_rate() -> int:
@@ -209,7 +218,8 @@ async def report(conv, outcome) -> None:
             await conv.speak(outcome.message)
     else:
         # your own "no" to a question (and a yes with nothing waiting) is not a mishap; the rest is
-        if outcome.message not in ("Okay, I won't.", "There's nothing waiting for an answer."):
+        # D269: a dangerous request the gate blocked already made the character angry; no head-crash on top
+        if outcome.message not in ("Okay, I won't.", "There's nothing waiting for an answer.") and not outcome.blocked:
             conv.mishap("refused" if outcome.status == "denied" else "failed")
         if conv.speech:
             await conv.speech.earcon("fail")

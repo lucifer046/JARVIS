@@ -352,9 +352,24 @@ READER = {"address": "0xr", "class": "chrome-jarvis.localhost__reader-Default", 
 
 def fake_hyprland(monkeypatch, active):
     from jarvis.hands import hyprland
-    answers = {"activewindow": active, "clients": [QUIZ, READER], "layers": {}}
+    answers = {"activewindow": active, "clients": [QUIZ, READER], "layers": {},
+               "monitors": [{"activeWorkspace": {"name": "1"}, "specialWorkspace": {"name": ""}}]}
     monkeypatch.setattr(hyprland, "ask", answers.__getitem__)
     monkeypatch.setattr(hyprland, "wake_screen", lambda: False)
+    return answers
+
+
+def test_jarvis_on_another_workspace_hides_nothing_here(monkeypatch):
+    """F349 (12-07 13:51): "I can't find Claude Desktop's message box". The web UI's window on workspace 2 had the
+    same place and size as Claude Desktop on workspace 1, and every word there counted as under Jarvis (350 read,
+    0 kept). Only Jarvis's windows on a workspace that is showing hide words."""
+    answers = fake_hyprland(monkeypatch, QUIZ)
+    assert hands_screen._overlay_boxes() == [(156, 48, 420, 560)]  # the reader on workspace 1, in view
+    answers["clients"] = [QUIZ, {**READER, "workspace": {"name": "2"}}]
+    assert hands_screen._overlay_boxes() == []
+    answers["monitors"] = [{"activeWorkspace": {"name": "1"}, "specialWorkspace": {"name": "special:notes"}}]
+    answers["clients"] = [QUIZ, {**READER, "workspace": {"name": "special:notes"}}]  # a scratchpad that is open
+    assert hands_screen._overlay_boxes() == [(156, 48, 420, 560)]
 
 
 def test_the_window_is_read_from_its_own_picture_and_the_reader_never_hides_it(monkeypatch):

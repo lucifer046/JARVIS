@@ -77,13 +77,24 @@ function flash(text) { saved.value = text; setTimeout(() => (saved.value = ""), 
 const audition = (voice) => api("audition", { voice }).catch(() => {});
 // "F2" -> "Female 2" (the 10 voice slots: F1-F5 female, M1-M5 male)
 const voiceName = (v) => `${v.startsWith("F") ? "Female" : "Male"} ${v.slice(1)}`;
+// "gsk_ab12…9xyz (56 characters)": enough of a pasted key to see it is the right one, never the whole of it
+const masked = (key) => `${key.length > 12 ? `${key.slice(0, 4)}…${key.slice(-4)}` : "•".repeat(key.length)} (${key.length} characters)`;
 async function saveKey(name) {
-  // replacing a key that is set asks first: the old one is gone once the new one is saved
-  if (data.secrets[name] && !(await confirm({ title: "Replace this key?", yes: "Replace",
-      text: `The saved ${KEY_LABELS[name] || name} key is overwritten; this page can't show the old one.` }))) return;
-  await api("set_secret", { name, value: keyInput[name] || "" }).catch(() => {});
-  keyInput[name] = "";
-  flash("Key saved");
+  // F342: every key asks first, a new one too, and shows the pasted key masked so a wrong paste is caught; replacing
+  // one that is set says the old one is gone. The daemon refuses a key with spaces or line breaks inside.
+  const value = (keyInput[name] || "").trim(), label = KEY_LABELS[name] || name;
+  if (!value) return;
+  const replacing = data.secrets[name];
+  if (!(await confirm({ title: replacing ? `Replace the ${label} key?` : `Save the ${label} key?`,
+      yes: replacing ? "Replace" : "Save", danger: !!replacing,
+      text: `Key: ${masked(value)}.${replacing ? " The saved key is overwritten; this page can't show the old one." : ""}` }))) return;
+  try {
+    await api("set_secret", { name, value });
+    keyInput[name] = "";
+    flash("Key saved");
+  } catch (error) {
+    flash(`Not saved: ${error.message || error}`);  // the key stays in the box to fix it
+  }
   await load();
 }
 

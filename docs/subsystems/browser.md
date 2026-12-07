@@ -42,7 +42,8 @@
 > same tab if it isn't on screen, opens it with a real click and gives Claude its sender, date, subject and text
 > (secrets hidden, 3000 characters, untrusted data) (F105). Not built yet: the offline gemma page agent (§7: the backup brains get the same tools instead).
 
-> **As built (v1.23, 2026-11-21, D136):** site skills in `browser/skills.py` + `actions/web_skills.py`: web.search
+> **As built (v1.23, 2026-11-21, D136):** site skills in `browser/skills.py` + `actions/web_skills.py` (the call controls in `actions/calls.py`
+> since F351, 2026-12-07; a Join press that changed nothing is pressed again, then Enter on it): web.search
 > (YouTube, Amazon, Flipkart, Wikipedia, GitHub, Maps, Gmail, Drive, Images, News, Google; sorts for the shops and
 > YouTube), web.page (Gmail inbox / unread read back from its list rows; Calendar today / week / agenda read back;
 > Drive recent / home), web.youtube (speed, seek, at, pause, play, skip_ad, captions on the open video), web.call

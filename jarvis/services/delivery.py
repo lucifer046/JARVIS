@@ -60,7 +60,8 @@ LATELY_KEEP_S = 12 * 3600  # an alert at midnight is still "that port" the next 
 FOCUS_OVER = "Focus time's over, sir."
 # the phone titles Jarvis may send (title only, D179); ipc/phone_inbox.py passes on only these
 AGENT_TITLE, ALERT_TITLE, OFFER_TITLE = "A coding agent needs you", "Jarvis has an alert", "Jarvis has a question"
-PHONE_TITLES = {AGENT_TITLE, ALERT_TITLE, OFFER_TITLE}
+LOCKED_TITLE = "Jarvis locked your PC"  # D267: you left with your phone, so the PC was locked (services/presence.py)
+PHONE_TITLES = {AGENT_TITLE, ALERT_TITLE, OFFER_TITLE, LOCKED_TITLE}
 # why now is not a good moment -> how a summary afterwards begins
 OPENINGS = {"in a call": "While you were in the call", "sharing your screen": "While you were sharing your screen",
             "full screen": "While you were watching", "focus": "During your focus time",
@@ -218,6 +219,8 @@ async def deliver(conv, item: Item, away: bool = False) -> str:
             conv.bus.publish("nudge_phone", title=item.phone)
         STATE["why"] = why or STATE["why"]
         return hold(conv, item, why)
+    if item.kind == "security":  # D269: an alert said out loud makes the character angry on your behalf
+        conv.bus.publish("angry", why="security")
     await _speak(conv, item.text)
     remember([item])
     return "said"
@@ -307,6 +310,8 @@ async def release(conv, why: str, extra: list[str] | None = None, opening: str =
     conv.bus.publish("released", count=len(items), why=why)
     logger.info("released %d held (%s)", len(items), why)
     conv.bus.publish("caption", who="jarvis", text=spoken)
+    if any(item.kind == "security" for item in items):  # D269: held security alerts said now: angry too
+        conv.bus.publish("angry", why="security")
     await _speak(conv, spoken)
     # F270: what was SAID is kept (one line, not 24 copies of "A message on WhatsApp."), with every item's hints
     remember([Item("summary", spoken, terms=tuple(dict.fromkeys(t for i in items for t in i.terms)))])

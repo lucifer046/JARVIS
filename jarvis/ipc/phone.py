@@ -339,15 +339,24 @@ class PhoneServer:
         return await self.run(name, args, device, f"{gate.SIGNED}{device.id}")
 
     async def run(self, name: str, args: dict, device, origin: str) -> web.Response:
-        """Run one allowed command for this phone (its reply plays where the phone asked) and answer in JSON."""
+        """Run one allowed command for this phone (its reply plays where the phone asked) and answer in JSON.
+
+        The voice is claimed before the command runs (a turn it starts may speak at once). F344: a command that
+        starts no turn (the PC tab's cards ask every few seconds) gives the voice back exactly as it found it;
+        releasing it sent the rest of a phone turn's reply to the laptop."""
         link, before = self.link_of(device.id), self.conv.turn
+        kept = (self.conv.outputs.phone, self.conv.outputs.target, self.claim_n)
         claim = self.claim(link)
         try:
             result = await self.handlers[name](args, origin)
         except Exception as error:  # a bad command must never take the daemon down
-            self.release(link, claim)
+            self.unclaim(kept, claim)
             return web.json_response({"ok": False, "error": str(error)}, status=400)
-        self.release_after_turn(link, before, claim)
+        turn = self.conv.turn
+        if turn is not None and turn is not before and not turn.done():
+            turn.add_done_callback(lambda _: self.release(link, claim))
+        else:
+            self.unclaim(kept, claim)
         return web.json_response({"ok": True, "result": result})
 
     # ---------- where the reply plays ----------
@@ -370,6 +379,12 @@ class PhoneServer:
         outputs = self.conv.outputs
         if link is not None and outputs.phone is link.sink and claim in (None, self.claim_n):
             outputs.phone, outputs.target = None, "pc"
+
+    def unclaim(self, kept: tuple, claim: int) -> None:
+        """Undo a claim that started no turn: the voice goes back to where it was (a phone turn still speaking
+        keeps the phone), unless a newer claim came meanwhile."""
+        if claim == self.claim_n:
+            self.conv.outputs.phone, self.conv.outputs.target, self.claim_n = kept
 
     def release_after_turn(self, link: Link | None, before, claim: int) -> None:
         """Release when the turn this request started ends; at once if it started none."""

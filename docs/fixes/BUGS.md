@@ -78,6 +78,194 @@ Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.json
 ### Also in this log
 - 12-05 23:00:44 "and more." from a 1.1 s clip, heard by Groq alone, went to Claude: F329 now asks about it.
 
+## FROM THE OWNER'S LOG, 2026-12-07 22:01 (times said after a call)
+
+### F353 — Clock times were said as odd sounds ("22:00 to 22:01") · fixed 2026-12-07
+- **Seen:** 22:01:01 "released 1 held (in a call)": the summary "While you were in the call on Meet, 22:00 to
+  22:01 …" was spoken with garbled sounds where the times were.
+- **Cause:** the summary (and focus, study and other lines, and Claude's answers) write times as "HH:MM", and the
+  voice model can't read a colon time; nothing turned it into words before speaking.
+- **What changed:** `tts/spoken.py` says every clock time as people do, on a twelve-hour clock: "21:47" -> "nine
+  forty-seven PM", "22:00" -> "ten PM", "9:05 am" -> "nine oh five AM". Durations like 00:12:34 and ratios stay as
+  written. Only the sound changes; captions, the Chat page and the reader keep "22:00".
+- **Files:** `jarvis/tts/spoken.py`.
+- **Test:** `test_spoken.py` "clock times are said as people say them", "things that only look like times are left
+  alone".
+
+## FROM THE OWNER'S LOG, 2026-12-07 21:26 (leaving with the phone)
+
+### F352 — "You've left with your phone. Shall I lock the PC?" was asked on the PC nobody was at · fixed 2026-12-07
+- **Seen:** 21:26:41 and 21:47:32 "left with the phone: asked about the lock" -> a gate question
+  `session.lock` (proactive), shown on the PC, where nobody was to answer it.
+- **Cause:** D199 made leaving a question. It shows on the PC, and reaches the phone only when its app is open or
+  ntfy is set up, so the one person who could answer had just left.
+- **What changed (D267):** leaving locks the PC through the gate (`session.lock`, origin proactive) and the phone's
+  bell gets "Jarvis locked your PC". No-lock and an already locked PC still skip it; a safety level that asks for a
+  lock still asks, on the bell.
+- **Files:** `jarvis/services/presence.py`, `jarvis/services/delivery.py`, `docs/overview/decisions.md`,
+  `docs/planning/proactive-jarvis.md`.
+- **Test:** `test_presence.py` "leaving with the phone locks the pc once and tells the phone", "when the gate asks
+  about the lock the phone is not told it was locked".
+
+## FROM THE OWNER'S LOG, 2026-12-07 19:00 (joining a Meet opened by hand)
+
+### F351 — "Join this meet" pressed Join three times and never got into the call · fixed 2026-12-07
+- **Seen:** 19:00:12 "join this meet and turn off my camera" (the owner had typed the Meet link into the address bar
+  and was on the join page) -> `web.call` join failed after 25 s, "I pressed Join, but I don't see the call yet";
+  19:00:51 and 19:01:26 the same through Claude. Then Claude opened the Meet home page and no call tab was left to
+  join; at 19:03 the code was opened by Jarvis in a fresh tab and the same join worked in about a second.
+- **Cause:** the join page still showed its Join button 25 s later, so the one press had done nothing, and each try
+  repeated that same single press. The log said only "pressed Join", not what was pressed, how, or what the page
+  showed, so why the click did nothing can't be read back (no live repro yet).
+- **What changed:** Join still on the page 4 s after a press is pressed again: a click, then Enter on the focused
+  button (a real key event), three presses at most. Each press is logged (button, try, click point or key), and a
+  failure logs the page's buttons. The call controls moved from `web_skills.py` (595 lines) to `calls.py`; the
+  shared "act on your tab" helper is `browser/act.OnTab`.
+- **Files:** `jarvis/actions/calls.py` (new), `jarvis/actions/web_skills.py`, `jarvis/browser/act.py`,
+  `docs/subsystems/browser.md`.
+- **Test:** `test_web_skills.py` "a join press that did nothing is pressed again" (and the call tests, now on
+  `calls`).
+
+## FROM THE OWNER'S LOG, 2026-12-07 14:23 ("restart yourself" restarted the computer)
+
+### F350 — "Restart yourself" with extra words restarted the whole computer · fixed 2026-12-07
+- **Seen:** 14:23:53 from the phone, "Just do restart yourself once." -> agent (Claude) -> tool `power` op restart -> `power.action`
+  asked on the phone, fingerprint yes at 14:23:57, and the computer rebooted. The owner meant Jarvis.
+- **Cause:** "restart yourself" is a control word, but control words match only the exact phrase, so the extra
+  words sent it to Claude. Claude has no tool to restart Jarvis, and its power tool said only "restart the
+  computer", so it picked that.
+- **What changed:** a short request with restart / reboot / reload right before "yourself" or "Jarvis" (and no
+  computer word) is the "restart" control word, whatever words are around it; "shut yourself down" and the like
+  are "quit". If such words still reach a model, `orchestrator.tool_actions` refuses its power restart or shut
+  down and tells it to give the user the words. The power tool and Claude's prompt say it is the computer's only.
+- **Files:** `jarvis/brain/fastpath/control.py`, `jarvis/brain/orchestrator.py`, `jarvis/brain/claude/schemas.py`,
+  `jarvis/brain/claude/prompts.py`.
+- **Test:** `test_brain.py` "restarting jarvis itself is a control word", "restart words that are not about
+  jarvis", "claude can not restart the computer for restart yourself".
+
+## FROM THE OWNER'S LOG, 2026-12-07 13:48 to 13:52 (phone: the screen, a bug report for the coding agent)
+
+### F344 — A phone turn's reply played half on the phone, half on the laptop · fixed 2026-12-07
+- **Seen:** the owner: replies to the phone sometimes play on the phone, sometimes half there and half on the
+  laptop, sometimes all on the laptop.
+- **Cause:** every phone request claimed the voice for the phone and gave it back to the laptop when its turn
+  ended. The phone's PC tab cards (status, agents) ask every few seconds; such a request starts no turn, so it
+  gave the voice back at once, in the middle of the reply.
+- **What changed:** a request that starts no turn puts the voice back exactly as it found it (`unclaim`); only
+  the turn that speaks releases it.
+- **Files:** `jarvis/ipc/phone.py`.
+- **Test:** `test_phone_server.py` "the pc tabs cards asking mid reply leave the voice on the phone".
+
+### F345 — "What's happening on my screen?" from the phone sent no screenshot · fixed 2026-12-07
+- **Seen:** 13:48:47 "Could you tell me what's happening on my screen?" (phone) -> Claude, `screen.read`:
+  the words came, the picture never did.
+- **Cause:** the screen-peek rule took only the bare question, so the polite one went to Claude, which read the
+  window's text (OCR) and has no picture to send. A phone can't see the screen it is asking about.
+- **What changed:** the rule takes "can you tell me / tell me …"; a look asked on the phone (also "what's on my
+  screen") is send and tell: the picture goes to that phone and is described; when Claude reads the screen for a
+  phone's turn, that phone gets the picture too, once a turn.
+- **Files:** `jarvis/services/screen_peek.py`, `jarvis/services/brain_turn.py`, `jarvis/services/conversation.py`,
+  `jarvis/brain/fastpath/rules.py`.
+- **Test:** `test_screen_peek.py` "whats happening asked on the phone sends the picture and tells", "claude reading
+  the screen for a phone sends it the picture once", the rule list.
+
+### F346 — The coding desk sent the bug report to a Claude Code that wasn't running · fixed 2026-12-07
+- **Seen:** 13:50 from the phone, "send these two bugs to the coding agent that's open on my screen" -> `agent.prompt` failed "No Claude Code matching <home> is running"; Jarvis offered a new
+  Claude Code session. Then "copy the prompt to the clipboard, I'll do it myself" -> "I can't reach the clipboard".
+- **Cause:** the coding desk's snapshot listed only Claude Code and Codex sessions, never Claude Desktop, so "the
+  agent open on my screen" became a guess at the home folder's name (`rekha`); and its one tool had no copy.
+- **What changed:** the snapshot says whether Claude Desktop is open and in front; the coding desk is told it is
+  "the agent on my screen" when in front or when no session fits; `coding_agent` op copy puts text on the PC's
+  clipboard (`clipboard.copy`, through the gate).
+- **Files:** `jarvis/brain/orchestrator.py`, `jarvis/brain/claude/prompts.py`, `jarvis/brain/claude/schemas.py`,
+  `jarvis/brain/claude/tools.py`.
+- **Test:** `test_claude_desktop.py` "the coding desk is told whether claude desktop is open and in front", the copy
+  op in "claude reaches it through the coding agent tool".
+
+### F347 — "On it." was written in front of a failure · fixed 2026-12-07
+- **Seen:** the saved and shown replies began "On it. I couldn't send the bug report…".
+- **Cause:** the filler said after 1.5 s of silence was kept in the written reply.
+- **What changed:** it is still said while you wait, but the written reply starts with the answer.
+- **Files:** `jarvis/services/brain_turn.py`.
+- **Test:** `test_conversation_live.py` "the on it filler is said but not written into the reply".
+
+### F348 — Claude Desktop's Code tab box was never found · fixed 2026-12-07
+- **Seen:** 13:51:19 `claudedesktop.prompt` failed "I can't find Claude Desktop's message box".
+- **Cause:** (besides F349) the box was found only by the chat tab's empty-box words; the Code tab says "Ctrl+Enter
+  to queue" while Claude works and hides its hint while the box has the cursor.
+- **What changed:** with no known words, the box is found by the model line under it ("Opus 5.5 Medium") and
+  checked empty by select-all (`keymouse.selection`, the clipboard put back): a draft or a missed click refuses.
+  "Ctrl+Enter to queue" seen (in the window, or in a strip read across the box) queues with Ctrl+Enter.
+- **Files:** `jarvis/hands/claude_desktop.py`, `jarvis/hands/keymouse.py`, `jarvis/hands/screen.py`.
+- **Test:** `test_claude_desktop.py` the four Code tab tests; `test_hands_windows.py` "the selection is read and the
+  clipboard put back". Live (read only, nothing clicked): on the real Code tab the box was found at a point inside it.
+
+### F349 — Jarvis's web UI on another workspace hid every word of the window under its place · fixed 2026-12-07
+- **Seen:** the same 13:51 failure; read again live: 350 words read in Claude Desktop, 0 kept.
+- **Cause:** words under Jarvis's own windows are dropped (a click there would land on Jarvis), and the web UI's
+  app window counted though it was on workspace 2: Hyprland marks only minimized windows hidden. It had the same
+  place and size as Claude Desktop on workspace 1. Clicking or reading by text in any window lined up with it failed.
+- **What changed:** only Jarvis's windows on a workspace that is showing (a monitor's, or an open scratchpad) count.
+- **Files:** `jarvis/hands/screen.py`.
+- **Test:** `test_screen.py` "jarvis on another workspace hides nothing here". Live: 369 words kept.
+
+## FROM THE OWNER, 2026-12-07
+
+### F339 — Changing the character no longer changed the voice · fixed 2026-12-07
+- **Seen:** the owner picked another character and Jarvis kept speaking with the old voice; changing the voice by
+  hand worked.
+- **Cause:** "voice follows character" (D111) was done only by the bar panel (`Panel.qml` set `voice.name` itself,
+  and only when Jarvis was idle). The web deck's character picker (D253) and the phone set only
+  `companion.character`, so the voice stayed.
+- **What changed:** the daemon's `set` command switches the voice: a new `companion.character` also sets
+  `voice.name` to that character's voice (`CHARACTER_VOICES`) while `companion.voice_follows` is on, from any
+  screen. A voice picked by hand stays until the next character change. The bar panel only says the hello now.
+- **Files:** `jarvis/ipc/commands.py`, `ui/quickshell/Panel.qml`.
+- **Test:** `test_companion.py` "picking a character switches to its voice from any screen".
+
+### F340 — The core's line under the number was hard to read · fixed 2026-12-07
+- **Seen:** "READY · 2 TURNS TODAY" under the Systems number ran past the dark disc onto the lit rings, and in Ember
+  it was teal on orange, in Ice grey on silver (owner's screenshots of all four palettes).
+- **Cause:** the line was 38% of the core wide while the dark disc's inner ring is 33%, and it used each palette's
+  second colour.
+- **What changed:** the turns of today left the line (the greeting just above says them), so it reads "READY" or
+  "READY · 1 NEEDS YOU"; it is at most 28% wide and two lines, in the palette's text colour with a dark halo. The
+  words circling the outer ring are a little larger (8 instead of 7).
+- **Files:** `ui/web/src/pages/Home.vue`, `ui/web/src/components/Core.vue`.
+- **Test:** checked in the browser: the longest state line stays inside the disc in Ember.
+
+### F341 — A character's hello came seconds after the switch · fixed 2026-12-07
+- **Seen:** after picking another character (bar panel or web deck) its "Hi, I'm Panda" came late.
+- **Cause:** a voice change threw away the voice's fixed phrases and rendered all 8 again on the one voice thread,
+  and the hello waited behind them (3.9 s measured on Supertonic); reading the voice's style file also blocked the
+  daemon ~100 ms at each change (the log's "event loop was blocked").
+- **What changed:** the phrases in memory are kept per voice (keyed by voice, quality and speed) and warmed one at
+  a time, from the disk cache when the voice was used before; Supertonic's voice styles are read once. The daemon
+  says the hello right after the switch (D263). Measured: 0 ms for a voice used before, about 1 s the first time a
+  voice is ever used (the hello itself is rendered then, and kept).
+- **Files:** `jarvis/tts/supertonic.py`, `jarvis/tts/phonon.py`, `jarvis/services/speaking.py`,
+  `jarvis/services/conversation.py`, `jarvis/ipc/commands.py`, `ui/quickshell/Panel.qml`.
+- **Test:** `test_tts.py` "switching back to a voice renders nothing again"; `test_companion.py` "picking a
+  character switches to its voice from any screen" (the hello).
+
+### F342 — An API key was saved without asking, and could break secrets.env · fixed 2026-12-07
+- **Seen:** the owner asked for a "are you sure?" before a pasted key is saved.
+- **Cause:** only replacing a key that was set asked first; a failed save still said "Key saved"; and a value with
+  a line break inside would have written a second line (another key) into secrets.env.
+- **What changed:** every key asks first and shows the pasted key masked ("gsk_…9xyz (56 characters)") so a wrong
+  paste is caught; a refused save says why and keeps the key in the box. `config.set_secret` refuses a value with
+  spaces, line breaks or control letters inside, or longer than 2048 (the first-run wizard says "not saved").
+- **Files:** `ui/web/src/pages/Settings.vue`, `jarvis/core/config.py`, `jarvis/firstrun.py`.
+- **Test:** `test_core.py` "a key with a line break inside is refused".
+
+### F343 — Theme extensions repainted the web UI · fixed 2026-12-07
+- **Seen:** the owner asked that dark-mode extensions (Dark Reader and the like) can't change the deck's colours.
+- **Cause:** the page said `color-scheme: light dark` and had nothing to keep extensions out.
+- **What changed:** D264: `only dark`, the Dark Reader lock, and a guard that removes foreign stylesheets and filters.
+- **Files:** `ui/web/index.html`, `ui/web/reader.html`, `ui/web/src/theme.css`, `ui/web/src/jarvis.js`.
+- **Test:** checked in the browser: an injected stylesheet and an `invert` filter on `<html>` were removed at once,
+  the deck's own sheets and zoom stayed.
+
 ## FROM AN INSTALL REPORT, ANOTHER COMPUTER, 2026-12-06 (Omarchy, Hyprland, Chrome; Jarvis 0.1.29)
 
 Someone installed Jarvis on a fresh Omarchy laptop and wrote down every problem, with log lines. The report's group

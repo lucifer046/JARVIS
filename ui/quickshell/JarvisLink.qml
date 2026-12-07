@@ -31,6 +31,8 @@ Item {
   property bool strangerVoice: false            // the last hands-free command wasn't your voice (shown briefly)
   property int mishapCount: 0                   // counts up on every mishap (the character crashes its head) ...
   property string mishapKind: ""                // ... and says which: unheard, refused or failed
+  property int angryCount: 0                    // D269: counts up when the character should be angry ...
+  property string angryWhy: ""                  // ... and why: blocked (a dangerous command) or security (an alert)
   property bool dictating: false                // typing what you say (v1.13)
   property bool cameraOn: false                 // the hand-gesture camera is on (v1.27: the privacy indicator)
   property string answering: ""                 // the model brain answering now: claude, sonnet, groq, local
@@ -176,6 +178,8 @@ Item {
       strangerVoice = true; strangerTimer.restart()
     } else if (e.event === "mishap") {
       mishapKind = e.kind || "failed"; mishapCount += 1
+    } else if (e.event === "angry") {
+      angryWhy = e.why || "blocked"; angryCount += 1
     } else if (e.event === "confirm") {
       questions = questions.concat([{token: e.token, question: e.question}])
     } else if (e.event === "confirm_done") {

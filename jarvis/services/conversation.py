@@ -374,12 +374,14 @@ class Conversation:
 
     async def _act_rule(self, decision, origin: str) -> None:
         """One rule's action. "Click X" tries the page's tree, then OCR, then the screen agent (F39, v1.30). A screen
-        peek, and "take a screenshot" said on the phone (sent to it, not saved on the PC: D177), is screen_peek's."""
+        peek, and on the phone "take a screenshot" (sent, not saved: D177) and "what's on my screen" (sent and
+        described, F345), are screen_peek's."""
         if decision.action == "screen.click":
             await self.report(await screen_agent.click(self, decision.args, origin))
             return
-        if decision.action == "screen.peek" or (decision.action == "screenshot.take" and origin.startswith("remote:")):
-            given = decision.args if decision.action == "screen.peek" else {"send": True}
+        phone = origin.startswith("remote:")
+        if decision.action == "screen.peek" or (phone and decision.action in ("screenshot.take", "screen.describe")):
+            given = {"screen.peek": decision.args, "screenshot.take": {"send": True}}.get(decision.action, {})
             await self.report(await screen_peek.run(self, given, origin))
             return
         await self.act(Action(decision.action, decision.args, origin))
@@ -552,7 +554,7 @@ class Conversation:
         """Make a changed setting take effect (the voice now; brain settings on the next request) and tell the UIs."""
         if self.speech and key in VOICE_KEYS:
             self.speech.voice.configure(**{key.split(".")[1]: value})
-            asyncio.get_running_loop().run_in_executor(self.speech.worker, self.speech.voice.prewarm)
+            asyncio.ensure_future(speaking.prewarm(self))  # one phrase at a time: a hello can go between (F341)
         if key.startswith("brain.") and key != "brain.question_effort":  # D226: that one goes with each question
             orchestrator.settings_changed()  # the next request starts Claude with the new model / manner
         if key == "companion.show_in_shares":

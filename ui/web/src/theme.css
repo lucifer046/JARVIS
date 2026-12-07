@@ -22,7 +22,7 @@
 
 /* ---------- 1. deck tokens (Jarvis's arc cyan; the other characters in skins.css) ---------- */
 :root {
-  color-scheme: dark;
+  color-scheme: only dark;  /* F343: no browser auto-darkening on top of the deck's own dark */
   --void: #05080c;        /* the page */
   --glass: #0a1219;       /* panel fill */
   --grid: #0f1e28;        /* grid lines, empty meter cells, row dividers */

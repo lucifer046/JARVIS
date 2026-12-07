@@ -101,7 +101,7 @@ function press() {
 .s-none { stop-color: var(--signal-hi); stop-opacity: 0; }
 /* ---------- the rings ---------- */
 .thin { fill: none; stroke: var(--line); stroke-width: 1; }
-.words { fill: var(--muted); font: 500 7px var(--mono); letter-spacing: 0.18em; }
+.words { fill: var(--muted); font: 500 8px var(--mono); letter-spacing: 0.16em; }  /* F340: 7px was hard to read */
 .ticks { fill: none; stroke: var(--signal-dim); stroke-width: 8; stroke-dasharray: 0.12 0.88; }
 .blk { fill: none; stroke: var(--signal-dim); stroke-width: 22; stroke-dasharray: 8 2; }
 .blk-hi { fill: none; stroke: var(--signal-hi); stroke-width: 22; stroke-dasharray: 8 42; filter: var(--glow); }
@@ -147,5 +147,9 @@ function press() {
        pointer-events: none; text-align: center; }
 .label { font: 600 2.7cqw var(--ch); letter-spacing: 0.16em; color: var(--signal); text-transform: uppercase; }
 .value { font: 500 8.6cqw/1 var(--mono); color: var(--signal-hi); letter-spacing: -0.02em; }
-.sub { max-width: 38cqw; min-height: 2.6em; font: 500 2.6cqw/1.3 var(--mono); letter-spacing: 0.06em; color: var(--second); text-transform: uppercase; }
+/* F340: the line under the number stays inside the dark disc (its dotted ring is 33cqw across), at most two lines,
+   in the palette's text colour with a dark halo: the second colour and a wider line ran onto the lit rim */
+.sub { max-width: 28cqw; min-height: 2.6em; font: 500 2.4cqw/1.3 var(--mono); letter-spacing: 0.04em; color: var(--text);
+       text-transform: uppercase; text-shadow: 0 0 4px var(--void), 0 0 8px var(--void);
+       display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 </style>

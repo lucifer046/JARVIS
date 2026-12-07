@@ -80,6 +80,8 @@ ShellRoot {
   Connections {
     target: jarvis
     function onMishapCountChanged() { if (root.mascot.crash) root.mascot.crash(jarvis.mishapKind) }
+    // D269: angry on your behalf for a few seconds (a dangerous command blocked, a security alert)
+    function onAngryCountChanged() { if (root.mascot.anger) root.mascot.anger(jarvis.angryWhy) }
   }
   Timer {
     interval: 45000
@@ -152,7 +154,7 @@ ShellRoot {
   readonly property Item mascot: loader.item || placeholder
   Item { id: placeholder; property real u: 6; property real padX: 4; property real padTop: 6; implicitWidth: 144; implicitHeight: 108
          property Item hitbox: placeholder; property real bubbleAnchorY: 0; property string mood: "idle"
-         function poke() {} function crash(kind) {} }
+         function poke() {} function crash(kind) {} function anger(why) {} }
   Component { id: jarvisComponent; Jarvis {} }
   Component { id: pandaComponent; Panda {} }
   Component { id: owlComponent; Owl {} }

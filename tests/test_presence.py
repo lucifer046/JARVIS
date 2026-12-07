@@ -48,21 +48,47 @@ def test_the_address_is_kept_and_tailscale_or_switched_off_is_not(phone):
     assert "def" not in presence.phones()
 
 
-def test_leaving_with_the_phone_asks_once_about_the_lock(phone):
+def gate_conv(status="done"):
+    """A FakeConv whose gate runs (or, at a strict safety level, asks about) what is submitted."""
+    from jarvis.actions.gate import Outcome
+
     conv = FakeConv()
+    conv.submitted = []
+
+    async def submit(action):
+        conv.submitted.append((action.kind, action.origin))
+        return Outcome(status, "Locked." if status == "done" else "Lock the screen?", kind=action.kind)
+    conv.submit = submit
+    return conv
+
+
+def test_leaving_with_the_phone_locks_the_pc_once_and_tells_the_phone(phone):
+    """F352 (12-07 21:26): "You've left with your phone. Shall I lock the PC?" was shown on the PC that nobody was
+    at. Leaving with the phone now locks the PC through the gate, and the phone's bell says so."""
+    conv = gate_conv()
     look(conv, 1000)
     phone["answers"] = False
     look(conv, 1030)
     look(conv, 1030 + 9 * 60)
-    assert conv.asked == []  # nine quiet minutes: a sleeping phone may miss a probe or two
+    assert conv.submitted == []  # nine quiet minutes: a sleeping phone may miss a probe or two
     look(conv, 1030 + 10 * 60)
     look(conv, 1030 + 20 * 60)
-    assert conv.asked == [("session.lock", "You've left with your phone, sir. Shall I lock the PC?", "proactive")]
-    assert conv.said == []  # not said to the empty room: the question reaches the phone's bell
+    assert conv.submitted == [("session.lock", "proactive")]  # once per leaving
+    assert conv.asked == [] and conv.said == []  # no question on the PC, nothing said to the empty room
+    assert [e["title"] for e in conv.published("nudge_phone")] == [delivery.LOCKED_TITLE]
+
+
+def test_when_the_gate_asks_about_the_lock_the_phone_is_not_told_it_was_locked(phone):
+    """A safety level that asks for a lock: the gate's question goes to the phone's bell; no "locked" title."""
+    conv = gate_conv("asked")
+    phone["answers"] = False
+    look(conv, 1000)
+    look(conv, 1000 + 11 * 60)
+    assert conv.submitted == [("session.lock", "proactive")] and conv.published("nudge_phone") == []
 
 
 def test_a_locked_pc_or_no_lock_asks_nothing(phone):
-    conv = FakeConv()
+    conv = gate_conv()
     phone.update(answers=False, locked=True)
     look(conv, 1000)
     look(conv, 1000 + 11 * 60)
@@ -70,11 +96,11 @@ def test_a_locked_pc_or_no_lock_asks_nothing(phone):
     phone.update(locked=False, no_lock=1e12)  # No-lock: you keep it unlocked on purpose
     look(conv, 5000)
     look(conv, 5000 + 11 * 60)
-    assert conv.asked == []
+    assert conv.asked == [] and conv.submitted == []
 
 
 def test_back_home_after_an_hour_says_what_was_held(phone):
-    conv = FakeConv()
+    conv = gate_conv()
     phone["answers"] = False
     look(conv, 1000)
     look(conv, 1000 + 11 * 60)
@@ -86,7 +112,7 @@ def test_back_home_after_an_hour_says_what_was_held(phone):
 
 
 def test_a_short_trip_or_nothing_held_says_nothing(phone):
-    conv = FakeConv()
+    conv = gate_conv()
     phone["answers"] = False
     look(conv, 1000)
     look(conv, 1000 + 11 * 60)
@@ -98,7 +124,7 @@ def test_a_short_trip_or_nothing_held_says_nothing(phone):
 def test_at_the_pc_or_no_address_known_nothing_is_probed(phone, monkeypatch):
     probed = []
     monkeypatch.setattr(presence, "answers", lambda address: probed.append(address) or False)
-    conv = FakeConv()
+    conv = gate_conv()
     look(conv, 1000, away=False)
     assert probed == []  # at the PC = home: no probe at all
     presence._file().unlink()

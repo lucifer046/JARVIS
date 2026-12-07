@@ -152,6 +152,20 @@ def read_window(paragraphs: bool = False) -> tuple[list[Word], str]:
     return [word for word in words if not _on_overlay(word)], title
 
 
+def read_strip(x: int, y: int, w: int, h: int) -> str:
+    """The text of one line-high screen area (F348: a grey hint inside a box that a whole-window read misses)."""
+    folder = paths.folder("cache") / "screen"
+    folder.mkdir(exist_ok=True)
+    ppm, pgm = folder / f"{time.time_ns()}.ppm", folder / f"{time.time_ns()}s.pgm"
+    try:
+        _grab(x, y, w, h, ppm)
+        _prepare(ppm, pgm)
+        return tools.read(["tesseract", str(pgm), "stdout", "--psm", "7", "-l", "eng"], timeout=OCR_TIMEOUT_S)
+    finally:
+        ppm.unlink(missing_ok=True)
+        pgm.unlink(missing_ok=True)
+
+
 def parse_tsv(tsv: str, left: float, top: float, scale: float = SCALE) -> list[Word]:
     """Tesseract's TSV -> Words in screen coordinates (image pixels / scale + the area's corner)."""
     words = []
@@ -184,13 +198,17 @@ def _overlay_boxes() -> list[tuple[int, int, int, int]]:
     boxes = [(layer["x"], layer["y"], layer["w"], layer["h"]) for monitor in layers.values()
              for level in monitor.get("levels", {}).values() for layer in level
              if str(layer.get("namespace", "")).startswith(OWN_LAYER) and layer.get("namespace") not in SEE_THROUGH]
-    # F264: and Jarvis's own windows in view (the answer reader): a click there would land on Jarvis
+    # F264: and Jarvis's own windows in view (the answer reader): a click there would land on Jarvis. F349: only on
+    # a workspace that is showing; the web UI on workspace 2 hid every word of the window under its place on 1
     try:
-        clients = hyprland.ask("clients")
+        clients, monitors = hyprland.ask("clients"), hyprland.ask("monitors")
     except (tools.Unavailable, RuntimeError):
-        clients = []
+        clients, monitors = [], []
+    shown = {str((m.get(key) or {}).get("name") or "") for m in monitors if isinstance(m, dict)
+             for key in ("activeWorkspace", "specialWorkspace")} - {""}
     return boxes + [(*c["at"], *c["size"]) for c in clients if isinstance(c, dict) and _own(c)
-                    and c.get("visible", True) and not c.get("hidden") and "at" in c and "size" in c]
+                    and not c.get("hidden") and "at" in c and "size" in c
+                    and str((c.get("workspace") or {}).get("name", "")) in shown]
 
 
 def lines(words: list[Word], reading_order: bool = False) -> list[str]:

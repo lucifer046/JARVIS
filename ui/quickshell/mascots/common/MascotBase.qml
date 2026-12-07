@@ -13,9 +13,10 @@ import QtQuick
 //        textOnly, calm (fewer, slower animations)
 //   out: implicitWidth/Height, padX/padTop (where the stage starts), hitbox (an Item placed in stage
 //        coordinates, for the input mask), bubbleAnchorY, accent (the mascot's colour)
-//   fn:  poke(), cheer(), crash(kind)  (crash: the head slams onto the keyboard after a mishap; see wCrash)
+//   fn:  poke(), cheer(), crash(kind)  (crash: the head slams onto the keyboard after a mishap; see wCrash),
+//        anger(why)  (D269: angry on your behalf for a few seconds: a dangerous command blocked, a security alert)
 //   acting (read by the drawings): face, mouthShape, browAngle/browLift/browRaiseR/browShow, typing(),
-//        wHmm, wAha, wDetermined, effort; and the shared weights wHappy, wShrug, wDoze
+//        wHmm, wAha, wDetermined, effort; and the shared weights wHappy, wShrug, wDoze, wAngry
 //
 // Every pose is a sum of oscillators (driven by one clock, t) times mood weights that fade in and
 // out, so moods blend into each other instead of jumping.
@@ -67,6 +68,9 @@ Item {
   // wCrash is driven by crash() below (0 = normal, 1 = the head is down on the keyboard); crashKind says why
   property real wCrash: 0
   property string crashKind: ""     // unheard (didn't understand), refused (can't or won't), failed, stuck (froze)
+  // wAngry is driven by anger() below (0 = calm, 1 = angry); angerWhy says why: blocked or security (D269)
+  property real wAngry: 0
+  property string angerWhy: ""
   Behavior on wBreath { NumberAnimation { duration: 400 } }
   Behavior on wTall { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
   Behavior on wListen { NumberAnimation { duration: 250 } }
@@ -90,7 +94,7 @@ Item {
   // stopped once faded or asleep, so a quiet mascot costs almost nothing.
   property real t: 0
   readonly property bool lively: !off && (mood !== "idle" || pokeAnim.running || shakeAnim.running || extraLively
-                                 || crashAnim.running || wHappy > 0.01 || wShrug > 0.01 || wTall > 0.01 || wSway > 0.01 || wWork > 0.01 || wSpeak > 0.01 || wError > 0.01
+                                 || crashAnim.running || angerAnim.running || wAngry > 0.01 || wHappy > 0.01 || wShrug > 0.01 || wTall > 0.01 || wSway > 0.01 || wWork > 0.01 || wSpeak > 0.01 || wError > 0.01
                                  || wAsk > 0.01 && wAsk < 0.99)
   function tick(dt) {
     t += dt
@@ -167,6 +171,23 @@ Item {
     NumberAnimation { target: c; property: "wCrash"; to: 0; duration: 550; easing.type: Easing.OutBack }
   }
 
+  // D269: angry on your behalf: Jarvis refused something dangerous, or a security alert is being said. Never at
+  // you. A quick puff-up and a stomp, a few seconds of glaring with hands on hips, then it calms down. Shown in
+  // calm mode too (it is information), but without the stomp's shake.
+  function anger(why) {
+    if (off || asleep) return
+    angerWhy = why || "blocked"
+    happyTimer.stop()              // no smile while angry
+    angerAnim.restart()
+  }
+  SequentialAnimation {
+    id: angerAnim
+    NumberAnimation { target: c; property: "wAngry"; to: 1; duration: 180; easing.type: Easing.OutBack }
+    ScriptAction { script: if (!c.calm) shakeAnim.restart() }   // the stomp
+    PauseAnimation { duration: 2600 }
+    NumberAnimation { target: c; property: "wAngry"; to: 0; duration: 600; easing.type: Easing.InOutQuad }
+  }
+
   // A little hop when a reply starts, a happy face when a reply or a job ends, a shake on errors.
   property string lastMood: mood
   onMoodChanged: {
@@ -221,21 +242,22 @@ Item {
   // The expression every drawing shows (brows, mouth); the most urgent reason wins.
   readonly property string face: off ? "neutral"
                                : wCrash > 0.3 ? "ouch"
+                               : wAngry > 0.5 ? "angry"
                                : mood === "error" ? "worried"
                                : happy ? "happy"
                                : stranger || (awaiting && mood === "idle") ? "puzzled"
                                : working || mood === "thinking" ? workFace
                                : mood === "listening" ? "curious"
                                : asleep || drowsy || wDoze > 0.5 ? "sleepy" : "neutral"
-  // line, smile, tongue, side, o, frown, wavy (speaking opens the mouth on top of this)
+  // line, smile, tongue, side, o, frown, wavy, grit (speaking opens the mouth on top of this)
   readonly property string mouthShape: ({ happy: "smile", determined: "tongue", hmm: "side", puzzled: "side", aha: "o",
-                                          curious: "o", worried: "frown", ouch: "wavy" })[face] || "line"
+                                          curious: "o", worried: "frown", ouch: "wavy", angry: "grit" })[face] || "line"
   // Brows, eased: angle in degrees for the left brow (the right one mirrors it); + = inner end down (cross),
   // - = inner end up (worried). lift in units (+ = up); raiseR lifts the right brow only (a raised eyebrow).
   readonly property var browPose: ({ focus: [12, -0.15, 0], determined: [24, -0.3, 0], hmm: [0, 0, 0.45],
                                      aha: [-8, 0.45, 0], worried: [-20, 0.2, 0], ouch: [-24, 0.1, 0],
                                      puzzled: [-6, 0.1, 0.5], curious: [-6, 0.3, 0], happy: [-4, 0.25, 0],
-                                     sleepy: [0, -0.2, 0] })[face] || [0, 0, 0]
+                                     sleepy: [0, -0.2, 0], angry: [32, -0.4, 0] })[face] || [0, 0, 0]
   property real browAngle: browPose[0]
   property real browLift: browPose[1]
   property real browRaiseR: browPose[2]
@@ -284,11 +306,13 @@ Item {
   // Where the eyes look (-1..1): the pointer when hovered, otherwise by mood. The pointer is clamped:
   // a caller measuring from a box larger than the body (the panel's card) can report past 0..1, and
   // the eyes would leave the face.
-  readonly property real lookXTarget: hovered ? Math.max(-1, Math.min(1, (pointerX - 0.5) * 2))
+  readonly property real lookXTarget: wAngry > 0.5 ? 0                       // angry: glares straight out
+                                    : hovered ? Math.max(-1, Math.min(1, (pointerX - 0.5) * 2))
                                     : mood === "thinking" ? (osc(0.22) > 0 ? 0.8 : -0.8)
                                     : mood === "working" ? (workFace === "hmm" ? 0.6 : osc(0.35) * 0.6)
                                     : mood === "listening" ? 0 : glanceX
-  readonly property real lookYTarget: hovered ? Math.max(-1, Math.min(1, (pointerY - 0.5) * 2))
+  readonly property real lookYTarget: wAngry > 0.5 ? 0.1
+                                    : hovered ? Math.max(-1, Math.min(1, (pointerY - 0.5) * 2))
                                     : mood === "thinking" ? -0.9
                                     : mood === "working" ? (workFace === "hmm" ? -0.8 : 0.7)
                                     : mood === "listening" ? -0.35 : glanceY
@@ -300,6 +324,7 @@ Item {
   // normal, wide, focused, sleepy, closed, happy (^), x (dizzy)
   readonly property string eyeShape: off ? "closed"
                                    : mood === "error" || wCrash > 0.3 ? "x"
+                                   : wAngry > 0.5 ? "focused"         // narrowed: a glare
                                    : happy ? "happy"
                                    : wAha > 0.5 ? "wide"
                                    : asleep ? "closed"

@@ -2,9 +2,11 @@ import QtQuick
 import QtQuick.Shapes
 import "../common"
 
-// Owl (owner's request, 2026-11-17, D111): a wise round owl in warm brown, with ear tufts, a cream face
-// disc, big amber eyes behind round brass glasses, a small beak and feathered brows; purple is its colour.
-// It sits behind a little keyboard and types with its wing tips. Built on MascotBase, plain shapes only.
+// Owl (owner's request, 2026-11-17, D111; redrawn as a baby owl 2026-12-07, D268): a fluffy round owlet in warm
+// brown, with soft curled ear tufts, a heart-shaped cream face disc, big shiny amber eyes behind thin round brass
+// glasses (it is still the wise one), a little hooked beak, pink cheeks, scalloped chest feathers, feathered wings
+// and round toes; purple is its colour. It sits behind a little keyboard and types with its wing tips. Built on
+// MascotBase; the art is vector paths in stage units (common/Art.qml, common/Limb.qml), like the Panda's.
 //
 //   idle        breathes, blinks, glances around (the tufts twitch now and then)
 //   listening   sits tall, the tufts stand up, eyes wide
@@ -31,6 +33,10 @@ MascotBase {
   readonly property color amber: off ? "#9a9da4" : "#F5A623"
   readonly property color brass: off ? "#8f8a80" : "#C9A35B"
   readonly property color beak: off ? "#8f8a80" : "#E8A33D"
+  readonly property bool eyesOpen: (eyes === "normal" || eyes === "wide") && blink < 0.3
+  // the face disc: a heart of cream feathers round the eyes (an owl's disc), dipping at the top in the middle
+  readonly property string discPath: "M 8 2.9 C 8.7 2.05 11.35 1.95 11.45 4.25 C 11.55 5.95 9.8 6.65 8 6.45 "
+                                     + "C 6.2 6.65 4.45 5.95 4.55 4.25 C 4.65 1.95 7.3 2.05 8 2.9 Z"
 
   accent: "#A78BFA"
   padX: 4
@@ -74,6 +80,7 @@ MascotBase {
     if (r) { x = mix(x, 11.6, wAsk); y = mix(y, 1.6 + 0.2 * osc(2.5), wAsk) }               // scratching its head
     x = mix(x, r ? 14.8 : 1.2, wShrug); y = mix(y, 5.6 + 0.25 * osc(1.2), wShrug)           // a shrug
     x = mix(x, r ? 14.6 : 1.4, wError); y = mix(y, 5.8 + 0.8 * osc(5, r ? 0.5 : 0), wError)
+    x = mix(x, r ? 13.0 : 3.0, wAngry); y = mix(y, 9.5 + 0.15 * osc(4, r ? 0.5 : 0), wAngry)  // angry: wings on hips (D269)
     x = mix(x, r ? 12.2 : 3.8, wCrash); y = mix(y, 11.7, wCrash)                            // flat beside the keys
     x = mix(x, r ? 14.4 : 1.6, wHappy); y = mix(y, 4.6 + 0.3 * osc(3, r ? 0.5 : 0), wHappy)
     return Qt.point(x, y)
@@ -94,9 +101,9 @@ MascotBase {
       height: 0.9 * c.u
       radius: height / 2
       x: 8 * c.u - width / 2
-      y: 12.1 * c.u
+      y: 11.9 * c.u
       color: "black"
-      opacity: c.off ? 0.08 : 0.18
+      opacity: c.off ? 0.08 : 0.2
       antialiasing: true
     }
 
@@ -119,151 +126,186 @@ MascotBase {
           Translate { y: c.headDrop * c.u }
         ]
 
-        // ear tufts (the left one glows cyan while hands-free keeps the mic open)
+        // ear tufts: soft curled feathers that stand up and twitch (the left one cyan while hands-free keeps the
+        // mic open)
         Repeater {
           model: [-1, 1]
-          Shape {
+          Item {
             required property var modelData
             readonly property bool mic: modelData < 0 && c.handsFree && !c.off
-            x: (8 + modelData * 3.2) * c.u - width / 2
-            y: 0.0
-            width: 2.2 * c.u
-            height: 2.6 * c.u
-            rotation: modelData * (12 + c.tuft)
-            transformOrigin: Item.Bottom
-            preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-              fillColor: mic ? "#5FE3FF" : c.featherDark
-              strokeColor: "transparent"
-              startX: 0.2 * c.u; startY: 2.6 * c.u
-              PathLine { x: (1.1 + modelData * 0.6) * c.u; y: 0 }
-              PathLine { x: 2.0 * c.u; y: 2.6 * c.u }
+            readonly property real s: modelData   // mirror the right one
+            x: (8 + modelData * 2.75) * c.u   // the base tucked behind the head, so no edge shows
+            y: 2.65 * c.u
+            rotation: modelData * c.tuft
+            Art {
+              u: c.u
+              ShapePath {
+                fillColor: mic ? "#5FE3FF" : c.featherDark
+                strokeColor: "transparent"
+                PathSvg { path: `M ${-0.95 * s} 0.4 Q ${-0.95 * s} -1.2 ${0.45 * s} -2.3 Q ${0.15 * s} -1.3 `
+                                + `${1.0 * s} -0.85 Q ${1.05 * s} -0.2 ${0.95 * s} 0.4 Z` }
+              }
             }
           }
         }
 
-        Rectangle {   // the body: a round egg of brown feathers
-          x: 3.4 * c.u
-          y: 1.4 * c.u
-          width: 9.2 * c.u
-          height: 10.2 * c.u
-          radius: 4.6 * c.u
-          border.color: c.featherDark
-          border.width: Math.max(1, 0.18 * c.u)
-          antialiasing: true
-          gradient: Gradient {
-            GradientStop { position: 0; color: c.featherLight }
-            GradientStop { position: 0.6; color: c.feather }
-            GradientStop { position: 1; color: c.featherDark }
-          }
-        }
-        Rectangle {   // the belly, with rows of little feather marks
-          x: 5.2 * c.u
-          y: 6.6 * c.u
-          width: 5.6 * c.u
-          height: 4.8 * c.u
-          radius: 2.8 * c.u
-          color: c.belly
-          antialiasing: true
-          Repeater {
-            model: [[1.6, 1.2], [2.8, 1.2], [4.0, 1.2], [2.2, 2.3], [3.4, 2.3], [2.8, 3.4]]
-            Rectangle {
-              required property var modelData
-              width: 0.7 * c.u
-              height: 0.35 * c.u
-              radius: height / 2
-              x: modelData[0] * c.u - width / 2
-              y: modelData[1] * c.u
-              color: c.featherLight
-              opacity: 0.7
+        Art {   // the body, the chest, the face disc, a fluff on top
+          u: c.u
+          ShapePath {   // a round egg of warm feathers, lighter at the top left
+            strokeColor: c.featherDark
+            strokeWidth: 0.12
+            fillGradient: RadialGradient {
+              centerX: 6.6; centerY: 3.6; centerRadius: 9; focalX: 6.2; focalY: 3.0
+              GradientStop { position: 0; color: c.featherLight }
+              GradientStop { position: 0.55; color: c.feather }
+              GradientStop { position: 1; color: c.featherDark }
             }
+            PathSvg { path: "M 8 1.3 C 11.1 1.3 12.7 3.9 12.7 7.0 C 12.7 9.9 10.9 11.7 8 11.7 "
+                            + "C 5.1 11.7 3.3 9.9 3.3 7.0 C 3.3 3.9 4.9 1.3 8 1.3 Z" }
+          }
+          ShapePath {   // the chest: a soft pale oval
+            strokeColor: "transparent"
+            fillGradient: RadialGradient {
+              centerX: 7.6; centerY: 8.6; centerRadius: 3.6; focalX: 7.4; focalY: 8.4
+              GradientStop { position: 0; color: Qt.lighter(c.belly, 1.05) }
+              GradientStop { position: 0.75; color: c.belly }
+              GradientStop { position: 1; color: Qt.darker(c.belly, 1.08) }
+            }
+            PathSvg { path: "M 8 6.6 C 10.1 6.6 11.0 8.4 10.9 9.5 C 10.8 10.8 9.6 11.4 8 11.4 "
+                            + "C 6.4 11.4 5.2 10.8 5.1 9.5 C 5.0 8.4 5.9 6.6 8 6.6 Z" }
+          }
+          ShapePath {   // scalloped feathers on the chest: rows of little "u"s
+            fillColor: "transparent"
+            strokeColor: c.featherLight
+            strokeWidth: 0.12
+            capStyle: ShapePath.RoundCap
+            PathSvg { path: [[6.6, 8.0], [7.6, 8.0], [8.6, 8.0], [6.1, 9.0], [7.1, 9.0], [8.1, 9.0], [9.1, 9.0],
+                             [6.6, 10.0], [7.6, 10.0], [8.6, 10.0]].map(function(p) {
+                        return `M ${p[0]} ${p[1]} q 0.35 0.4 0.7 0`
+                      }).join(" ") }
+          }
+          ShapePath {   // the face disc, with a darker rim like a real owl's
+            strokeColor: Qt.darker(c.feather, 1.1)
+            strokeWidth: 0.14
+            fillGradient: RadialGradient {
+              centerX: 7.6; centerY: 3.9; centerRadius: 4.2; focalX: 7.4; focalY: 3.6
+              GradientStop { position: 0; color: Qt.lighter(c.cream, 1.04) }
+              GradientStop { position: 0.75; color: c.cream }
+              GradientStop { position: 1; color: Qt.darker(c.cream, 1.08) }
+            }
+            PathSvg { path: c.discPath }
+          }
+          ShapePath {   // red tint on errors and crashes
+            strokeColor: "transparent"
+            fillColor: Qt.rgba(1, 0.23, 0.23, 0.22 * Math.max(c.wError, c.wCrash))
+            PathSvg { path: c.discPath }
+          }
+          ShapePath {   // a baby's fluff on the crown
+            fillColor: "transparent"
+            strokeColor: c.featherLight
+            strokeWidth: 0.16
+            capStyle: ShapePath.RoundCap
+            PathSvg { path: "M 7.5 1.45 Q 7.6 0.9 7.95 0.8 M 8.05 1.4 Q 8.25 0.85 8.6 0.92" }
           }
         }
 
-        // the face disc: two cream circles round the eyes
-        Repeater {
-          model: [-1, 1]
+        // the eyes: big shiny amber eyes with large dark pupils
+        CuteEye { u: c.u; size: 1.85; sclera: c.amber; iris: "#20140B"; pupil: "black"; irisRatio: 0.66; ink: c.featherDark
+                  x: 6.45 * c.u; y: 4.25 * c.u; shape: c.eyes; blink: c.blink; lookX: c.lookX; lookY: c.lookY }
+        CuteEye { u: c.u; size: 1.85; sclera: c.amber; iris: "#20140B"; pupil: "black"; irisRatio: 0.66; ink: c.featherDark
+                  x: 9.55 * c.u; y: 4.25 * c.u; shape: c.eyes; blink: c.blink; lookX: c.lookX; lookY: c.lookY }
+        Repeater {   // a second, smaller shine low in each eye
+          model: c.eyesOpen ? [6.45, 9.55] : []
           Rectangle {
             required property var modelData
-            width: 3.6 * c.u
-            height: 3.5 * c.u
-            radius: width / 2
-            x: (8 + modelData * 1.55) * c.u - width / 2
-            y: 4.1 * c.u - height / 2
-            color: c.cream
-            antialiasing: true
-            Rectangle {   // red tint on errors and crashes
-              anchors.fill: parent
-              radius: parent.radius
-              color: "#FF3B3B"
-              opacity: 0.2 * Math.max(c.wError, c.wCrash)
-            }
-          }
-        }
-
-        CuteEye { u: c.u; size: 2.0; sclera: c.amber; iris: "#2A1A0E"; pupil: "black"; irisRatio: 0.55; ink: c.featherDark
-                  x: 6.45 * c.u; y: 4.1 * c.u; shape: c.eyes; blink: c.blink; lookX: c.lookX; lookY: c.lookY }
-        CuteEye { u: c.u; size: 2.0; sclera: c.amber; iris: "#2A1A0E"; pupil: "black"; irisRatio: 0.55; ink: c.featherDark
-                  x: 9.55 * c.u; y: 4.1 * c.u; shape: c.eyes; blink: c.blink; lookX: c.lookX; lookY: c.lookY }
-        // round brass glasses and their bridge
-        Repeater {
-          model: [-1, 1]
-          Rectangle {
-            required property var modelData
-            width: 2.7 * c.u
+            width: 0.24 * c.u
             height: width
             radius: width / 2
-            x: (8 + modelData * 1.55) * c.u - width / 2
-            y: 4.1 * c.u - height / 2
-            color: "transparent"
-            border.color: c.brass
-            border.width: Math.max(1, 0.2 * c.u)
+            x: (modelData - 0.3) * c.u - width / 2
+            y: 4.6 * c.u - height / 2
+            color: "white"
+            opacity: 0.75
             antialiasing: true
           }
         }
-        Rectangle { x: 7.6 * c.u; y: 3.8 * c.u; width: 0.8 * c.u; height: Math.max(1, 0.2 * c.u); color: c.brass }
-
-        // feathered brows above the glasses: always there, they move with the face
-        Brows { m: c; color: c.featherDark; gap: 1.6; length: 1.6; thickness: 0.4; x: 8 * c.u; y: 2.45 * c.u
-                opacity: 0.55 + 0.45 * c.browShow }
-
-        // the beak: a small hooked triangle; its lower half drops while speaking
-        Shape {
-          x: 7.35 * c.u
-          y: 5.15 * c.u
-          width: 1.3 * c.u
-          height: 1.6 * c.u
-          preferredRendererType: Shape.CurveRenderer
-          ShapePath {        // upper beak
-            fillColor: c.beak
-            strokeColor: Qt.darker(c.beak, 1.5)
-            strokeWidth: Math.max(1, 0.08 * c.u)
-            joinStyle: ShapePath.RoundJoin
-            startX: 0; startY: 0
-            PathLine { x: 1.3 * c.u; y: 0 }
-            PathLine { x: 0.65 * c.u; y: 1.0 * c.u }
-            PathLine { x: 0; y: 0 }
-          }
-          ShapePath {        // lower beak
-            fillColor: Qt.darker(c.beak, 1.15)
-            strokeColor: "transparent"
-            startX: 0.25 * c.u; startY: (0.35 + 0.6 * c.beakOpen) * c.u
-            PathLine { x: 1.05 * c.u; y: (0.35 + 0.6 * c.beakOpen) * c.u }
-            PathLine { x: 0.65 * c.u; y: (0.85 + 0.75 * c.beakOpen) * c.u }
+        Art {   // thin round brass glasses and their bridge
+          u: c.u
+          ShapePath {
+            fillColor: "transparent"
+            strokeColor: c.brass
+            strokeWidth: 0.14
+            PathSvg { path: "M 5.25 4.25 a 1.2 1.2 0 1 0 2.4 0 a 1.2 1.2 0 1 0 -2.4 0 "
+                            + "M 8.35 4.25 a 1.2 1.2 0 1 0 2.4 0 a 1.2 1.2 0 1 0 -2.4 0 M 7.65 4.05 Q 8 3.85 8.35 4.05" }
           }
         }
 
-        // feet on the ground: three orange toes each
+        // feathered brows above the glasses: always there, they move with the face
+        Brows { m: c; color: c.featherDark; gap: 1.6; length: 1.3; thickness: 0.32; x: 8 * c.u; y: 2.75 * c.u
+                opacity: 0.5 + 0.5 * c.browShow }
+        Repeater {    // pink cheeks: always a little (a baby), more when happy or straining
+          model: [-1, 1]
+          Rectangle {
+            required property var modelData
+            width: 1.05 * c.u
+            height: 0.58 * c.u
+            radius: height / 2
+            x: (8 + modelData * 2.55) * c.u - width / 2
+            y: 5.6 * c.u
+            color: "#F4A6A0"
+            opacity: c.off ? 0.1 : 0.35 + 0.4 * Math.max(c.wHappy, c.wDetermined)
+            antialiasing: true
+          }
+        }
+
+        // the beak: a little hooked upper half; the lower one drops (showing the mouth) while speaking
+        Item {
+          y: 0.55 * c.beakOpen * c.u
+          Art {
+            u: c.u
+            ShapePath {
+              fillColor: Qt.darker(c.beak, 1.15)
+              strokeColor: "transparent"
+              PathSvg { path: "M 7.6 5.45 Q 8 5.4 8.4 5.45 Q 8.25 5.95 8 6.0 Q 7.75 5.95 7.6 5.45 Z" }
+            }
+          }
+        }
+        Art {
+          u: c.u
+          ShapePath {   // the open mouth between the halves
+            strokeColor: "transparent"
+            fillColor: c.beakOpen >= 0.05 ? "#3A1E25" : "transparent"
+            PathSvg { path: "M 7.62 5.4 L 8.38 5.4 L 8.38 " + (5.45 + 0.55 * c.beakOpen) + " L 7.62 " + (5.45 + 0.55 * c.beakOpen) + " Z" }
+          }
+          ShapePath {   // the upper beak, hooked at the tip, with a shine
+            fillColor: c.beak
+            strokeColor: Qt.darker(c.beak, 1.4)
+            strokeWidth: 0.07
+            joinStyle: ShapePath.RoundJoin
+            PathSvg { path: "M 7.45 5.0 Q 8 4.8 8.55 5.0 Q 8.5 5.55 8.05 5.95 Q 7.95 6.0 7.9 5.9 Q 7.5 5.55 7.45 5.0 Z" }
+          }
+          ShapePath {
+            strokeColor: "transparent"
+            fillColor: Qt.rgba(1, 1, 1, c.off ? 0.15 : 0.4)
+            PathSvg { path: "M 7.7 5.0 Q 7.95 4.92 8.15 4.97 Q 7.95 5.08 7.7 5.0 Z" }
+          }
+        }
+
+        // feet on the ground: three round toes each
         Repeater {
           model: [-1, 1]
-          Row {
+          Item {
             required property var modelData
-            x: (8 + modelData * 1.8) * c.u - width / 2
-            y: 11.2 * c.u
-            spacing: 0.1 * c.u
-            Repeater {
-              model: 3
-              Rectangle { width: 0.45 * c.u; height: 0.8 * c.u; radius: width / 2; color: c.beak; antialiasing: true }
+            x: (8 + modelData * 1.8) * c.u
+            y: 11.55 * c.u
+            Art {
+              u: c.u
+              ShapePath {
+                fillColor: c.beak
+                strokeColor: Qt.darker(c.beak, 1.4)
+                strokeWidth: 0.07
+                PathSvg { path: "M -0.75 -0.35 a 0.27 0.42 0 1 0 0.01 0 Z M 0 -0.4 a 0.27 0.45 0 1 0 0.01 0 Z "
+                                + "M 0.75 -0.35 a 0.27 0.42 0 1 0 0.01 0 Z" }
+              }
             }
           }
         }
@@ -280,47 +322,23 @@ MascotBase {
         y: (c.wingR.y - 2.4) * c.u
       }
 
-      // the wings: a feathered arm from the shoulder to a rounded tip, in front of the body
-      Repeater {
-        model: [-1, 1]
-        Item {
-          required property var modelData
-          readonly property point p: modelData < 0 ? c.wingL : c.wingR
-          readonly property real sx: (8 + modelData * 3.8) * c.u
-          readonly property real sy: (6.6 + c.headDrop) * c.u
-          readonly property real dx: p.x * c.u - sx
-          readonly property real dy: p.y * c.u - sy
-          Rectangle {
-            width: Math.sqrt(parent.dx * parent.dx + parent.dy * parent.dy) + 0.8 * c.u
-            height: 1.7 * c.u
-            radius: height / 2
-            x: parent.sx - 0.4 * c.u
-            y: parent.sy - height / 2
-            transformOrigin: Item.Left
-            rotation: Math.atan2(parent.dy, parent.dx) * 180 / Math.PI
-            border.color: c.featherDark
-            border.width: Math.max(1, 0.14 * c.u)
-            antialiasing: true
-            gradient: Gradient {
-              orientation: Gradient.Horizontal
-              GradientStop { position: 0; color: c.feather }
-              GradientStop { position: 1; color: c.featherDark }
-            }
-          }
-        }
-      }
+      // the wings: feathered, tapered from the shoulder to a rounded tip, in front of the body
+      Limb { u: c.u; from: Qt.point(4.0, 6.9 + c.headDrop); to: c.wingL; base: 1.9; tip: 1.1; feathers: true
+             fill: c.feather; edge: c.featherDark }
+      Limb { u: c.u; from: Qt.point(12.0, 6.9 + c.headDrop); to: c.wingR; base: 1.9; tip: 1.1; feathers: true
+             fill: c.feather; edge: c.featherDark }
 
-      Reactions { m: c; halfWidth: 4.0; x: 8 * c.u; y: (1.2 + c.headDrop) * c.u }
+      Reactions { m: c; halfWidth: 4.2; x: 8 * c.u; y: (1.0 + c.headDrop) * c.u }
     }
 
-    Zzz { m: c; color: c.accent; x: 12.4 * c.u; y: 1.2 * c.u }
+    Zzz { m: c; color: c.accent; x: 12.6 * c.u; y: 1.2 * c.u }
 
     Item {   // the input area: body and wings
       id: hit
       x: 0.5 * c.u
-      y: 0.5 * c.u
+      y: 0.2 * c.u
       width: 15 * c.u
-      height: 11.5 * c.u
+      height: 11.8 * c.u
     }
   }
 }

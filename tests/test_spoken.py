@@ -66,7 +66,7 @@ def test_text_is_said_the_way_a_person_would(written, said):
 
 
 @pytest.mark.parametrize("plain", [
-    "Done.", "Yes, sir. It's 3.5 hours, until 22:30.", "I can't do that yet.", "Opening Chrome.",
+    "Done.", "Yes, sir. It's 3.5 hours, until then.", "I can't do that yet.", "Opening Chrome.",
     "It's 24/7, at 9 a.m.",
     "Sorry, I didn't catch that.", "JavaScript, YouTube and WhatsApp are open.", "Well (as you know), it's fine.",
     "Pass Summary: Matched", "thik hai, WhatsApp khol diya", "Version 1.38 is out on 12/02.",
@@ -143,3 +143,20 @@ def test_letters_the_voice_cannot_say_are_left_out_not_the_whole_clause():
     voice.style, voice.steps = None, 8
     voice._render("A message from 你好 friend.")
     assert heard == ["A message from  friend."]
+
+
+@pytest.mark.parametrize("text, said", [
+    # F353 (12-07 22:01): the summary after a call said its times as odd sounds; the voice can't read "22:00"
+    ("While you were in the call on Meet, 21:47 to 22:00.",
+     "While you were in the call on Meet, nine forty-seven PM to ten PM."),
+    ("Focus until 16:45.", "Focus until four forty-five PM."), ("from 22:01", "from ten oh one PM"),
+    ("at 9:00 PM tomorrow", "at nine PM tomorrow"), ("at 7:30 am", "at seven thirty AM"),
+    ("00:30", "twelve thirty AM"), ("12:15", "twelve fifteen PM"),
+])
+def test_clock_times_are_said_as_people_say_them(text, said):
+    assert spoken(text) == said
+
+
+@pytest.mark.parametrize("text", ["the video is at 00:12:34", "a ratio of 3:2", "version 1.10:30", "25:61"])
+def test_things_that_only_look_like_times_are_left_alone(text):
+    assert spoken(text) == text

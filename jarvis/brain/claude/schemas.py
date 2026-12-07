@@ -81,7 +81,8 @@ TOOLS = [
            "on": BOOL}, ["op"]),
     _tool("connectivity", "Turn Wi-Fi or Bluetooth on or off. Turning Wi-Fi off always asks the user first.",
           {"what": _enum("wifi", "bluetooth"), "on": BOOL}, ["what", "on"]),
-    _tool("power", "Lock the screen, sleep / shut down / restart the computer (these three always ask), set "
+    _tool("power", "Lock the screen, sleep / shut down / restart the COMPUTER (these three always ask; never for "
+          "Jarvis itself: 'restart yourself' is the user's own control words, F350), set "
           "the power profile, or No-lock mode (on: the PC never locks by itself or sleeps for some hours, so Jarvis "
           "can work while the user is away; the screensaver still runs).",
           {"op": _enum("lock", "sleep", "shutdown", "restart", "profile", "no_lock"),
@@ -280,9 +281,12 @@ TOOLS = [
           "are shown or read back to the user first; say nothing more until Jarvis reports. An "
           "agent waiting for the user is asking THEM: tell them its question and choices, then op answer with "
           "their pick. Plain 'Claude' is "
-          "the Claude Desktop app, not an agent: for it, agent = claude desktop with op read (what its open chat "
-          "shows) or op prompt (text typed into it and sent; read back first).",
-          {"op": _enum("list", "read", "show", "start", "prompt", "answer", "stop", "close", "talk"), "agent": STR,
+          "the Claude Desktop app: for it, agent = claude desktop with op read (what its open chat shows) or op "
+          "prompt (text typed into it and sent; read back first), also for 'the agent on my screen' when Claude "
+          "Desktop is in front. op copy (text = what to put on the PC's clipboard, e.g. the prompt, for the user "
+          "to paste themselves).",
+          {"op": _enum("list", "read", "show", "start", "prompt", "answer", "stop", "close", "talk", "copy"),
+           "agent": STR,
            "hint": STR, "project": STR, "task": STR, "text": STR, "off": BOOL, "workspace": STR, "choice": STR},
           ["op"]),
     _tool("escalate", "Hand a hard request (maths, code, an assignment, long analysis, step-by-step) to a "

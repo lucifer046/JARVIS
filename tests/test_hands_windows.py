@@ -48,6 +48,26 @@ def test_text_is_pasted_outside_terminals_and_the_clipboard_is_put_back(hypr, ru
     assert runner.calls == [("wtype -", "ls")]
 
 
+def test_the_selection_is_read_and_the_clipboard_put_back(hypr, runner, monkeypatch):
+    """F348: Claude Desktop's Code tab box is checked empty by select-all + copy. Nothing selected leaves the marker
+    on the clipboard (= ''), a draft replaces it; your clipboard comes back either way."""
+    board = {"text": "my old clipboard", "selected": ""}
+    monkeypatch.setattr(keymouse, "clipboard", lambda: board["text"])
+    monkeypatch.setattr(keymouse, "copy", lambda text: board.update(text=text) or "copied")
+    monkeypatch.setattr(keymouse.time, "sleep", lambda s: None)
+
+    def fake(args, timeout, stdin):
+        if args[0] == "wl-copy":
+            board["text"] = stdin
+        if args[0] == "wtype" and board["selected"]:  # Ctrl+C copies what is selected
+            board["text"] = board["selected"]
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+    monkeypatch.setattr(tools, "EXEC", fake)
+    assert keymouse.selection() == "" and board["text"] == "my old clipboard"
+    board["selected"] = "a half written prompt"
+    assert keymouse.selection() == "a half written prompt" and board["text"] == "my old clipboard"
+
+
 def test_nothing_is_typed_with_no_window_or_only_jarvis_in_front(hypr, runner):
     """F318 (12-04 14:28): "typed into the box" was said, but the text was not on the screen. With nothing in front,
     or Jarvis's own window, nothing is typed and the answer says why."""

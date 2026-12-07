@@ -55,6 +55,10 @@ def desk(monkeypatch):
     monkeypatch.setattr(keymouse, "type_text", lambda text: state["did"].append(f"type {text}"))
     monkeypatch.setattr(keymouse, "press_keys", lambda combo: state["did"].append(f"key {combo}"))
     monkeypatch.setattr(claude_desktop, "TYPE_SETTLE_S", 0)
+    state["box"] = ""  # what select-all in the clicked box finds (F348: the Code tab's empty check)
+    monkeypatch.setattr(keymouse, "selection", lambda: state["box"])
+    state["strip"] = "+ | Opus"  # what a strip across the box reads (F348: its grey hint)
+    monkeypatch.setattr(screen, "read_strip", lambda x, y, w, h: state["strip"])
     # no share is running (set through monkeypatch, so the shared state is put back exactly after the test)
     monkeypatch.setitem(share.STATE, "sharing", None)
     monkeypatch.setitem(share.STATE, "starting", False)
@@ -86,6 +90,48 @@ def test_a_draft_in_the_box_is_never_added_to(desk):
     with pytest.raises(LookupError, match="message box"):
         claude_desktop.ask("hello")
     assert not any(step.startswith(("click", "type", "key")) for step in desk["did"])
+
+
+# ---------- the Code tab (F348): its box says other words ----------
+
+# the Code tab: the chat, an empty box with words Jarvis doesn't know, and the model line under it
+CODE_TAB = [*phrase("Found the session from the phone.", 300, 300, 4), *phrase("Opus 5.5 Medium Auto", 600, 760, 9)]
+
+
+def test_the_code_tabs_box_is_found_by_the_model_line_checked_empty_and_sent(desk):
+    desk["words"] = list(CODE_TAB)
+    assert claude_desktop.ask("Fix the phone voice") == "Sent to Claude Desktop."
+    steps = desk["did"][1:]
+    assert steps[0] == f"click {600 + 16},{760 - 48}"  # three text heights above "Opus" (16 px high)
+    assert steps[1:] == ["key ctrl+a", "type Fix the phone voice", "key enter"]
+
+
+def test_a_draft_in_the_code_tabs_box_is_left_alone(desk):
+    desk["words"], desk["box"] = list(CODE_TAB), "my own half prompt"
+    with pytest.raises(LookupError, match="draft"):
+        claude_desktop.ask("hello")
+    assert not any(step.startswith("type") for step in desk["did"])
+    assert desk["did"][-1] == "key end"  # the draft is only unselected
+
+
+def test_while_claude_works_the_prompt_is_queued_with_ctrl_enter(desk):
+    desk["words"] = [*CODE_TAB[:6], *phrase("Ctrl+Enter to queue", 320, 700, 7), *CODE_TAB[6:]]
+    assert claude_desktop.ask("one more thing") == "Queued in Claude Desktop: it sends when Claude finishes."
+    assert desk["did"][-2:] == ["type one more thing", "key ctrl+enter"]
+    assert "key ctrl+a" not in desk["did"]  # the box said it is empty: no check needed
+
+
+def test_a_busy_box_found_by_place_is_read_closely_and_queued(desk):
+    """The window read misses the box's grey "Ctrl+Enter to queue"; a strip across the box alone reads it."""
+    desk["words"], desk["strip"] = list(CODE_TAB), "+ [Ctri+Enter to queue o 9"
+    assert claude_desktop.ask("one more thing").startswith("Queued")
+    assert desk["did"][-2:] == ["type one more thing", "key ctrl+enter"]
+
+
+def test_no_box_words_and_no_model_line_says_so(desk):
+    desk["words"] = CODE_TAB[:6]
+    with pytest.raises(LookupError, match="message box"):
+        claude_desktop.ask("hello")
 
 
 def test_nothing_is_typed_when_another_window_takes_the_front(desk, monkeypatch):
@@ -149,3 +195,18 @@ def test_claude_reaches_it_through_the_coding_agent_tool():
     with pytest.raises(ValueError):
         claude_tools._coding_agent({"op": "start", "agent": "claude desktop"})
     assert claude_tools._coding_agent({"op": "read", "agent": "codex"}) == ("agent.read", {"agent": "codex"})
+    # F346: "copy the prompt, I'll paste it myself" is a clipboard copy, for any agent
+    assert claude_tools._coding_agent({"op": "copy", "agent": "claude desktop", "text": "Fix it"}) == \
+        ("clipboard.copy", {"text": "Fix it"})
+
+
+def test_the_coding_desk_is_told_whether_claude_desktop_is_open_and_in_front(desk):
+    """F346: "the agent open on my screen" was taken for a Claude Code session that wasn't running."""
+    from jarvis.brain import orchestrator
+
+    desk["front"] = CLAUDE
+    assert "Claude Desktop: in front" in orchestrator.coding_snapshot()
+    desk["front"] = EDITOR
+    assert "Claude Desktop: open, not in front" in orchestrator.desktop_line()
+    desk["windows"] = [EDITOR]
+    assert orchestrator.desktop_line() == "Claude Desktop: not open"

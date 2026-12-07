@@ -34,7 +34,7 @@ from jarvis.brain.fastpath import control, hinglish, learned, rules
 from jarvis.brain.requests import SCREEN, about_screen, is_coding, is_question, is_study, needs_thought
 from jarvis.browser import profiles
 from jarvis.core import config, log
-from jarvis.hands import hyprland
+from jarvis.hands import claude_desktop, hyprland
 from jarvis.hands import tools as hand_tools
 
 logger = log.get("brain")
@@ -61,7 +61,8 @@ class Decision:
 _STATE: dict = {"claude": None, "sonnet": None, "coding": None, "groq": None, "notes": [], "target": None,
                 "answering": None, "focus": {},  # focus: name -> (text, until), see focus()
                 "untold": {"claude": [], "sonnet": []},  # what each was not told yet of the other's answers, D226
-                "desk_asked": 0.0}  # F205: until when an answer goes back to the coding desk that asked
+                "desk_asked": 0.0,  # F205: until when an answer goes back to the coding desk that asked
+                "asked": ""}  # F350: the words of the model turn in progress, for tool_actions' check
 DESK_ANSWER_S = 90  # how long the coding desk's question stays open ("which project?" ... "it's workspace 2")
 UNTOLD_EXCHANGES, UNTOLD_CHARS = 3, 2000  # D226: how much one model is told of the other's answers
 FOLLOW_UP_S = 120  # "close it" means the last window/app Jarvis acted on, for this long after the action
@@ -201,6 +202,7 @@ async def think(text: str, run_tool, hard: bool = False, picture: bytes | None =
     Raises BrainError when none could answer, or when one failed halfway (never spliced, never repeated).
     """
     reasons, limited = [], True
+    _STATE["asked"] = text
     for provider in [only] if only else router.chain(hard, coding=not hard and _to_desk(text)):
         why = router.unavailable(provider)
         if why:
@@ -385,6 +387,11 @@ def tool_actions(name: str, given: dict):
 
     The actions carry the answering brain as their origin (claude, sonnet, groq: the audit log).
     """
+    # F350: "just do restart yourself once" reached Claude, whose power tool restarted the COMPUTER. Words that
+    # restart or stop Jarvis itself never shut down or restart the machine; the error tells the brain what to say.
+    if name == "power" and given.get("op") in ("restart", "shutdown") and control.about_jarvis(_STATE["asked"]):
+        raise ValueError("Refused: the user meant Jarvis itself, not the computer. Don't touch the computer. Tell "
+                         "them to say exactly \"restart yourself\" (or \"shut yourself down\") to do that.")
     return claude_tools.to_actions(name, given, _STATE["answering"] or "claude")
 
 
@@ -474,8 +481,20 @@ def coding_snapshot(_text: str = "") -> str:
     """What the coding desk should know now (D182): the time, the agents and their states, the agent used last,
     and the latest prompts with the agents' short answers. Agents' words are data (marked untrusted)."""
     lines = agent_jobs.context()
-    return (f"<snapshot>time: {time.strftime('%A %d %B %Y, %H:%M')}\n"
+    return (f"<snapshot>time: {time.strftime('%A %d %B %Y, %H:%M')}\n{desktop_line()}\n"
             + (untrusted(lines, "coding agents") if lines else "no coding agents are running") + "</snapshot>")
+
+
+def desktop_line() -> str:
+    """F346: whether the Claude Desktop app is open and in front, for the coding desk. Without it, "the agent open on
+    my screen" was taken for a Claude Code session that wasn't running."""
+    try:
+        found = claude_desktop.window()
+    except (LookupError, hand_tools.Unavailable, RuntimeError):
+        return "Claude Desktop: not open"
+    active = hyprland.active()
+    where = "in front, on the screen now" if active and active.address == found.address else "open, not in front"
+    return f"Claude Desktop: {where} (agent = claude desktop)"
 
 
 def _front_profile(window) -> str:

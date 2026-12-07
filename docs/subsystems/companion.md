@@ -231,6 +231,16 @@ faded; sleep animation optional (Auren: ~6 %). Nothing animates while the charac
 - **The characters:** Jarvis (unchanged drawing), **Panda**, **Owl** and **Penguin**, one folder each in `ui/quickshell/mascots/`,
   all on `MascotBase` with every §3.2 pose. Auren, Veyra and the plain orb moved to `archive/mascots/`; a saved `auren`, `veyra`
   or `orb` shows Jarvis. Voices with "voice follows character": Jarvis M1, Panda F1, Owl M3, Penguin F3.
+- **Panda, Owl and Penguin as baby animals (D268, 2026-12-07):** redrawn as vector paths in stage units (`Art` in `Panda.qml`, QtQuick.Shapes,
+  scaled to pixels): a big fluffy head, drooping teardrop patches with shiny dark eyes, a muzzle with a button nose, an "ω"
+  smile at rest and an open smile when happy, a black shoulder band, feet and paws with pink pads. No image files: Quickshell
+  serves only the QML it finds, and each part has to move. The bar's 16 px `MiniMascot` keeps its pixel characters.
+  The **Owl** and **Penguin** followed the same day the same way: shared `common/Art.qml` and `common/Limb.qml` (tapered
+  flippers and wings); the Owl keeps its glasses and tufts (the left tuft is the hands-free marker), the Penguin its scarf
+  (the cyan dot on it is the marker).
+- **Angry on your behalf (D269):** `MascotBase.anger(why)` (about 3 s): brows down, a glare, gritted teeth, a red anger mark
+  and steam, hands on hips; Jarvis's LED eyes go red and slant. Sent as the bus event `angry` when the gate blocks something
+  Jarvis never does (`Outcome.blocked`: no head-crash then) or a security alert is said. Never at the owner.
 - **Acting** (`MascotBase`, read by every drawing): `face` (focus, determined, hmm, aha while working; hmm/aha while thinking; worried,
   puzzled, curious, happy, sleepy, ouch otherwise), `mouthShape`, the brow pose, `typing()` (typing speed follows the face),
   `wHmm` (paw to the chin), `wAha`, `wDetermined`, `effort` (sweat). Calm mode keeps one face.
