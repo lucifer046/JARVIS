@@ -1,0 +1,21 @@
+{
+  "name": "jarvis-website",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT OR GPL-3.0-only",
+  "description": "Jarvis's public website (Vue 3 + Vue Router + Vite), published to GitHub Pages.",
+  "type": "module",
+  "scripts": {
+    "build": "vite build && vite build --ssr src/entry-server.js --outDir dist-ssr && node prerender.js",
+    "dev": "vite"
+  },
+  "dependencies": {
+    "markdown-it": "15.0.3",
+    "vue": "3.5.45",
+    "vue-router": "4.6.5"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "6.0.11",
+    "vite": "8.3.8"
+  }
+}

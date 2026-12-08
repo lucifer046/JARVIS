@@ -2,28 +2,62 @@
 
 ## Supported versions
 
-Only the newest release gets security fixes. Jarvis checks GitHub for a new version every 6 hours and asks before
-installing it, so staying current takes one "yes".
+Only the newest published release gets security fixes: see [Releases](https://github.com/lucifer046/JARVIS/releases/latest).
+Jarvis checks GitHub's releases every 6 hours and tells you when one is ready, on the PC and in the phone app, so
+staying current takes one press of Install.
 
 | Version | Supported |
 |---|---|
-| 0.1.29 (latest) | yes |
-| older | no |
+| The latest release | yes |
+| Any older release | no |
 
 ## Reporting a vulnerability
 
 Please report security problems **privately**: on GitHub, open the repository's **Security** tab and choose
 **Report a vulnerability**. Don't open a public issue. Include what you found, how to reproduce it, and what an
-attacker could do with it. You will get an answer as soon as possible.
+attacker could do with it. You will get an answer as soon as possible, and the fix ships in the next release.
 
 ## How Jarvis protects you
 
-- **One safety gate.** Every action that changes the computer is checked, confirmed when risky, verified and written
-  to an audit log. Deleting system files, killing processes and `sudo` are never done.
-- **Your data stays local.** Settings, history, memories and keys live in `~/.jarvis/` with private permissions.
-  API keys go in the system keyring or a `0600` file and are never logged.
-- **Local web UI only.** The web UI listens on `localhost` with a login token and a strict Content Security Policy.
-- **Phone access is off by default.** When on, it listens only on your Wi-Fi and Tailscale addresses, needs a paired
-  phone, and risky requests need the owner's fingerprint.
-- **Browser control is opt-in per Chrome profile** and changes only tabs Jarvis opened. Passwords, card numbers and
-  one-time codes are never typed.
+### Actions
+- **One safety gate.** Every action that changes the computer, whether it comes from an instant rule or from any AI,
+  is checked, confirmed when risky, run, verified and written to an audit log. You choose how careful it is (ask,
+  task or free); only you can change that, never an action.
+- **Always asks:** deleting or moving your files, and clicks that spend money. A spoken yes while music or a video
+  plays doesn't count: press Super+Y instead.
+- **Never done:** deleting system files, killing processes, `sudo`, buying anything. Jarvis never types passwords,
+  card numbers or one-time codes.
+- **Undo and stop.** The last 10 changes from the last 5 minutes can be undone; Super+A stops speech, Claude, the
+  request and the microphone at once.
+
+### Your data
+- **Stays on your PC.** Settings, history, memories, logs and keys live in `~/.jarvis/`, written readable by you only.
+  API keys go in the system keyring or `~/.jarvis/config/secrets.env` (`0600`) and are never written to a log.
+- **What leaves it:** your voice while you talk (to AssemblyAI and Groq), requests the instant rules can't handle (to
+  Claude, through your own Claude Code login), and a picture of your screen only when you allow it. Pictures of the
+  screen are kept in memory and never written to the audit log.
+
+### Connections
+- **The web UI is local only.** It listens on `127.0.0.1` and `::1`, accepts only its own host names (which blocks
+  DNS rebinding), needs a login token, and sends a strict Content Security Policy.
+- **The local socket** (`$XDG_RUNTIME_DIR/jarvis/jarvis.sock`) that the bar panel, the overlay and `jarvis ctl` use
+  is readable and writable by you only.
+- **Phone access is off by default.** When on, it listens only on your home Wi-Fi and Tailscale addresses, never the
+  open internet; a phone must be paired (a QR code valid for 2 minutes and the same 6 digits on both screens); and
+  a yes to a risky action, or an owner-only change, from the phone needs your fingerprint.
+- **Browser control is opt-in per Chrome profile** and acts only in tabs Jarvis opened itself. WhatsApp replies are
+  sent only after your yes.
+
+### Updates and removal
+- **Updates come only from published releases** on GitHub, never from whatever was pushed last. The PC moves to
+  exactly the released commit and never touches a copy with your own changes; if a new version doesn't start, the
+  old one comes back by itself (`jarvis update --rollback` goes back by hand).
+- **The phone app checks every download** against the release's SHA-256 checksum and never installs one that doesn't
+  match; Android always asks before installing.
+- **Only you can uninstall.** `jarvis uninstall` runs only in your own terminal, asks you to type `uninstall jarvis`
+  and then for your password; Jarvis can't run it, not even when asked.
+
+### The project
+- **Nothing personal in the repository.** A privacy check runs before every commit and push and refuses one that
+  contains the owner's names, contacts or other personal details.
+- **The website loads nothing from other servers:** no CDN, no outside fonts, no trackers.

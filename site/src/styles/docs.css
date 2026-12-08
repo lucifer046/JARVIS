@@ -1,0 +1,82 @@
+/* The docs reader's styles (/docs/<name>, pages/Doc.vue, D284), on top of site.css: the list of documents on the left, the
+   document in the middle, "On this page" on the right. The document's own Markdown is drawn by src/docs.js into
+   .prose, so these rules style plain tags (h2, p, table, blockquote, details ...) inside it.
+   Sections: 1. layout  2. side lists  3. the document  4. small screens */
+
+/* ---------- 1. layout ---------- */
+.reader { display: grid; grid-template-columns: 210px minmax(0, 1fr) 220px; gap: 48px; align-items: start;
+          max-width: var(--wide); margin: 0 auto; padding: 48px var(--gutter) 0; }
+.doc-side, .doc-toc { position: sticky; top: calc(var(--bar) + 24px); max-height: calc(100vh / var(--z, 1) - var(--bar) - 48px);
+                      overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.doc-toc[hidden] { display: none; }
+
+/* ---------- 2. side lists ---------- */
+.doc-side h4, .doc-toc h4 { margin-bottom: 12px; }
+.doc-side nav { display: flex; flex-direction: column; }
+.doc-side .doc-group { margin: 16px 0 6px; font: 500 11px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--second); }
+.doc-side .doc-group:first-child { margin-top: 0; }
+/* a line per document, and per section: a thin rule on the left that lights for the one shown */
+.doc-side a, .doc-toc a { display: block; padding: 5px 0 5px 12px; border-left: 1px solid var(--line); color: var(--muted);
+                          font-size: 14px; line-height: 1.4; text-decoration: none; transition: color 0.2s, border-color 0.2s; }
+.doc-side a:hover, .doc-toc a:hover { color: var(--text); border-color: var(--signal-dim); }
+.doc-side a[aria-current], .doc-toc a[aria-current] { color: var(--signal-hi); border-color: var(--signal); }
+.doc-toc ol { margin: 0; padding: 0; list-style: none; }
+
+/* ---------- 3. the document ---------- */
+.doc > h1 { margin-bottom: 10px; font-size: clamp(32px, 4vw, 48px); letter-spacing: -0.02em; }
+.doc-meta { padding-bottom: 22px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.doc-meta a { color: var(--muted); }
+.prose { max-width: 80ch; padding-bottom: 20px; color: var(--muted); font-size: 16px; }
+.prose > * + * { margin-top: 14px; }
+.prose h2 { margin-top: 48px; padding-top: 22px; border-top: 1px solid var(--grid); font-size: 26px; }
+.prose > h2:first-child { margin-top: 28px; padding-top: 0; border-top: 0; }  /* the header's rule is just above */
+.prose h3 { margin-top: 32px; font-size: 19px; }
+.prose h4 { margin-top: 24px; }
+.prose :is(h2, h3, h4) + * { margin-top: 12px; }
+.prose strong { color: var(--text); font-weight: 600; }
+.prose ul, .prose ol { padding-left: 22px; }
+.prose li + li { margin-top: 6px; }
+.prose li > p + p { margin-top: 8px; }
+.prose hr { margin: 36px 0; border: 0; border-top: 1px solid var(--line); }
+.prose hr:has(+ h2) { display: none; }  /* a section's h2 already has its rule: no second line above it */
+.prose img { max-width: 100%; height: auto; }
+.prose blockquote { margin: 18px 0; padding: 10px 16px; border-left: 2px solid var(--signal); background: color-mix(in srgb, var(--glass) 70%, transparent); }
+.prose .cmd { margin-top: 16px; }
+.prose .cmd pre { font-size: 13px; }
+.prose :not(pre) > code { padding: 1px 5px; background: var(--grid); border: 1px solid var(--line); }
+/* tables: ruled rows; a wide one scrolls inside its own box instead of widening the page */
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.prose table { margin: 0; font-size: 14px; }
+.prose th, .prose td { padding: 9px 12px; }
+.prose th { width: auto; padding-left: 12px; background: var(--glass); color: var(--signal-hi); }
+.prose tr:first-child th { border-top: 0; }
+/* a folded part (the README's "Run from a clone"), drawn like the install guide's */
+.prose details { padding: 0 16px; border: 1px solid var(--line); }
+.prose details[open] { padding-bottom: 16px; }
+.prose summary { padding: 12px 0; cursor: pointer; color: var(--signal); }
+.prose details > * + * { margin-top: 12px; }
+/* a license is plain text */
+.prose .plain { margin: 0; white-space: pre-wrap; font-size: 13px; line-height: 1.6; color: var(--muted); }
+
+/* ---------- 4. small screens ---------- */
+@media (max-width: 1180px) {
+  /* no room for "On this page": the document and the list only */
+  .reader { grid-template-columns: 200px minmax(0, 1fr); gap: 40px; }
+  .doc-toc { display: none; }
+}
+@media (max-width: 820px) {
+  /* one column: the list of documents becomes a row of links above the document */
+  .reader { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-top: 32px; }
+  .doc-side { position: static; max-height: none; }
+  .doc-side nav { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+  .doc-side .doc-group { display: none; }
+  .doc-side a { padding: 4px 10px; border: 1px solid var(--line); font-size: 13px; }
+  .doc-side a[aria-current] { border-color: var(--signal); }
+  .prose h2 { font-size: 22px; }
+}
+@media (max-width: 560px) {
+  /* site.css turns tables into a list on a phone; the reader keeps real tables and lets them scroll */
+  .prose table { display: table; width: max-content; min-width: 100%; }
+  .prose tbody { display: table-row-group; } .prose thead { display: table-header-group; }
+  .prose tr { display: table-row; } .prose :is(th, td) { display: table-cell; width: auto; }
+}

@@ -12,7 +12,9 @@ itself is never in the repository: your WhatsApp community, its groups and peopl
 important people and your own study words (config.toml), your Chrome profiles' names, your home folder's path, this
 computer's network addresses, your API keys and web UI token, and anything you add to
 ~/.jarvis/config/private-words.txt (one per line: your e-mail, real name, nicknames …; "!word" = never flag it).
-Fancy-font names (𝑮𝒓𝒐𝒖𝒑) are matched as plain letters. Private files (*.private.*, secrets.env, .env) are refused
+Fancy-font names (𝑮𝒓𝒐𝒖𝒑) are matched as plain letters. The exact text in PUBLIC_TEXT below is what the owner
+chose to publish (D287: the developer's links on the website); a private word inside it is not flagged, and the same
+word anywhere else still is. Private files (*.private.*, secrets.env, .env) are refused
 by name. A finding shows where and what kind, and only the first letters of the word, so the word itself never
 lands in a log or a transcript.
 Standard library only (and jarvis/core/paths.py, which is too), like update.py: it runs from a git hook.
@@ -38,6 +40,10 @@ MIN_LEN = 4  # shorter words would flag ordinary text
 PRIVATE_FILES = re.compile(r"(^|/)([^/]*\.private\.[^/]*|secrets\.env|\.env(\.[^/]*)?)$")
 GROUP_ENDING = re.compile(r"\s*[•|·-]?\s*\d{4}\s*[-–]\s*\d{2,4}\s*$")  # "• 2026–27": the year, not the name
 HOOKS = {"pre-commit": "", "commit-msg": ' --message "$1"', "pre-push": " --push"}
+# D287: text the owner chose to make public, exactly as written: the developer's LinkedIn address on the website
+# (site/src/App.vue). Whole addresses only, never a part of one (a part would let near copies through). Keep this
+# list to links the owner asked for, and nothing else.
+PUBLIC_TEXT = ("https://www.linkedin.com/in/divya-prakash-5b564b273/",)
 
 
 # ---------- what is yours (read from ~/.jarvis at check time) ----------
@@ -164,8 +170,12 @@ def findings(text: str, where: str, words: dict[str, str], pattern) -> list[str]
     if pattern is None:
         return []
     found = []
+    public = [plain(t) for t in PUBLIC_TEXT]
     for number, line in enumerate(text.splitlines(), 1):
-        for hit in pattern.finditer(plain(line)):
+        line = plain(line)
+        for allowed in public:  # the owner's approved public text is blanked out before looking (D287)
+            line = line.replace(allowed, " ")
+        for hit in pattern.finditer(line):
             word = hit.group(0)
             found.append(f"{where}:{number}: {words.get(word, 'a private word')} ({word[:2]}…)")
     return found

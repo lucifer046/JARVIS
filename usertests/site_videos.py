@@ -6,7 +6,7 @@
   python usertests/videos.py phone           build the phone app's demo copy, film it (needs voices)
   python usertests/videos.py bot             film the hover bot (over a frame of the desktop demo, if filmed)
   python usertests/videos.py encode          the filmed videos -> <work>/out (AV1, H.264, posters)
-  --install    after encoding, copy the files into site/video/ (then look: python usertests/site.py --open)
+  --install    after encoding, copy the files into site/public/video/ (then look: python usertests/site.py --open)
   --work DIR   working files (default ~/.jarvis/cache/site-videos: masters, the phone build, browser profiles)
 
 Nothing appears on your screen and your Jarvis is not touched: everything is filmed on a hidden sandbox desktop (a
@@ -33,7 +33,7 @@ from jarvis.core import paths  # noqa: E402
 from usertests.videos import desk, encode, phone_build, scenes, voices  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-SITE_VIDEO = ROOT / "site" / "video"
+SITE_VIDEO = ROOT / "site" / "public" / "video"
 # scene -> (the website's file name, width, the poster's moment in seconds)
 FILES = {
     "desktop": ("jarvis-demo", 1920, 9.0),
@@ -76,7 +76,7 @@ def main() -> int:
     """Parse the options, run the steps in order, say where the results are."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("step", choices=["all", "voices", "desktop", "phone", "bot", "encode"])
-    parser.add_argument("--install", action="store_true", help="copy the encoded files into site/video/")
+    parser.add_argument("--install", action="store_true", help="copy the encoded files into site/public/video/")
     parser.add_argument("--work", type=Path, help="the working folder (default ~/.jarvis/cache/site-videos)")
     args = parser.parse_args()
     # 1. folders, taken before the deck's sandbox changes JARVIS_HOME for this process
