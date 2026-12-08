@@ -619,7 +619,7 @@ wheels = [
 
 [[package]]
 name = "jarvis"
-version = "0.1.40"
+version = "0.1.42"
 source = { editable = "." }
 default-groups = ["dev", "eval"]
 dependencies = [
