@@ -53,7 +53,7 @@ a **Check**. More detail on every step: the **[User manual → Getting started](
 | [4](#step-4-the-first-run-wizard) | The first-run wizard | your keys and a microphone test |
 | [5](#step-5-the-browser) | The browser *(recommended)* | websites, Gmail, Meet, research |
 | [6](#step-6-whatsapp-optional) | WhatsApp *(optional)* | the WhatsApp assistant |
-| [7](#step-7-the-phone-app-and-tailscale-optional) | The phone app and Tailscale *(optional)* | Jarvis on your phone, at home and away |
+| [7](#step-7-the-phone-app-and-tailscale-optional) | The phone app and Tailscale *(optional)* | Jarvis on your phone; Tailscale only to use it away from home |
 
 **You'll need:** an Omarchy laptop with a microphone and internet; a Claude account on a paid plan (Pro or Max);
 free accounts at AssemblyAI and Groq; Google Chrome (for steps 5 and 6); an Android phone (for step 7).
@@ -165,6 +165,16 @@ The Android app talks to Jarvis, types, browses your PC's files, takes screensho
 your fingerprint. It reaches the PC over your **home Wi-Fi**, or from anywhere through **Tailscale** (a private
 network between your own devices). It never goes over the open internet.
 
+**Do you need Tailscale?** Only if you want to use Jarvis from your phone away from the PC's network.
+
+| Where you use the phone | What to install | Steps |
+|---|---|---|
+| **On the same Wi-Fi as the PC** (at home, in the same office) | The Jarvis app only | 7a and 7b |
+| **Anywhere else** (mobile data, another Wi-Fi, travelling) | The Jarvis app **and** Tailscale, on the PC and the phone | 7a, 7b, 7c and 7d |
+
+You can start with the same Wi-Fi and add Tailscale later without pairing again: once both have Tailscale, open
+the app once on the same Wi-Fi as the PC and it learns the PC's Tailscale address by itself.
+
 #### 7a. Install the app
 
 On the phone (Android 11 or newer, 64-bit, with a fingerprint set up), download
@@ -181,7 +191,11 @@ Phone access is **off** until you turn it on. On the PC:
    in** on the PC.
 
 **Check:** the phone is listed under **Paired phones** with a lit light, and the app shows Jarvis's state. This
-works on your home Wi-Fi straight away; for mobile data and other Wi-Fi, set up Tailscale (7c and 7d).
+works on your home Wi-Fi straight away. **Only using it on the same Wi-Fi? You're done:** skip 7c and 7d. To use it
+on mobile data or another Wi-Fi, set up Tailscale (7c and 7d).
+
+**Updates:** the app updates itself. When a new release is out, it shows **Update** on Home (and in Settings → App →
+Updates); tap it and Android asks you to confirm. Your pairing and settings stay.
 
 #### 7c. Tailscale on the PC
 
