@@ -1,0 +1,35 @@
+# Jarvis
+
+> Jarvis is a free, open-source voice assistant for Linux, built for Omarchy (Arch Linux with Hyprland). Press
+> Super+Z and speak: it runs your desktop, your own Google Chrome, WhatsApp and an Android app, answers out loud
+> in about 0.6 seconds, and asks you before anything risky. Known commands run instantly with no AI; everything
+> else goes to Claude through the user's own Claude Code login. Dual licensed MIT or GPL-3.0.
+
+Jarvis hears every request with two speech engines (AssemblyAI and Groq Whisper; English, Hindi and Hinglish),
+speaks with a voice that runs on the user's own CPU, and sends every change through one safety gate with three
+levels (ask, task, free), undo for the last 10 changes, Super+A to stop everything, and an audit log. Install with
+one command: `curl -fsSL https://raw.githubusercontent.com/lucifer046/JARVIS/main/install.sh | bash`.
+
+## Start here
+
+- [Home](https://lucifer046.github.io/JARVIS/): what Jarvis is, the demo videos, the main features
+- [Features](https://lucifer046.github.io/JARVIS/features/): the nine areas, the safety gate, where data goes
+- [Install guide](https://lucifer046.github.io/JARVIS/install/): every step, each with a check
+- [Download](https://lucifer046.github.io/JARVIS/download/): the installer, the Android app, the source, a container image
+- [Everyday use](https://lucifer046.github.io/JARVIS/use/): the first five minutes; start, stop, update, uninstall
+- [Help](https://lucifer046.github.io/JARVIS/help/): common problems and their fixes
+
+## Docs
+
+- [README and setup guide](https://raw.githubusercontent.com/lucifer046/JARVIS/main/README.md): what Jarvis is and the full setup
+- [User manual](https://raw.githubusercontent.com/lucifer046/JARVIS/main/docs/USER-MANUAL.md): how to use every part, with what to say
+- [Features](https://raw.githubusercontent.com/lucifer046/JARVIS/main/docs/FEATURES.md): everything Jarvis can do, area by area
+- [Security](https://raw.githubusercontent.com/lucifer046/JARVIS/main/SECURITY.md): how Jarvis protects you, and how to report a problem
+- [Changelog](https://raw.githubusercontent.com/lucifer046/JARVIS/main/CHANGELOG.md): what changed in each release
+- [Everything in one file](https://lucifer046.github.io/JARVIS/llms-full.txt): the README, the feature list and the user manual
+
+## Optional
+
+- [Source code](https://github.com/lucifer046/JARVIS): the repository on GitHub
+- [Releases](https://github.com/lucifer046/JARVIS/releases): every version and the Android APK
+- [Contributing](https://raw.githubusercontent.com/lucifer046/JARVIS/main/CONTRIBUTING.md): how to help

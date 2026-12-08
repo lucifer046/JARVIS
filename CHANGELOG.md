@@ -6,7 +6,19 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 ## [Unreleased]
 
 ### Added
-- **A website** at lucifer046.github.io/JARVIS: what Jarvis does, the safety gate, every download (the Android app, the source code, the container image), the whole install guide with copy buttons, everyday commands and troubleshooting. Published from `site/` by GitHub Actions.
+- **A website** at lucifer046.github.io/JARVIS: a home page with the demo videos and the main features, and a page
+  each for the features and the safety gate, the whole install guide with copy buttons, every download (the Android
+  app, the source code, the container image), everyday use and troubleshooting. The README, the user manual, the
+  feature list, the changelog and the community documents can be read on it too. The home page opens with a JARVIS
+  wordmark whose letters outline when you point at them and jump when clicked. Every page credits the developer, with
+  links to GitHub, LinkedIn and Instagram.
+- **The website can be found by search engines and AI tools:** every page is built as real HTML with its own title,
+  description and preview, with a sitemap, structured data and an `llms.txt`; a new link-preview picture (98 KB). Published from `site/` by GitHub
+  Actions.
+
+### Changed
+- **SECURITY.md** describes today's protections: updates only from published releases, the phone app's checksum
+  check, fingerprint approvals, pairing, uninstall only by you, and the privacy check.
 
 ## [0.1.42] - 2026-12-08
 

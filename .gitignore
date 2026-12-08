@@ -44,3 +44,4 @@ graphify-out/
 # tools' own working folders (notes, browser logs): local only, also in a fresh clone (D247)
 .superpowers/
 .playwright-mcp/
+dist-ssr/

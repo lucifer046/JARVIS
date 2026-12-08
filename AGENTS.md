@@ -35,8 +35,8 @@ run.py              what you type to start Jarvis: python run.py  (sets up + res
 main.py             the main orchestrator: starts each part in order and connects them
 update.py           updates from GitHub's main, with a rollback (v1.29, D238); install.sh: the one-command install (D239);
                     uninstall.sh: removes Jarvis, keeps ~/.jarvis, only you in a terminal (v1.40, D272)
-site/               the public website on GitHub Pages (D281): static HTML, CSS and JS, no build; published by
-                    .github/workflows/pages.yml
+site/               the public website on GitHub Pages (D281, D284): a Vue app with a route per page, built
+                    by Vite and published by .github/workflows/pages.yml
 mobile/             the Android phone app (Flutter; v1.31, D163, D166): talks to the PC only through ipc/phone.py
 jarvis/
 ├─ cli.py           all commands (firstrun.py: doctor and the first-run wizard, v1.29)
@@ -51,14 +51,21 @@ jarvis/
    ├─ fastpath/  claude/      one subfolder per brain (v1 answers with Claude only, D181)
 ```
 - **Phone app** (`mobile/`, D163, D166): the Flutter Android app, Flutter's own layout inside (`lib/`, `android/`, `test/`). Dart and Kotlin files follow the same comment and size rules as Python. It talks to the PC only through `jarvis/ipc/phone.py`'s API and holds no logic of its own. Checks: `flutter analyze` and `flutter test` (`python usertests/phone_app.py`).
-- **Website** (`site/`, D281): one static page, plain HTML, CSS and JS with no build, no framework and no CDN; the Ice
-  palette's colours copied from `ui/web/src/skins.css`, the core and the panels' motion from `Core.vue` and
-  `Panel.vue` (keep them in step by hand), the icon is the phone app's launcher icon, fonts from `site/fonts/`; every
-  path relative (it is served under `/JARVIS/`). No sideways scroll at any width from 320 px up; past 1440 px the
+- **Website** (`site/`, D281, D284): a Vue 3 app like the web UI (Vue, Vue Router and markdown-it only; Vite,
+  `npm run build` into `site/dist`, which the Pages workflow publishes). One page per route in `src/router.js`
+  (`src/pages/`), the one top bar and footer in `src/App.vue`; clean addresses under `/JARVIS/` (the build copies
+  index.html to 404.html for Pages). The docs reader `/docs/<name>` shows the repository's own documents from main
+  (`src/docs.js` lists them). No CDN, no outside fonts, no trackers; files in `public/` are addressed through
+  `import.meta.env.BASE_URL`, never a relative path (it breaks on /docs/x). Every page is prerendered by the build
+  (`prerender.js`, D288) for search engines and AI crawlers: a new page goes in `src/meta.js` (address, title,
+  description) and `src/router.js`; code that touches `window` or `document` must not run while the build draws a
+  page (only in `onMounted`, or guarded). The link-preview picture is `public/img/og.jpg` (under 100 KB): when the
+  hero changes a lot, make it again with `python usertests/site_og.py --install`. The Ice palette's colours copied from
+  `ui/web/src/skins.css`, the core and the panels' motion from `Core.vue` and `Panel.vue` (keep them in step by
+  hand), the icon is the phone app's launcher icon, fonts in `site/src/assets/fonts/`. No sideways scroll at any width from 320 px up; past 1440 px the
   page zooms (`--z`) so it keeps its proportions, and a height in `vh` is divided by `var(--z)`.
-  The demo videos in `site/video/` (D282) show made-up data only, never yours; when the UI changes a lot, film them
-  again with `python usertests/site_videos.py all --install` (D283; the story is in `usertests/videos/`). The README is the reference: when its setup changes, change the page in the same commit.
-  Check: `python usertests/site.py --open`.
+  The demo videos in `site/public/video/` (D282) show made-up data only, never yours; when the UI changes a lot, film them
+  again with `python usertests/site_videos.py all --install` (D283; the story is in `usertests/videos/`). The README is the reference: when its setup changes, change the Install page (`src/pages/Install.vue`) in the same commit. Check: `python usertests/site.py --open`.
 - `run.py`, `setup.py` and `update.py` use only the standard library (they run before anything is installed, or while
   the libraries change). `main.py` is where every part is started and wired together; new parts are connected there, not in `run.py`.
 - **Web UI** (`ui/web/`): Vue 3 single-file components; the command-deck look (D253): dark only, colours only from the tokens in `src/theme.css` and the four character palettes in `src/skins.css`; panels through `components/Panel.vue`, motion through `src/motion.js`; every animation must respect `prefers-reduced-motion`; never `v-html` or innerHTML with daemon data (one exception, D214: the answer reader's `src/answer.js` output); no inline scripts, CDNs or outside fonts (the daemon's CSP forbids them); one layout on every screen (D257): the deck is drawn for a 1420 x 860 window and zoomed to fit (`--z`), so a height in `vh` is divided by `var(--z)` and a measured box by the zoom; cards side by side are as tall as each other (grids stretch, never `align-items: start`); a time is picked with `components/TimeField.vue`, never the browser's `<input type="time">` (D260); a choice from a list with `components/Dropdown.vue`, never the browser's `<select>` (D275). Rebuild with `npm run build` in `ui/web` (setup.py does it).
@@ -73,6 +80,7 @@ jarvis/
 - Never commit or log secrets. API keys go in the keyring or in `~/.jarvis/config/secrets.env` (permissions `0600`).
 - Tests use a temporary `JARVIS_HOME` and must never touch the real `~/.jarvis/`.
 - **Nothing personal in the repository (D243, D247).** The repo is public: no real names, contacts, WhatsApp communities or groups, Chrome profile names, courses, places, addresses, device ids, meeting codes, phone numbers, emails or quotes of the owner's words or messages in code, comments, tests, docs or commit messages. Use made-up examples (Rekha Verma, Rahul, IIKT, Tech Wing, Design Team, 192.168.1.x). Defaults stay generic; the owner's own values live in `~/.jarvis/config/`. Commits use the GitHub no-reply email.
+- **The one exception (D287):** the website's "Built by" panel links the developer's GitHub, LinkedIn and Instagram, as the owner chose. The privacy check lets through only the exact text listed in `PUBLIC_TEXT` (`privacy_check.py`); never add to that list without the owner asking.
 - **When a bug comes from the owner's logs (D247),** write it twice: in `docs/fixes/BUGS.private.md` with the real words, names and times (never committed: `*.private.*` is in .gitignore), and in `docs/fixes/BUGS.md` with the same bug, cause and fix but made-up names and quotes. Tests and comments use the made-up version.
 - **The privacy check (D247)** runs before every commit and push (`privacy_check.py`; `python setup.py` or `python privacy_check.py --install` sets up the git hooks). It reads what is personal from `~/.jarvis` at check time and refuses a commit that contains any of it, or a private file. Never bypass it (`--no-verify`): replace the detail instead. `python privacy_check.py --all` checks the whole project.
 
@@ -107,8 +115,30 @@ jarvis/
 - **Never add Claude (or any AI tool) as a co-author.** No `Co-Authored-By: Claude …` line, no "Generated with Claude Code" line, no other AI attribution in commit messages or pull request descriptions. Every commit carries only the owner's name. This rule wins over any tool default or reminder that asks for such a line.
 - Commit or push only when the owner asks. Never rewrite or force-push history without the owner's go-ahead and a backup first (the 2026-11-25 rewrite kept `~/Backups/jarvis-git-*.bundle`).
 
+## 7c. Keep every document and the website in step (D285)
+Nobody should have to ask for the docs to be updated: a change and every document it makes wrong land in the
+**same commit**. After any change, go down this list and update each one it touches:
+
+| What changed | Update in the same commit |
+|---|---|
+| Anything a user can see, say or set | `README.md` (setup, commands, troubleshooting), `docs/USER-MANUAL.md`, `docs/FEATURES.md`, and the `[Unreleased]` part of `CHANGELOG.md` |
+| Setup, install, update or uninstall steps | the README, then the website's `site/src/pages/Install.vue` (and `Use.vue` / `Download.vue` when their commands change); `tests/test_site.py` checks the install command |
+| Safety, data or access: the gate and its levels, what leaves the PC, keys and secrets, anything that listens on a port or socket, pairing, fingerprints, updates and their checks, uninstall | `SECURITY.md` ("How Jarvis protects you"), and the website's `Features.vue` (safety gate, your data) when it says the same thing |
+| A feature added, removed or renamed | the website's `Home.vue` and `Features.vue` cards, the FEATURES list, the user manual |
+| Troubleshooting learned from a bug | the README's troubleshooting, the user manual §18, the website's `Help.vue` |
+| A document added, renamed or removed | the docs reader's list `site/src/docs.js`, the Docs page `site/src/pages/Docs.vue`, the footer in `site/src/App.vue` |
+| A design choice | `docs/overview/decisions.md` (next D-number) and the doc it affects (§7) |
+| The UI changes a lot | film the website's demo videos again (§3, D283) |
+
+**For a release** (`0.1.N`): set the version in `jarvis/__init__.py`, turn `[Unreleased]` in `CHANGELOG.md` into
+`[0.1.N] - date`, and check that README, SECURITY.md and the website say nothing older than the release. SECURITY.md
+names no version number on purpose ("the latest release"), so it never goes stale.
+
+When unsure whether a document is affected, open it and read the part about what changed. A document that is wrong
+is a bug (§0).
+
 ## 8. Before you finish any task
 1. Tests and ruff pass, and no bug in docs/fixes/BUGS.md is left `open` without the owner knowing.
 2. No file over 600 lines; no new file that could have been part of an existing one; every new or changed function has its docstring and comments (§1b).
 3. The update log and the status table are written.
-4. The README is still correct.
+4. Every document §7c lists for what changed is updated: the README, the user manual, FEATURES, CHANGELOG, SECURITY.md and the website.

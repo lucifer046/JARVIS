@@ -44,6 +44,18 @@ def test_what_is_yours_is_read_from_your_own_data_folder(mine, tmp_path):
     assert "northwind council" not in mine  # "!word" in private-words.txt: never flagged
 
 
+def test_only_the_exact_public_text_lets_a_private_word_through(mine, monkeypatch):
+    """D287: a link the owner chose to publish passes even with their name in it; the name alone is still caught,
+    on the same line and in a near copy of the link."""
+    monkeypatch.setattr(privacy_check, "PUBLIC_TEXT", ("https://example.org/in/meenal-sharma-12/",))
+    pattern = privacy_check.matcher(mine)
+    ok = '<a href="https://example.org/in/meenal-sharma-12/">Connect</a>'
+    assert privacy_check.findings(ok, "App.vue", mine, pattern) == []
+    found = privacy_check.findings(ok + " written by Meenal", "App.vue", mine, pattern)
+    assert found == ["App.vue:1: a Chrome profile name (me…)"]  # the name outside the link is still caught
+    assert privacy_check.findings("https://example.org/in/meenal-sharma-99/", "x.md", mine, pattern) != []
+
+
 def test_a_finding_says_where_and_what_but_never_the_word(mine):
     pattern = privacy_check.matcher(mine)
     found = privacy_check.findings("ok line\nsent to the 𝑻𝒆𝒄𝒉 𝑾𝒊𝒏𝒈 group, cc REKHA VERMA\n", "a.md", mine, pattern)
