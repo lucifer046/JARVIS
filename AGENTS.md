@@ -35,6 +35,8 @@ run.py              what you type to start Jarvis: python run.py  (sets up + res
 main.py             the main orchestrator: starts each part in order and connects them
 update.py           updates from GitHub's main, with a rollback (v1.29, D238); install.sh: the one-command install (D239);
                     uninstall.sh: removes Jarvis, keeps ~/.jarvis, only you in a terminal (v1.40, D272)
+site/               the public website on GitHub Pages (D281): static HTML, CSS and JS, no build; published by
+                    .github/workflows/pages.yml
 mobile/             the Android phone app (Flutter; v1.31, D163, D166): talks to the PC only through ipc/phone.py
 jarvis/
 ├─ cli.py           all commands (firstrun.py: doctor and the first-run wizard, v1.29)
@@ -49,6 +51,14 @@ jarvis/
    ├─ fastpath/  claude/      one subfolder per brain (v1 answers with Claude only, D181)
 ```
 - **Phone app** (`mobile/`, D163, D166): the Flutter Android app, Flutter's own layout inside (`lib/`, `android/`, `test/`). Dart and Kotlin files follow the same comment and size rules as Python. It talks to the PC only through `jarvis/ipc/phone.py`'s API and holds no logic of its own. Checks: `flutter analyze` and `flutter test` (`python usertests/phone_app.py`).
+- **Website** (`site/`, D281): one static page, plain HTML, CSS and JS with no build, no framework and no CDN; the Ice
+  palette's colours copied from `ui/web/src/skins.css`, the core and the panels' motion from `Core.vue` and
+  `Panel.vue` (keep them in step by hand), the icon is the phone app's launcher icon, fonts from `site/fonts/`; every
+  path relative (it is served under `/JARVIS/`). No sideways scroll at any width from 320 px up; past 1440 px the
+  page zooms (`--z`) so it keeps its proportions, and a height in `vh` is divided by `var(--z)`.
+  The demo videos in `site/video/` (D282) show made-up data only, never yours; when the UI changes a lot, film them
+  again with `python usertests/site_videos.py all --install` (D283; the story is in `usertests/videos/`). The README is the reference: when its setup changes, change the page in the same commit.
+  Check: `python usertests/site.py --open`.
 - `run.py`, `setup.py` and `update.py` use only the standard library (they run before anything is installed, or while
   the libraries change). `main.py` is where every part is started and wired together; new parts are connected there, not in `run.py`.
 - **Web UI** (`ui/web/`): Vue 3 single-file components; the command-deck look (D253): dark only, colours only from the tokens in `src/theme.css` and the four character palettes in `src/skins.css`; panels through `components/Panel.vue`, motion through `src/motion.js`; every animation must respect `prefers-reduced-motion`; never `v-html` or innerHTML with daemon data (one exception, D214: the answer reader's `src/answer.js` output); no inline scripts, CDNs or outside fonts (the daemon's CSP forbids them); one layout on every screen (D257): the deck is drawn for a 1420 x 860 window and zoomed to fit (`--z`), so a height in `vh` is divided by `var(--z)` and a measured box by the zoom; cards side by side are as tall as each other (grids stretch, never `align-items: start`); a time is picked with `components/TimeField.vue`, never the browser's `<input type="time">` (D260); a choice from a list with `components/Dropdown.vue`, never the browser's `<select>` (D275). Rebuild with `npm run build` in `ui/web` (setup.py does it).

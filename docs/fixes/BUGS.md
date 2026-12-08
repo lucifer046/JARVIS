@@ -6,6 +6,19 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FOUND WHILE COMMITTING THE WEBSITE, 2026-12-08
+
+### F357 — The privacy hook crashed on a staged video or font, so the commit could not be made · fixed 2026-12-08
+- **Seen:** committing the website (v1.43) stopped in the pre-commit hook with `UnicodeDecodeError: 'utf-8' codec
+  can't decode byte 0xe4`; nothing was committed.
+- **Cause:** `privacy_check.py`'s staged check read every staged file as UTF-8 text (`git show :<file>` with
+  `text=True`). The website's videos and fonts were the first binary files staged; `--all` already skipped such files.
+- **What changed:** staged files that aren't UTF-8 text are skipped like `--all` skips them, and git's output is
+  decoded with stray bytes replaced, so no file or log can crash a hook again. Text files beside them are still
+  checked.
+- **Files:** `privacy_check.py`.
+- **Test:** `test_privacy_check.py` "a staged video or font is skipped, not a crash".
+
 ## FROM THE OWNER, 2026-12-08
 
 ### F356 — Restart in the web UI closed the web UI's window and it never came back · fixed 2026-12-08

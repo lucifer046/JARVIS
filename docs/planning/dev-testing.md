@@ -107,6 +107,17 @@ Dangerous hands scripts add `probe.dry_or_live(action)`: dry-run prints the exac
 
 Automated, without WhatsApp: `tests/test_whatsapp*.py` use a fake extension and a fake Haiku; `tests/test_whatsapp_page.py` runs the extension's real files on `tests/whatsapp_page/fake.html` in a headless Chrome with a throwaway profile (skipped without Chrome). The fake page doesn't imitate WhatsApp's editor, so typing several lines and clearing the box are proven on the real page (`--test-dry`).
 
+### Website videos (v1.43, D282, D283): `python usertests/site_videos.py`
+Films the website's three demo videos again from the real app, with made-up data, on a hidden sandbox desktop (a nested
+Hyprland on a scratch workspace; nothing shows on your screen). Its parts are in `usertests/videos/`.
+| Step | It does | Changes anything? |
+|---|---|---|
+| `voices` | the dialogue in Jarvis's voice (M1) and the speaker's (M5) | writes `~/.jarvis/cache/site-videos` |
+| `desktop`, `bot` | film the desktop demo (OpenCode does a real task, no account) / the hover bot | the work folder only |
+| `phone` | build a demo copy of the phone app for Linux, film it | the work folder; turns on Flutter's Linux target |
+| `encode`, `all` | AV1 + H.264 + posters into `<work>/out`; `all` = every step | the work folder only |
+| `--install` | copy the encoded files into `site/video/` | yes: the website's videos |
+
 ## 6. Commands and workflow
 `jarvis usertest --list` · `jarvis usertest tts --text hi` · `jarvis usertest group stt` · `jarvis usertest --all-safe` (only harmless probes: rules, policy, paths, tts, stt recording, vad) · `jarvis test` (automated tiers).
 Typical debug loop: a mishear → `stt_compare` on the saved WAV → `stt_bias_repair` with that text → fix → re-run, never touching the daemon.

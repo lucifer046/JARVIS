@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 108 108">
+  <!-- Jarvis's icon on the website and its tab (D281): the phone app's launcher icon, the arc reactor, redrawn from
+       mobile/android/app/src/main/res/drawable/ic_launcher_background.xml and ic_launcher_foreground.xml.
+       Graphite tile, steel housing, 10 copper coils with lit strips, the light ring and the core. -->
+  <defs>
+    <radialGradient id="bg" cx="54" cy="41" r="75.6" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1f2b33"/><stop offset="1" stop-color="#06080a"/>
+    </radialGradient>
+    <radialGradient id="bloom" cx="54" cy="54" r="37" gradientUnits="userSpaceOnUse">
+      <stop offset="0.78" stop-color="#4fd8ff" stop-opacity="0.4"/><stop offset="1" stop-color="#4fd8ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="steel" x1="23" y1="23" x2="85" y2="85" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#dfe6ea"/><stop offset="0.5" stop-color="#4b555c"/><stop offset="1" stop-color="#c9d2d8"/>
+    </linearGradient>
+    <linearGradient id="copper" x1="49.5" y1="0" x2="58.5" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#87491f"/><stop offset="0.45" stop-color="#e6a66d"/><stop offset="1" stop-color="#87491f"/>
+    </linearGradient>
+    <radialGradient id="core" cx="54" cy="54" r="12" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="0.38" stop-color="#4fd8ff"/><stop offset="1" stop-color="#4fd8ff" stop-opacity="0"/>
+    </radialGradient>
+    <g id="coil">
+      <rect x="49.5" y="28.6" width="9" height="6.8" rx="1.6" fill="url(#copper)" stroke="#000" stroke-opacity="0.5" stroke-width="0.4"/>
+      <rect x="53" y="29.4" width="2" height="5.2" rx="1" fill="#7fe3ff"/>
+    </g>
+  </defs>
+  <rect width="108" height="108" rx="24" fill="url(#bg)"/>
+  <circle cx="54" cy="54" r="37" fill="url(#bloom)"/>
+  <circle cx="54" cy="54" r="31" fill="url(#steel)"/>
+  <circle cx="54" cy="54" r="27.3" fill="#05070a"/>
+  <use xlink:href="#coil"/>
+  <use xlink:href="#coil" transform="rotate(36 54 54)"/>
+  <use xlink:href="#coil" transform="rotate(72 54 54)"/>
+  <use xlink:href="#coil" transform="rotate(108 54 54)"/>
+  <use xlink:href="#coil" transform="rotate(144 54 54)"/>
+  <use xlink:href="#coil" transform="rotate(180 54 54)"/>
+  <use xlink:href="#coil" transform="rotate(216 54 54)"/>
+  <use xlink:href="#coil" transform="rotate(252 54 54)"/>
+  <use xlink:href="#coil" transform="rotate(288 54 54)"/>
+  <use xlink:href="#coil" transform="rotate(324 54 54)"/>
+  <!-- the light ring: 13 lit segments -->
+  <circle cx="54" cy="54" r="16.5" fill="none" stroke="#4fd8ff" stroke-opacity="0.95" stroke-width="2.4"
+          pathLength="13" stroke-dasharray="0.74 0.26" transform="rotate(-90 54 54)"/>
+  <circle cx="54" cy="54" r="12.5" fill="#05070a" stroke="#9aa4ab" stroke-width="1"/>
+  <circle cx="54" cy="54" r="12" fill="url(#core)"/>
+  <circle cx="54" cy="54" r="4.2" fill="#ffffff"/>
+</svg>

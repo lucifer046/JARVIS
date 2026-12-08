@@ -13,7 +13,7 @@ a web UI and an Android app. Every action goes through one safety gate you contr
 [![Platform: Omarchy](https://img.shields.io/badge/platform-Omarchy%20%7C%20Hyprland-1793D1)](https://omarchy.org)
 [![Android app](https://img.shields.io/badge/Android-download%20APK-3DDC84)](https://github.com/lucifer046/JARVIS/releases/latest/download/jarvis-android-arm64.apk)
 
-[What it does](#what-it-does) · [Setup guide](#setup-guide) · [Phone and Tailscale](#step-7-the-phone-app-and-tailscale-optional) ·
+**[Website](https://lucifer046.github.io/JARVIS/)** · [What it does](#what-it-does) · [Setup guide](#setup-guide) · [Phone and Tailscale](#step-7-the-phone-app-and-tailscale-optional) ·
 [Starting, updating and uninstalling](#starting-stopping-updating-and-uninstalling) · [Troubleshooting](#troubleshooting) ·
 [First five minutes](#your-first-five-minutes) · [Privacy](#your-data-and-privacy) · [Developers](#for-developers)
 

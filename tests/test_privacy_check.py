@@ -81,6 +81,17 @@ def test_a_staged_file_with_your_details_or_a_private_file_is_refused(mine, repo
     assert "Tech Wing" not in said
 
 
+
+def test_a_staged_video_or_font_is_skipped_not_a_crash(mine, repo, capsys):
+    """F357: a staged binary file (a video, a font) is not text: it is skipped, as --all skips it, while the text
+    files beside it are still checked. The hook used to crash on the first byte that wasn't UTF-8 (12-08)."""
+    (repo / "demo.mp4").write_bytes(b"\x00\x00\x00\x20ftypisom\xe4\xff\xfe" * 50)
+    (repo / "notes.md").write_text("Asked the Tech Wing about it.\n")
+    subprocess.run(["git", "-C", str(repo), "add", "-f", "demo.mp4", "notes.md"], check=True)
+    assert privacy_check.main([]) == 1
+    said = capsys.readouterr().err
+    assert "notes.md:1: a WhatsApp community or group name" in said and "demo.mp4" not in said
+
 def test_the_history_and_a_push_are_checked_commit_by_commit(mine, repo):
     commit(repo, "a.md", "clean\n")
     commit(repo, "b.md", "ask rekha.v@example.org\n", message="mail Meenal")
