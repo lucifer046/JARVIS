@@ -171,10 +171,11 @@ def findings(text: str, where: str, words: dict[str, str], pattern) -> list[str]
     return found
 
 
-def git(*args: str) -> str:
-    """One git command in the project; its output ("" on failure)."""
-    done = subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=False)
-    return done.stdout
+def git(*args: str, raw: bool = False) -> str | bytes:
+    """One git command in the project; its output ("" on failure). As text, any byte that isn't UTF-8 is replaced
+    (a log can hold a binary file's name or a stray byte); raw=True gives the bytes as they are."""
+    done = subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, check=False)
+    return done.stdout if raw else done.stdout.decode("utf-8", errors="replace")
 
 
 def check_staged(words, pattern) -> list[str]:
@@ -186,7 +187,11 @@ def check_staged(words, pattern) -> list[str]:
         if PRIVATE_FILES.search(name):
             problems.append(f"{name}: a private file, never committed (*.private.*, secrets.env, .env)")
             continue
-        problems += findings(git("show", f":{name}"), name, words, pattern)
+        try:
+            text = git("show", f":{name}", raw=True).decode("utf-8")
+        except UnicodeDecodeError:
+            continue  # F357: pictures, fonts, videos are not text (--all skips them the same way)
+        problems += findings(text, name, words, pattern)
     return problems
 
 

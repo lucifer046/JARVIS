@@ -5,6 +5,9 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 
 ## [Unreleased]
 
+### Added
+- **A website** at lucifer046.github.io/JARVIS: what Jarvis does, the safety gate, every download (the Android app, the source code, the container image), the whole install guide with copy buttons, everyday commands and troubleshooting. Published from `site/` by GitHub Actions.
+
 ## [0.1.42] - 2026-12-08
 
 ### Added
