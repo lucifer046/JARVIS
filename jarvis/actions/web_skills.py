@@ -89,28 +89,36 @@ def _page(args: dict) -> str:
     back too."""
     site, name = str(args.get("site") or "").lower(), str(args.get("name") or "").lower()
     url = skills.page_url(site, name)
-    before = []
-    if site == "gmail":  # F104: in a re-used Gmail tab the old list stays drawn for a moment after the switch
-        directory = browser.profile_for(args.get("profile")).directory
-        if (old := browser.same_site_tab(directory, url)) is not None:
-            before = skills.gmail_rows(directory, old)
-    opened = browser._open({"url": url, **({"profile": args["profile"]} if args.get("profile") else {})})
-    profile, tab = browser.CURRENT["profile"], browser.CURRENT["tab"]
     if site == "gmail":
-        rows = []
-        for attempt in range(10):  # Gmail draws its list a moment after the page loads
-            rows = skills.gmail_rows(profile, tab)
-            # a list equal to the old one is taken only after 2 s (the same view asked again looks the same)
-            if rows and (rows != before or attempt >= 4):
-                break
-            time.sleep(0.5)
+        rows = gmail_list(url, args.get("profile"))
         rules = mail_rules()  # F107: routine mail is counted, not read; your never / always words apply
         return skills.gmail_summary(rows, never=rules["never"], always=rules["always"])
+    opened = browser._open({"url": url, **({"profile": args["profile"]} if args.get("profile") else {})})
+    profile, tab = browser.CURRENT["profile"], browser.CURRENT["tab"]
     if site == "calendar":
         time.sleep(1.0)  # Calendar draws its events after the load event too
         text = obu.evaluate(profile, tab, "(document.querySelector('[role=main]') || document.body).innerText") or ""
         return page.clean_text(str(text))[:READ_LIMIT] or "The calendar page is empty."
     return opened
+
+
+def gmail_list(url: str, profile_words: str | None = None) -> list[dict]:
+    """Open a Gmail list (inbox, unread …) in a profile and read its rows once Gmail has drawn them. Used by web.page
+    and by the briefing's mail (v1.41: one call per profile)."""
+    before = []
+    directory = browser.profile_for(profile_words).directory
+    if (old := browser.same_site_tab(directory, url)) is not None:  # F104: the old list stays drawn a moment
+        before = skills.gmail_rows(directory, old)
+    browser._open({"url": url, **({"profile": profile_words} if profile_words else {})})
+    profile, tab = browser.CURRENT["profile"], browser.CURRENT["tab"]
+    rows = []
+    for attempt in range(10):  # Gmail draws its list a moment after the page loads
+        rows = skills.gmail_rows(profile, tab)
+        # a list equal to the old one is taken only after 2 s (the same view asked again looks the same)
+        if rows and (rows != before or attempt >= 4):
+            break
+        time.sleep(0.5)
+    return rows
 
 
 # ---------- web.mail: open one mail and read it (F105) ----------

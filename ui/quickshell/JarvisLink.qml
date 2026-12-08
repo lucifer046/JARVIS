@@ -39,6 +39,7 @@ Item {
   property string doing: ""                     // the action running now, in words ("open firefox")
   property bool mouse: false                    // … and it uses the mouse (the pointer pose)
   property string voice: ""                     // voice.name
+  property string name: "Jarvis"                // v1.42 (D274): what the assistant is called (assistant.name)
   property bool enrolled: false                 // your voice is enrolled (the speaker check is on)
   property var prefs: ({})                      // the [companion] settings (character, bubble, fade …)
   property var questions: []                    // open yes/no questions: [{token, question}], newest last
@@ -55,9 +56,9 @@ Item {
                                         : updateAsked ? (update.ok ? "Up to date" : "Can't update") : "Check for update"
   readonly property string updateTip: updateReady
     ? "Version " + (update.new_version || "new") + " is ready (" + (update.count || update.behind)
-      + " changes): install it, Jarvis restarts in a minute or two"
+      + " changes): install it, " + name + " restarts in a minute or two"
     : updateAsked && !update.ok ? "Can't update here: " + (update.why || "unknown")
-    : updateAsked ? "Jarvis " + (update.version || "") + " is up to date" : "Look for a new Jarvis version on GitHub"
+    : updateAsked ? name + " " + (update.version || "") + " is up to date" : "Look for a new " + name + " version on GitHub"
 
   signal settingChanged(string key)              // any setting changed (the panel reloads its settings)
   signal readerShow(bool toggle)                 // D229: open the Quickshell answer reader; toggle (D236): or close
@@ -74,7 +75,7 @@ Item {
 
   // Send one command and call done(ok, result) with the reply (result is the error text when !ok).
   function request(cmd, args, done) {
-    if (!commands.connected) { if (done) done(false, "Jarvis isn't running"); return }
+    if (!commands.connected) { if (done) done(false, name + " isn't running"); return }
     var id = "qs-" + (nextId++)
     if (done) waiting[id] = done
     commands.write(JSON.stringify({v: 1, id: id, origin: "overlay", cmd: cmd, args: args || {}}) + "\n")
@@ -93,6 +94,13 @@ Item {
 
   // Change a setting (same as the web UI): set("companion.character", "panda").
   function set(key, value) { send("set", {key: key, value: value}) }
+  // v1.42 (D274): "Jarvis" in a sentence said as the assistant's own name; never in a path or a command
+  // ("~/.jarvis", "jarvis doctor" are lowercase) and never "Jarvis app" (the phone app keeps its name)
+  function named(text) {
+    var words = String(text === undefined || text === null ? "" : text)
+    if (name === "Jarvis") return words
+    return words.replace(/(^|[^\w.\/~-])Jarvis(?![\w\/]| app\b|\.\w)/g, function(m, before) { return before + name })
+  }
 
   // D244: where this install stands. fetch=false (the panel opens): instant, from what the last check (every 6 h,
   // or by hand) brought from GitHub; fetch=true (the button): asks GitHub now, a few seconds.
@@ -131,6 +139,7 @@ Item {
       rev = e.rev; status = e.state; reason = e.reason || ""; muted = !!e.muted; standby = !!e.standby
       handsFree = !!e.hands_free; dictating = !!e.dictating; answering = e.answering || ""; cameraOn = !!e.camera
       voice = e.voice || ""; enrolled = !!e.voice_enrolled; prefs = e.companion || ({})
+      name = e.assistant_name || "Jarvis"
       partial = ""; level = 0; doing = ""
       safetyLevel = e.safety_level || "task"
       questions = (e.questions || []).map(q => ({token: q.token, question: q.question}))
@@ -167,6 +176,8 @@ Item {
       dictating = !!e.value
     } else if (e.event === "setting" && e.key === "voice.name") {
       voice = e.value
+    } else if (e.event === "setting" && e.key === "assistant.name") {
+      name = e.value || "Jarvis"
     } else if (e.event === "setting" && String(e.key).indexOf("companion.") === 0) {
       var p = Object.assign({}, prefs); p[e.key.slice(10)] = e.value; prefs = p   // a new object: bindings update
     } else if (e.event === "doing") {

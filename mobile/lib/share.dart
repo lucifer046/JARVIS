@@ -16,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'android.dart';
 import 'controls.dart';
+import 'state.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'icons.dart';
@@ -157,7 +158,7 @@ class _SharedSheetState extends State<SharedSheet> {
         dots: true,
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Shared with Jarvis', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: look.ink)),
+          Text(named('Shared with Jarvis'), style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: look.ink)),
           const SizedBox(height: 10),
           // the preview: the link or the text's first lines, or the file names
           Surface(kind: Kind.well, padding: const EdgeInsets.all(12), child: files
@@ -177,7 +178,7 @@ class _SharedSheetState extends State<SharedSheet> {
                   style: TextStyle(fontSize: 13.5, color: look.ink))),
           const SizedBox(height: 14),
           if (!widget.online)
-            Text('The PC is not reachable, so nothing was sent. Share it again once Jarvis is connected.',
+            Text(named('The PC is not reachable, so nothing was sent. Share it again once Jarvis is connected.'),
                 style: TextStyle(fontSize: 13, color: look.amberInk))
           else ...[
             // one even row (live test 11-25: wrapped, "Save as note" sat alone on a second line)
@@ -196,11 +197,11 @@ class _SharedSheetState extends State<SharedSheet> {
                   controller: _words,
                   style: TextStyle(fontSize: 14.5, color: look.ink),
                   decoration: InputDecoration(border: InputBorder.none,
-                      hintText: files ? 'and tell Jarvis… (optional)' : 'or tell Jarvis…',
+                      hintText: named(files ? 'and tell Jarvis… (optional)' : 'or tell Jarvis…'),
                       hintStyle: TextStyle(color: look.ink3)),
                   onSubmitted: files ? null : (words) => _go(words),
                 )),
-                if (!files) IconButton(tooltip: 'Send to Jarvis', icon: Icon(AppIcons.up, color: look.ink),
+                if (!files) IconButton(tooltip: named('Send to Jarvis'), icon: Icon(AppIcons.up, color: look.ink),
                     onPressed: () => _go(_words.text)),
               ],
             )),

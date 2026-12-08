@@ -6,6 +6,23 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER, 2026-12-08
+
+### F356 — Restart in the web UI closed the web UI's window and it never came back · fixed 2026-12-08
+- **Seen:** Restart from the web UI: Jarvis restarted, but its web UI window closed instead of reconnecting. It had
+  to be opened again by hand.
+- **Cause:** the window is a Chrome app window that the daemon itself starts (`open_ui` from the bar panel, the
+  reader). Started by the daemon, that Chrome lived inside `jarvis.service`, and `systemctl restart jarvis.service`
+  stops every process in the service, the window too. The page itself was ready to come back: the login token is
+  kept across restarts and the port is waited for (F324).
+- **What changed:** `web.open_command()` starts the window in a systemd scope of its own (`systemd-run --user
+  --scope`) when Jarvis runs as the service (INVOCATION_ID set), so a restart leaves it open on the same address and
+  it reconnects by itself. From a terminal (`python run.py ui`) nothing changes. Checked live: a process started
+  this way kept running after its parent service was stopped. (A window opened before this fix still lives in the
+  service and closes at the first restart; after that it stays.)
+- **Files:** `jarvis/ipc/web.py`.
+- **Test:** `test_companion.py` "the window outlives a restart of the service".
+
 ## FROM THE OWNER'S LOG, 2026-12-06 13:19 to 20:00 (songs, Meet, close all then shut down)
 
 ### F333 — "Open YouTube Music and play <song>" was taken for a file · fixed 2026-12-06

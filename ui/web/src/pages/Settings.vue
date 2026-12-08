@@ -36,6 +36,7 @@ import { computed, onMounted, reactive, ref, watch } from "vue";
 import Icon from "../components/Icon.vue";
 import PageSlide from "../components/PageSlide.vue";
 import Pager from "../components/Pager.vue";
+import Dropdown from "../components/Dropdown.vue"; // D275: never the browser's <select>
 import Seg from "../components/Seg.vue";
 import { confirm } from "../components/Confirm.vue"; // D262: ask before removing
 import { api, jarvis, look, paged, setSkin, ui } from "../jarvis.js";
@@ -114,8 +115,9 @@ const namePages = paged(vocab, 30);
 
 const KEY_LABELS = { ASSEMBLYAI_API_KEY: "AssemblyAI (hearing)", GROQ_API_KEY: "Groq (backup brain, v1.14)",
                      ANTHROPIC_API_KEY: "Anthropic API (optional, later)",
-                     NTFY_TOPIC: "ntfy topic (phone notifications, v1.26)",
-                     CALENDAR_ICS: "Google Calendar's secret iCal address (lecture and meeting prep, v1.36)" };
+                     NTFY_TOPIC: "ntfy topic (phone notifications, v1.26)" };
+// v1.41 (D273): the calendars' addresses are set in Settings → Day → Calendars, each beside its Chrome profile
+const apiKeys = computed(() => Object.fromEntries(Object.entries(data.secrets).filter(([name]) => !name.startsWith("CALENDAR_ICS"))));
 // the voice's steps (D227): more is clearer and slower
 const STEPS = [{ value: 2, label: "Fast" }, { value: 4, label: "Balanced" }, { value: 8, label: "Best" }];
 const ON_OFF = [{ value: true, label: "On" }, { value: false, label: "Off" }];
@@ -123,7 +125,10 @@ const MODELS = [{ value: "haiku", label: "Haiku" }, { value: "sonnet", label: "S
 // D226: who answers questions, and how long it thinks (named as Claude names them)
 const QUESTION_EFFORTS = [{ value: "low", label: "Low" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }];
 const EFFORTS = [{ value: "low", label: "Quick" }, { value: "medium", label: "Medium" }, { value: "high", label: "Thorough" }];
-const PERSONAS = [{ value: "jarvis", label: "Jarvis" }, { value: "plain", label: "Plain" }];
+// v1.39: how Jarvis addresses you, picked in the deck's own dropdown (D275)
+const GENDERS = [{ value: "", label: "Not set" }, { value: "male", label: "Male (sir)" }, { value: "female", label: "Female (ma'am)" }];
+// v1.42: the manner is shown under the assistant's own name (its value stays "jarvis")
+const PERSONAS = computed(() => [{ value: "jarvis", label: jarvis.name }, { value: "plain", label: "Plain" }]);
 const LISTEN = [{ value: false, label: "Super+Z" }, { value: true, label: "Hands-free" }];
 const PICTURES = [{ value: "ask", label: "Ask each time" }, { value: "always", label: "Always" }, { value: "never", label: "Never" }];
 // the screen agent's pictures (v1.30, D141): ask once after each start of Jarvis, or never ask
@@ -158,7 +163,7 @@ async function handsFree(on) {
 <template>
   <div class="page">
     <div class="head">
-      <div><h1>{{ here.title }}</h1><p class="muted">{{ here.about }}</p></div>
+      <div><h1>{{ here.title }}</h1><p class="muted">{{ $n(here.about) }}</p></div>
       <div class="tools"><Transition name="pop"><span v-if="saved" class="chip up">{{ saved }}</span></Transition></div>
     </div>
 
@@ -201,7 +206,7 @@ async function handsFree(on) {
           <Transition name="list"><p v-if="listenNote" class="small">{{ listenNote }}</p></Transition>
         </section>
         <section class="card panel">
-          <h2>Names Jarvis must hear right</h2>
+          <h2>Names {{ $name }} must hear right</h2>
           <p class="faint small">Contacts, chats, apps and files. They go to the speech engine first, so it hears them right.</p>
           <form class="add" @submit.prevent="addName"><input class="field grow" v-model="newName" placeholder="Add a contact, chat, app or file name" />
             <button class="btn small dark" type="submit"><Icon name="plus" :size="14" />Add</button></form>
@@ -226,7 +231,7 @@ async function handsFree(on) {
               <Seg :model-value="data.settings.brain?.model ?? 'haiku'" :options="MODELS" @update:model-value="(v) => set('brain.model', v)" /></div>
             <div class="setrow"><div class="txt"><b>Effort</b><span class="faint small">How long it thinks before it answers.</span></div>
               <Seg :model-value="data.settings.brain?.effort ?? 'low'" :options="EFFORTS" @update:model-value="(v) => set('brain.effort', v)" /></div>
-            <div class="setrow"><div class="txt"><b>Manner</b><span class="faint small">How it talks: Jarvis's own manner, or plain.</span></div>
+            <div class="setrow"><div class="txt"><b>Manner</b><span class="faint small">How it talks: {{ $name }}'s own manner, or plain.</span></div>
               <Seg :model-value="data.settings.brain?.persona ?? 'jarvis'" :options="PERSONAS" @update:model-value="(v) => set('brain.persona', v)" /></div>
             <div class="setrow"><div class="txt"><b>Sonnet for other work</b><span class="faint small">The screen agent's second look and research reports; off, Haiku does them.</span></div>
               <Seg :model-value="data.settings.brain?.sonnet ?? true" :options="ON_OFF" @update:model-value="(v) => set('brain.sonnet', v)" /></div>
@@ -272,7 +277,7 @@ async function handsFree(on) {
             <Seg :model-value="data.settings.privacy?.screen_to_cloud ?? 'ask'" :options="PICTURES" @update:model-value="(v) => set('privacy.screen_to_cloud', v)" /></div>
           <div class="ctl gap"><span class="label">Screen agent looks (pointer clicks)</span>
             <Seg :model-value="data.settings.privacy?.screen_agent ?? 'ask'" :options="AGENT_LOOKS" @update:model-value="(v) => set('privacy.screen_agent', v)" /></div>
-          <p class="faint small">When the page and OCR can't find a button, Jarvis looks at the screen and moves the pointer
+          <p class="faint small">When the page and OCR can't find a button, {{ $name }} looks at the screen and moves the pointer
             (pictures go to Claude). Password, bank and sign-in windows are never sent. "Never" above sends no picture at
             all, which also turns the screen agent and page screenshots off.</p>
         </section>
@@ -289,8 +294,9 @@ async function handsFree(on) {
       <!-- ---------- API keys ---------- -->
       <section v-else-if="ui.settingsTab === 'keys'" key="keys" class="card panel">
         <h2>API keys</h2>
-        <p class="faint small">Stored privately in ~/.jarvis/config/secrets.env. This page can set a key but never read one back.</p>
-        <form v-for="(isSet, name) in data.secrets" :key="name" class="keyrow" @submit.prevent="saveKey(name)">
+        <p class="faint small">Stored privately in ~/.jarvis/config/secrets.env. This page can set a key but never read one back.
+          Calendar addresses are set in Day, beside each calendar's Chrome profile.</p>
+        <form v-for="(isSet, name) in apiKeys" :key="name" class="keyrow" @submit.prevent="saveKey(name)">
           <div><div><Icon name="key" :size="14" /> {{ KEY_LABELS[name] || name }}</div>
             <span class="chip" :class="isSet ? 'up' : ''">{{ isSet ? "set" : "not set" }}</span></div>
           <input class="field" type="password" autocomplete="off" v-model="keyInput[name]" :placeholder="isSet ? 'Replace key' : 'Paste key'" />
@@ -317,23 +323,30 @@ async function handsFree(on) {
           <div class="ctl size"><span class="label">Size</span>
             <Seg :model-value="data.settings.companion?.size ?? 'medium'" :options="SIZES"
                  @update:model-value="(v) => set('companion.size', v)" /></div>
-          <p class="faint small">Character and size change on your desktop at once. On / Off takes effect the next time Jarvis starts.</p>
+          <p class="faint small">Character and size change on your desktop at once. On / Off takes effect the next time {{ $name }} starts.</p>
         </section>
         <div>
           <section class="card panel">
             <h2>You</h2>
-            <!-- v1.39: your name in the first column, your gender in the second: Jarvis calls you sir or ma'am -->
+            <!-- one row (v1.42): your name, how Jarvis addresses you (v1.39), and what you call it (D274); each field is
+                 saved on its own: Save, a pick from the list, Rename (a blank name puts Jarvis back) -->
             <div class="you">
-              <form class="add" @submit.prevent="set('user.name', $event.target.elements.name.value)">
-                <input class="field grow" name="name" aria-label="Your name" :placeholder="jarvis.userName || 'Your name'" />
-                <button class="btn small" type="submit">Save</button></form>
-              <select class="field gender" aria-label="Gender: how Jarvis addresses you"
-                      :value="data.settings.user?.gender ?? ''" @change="set('user.gender', $event.target.value)">
-                <option value="">Gender: not set</option>
-                <option value="male">Male (sir)</option>
-                <option value="female">Female (ma'am)</option>
-              </select>
+              <label class="lbl-field"><span class="label">Your name</span>
+                <form class="add" @submit.prevent="set('user.name', $event.target.elements.name.value)">
+                  <input class="field grow" name="name" aria-label="Your name" :placeholder="jarvis.userName || 'Your name'" />
+                  <button class="btn small" type="submit">Save</button></form></label>
+              <label class="lbl-field"><span class="label">Gender</span>
+                <Dropdown :model-value="data.settings.user?.gender ?? ''" :options="GENDERS"
+                          :label="$n('Gender: how Jarvis addresses you')" @change="(v) => set('user.gender', v)" /></label>
+              <label class="lbl-field"><span class="label">What you call me</span>
+                <form class="add" @submit.prevent="set('assistant.name', $event.target.elements.aname.value.trim() || 'Jarvis')">
+                  <input class="field grow" name="aname" maxlength="24" aria-label="The assistant's name: what you call it"
+                         :placeholder="jarvis.name" />
+                  <button class="btn small" type="submit">Rename</button></form></label>
             </div>
+            <p class="faint small">Renamed, it answers to its new name ("hi {{ $name }}, what's next?") and still to Jarvis, and
+              says and shows the new name everywhere; Rename with the box empty goes back to Jarvis. The badge in the top
+              left, commands (jarvis doctor), folders (~/.jarvis) and the phone app's icon keep the word Jarvis.</p>
             <h2 class="gap">Colours</h2>
             <Seg :model-value="look.skinChoice" :options="COLOURS" @update:model-value="setSkin" />
             <p class="faint small">Each character has its own palette: the core, the lines and the lights follow it.
@@ -395,9 +408,12 @@ async function handsFree(on) {
 @media (max-width: 640px) { .brain { grid-template-columns: auto auto 1fr; } .brain .small { grid-column: 1 / -1; } }
 .add { display: flex; gap: 8px; margin: 10px 0 12px; }
 /* v1.39: name | gender side by side; the dropdown as tall as the name field */
-.you { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, auto); gap: 10px; align-items: center; }
-.you .add { margin: 10px 0 12px; }
-.gender { height: 100%; max-height: 36px; cursor: pointer; }
+/* v1.42: the three fields of You on one row (your name, gender, the assistant's name), labels above, one height */
+.you { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(150px, 0.7fr) minmax(0, 1.3fr); gap: 14px;
+       align-items: end; margin: 10px 0 12px; }
+.you .add { margin: 0; }
+.lbl-field { display: grid; gap: 6px; min-width: 0; }
+@media (max-width: 900px) { .you { grid-template-columns: minmax(0, 1fr); } }
 .grow { flex: 1; }
 .names { display: flex; flex-wrap: wrap; gap: 8px; }
 .name { height: 28px; padding: 0 6px 0 12px; font-weight: 500; color: var(--ink); background: var(--cream-2); box-shadow: var(--shadow-card); }

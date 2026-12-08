@@ -56,7 +56,7 @@ onUnmounted(() => clearInterval(timer));
             <i class="led" :style="{ '--led': LEDS[a.status] || 'var(--ink-3)', '--led-glow': 'transparent' }"></i>
             <div class="what">
               <b class="clip" :title="a.label">{{ a.label }}</b>
-              <span class="faint small clip">{{ a.folder }}<span v-if="a.own"> · started by Jarvis</span></span>
+              <span class="faint small clip">{{ a.folder }}<span v-if="a.own"> · started by {{ $name }}</span></span>
               <span v-if="a.waiting_for" class="small wait">{{ a.waiting_for === "trust" ? "Asking whether you trust its folder"
                 : `Waiting for ${a.waiting_for}` }}: answer it in its window, or say your pick.</span>
             </div>

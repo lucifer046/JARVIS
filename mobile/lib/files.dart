@@ -220,7 +220,7 @@ class _FilesPageState extends State<FilesPage> {
             Text(name, maxLines: 2, overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Look.of(sheet).ink)),
             const SizedBox(height: 4),
-            Text('Moved to the PC\'s trash, never deleted for good. Jarvis asks first.',
+            Text(named('Moved to the PC\'s trash, never deleted for good. Jarvis asks first.'),
                 style: TextStyle(fontSize: 12.5, color: Look.of(sheet).ink2)),
             const SizedBox(height: 14),
             PressButton(label: 'Move to trash', icon: AppIcons.trash,

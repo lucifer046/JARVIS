@@ -205,6 +205,21 @@ void main() {
     expect((hoursAndMinutes(180), hoursAndMinutes(150), hoursAndMinutes(45)), ('3 h', '2 h 30 min', '45 min'));
   });
 
+  testWidgets('your name, gender and its name are set; the calendars are shown (v1.39, v1.41, v1.42)', (tester) async {
+    final pc = FakePc();
+    final d = await loaded(pc);
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [VoiceSection(d)]))));
+    expect(find.text('Names'), findsOneWidget);
+    expect(find.text('Your name'), findsOneWidget);
+    expect(find.text('Its name'), findsOneWidget);
+    await tester.tap(find.text("Female (ma'am)"));
+    await tester.pump();
+    expect(pc.calls.last.$2, {'key': 'user.gender', 'value': 'female'});
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [RoutinesSection(d)]))));
+    expect(find.text('Calendar reminders'), findsOneWidget);
+    expect(find.text('Calendar profiles'), findsOneWidget);
+  });
+
   testWidgets('a voice tile sets the voice; a name is added to the whole list', (tester) async {
     final pc = FakePc();
     final d = await loaded(pc);

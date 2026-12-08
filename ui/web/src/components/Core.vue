@@ -16,7 +16,7 @@ const props = defineProps({
   label: { type: String, default: "" },
   value: { type: [String, Number], default: "" },
   sub: { type: String, default: "" },
-  ring: { type: String, default: "JARVIS CORE //" },
+  ring: { type: String, default: "CORE //" },  // Home gives it the assistant's name (v1.42)
   parts: { type: Array, default: () => [] }, // [{ name, state }] state: ready | working | needs | off
 });
 const emit = defineEmits(["talk"]);
@@ -52,7 +52,7 @@ function press() {
 </script>
 
 <template>
-  <button class="core" :class="[status, { hov: at }]" :style="swell" type="button" :aria-label="`Jarvis: ${label}. Click to talk.`"
+  <button class="core" :class="[status, { hov: at }]" :style="swell" type="button" :aria-label="`${$name}: ${label}. Click to talk.`"
           @mousemove="move" @mouseleave="at = null" @click="press">
     <svg class="rings" viewBox="0 0 400 400" aria-hidden="true">
       <defs>

@@ -80,8 +80,8 @@ Column {
   }
   Text {
     width: parent.width
-    text: p.jarvis.handsFree ? "Hands-free is on: the microphone stays open for \"Jarvis\" (the light on the character's ear)."
-                             : "Super+Z talks, Super+Z again sends. Say \"hands free\" to switch."
+    text: p.jarvis.named(p.jarvis.handsFree ? "Hands-free is on: the microphone stays open for \"Jarvis\" (the light on the character's ear)."
+                             : "Super+Z talks, Super+Z again sends. Say \"hands free\" to switch.")
     color: p.dim
     font.family: p.font
     font.pixelSize: Style.font.caption

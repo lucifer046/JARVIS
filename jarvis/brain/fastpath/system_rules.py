@@ -39,6 +39,11 @@ _DAYS = {"today": 1, "yesterday": 2, "this week": 7, "last week": 14}
 ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "last": -1}
 
 
+_NAME = r"(\w+(?: \w+)?)"  # one or two words: "Friday", "Optimus Prime"
+_RENAME = re.compile(rf"(?:change|set) your name to {_NAME}|(?:rename yourself|call yourself)(?: to| as)? {_NAME}|"
+                     rf"from now on (?:your name is|you are called|call yourself) {_NAME}")
+
+
 def _services(t: str):
     """Diagnosis, the status report, backups and background tasks (v1.26 part 1, moved from rules.py)."""
     if re.fullmatch(r"why is (?:my |the )?(?:pc|computer|laptop|system|machine) (?:so )?(?:slow|lagging|laggy)|"
@@ -47,6 +52,7 @@ def _services(t: str):
         return "system.diagnose", {}
     if re.fullmatch(r"(?:give me (?:a |the )?)?status report|jarvis status|how are you doing", t):
         return "system.status", {}
+    # v1.42 (D274): a new name for the assistant ("change your name to Friday"); "Jarvis" puts the old one back
     if re.fullmatch(r"back ?up (?:my |your |the )?(?:data|memories|stuff)(?: now)?", t):
         return "backup.now", {}
     if re.fullmatch(r"what(?:'s| s|s| is) running(?: in the background)?|what tasks are running|(?:list|show) "
@@ -208,4 +214,14 @@ def _part4(t: str, text: str):
 def match(t: str, text: str = ""):
     """(kind, args) for a system-service, file, admin, notes, inbox, study or local-model request, or None.
     text: the original words (deadlines keep their capitals: "DBMS exam")."""
-    return _services(t) or _part4(t, text or t) or _files(t) or _admin(t)
+    return _rename(text or t) or _services(t) or _part4(t, text or t) or _files(t) or _admin(t)
+
+
+def _rename(text: str):
+    """v1.42 (D274): "change your name to Friday" -> the assistant.name setting. Read from the raw words, because
+    normalise() drops a trailing "jarvis" ("rename yourself to Jarvis" puts the old name back)."""
+    words = re.sub(r"\s+", " ", re.sub(r"[^\w\s']", " ", text.lower())).strip()
+    words = re.sub(r"^(?:hey |hi |hello |ok |okay )?(?:jarvis |\w+ )?(?=change|set|rename|call|from)", "", words)
+    if found := _RENAME.fullmatch(words):
+        return "jarvis.setting", {"key": "assistant.name", "value": next(g for g in found.groups() if g).title()}
+    return None

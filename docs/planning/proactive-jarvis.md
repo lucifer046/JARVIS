@@ -235,7 +235,9 @@ Each part: **when** it speaks, **what** it says (an example), **where** the fact
 - **Where:** `study.upcoming()` (deadlines you told Jarvis: dated memories).
 - **Tests:** each window once; past deadlines never.
 
-**10. Lecture and meeting prep** · kind: `calendar` · **built 2026-11-28** (needs your CALENDAR_ICS)
+**10. Lecture and meeting prep** · kind: `calendar` · **built 2026-11-28** (needs your CALENDAR_ICS) · **redone in v1.41
+(D273): several calendars, each with its Chrome profile, a lead time you choose, "got it", snooze, mute and join; the
+lines below are the first version, `services/day_ahead.py` and `actions/calendar.py` say how it works now**
 - **What:** 5 minutes before an event with a link (Meet, Zoom, a course page): "Your DBMS lecture starts in five
   minutes, sir. Shall I open it in your Study profile?" (yes = `browser.open` through the gate). Without a link: "The
   team meeting starts in five minutes."
@@ -362,7 +364,7 @@ Each part: **when** it speaks, **what** it says (an example), **where** the fact
 | `proactive.urgent_words` | ["urgent", "asap", "call me", "emergency"] | 3 | words that make any message urgent |
 | `proactive.agent_wait_minutes`, `proactive.agent_stuck_minutes` | 3, 15 | 4 | when a waiting / unchanged agent is said |
 | `proactive.download_mb` | 50 | 5 | smaller downloads are never announced |
-| `CALENDAR_ICS` (secrets.env) | — | 10 | the calendar's secret iCal address |
+| `CALENDAR_ICS` (secrets.env) | — | 10 | the calendar's secret iCal address (v1.41: `CALENDAR_ICS_2` … `_4` for more calendars, each with its profile in `calendar.profiles`) |
 | `proactive.sleep_hours` | 7 | 13 | the weekly sleep line only under this (built) |
 | `proactive.meal_hours`, `proactive.eyes_minutes` | [] (learned), 0 | 14 | meal times as HH:MM; the eye reminder (0 = off) (built) |
 

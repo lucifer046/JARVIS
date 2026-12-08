@@ -25,6 +25,10 @@ normalised request -> (action kind, args), or None, in well under a millisecond,
     match("this is for study")                    -> ("studymode.allow", {})      ("this is a lecture" too, F241)
     match("this isn't study")                     -> ("studymode.not_study", {})  (F302)
     match("reopen my study tabs")                 -> ("studymode.reopen", {})
+    match("got it")                               -> ("calendar.got_it", {})   (v1.41: only after a calendar reminder)
+    match("remind me in 5 minutes")               -> ("calendar.snooze", {"minutes": 5})   (the same)
+    match("stop reminding me about standup")      -> ("calendar.mute", {"title": "standup"})
+    match("remind me about standup again")        -> ("calendar.mute", {"title": "standup", "off": True})
 
 Every rule needs a work / study / limit word, except "not now" and its few friends, which only act on a nudge said
 in the last two minutes (actions/day.py). A snooze is always twenty minutes, so "give me ten more minutes" is not a
@@ -137,7 +141,15 @@ _REOPEN = re.compile(r"(?:reopen|re open|bring back) (?:my |the )?work(?: tabs| 
                      r"open (?:my |the )?work (?:tabs|windows) again")
 # "not now" arrives as "not" (normalise drops a trailing "now"), "not right now" as "not right"
 _QUIET = {"not", "not right", "not today", "later", "maybe later", "stop reminding me", "don't remind me",
-          "dont remind me", "i know"}
+          "dont remind me", "i know", "don't remind me again", "dont remind me again", "no need to remind me"}
+# v1.41 (D273): "got it" after a calendar reminder = no more reminders for that event. Only while a reminder is
+# fresh (actions/calendar.recent), so a "got it" in an ordinary talk is still Claude's
+_GOT_IT = {"got it", "i got it", "got it thanks", "thanks got it", "thank you got it", "i will remember",
+           "i'll remember", "ill remember", "i will remember it", "i'll remember it", "noted"}
+_CAL_LATER = re.compile(r"remind me (?:again |about it )?(?:in|after) (.+?)(?: again)?|remind me (?:again )?later")
+_CAL_MUTE = re.compile(r"(?:stop|don't|dont|do not|never) remind(?:ing)? me (?:about|of) (?:the |my )?(.+?)"
+                       r"(?: again| anymore| any more)?")
+_CAL_UNMUTE = re.compile(r"(?:start reminding me|remind me) (?:about|of) (?:the |my )?(.+?) again")
 
 
 def minutes(words: str) -> int | None:
@@ -161,6 +173,8 @@ def match(t: str):
     """(kind, args) for a work-limit, study-time or "not now" request, or None."""
     if t in _QUIET:
         return ("proactive.quiet", {})
+    if found := _calendar(t):
+        return found
     t = _LEAD.sub("", t, count=1) if _LEAD.match(t) else t
     if _WEEK.fullmatch(t):
         return ("day.status", {"what": "week"})
@@ -177,6 +191,10 @@ def match(t: str):
         return ("worktime.today_off", {})
     if _STUDY_OFF.fullmatch(t):
         return ("study.today_off", {})
+    if found := _CAL_UNMUTE.fullmatch(t):  # after study: "don't remind me about study today" is the study push's
+        return ("calendar.mute", {"title": found.group(1), "off": True})
+    if found := _CAL_MUTE.fullmatch(t):
+        return ("calendar.mute", {"title": found.group(1)})
     if found := _ON_OFF.fullmatch(t):
         word = next(g for g in found.groups() if g)
         return ("jarvis.setting", {"key": "worktime.enabled", "value": word == "on"})
@@ -187,6 +205,20 @@ def match(t: str):
     if _REOPEN.fullmatch(t):
         return ("worktime.reopen", {})
     return _focus(t) or _study_mode(t)
+
+
+def _calendar(t: str):
+    """"got it" / "remind me in 5 minutes" right after a calendar reminder (v1.41), or None."""
+    from jarvis.actions import calendar  # here: the rules load before the actions are needed
+
+    if not calendar.recent():
+        return None
+    if t in _GOT_IT:
+        return ("calendar.got_it", {})
+    if found := _CAL_LATER.fullmatch(t):
+        amount = minutes(found.group(1)) if found.group(1) else 5
+        return ("calendar.snooze", {"minutes": amount}) if amount else None
+    return None
 
 
 def _study_mode(t: str):

@@ -155,7 +155,7 @@ def test_a_saved_config_gets_the_study_kind_once():
     paths.config_file().write_text('[proactive]\nkinds = ["greeting", "messages"]\nkinds_version = 2\n')
     assert config.upgrade() == ["study"]
     assert config.upgrade() == []  # once
-    assert "kinds_version = 4" in paths.config_file().read_text()
+    assert "kinds_version = 5" in paths.config_file().read_text()
 
 
 def test_blank_saved_settings_get_the_new_defaults_and_set_ones_stay():

@@ -1,9 +1,11 @@
 <!-- Settings → Day (v1.35, D183; its own file like SettingsWhatsApp.vue, so Settings.vue stays small): the daily work
-     limit, what Jarvis may bring up by itself, and the briefing and wrap-up times. Loads its own data and reloads
+     limit, what Jarvis may bring up by itself, the briefing and wrap-up (v1.41: whose mail it reads) and the calendars
+     with their reminders (v1.41, D273: each calendar's Chrome profile and secret iCal address). Loads its own data and reloads
      when a setting changes anywhere (voice, the phone). Emits "saved" with a short text for the page's "Saved" chip.
      The no-cheat rule: once today's work time is used up, loosening the limit here asks "are you sure?" first. -->
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
+import Dropdown from "../components/Dropdown.vue"; // D275: never the browser's <select>
 import Seg from "../components/Seg.vue";
 import { confirm } from "../components/Confirm.vue"; // D262: ask before removing
 import TimeField from "../components/TimeField.vue"; // D260: the deck's own time picker
@@ -11,13 +13,22 @@ import { api, jarvis } from "../jarvis.js";
 
 const emit = defineEmits(["saved"]);
 const settings = ref({});
+const secrets = ref({}); // which keys are set (never their values): the calendars' addresses among them
 const today = ref(null);
+const chrome = ref([]); // your Chrome profiles, for the mail and calendar choices (v1.41)
 
 async function load() {
-  settings.value = (await api("settings").catch(() => ({}))).settings || {};
+  const all = await api("settings").catch(() => ({}));
+  settings.value = all.settings || {};
+  secrets.value = all.secrets || {};
   today.value = await api("day").catch(() => null);
 }
-onMounted(load);
+async function loadProfiles() {
+  // the Browser page's list; a profile is kept by its own name ("Work"), as Jarvis says it
+  const info = await api("browser").catch(() => ({ profiles: [] }));
+  chrome.value = (info.profiles || []).filter((p) => p.browser === "Chrome");
+}
+onMounted(() => { load(); loadProfiles(); });
 watch(() => jarvis.settingAt, load);
 watch(() => jarvis.day, (now) => { if (now) today.value = now; }); // the watcher's numbers, every 30 s
 
@@ -66,6 +77,55 @@ const hm = (s) => {
   return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} m` : `${minutes} m`;
 };
 const fill = computed(() => (today.value && today.value.limit_s ? Math.min(100, (today.value.work_s / today.value.limit_s) * 100) : 0));
+
+// ---------- briefing mail and calendars (v1.41, D273) ----------
+const cal = computed(() => settings.value.calendar || {});
+const mailProfiles = computed(() => routines.value.mail_profiles || []);
+// a saved value may be a profile's folder ("Default") from before v1.41: it counts as that profile
+const sameProfile = (saved, p) => saved === p.name || saved === p.directory;
+const mailOn = (p) => mailProfiles.value.some((saved) => sameProfile(saved, p));
+function toggleMail(p) {
+  const kept = mailProfiles.value.filter((saved) => !sameProfile(saved, p));
+  set("routines.mail_profiles", mailOn(p) ? kept : [...kept, p.name]);
+}
+const SLOTS = 4; // calendars at most; slot 1's address is CALENDAR_ICS, slot n's CALENDAR_ICS_n
+const keyOf = (slot) => (slot === 1 ? "CALENDAR_ICS" : `CALENDAR_ICS_${slot}`);
+const calProfiles = computed(() => cal.value.profiles || []);
+const extraRow = ref(0); // a slot shown by "Add a calendar" before anything is saved in it
+// the slots in use (a profile or an address), plus the one being added
+const slots = computed(() => Array.from({ length: SLOTS }, (_, n) => n + 1)
+  .filter((slot) => calProfiles.value[slot - 1] || secrets.value[keyOf(slot)] || slot === extraRow.value));
+const freeSlot = computed(() => Array.from({ length: SLOTS }, (_, n) => n + 1)
+  .find((slot) => !slots.value.includes(slot)));
+const address = ref({}); // slot -> the address being typed (sent once, never shown back)
+// each calendar's profile, in the deck's own dropdown (D275)
+const profileChoices = computed(() => [{ value: "", label: "Profile: the default" },
+                                       ...chrome.value.map((p) => ({ value: p.name, label: p.name }))]);
+const profileName = (saved) => (chrome.value.find((p) => sameProfile(saved, p)) || {}).name || saved || "";
+function setCalProfile(slot, name) {
+  const list = Array.from({ length: Math.max(slot, calProfiles.value.length) }, (_, n) => calProfiles.value[n] || "");
+  list[slot - 1] = name;
+  while (list.length && !list[list.length - 1]) list.pop(); // no empty slots at the end
+  set("calendar.profiles", list);
+}
+async function saveAddress(slot) {
+  const value = (address.value[slot] || "").trim();
+  if (!value) return;
+  try {
+    await api("set_secret", { name: keyOf(slot), value });
+    emit("saved", "Saved");
+  } catch (e) { emit("saved", e.message || "Not saved"); }
+  address.value[slot] = "";
+  await load();
+}
+async function removeCalendar(slot) {
+  if (!(await confirm({ title: "Remove this calendar?", yes: "Remove",
+                        text: "Its address and profile are forgotten; its events are no longer said or reminded." }))) return;
+  if (secrets.value[keyOf(slot)]) await api("set_secret", { name: keyOf(slot), value: "" }).catch(() => {});
+  if (extraRow.value === slot) extraRow.value = 0;
+  setCalProfile(slot, "");
+}
+const setMuted = (text) => set("calendar.muted", text.split(",").map((t) => t.trim()).filter(Boolean));
 
 // ---------- speaking up ----------
 const KINDS = [{ value: "greeting", label: "Morning greeting", note: "at your first time at the PC, when no briefing time is set" },
@@ -131,7 +191,7 @@ function toggleKind(kind) {
         <label>Push me again every (minutes, while behind)<input class="field" type="number" min="10" max="120"
                :value="work.study_push_minutes" @change="(e) => setNumber('worktime.study_push_minutes', e.target.value, 10, 120)" /></label>
       </div>
-      <p class="faint small">The limit starts again at midnight. Once it is used up, Jarvis reminds you while work is in
+      <p class="faint small">The limit starts again at midnight. Once it is used up, {{ $name }} reminds you while work is in
         front. "Give me twenty more minutes" works twice a day; loosening the limit asks first (on the phone: your fingerprint).</p>
     </section>
 
@@ -163,26 +223,67 @@ function toggleKind(kind) {
                :value="speak.eyes_minutes" @change="(e) => setNumber('proactive.eyes_minutes', e.target.value, 0, 120)" /></label>
       </div>
       <p class="faint small">"Not now" right after one quiets that kind for the day; three times in a week turns it off here.
-        During a call, a screen share, a film full screen, focus mode or while you're away, Jarvis holds what it would
+        During a call, a screen share, a film full screen, focus mode or while you're away, {{ $name }} holds what it would
         say and tells you all of it together afterwards.</p>
     </section>
 
     <!-- ---------- briefing and wrap-up ---------- -->
     <section class="card">
       <h2>Briefing and wrap-up</h2>
-      <div class="fields">
+      <div class="fields three">
         <!-- D201: a time (HH:MM) or a word; blank means the default (09:00, 22:30), so the words switch them off -->
         <label>Morning briefing at (HH:MM, or "first" for your first time at the PC)<input class="field"
                placeholder="09:00" :value="routines.briefing_at" @change="(e) => set('routines.briefing_at', e.target.value.trim())" /></label>
         <label>Evening wrap-up at (HH:MM, or "off" for only when you ask)<input class="field"
                placeholder="22:30" :value="routines.wrapup_at" @change="(e) => set('routines.wrapup_at', e.target.value.trim())" /></label>
-        <!-- D257: the two switches sit on the same row as the two times, in the same shape -->
-        <label class="as-field">The briefing reads Gmail's unread count
-          <Seg :model-value="!!routines.briefing_mail" :options="ON_OFF" @update:model-value="(v) => set('routines.briefing_mail', v)" /></label>
-        <label class="as-field">The briefing reads today's Calendar
+        <label class="as-field">The briefing says today's calendar events
           <Seg :model-value="!!routines.briefing_calendar" :options="ON_OFF" @update:model-value="(v) => set('routines.briefing_calendar', v)" /></label>
       </div>
-      <p class="faint small">Say "brief me" or "wrap up my day" any time, whatever these are set to.</p>
+      <!-- v1.41 (D273): one or more profiles; important mail only (Meet updates, recordings, newsletters are skipped) -->
+      <div class="pick">
+        <span class="small muted">The briefing reads important unread mail from</span>
+        <button v-for="p in chrome" :key="p.directory" type="button" class="chip pickable" :class="{ up: mailOn(p) }"
+                :aria-pressed="mailOn(p)" @click="toggleMail(p)">{{ p.name }}</button>
+        <span v-if="!chrome.length" class="faint small">no Chrome profiles found</span>
+      </div>
+      <p class="faint small">Say "brief me" or "wrap up my day" any time, whatever these are set to. Only mail that matters is
+        named (deadlines, money, replies, Gmail's important mark); Meet updates, attendance sheets, recordings and newsletters
+        are skipped. "Never tell me about …" and "always tell me mails from …" count here too.</p>
+    </section>
+
+    <!-- ---------- calendars and reminders (v1.41, D273) ---------- -->
+    <section class="card">
+      <h2>Calendars and reminders</h2>
+      <div class="fields">
+        <label>Remind me before an event (minutes)<input class="field" type="number" min="1" max="60"
+               :value="cal.lead_minutes" @change="(e) => setNumber('calendar.lead_minutes', e.target.value, 1, 60)" /></label>
+        <label class="as-field">Again when a meeting starts, if I haven't joined
+          <Seg :model-value="!!cal.at_start" :options="ON_OFF" @update:model-value="(v) => set('calendar.at_start', v)" /></label>
+        <label class="as-field">Mic and camera off when {{ $name }} joins
+          <Seg :model-value="!!cal.join_muted" :options="ON_OFF" @update:model-value="(v) => set('calendar.join_muted', v)" /></label>
+        <label>Never remind me about (event names, comma separated)<input class="field" :value="(cal.muted || []).join(', ')"
+               @change="(e) => setMuted(e.target.value)" /></label>
+      </div>
+      <div class="cals">
+        <div v-for="slot in slots" :key="slot" class="calrow inset">
+          <Dropdown :model-value="profileName(calProfiles[slot - 1])" :options="profileChoices"
+                    :label="`Calendar ${slot}: its Chrome profile`" @change="(v) => setCalProfile(slot, v)" />
+          <form class="addr" @submit.prevent="saveAddress(slot)">
+            <input class="field" type="password" autocomplete="off" v-model="address[slot]"
+                   :aria-label="`Calendar ${slot}: its secret address in iCal format`"
+                   :placeholder="secrets[keyOf(slot)] ? 'Address saved: paste to replace' : 'Secret address in iCal format'" />
+            <button class="btn small" type="submit" :disabled="!address[slot]">Save</button>
+          </form>
+          <span class="chip" :class="secrets[keyOf(slot)] ? 'up' : 'warn'">{{ secrets[keyOf(slot)] ? "reminders on" : "briefing only" }}</span>
+          <button class="btn small no" type="button" @click="removeCalendar(slot)">Remove</button>
+        </div>
+        <button v-if="freeSlot" class="btn small" type="button" @click="extraRow = freeSlot">Add a calendar</button>
+      </div>
+      <p class="faint small">The address: Google Calendar → Settings → your calendar → Integrate calendar → "Secret address in
+        iCal format". It is a live link, read every five minutes, so new and moved events show up by themselves; keep it
+        private. A calendar with a profile but no address (some work accounts turn the address off) is read from Chrome in
+        the briefing only, without reminders. After a reminder, say "got it" for no more about that event, "remind me in
+        5 minutes", or "stop reminding me about …". "Join my DBMS lecture" joins in that calendar's profile.</p>
     </section>
   </div>
 </template>
@@ -201,6 +302,19 @@ function toggleKind(kind) {
 @media (max-width: 1100px) { .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .fields { grid-template-columns: minmax(0, 1fr); } }
 .as-field .seg { justify-self: start; }
+.fields.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .fields.three { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .fields.three { grid-template-columns: minmax(0, 1fr); } }
+/* v1.41: the profiles the briefing reads mail from, as tags you switch on and off */
+.pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.pickable { cursor: pointer; background: none; font: 500 12px var(--mono); padding: 6px 10px; }
+.pickable:hover { color: var(--text); }
+.cals { display: grid; gap: 10px; margin-bottom: 12px; justify-items: start; }
+.calrow { display: grid; grid-template-columns: 200px minmax(0, 1fr) auto auto; gap: 10px; align-items: center;
+          padding: 10px 12px; width: 100%; }
+.addr { display: flex; gap: 8px; min-width: 0; }
+.addr .field { flex: 1; }
+@media (max-width: 900px) { .calrow { grid-template-columns: minmax(0, 1fr); } }
 .fields label { display: grid; gap: 6px; font-size: 13px; color: var(--ink-2); }
 /* four to a row: the sixteen kinds make four full rows (D257: five a row left one alone) */
 .kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }

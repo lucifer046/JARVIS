@@ -14,7 +14,8 @@ and the kinds of nudge you told Jarvis to stop mentioning.
     study.today_off {}      F321: no study push for the rest of today ("no study today"; an exam day)  (change, undo)
     worktime.put_away {}    save the Work profile's tabs and close its windows (WhatsApp stays) (change, undo)
     worktime.reopen {}      open the tabs put away last time again, in the Work profile        (change)
-    proactive.quiet {}      "not now" right after a nudge: that kind is quiet for the rest of the day
+    proactive.quiet {}      "not now" right after a nudge: that kind is quiet for the rest of the day (after a
+                            calendar reminder: only that event, v1.41)
 
 What counts as work or study is told by actions/day_look.py (Seen, look, kind_of …), used through this file.
 
@@ -448,6 +449,10 @@ def quiet_today(kind: str) -> bool:
 def _quiet(_args: dict) -> str:
     """Quiet the kind of the nudge just said; the third time in a week, switch that kind off."""
     kind, at = LAST_SAID["kind"], LAST_SAID["at"]
+    if kind == "calendar":  # v1.41 (D273): one event's reminders stop, never every reminder of the day
+        from jarvis.actions import calendar  # here: calendar imports this file
+
+        return calendar.got_it()
     if not kind or time.time() - at > QUIET_AFTER_S:
         return "There's nothing to quiet right now."
     if kind == "worklimit":  # the no-cheat rule: the limit is snoozed or switched off, never just hushed

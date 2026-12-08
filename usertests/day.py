@@ -12,6 +12,10 @@ work limit, on your real desktop and Chrome. Read only: nothing is counted, said
   python usertests/day.py --proactive         v1.36 (D198): the moment as the delivery router sees it now (in a
                                               call? a film full screen?) and a sample of a held-items summary;
                                               F271: which app has the mic, and whether that is really a call
+  python usertests/day.py --calendar          v1.41 (D273): your calendars and profiles, the next 24 hours, today as
+                                              the briefing says it, which reminders are due (marks nothing)
+  python usertests/day.py --calendar --mail   and each chosen profile's important-mail line (opens Gmail's unread
+                                              list in Chrome, reads it, closes the tab)
   python usertests/day.py --screen-error      v1.36 part 19: OCR of the window in front now (this terminal: print a
                                               traceback first) and what Jarvis would ask about it (nothing is kept)
 
@@ -36,6 +40,35 @@ from jarvis.services import delivery, proactive  # noqa: E402
 from usertests.harness import Report  # noqa: E402
 
 
+def calendar_check(report: Report, mail: bool) -> None:
+    """v1.41 (D273): each calendar (its profile, whether its address is set, never the address), the next 24 hours,
+    today's agenda as the briefing says it, and which reminders would be due; with mail, each profile's mail line."""
+    from jarvis.actions import calendar, routines
+    from jarvis.core import config
+    from jarvis.services import day_ahead
+    for cal in calendar.calendars():
+        how = "address set: reminders on" if cal.url else "no address: read in Chrome, briefing only"
+        report.details.append(f"calendar {cal.slot}: profile {calendar.profile_label(cal.profile) or 'default'}, {how}")
+    now = time.time()
+    with report.timer("fetch and read every calendar"):
+        soon = calendar.events(now, now + 86400, fresh=True)
+    for event in soon[:8]:
+        flags = [w for w, on in (("link", event.link), ("free", event.free), ("declined", event.declined),
+                                 ("muted", calendar.muted(event.title))) if on]
+        report.details.append(f"  {time.strftime('%H:%M', time.localtime(event.start))} {event.title} "
+                              f"({calendar.profile_label(event.profile) or 'default'})" +
+                              (f" [{', '.join(flags)}]" if flags else ""))
+    report.details.append("briefing would say: " + (calendar.agenda_text("today") or "nothing (no address)"))
+    lead = day_ahead._lead_s()
+    due = [(e.title, day_ahead.remind_at(e, now, lead)) for e in calendar.events(now - 180, now + lead + 60)]
+    report.details.append("reminders due now: " + (", ".join(f"{t} ({w})" for t, w in due if w) or "none")
+                          + f"; lead {lead / 60:.0f} min")
+    if mail:
+        for profile in config.get("routines.mail_profiles") or []:
+            with report.timer(f"read {profile} mail"):
+                report.details.append(routines._mail_line(str(profile)))
+
+
 def one_look(report: Report) -> None:
     """What the window in front counts as, and how long the look took (a fresh lookup, not the cached one)."""
     day.forget_loaded()
@@ -56,6 +89,9 @@ def main() -> int:
     parser.add_argument("--say", metavar="WORDS", help="which rule a sentence becomes")
     parser.add_argument("--proactive", action="store_true", help="the delivery router's view of this moment")
     parser.add_argument("--screen-error", action="store_true", help="read the window in front for an error (part 19)")
+    parser.add_argument("--calendar", action="store_true", help="v1.41: your calendars, today, what would be reminded")
+    parser.add_argument("--mail", action="store_true", help="with --calendar: the briefing's mail line per profile "
+                        "(opens Gmail's unread list in Chrome, reads it, closes the tab)")
     args = parser.parse_args()
     report = Report("The day at the PC: work, study and the work limit (read only)",
                     requires="Hyprland; Chrome with Open Browser Use for the profiles")
@@ -94,15 +130,10 @@ def main() -> int:
             report.details.append(f"security: {len(watch_jobs.usb_devices())} USB devices; ports open to the "
                                   f"network: {', '.join(map(str, sorted(ports))) or 'none'}; failed unlocks in the "
                                   f"last day: {watch_jobs.failed_unlocks(time.time() - 86400)}")
-            from jarvis.core import config  # part 10: the calendar (fetched only when its address is set)
-            from jarvis.services import day_ahead
-            if url := config.secret("CALENDAR_ICS"):
-                soon = day_ahead.occurrences(day_ahead._fetch(url), time.time(), time.time() + 86400)[:3]
-                report.details.append("calendar, next 24 h: " + ("; ".join(
-                    f"{time.strftime('%H:%M', time.localtime(e.start))} {e.title}{' (link)' if e.link else ''}"
-                    for e in soon) or "nothing"))
-            else:
-                report.details.append("calendar: no address set (Settings → keys → CALENDAR_ICS): prep is off")
+            from jarvis.actions import calendar  # part 10 (v1.41): the calendars (fetched only when an address is set)
+            from jarvis.core import config
+            report.details.append(calendar.agenda_text("next") or "calendar: no address set (Settings → Day → "
+                                                                 "Calendars): reminders are off; --calendar shows more")
             from jarvis.services import care  # part 13: the nights in your day files (read only)
             files = [day.today(), *day.past(care.NIGHTS - 1)]
             nights = [f"{f['date'][5:]} {h:.1f} h" for f in files if f.get("date") and (h := care.night_of(f))
@@ -154,6 +185,8 @@ def main() -> int:
                                                "answers on the home network" if home else "doesn't answer now"))
             report.details.append("after a call Jarvis would say: "  # F272: which call, and from when to when
                                   + delivery.summary(sample, delivery.opening_for("in a call", sample))[0])
+        elif args.calendar:
+            calendar_check(report, args.mail)
         elif args.screen_error:
             from jarvis.hands import hyprland, screen
             from jarvis.services import screen_errors

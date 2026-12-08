@@ -5,8 +5,10 @@ import "katex/dist/katex.min.css"; // KaTeX's own styles and fonts, bundled (not
 import "./theme.css";
 import "./skins.css";
 import Reader from "./Reader.vue";
-import { start, startTheme } from "./jarvis.js";
+import { addNames, start, startTheme } from "./jarvis.js";
 
 startTheme(); // before mount, so the first paint already has the right look
-createApp(Reader).mount("#app");
+const app = createApp(Reader);
+addNames(app); // v1.42: the assistant's own name in the reader too
+app.mount("#app");
 start();

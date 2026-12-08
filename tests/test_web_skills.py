@@ -182,7 +182,7 @@ def test_a_recipe_that_presses_send_asks_every_time(monkeypatch):
     ("search flipkart for earbuds sorted by price", ("web.search", {"site": "flipkart", "query": "earbuds",
                                                                     "sort": "price"})),
     ("check my email", ("web.page", {"site": "gmail", "name": "inbox"})),
-    ("what's on my calendar today", ("web.page", {"site": "calendar", "name": "today"})),
+    ("what's on my calendar today", ("calendar.agenda", {"day": "today"})),  # v1.41: from the calendars
     ("play at 1.5x speed", ("web.youtube", {"op": "speed", "value": 1.5})),
     ("go back 30 seconds", ("web.youtube", {"op": "seek", "value": -30})),
     ("skip the ad", ("web.youtube", {"op": "skip_ad"})),

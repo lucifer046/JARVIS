@@ -4,9 +4,11 @@
                                  be an instant command (checked when saved), so a scene runs the same every time
     scene.list / scene.delete    (the scene itself is run by the orchestrator: its steps go through the gate in
                                  order, a step that asks keeps the rest for after the yes)
-    routine.briefing {}          the time, today's events and reminders you saved, timers, battery; Gmail's unread
-                                 count and Calendar if switched on (routines.briefing_mail / _calendar)
-    routine.wrapup   {}          today's numbers, what you asked most and (v1.35) your work and study time; saved
+    routine.briefing {}          the time, today's events and reminders you saved, timers, battery; today's events
+                                 from your calendars (routines.briefing_calendar) and the important unread mail
+                                 of each profile in routines.mail_profiles (v1.41, D273)
+    routine.wrapup   {}          today's numbers, what you asked most, (v1.35) your work and study time and (v1.41)
+                                 how tomorrow starts in your calendars; saved
                                  as a memory, so "what did we do yesterday" works without keeping the day's
                                  history in plain text (D66)
     alerts(state)                proactive checks (battery, disk, CPU temperature), each at most once an hour;
@@ -24,7 +26,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from jarvis.actions import day, memory
+from jarvis.actions import calendar, day, memory  # calendar: v1.41's agenda and mail lines (registers it)
 from jarvis.actions.registry import Spec, register
 from jarvis.core import config, paths
 from jarvis.hands import system, timers
@@ -155,25 +157,53 @@ def briefing() -> str:
     level, draining = battery()
     if level is not None and level < 30 and draining:
         lines.append(f"Battery is at {level} percent.")
-    if config.get("routines.briefing_mail"):
-        lines.append(_browser_part("gmail", "unread"))
     if config.get("routines.briefing_calendar"):
-        lines.append(_browser_part("calendar", "today"))
+        lines += _calendar_lines()
+    lines += [_mail_line(profile) for profile in config.get("routines.mail_profiles") or [] if str(profile).strip()]
     return " ".join(line for line in lines if line)
 
 
-def _browser_part(site: str, name: str) -> str:
-    """One line from the browser skills (Gmail unread count, today's calendar), or why not."""
+def _calendar_lines() -> list[str]:
+    """Today's events from the calendars with an address (one line, clashes included); a calendar with only a
+    profile is read from Chrome's Calendar page in that profile (v1.41, D273)."""
+    found = []
+    try:
+        if text := calendar.agenda_text("today"):
+            found.append(text)
+    except Exception as error:  # offline: the briefing still goes on
+        found.append(f"I couldn't read your calendars ({str(error)[:60]}).")
+    for cal in calendar.calendars():
+        if not cal.url:
+            found.append(_chrome_calendar(cal.profile))
+    return found
+
+
+def _chrome_calendar(profile: str) -> str:
+    """'Your Work calendar: …' from Chrome's Calendar day page in that profile, or why not."""
     from jarvis.actions import browser, web_skills
 
+    name = calendar.profile_label(profile) or "default"
     try:
-        text = web_skills._page({"site": site, "name": name})
+        text = web_skills._page({"site": "calendar", "name": "today", "profile": profile})
         browser._close({})
     except Exception as error:  # the browser may be closed: the briefing still goes on
-        return f"I couldn't read {site} ({str(error)[:60]})."
-    if site == "gmail":
-        return text.splitlines()[0]  # "3 unread of the 15 shown."
-    return "Your calendar: " + " ".join(text.split())[:240]
+        return f"I couldn't read your {name} calendar ({str(error)[:60]})."
+    return f"Your {name} calendar: " + " ".join(text.split())[:240]
+
+
+def _mail_line(profile: str) -> str:
+    """'Work: 2 important mails: …' for one profile's unread Gmail (important mail only), or why not."""
+    from jarvis.actions import browser, web_skills
+    from jarvis.browser import skills
+
+    name = calendar.profile_label(profile) or profile
+    try:
+        rows = web_skills.gmail_list(skills.page_url("gmail", "unread"), profile)
+        browser._close({})
+    except Exception as error:  # the browser may be closed, or the profile has no Open Browser Use
+        return f"I couldn't read the {name} mail ({str(error)[:60]})."
+    rules = web_skills.mail_rules()  # "never tell me about …" / "always tell me …" count here too
+    return skills.mail_brief(f"{name} mail", rows, never=rules["never"], always=rules["always"])
 
 
 # ---------- the evening wrap-up ----------
@@ -207,6 +237,11 @@ def wrapup() -> str:
     if found["work_s"] >= 60 or found["study_s"] >= 60:
         times = f"{day.spoken(found['work_s'])} of work and {day.spoken(found['study_s'])} of study."
         text += " " + times[:1].upper() + times[1:]
+    try:  # v1.41: how tomorrow starts, from your calendars
+        if first := calendar.first_tomorrow():
+            text += " " + first
+    except Exception:  # offline: the wrap-up goes on without it
+        pass
     when = datetime.now()
     memory.save(f"On {when:%A %d %B %Y} we did {len(turns)} requests" + (f", mostly {top}" if top else ""),
                 source="wrapup")

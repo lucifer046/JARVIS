@@ -97,7 +97,7 @@ const ECG = [0, 200, 400].map((o) => `M${o} 22 L${o + 40} 22 L${o + 46} 17 L${o 
 const parts = computed(() => (jarvis.live ? liveParts.value : liveParts.value.map((p) => ({ ...p, state: "off", word: "OFFLINE" }))));
 const liveParts = computed(() => [
   { name: "BRAIN", role: "Claude", ...(["thinking", "working"].includes(jarvis.status) ? { state: "working", word: "WORKING" } : { state: "ready", word: "READY" }) },
-  { name: "HEARING", role: jarvis.handsFree ? "Hands-free, says Jarvis" : "Super+Z to talk",
+  { name: "HEARING", role: jarvis.handsFree ? `Hands-free, says ${jarvis.name}` : "Super+Z to talk",
     ...(jarvis.handsFree && !jarvis.voiceEnrolled ? { state: "needs", word: "VOICE CHECK OFF" } : { state: "ready", word: jarvis.status === "listening" ? "LISTENING" : "READY" }) },
   { name: "VOICE", role: jarvis.voice || "Speech", ...(jarvis.muted ? { state: "off", word: "TEXT ONLY" } : { state: "ready", word: jarvis.status === "speaking" ? "SPEAKING" : "OUT LOUD" }) },
   { name: "SAFETY", role: `Level ${jarvis.safetyLevel}`, ...(jarvis.questions.length ? { state: "needs", word: "NEEDS YOU" } : { state: "ready", word: "ARMED" }) },
@@ -106,7 +106,7 @@ const liveParts = computed(() => [
   { name: "LINK", role: "This page", ...(jarvis.live ? { state: "ready", word: "LIVE" } : { state: "off", word: "OFFLINE" }) },
 ]);
 const partsReady = computed(() => parts.value.filter((p) => p.state === "ready" || p.state === "working").length);
-const ring = computed(() => `JARVIS CORE // ${parts.value.map((p) => p.name).join(" // ")} // ${todays.value.length} TURNS TODAY // LEVEL ${jarvis.safetyLevel.toUpperCase()} // V${jarvis.version || "—"} // `);
+const ring = computed(() => `${jarvis.name.toUpperCase()} CORE // ${parts.value.map((p) => p.name).join(" // ")} // ${todays.value.length} TURNS TODAY // LEVEL ${jarvis.safetyLevel.toUpperCase()} // V${jarvis.version || "—"} // `);
 // under the core's number: the state, and how many parts need you ("READY · 1 NEEDS YOU"). F340: the turns of
 // today went (the greeting above says them), so the line stays short enough to fit inside the core's dark disc
 const coreSub = computed(() => {
@@ -280,7 +280,7 @@ onUnmounted(() => { clearTimeout(firstDraw); sizes?.disconnect(); });
         <template v-if="!questions.length">
           <div v-if="lastTurn" class="lastx">
             <span class="m10">YOU · {{ clock(lastTurn.at) }}</span><span class="s13">{{ lastTurn.text }}</span>
-            <span class="m10">JARVIS</span><span class="s13 dim">{{ lastTurn.reply || "…" }}</span>
+            <span class="m10">{{ $name.toUpperCase() }}</span><span class="s13 dim">{{ lastTurn.reply || "…" }}</span>
           </div>
           <p class="note">Nothing waiting. Risky actions ask here, by voice, or on the phone.</p>
         </template>

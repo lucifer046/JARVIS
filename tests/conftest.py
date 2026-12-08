@@ -68,9 +68,12 @@ def temp_jarvis_home(tmp_path, monkeypatch):
     monkeypatch.setattr(watch_jobs, "USB", tmp_path / "usb")  # never this PC's devices, ports or journal
     monkeypatch.setattr(sysadmin, "NET_TABLES", (tmp_path / "tcp", tmp_path / "tcp6"))
     monkeypatch.setattr(watch_jobs, "failed_unlocks", lambda since: 0)
-    from jarvis.services import day_ahead
+    from jarvis.actions import calendar
 
-    day_ahead.CAL.update(text="", fetched=0.0, offered=set())  # the calendar fetched by the previous test
+    # the calendars fetched, the reminder said and the snoozes of the previous test (v1.41)
+    calendar.forget()
+    calendar.LAST.update(key="", title="", at=0.0, start=0.0)
+    calendar.SNOOZED.clear()
     from jarvis.actions import routines
 
     monkeypatch.setattr(routines, "POWER_SUPPLY", tmp_path / "power_supply")  # never this laptop's battery

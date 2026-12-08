@@ -94,13 +94,13 @@ onUnmounted(() => { clearInterval(ticker); clearInterval(refresher); });
   <div class="page">
     <!-- inside Settings the page's own heading says this (D257: it showed twice) -->
     <div v-if="!inside" class="head"><div><h1>Devices</h1>
-      <p class="muted">Control Jarvis from your Android phone, at home and anywhere through Tailscale.</p></div></div>
+      <p class="muted">Control {{ $name }} from your Android phone, at home and anywhere through Tailscale.</p></div></div>
     <p v-if="error" class="chip down err" role="alert">{{ error }}</p>
     <div class="cols">
       <section class="card panel">
         <div class="between"><h2>Phone access</h2><Seg v-model="access" :options="ACCESS" /></div>
         <p class="small muted">
-          Off by default. When on, Jarvis listens for paired phones only on this PC's Wi-Fi and Tailscale addresses
+          Off by default. When on, {{ $name }} listens for paired phones only on this PC's Wi-Fi and Tailscale addresses
           (port {{ info.port }}), never on the internet. Say “turn off phone access” to switch it off.</p>
         <div class="rows">
           <div class="row two"><span class="faint">Wi-Fi address</span>

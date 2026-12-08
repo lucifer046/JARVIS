@@ -71,6 +71,22 @@ def test_open_command_prefers_a_chrome_app_window(monkeypatch):
     assert web.open_command("http://x/")[0] == "xdg-open"  # no Chrome: the default browser
 
 
+def test_the_window_outlives_a_restart_of_the_service(monkeypatch):
+    """F356: opened by jarvis.service, the window starts in a systemd scope of its own, so a restart of the service
+    (which stops every process in it) leaves it open on the same address; from a terminal nothing is added."""
+    paths.ensure()
+    monkeypatch.setattr(web.shutil, "which", lambda name: "/usr/bin/" + name if name in ("google-chrome",
+                                                                                       "systemd-run") else None)
+    monkeypatch.delenv("INVOCATION_ID", raising=False)
+    assert web.open_command("http://x/")[0] == "google-chrome"  # a terminal: as before
+    monkeypatch.setenv("INVOCATION_ID", "abc")  # inside a systemd unit
+    command = web.open_command("http://jarvis.localhost:28653/#token=x")
+    assert command[:5] == ["systemd-run", "--user", "--scope", "--collect", "--quiet"]
+    assert command[command.index("--") + 1] == "google-chrome" and command[-1].endswith("28653/#token=x")
+    monkeypatch.setattr(web.shutil, "which", lambda name: "/usr/bin/" + name if name == "google-chrome" else None)
+    assert web.open_command("http://x/")[0] == "google-chrome"  # no systemd-run: started as before
+
+
 # ---------- snapshot, settings, commands ----------
 
 def test_snapshot_has_the_companion_settings_and_set_publishes_them(capsys):

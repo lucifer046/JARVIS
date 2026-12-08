@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'settings.dart';
 import 'settings_pages.dart';
+import 'state.dart';
 
 bool _on(Object? v) => v == true;
 
@@ -126,9 +127,9 @@ class SpeakingUpSection extends StatelessWidget {
       ]),
       // the kinds can't be changed while the master switch is off: they would do nothing
       for (final (title, kinds) in groups)
-        Group(title, [
+        Group(named(title), [  // v1.42: "What Jarvis brings up" under the assistant's own name
           for (final (kind, label) in kinds)
-            SwitchRow(label: label, value: _kindOn(kind), onChanged: on ? (v) => _setKind(kind, v) : null),
+            SwitchRow(label: named(label), value: _kindOn(kind), onChanged: on ? (v) => _setKind(kind, v) : null),
         ]),
       Group('Breaks and focus', [
         _minutes('Suggest a break after', 'Minutes at the PC without a pause', 'proactive.break_minutes', 90, 30, 240),
@@ -163,7 +164,15 @@ class SpeakingUpSection extends StatelessWidget {
 
 // ---------- Routines ----------
 
-/// Things at set times: the morning briefing, the evening wrap-up, and the study deadline reminder.
+/// The calendars' Chrome profiles in one line ("Work, Study"); none chosen = the default profile (v1.41). The phone
+/// never learns the addresses, so it can't say whether a calendar is connected: the PC's Settings, Day can.
+String _calendars(SettingsData d) {
+  final names = [for (final p in (d['calendar.profiles'] as List?) ?? const []) if ('$p'.isNotEmpty) '$p'];
+  return names.isEmpty ? 'the default profile' : names.join(', ');
+}
+
+/// Things at set times: the morning briefing, the calendar reminders (v1.41), the evening wrap-up, and the
+/// study deadline reminder.
 class RoutinesSection extends StatelessWidget {
   const RoutinesSection(this.d, {super.key});
   final SettingsData d;
@@ -174,10 +183,26 @@ class RoutinesSection extends StatelessWidget {
           TextRow(label: 'Briefing at', help: 'HH:MM, or "first" for your first time at the PC',
               check: checkTimeOr('first'), short: true, value: '${d['routines.briefing_at'] ?? '09:00'}',
               onSave: (v) => d.set('routines.briefing_at', v.trim().toLowerCase() == 'first' ? 'first' : v)),
-          SwitchRow(label: 'Read Gmail', value: _on(d['routines.briefing_mail']),
-              onChanged: (v) => d.set('routines.briefing_mail', v)),
-          SwitchRow(label: "Read today's Calendar", value: _on(d['routines.briefing_calendar']),
+          // v1.41 (D273): whose mail, by Chrome profile; important mail only
+          WordsRow(label: 'Read important mail from', help: 'Chrome profiles; empty = no mail',
+              words: _words(d, 'routines.mail_profiles'), onChanged: (l) => d.set('routines.mail_profiles', l)),
+          SwitchRow(label: "Say today's calendar", value: _on(d['routines.briefing_calendar']),
               onChanged: (v) => d.set('routines.briefing_calendar', v)),
+        ]),
+        // v1.41 (D273): the calendars' addresses are set on the PC (Settings → Day), never sent to the phone
+        Group('Calendar reminders', [
+          // which calendars are connected; their secret addresses are added on the PC, never sent to the phone
+          ReadOnlyRow(label: 'Calendar profiles', value: _calendars(d),
+              why: 'Added on the PC (Settings, Day), each with its Chrome profile and secret address'),
+          TextRow(label: 'Remind me before', help: 'Minutes before an event, 1-60', number: true, short: true,
+              check: checkWhole(1, 60), value: '${d['calendar.lead_minutes'] ?? 10}',
+              onSave: (v) => d.set('calendar.lead_minutes', int.parse(v))),
+          SwitchRow(label: 'Again when a meeting starts', help: "Only if you haven't joined it",
+              value: d['calendar.at_start'] != false, onChanged: (v) => d.set('calendar.at_start', v)),
+          SwitchRow(label: 'Mic and camera off when joining', value: d['calendar.join_muted'] != false,
+              onChanged: (v) => d.set('calendar.join_muted', v)),
+          WordsRow(label: 'Never remind me about', help: 'Event names', words: _words(d, 'calendar.muted'),
+              onChanged: (l) => d.set('calendar.muted', l)),
         ]),
         Group('Evening wrap-up', [
           TextRow(label: 'Wrap-up at', help: 'HH:MM, or "off" for only when you ask', check: checkTimeOr('off'),

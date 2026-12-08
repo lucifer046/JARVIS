@@ -125,6 +125,21 @@ def test_no_vue_file_has_a_static_style_attribute():
     assert offenders == []
 
 
+def test_choices_and_times_use_the_deck_s_own_pickers():
+    """D275: a choice from a list is components/Dropdown.vue, never the browser's <select> (its system list looked
+    foreign); D260: a time is components/TimeField.vue, never <input type="time">. Comments may name them."""
+    import re
+    from pathlib import Path
+
+    folder = Path(__file__).resolve().parents[1] / "ui" / "web" / "src"
+    offenders = []
+    for file in folder.rglob("*.vue"):
+        code = re.sub(r"<!--.*?-->", "", file.read_text(encoding="utf-8"), flags=re.S)
+        code = re.sub(r"(?<!:)//[^\n]*", "", code)  # script comments too (never an address's "://")
+        offenders += [f"{file.name}: {m.group(0)}" for m in re.finditer(r'<select[\s>]|type="time"', code)]
+    assert offenders == []
+
+
 def test_removing_or_deleting_asks_first():
     """D262: a single click used to remove a phone at once. Every removal, deletion, cancel and key overwrite in the
     web UI asks through the deck's confirm box (components/Confirm.vue) before it calls Jarvis."""

@@ -78,7 +78,8 @@ def study_terms() -> list[str]:
 def keyterms(limit: int = 100, extra: list[str] | tuple = ()) -> list[str]:
     """The names sent to the cloud engine before you speak (max 100).
 
-    Ranking (D54): names you corrected come first (most corrected, then most recent), then the rest in
+    Ranking (D54): the assistant's own name when you renamed it (v1.42), then names you corrected (most
+    corrected, then most recent), then the rest in
     your vocab.txt order, then `extra` (names other parts of Jarvis know, e.g. your WhatsApp groups: F1), then the
     study words (F305), so they are the first to be cut.
     A corrected name you later removed from vocab.txt is not sent.
@@ -98,7 +99,9 @@ def keyterms(limit: int = 100, extra: list[str] | tuple = ()) -> list[str]:
             counts.setdefault(meant, [0, 0])
             counts[meant] = [counts[meant][0] + 1, position]
     corrected = [known[n] for n in sorted(counts, key=lambda n: counts[n], reverse=True)]
-    return list(dict.fromkeys(corrected + names + [n for n in extra if n] + study_terms()))[:limit]
+    # v1.42 (D274): the assistant's own name first of all, so "hi Friday" is heard as a name, not "fry day"
+    own = [config.assistant_name()] if config.assistant_name() != config.NAME_DEFAULT else []
+    return list(dict.fromkeys(own + corrected + names + [n for n in extra if n] + study_terms()))[:limit]
 
 
 def sound_key(text: str) -> str:

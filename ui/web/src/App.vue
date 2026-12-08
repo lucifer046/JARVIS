@@ -252,12 +252,12 @@ onUnmounted(() => {
       <div class="brand"><b>JARVIS</b><span class="tab">v{{ jarvis.version || "—" }} · {{ (STATE_WORDS[jarvis.status] || jarvis.status).toLowerCase() }}</span></div>
       <nav class="secs">
         <template v-for="g in GROUPS" :key="g.label">
-          <span class="grp">{{ g.label }}</span>
+          <span class="grp">{{ $n(g.label) }}</span>
           <template v-for="s in g.sections" :key="s.id">
             <a class="sv" :class="{ on: s.id === section.id }" :href="`#/${pageOf(s)}`"
                :aria-current="s.id === section.id && s.views.length === 1 ? 'page' : undefined"
                :aria-expanded="s.views.length > 1 ? s.id === section.id : undefined" @click.prevent="openSection(s)">
-              <Icon :name="s.icon" :size="16" /><span>{{ s.label }}</span>
+              <Icon :name="s.icon" :size="16" /><span>{{ $n(s.label) }}</span>
               <small v-if="s.id === 'safety' && jarvis.questions.length" class="n tab">{{ jarvis.questions.length }}</small>
               <small v-else-if="s.views.length > 1" class="tab">{{ pad(s.views.length) }}</small>
               <i :class="barFrom"></i>
@@ -278,7 +278,7 @@ onUnmounted(() => {
       <div class="sfoot">
         <!-- D244/D259: Check for updates looks on GitHub; once an update is ready it reads Install and installs it
              (through the gate, so Jarvis asks first at task and ask) -->
-        <button class="upd" :class="{ ready: updateReady }" type="button" :title="updateTip" :disabled="update.checking" @click="updateKey">
+        <button class="upd" :class="{ ready: updateReady }" type="button" :title="$n(updateTip)" :disabled="update.checking" @click="updateKey">
           <Icon name="download" :size="14" /><span>{{ updateWords === "Update" ? "Check for updates" : updateWords }}</span></button>
         <button class="jump" type="button" @click="openJump"><Icon name="search" :size="14" />SEARCH…<kbd>CTRL K</kbd></button>
       </div>
@@ -295,17 +295,17 @@ onUnmounted(() => {
         <button class="tsearch" type="button" aria-label="Search pages and settings (Ctrl+K)" @click="openJump">
           <Icon name="search" :size="14" /><span class="ph">Search pages, settings…</span><kbd>CTRL K</kbd></button>
         <div class="tb-r">
-          <button v-if="jarvis.updateWaiting" class="btn go" type="button" title="Jarvis's code was updated: restart to use it"
+          <button v-if="jarvis.updateWaiting" class="btn go" type="button" :title="$n(`Jarvis's code was updated: restart to use it`)"
                   @click="restartJarvis">{{ restartWords }}</button>
           <!-- D244: an update from GitHub is ready: one click installs it (Jarvis asks first at task and ask) -->
-          <button v-else-if="updateReady" class="btn go" type="button" :title="update.said || updateTip" @click="installUpdate">
-            <Icon name="download" :size="14" />{{ update.note || `Install ${update.status.new_version || "update"}` }}</button>
+          <button v-else-if="updateReady" class="btn go" type="button" :title="$n(update.said || updateTip)" @click="installUpdate">
+            <Icon name="download" :size="14" />{{ $n(update.note) || `Install ${update.status.new_version || "update"}` }}</button>
           <div class="themes" role="group" aria-label="Palette">
             <span class="lbl">PALETTE</span>
             <button v-for="[id, name, colour] in THEMES" :key="id" class="pc" :class="{ on: skin === id }" type="button"
                     :aria-pressed="skin === id" @click="setSkin(id)"><i :style="{ background: colour }"></i>{{ name }}</button>
           </div>
-          <button class="btn wide" type="button" title="Stop what Jarvis is doing" @click="api('cancel')"><Icon name="stop" :size="14" />Stop</button>
+          <button class="btn wide" type="button" :title="$n(`Stop what Jarvis is doing`)" @click="api('cancel')"><Icon name="stop" :size="14" />Stop</button>
           <button class="btn" type="button" title="Undo the last action" aria-label="Undo" @click="api('undo')"><Icon name="undo" :size="14" /></button>
           <button class="btn" type="button" title="Modes" aria-label="Modes" :aria-expanded="modesOpen" @click.stop="modesOpen = !modesOpen">
             <Icon name="sliders" :size="14" /></button>
@@ -323,7 +323,7 @@ onUnmounted(() => {
       </header>
 
       <Transition name="list">
-        <div v-if="!jarvis.live && jarvis.loggedIn" class="offline">Jarvis isn't running — start it with <CopyCode text="python run.py" inline />. Reconnecting…</div>
+        <div v-if="!jarvis.live && jarvis.loggedIn" class="offline">{{ $name }} isn't running — start it with <CopyCode text="python run.py" inline />. Reconnecting…</div>
       </Transition>
       <main class="view" @click="modesOpen = false">
         <div v-if="!jarvis.loggedIn" class="card login">
@@ -347,10 +347,10 @@ onUnmounted(() => {
     <!-- ---------- jump to ---------- -->
     <div v-if="jumpOpen" class="veil" @click="jumpOpen = false"></div>
     <div v-if="jumpOpen" class="pop jumpbox" role="dialog" aria-label="Search">
-      <input ref="jumpInput" v-model="query" placeholder="Search a page, a setting or a switch, or ask Jarvis" autocomplete="off" aria-label="Search" />
+      <input ref="jumpInput" v-model="query" :placeholder="$n(`Search a page, a setting or a switch, or ask Jarvis`)" autocomplete="off" aria-label="Search" />
       <div class="hits">
         <button v-for="(h, i) in hits" :key="h.kind + h.label" class="hit" :class="{ sel: i === picked }" type="button"
-                @mouseenter="picked = i" @click="runHit(h)"><Icon :name="h.icon" :size="15" /><span class="ell">{{ h.label }}</span><small>{{ h.kind.toUpperCase() }}</small></button>
+                @mouseenter="picked = i" @click="runHit(h)"><Icon :name="h.icon" :size="15" /><span class="ell">{{ h.label }}</span><small>{{ $n(h.kind).toUpperCase() }}</small></button>
       </div>
     </div>
   </div>

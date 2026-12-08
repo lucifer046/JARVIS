@@ -86,10 +86,17 @@ DEFAULTS = {
     # routines (v1.25): briefing_at / wrapup_at = "HH:MM" to say them by themselves (D201, the owner's choice: 09:00
     # and 22:30 by default; briefing_at "first" = at your first time at the PC, wrapup_at "off" = only when asked;
     # a blank value means the default, so those words are how to switch the fixed times off);
-    # briefing_mail / briefing_calendar = the briefing reads Gmail's unread count / today's Calendar in Chrome;
+    # mail_profiles (v1.41, D273) = the Chrome profiles whose unread Gmail the briefing reads, important mail only
+    # (empty = no mail); briefing_calendar = the briefing says today's events from the calendars below;
     # proactive = Jarvis speaks up by itself (v1.35, D183: the kinds below; before, only battery, disk and heat)
-    "routines": {"briefing_at": "09:00", "wrapup_at": "22:30", "briefing_mail": False, "briefing_calendar": False,
+    "routines": {"briefing_at": "09:00", "wrapup_at": "22:30", "mail_profiles": [], "briefing_calendar": False,
                  "proactive": False},
+    # calendar (v1.41, D273): profiles[n] = the Chrome profile of calendar n+1, whose secret iCal address is the key
+    # CALENDAR_ICS (the first) or CALENDAR_ICS_2 … _4 (a profile with no address is read in Chrome by the briefing);
+    # lead_minutes = the reminder before an event; at_start = once more when a meeting with a link starts and you
+    # aren't in it; muted = event names never reminded about ("stop reminding me about standup"); join_muted = the
+    # mic and camera are turned off before Jarvis presses Join
+    "calendar": {"profiles": [], "lead_minutes": 10, "at_start": True, "muted": [], "join_muted": True},
     # proactive (v1.35, D183): kinds = what Jarvis may bring up by itself (greeting = the briefing at your first
     # activity of the day, when no briefing time is set; welcome; break; late; failing; system = battery, disk,
     # heat; habit = an app you usually open about now, D186); break_minutes = time at the PC without a 5-minute
@@ -100,7 +107,7 @@ DEFAULTS = {
     # yet does nothing. kinds_version: see upgrade()
     "proactive": {"kinds": ["greeting", "welcome", "break", "late", "failing", "system", "habit", *V136_KINDS,
                             "study"],
-                  "break_minutes": 90, "hold_max_hours": 3, "focus_minutes": 45, "kinds_version": 4,
+                  "break_minutes": 90, "hold_max_hours": 3, "focus_minutes": 45, "kinds_version": 5,
                   # part 3: messages from these people (as their notifications name them) are said at once, and any
                   # message with one of these words
                   "important_people": [], "urgent_words": ["urgent", "asap", "call me", "emergency"],
@@ -184,7 +191,8 @@ DEFAULTS = {
 
 # kinds added to a saved proactive.kinds list once, by version: 2 = v1.36's (D198), 3 = the study push (D200);
 # 4 adds no kind: it fills FILLED below (D201)
-KIND_VERSIONS = {2: V136_KINDS, 3: ["study"], 4: []}
+# 5 adds no kind: it moves the old briefing switches to v1.41's profiles (D273, _profiles_from_switches)
+KIND_VERSIONS = {2: V136_KINDS, 3: ["study"], 4: [], 5: []}
 # D201: settings that used to be blank by default and now have a value; a saved config whose value is still blank
 # (never set) gets the default once, at version 4. A value you set is never touched
 FILLED = ["agents.default", "browser.obu_path", "routines.briefing_at", "routines.wrapup_at",
@@ -215,8 +223,29 @@ def upgrade() -> list[str]:
             if saved is not None and name in saved and saved[name] in ("", []):
                 saved[name] = DEFAULTS[section][name]
                 added.append(key)
+    if have < 5:
+        added += _profiles_from_switches(doc)
     table["kinds_version"] = newest
     paths.write_text_atomic(file, tomlkit.dumps(doc))
+    return added
+
+
+def _profiles_from_switches(doc) -> list[str]:
+    """D273 (v1.41): the briefing's old on/off switches become profiles. "briefing_mail" on = your default browser
+    profile's mail; "briefing_calendar" on (it read Calendar in Chrome) = the first calendar in that profile, so the
+    briefing keeps saying what it said. The old mail switch is removed. Returns the keys set."""
+    routines, added = doc.get("routines"), []
+    if routines is None:
+        return added
+    default = str((doc.get("browser") or {}).get("profile") or DEFAULTS["browser"]["profile"])
+    if routines.pop("briefing_mail", False) is True and not routines.get("mail_profiles"):
+        routines["mail_profiles"] = [default]
+        added.append("routines.mail_profiles")
+    if routines.get("briefing_calendar") is True and not (doc.get("calendar") or {}).get("profiles"):
+        if "calendar" not in doc:
+            doc["calendar"] = tomlkit.table()
+        doc["calendar"]["profiles"] = [default]
+        added.append("calendar.profiles")
     return added
 
 
@@ -287,6 +316,43 @@ def write_default_file() -> bool:
     return True
 
 
+# ---------- the assistant's own name (v1.42, D274) ----------
+
+NAME_DEFAULT = "Jarvis"
+NAME_MAX = 24  # letters: long enough for "Optimus Prime", short enough to say
+_NAME_CACHE: dict = {"stamp": None, "name": NAME_DEFAULT}
+# "Jarvis" as a word in a sentence, never inside a path, a command or a key: "~/.jarvis", "jarvis doctor" (lowercase)
+# and JARVIS_HOME are left alone
+_JARVIS = re.compile(r"(?<![\w./~-])(Jarvis|JARVIS)(?![\w/]|\.\w)")
+
+
+def clean_name(value) -> str:
+    """A name you typed, tidied: letters, digits, spaces, an apostrophe or a hyphen; NAME_MAX at most; '' if none."""
+    return " ".join(re.sub(r"[^\w '\-]", " ", str(value or "")).split())[:NAME_MAX].strip()
+
+
+def assistant_name() -> str:
+    """What the assistant is called (assistant.name; "Jarvis" when blank). Read again only when config.toml changes,
+    because the speech rules ask for it on every request."""
+    file = paths.config_file()
+    try:
+        stamp = file.stat().st_mtime_ns
+    except OSError:
+        stamp = 0
+    if stamp != _NAME_CACHE["stamp"]:
+        _NAME_CACHE.update(stamp=stamp, name=clean_name(get("assistant.name")) or NAME_DEFAULT)
+    return _NAME_CACHE["name"]
+
+
+def named(text: str) -> str:
+    """The text with "Jarvis" said as the assistant's own name ("Friday"), keeping capitals ("JARVIS" -> "FRIDAY").
+    Jarvis's lines are written with "Jarvis"; this one swap at the speaking and caption layer covers them all."""
+    name = assistant_name()
+    if name == NAME_DEFAULT or "jarvis" not in text.lower():
+        return text
+    return _JARVIS.sub(lambda m: name.upper() if m.group(1) == "JARVIS" else name, text)
+
+
 def user_name() -> str:
     """Your name for greetings: the setting user.name, else your login name with a capital letter."""
     return str(get("user.name") or getpass.getuser()).strip().capitalize()
@@ -302,9 +368,11 @@ def honorific() -> str:
 
 
 def addressed(text: str) -> str:
-    """The text with "sir" said as "ma'am" when you are a woman (v1.39), keeping the capital ("Sir" -> "Ma'am").
-    Jarvis's own lines are written with "sir"; this one swap at the speaking and caption layer covers them all, so no
-    line has to know your gender. Whole words only: "desire" stays as it is."""
+    """The text as said to you: "sir" as "ma'am" when you are a woman (v1.39), keeping the capital ("Sir" ->
+    "Ma'am"), and "Jarvis" as the assistant's own name (v1.42, named()). Jarvis's own lines are written with "sir"
+    and "Jarvis"; this one swap at the speaking and caption layer covers them all, so no line has to know your gender
+    or the name. Whole words only: "desire" stays as it is."""
+    text = named(text)
     if honorific() == "sir" or "sir" not in text.lower():
         return text
     return _SIR.sub(lambda m: {"sir": "ma'am", "Sir": "Ma'am", "SIR": "MA'AM"}[m.group(1)], text)

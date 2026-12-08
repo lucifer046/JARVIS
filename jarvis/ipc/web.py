@@ -16,6 +16,7 @@ Security (ui.md §11, D73), all checked in `guard` before any handler runs:
 import asyncio
 import contextlib
 import hmac
+import os
 import secrets
 import shutil
 import socket
@@ -90,9 +91,22 @@ def open_command(url: str) -> list[str]:
     sees. The UI keeps no logins, so the basic password store avoids a keyring prompt on its first start."""
     for name in CHROMES:
         if shutil.which(name):
-            return [name, f"--user-data-dir={paths.folder('cache') / 'ui-chrome'}", "--no-first-run",
-                    "--no-default-browser-check", "--password-store=basic", f"--app={url}"]
-    return ["xdg-open", url]
+            return outside_jarvis([name, f"--user-data-dir={paths.folder('cache') / 'ui-chrome'}", "--no-first-run",
+                                   "--no-default-browser-check", "--password-store=basic", f"--app={url}"])
+    return outside_jarvis(["xdg-open", url])
+
+
+def outside_jarvis(command: list[str]) -> list[str]:
+    """The command started in a systemd scope of its own when Jarvis runs as the jarvis.service (F356).
+    F356 (12-08): Restart in the web UI closed the web UI's window and never brought it back. The window was opened
+    by the daemon, so its Chrome lived in jarvis.service, and `systemctl restart` stops every process of a service.
+    In a scope of its own the window outlives the restart, stays on the same address and reconnects by itself (the
+    login token and the port are kept across restarts, F324). INVOCATION_ID is set only inside a systemd unit; from
+    a terminal (`python run.py ui`) the window already belongs to the terminal, and the command is left as it is."""
+    if not os.environ.get("INVOCATION_ID") or not shutil.which("systemd-run"):
+        return command
+    return ["systemd-run", "--user", "--scope", "--collect", "--quiet", "--unit", f"jarvis-ui-{secrets.token_hex(4)}",
+            "--", *command]
 
 
 # ---------- the server ----------
