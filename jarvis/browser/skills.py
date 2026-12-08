@@ -111,9 +111,14 @@ def gmail_rows(profile: str, tab: int) -> list[dict]:
 
 # F107: mail that is counted, not read out (meeting records, invitations answered, newsletters, no-reply senders).
 # (?!\w) ends a word instead of \b, because "accepted:" and "re:" end in a colon
+# v1.41 (D273, the owner's request): a work inbox full of Meet's own mail: updates, attendance sheets, recordings,
+# transcripts and Gemini's notes are routine too
 ROUTINE = re.compile(r"\b(no-?reply|do-?not-?reply|notifications?@|newsletter|digest|unsubscribe|promotion|"
                      r"meeting records?|recording is ready|notes from|accepted:|declined:|invitation:|updated "
-                     r"invitation|has accepted|webinar|sale)(?!\w)", re.I)
+                     r"invitation|has accepted|webinar|sale|attendance|recordings?|recorded|transcripts?|"
+                     r"meeting (?:notes|summary|updates?)|notes by gemini|gemini notes|notification:|"
+                     r"(?:event|invitation|meeting) (?:updated|cancelled|canceled|rescheduled)|"
+                     r"has been (?:updated|cancelled|canceled|rescheduled))(?!\w)", re.I)
 ROUTINE_SENDERS = re.compile(r"^(google meet|google calendar|google|linkedin|youtube|medium|quora|naukri|"
                              r"swiggy|zomato|amazon|flipkart)\b", re.I)
 # F107: words that put a mail first (a deadline, money, a reply to you)
@@ -160,6 +165,24 @@ def gmail_summary(rows: list[dict], limit: int = 8, never: list[str] = (), alway
         return f"{unread} unread of the {len(rows)} shown, all routine (meeting records, newsletters, notifications)."
     return f"{unread} unread of the {len(rows)} shown. The ones that matter, most important first:\n" + \
         "\n".join(lines) + tail
+
+
+def mail_brief(label: str, rows: list[dict], never: list[str] = (), always: list[str] = (), limit: int = 3) -> str:
+    """The briefing's line for one profile's unread mail, important mail only (v1.41, D273):
+    'Work: 2 important mails: Rekha Verma about Lab report due; Rahul about Invoice. 4 other mails.'
+    Important = your always-words, Gmail's important mark, deadline and money words (mail_rank 2). Mail from people
+    is only counted; routine mail (Meet updates, recordings, newsletters, never-words) is not mentioned at all."""
+    head = f"{label}: " if label else ""
+    ranked = [(mail_rank(r, never, always), r) for r in rows if r.get("unread", True)]
+    top = [r for rank, r in ranked if rank == 2]
+    others = sum(1 for rank, _r in ranked if rank == 1)
+    other_text = f"{others} other mail{'s' if others != 1 else ''}." if others else ""
+    if not top:
+        return f"{head}no important mail." + (f" {other_text}" if other_text else "")
+    named = [f"{r.get('from') or 'someone'} about {str(r.get('subject') or 'no subject')[:60]}" for r in top[:limit]]
+    more = f"; and {len(top) - limit} more" if len(top) > limit else ""
+    return (f"{head}{len(top)} important mail{'s' if len(top) != 1 else ''}: " + "; ".join(named) + more + "." +
+            (f" {other_text}" if other_text else ""))
 
 
 def gmail_match(rows: list[dict], words: str) -> list[int]:

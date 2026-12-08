@@ -35,6 +35,15 @@ FAEZGEjsiVviyTKBeFQMeCVt4uzo9fOsfXWuyqfcKMbXeRVnoZ2SDTRA
 const testFingerprint = '2C:33:71:3B:44:08:6F:60:B2:52:59:9F:9D:55:B3:8F:09:E1:01:11:AC:5E:EF:87:8D:AA:0E:46:D7:01:47:5A';
 
 void main() {
+  test('the assistant\'s own name follows the PC and keeps the app\'s name (v1.42, D274)', () {
+    final state = JarvisState();
+    state.handle({'event': 'snapshot', 'rev': 1, 'state': 'idle', 'assistant_name': 'Friday'});
+    expect(named('Ask Jarvis…'), 'Ask Friday…');
+    expect(named('Open the Jarvis app'), 'Open the Jarvis app');  // the phone app keeps its own name
+    expect(named('Saved to Pictures/Jarvis'), 'Saved to Pictures/Jarvis');  // a folder too
+    state.handle({'event': 'setting', 'key': 'assistant.name', 'value': 'Jarvis'});
+    expect(named('Ask Jarvis…'), 'Ask Jarvis…');
+  });
   test('the check number matches the PC', () {
     expect(checkNumber('Xy7_abc123', 'deadbeef'), '711497');
   });

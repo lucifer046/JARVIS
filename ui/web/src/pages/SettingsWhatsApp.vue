@@ -178,7 +178,7 @@ async function saveLimits() {
           </template>
         </div>
         <div v-if="found" class="found">
-          <p class="faint small">{{ found.length ? `Found ${found.length} groups among ${scanned} chats. Tick the ones Jarvis may read; each starts read-only.`
+          <p class="faint small">{{ found.length ? `Found ${found.length} groups among ${scanned} chats. Tick the ones ${$name} may read; each starts read-only.`
                                                    : `No groups of this community among ${scanned} chats.` }}</p>
           <label v-for="g in found" :key="g.name" class="tick">
             <input type="checkbox" v-model="ticked[g.name]" /> {{ g.name }}
@@ -193,7 +193,7 @@ async function saveLimits() {
       <!-- watching, and what was sent today -->
       <section class="card panel">
         <div class="between"><h2>Watch my groups</h2><Seg :model-value="periodic" :options="PERIODIC" @update:model-value="setPeriodic" /></div>
-        <p class="faint small">On: Jarvis checks your groups by itself (every 5 minutes, and soon after new messages in the
+        <p class="faint small">On: {{ $name }} checks your groups by itself (every 5 minutes, and soon after new messages in the
           auto groups) and replies in the auto groups, never in quiet hours, in standby or while you talk to it, and speaks
           only when there is something new. Off: no checks by itself at all, and nothing about WhatsApp is said unless you ask.</p>
         <div class="between gap"><h2>Sent today</h2><button class="btn small" @click="load">Refresh</button></div>
@@ -206,7 +206,7 @@ async function saveLimits() {
           </div>
         </div></PageSlide>
         <p v-if="!sent.length" class="faint small">Nothing sent today.</p>
-        <p class="faint small">Each sent after your yes, kept in memory only (gone when Jarvis restarts). Say "undo that" within
+        <p class="faint small">Each sent after your yes, kept in memory only (gone when {{ $name }} restarts). Say "undo that" within
           {{ whatsapp.limits?.undo_minutes ?? 10 }} minutes of a send to delete it for everyone (you'll be asked first).</p>
         <Pager :p="sentPages" />
       </section>
@@ -251,7 +251,7 @@ async function saveLimits() {
       <section class="card panel">
         <h2>Always ask me about</h2>
         <p class="faint small lead">A message about one of these topics, or from one of these people, never gets a reply by
-          itself, even in an Auto group: Jarvis tells you and waits for you.</p>
+          itself, even in an Auto group: {{ $name }} tells you and waits for you.</p>
         <span class="label">These topics</span>
         <form class="add" @submit.prevent="addTopic">
           <input class="field grow" v-model="newTopic" placeholder="Add a topic (e.g. budget)" />

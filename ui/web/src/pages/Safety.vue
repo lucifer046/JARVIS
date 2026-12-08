@@ -82,7 +82,7 @@ const today = computed(() => {
 
 <template>
   <div class="page">
-    <div class="head"><div><h1>Safety</h1><p class="muted">One gate checks everything Jarvis does. You decide how often it asks.</p></div>
+    <div class="head"><div><h1>Safety</h1><p class="muted">One gate checks everything {{ $name }} does. You decide how often it asks.</p></div>
       <button class="btn dark" @click="undo"><Icon name="undo" :size="16" />Undo last</button></div>
     <Transition name="pop"><p v-if="note" class="card note">{{ note }}</p></Transition>
 
@@ -92,9 +92,9 @@ const today = computed(() => {
         <!-- D257: the three levels side by side, the one in force lit, so you can compare before you switch -->
         <div class="levels">
           <div v-for="l in LEVELS" :key="l.value" class="lv" :class="{ on: l.value === jarvis.safetyLevel }">
-            <span class="nm">{{ l.label }}</span><span class="s13">{{ EXPLAIN[l.value] }}</span></div>
+            <span class="nm">{{ l.label }}</span><span class="s13">{{ $n(EXPLAIN[l.value]) }}</span></div>
         </div>
-        <p class="faint small">Only you can change this — here, with <CopyCode text="ctl level" inline />, or by saying "set safety to ask". Jarvis itself never can.</p>
+        <p class="faint small">Only you can change this — here, with <CopyCode text="ctl level" inline />, or by saying "set safety to ask". {{ $name }} itself never can.</p>
       </Panel>
 
       <!-- today: the numbers, then any question waiting (it used to be an empty card most of the time) -->
@@ -116,7 +116,7 @@ const today = computed(() => {
     </div>
 
     <div class="row2">
-      <Panel title="WHAT JARVIS CAN DO" :tag="`${actions.length} ACTIONS`" :delay="240">
+      <Panel :title="`WHAT ${$name.toUpperCase()} CAN DO`" :tag="`${actions.length} ACTIONS`" :delay="240">
         <div class="between"><Seg v-model="risk" :options="RISKS" /></div>
         <PageSlide :p="actionPages" :k="risk"><div class="tiles">
           <div v-for="a in actionPages.shown" :key="a.kind" class="tile inset">

@@ -606,9 +606,33 @@ habits (*"you usually open WhatsApp around this time"*) and a weekly review. Eac
 
 ### Routines and scenes
 
-- *"good morning"* / *"brief me"*: date, today's and tomorrow's saved events, timers, battery (Gmail and Calendar if
-  you switch them on). It also runs by itself at 09:00 (`routines.briefing_at`).
-- *"wrap up my day"*: today's numbers, by itself at 22:30 (`routines.wrapup_at`; `"off"` = only when asked).
+- *"good morning"* / *"brief me"*: date, today's and tomorrow's saved events, timers, battery; today's calendar
+  events and the important unread mail of the Chrome profiles you pick (Settings → Day). Only mail that matters is
+  named; Meet updates, attendance sheets, recordings and newsletters are skipped. It also runs by itself at 09:00
+  (`routines.briefing_at`).
+- *"wrap up my day"*: today's numbers and how tomorrow starts, by itself at 22:30 (`routines.wrapup_at`; `"off"` =
+  only when asked).
+
+### Its name
+
+Call it what you like: You → Profile & look → "What you call me" → Rename (or the phone's Jarvis → Voice → Name, or say *"change your
+name to Friday"*). It then answers to *"hi Friday, …"* and still to *"Jarvis, …"*, and says and shows the new name
+everywhere. The badge in the web UI's top left, commands (`jarvis doctor`), folders (`~/.jarvis`) and the phone app's
+icon keep the word Jarvis. *"Rename yourself to Jarvis"*, or Rename with the box empty, puts the old name back.
+
+### Calendars and meeting reminders
+
+Add each Google Calendar in Settings → Day → Calendars: pick its Chrome profile (Work, Study) and paste its secret
+address (Google Calendar → Settings → your calendar → Integrate calendar → "Secret address in iCal format"). It is a
+live link, read every five minutes, so new and moved events show up by themselves. Keep it private.
+- Ten minutes before an event (you choose the minutes) Jarvis reminds you once; for a meeting with a link it asks
+  *"Shall I join it in your Work profile?"*. When the meeting starts and you haven't joined, once more. Never during
+  another call, and never for all-day, "free" or declined events.
+- *"got it"* right after a reminder: no more about that event. *"remind me in 5 minutes"*: once more then.
+  *"stop reminding me about standup"* / *"remind me about standup again"*.
+- *"join my DBMS lecture"*, *"join my next meeting"*: opens it in its calendar's profile, mic and camera off, and
+  presses Join (Google Meet; other links are only opened).
+- *"what's on my calendar"*, *"what do I have tomorrow"*, *"what's next"*.
 - **Scenes:** *"create a scene called lecture with do not disturb on, go to workspace 3 and open obsidian"*, then
   *"run the lecture scene"* runs it, each step through the safety gate. A scene may hold only instant commands.
   *"list my scenes"*, *"delete the lecture scene"*.

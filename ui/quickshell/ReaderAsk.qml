@@ -150,7 +150,7 @@ Item {
       anchors { left: scroller.left; top: scroller.top }
       visible: field.text === "" && field.preeditText === ""
       text: ask.listening ? (ask.voiceSend ? "Listening… it sends when you stop" : "Listening… tap the mic when done")
-                          : ask.view.busy ? "Jarvis is answering…" : "Ask a follow-up…"
+                          : ask.view.busy ? ask.view.link.named("Jarvis is answering…") : "Ask a follow-up…"
       color: ask.listening ? ask.red : ask.view.ink2
       font.pixelSize: 14
     }

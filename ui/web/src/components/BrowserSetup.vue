@@ -82,10 +82,10 @@ defineExpose({ load });
     <div class="top">
       <!-- the page's heading names the checklist; the card starts with what it is for -->
       <div v-if="part === 'browser'">
-        <p class="muted small">Jarvis works in your own Google Chrome through the Open Browser Use extension. Do these
+        <p class="muted small">{{ $name }} works in your own Google Chrome through the Open Browser Use extension. Do these
           once, then press Check again.</p></div>
       <div v-else>
-        <p class="muted small">Jarvis reads and answers your community through WhatsApp Web in one Chrome profile, with
+        <p class="muted small">{{ $name }} reads and answers your community through WhatsApp Web in one Chrome profile, with
           its own small extension. Do these once.</p></div>
       <div class="top-actions">
         <span v-if="info" class="chip" :class="(part === 'browser' ? ready : steps.whatsapp) ? 'up' : 'warn'">
@@ -124,7 +124,7 @@ defineExpose({ load });
       <li class="step" :class="{ done: steps.extension }">
         <span class="badge"><Icon v-if="steps.extension" name="check" :size="14" /><template v-else>3</template></span>
         <div class="body">
-          <div class="title"><h3>Open Browser Use in each profile Jarvis may use</h3></div>
+          <div class="title"><h3>Open Browser Use in each profile {{ $name }} may use</h3></div>
           <p class="muted small">Click <b>Add</b>, then <b>Add to Chrome</b> on the page that opens. A profile connects
             while one of its windows is open. Profiles without it are never touched.</p>
           <div v-for="p in chromeProfiles" :key="p.folder" class="task">
@@ -139,7 +139,7 @@ defineExpose({ load });
       <li class="step" :class="{ done: steps.extension }">
         <span class="badge"><Icon v-if="steps.extension" name="check" :size="14" /><template v-else>4</template></span>
         <div class="body">
-          <div class="title"><h3>The profile Jarvis uses when you name none</h3></div>
+          <div class="title"><h3>The profile {{ $name }} uses when you name none</h3></div>
           <Seg v-if="withExtension.length" :model-value="defaultFolder" :options="asOptions(withExtension)"
                @update:model-value="setDefault" />
           <p class="muted small">{{ withExtension.length ? 'Say "in work profile" to use another one for a request.'
@@ -181,7 +181,7 @@ defineExpose({ load });
             </div>
             <div v-if="!info.setup.whatsapp_host" class="task">
               <span class="num">2</span>
-              <div class="what">Let Chrome talk to Jarvis (once).</div>
+              <div class="what">Let Chrome talk to {{ $name }} (once).</div>
               <button class="btn small" @click="registerHost"><Icon name="check" :size="13" />Allow</button>
             </div>
             <div class="task">
@@ -214,7 +214,7 @@ defineExpose({ load });
       </li>
     </ol>
 
-    <p v-if="note" class="note small" role="status"><Icon name="check" :size="13" />{{ note }}</p>
+    <p v-if="note" class="note small" role="status"><Icon name="check" :size="13" />{{ $n(note) }}</p>
   </section>
 </template>
 

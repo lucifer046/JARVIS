@@ -378,7 +378,7 @@ class _Composer extends StatelessWidget {
               onSubmitted: (_) => onSend(),
               style: TextStyle(color: look.ink, fontSize: 15),
               decoration: InputDecoration.collapsed(
-                hintText: talking ? 'Listening… let go to send' : 'Ask Jarvis…',
+                hintText: talking ? 'Listening… let go to send' : named('Ask Jarvis…'),
                 hintStyle: TextStyle(color: look.ink3, fontSize: 15),
               ),
             ),

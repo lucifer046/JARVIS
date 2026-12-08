@@ -26,7 +26,7 @@ from collections.abc import Callable
 import numpy as np
 
 from jarvis.audio.capture import CHUNK_MS, RATE
-from jarvis.core import paths
+from jarvis.core import config, paths
 
 KWS_NAME = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
 KWS_FILES = "epoch-12-avg-2-chunk-16-left-64"
@@ -59,7 +59,8 @@ class Wake:
     """The keyword spotter, listening continuously for the wake phrases (and "stop" for barge-in)."""
 
     def __init__(self, threshold: float = WAKE_THRESHOLD):
-        """Load the spotter (~0.2 s) and turn the phrases into its tokens (written to the cache folder)."""
+        """Load the spotter (~0.2 s) and turn the phrases into its tokens (written to the cache folder). The
+        assistant's own name (assistant.name) is added as it is when hands-free starts."""
         import sentencepiece
         import sherpa_onnx
 
@@ -73,6 +74,10 @@ class Wake:
         lines = [line(p, p.lower().replace(" ", "_"), boost) for p in WAKE_PHRASES]
         lines += [line(p, "jarvis", boost) for p in WAKE_VARIANTS]
         lines += [line(p, p.lower().replace(" ", "_")) for p in STOP_PHRASES]  # stop: no boost (only cancels speech)
+        own = config.assistant_name().upper()  # v1.42 (D274): its own name wakes it too, reported as "jarvis"
+        if own != "JARVIS" and own.replace(" ", "").isalpha():
+            lines += [line(own, "jarvis", boost), line(f"HEY {own}", "hey_jarvis", boost),
+                      line(f"{own} STOP", "jarvis_stop")]
         keywords = paths.folder("cache") / "wake-keywords.txt"
         keywords.write_text("".join(lines))
         self.spotter = sherpa_onnx.KeywordSpotter(

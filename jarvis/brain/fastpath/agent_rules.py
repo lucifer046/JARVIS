@@ -29,7 +29,7 @@ import re
 
 from jarvis.actions import agents
 from jarvis.actions.agent_jobs import placed
-from jarvis.brain.fastpath.control import original
+from jarvis.brain.fastpath.control import names, original
 
 # the agent words: a kind (misheard "cloud code" too) or "the agent" / "my coding agent"
 # D197: "antigravity" (also said "anti gravity", "agy") is its CLI agent; "antigravity ide" / "app" stays the app
@@ -113,7 +113,8 @@ def match(t: str, text: str = ""):
         return "agent.prompt", {**({"agent": kind} if kind else {}), **({"hint": hint} if hint else {}),
                                 "text": original(text or t, words)}
     # "open claude code in jarvis": normalise drops "jarvis" (the wake word), but here it is the project's name
-    plain = re.sub(r"^(?:hey |ok )?jarvis ", "", " ".join(re.sub(r"[^\w\s']", " ", (text or t).lower()).split()))
+    tidy = " ".join(re.sub(r"[^\w\s']", " ", (text or t).lower()).split())
+    plain = re.sub(rf"^(?:hey |hi |ok )?{names()} ", "", tidy)  # v1.42: or the assistant's own name
     if found := _START.fullmatch(t) or _START.fullmatch(plain):
         kind, folder = found.groups()
         if not kind and not folder:  # "open my agent" may mean one that runs: left to the show rule and Claude

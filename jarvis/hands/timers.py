@@ -18,7 +18,7 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 
-from jarvis.core import log, paths
+from jarvis.core import config, log, paths
 from jarvis.hands import tools
 
 logger = log.get("hands")
@@ -78,7 +78,9 @@ def _fire(timer_id: str) -> None:
     timer = entry[0]
     logger.info("timer %s due", timer.id)
     try:
-        tools.change(["notify-send", "--app-name=Jarvis", "--urgency=critical", "Jarvis", timer.words()])
+        # v1.42: the title is the assistant's own name; the app name stays Jarvis (the desktop's rules use it)
+        tools.change(["notify-send", "--app-name=Jarvis", "--urgency=critical", config.assistant_name(),
+                      timer.words()])
         NOTIFY["ok"] = True
     except Exception as error:  # the spoken part still happens, and the overlay shows it (F29)
         if NOTIFY["ok"]:  # F29: logged once while it keeps failing, not at every timer

@@ -56,21 +56,21 @@ onMounted(load);
   <div class="page">
     <div class="head">
       <div><h1>Screen &amp; browser</h1>
-        <p class="muted">Your Chrome profiles, the pages Jarvis is working in, screen sharing and saved recipes.</p></div>
+        <p class="muted">Your Chrome profiles, the pages {{ $name }} is working in, screen sharing and saved recipes.</p></div>
       <div class="actions">
         <button class="btn" @click="emit('go', 'browser/setup')">
           <Icon name="settings" :size="15" />Setup<i v-if="!setupReady" class="dot"></i></button>
         <button class="btn" @click="load"><Icon name="undo" :size="15" />Refresh</button></div>
     </div>
 
-    <p v-if="!setupReady" class="card warnline">Browser setup isn't finished, so Jarvis can't use Chrome yet.
+    <p v-if="!setupReady" class="card warnline">Browser setup isn't finished, so {{ $name }} can't use Chrome yet.
       <a href="#/browser/setup" @click.prevent="emit('go', 'browser/setup')">Open Browser → Setup</a></p>
 
     <section class="card strip">
       <div class="read"><span class="icon-chip"><Icon name="globe" :size="15" /></span>
         <div><span class="big">{{ counts.connected }}</span><span class="label">profiles connected</span></div></div>
       <div class="read"><span class="icon-chip"><Icon name="text" :size="15" /></span>
-        <div><span class="big">{{ counts.tabs }}</span><span class="label">tabs Jarvis opened</span></div></div>
+        <div><span class="big">{{ counts.tabs }}</span><span class="label">tabs {{ $name }} opened</span></div></div>
       <div class="read"><span class="icon-chip"><Icon name="bolt" :size="15" /></span>
         <div><span class="big">{{ counts.recipes }}</span><span class="label">recipes saved</span></div></div>
       <div class="read"><span class="icon-chip"><Icon name="check" :size="15" /></span>
@@ -99,21 +99,21 @@ onMounted(load);
       </section>
 
       <section class="card panel">
-        <div class="between"><h2>Pages Jarvis is driving</h2>
+        <div class="between"><h2>Pages {{ $name }} is driving</h2>
           <button class="btn small" @click="lookNow" :disabled="looking || !counts.tabs">
             <Icon name="play" :size="14" />{{ looking ? "Looking…" : "Look at it" }}</button></div>
         <div class="rows" v-if="info && info.tabs.length">
           <div v-for="(t, i) in info.tabs" :key="i" class="row tab">
             <b class="clip">{{ t.title || "(no title)" }}</b><span class="faint mono small clip">{{ t.url }}</span></div>
         </div>
-        <p v-else class="faint empty">No Jarvis tabs open. Ask "open github.com" or "google something".</p>
+        <p v-else class="faint empty">No {{ $name }} tabs open. Ask "open github.com" or "google something".</p>
         <p v-if="lookError" class="faint small">{{ lookError }}</p>
         <figure v-if="shot" class="shot inset">
           <img :src="shot.image" :alt="`Screenshot of ${shot.title}`" />
           <figcaption class="faint small">{{ shot.title }} · {{ shot.legend.length }} numbered boxes</figcaption>
           <ol class="legend mono small"><li v-for="line in shot.legend.slice(0, 40)" :key="line">{{ line }}</li></ol>
         </figure>
-        <p class="faint small">Jarvis works in tabs it opened itself. Your own tabs are never changed or closed.</p>
+        <p class="faint small">{{ $name }} works in tabs it opened itself. Your own tabs are never changed or closed.</p>
       </section>
 
       <section class="card panel">
@@ -140,7 +140,7 @@ onMounted(load);
 
       <section class="card panel wide">
         <h2>Screen sharing</h2>
-        <p class="small" v-if="info">Picker helper: <b>{{ pickerText[info.picker] || info.picker }}</b>
+        <p class="small" v-if="info">Picker helper: <b>{{ $n(pickerText[info.picker] || info.picker) }}</b>
           <span v-if="info.picker !== 'installed'" class="faint"> (run <span class="mono">python run.py share setup</span>)</span></p>
         <p class="small" v-if="info && info.sharing">Sharing now: <b>{{ info.sharing.what }}</b></p>
         <template v-if="info && info.trace">

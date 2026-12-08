@@ -61,6 +61,7 @@ const PATHS = {
   sliders: ["M4 7h10M18 7h2M4 17h4M12 17h8", "M16 5v4M10 15v4"],
   left: ["M15 6l-6 6 6 6"],
   right: ["M9 6l6 6-6 6"],
+  down: ["M6 9l6 6 6-6"], // D275: a dropdown's caret
   copy: ["M9 9h10v10H9z", "M5 15V5h10"],
   folder: ["M4 6.5h6l2 2h8V18H4z"],
   hand: ["M8 12V6.5a1.5 1.5 0 0 1 3 0V11", "M11 10.5V5a1.5 1.5 0 0 1 3 0v6", "M14 10.5V6.5a1.5 1.5 0 0 1 3 0V14",

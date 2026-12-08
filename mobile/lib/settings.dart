@@ -180,7 +180,7 @@ class Section {
 /// Routines held the briefing, the work limit, speaking up, the study reminder and hand gestures together.
 List<(String, List<Section>)> sections(PcLink? link, Future<void> Function()? onForget,
         {ValueListenable<String>? sayOn, void Function(String)? onSayOn}) => [
-      ('Jarvis', [
+      (named('Jarvis'), [
         Section(AppIcons.voice, 'Voice',
             (d) => '${d['voice.name'] is String ? voiceName(d['voice.name'] as String) : '-'} · '
                 '${((d['voice.speed'] as num?) ?? 1).toStringAsFixed(2)}×${d['voice.enabled'] == false ? ' · text only' : ''}',

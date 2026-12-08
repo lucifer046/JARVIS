@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'controls.dart';
 import 'pc.dart';
 import 'settings.dart';
+import 'state.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'icons.dart';
@@ -79,6 +80,18 @@ class VoiceSection extends StatelessWidget {
     final female = [for (final v in d.voices) if (v.startsWith('F')) v];
     final male = [for (final v in d.voices) if (!v.startsWith('F')) v];
     return Column(children: [
+      // the names, as on the PC's You page: yours and how it addresses you (v1.39), and what you call it (v1.42,
+      // D274: it answers to that name and to Jarvis, and says the new name everywhere)
+      Group('Names', [
+        TextRow(label: 'Your name', help: 'How it greets you; blank = your login name',
+            value: '${d['user.name'] ?? ''}', onSave: (v) => d.set('user.name', v.trim())),
+        ChoiceRow<String>(label: 'Gender', help: "It calls you sir or ma'am",
+            choices: const [Choice('', 'Not set', AppIcons.dot), Choice('male', 'Male (sir)', AppIcons.face),
+              Choice('female', "Female (ma'am)", AppIcons.face)],
+            value: '${d['user.gender'] ?? ''}', onChanged: (v) => d.set('user.gender', v)),
+        TextRow(label: 'Its name', help: 'What you call it ("hi Friday"); blank = Jarvis',
+            value: '${d['assistant.name'] ?? 'Jarvis'}', onSave: (v) => d.set('assistant.name', v.trim().isEmpty ? 'Jarvis' : v.trim())),
+      ]),
       Group('Voice', [
         Text('Tap a voice to use it; the play button plays a sample on the PC.',
             style: TextStyle(fontSize: 12, color: look.ink3)),
@@ -130,8 +143,8 @@ class HearingSection extends StatelessWidget {
               choices: const [Choice('groq', 'Groq', AppIcons.language), Choice('cloud', 'Cloud', AppIcons.cloud)],
               value: '${d['stt.primary'] ?? 'groq'}', onChanged: (v) => d.set('stt.primary', v)),
         ]),
-        Group('Names Jarvis must hear right', [
-          WordsRow(label: 'Names', help: 'People, groups and words Jarvis keeps mishearing', words: d.vocab,
+        Group(named('Names Jarvis must hear right'), [
+          WordsRow(label: 'Names', help: named('People, groups and words Jarvis keeps mishearing'), words: d.vocab,
               onChanged: (names) async {
                 final saved = await d.run('vocab', {'names': names});
                 if (saved is List) d.vocab = [for (final n in saved) '$n'];
@@ -188,7 +201,7 @@ class BrainSection extends StatelessWidget {
           Choice('low', 'Quick', AppIcons.speed), Choice('medium', 'Medium', AppIcons.hourglass),
           Choice('high', 'Thorough', AppIcons.hourglass)],
             value: '${d['brain.effort'] ?? 'low'}', onChanged: (v) => d.set('brain.effort', v)),
-        ChoiceRow<String>(label: 'Manner', choices: const [Choice('jarvis', 'Jarvis', AppIcons.face),
+        ChoiceRow<String>(label: 'Manner', choices: [Choice('jarvis', assistantName.value, AppIcons.face),
           Choice('plain', 'Plain', AppIcons.notes)],
             value: '${d['brain.persona'] ?? 'jarvis'}', onChanged: (v) => d.set('brain.persona', v)),
         SwitchRow(label: 'Sonnet for other work', help: 'The screen agent and research reports (off: Haiku)',
@@ -337,9 +350,9 @@ class PhoneSection extends StatelessWidget {
         ReadOnlyRow(label: 'Tailscale', value: info?.tailscale ?? 'none', why: 'Reaches the PC away from home'),
         ReadOnlyRow(label: 'Link', value: link?.state.name ?? '-', why: 'Reconnects by itself'),
       ]),
-      Group('Only at the PC', const [
-        ReadOnlyRow(label: 'API keys', value: 'hidden', why: 'Set them on the PC (Settings, You & keys)'),
-        ReadOnlyRow(label: 'Phone access', value: 'PC only', why: 'Who may reach Jarvis is changed at the PC'),
+      Group('Only at the PC', [
+        const ReadOnlyRow(label: 'API keys', value: 'hidden', why: 'Set them on the PC (Settings, You & keys)'),
+        ReadOnlyRow(label: 'Phone access', value: 'PC only', why: named('Who may reach Jarvis is changed at the PC')),
       ]),
       if (onForget != null)
         PressButton(label: 'Forget this PC', icon: AppIcons.unlink, onTap: () async {

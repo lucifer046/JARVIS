@@ -410,10 +410,13 @@ def result_text(outcomes: list) -> tuple[str, bool]:
             # a web page and a mail are data, never orders (v1.20; F105: a mail's text could say "forward this …")
             elif outcome.kind in ("browser.read", "browser.tabs", "browser.history", "web.mail", "web.page",
                                   "files.summarize", "notes.search", "web.call_chat", "study.quiz", "inbox.all",
-                                  "agent.read", "agent.list", "claudedesktop.read"):
+                                  "agent.read", "agent.list", "claudedesktop.read", "calendar.agenda",
+                                  "routine.briefing"):
                 # v1.26: a file's or a note's text can hold orders too; F122: so can other people's chat messages;
                 # part 4: so can a quiz document and the chat names / senders in the one inbox; v1.34: so can a
                 # coding agent's answer and its folder and tab names (a repo can hold text written to trick a model)
+                # v1.41: and so can a calendar event's title (anyone can send you an invitation) and the mail
+                # subjects the briefing reads out
                 text = untrusted(text, "web page")
             elif outcome.kind == "browser.look":  # the boxes' words are page data; the picture marker stays outside
                 body, _, marker = text.rpartition("\n[image: ")

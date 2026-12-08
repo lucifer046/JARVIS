@@ -270,7 +270,7 @@ class ApprovalSlip extends StatelessWidget {
           Row(children: [
             Icon(AppIcons.question, size: 15, color: look.amberInk),
             const SizedBox(width: 6),
-            Text('Jarvis needs your yes', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600,
+            Text(named('Jarvis needs your yes'), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600,
                 color: look.amberInk)),
           ]),
           const SizedBox(height: 7),

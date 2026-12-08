@@ -80,8 +80,12 @@ def system_prompt(hard: bool | None = None) -> str:
 
     hard=True: the Sonnet ending; hard=False: the Haiku ending (may escalate); None: neither (backup brains).
     """
-    name, user = config.get("assistant.name"), str(config.get("user.name") or os.environ.get("USER", "the user"))
+    name, user = config.assistant_name(), str(config.get("user.name") or os.environ.get("USER", "the user"))
     persona = _persona()
+    if name != config.NAME_DEFAULT:  # v1.42 (D274): the rules below say "Jarvis"; that is you, under your own name
+        persona += (f"\nYour name is {name}: always call yourself {name}, never Jarvis. In the rules below, "
+                    f"\"Jarvis\" means you ({name}); commands and folders keep the word jarvis (jarvis doctor, "
+                    "~/.jarvis).")
     own = _own_instructions()
     return f"""You are {name}, the voice assistant on {user.capitalize()}'s Linux laptop (Arch, Omarchy, Hyprland).
 {persona}
@@ -177,7 +181,7 @@ def coding_prompt() -> str:
     """The coding context (D182, part 3): a separate Claude process for coding-agent requests that need thinking,
     with only the coding_agent tool. Jarvis's everyday context never fills with code talk, and this one holds
     only what was asked of the agents and what they answered."""
-    name, user = config.get("assistant.name"), str(config.get("user.name") or os.environ.get("USER", "the user"))
+    name, user = config.assistant_name(), str(config.get("user.name") or os.environ.get("USER", "the user"))
     persona = _persona()
     own = _own_instructions()
     return f"""You are {name}'s coding desk on {user.capitalize()}'s Linux laptop: you run their coding agents

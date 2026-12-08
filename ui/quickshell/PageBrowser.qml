@@ -36,7 +36,7 @@ Column {
     p.jarvis.request("whatsapp", {}, function(ok, result) { whatsappOn = ok && !!result.connected })
   }
   function open(profile, which) {   // through the safety gate, like saying it (at "ask" Jarvis asks first)
-    note = "Asking Jarvis…"
+    note = "Asking " + p.jarvis.name + "…"
     p.jarvis.request("do", { kind: "browser.setup", args: { profile: profile, page: which } },
                      function(ok, result) { note = ok ? String(result.message || "") : String(result) })
   }

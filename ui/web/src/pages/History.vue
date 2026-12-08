@@ -44,9 +44,9 @@ onUnmounted(() => clearTimeout(timer));
 <template>
   <div class="page">
     <div class="head">
-      <div><h1>History</h1><p class="muted">Everything you asked, what Jarvis answered, and what it did.</p></div>
+      <div><h1>History</h1><p class="muted">Everything you asked, what {{ $name }} answered, and what it did.</p></div>
       <div class="tools">
-        <input class="field search" v-model="query" placeholder="Search what you said or Jarvis replied…" aria-label="Search turns" />
+        <input class="field search" v-model="query" :placeholder="$n(`Search what you said or Jarvis replied…`)" aria-label="Search turns" />
         <button class="btn dark" @click="exportJson" :disabled="!turns.length"><Icon name="download" :size="16" />Export</button>
       </div>
     </div>
@@ -67,7 +67,7 @@ onUnmounted(() => clearTimeout(timer));
           <div class="buttons">
             <span v-if="t.wrong" class="chip down">wrong</span>
             <button v-else class="btn small" @click="wrong(t)" title="This answer was wrong"><Icon name="x" :size="14" />Wrong</button>
-            <button class="btn small" @click="again(t)" :disabled="!t.text" title="Ask Jarvis this again"><Icon name="play" :size="14" />Ask again</button>
+            <button class="btn small" @click="again(t)" :disabled="!t.text" :title="$n(`Ask Jarvis this again`)"><Icon name="play" :size="14" />Ask again</button>
           </div>
         </div>
       </TransitionGroup></PageSlide>

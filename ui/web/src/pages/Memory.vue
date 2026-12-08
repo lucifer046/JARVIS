@@ -60,7 +60,7 @@ async function load() {
 }
 async function remove(entry) {
   if (!(await confirm({ title: "Remove this shortcut?", yes: "Remove",
-                        text: `“${entry.sentence}” goes back to Claude; Jarvis starts learning it again from zero.` }))) return;
+                        text: `“${entry.sentence}” goes back to Claude; ${jarvis.name} starts learning it again from zero.` }))) return;
   await api("unlearn", { sentence: entry.sentence }).catch(() => {});
   learned.value = learned.value.filter((e) => e.sentence !== entry.sentence);
 }
@@ -98,7 +98,7 @@ onMounted(load);
 
 <template>
   <div class="page">
-    <div class="head"><div><h1>Memory</h1><p class="muted">What Jarvis has learned from you. Remove anything you don't want it to keep.</p></div></div>
+    <div class="head"><div><h1>Memory</h1><p class="muted">What {{ $name }} has learned from you. Remove anything you don't want it to keep.</p></div></div>
 
     <!-- v1.24: what you asked Jarvis to remember -->
     <section class="card panel">
@@ -155,7 +155,7 @@ onMounted(load);
             <button class="btn small" @click="remove(e)" :aria-label="`Remove ${e.sentence}`"><Icon name="x" :size="14" />Remove</button>
           </div>
         </TransitionGroup></PageSlide>
-        <p v-if="!shownLearned.length" class="faint empty">Nothing here yet. Ask Jarvis something Claude handles, a few times.</p>
+        <p v-if="!shownLearned.length" class="faint empty">Nothing here yet. Ask {{ $name }} something Claude handles, a few times.</p>
         <Pager :p="learnedPages" />
       </section>
 
@@ -172,7 +172,7 @@ onMounted(load);
             </div>
           </div></PageSlide>
           <div v-if="!corrections.length" class="hint inset">
-            <p>No corrections yet. When Jarvis mishears a name, say <b>“no, I said …”</b>, or press <b>Heard wrong? Fix</b>
+            <p>No corrections yet. When {{ $name }} mishears a name, say <b>“no, I said …”</b>, or press <b>Heard wrong? Fix</b>
               under the message in Chat.</p>
             <button class="btn small" @click="emit('go', 'chat')"><Icon name="chat" :size="14" />Open Chat</button>
           </div>
@@ -183,7 +183,7 @@ onMounted(load);
           <ol class="steps">
             <li><i class="led"></i>Claude answers a sentence with one simple action.</li>
             <li><i class="led"></i>The same sentence and action, <b>three times</b>: it becomes a shortcut.</li>
-            <li><i class="led"></i>From then on Jarvis does it instantly. It still passes the safety gate.</li>
+            <li><i class="led"></i>From then on {{ $name }} does it instantly. It still passes the safety gate.</li>
             <li><i class="led"></i>Say <b>“that was wrong”</b> right after one to block it, or Remove it here.</li>
           </ol>
           <p class="faint small">Corrected names are sent to the speech engine first, so it hears them right next time.</p>

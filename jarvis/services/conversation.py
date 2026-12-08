@@ -171,7 +171,7 @@ class Conversation:
                 "camera": gesture_host.camera_on(),  # v1.27: the camera indicator
                 "hands_free": self.handsfree.on, "hands_free_output": self.handsfree.output,
                 "voice_enrolled": voiceprint.enrolled(),
-                "safety_level": config.get("safety.level"),
+                "safety_level": config.get("safety.level"), "assistant_name": config.assistant_name(),  # v1.42
                 "questions": self.gate.questions(), "user_name": config.user_name(), "voice": config.get("voice.name"),
                 "no_lock": no_lock_until()}  # D188: when No-lock mode ends (0 = off), for the phone's tile
 

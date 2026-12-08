@@ -103,16 +103,41 @@ PHRASES = {
              "quit yourself"],
 }
 _LOOKUP = {phrase: action for action, phrases in PHRASES.items() for phrase in phrases}
-_FILLER = re.compile(r"^(?:(?:hey|ok|okay)\s+)?(?:jarvis\s+)?(?:please\s+)?|\s+(?:please|jarvis|now)$")
+_PATTERNS: dict[str, tuple[re.Pattern, re.Pattern, re.Pattern, str]] = {}  # name -> its compiled patterns
+
+
+def names() -> str:
+    """The words that mean the assistant in a request: "jarvis" always, and its own name (v1.42: "friday") too."""
+    from jarvis.core import config  # here: config is only needed once a request is tidied
+
+    own = re.escape(config.assistant_name().lower())
+    return "jarvis" if own == "jarvis" else rf"(?:jarvis|{own})"
+
+
+def _patterns() -> tuple[re.Pattern, re.Pattern, re.Pattern, str]:
+    """(filler, self restart, self quit, the name words) for the current name, compiled once per name."""
+    word = names()
+    if word not in _PATTERNS:
+        me = rf"(?:yourself|your self|{word})"
+        _PATTERNS[word] = (
+            # v1.42: "hi" and "hello" lead in too ("hi Friday, what's going on")
+            re.compile(rf"^(?:(?:hey|hi|hello|ok|okay)\s+)?(?:{word}\s+)?(?:please\s+)?|\s+(?:please|{word}|now)$"),
+            re.compile(rf"\b(?:restart|reboot|reload|relaunch) {me}\b"),
+            re.compile(rf"\b(?:(?:shut ?down|turn off|power off|switch off|quit) {me}"
+                       rf"|(?:shut|turn|power|switch) {me} (?:down|off))\b"),
+            word)
+    return _PATTERNS[word]
 
 
 def normalise(text: str) -> str:
-    """Lowercase, no punctuation, single spaces; drop "hey jarvis" / "please" / "now" around the words."""
+    """Lowercase, no punctuation, single spaces; drop "hey jarvis" (or the assistant's own name) / "please" / "now"
+    around the words."""
     text = re.sub(r"[^\w\s']", " ", text.lower().replace("-", " "))
     text = re.sub(r"\s+", " ", text).strip()
+    filler = _patterns()[0]
     previous = None
     while previous != text:  # "jarvis stop please" -> "stop"
-        previous, text = text, _FILLER.sub("", text).strip()
+        previous, text = text, filler.sub("", text).strip()
     return text
 
 
@@ -131,10 +156,7 @@ _GESTURE_OFF = re.compile(r"\b(?:off|stop|disable|deactivate|end|exit|close)\b")
 # and Claude restarted the COMPUTER (its power tool was the only "restart" it had). Any short request with a
 # restart or shut-down word right before "yourself" or "Jarvis", and no computer word, is about Jarvis itself.
 # Right before: "Jarvis, turn off the wifi" names Jarvis only as who is spoken to.
-_ME = r"(?:yourself|your self|jarvis)"
-_SELF_RESTART = re.compile(rf"\b(?:restart|reboot|reload|relaunch) {_ME}\b")
-_SELF_QUIT = re.compile(rf"\b(?:(?:shut ?down|turn off|power off|switch off|quit) {_ME}"
-                        rf"|(?:shut|turn|power|switch) {_ME} (?:down|off))\b")
+# v1.42: the assistant's own name counts as Jarvis here too ("restart Friday"): the patterns are _patterns()'s
 _COMPUTER = re.compile(r"\b(?:computer|pc|laptop|system|machine|device)\b")
 
 
@@ -145,7 +167,8 @@ def about_jarvis(text: str) -> str | None:
     words = re.sub(r"\s+", " ", re.sub(r"[^\w\s']", " ", text.lower().replace("-", " "))).strip()
     if len(words.split()) > 8 or _COMPUTER.search(words):
         return None
-    return "restart" if _SELF_RESTART.search(words) else "quit" if _SELF_QUIT.search(words) else None
+    _filler, restart, quit_, _word = _patterns()
+    return "restart" if restart.search(words) else "quit" if quit_.search(words) else None
 
 
 def match(text: str) -> str | None:

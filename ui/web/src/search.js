@@ -30,7 +30,7 @@ export const KEYWORDS = {
   "settings/hearing": "hearing microphone mic speech stt groq deepgram names vocabulary accent hands free wake",
   "settings/brain": "brain model claude haiku sonnet effort persona thinking",
   "settings/shortcuts": "shortcuts keys keyboard hotkey super z talk key",
-  "settings/day": "your day work limit study breaks proactive speaking up briefing focus meals sleep",
+  "settings/day": "your day work limit study breaks proactive speaking up briefing focus meals sleep calendar calendars reminders meeting join mail gmail",
   "settings/you": "profile name gender male female sir ma'am character panda owl penguin jarvis colours palette theme size",
   "settings/keys": "api keys key groq deepgram anthropic secrets",
   about: "about updates update version github install release",

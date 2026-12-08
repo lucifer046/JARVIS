@@ -48,8 +48,8 @@ async function setAuto(value) {
 
 <template>
   <div class="page">
-    <div class="head"><div><h1>About Jarvis</h1>
-      <p class="muted">Version {{ about.version || "…" }}. Updates come from GitHub; Jarvis asks before installing one.</p>
+    <div class="head"><div><h1>About {{ $name }}</h1>
+      <p class="muted">Version {{ about.version || "…" }}. Updates come from GitHub; {{ $name }} asks before installing one.</p>
     </div></div>
     <div class="cols">
       <section class="card panel">
@@ -62,11 +62,11 @@ async function setAuto(value) {
             <span class="chip up">{{ data.status.count || data.status.behind }} change{{ (data.status.count || data.status.behind) === 1 ? "" : "s" }}</span></p>
           <ul class="changes"><li v-for="(line, i) in data.status.changes" :key="i">{{ line }}</li></ul>
           <button class="btn" @click="run('jarvis.update')"><Icon name="download" :size="14" />Update now</button>
-          <p class="faint small">Jarvis restarts in a minute or two. If the new version doesn't start, the old one comes back by itself.</p>
+          <p class="faint small">{{ $name }} restarts in a minute or two. If the new version doesn't start, the old one comes back by itself.</p>
         </template>
-        <p v-else-if="data.status.ok" class="big">Jarvis {{ data.status.version }} is up to date.</p>
+        <p v-else-if="data.status.ok" class="big">{{ $name }} {{ data.status.version }} is up to date.</p>
         <p v-else class="empty">{{ data.status.why ? `Updates aren't installed here: ${data.status.why}.` : "Checking…" }}</p>
-        <p v-if="note" class="small note">{{ note }}</p>
+        <p v-if="note" class="small note">{{ $n(note) }}</p>
         <div class="row-set"><span class="label">Look for updates by itself</span>
           <Seg :model-value="autoCheck" :options="ON_OFF" @update:model-value="setAuto" /></div>
         <!-- D257: the runs so far sit under the updates they belong to -->
@@ -92,7 +92,7 @@ async function setAuto(value) {
           <dt>Your data</dt><dd class="mono clip">{{ about.data }}</dd>
           <dt>Python</dt><dd class="mono">{{ about.python }}</dd>
         </dl>
-        <p class="faint small">Your data stays in its own folder: an update or a reinstall never touches it. Jarvis keeps the
+        <p class="faint small">Your data stays in its own folder: an update or a reinstall never touches it. {{ $name }} keeps the
           last version, so an update that doesn't start puts it back by itself.</p>
       </section>
     </div>

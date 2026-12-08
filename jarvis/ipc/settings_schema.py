@@ -17,7 +17,8 @@ KINDS = ("bool", "int", "float", "choice", "text", "list")
 
 # key -> what the default's type can't say: choices, a range, and a help line (plain words, shown under the control)
 ROWS: dict[str, dict] = {
-    "assistant.name": {"help": "What the assistant calls itself"},
+    "assistant.name": {"help": "The assistant's name: what it calls itself and answers to (\"hi Friday\"; Jarvis "
+                       "always works too); blank: Jarvis"},
     "user.name": {"help": "How Jarvis greets you (blank: your login name)"},
     "user.gender": {"choices": list(config.GENDERS),
                     "help": "Jarvis calls you sir (male) or ma'am (female); blank: sir"},
@@ -81,8 +82,15 @@ ROWS: dict[str, dict] = {
     "memory.recall": {"min": 0, "max": 20, "help": "How many remembered facts at most"},
     "routines.briefing_at": {"help": "Morning briefing time, HH:MM, or \"first\" for your first time at the PC"},
     "routines.wrapup_at": {"help": "Evening wrap-up time, HH:MM, or \"off\" for only when you ask"},
-    "routines.briefing_mail": {"help": "The briefing reads Gmail's unread count"},
-    "routines.briefing_calendar": {"help": "The briefing reads today's Calendar"},
+    "routines.mail_profiles": {"help": "The briefing reads the important unread Gmail of these Chrome profiles "
+                               "(empty: no mail)"},
+    "routines.briefing_calendar": {"help": "The briefing says today's events from your calendars"},
+    "calendar.profiles": {"help": "The Chrome profile of each calendar, in order (its secret iCal address is set in "
+                          "Settings, Day, on the PC)"},
+    "calendar.lead_minutes": {"min": 1, "max": 60, "help": "Minutes before an event that Jarvis reminds you"},
+    "calendar.at_start": {"help": "Remind once more when a meeting starts, if you haven't joined it"},
+    "calendar.muted": {"help": "Events never reminded about (words of their names)"},
+    "calendar.join_muted": {"help": "Turn the mic and camera off before joining a meeting"},
     "routines.proactive": {"help": "Jarvis speaks up by itself (the kinds in proactive.kinds)"},
     "proactive.kinds": {"help": "greeting, welcome, break, late, failing, system, habit; v1.36: messages, agents, "
                         "jobs, health, security, deadline, calendar, sleep, care, review, leaving, routine, presence, "

@@ -96,8 +96,8 @@ async function copy() {
     <main class="page sheet">
       <!-- eslint-disable-next-line vue/no-v-html -- the D214 exception: see the safety note at the top -->
       <article v-if="shown" ref="article" class="answer" v-html="html"></article>
-      <p v-else-if="!jarvis.live" class="faint empty">Jarvis isn't running. This window reconnects by itself.</p>
-      <p v-else class="faint empty">Ask Jarvis to explain something, and the full answer shows here.</p>
+      <p v-else-if="!jarvis.live" class="faint empty">{{ $name }} isn't running. This window reconnects by itself.</p>
+      <p v-else class="faint empty">Ask {{ $name }} to explain something, and the full answer shows here.</p>
     </main>
     <!-- the resize grip: three short diagonal lines, like a window corner -->
     <div class="grip" title="Drag to resize" aria-hidden="true" @pointerdown="startResize"

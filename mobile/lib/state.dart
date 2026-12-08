@@ -38,6 +38,18 @@ class Picture {
 }
 
 /// What the screen shows, kept up to date from the PC's events.
+/// What the assistant is called (assistant.name, v1.42, D274): "Jarvis" until you rename it. One value for the
+/// whole app, set from the PC's snapshot and its setting events.
+final assistantName = ValueNotifier<String>('Jarvis');
+
+/// "Jarvis" in a sentence said as the assistant's own name ("Friday"). Never the app's own name ("the Jarvis app"),
+/// a folder (Pictures/Jarvis) or a command, which keep the word.
+String named(String text) {
+  final name = assistantName.value;
+  if (name == 'Jarvis') return text;
+  return text.replaceAllMapped(RegExp(r'(^|[^\w./~-])Jarvis(?![\w/]| app\b|\.\w)'), (m) => '${m[1]}$name');
+}
+
 class JarvisState extends ChangeNotifier {
   String state = 'off'; // idle | listening | thinking | working | speaking | confirm …
   int rev = -1; // the PC numbers each state change; older ones are ignored
@@ -66,6 +78,7 @@ class JarvisState extends ChangeNotifier {
         rev = (e['rev'] as int?) ?? -1;
         state = status.value = (e['state'] as String?) ?? 'idle';
         userName = (e['user_name'] as String?) ?? '';
+        assistantName.value = (e['assistant_name'] as String?) ?? 'Jarvis';
         safety = (e['safety_level'] as String?) ?? '';
         character = ((e['companion'] as Map?)?['character'] as String?) ?? 'jarvis';
         noLockUntil = ((e['no_lock'] as num?) ?? 0).toDouble();
@@ -82,6 +95,7 @@ class JarvisState extends ChangeNotifier {
       case 'setting':
         if (e['key'] == 'companion.character') character = '${e['value']}'; // the character theme follows (D123)
         if (e['key'] == 'safety.level') safety = '${e['value']}';
+        if (e['key'] == 'assistant.name') assistantName.value = '${e['value'] ?? 'Jarvis'}'; // renamed (v1.42)
         if (e['key'] == 'no_lock') noLockUntil = ((e['value'] as num?) ?? 0).toDouble(); // turned on or off
       case 'partial':
         heard = e['text'] as String? ?? '';

@@ -117,10 +117,10 @@ Panel {
   readonly property string tipToday: !glance || !alive ? "" : "\n" + "work " + hm(glance.day.work_s) + " · study "
     + hm(glance.day.study_s) + (glance.study ? " of " + hm(glance.study.goal_s) : "")
     + (focusLeft > 0 ? " · focus " + hm(focusLeft) + " left" : "") + (heldCount > 0 ? " · " + heldCount + " held" : "")
-  readonly property string hintText: !alive ? (serviceActive ? "Loading the voice" : "Click Jarvis or turn it on to start")
+  readonly property string hintText: link.named(!alive ? (serviceActive ? "Loading the voice" : "Click Jarvis or turn it on to start")
                                    : mood === "listening" ? "Super+Z or a click to send"
                                    : busy ? "Click Jarvis or press s to stop"
-                                   : "Super+Z, t or a click to talk" + (jarvis.handsFree ? " · or say \"Jarvis\"" : "")
+                                   : "Super+Z, t or a click to talk" + (jarvis.handsFree ? " · or say \"Jarvis\"" : ""))
 
   // settings, brains and today's numbers: asked when the panel opens and after any setting changes
   property var cfg: ({})        // all settings (`settings` is taken by the Panel base)
@@ -247,7 +247,7 @@ Panel {
       { kind: "break", label: "Breaks" }, { kind: "late", label: "Late nights" }, { kind: "failing", label: "Failures" },
       { kind: "system", label: "Battery, disk, heat" }, { kind: "habit", label: "Habits" }] },
     { title: "WATCHING FOR YOU", kinds: [{ kind: "messages", label: "Important messages" }, { kind: "agents", label: "Coding agents" },
-      { kind: "jobs", label: "Downloads, installs" }, { kind: "health", label: "Jarvis's health" }, { kind: "security", label: "Security" }] },
+      { kind: "jobs", label: "Downloads, installs" }, { kind: "health", label: link.named("Jarvis's health") }, { kind: "security", label: "Security" }] },
     { title: "THE DAY AHEAD", kinds: [{ kind: "deadline", label: "Deadlines" }, { kind: "calendar", label: "Lectures, meetings" },
       { kind: "study", label: "Study push", tip: "Behind your study goal: a push with focus offered" }] },
     { title: "LOOKING AFTER YOU", kinds: [{ kind: "sleep", label: "Sleep" }, { kind: "care", label: "Meals, eyes" },
@@ -266,7 +266,7 @@ Panel {
 
   // ---------- the choices (rows of buttons: { value, label, icon?, tip?, run?, on?, enabled? }) ----------
   readonly property var quickActions: [
-    { label: "Hands-free", icon: "󰍬", tip: "Listen for \"Jarvis\" (the mic stays open)", on: jarvis.handsFree, enabled: alive,
+    { label: "Hands-free", icon: "󰍬", tip: link.named("Listen for \"Jarvis\" (the mic stays open)"), on: jarvis.handsFree, enabled: alive,
       run: () => jarvis.send("handsfree", { on: !jarvis.handsFree }) },
     { label: "Gestures", icon: "󰄀", tip: "Hand gestures: the camera moves the pointer (its light shows when it is on)",
       on: jarvis.cameraOn, enabled: alive, run: () => jarvis.send("switch", { name: "gestures", on: !jarvis.cameraOn }) },
@@ -297,7 +297,7 @@ Panel {
   ]
   readonly property var listenModes: [
     { value: "ptt", label: "Push-to-talk", icon: "󰌌", tip: "Super+Z to talk, again to send" },
-    { value: "hf", label: "Hands-free", icon: "󰍬", tip: "Say \"Jarvis\" or \"Hey Jarvis\"; the mic stays open" }
+    { value: "hf", label: "Hands-free", icon: "󰍬", tip: link.named("Say \"Jarvis\" or \"Hey Jarvis\"; the mic stays open") }
   ]
   readonly property var followChoices: [
     { value: "0", label: "Off" }, { value: "4", label: "4 s" }, { value: "6", label: "6 s" }, { value: "10", label: "10 s" }
@@ -309,7 +309,7 @@ Panel {
   readonly property var models: [{ value: "haiku", label: "Haiku", tip: "Fast (the default)" },
                                  { value: "sonnet", label: "Sonnet", tip: "Smarter, slower" }]
   readonly property var efforts: [{ value: "low", label: "Low" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }]
-  readonly property var manners: [{ value: "jarvis", label: "Jarvis", tip: "Polite butler manner" },
+  readonly property var manners: [{ value: "jarvis", label: link.name, tip: "Polite butler manner" },
                                   { value: "plain", label: "Plain", tip: "Plain and short" }]
   readonly property var pictures: [{ value: "ask", label: "Ask", tip: "A yes/no question each time" },
                                    { value: "always", label: "Always" }, { value: "never", label: "Never" }]
@@ -432,7 +432,7 @@ Panel {
     id: button
     anchors.fill: parent
     bar: root.bar
-    tooltipText: root.opened ? "" : "Jarvis: " + root.statusText + root.tipToday
+    tooltipText: root.opened ? "" : link.name + ": " + root.statusText + root.tipToday
     iconComponent: Component { BarIcon { p: root; foreground: button.foreground } }
     onPressed: function(b) {
       if (b === Qt.RightButton) jarvis.send("open_ui")     // right-click = the full web UI (owner's choice)
@@ -477,7 +477,7 @@ Panel {
             Row {
               spacing: Style.space(8)
               anchors.verticalCenter: parent.verticalCenter
-              Text { id: title; text: "Jarvis"; color: root.fg; font.family: root.font; font.pixelSize: Style.font.title; font.bold: true }
+              Text { id: title; text: link.name; color: root.fg; font.family: root.font; font.pixelSize: Style.font.title; font.bold: true }
               Text {  // RAM in use: MB below 1 GB, GB with one decimal above
                 visible: root.alive && root.ramMb > 0
                 anchors.baseline: title.baseline

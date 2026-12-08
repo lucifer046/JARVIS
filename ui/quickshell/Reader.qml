@@ -376,8 +376,8 @@ PanelWindow {
           wrapMode: Text.Wrap
           color: reader.ink
           font.pixelSize: 15
-          text: reader.link.alive ? "Ask Jarvis to explain something, and the full answer shows here."
-                                  : "Jarvis isn't running."
+          text: reader.link.named(reader.link.alive ? "Ask Jarvis to explain something, and the full answer shows here."
+                                                     : "Jarvis isn't running.")
         }
 
         Repeater {

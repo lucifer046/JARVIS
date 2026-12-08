@@ -19,6 +19,7 @@ export const jarvis = reactive({
   followUntil: 0, strangerAt: 0, // follow-up window end (ms) and when a voice wasn't recognised (v1.17)
   safetyLevel: "task", questions: [],
   userName: "", voice: "", version: "", uptime: 0,
+  name: "Jarvis", // v1.42 (D274): what the assistant is called (assistant.name); the brand in the top left stays JARVIS
   messages: [], // chat: {id, who: "you"|"jarvis", text, origin, heard, raw}
   turns: [],    // finished turns with timings (Timeline)
   audit: [],    // newest last (Safety)
@@ -76,6 +77,22 @@ function say(who, text, extra = {}) {
   if (jarvis.messages.length > 200) jarvis.messages.shift();
 }
 
+function attachTurn(t) {
+  // D276: a finished turn gives its reply what was done and how fast: chips and a speed in the chat's header line.
+  // The reply is the newest Jarvis line since your last message; a turn that only acted gets a line of its own.
+  const acts = (t.actions || []).filter((a) => a.said || a.kind).map((a) => ({ said: a.said || actionTitle(a.kind), status: a.status }));
+  const ms = t.ms ? (t.ms.first_words ?? t.ms.total) : null;
+  let reply = null;
+  for (let i = jarvis.messages.length - 1; i >= 0 && jarvis.messages[i].who !== "you"; i--) {
+    if (!jarvis.messages[i].full) { reply = jarvis.messages[i]; break; }
+  }
+  if (!reply && acts.length) {
+    jarvis.messages.push({ id: nextId++, who: "jarvis", text: "", at: (t.at ? t.at * 1000 : Date.now()) });
+    reply = jarvis.messages[jarvis.messages.length - 1];
+  }
+  if (reply) Object.assign(reply, { acts, ms });
+}
+
 // ---------- the GitHub update (D244): the rail's Check update key and the top bar's Install update ----------
 // status is the `updates` command's: {ok, why, behind, version, new_version, count, changes, …} (update.py's)
 // note: what the Install button says after a click (said: Jarvis's words in full)
@@ -121,6 +138,7 @@ function handle(e) {
     jarvis.camera = !!e.camera;
     jarvis.voiceEnrolled = !!e.voice_enrolled; jarvis.safetyLevel = e.safety_level || "task";
     jarvis.questions = e.questions || []; jarvis.userName = e.user_name || "";
+    jarvis.name = e.assistant_name || "Jarvis";
     jarvis.voice = e.voice || ""; jarvis.version = e.version; jarvis.uptime = e.uptime_s; jarvis.snapshotAt = Date.now();
     jarvis.character = (e.companion || {}).character || "jarvis";
     jarvis.updateWaiting = !!e.update_waiting; // F54: newer code on disk: "Restart to update"
@@ -131,6 +149,7 @@ function handle(e) {
         for (const t of turns.slice(-30)) {
           if (t.text) say("you", t.text, { origin: t.origin, heard: t.origin === "voice", at: t.at * 1000 });
           if (t.reply) say("jarvis", t.reply, { at: t.at * 1000 });
+          attachTurn(t); // D276: its actions and speed
         }
       }
     }).catch(() => {});
@@ -156,6 +175,7 @@ function handle(e) {
   } else if (kind === "level") {
     jarvis.level = e.value;
   } else if (kind === "turn_done") {
+    attachTurn(e); // D276: the reply's chips and speed
     jarvis.turns.push(e);
     if (jarvis.turns.length > 200) jarvis.turns.shift();
   } else if (kind === "confirm") {
@@ -191,6 +211,7 @@ function handle(e) {
     if (e.key === "hands_free") { jarvis.handsFree = !!e.value; jarvis.handsFreeOutput = e.output || ""; }
     if (e.key === "safety.level") jarvis.safetyLevel = e.value;
     if (e.key === "voice.name") jarvis.voice = e.value;
+    if (e.key === "assistant.name") jarvis.name = e.value || "Jarvis"; // v1.42: renamed by voice, the phone or a page
     if (e.key === "companion.character") jarvis.character = e.value; // the character theme follows (D123)
   }
 }
@@ -444,4 +465,17 @@ export async function copyText(text) {
     box.remove();
     return done;
   }
+}
+
+// ---------- the assistant's own name (v1.42, D274) ----------
+// "Jarvis" in a sentence is shown as the name you gave it (Friday …); never inside a path, a command or a key
+// ("~/.jarvis", "jarvis doctor", JARVIS_HOME), and never the brand in the top left, which is always JARVIS.
+export function named(text) {
+  const words = String(text ?? "");
+  return jarvis.name === "Jarvis" ? words : words.replace(/(?<![\w./~-])Jarvis(?![\w/]|\.\w)/g, jarvis.name);
+}
+export function addNames(app) {
+  // every template can say {{ $name }} or $n("… Jarvis …") without an import; both follow a rename at once
+  Object.defineProperty(app.config.globalProperties, "$name", { get: () => jarvis.name });
+  app.config.globalProperties.$n = named;
 }

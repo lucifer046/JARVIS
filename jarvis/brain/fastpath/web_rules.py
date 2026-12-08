@@ -16,6 +16,7 @@ _PROFILE = r"(?: (?:in|on|with) (?:my |the )?(.+?) (?:profile|chrome))?"
 # endings that are files, not websites, even when they are also country domains (.md = Moldova, .py = Paraguay)
 _FILE_ENDINGS = {"md", "txt", "py", "pdf", "json", "toml", "sh", "js", "ts", "png", "jpg", "jpeg", "csv", "docx",
                  "xlsx", "pptx", "zip", "mp3", "mp4", "log", "yaml", "yml", "html", "rs", "go", "c", "cpp"}
+_MEETING = r"(?:meeting|meet|lecture|class|session|call|standup|stand up)"  # v1.41: what a join names
 
 
 def _browser(t: str, text: str):
@@ -89,9 +90,16 @@ def _skills(t: str):
                              r"important|all) (?:emails|mails|mail|gmail)", t):
         view = found.group(1)
         return "web.page", {"site": "gmail", "name": "drafts" if view == "draft" else view}
-    if re.fullmatch(r"what(?:'s| s|s| is)? on my calendar(?: today)?|(?:show|check) my calendar(?: today)?|"
-                    r"what do i have today", t):
-        return "web.page", {"site": "calendar", "name": "today"}
+    # v1.41 (D273): said from your calendars' secret addresses (Chrome's Calendar page when none is set)
+    if re.fullmatch(r"what(?:'s| s|s| is)? on my calendars?(?: today)?|(?:show|check|read) my calendars?(?: today)?|"
+                    r"what do i have today|what(?:'s| s|s| is)? my (?:schedule|agenda)(?: for)?(?: today)?", t):
+        return "calendar.agenda", {"day": "today"}
+    if re.fullmatch(r"what(?:'s| s|s| is)? on my calendars? (?:for )?tomorrow|what do i have tomorrow|"
+                    r"what(?:'s| s|s| is)? my (?:schedule|agenda) (?:for )?tomorrow", t):
+        return "calendar.agenda", {"day": "tomorrow"}
+    if re.fullmatch(r"what(?:'s| s|s| is)? next(?: on my calendars?)?|what(?:'s| s|s| is)? my next (?:meeting|class|"
+                    r"lecture|session|event)|when(?:'s| s|s| is)? my next (?:meeting|class|lecture|session|event)", t):
+        return "calendar.agenda", {"day": "next"}
     if re.fullmatch(r"skip (?:the |this )?ad", t):
         return "web.youtube", {"op": "skip_ad"}
     # "play at 1.5x speed" arrives as "play at 1 5x speed" (normalise drops the dot)
@@ -123,6 +131,11 @@ def _skills(t: str):
              "admit (?:them|him|her|everyone)|let (?:them|him|her) in": "admit", "raise (?:my )?hand": "hand"}
     if re.fullmatch(r"join (?:this |the )?(?:meet|meeting|call|google meet)(?: now)?|join now", t):  # F39
         return "web.call", {"op": "join"}
+    # v1.41 (D273): a meeting from your calendars, joined in its calendar's Chrome profile
+    if re.fullmatch(rf"join (?:my |the )?(?:next )?{_MEETING}|join my {_MEETING} now", t):
+        return "calendar.join", {}
+    if found := re.fullmatch(rf"join (?:my |the )(.+?) {_MEETING}(?: now)?", t):
+        return "calendar.join", {"which": found.group(1)}
     for pattern, op in calls.items():
         if re.fullmatch(pattern, t):
             return "web.call", {"op": op}

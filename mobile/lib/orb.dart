@@ -31,6 +31,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'state.dart';
 import 'theme.dart';
 
 class Orb extends StatefulWidget {
@@ -160,7 +161,7 @@ class _OrbState extends State<Orb> with WidgetsBindingObserver {
     };
     // the colour fades between states (300 ms), like the web's transition
     return Semantics(
-      label: 'Jarvis is ${widget.state}',
+      label: named('Jarvis is ${widget.state}'),
       child: RepaintBoundary(
         child: TweenAnimationBuilder<Color?>(
           tween: ColorTween(end: _tone(look)),

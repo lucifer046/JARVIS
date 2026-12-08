@@ -18,13 +18,13 @@ Column {
   // 2026-12-01: wide rectangles with the icon and its name (the owner couldn't tell small icon squares apart
   // without hovering each one)
   readonly property var actions: [
-    { label: p.jarvisOn ? "Turn off" : "Turn on", icon: "󰐥", tip: p.jarvisOn ? "Turn Jarvis off" : "Turn Jarvis on",
+    { label: p.jarvisOn ? "Turn off" : "Turn on", icon: "󰐥", tip: p.jarvis.named(p.jarvisOn ? "Turn Jarvis off" : "Turn Jarvis on"),
       on: p.jarvisOn, enabled: !p.switching, run: () => p.turnOn(!p.jarvisOn) },
-    { label: "Restart", icon: "󰜉", tip: "Restart Jarvis", enabled: p.jarvisOn && !p.switching, run: () => p.restart() },
+    { label: "Restart", icon: "󰜉", tip: p.jarvis.named("Restart Jarvis"), enabled: p.jarvisOn && !p.switching, run: () => p.restart() },
     { label: "Web UI", icon: "󰖟", tip: "Open the full web UI", enabled: p.alive, run: () => p.openUi("") },
-    { label: "Log", icon: "󰦪", tip: "Jarvis's log", run: openLog },
+    { label: "Log", icon: "󰦪", tip: p.jarvis.named("Jarvis's log"), run: openLog },
     { label: "History", icon: "󰋚", tip: "Everything you asked", enabled: p.alive, run: () => p.openUi("history") },
-    { label: "Memory", icon: "󰧑", tip: "What Jarvis remembers", enabled: p.alive, run: () => p.openUi("memory") },
+    { label: "Memory", icon: "󰧑", tip: p.jarvis.named("What Jarvis remembers"), enabled: p.alive, run: () => p.openUi("memory") },
     { label: "Settings", icon: "󰒓", tip: "All settings, in the web UI", enabled: p.alive, run: () => p.openUi("settings") },
     { label: p.jarvis.updateLabel, icon: "󰚰", tip: p.jarvis.updateTip, on: p.jarvis.updateReady,
       enabled: p.alive && !p.jarvis.updateChecking, run: updateButton }

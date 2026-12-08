@@ -36,7 +36,7 @@ onUnmounted(() => clearInterval(timer));
 <template>
   <div class="page">
     <div class="head"><div><h1>Tasks &amp; diagnostics</h1>
-      <p class="muted">What Jarvis is doing in the background, and why your PC might be slow.</p></div></div>
+      <p class="muted">What {{ $name }} is doing in the background, and why your PC might be slow.</p></div></div>
     <div class="cols">
       <section class="card panel">
         <h2>Background tasks</h2>

@@ -3,6 +3,7 @@
     web.call      {op}   mute, unmute, camera_off, camera_on, leave, admit, hand, join, end_all
     web.call_chat {}     every message in the call's chat, read from the page (F122)
 
+"join" with no call page open joins the meeting on now in your calendars (v1.41, actions/calendar.py).
 Buttons are found by their accessible names (browser/skills.CALL_BUTTONS) and pressed with a real click; each
 press is checked (the button changed, the Leave button showed, the call let go of the mic). Moved out of
 web_skills.py when that file reached the size limit; web_skills imports this file, so both register together.
@@ -76,6 +77,12 @@ def _call(args: dict) -> str:
     op = str(args.get("op") or "")
     if op not in skills.CALL_BUTTONS and op != "end_all":
         raise ValueError(f"the call can't {op!r} (it can {', '.join(skills.CALL_BUTTONS)}, end_all)")
+    if op == "join" and not call_site.call_tabs():
+        # v1.41 (D273): "join the meeting" with no meeting page open = the one on now in your calendars
+        from jarvis.actions import calendar  # here: calendar imports this file when it joins
+
+        if (event := calendar.pick("")) is not None:
+            return calendar.join_event(event)
     profile, tab, site = _call_tab()
     if op == "join":
         return _join(profile, tab)

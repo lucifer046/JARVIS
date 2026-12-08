@@ -285,7 +285,7 @@ ShellRoot {
   // the main text (plain text: it comes from speech) and a short hint line under it
   readonly property string bubbleText: {
     if (!prefs.bubble || dragging) return ""
-    if (off) return hovered ? "Jarvis isn't running" : ""
+    if (off) return hovered ? jarvis.name + " isn't running" : ""
     if (jarvis.strangerVoice) return "Voice not recognised: I won't change anything"
     if (awaiting) return jarvis.question.question
     switch (mood) {

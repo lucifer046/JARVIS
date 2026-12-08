@@ -29,9 +29,13 @@ def _set(args: dict) -> str:
     key, value = args["key"], args["value"]
     if protected(key):  # second layer: the policy already denies this
         raise PermissionError(f"{key} can only be changed by you directly")
+    if key == "assistant.name":  # v1.42 (D274): tidied as in the settings; blank = Jarvis again
+        value = args["value"] = config.clean_name(value) or config.NAME_DEFAULT
     config.set_value(key, value)
     for hook in SETTING_HOOKS:
         hook(key, value)
+    if key == "assistant.name":
+        return f"Very well. From now on, my name is {value}."  # said as is: named() would change nothing now
     return f"{key} is now {value}."
 
 
@@ -60,7 +64,8 @@ register(Spec(
 
 def _notify(args: dict) -> str:
     """notify-send through the desktop's notification service (the Omarchy shell here)."""
-    subprocess.run(["notify-send", "--app-name=Jarvis", str(args.get("title", "Jarvis")), str(args.get("text", ""))],
+    title = str(args.get("title") or config.assistant_name())  # v1.42: the assistant's own name by default
+    subprocess.run(["notify-send", "--app-name=Jarvis", config.named(title), config.named(str(args.get("text", "")))],
                    check=True, timeout=5, capture_output=True)
     return "Notification shown."
 

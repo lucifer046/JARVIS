@@ -12,7 +12,7 @@ import os
 import re
 from collections.abc import Callable
 
-from jarvis.actions import agent_jobs, day, diagnose, focus, memory, registry, research, study_mode
+from jarvis.actions import agent_jobs, calendar, day, diagnose, focus, memory, registry, research, study_mode
 from jarvis.actions import gate as gate_module
 from jarvis.actions.policy import LEVELS
 from jarvis.actions.registry import Action
@@ -36,8 +36,10 @@ from jarvis.whatsapp.channel import Channel
 SWITCHES = {"text_only": ("mute_voice", "unmute_voice"), "standby": ("standby", "wake"),
             "gestures": ("gesture_on", "gesture_off")}  # v1.27: the companion panel's Gestures button
 # API keys the web UI may set (write-only: their values are never sent back to any client)
-# NTFY_TOPIC: v1.26; CALENDAR_ICS (v1.36 part 10): your Google Calendar's secret iCal address
-SECRET_NAMES = ("ASSEMBLYAI_API_KEY", "GROQ_API_KEY", "ANTHROPIC_API_KEY", "NTFY_TOPIC", "CALENDAR_ICS")
+# NTFY_TOPIC: v1.26; CALENDAR_ICS (v1.36 part 10): your Google Calendar's secret iCal address; v1.41 (D273): up to
+# four calendars, CALENDAR_ICS_2 … _4 (set from Settings → Day → Calendars, each beside its Chrome profile)
+SECRET_NAMES = ("ASSEMBLYAI_API_KEY", "GROQ_API_KEY", "ANTHROPIC_API_KEY", "NTFY_TOPIC", "CALENDAR_ICS",
+                "CALENDAR_ICS_2", "CALENDAR_ICS_3", "CALENDAR_ICS_4")
 # each desktop character's voice and hello (owner's choices, D111), used while companion.voice_follows is on; the
 # bar panel (ui/quickshell/Panel.qml) shows the same voices. F339/F341: here, so every screen's pick does both.
 CHARACTER_VOICES = {"jarvis": ("M1", "Jarvis here. At your service."), "panda": ("F1", "Hi, I'm Panda."),
@@ -212,10 +214,19 @@ class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands, 
             raise PermissionError("your work time is used up today: loosening the limit needs your fingerprint")
         if key == "user.gender" and value not in config.GENDERS:  # v1.39: male, female or blank, nothing else
             raise ValueError("gender must be male, female or blank")
+        if key == "assistant.name":  # v1.42 (D274): a name to say and to be called by; blank = Jarvis again
+            value = config.clean_name(value) or config.NAME_DEFAULT
+            if not re.search(r"[^\W\d_]", value):
+                raise ValueError("the name needs at least one letter")
         if str(key).startswith("keys."):  # D218: a usable, free shortcut, written Hyprland's way (or ValueError)
             value = shortcuts.check(str(key).removeprefix("keys."), str(value or ""))
         config.set_value(key, value)
         self.conv.apply_setting(key, value)
+        if key == "calendar.profiles":  # v1.41: the calendars' profiles changed: read them again at the next look
+            calendar.forget()
+        if key == "assistant.name" and self.conv.handsfree.on:  # v1.42: the wake word follows the new name now
+            await self.conv.handsfree.stop(origin)
+            await self.conv.handsfree.start(origin)
         if key == "companion.character":
             voice_follows(self.conv, str(value), origin)
         if str(key).startswith("keys."):  # D218: Hyprland gets the new key now, not at the next login
@@ -260,6 +271,8 @@ class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands, 
         if name not in SECRET_NAMES:
             raise ValueError(f"name must be one of {', '.join(SECRET_NAMES)}")
         config.set_secret(name, value)  # 0600, atomic (v1.29: the one writer, shared with the first-run wizard)
+        if name.startswith("CALENDAR_ICS"):  # v1.41: a new or removed calendar address is read at the next look
+            calendar.forget()
         logger.info("API key %s %s (from %s)", name, "set" if value else "removed", origin)  # never the value
         orchestrator.settings_changed()  # a new key: a brain resting after "key refused" may be tried again
         return "saved" if value else "removed"

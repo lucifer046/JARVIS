@@ -53,7 +53,8 @@ Rules that came from real bugs (keep as test-enforced invariants):
 > **As built (v1.25, 2026-11-21, D138):** scenes (`actions/routines.py`, `~/.jarvis/data/scenes.json`): only instant
 > commands (checked with `orchestrator.is_instant` when saved), run by the orchestrator as one rule request ("study
 > mode", "run scene study"), each step through the gate in order. Morning briefing (time, events you saved for today
-> and tomorrow, timers, a low battery; Gmail unread / Calendar only if `routines.briefing_mail` / `_calendar`), evening
+> and tomorrow, timers, a low battery; v1.41, D273: today's calendar events if `routines.briefing_calendar`, and the important unread mail
+> of each profile in `routines.mail_profiles`), evening
 > wrap-up (today's numbers + what was done most; saved as a memory so "what did we do yesterday" works). The loop in
 > `services/routines.py` says them at `routines.briefing_at` / `wrapup_at` (empty = only when asked), and
 > proactive alerts (battery ≤ 15 %, disk ≥ 95 %, CPU ≥ 90 °C, once an hour each) when `routines.proactive` is on (off by

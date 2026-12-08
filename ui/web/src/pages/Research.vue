@@ -34,7 +34,7 @@ onMounted(load);
 <template>
   <div class="page">
     <div class="head"><div><h1>Research</h1>
-      <p class="muted">Reports Jarvis wrote from the web. Say “research …” to start one; it tells you when it's ready.</p></div>
+      <p class="muted">Reports {{ $name }} wrote from the web. Say “research …” to start one; it tells you when it's ready.</p></div>
       <button class="btn" @click="load"><Icon name="undo" :size="15" />Refresh</button></div>
     <div class="cols">
       <section class="card panel">
