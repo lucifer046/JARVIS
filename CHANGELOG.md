@@ -5,6 +5,34 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 
 ## [Unreleased]
 
+## [0.1.42] - 2026-12-08
+
+### Added
+- **Calendars per Chrome profile:** up to four Google Calendars (Settings → Day → Calendars), each tied to a Chrome
+  profile (Work, Study) through its secret iCal address, read every five minutes. One reminder before each event at
+  the time you choose, once more at the start only if you haven't joined. "Got it" stops that event's reminders,
+  "remind me in 5 minutes" snoozes, "stop reminding me about …" mutes it.
+- **Join meetings by voice:** "join my DBMS lecture", "join my next meeting": opened in that calendar's profile, the
+  mic and camera turned off, Join pressed. "What's next" and "what do I have tomorrow" read your calendars.
+- **Important mail in the briefing,** from the Chrome profiles you pick; Meet updates, attendance sheets, recordings
+  and newsletters are skipped.
+- **Rename the assistant** (You → Profile & look, the phone, or "change your name to Friday"): it answers to the new
+  name and still to Jarvis, and says and shows it everywhere; the top-left badge, commands and folders keep Jarvis.
+- **The phone app updates itself:** a new release shows on Home and in Settings → App → Updates; Update downloads it,
+  checks it and opens Android's installer (Android asks first). From GitHub is the fallback.
+
+### Changed
+- **Updates come only from published releases,** on the PC and the phone: pushing code updates nobody, and an install
+  updates to exactly the release.
+- **The chat's messages redrawn:** a header line with the name, time and speed, cut-corner bubbles, and chips for what
+  each reply did (✓ joined, ✕ failed, waiting for your yes).
+- **The web UI's own dropdown** everywhere, instead of the browser's.
+- **The phone's Settings regrouped** (You, Talking, Your day, Connected, Safety, App), same look; Gender is a dropdown.
+- **The phone's dark look is grey-black,** not bluish.
+
+### Fixed
+- Restart in the web UI closed its window; the window now stays open on the same address and reconnects.
+
 ## [0.1.40] - 2026-12-08
 
 ### Added
