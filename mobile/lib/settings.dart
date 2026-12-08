@@ -23,6 +23,7 @@ import 'settings_pages.dart';
 import 'signer.dart';
 import 'state.dart';
 import 'theme.dart';
+import 'updates.dart';
 import 'widgets.dart';
 import 'icons.dart';
 
@@ -175,59 +176,75 @@ class Section {
   final Widget Function(SettingsData d) body;
 }
 
-/// The sections under their headings (D184). One rule decides where a setting goes: a section holds only what
-/// you would look for under its name, and each group inside it is one question ("what counts as work?"). Before,
-/// Routines held the briefing, the work limit, speaking up, the study reminder and hand gestures together.
+/// The sections under their headings (D184; regrouped in D277). One rule decides where a setting goes: a section holds
+/// only what you would look for under its name, and each group inside it is one question ("what counts as work?").
+/// D277 fixed what had drifted: your name and gender were in Voice, hand gestures in Hands-free, the phone's look and
+/// where replies play in This phone, study in three sections, and Your PC held three unrelated things.
 List<(String, List<Section>)> sections(PcLink? link, Future<void> Function()? onForget,
         {ValueListenable<String>? sayOn, void Function(String)? onSayOn}) => [
-      (named('Jarvis'), [
+      ('You', [
+        Section(AppIcons.face, 'Profile',
+            (d) => '${'${d['user.name'] ?? ''}'.isEmpty ? 'Your name' : d['user.name']} · '
+                '${d['user.gender'] == 'female' ? "ma'am" : 'sir'} · calls itself ${d['assistant.name'] ?? 'Jarvis'}',
+            (d) => ProfileSection(d)),
+        Section(AppIcons.pet, 'Look',
+            (d) => '${_cap(looks.pin == 'system' ? 'like the phone' : looks.pin)} · '
+                '${d['companion.enabled'] == false ? 'character hidden' : '${_cap(d['companion.character'])} on the desktop'}',
+            (d) => LookSection(d)),
+      ]),
+      ('Talking', [
         Section(AppIcons.voice, 'Voice',
             (d) => '${d['voice.name'] is String ? voiceName(d['voice.name'] as String) : '-'} · '
                 '${((d['voice.speed'] as num?) ?? 1).toStringAsFixed(2)}×${d['voice.enabled'] == false ? ' · text only' : ''}',
-            (d) => VoiceSection(d)),
-        Section(AppIcons.ear, 'Hearing', (d) => '${_cap(d['stt.primary'])} first · ${d.vocab.length} '
-            '${d.vocab.length == 1 ? 'name' : 'names'}', (d) => HearingSection(d)),
-        Section(AppIcons.hand, 'Hands-free',
-            (d) => '${d.handsFree ? 'Listening' : 'Talk button'} · gestures ${d['gesture.enabled'] == true ? 'on' : 'off'}',
-            (d) => HandsFreeSection(d)),
+            (d) => VoiceSection(d, sayOn: sayOn, onSayOn: onSayOn)),
+        Section(AppIcons.ear, 'Listening', (d) => '${d.handsFree ? 'Hands-free' : 'Talk button'} · ${_cap(d['stt.primary'])} first · '
+            '${d.vocab.length} ${d.vocab.length == 1 ? 'name' : 'names'}', (d) => ListeningSection(d)),
         Section(AppIcons.brain, 'Brain',
             (d) => d['brain.enabled'] == false ? 'Model brains off' : 'Claude ${_cap(d['brain.model'])}'
                 '${d['memory.enabled'] == false ? ' · no memory' : ''}',
             (d) => BrainSection(d)),
       ]),
       ('Your day', [
-        Section(AppIcons.work, 'Work and study',
+        Section(AppIcons.work, 'Work limit',
             (d) => d['worktime.enabled'] == true
                 ? '${hoursAndMinutes((d['worktime.limit_minutes'] as num?)?.toInt() ?? 180)} of work a day'
                 : 'No work limit',
             (d) => WorkSection(d)),
+        Section(AppIcons.notes, 'Study', (d) {
+          final goal = (d['worktime.study_goal_minutes'] as num?)?.toInt() ?? 120;
+          return goal > 0 ? '${hoursAndMinutes(goal)} a day by ${d['worktime.study_by'] ?? '22:00'}' : 'No study goal';
+        }, (d) => StudySection(d)),
+        Section(AppIcons.calendar, 'Briefing and calendar',
+            (d) => '${RegExp(r'^\d\d:\d\d$').hasMatch('${d['routines.briefing_at'] ?? ''}')
+                ? 'Briefing ${d['routines.briefing_at']}' : 'Briefing at your first time at the PC'}'
+                ' · reminders ${d['calendar.lead_minutes'] ?? 10} min before',
+            (d) => BriefingSection(d)),
         Section(AppIcons.announce, 'Speaking up', (d) {
           if (d['routines.proactive'] != true) return 'Only when asked';
           final n = (d['proactive.kinds'] as List?)?.length ?? 0;
           return '$n of ${SpeakingUpSection.kindCount} kinds on';
         }, (d) => SpeakingUpSection(d)),
-        Section(AppIcons.clock, 'Routines',
-            (d) => RegExp(r'^\d\d:\d\d$').hasMatch('${d['routines.briefing_at'] ?? ''}')
-                ? 'Briefing ${d['routines.briefing_at']}' : 'Briefing at your first time at the PC',
-            (d) => RoutinesSection(d)),
       ]),
-      ('Your PC', [
+      ('Connected', [
         Section(AppIcons.chat, 'WhatsApp', (d) {
           final groups = (d.whatsapp['groups'] as List?)?.length ?? 0;
           final watching = (d.whatsapp['periodic'] as Map?)?['enabled'] == true;
           return '${watching ? 'Watching' : 'Not watching'} · $groups ${groups == 1 ? 'group' : 'groups'}';
         }, (d) => WhatsAppSection(d)),
+        Section(AppIcons.hand, 'Hand gestures',
+            (d) => d['gesture.enabled'] == true ? 'On · camera ${d['gesture.camera_index'] ?? 0}' : 'Off',
+            (d) => HandGesturesSection(d)),
+        Section(AppIcons.devices, 'PC and phone', (d) => link?.info.lan ?? 'Paired',
+            (d) => PhoneSection(link: link, onForget: onForget)),
+      ]),
+      ('Safety', [
         Section(AppIcons.shield, 'Safety and privacy',
             (d) => '${_cap(d['safety.level'])} · screen pictures: ${d['privacy.screen_to_cloud'] ?? 'ask'}',
             (d) => SafetySection(d)),
-        Section(AppIcons.pet, 'Desktop character',
-            (d) => d['companion.enabled'] == false ? 'Hidden'
-                : '${_cap(d['companion.character'])} · ${_cap(d['companion.size'])}',
-            (d) => CharacterSection(d)),
       ]),
-      ('This phone', [
-        Section(AppIcons.phone, 'This phone', (d) => link?.info.lan ?? 'Paired',
-            (d) => PhoneSection(link: link, onForget: onForget, sayOn: sayOn, onSayOn: onSayOn)),
+      // this app itself: its updates from GitHub (D279, a section of their own) and every setting
+      ('App', [
+        Section(AppIcons.download, 'Updates', (d) => updatesSummary(), (d) => const UpdatesSection()),
         Section(AppIcons.tune, 'Advanced', (d) => 'Every setting · ${d.schema.length}', (d) => AdvancedSection(d)),
       ]),
     ];
@@ -450,6 +467,76 @@ class ChoiceRow<T> extends StatelessWidget {
             for (final c in choices)
               ChoicePill(label: c.label, chosen: c.value == value, onTap: () => onChanged(c.value)),
           ], fitColumns([for (final c in choices) c.label], box.maxWidth))));
+  }
+}
+
+/// One choice from a list, as a dropdown: a field like a text box showing the chosen option, which opens a menu of
+/// the options right under it (the chosen one ticked). For a choice whose options are long words, where a row of
+/// buttons would wrap (Gender's "Female (ma'am)"). The menu is the app's popup surface, so it follows the look.
+class DropdownRow<T> extends StatelessWidget {
+  const DropdownRow({super.key, required this.label, this.help = '', required this.choices, required this.value,
+      required this.onChanged});
+  final String label, help;
+  final List<Choice<T>> choices;
+  final T value;
+  final void Function(T) onChanged;
+
+  /// Open the menu under the field (showMenu moves it up when there is no room below) and set what is picked.
+  /// [context] is the field's own, so the menu is measured from the field and as wide as it.
+  Future<void> _open(BuildContext context) async {
+    final look = Look.of(context);
+    final field = context.findRenderObject() as RenderBox?;
+    if (field == null) return;
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final topLeft = field.localToGlobal(Offset(0, field.size.height + 6), ancestor: overlay);
+    final picked = await showMenu<T>(
+      context: context,
+      position: RelativeRect.fromLTRB(topLeft.dx, topLeft.dy, overlay.size.width - topLeft.dx - field.size.width,
+          overlay.size.height - topLeft.dy),
+      constraints: BoxConstraints.tightFor(width: field.size.width),
+      color: look.sheetA,
+      surfaceTintColor: Colors.transparent,
+      elevation: 8,
+      shadowColor: look.shade.withValues(alpha: 0.35),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: look.line)),
+      items: [
+        for (final c in choices)
+          PopupMenuItem<T>(
+            value: c.value,
+            height: 46,
+            child: Row(children: [
+              Expanded(child: Text(c.label, style: TextStyle(fontSize: 15, color: c.value == value ? look.accent : look.ink,
+                  fontWeight: c.value == value ? FontWeight.w600 : FontWeight.w400))),
+              if (c.value == value) Icon(AppIcons.check, size: 18, color: look.accent),
+            ]),
+          ),
+      ],
+    );
+    if (picked != null && picked != value) onChanged(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    final shown = choices.where((c) => c.value == value).map((c) => c.label).firstOrNull ?? 'Choose';
+    return Row2(label: label, help: help, control: Builder(builder: (field) => Semantics(
+      button: true,
+      label: '$label: $shown',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _open(field),
+        child: Surface(
+          kind: Kind.well,
+          radius: 14,
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(children: [
+            Expanded(child: Text(shown, style: TextStyle(fontSize: 15, color: look.ink), overflow: TextOverflow.ellipsis)),
+            Icon(AppIcons.chevronDown, size: 20, color: look.ink2),
+          ]),
+        ),
+      ),
+    )));
   }
 }
 

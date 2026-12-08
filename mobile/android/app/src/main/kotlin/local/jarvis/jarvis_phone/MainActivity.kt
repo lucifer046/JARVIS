@@ -130,6 +130,8 @@ class MainActivity : FlutterFragmentActivity() {
                 "openFile" -> view(Intent.ACTION_VIEW, call.argument<String>("uri")!!, call.argument<String>("mime"), result)
                 "shareFile" -> view(Intent.ACTION_SEND, call.argument<String>("uri")!!, call.argument<String>("mime"), result)
                 "pickFile" -> pick(result)
+                "installApk" -> installApk(call.argument<String>("uri")!!, result)
+                "openUrl" -> openUrl(call.argument<String>("url")!!, result)
                 "takeShared" -> takeShared(result)
                 "takeTalk" -> { result.success(talk); talk = false }
                 else -> result.notImplemented()
@@ -244,6 +246,39 @@ class MainActivity : FlutterFragmentActivity() {
             result.success(null)
         } catch (none: ActivityNotFoundException) {
             result.error("no_app", "No app on this phone opens this kind of file.", null)
+        }
+    }
+
+    // ---------- the app's own updates (v1.42, D279) ----------
+
+    /** Hand a downloaded APK to Android's installer, which asks "Install this update?" itself. The first time,
+     *  Android must be told that Jarvis may install apps: its "Install unknown apps" screen opens for Jarvis and the
+     *  answer is "permission" (allow it, come back, tap Update again). */
+    private fun installApk(uri: String, result: MethodChannel.Result) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName")))
+            return result.success("permission")
+        }
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(Uri.parse(uri), "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(intent)
+            result.success("opened")
+        } catch (none: ActivityNotFoundException) {
+            result.error("no_installer", "Android's installer didn't open.", null)
+        }
+    }
+
+    /** Open an https address in the browser (the update's fallback: GitHub's download page). */
+    private fun openUrl(url: String, result: MethodChannel.Result) {
+        if (!url.startsWith("https://")) return result.error("not_https", "Only https addresses are opened.", null)
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            result.success(null)
+        } catch (none: ActivityNotFoundException) {
+            result.error("no_browser", "No browser on this phone opens it.", null)
         }
     }
 

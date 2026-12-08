@@ -1,6 +1,7 @@
 """Jarvis's own updates (v1.29, D238): update.py against real throw-away git repositories (a "GitHub" bare repo and
 an install cloned from it), the daemon's offer, the actions and the spoken words. Setup and the service restart
-are faked; nothing reaches the network or the real project folder."""
+are faked; nothing reaches the network or the real project folder. D280: GitHub's "latest release" is faked too
+(LATEST): a push alone is never an update, a published release is."""
 
 import asyncio
 import os
@@ -14,6 +15,7 @@ from jarvis.actions import update as update_actions
 from jarvis.core import config
 from jarvis.services import updates
 
+LATEST = {"tag": ""}  # the latest published release on the fake GitHub ('' = none yet)
 ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
        "GIT_COMMITTER_EMAIL": "t@t"}
 
@@ -46,13 +48,71 @@ def repos(tmp_path, monkeypatch):
     monkeypatch.setattr(update, "set_up", lambda say: None)
     monkeypatch.setattr(update, "restart", lambda say: True)
     monkeypatch.setattr(update, "BAR_PLUGIN", tmp_path / "no-bar")  # never the real Omarchy bar
+    # D280: GitHub's latest release, and the project's address (the fake GitHub is a folder, not github.com)
+    sh(author, "tag", "v0.1.29")
+    sh(author, "push", "-q", "origin", "v0.1.29")
+    LATEST["tag"] = "v0.1.29"
+    monkeypatch.setattr(update, "latest_release", lambda: LATEST["tag"])
+    monkeypatch.setattr(update, "project_url", lambda: "https://github.com/example/jarvis")
     return github, author, install
 
 
-def release(author, version="0.1.30", title="Faster voice") -> None:
-    """The owner ships an update: a commit pushed to main."""
+def push(author, version="0.1.30", title="Faster voice") -> None:
+    """The owner pushes a commit to main, without a release."""
     commit(author, version, title)
     sh(author, "push", "-q", "origin", "main")
+
+
+def release(author, version="0.1.30", title="Faster voice") -> None:
+    """The owner ships an update: a commit pushed to main, tagged and published as GitHub's latest release."""
+    push(author, version, title)
+    sh(author, "tag", f"v{version}")
+    sh(author, "push", "-q", "origin", f"v{version}")
+    LATEST["tag"] = f"v{version}"
+
+
+def test_a_push_alone_is_never_an_update_a_release_is(repos):
+    """D280: the owner pushes as often as they like; only a published release is offered, and an update stops at
+    the release's commit, never at main's newer commits."""
+    _, author, install = repos
+    push(author, "0.1.30", "Work in progress")
+    found = update.status()
+    assert found["ok"] and found["behind"] == 0  # main moved, no release: nothing to install
+    release(author, "0.1.31", "The release")
+    released = sh(author, "rev-parse", "HEAD")
+    push(author, "0.1.32", "After the release")
+    found = update.status()
+    assert found["ok"] and found["new_version"] == "0.1.31" and found["tag"] == "v0.1.31"
+    assert found["release_url"] == "https://github.com/example/jarvis/releases/tag/v0.1.31"
+    assert update.apply(lambda text: None)["result"] == "updated"
+    assert sh(install, "rev-parse", "HEAD") == released  # exactly the release, not main's tip
+
+
+def test_no_release_yet_is_said(repos):
+    LATEST["tag"] = ""
+    found = update.status()
+    assert not found["ok"] and found["why"] == "there is no release on GitHub yet"
+
+
+def test_the_latest_release_is_read_from_githubs_redirect(monkeypatch):
+    """releases/latest redirects to the newest release's page; its tag is the answer (no API, no login)."""
+    import io
+    import urllib.error
+
+    monkeypatch.setattr(update, "project_url", lambda: "https://github.com/example/jarvis")
+
+    def opener(where, code):
+        def open_(request, timeout):
+            raise urllib.error.HTTPError(request.full_url, code, "", {"Location": where}, io.BytesIO())
+        return type("Opener", (), {"open": staticmethod(open_)})()
+    monkeypatch.setattr(update.urllib.request, "build_opener",
+                        lambda *a: opener("https://github.com/example/jarvis/releases/tag/v0.1.41", 302))
+    assert update.latest_release() == "v0.1.41"
+    monkeypatch.setattr(update.urllib.request, "build_opener", lambda *a: opener("", 404))
+    assert update.latest_release() == ""
+    monkeypatch.setattr(update.urllib.request, "build_opener", lambda *a: opener("", 503))
+    with pytest.raises(OSError):
+        update.latest_release()
 
 
 def test_up_to_date_then_an_update_is_seen(repos):

@@ -6,6 +6,7 @@
 ///   await openFile(uri, 'application/pdf');  await shareFile(uri, 'application/pdf');
 ///   final picked = await pickFile();                                               // null if none was picked
 ///   if (await takeTalk()) listenWhenOnline(link, startTalking);                    // the widget or the tile
+///   await installApk(uri);  await openUrl('https://…');                            // the app's updates (D279)
 ///
 /// Each is a replaceable function, so the tests run without Android (as picture.dart's Save and Share).
 library;
@@ -46,6 +47,14 @@ Future<void> Function(String uri, String mime) openFile =
 /// Android's share sheet for a saved file.
 Future<void> Function(String uri, String mime) shareFile =
     (uri, mime) => _call(() => _channel.invokeMethod<void>('shareFile', {'uri': uri, 'mime': mime}));
+
+/// Hand an APK in Download/Jarvis to Android's installer (v1.42, D279): 'opened' (Android asks "Install this
+/// update?"), or 'permission' (Android's "Install unknown apps" screen is open for Jarvis: allow it, then try again).
+Future<String> Function(String uri) installApk =
+    (uri) => _call(() async => (await _channel.invokeMethod<String>('installApk', {'uri': uri})) ?? 'opened');
+
+/// Open an https address in the browser (the update's fallback: GitHub's download).
+Future<void> Function(String url) openUrl = (url) => _call(() => _channel.invokeMethod<void>('openUrl', {'url': url}));
 
 /// Android's file picker; null when nothing was picked.
 Future<PickedFile?> Function() pickFile = () => _call(() async {

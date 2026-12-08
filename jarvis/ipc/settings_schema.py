@@ -28,7 +28,7 @@ ROWS: dict[str, dict] = {
     "voice.speed": {"min": 0.8, "max": 1.4, "help": "How fast Jarvis speaks"},
     "voice.steps": {"min": 1, "max": 16, "help": "Voice quality: 2 fast, 4 balanced, 8 best (slower; Supertonic only)"},
     "updates.check": {"help": "Look for a new Jarvis version now and then, and ask before installing it"},
-    "updates.branch": {"help": "Where updates come from (main: the released versions)"},
+    "updates.branch": {"help": "The branch an install follows (main); updates come only from published releases"},
     "voice.engine": {"choices": ["auto", *ENGINES], "help": "Voice model: chosen by python setup.py for this computer "
                      "(change with python setup.py --voice supertonic|phonon, then restart)"},
     "log.level": {"choices": ["debug", "info", "warning", "error"], "help": "How much goes in jarvis.log"},

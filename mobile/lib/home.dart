@@ -34,6 +34,7 @@ import 'share.dart';
 import 'signer.dart';
 import 'state.dart';
 import 'theme.dart';
+import 'updates.dart';
 import 'voice.dart';
 import 'widgets.dart';
 
@@ -92,6 +93,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _pages.addListener(() => _pagePos.value = _pages.page ?? 0);
     player.start();
     link.connect();
+    appUpdates.check(); // v1.42 (D279): a newer app on GitHub shows on Home
   }
 
   @override
@@ -151,6 +153,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } else if (state == AppLifecycleState.resumed) {
       link.resumed();
       _checkLaunch(); // a share, the widget or the tile while the app was open in the background
+      appUpdates.check(); // at most every 6 hours; also catches the return from Android's installer screens
     }
   }
 

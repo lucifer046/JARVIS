@@ -21,10 +21,12 @@ import 'widgets.dart';
 /// it then fills the width its parent gives it.
 class PressButton extends StatefulWidget {
   const PressButton({super.key, required this.label, required this.onTap, this.icon, this.strong = false,
-      this.height = 48, this.stacked = false, this.own = false});
+      this.height = 48, this.stacked = false, this.own = false, this.busy = false});
   final String label;
   final IconData? icon;
   final VoidCallback? onTap; // null = disabled
+  // working on it (Check for updates while it checks): the icon turns and taps are ignored until it is done
+  final bool busy;
   final bool strong;
   // D207: your own action (Yes, Send): a dark raised key in light looks, the look's strong colour in dark ones
   final bool own;
@@ -51,7 +53,7 @@ class _PressButtonState extends State<PressButton> {
         onTapDown: (_) => setState(() => _down = true),
         onTapCancel: () => setState(() => _down = false),
         onTapUp: (_) => setState(() => _down = false),
-        onTap: widget.onTap == null ? null : () {
+        onTap: widget.onTap == null || widget.busy ? null : () {
           HapticFeedback.selectionClick();
           widget.onTap!();
         },
@@ -61,13 +63,17 @@ class _PressButtonState extends State<PressButton> {
           duration: motion(context, fast),
           curve: ease,
           child: Opacity(
-            opacity: widget.onTap == null ? 0.5 : 1,
+            opacity: widget.onTap == null ? 0.5 : widget.busy ? 0.75 : 1,
             child: widget.stacked ? _tile(colour) : Surface(
               kind: _kind(look),
               height: widget.height,
               padding: const EdgeInsets.symmetric(horizontal: 18),
               child: Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [
-                if (widget.icon != null) ...[Icon(widget.icon, size: 20, color: colour), const SizedBox(width: 8)],
+                if (widget.icon != null) ...[
+                  widget.busy ? Spinning(child: Icon(widget.icon, size: 20, color: colour))
+                      : Icon(widget.icon, size: 20, color: colour),
+                  const SizedBox(width: 8),
+                ],
                 Flexible(child: Text(widget.label, overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: colour))),
               ]),
@@ -96,6 +102,31 @@ class _PressButtonState extends State<PressButton> {
               style: TextStyle(fontSize: 12.5, height: 1.15, fontWeight: FontWeight.w600, color: colour)),
         ]),
       );
+}
+
+/// Its child turning round, once a second, while it is shown (a busy button's icon). Still when the phone asks for
+/// less motion.
+class Spinning extends StatefulWidget {
+  const Spinning({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<Spinning> createState() => _SpinningState();
+}
+
+class _SpinningState extends State<Spinning> with SingleTickerProviderStateMixin {
+  late final _turn = AnimationController(vsync: this, duration: const Duration(seconds: 1))..repeat();
+
+  @override
+  void dispose() {
+    _turn.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MediaQuery.of(context).disableAnimations
+      ? widget.child
+      : RotationTransition(turns: _turn, child: widget.child);
 }
 
 // ---------- even rows of buttons (D187, D189) ----------
