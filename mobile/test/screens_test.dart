@@ -37,10 +37,21 @@ PcLink fakeLink() => PcLink(PcInfo(lan: '192.168.1.5', tailscale: '100.1.2.3', p
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
+  test('dark surfaces are grey-black, never bluish (D278: the owner, 12-08)', () {
+    for (final ch in characters) {
+      final look = Look.forCharacter(ch, true);
+      for (final key in ['page-a', 'page-b', 'sheet-a', 'sheet-b', 'card-a', 'card-b', 'btn-a', 'btn-b', 'well']) {
+        final c = look.c[key]!;
+        // blue may not stand above red: neutral (equal) or warm (Owl's brown) only
+        expect((c.b * 255).round() - (c.r * 255).round(), lessThanOrEqualTo(2), reason: '$ch $key');
+      }
+    }
+  });
+
   test('the looks are the web\'s colours, an unknown character shows Jarvis', () {
     // values straight from ui/web/src/theme.css and skins.css
     expect(Look.forCharacter('jarvis', true).reactor, const Color(0xFF7FE3FF)); // base dark keeps the base reactor
-    expect(Look.forCharacter('jarvis', true).pageA, const Color(0xFF0A0B0C)); // Graphite Reactor
+    expect(Look.forCharacter('jarvis', true).pageA, const Color(0xFF0B0B0B)); // Graphite Reactor, neutral (D278)
     expect(Look.forCharacter('jarvis', false).reactor, const Color(0xFF4FD8FF)); // Lab White
     expect(Look.forCharacter('owl', true).reactor, const Color(0xFFB79CFF));
     expect(Look.forCharacter('penguin', true).red, const Color(0xFFE0483E)); // its scarf

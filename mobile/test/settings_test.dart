@@ -139,15 +139,17 @@ void main() {
     expect(stub['worktime.enabled'], false);
   });
 
-  testWidgets('the list shows the sections under their four headings with what is set now (D184)', (tester) async {
+  testWidgets('the list shows the sections under their five headings with what is set now (D184, D277)', (tester) async {
     final d = await loaded(FakePc());
     await tester.pumpWidget(inApp(SettingsPage(data: d)));
     await tester.pumpAndSettle();
-    for (final heading in ['JARVIS', 'YOUR DAY', 'YOUR PC', 'THIS PHONE']) {
+    for (final heading in ['YOU', 'TALKING', 'YOUR DAY', 'CONNECTED', 'SAFETY', 'APP']) {
+      await tester.scrollUntilVisible(find.text(heading), 200);
       expect(find.text(heading), findsOneWidget, reason: heading);
     }
-    for (final title in ['Voice', 'Hearing', 'Hands-free', 'Brain', 'Work and study', 'Speaking up', 'Routines',
-        'WhatsApp', 'Safety and privacy', 'Desktop character', 'This phone', 'Advanced']) {
+    await tester.scrollUntilVisible(find.text('Profile'), -400);
+    for (final title in ['Profile', 'Look', 'Voice', 'Listening', 'Brain', 'Work limit', 'Study', 'Briefing and calendar',
+        'Speaking up', 'WhatsApp', 'Hand gestures', 'PC and phone', 'Safety and privacy', 'Updates', 'Advanced']) {
       await tester.scrollUntilVisible(find.text(title), 200);
       expect(find.text(title), findsOneWidget, reason: title);
     }
@@ -159,11 +161,12 @@ void main() {
     expect(find.text('Task · screen pictures: ask'), findsOneWidget);
   });
 
-  testWidgets('each setting is in the section it belongs to: gestures in Hands-free, work in Work and study (D184)',
+  testWidgets('each setting is in the section it belongs to: gestures alone, study out of Work limit (D184, D277)',
       (tester) async {
     final pc = FakePc();
     final d = await loaded(pc);
-    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [HandsFreeSection(d)]))));
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [HandGesturesSection(d)]))));
+    expect(find.text('Hands-free'), findsNothing); // listening is in Listening
     expect(find.text('Hand gestures'), findsWidgets);
     await tester.tap(find.byType(Switch).last);
     await tester.pump();
@@ -171,13 +174,22 @@ void main() {
     expect(pc.calls.last.$2, {'key': 'gesture.enabled', 'value': true});
 
     await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WorkSection(d)]))));
-    for (final group in ['Work limit', 'Once the time is up', 'What counts as work', 'What counts as study']) {
+    for (final group in ['Work limit', 'Once the time is up', 'What counts as work']) {
       expect(find.text(group), findsOneWidget, reason: group);
     }
+    expect(find.text('What counts as study'), findsNothing);
     expect(find.text('Hand gestures'), findsNothing);
-    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [RoutinesSection(d)]))));
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [StudySection(d)]))));
+    for (final group in ['Study goal', 'What counts as study', 'Study deadlines']) {
+      expect(find.text(group), findsOneWidget, reason: group);
+    }
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [BriefingSection(d)]))));
+    expect(find.text('Study deadlines'), findsNothing);
     expect(find.text('Hand gestures'), findsNothing);
     expect(find.text('Daily work limit'), findsNothing);
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [LookSection(d)]))));
+    expect(find.text('Light or dark'), findsOneWidget);
+    expect(find.text('Desktop character'), findsOneWidget);
     await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [BrainSection(d)]))));
     expect(find.text('Pictures of your screen'), findsNothing); // moved to Safety and privacy
     await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [SafetySection(d)]))));
@@ -205,17 +217,22 @@ void main() {
     expect((hoursAndMinutes(180), hoursAndMinutes(150), hoursAndMinutes(45)), ('3 h', '2 h 30 min', '45 min'));
   });
 
-  testWidgets('your name, gender and its name are set; the calendars are shown (v1.39, v1.41, v1.42)', (tester) async {
+  testWidgets('your name, gender (a dropdown) and its name are set; the calendars are shown (v1.39, v1.41, v1.42)', (tester) async {
     final pc = FakePc();
     final d = await loaded(pc);
     await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [VoiceSection(d)]))));
+    expect(find.text('Names'), findsNothing); // D277: they are in Profile, not Voice
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [ProfileSection(d)]))));
     expect(find.text('Names'), findsOneWidget);
     expect(find.text('Your name'), findsOneWidget);
     expect(find.text('Its name'), findsOneWidget);
-    await tester.tap(find.text("Female (ma'am)"));
-    await tester.pump();
+    expect(find.text("Female (ma'am)"), findsNothing); // a dropdown: the options show only once it is open
+    await tester.tap(find.bySemanticsLabel(RegExp(r'^Gender: ')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Female (ma'am)").last);
+    await tester.pumpAndSettle();
     expect(pc.calls.last.$2, {'key': 'user.gender', 'value': 'female'});
-    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [RoutinesSection(d)]))));
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [BriefingSection(d)]))));
     expect(find.text('Calendar reminders'), findsOneWidget);
     expect(find.text('Calendar profiles'), findsOneWidget);
   });
@@ -223,7 +240,7 @@ void main() {
   testWidgets('a voice tile sets the voice; a name is added to the whole list', (tester) async {
     final pc = FakePc();
     final d = await loaded(pc);
-    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [VoiceSection(d), HearingSection(d)]))));
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [VoiceSection(d), ListeningSection(d)]))));
     expect(find.text('Male 3'), findsOneWidget);
     await tester.tap(find.text('Male 2'));
     await tester.pump();
@@ -235,7 +252,7 @@ void main() {
     await tester.tap(balanced);
     await tester.pump();
     expect(pc.calls.last.$2, {'key': 'voice.steps', 'value': 4});
-    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [HearingSection(d)])))); // the names on screen
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [ListeningSection(d)])))); // the names on screen
     await tester.enterText(find.byType(TextField).last, 'Dhairy');
     await tester.tap(find.byTooltip('Add to Names'));
     await tester.pump();
@@ -281,13 +298,17 @@ void main() {
     expect(checkNumber({'kind': 'int', 'min': 1, 'max': 5}, '3.5'), 'A whole number');
   });
 
-  testWidgets('This phone: where replies play (D207: moved here from the dock)', (tester) async {
+  testWidgets('Voice: where replies play (D207: moved from the dock; D277: from This phone to Voice)', (tester) async {
     final sayOn = ValueNotifier('phone');
     final picked = <String>[];
+    final d = await loaded(FakePc());
     await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [
-      PhoneSection(sayOn: sayOn, onSayOn: picked.add),
+      VoiceSection(d, sayOn: sayOn, onSayOn: picked.add),
     ]))));
+    await tester.scrollUntilVisible(find.text('Both'), 200); // the Replies group is the last of Voice
     expect(find.text('Where replies play'), findsOneWidget);
+    await tester.ensureVisible(find.text('PC'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('PC'));
     await tester.pump();
     expect(picked, ['pc']);

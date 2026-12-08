@@ -1,5 +1,6 @@
-/// The Settings sections that are plain settings (v1.32 part 1, D175; regrouped in D184): Voice, Hearing,
-/// Hands-free, Brain, Safety and privacy, Desktop character and This phone. Each is a column of rows from
+/// The Settings sections that are plain settings (v1.32 part 1, D175; regrouped in D184, and again in D277 so each
+/// setting sits where you would look for it): Profile, Look, Voice, Listening, Brain, Hand gestures, Safety and
+/// privacy, and PC and phone. Each is a column of rows from
 /// settings.dart; every change goes to the PC at once (SettingsData.set), and the safety level needs the fingerprint
 /// (SettingsData.signed). The "Your day" sections are in settings_day.dart; WhatsApp and Advanced in
 /// settings_more.dart.
@@ -38,8 +39,10 @@ String? Function(String) checkWhole(int min, int max) => (v) {
 /// loud or text only.
 /// F167: the voices are two equal columns, Female and Male, one tile per voice (they wrapped into ragged rows).
 class VoiceSection extends StatelessWidget {
-  const VoiceSection(this.d, {super.key});
+  const VoiceSection(this.d, {super.key, this.sayOn, this.onSayOn});
   final SettingsData d;
+  final ValueListenable<String>? sayOn; // where replies play: phone | pc | both (kept per connection by home.dart)
+  final void Function(String)? onSayOn;
 
   /// One column of voices: its heading, then a tile per voice.
   Widget _column(BuildContext context, String heading, List<String> voices) {
@@ -80,18 +83,6 @@ class VoiceSection extends StatelessWidget {
     final female = [for (final v in d.voices) if (v.startsWith('F')) v];
     final male = [for (final v in d.voices) if (!v.startsWith('F')) v];
     return Column(children: [
-      // the names, as on the PC's You page: yours and how it addresses you (v1.39), and what you call it (v1.42,
-      // D274: it answers to that name and to Jarvis, and says the new name everywhere)
-      Group('Names', [
-        TextRow(label: 'Your name', help: 'How it greets you; blank = your login name',
-            value: '${d['user.name'] ?? ''}', onSave: (v) => d.set('user.name', v.trim())),
-        ChoiceRow<String>(label: 'Gender', help: "It calls you sir or ma'am",
-            choices: const [Choice('', 'Not set', AppIcons.dot), Choice('male', 'Male (sir)', AppIcons.face),
-              Choice('female', "Female (ma'am)", AppIcons.face)],
-            value: '${d['user.gender'] ?? ''}', onChanged: (v) => d.set('user.gender', v)),
-        TextRow(label: 'Its name', help: 'What you call it ("hi Friday"); blank = Jarvis',
-            value: '${d['assistant.name'] ?? 'Jarvis'}', onSave: (v) => d.set('assistant.name', v.trim().isEmpty ? 'Jarvis' : v.trim())),
-      ]),
       Group('Voice', [
         Text('Tap a voice to use it; the play button plays a sample on the PC.',
             style: TextStyle(fontSize: 12, color: look.ink3)),
@@ -125,19 +116,61 @@ class VoiceSection extends StatelessWidget {
         SwitchRow(label: 'Speak replies out loud', help: 'Off: text only',
             value: d['voice.enabled'] != false, onChanged: (v) => d.set('voice.enabled', v)),
       ]),
+      // D277: where replies play is about how it sounds, so it sits with the voice (it was in This phone; D207 made
+      // it a setting when it left the dock)
+      if (sayOn != null && onSayOn != null)
+        Group('Replies', [
+          ValueListenableBuilder<String>(valueListenable: sayOn!, builder: (context, where, _) => ChoiceRow<String>(
+              label: 'Where replies play',
+              choices: const [Choice('phone', 'This phone', AppIcons.phone), Choice('pc', 'PC', AppIcons.pc),
+                Choice('both', 'Both', AppIcons.devices)],
+              value: where, onChanged: onSayOn!)),
+        ]),
     ]);
   }
 }
 
-// ---------- Hearing ----------
+// ---------- Profile ----------
 
-/// How Jarvis turns your speech into words: which engine wins, and the names it must hear right.
-class HearingSection extends StatelessWidget {
-  const HearingSection(this.d, {super.key});
+/// You: your name, how it addresses you, and what you call it (D277: they were the first group of Voice).
+class ProfileSection extends StatelessWidget {
+  const ProfileSection(this.d, {super.key});
   final SettingsData d;
 
   @override
   Widget build(BuildContext context) => Column(children: [
+        // the names, as on the PC's You page: yours and how it addresses you (v1.39), and what you call it (v1.42,
+        // D274: it answers to that name and to Jarvis, and says the new name everywhere)
+        Group('Names', [
+          TextRow(label: 'Your name', help: 'How it greets you; blank = your login name',
+              value: '${d['user.name'] ?? ''}', onSave: (v) => d.set('user.name', v.trim())),
+          DropdownRow<String>(label: 'Gender', help: "It calls you sir or ma'am",
+              choices: const [Choice('', 'Not set', AppIcons.dot), Choice('male', 'Male (sir)', AppIcons.face),
+                Choice('female', "Female (ma'am)", AppIcons.face)],
+              value: '${d['user.gender'] ?? ''}', onChanged: (v) => d.set('user.gender', v)),
+          TextRow(label: 'Its name', help: 'What you call it ("hi Friday"); blank = Jarvis',
+              value: '${d['assistant.name'] ?? 'Jarvis'}', onSave: (v) => d.set('assistant.name', v.trim().isEmpty ? 'Jarvis' : v.trim())),
+        ]),
+      ]);
+}
+
+// ---------- Listening ----------
+
+/// How it listens: the talk key or hands-free, which engine's words win, and the names it must hear right (D277: the
+/// hands-free switch was in Hands-free, beside the camera gestures).
+class ListeningSection extends StatelessWidget {
+  const ListeningSection(this.d, {super.key});
+  final SettingsData d;
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        Group('Listening', [
+          SwitchRow(label: 'Hands-free', help: 'Paused for now (D176): use the talk button or Super+Z', value: d.handsFree,
+              onChanged: (v) async {
+                await d.run('handsfree', {'on': v});
+                d.handsFree = await d.post('handsfree') == 'on';
+              }),
+        ]),
         Group('Speech', [
           ChoiceRow<String>(label: 'Whose words win', help: 'Groq hears Hindi and Hinglish too',
               choices: const [Choice('groq', 'Groq', AppIcons.language), Choice('cloud', 'Cloud', AppIcons.cloud)],
@@ -153,23 +186,16 @@ class HearingSection extends StatelessWidget {
       ]);
 }
 
-// ---------- Hands-free ----------
+// ---------- Hand gestures ----------
 
-/// Ways to give Jarvis a command without the keyboard: listening for "Jarvis" and hand gestures with the camera.
-/// D184: the gestures were in Routines, where nothing else was about controlling the PC.
-class HandsFreeSection extends StatelessWidget {
-  const HandsFreeSection(this.d, {super.key});
+/// Moving and clicking with your hand in front of the camera (D184: out of Routines; D277: a section of its own, out
+/// of Hands-free, since it isn't listening).
+class HandGesturesSection extends StatelessWidget {
+  const HandGesturesSection(this.d, {super.key});
   final SettingsData d;
 
   @override
   Widget build(BuildContext context) => Column(children: [
-        Group('Listening', [
-          SwitchRow(label: 'Hands-free', help: 'Paused for now (D176): use the talk button or Super+Z', value: d.handsFree,
-              onChanged: (v) async {
-                await d.run('handsfree', {'on': v});
-                d.handsFree = await d.post('handsfree') == 'on';
-              }),
-        ]),
         Group('Hand gestures', [
           SwitchRow(label: 'Hand gestures', help: 'Move and click with your hand in front of the camera',
               value: _on(d['gesture.enabled']), onChanged: (v) => d.set('gesture.enabled', v)),
@@ -284,16 +310,23 @@ class SafetySection extends StatelessWidget {
   }
 }
 
-// ---------- Desktop character ----------
+// ---------- Look ----------
 
-/// The character on the PC's desktop and how it shows. The phone's own light or dark look is in This phone (D184).
-class CharacterSection extends StatelessWidget {
-  const CharacterSection(this.d, {super.key});
+/// How things look: this phone's light or dark (kept on the phone, not the PC), the character on the PC's desktop
+/// and how it shows (D277: the light or dark choice was in This phone, the character in Your PC).
+class LookSection extends StatelessWidget {
+  const LookSection(this.d, {super.key});
   final SettingsData d;
 
   @override
   Widget build(BuildContext context) => Column(children: [
-        Group('Character', [
+        Group('This phone', [
+          ListenableBuilder(listenable: looks, builder: (context, _) => ChoiceRow<String>(label: 'Light or dark',
+              choices: const [Choice('system', 'Phone', AppIcons.followPhone),
+                Choice('light', 'Light', AppIcons.sun), Choice('dark', 'Dark', AppIcons.moon)],
+              value: looks.pin, onChanged: looks.setPin)),
+        ]),
+        Group('Desktop character', [
           ChoiceRow<String>(label: 'Character', help: "The phone's colours follow it", choices: [
             for (final c in characters) Choice(c, '${c[0].toUpperCase()}${c.substring(1)}', AppIcons.pet)],
               value: '${d['companion.character'] ?? 'jarvis'}', onChanged: (v) => d.set('companion.character', v)),
@@ -314,37 +347,19 @@ class CharacterSection extends StatelessWidget {
       ]);
 }
 
-// ---------- This phone ----------
+// ---------- PC and phone ----------
 
-/// This phone's light or dark look, where replies play (D207), the PC it is paired with, and forgetting it. API keys
-/// and phone access are PC-only.
+/// The link between this phone and the PC: the PC's addresses, what only the PC can change, and forgetting it (D277:
+/// the phone's look moved to Look, where replies play to Voice).
 class PhoneSection extends StatelessWidget {
-  const PhoneSection({super.key, this.link, this.onForget, this.sayOn, this.onSayOn});
+  const PhoneSection({super.key, this.link, this.onForget});
   final PcLink? link;
   final Future<void> Function()? onForget;
-  final ValueListenable<String>? sayOn; // where replies play: phone | pc | both (kept per connection by home.dart)
-  final void Function(String)? onSayOn;
 
   @override
   Widget build(BuildContext context) {
     final info = link?.info;
     return Column(children: [
-      // the phone's own look (kept on the phone, not the PC): moved here from Look (D184)
-      Group('Look', [
-        ListenableBuilder(listenable: looks, builder: (context, _) => ChoiceRow<String>(label: 'Light or dark',
-            choices: const [Choice('system', 'Phone', AppIcons.followPhone),
-              Choice('light', 'Light', AppIcons.sun), Choice('dark', 'Dark', AppIcons.moon)],
-            value: looks.pin, onChanged: looks.setPin)),
-      ]),
-      // D207: it was the old dock's first button; the dock now has only the tabs and the talk knob
-      if (sayOn != null && onSayOn != null)
-        Group('Replies', [
-          ValueListenableBuilder<String>(valueListenable: sayOn!, builder: (context, where, _) => ChoiceRow<String>(
-              label: 'Where replies play',
-              choices: const [Choice('phone', 'This phone', AppIcons.phone), Choice('pc', 'PC', AppIcons.pc),
-                Choice('both', 'Both', AppIcons.devices)],
-              value: where, onChanged: onSayOn!)),
-        ]),
       Group('The PC', [
         ReadOnlyRow(label: 'Wi-Fi address', value: info?.lan ?? '-', why: 'Found when you paired'),
         ReadOnlyRow(label: 'Tailscale', value: info?.tailscale ?? 'none', why: 'Reaches the PC away from home'),

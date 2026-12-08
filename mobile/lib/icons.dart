@@ -88,6 +88,7 @@ abstract final class AppIcons {
   static const arrowRight = LucideIcons300.arrowRight;
   static const left = LucideIcons300.chevronLeft;
   static const right = LucideIcons300.chevronRight;
+  static const chevronDown = LucideIcons300.chevronDown; // a dropdown's caret (DropdownRow)
 
   // ---------- things and states ----------
   static const question = LucideIcons300.circleHelp;

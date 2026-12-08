@@ -2,7 +2,8 @@
 
   python usertests/phone_app.py             the app's checks (flutter analyze + flutter test) and its size
   python usertests/phone_app.py --build     also build the release APK (mobile/build/app/outputs/flutter-apk/),
-                                            for arm64 phones only (F151: 68 MB with three CPU types, ~25 MB with one)
+                                            for arm64 phones only (F151: 68 MB with three CPU types, ~25 MB with one),
+                                            carrying Jarvis's version (D279: the app's update check compares it)
   python usertests/phone_app.py --install   build, then install it on the phone plugged in by USB (adb)
 
 Needs the toolchain from v1.31: Flutter in ~/development/flutter, Java 21 in ~/development/jdk-21 and the Android
@@ -76,9 +77,14 @@ def main() -> int:
     report.details.append(tests.splitlines()[-1] if tests else "test: no output")
     # 2. the APK, 3. onto the phone
     if (args.build or args.install) and report.result == "PASS":
-        # arm64 only: every phone Jarvis supports (Android 11+) has an arm64 CPU; the other two halved nothing
-        run(report, "flutter build apk", [flutter, "build", "apk", "--release", "--target-platform", "android-arm64"],
-            env, 1800)
+        # arm64 only: every phone Jarvis supports (Android 11+) has an arm64 CPU; the other two halved nothing.
+        # D279: the app carries Jarvis's own version (0.1.40 -> name 0.1.40, code 140), so it can tell a newer release
+        # on GitHub, and Android accepts that release as an upgrade
+        version = app_version()
+        run(report, "flutter build apk", [flutter, "build", "apk", "--release", "--target-platform", "android-arm64",
+                                          "--build-name", version, "--build-number", str(version_code(version)),
+                                          f"--dart-define=JARVIS_VERSION={version}"], env, 1800)
+        report.details.append(f"version {version} (code {version_code(version)})")
         if APK.exists():
             report.details.append(f"APK: {APK.relative_to(ROOT)} ({APK.stat().st_size / 1e6:.1f} MB)")
     if args.install and report.result == "PASS":
@@ -89,6 +95,18 @@ def main() -> int:
             report.details.append(run(report, "adb install", [adb, "install", "-r", str(APK)], env, 300)[-200:])
     report.print()
     return 0 if report.result == "PASS" else 1
+
+
+def app_version() -> str:
+    """Jarvis's version from jarvis/__init__.py ("0.1.40"): the phone app is released with it (D279)."""
+    text = (ROOT / "jarvis" / "__init__.py").read_text(encoding="utf-8")
+    return text.split('__version__ = "', 1)[1].split('"', 1)[0]
+
+
+def version_code(version: str) -> int:
+    """Android's whole-number version: 0.1.40 -> 140, 1.2.3 -> 10203 (it grows with every release)."""
+    major, minor, patch = (int(part) for part in version.split("."))
+    return major * 10000 + minor * 100 + patch
 
 
 if __name__ == "__main__":

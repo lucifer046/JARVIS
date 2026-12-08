@@ -18,6 +18,7 @@ import 'theme.dart';
 import 'controls.dart';
 import 'home_cards.dart';
 import 'pc_page.dart' show Polling;
+import 'updates.dart';
 import 'widgets.dart';
 import 'icons.dart';
 
@@ -170,6 +171,8 @@ class HomePage extends StatelessWidget {
               child: FittedBox(child: Orb(state: state, level: mine ? micLevel : jarvis.level, size: 150)),
             )),
             const SizedBox(height: 18),
+            // v1.42 (D279): a newer app on GitHub; nothing at all while there is none
+            const UpdateSlip(),
             // a question that arrives rises in (the only thing on the page that animates in)
             for (final q in jarvis.questions) ...[
               Rise(key: ValueKey(q.token), child: ApprovalSlip(q, onAnswer: onAnswer)),

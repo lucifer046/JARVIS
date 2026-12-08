@@ -620,6 +620,13 @@ name to Friday"*). It then answers to *"hi Friday, …"* and still to *"Jarvis, 
 everywhere. The badge in the web UI's top left, commands (`jarvis doctor`), folders (`~/.jarvis`) and the phone app's
 icon keep the word Jarvis. *"Rename yourself to Jarvis"*, or Rename with the box empty, puts the old name back.
 
+### Updating the phone app
+
+When a new release is on GitHub, the app shows "Update … is ready" on Home. Tap Update: it downloads, checks the
+file and opens Android's installer; the first time Android asks you to allow installs from Jarvis. Your pairing and
+settings stay. If it can't, From GitHub opens the download in your browser with the steps. Settings › App › Updates
+shows the app's version and has Check for updates.
+
 ### Calendars and meeting reminders
 
 Add each Google Calendar in Settings → Day → Calendars: pick its Chrome profile (Work, Study) and paste its secret

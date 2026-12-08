@@ -70,7 +70,8 @@ class Look extends ThemeExtension<Look> {
   Color get strongInk => c['strong-ink']!; Color get strongInk2 => c['strong-ink-2']!;
   Color get ink => c['ink']!; Color get ink2 => c['ink-2']!; Color get ink3 => c['ink-3']!;
   Color get line => c['line']!; Color get focus => c['focus']!; Color get accent => c['accent']!;
-  Color get coral => c['coral']!; Color get mint => c['mint']!; Color get green => c['green']!;
+  Color get coral => c['coral']!; Color get mint => c['mint']!; Color get mintSoft => c['mint-soft']!;
+  Color get green => c['green']!; // mintSoft: the accent's soft wash (the update card, D279)
   Color get red => c['red']!; Color get redSoft => c['red-soft']!; Color get amber => c['amber']!;
   Color get amberInk => c['amber-ink']!; Color get amberSoft => c['amber-soft']!;
   Color get blue => c['blue']!; Color get taupe => c['taupe']!;
@@ -205,22 +206,24 @@ const _light = <String, Color>{
   'edge-glow': Color(0x1FFFFFFF),
 };
 
-// theme.css [data-theme="dark"] ("Graphite Reactor", Jarvis dark)
+// theme.css [data-theme="dark"] ("Graphite Reactor", Jarvis dark). D278 (the owner, 12-08: "bluish black gives an AI
+// vibe; it should be greyish black"): every surface, line and grey here is neutral, with no blue in it; only the accents
+// (the reactor's cyan, the amber light) keep their colour. A character's dark map changes its accents, never these.
 const _dark = <String, Color>{
-  'page-glow': Color(0xFF10171C), 'page-a': Color(0xFF0A0B0C), 'page-b': Color(0xFF070809),
-  'sheet-a': Color(0xFF121416), 'sheet-b': Color(0xFF0F1113), 'cream-2': Color(0xFF1C2023),
-  'card-a': Color(0xFF1B1E21), 'card-b': Color(0xFF15181A), 'cream-3': Color(0xFF060708),
-  'cream-edge': Color(0x0FC8EBFF), 'btn-a': Color(0xFF252A2E), 'btn-b': Color(0xFF1A1D20),
-  'bar-a': Color(0xFF1B1F22), 'bar-b': Color(0xFF121416), 'well': Color(0xFF040506), 'on-choc': Color(0xFFE8ECEF),
-  'on-choc-2': Color(0xFF8A949C), 'knob-a': Color(0xFFEEF2F4), 'knob-b': Color(0xFFAEB8BF),
-  'knob-ink': Color(0xFF0E1215), 'strong-a': Color(0xFF7AE4FF), 'strong-b': Color(0xFF22B3E0),
-  'strong-ink': Color(0xFF021118), 'strong-ink-2': Color(0xFF0B4A5E), 'ink': Color(0xFFE8ECEF),
-  'ink-2': Color(0xFF9AA5AD), 'ink-3': Color(0xFF66717A), 'line': Color(0x12AAD7FF), 'focus': Color(0xFF4FD8FF),
+  'page-glow': Color(0xFF161616), 'page-a': Color(0xFF0B0B0B), 'page-b': Color(0xFF080808),
+  'sheet-a': Color(0xFF141414), 'sheet-b': Color(0xFF101010), 'cream-2': Color(0xFF1E1E1E),
+  'card-a': Color(0xFF1C1C1C), 'card-b': Color(0xFF161616), 'cream-3': Color(0xFF070707),
+  'cream-edge': Color(0x0FFFFFFF), 'btn-a': Color(0xFF272727), 'btn-b': Color(0xFF1C1C1C),
+  'bar-a': Color(0xFF1E1E1E), 'bar-b': Color(0xFF141414), 'well': Color(0xFF050505), 'on-choc': Color(0xFFEDEDED),
+  'on-choc-2': Color(0xFF959595), 'knob-a': Color(0xFFF2F2F2), 'knob-b': Color(0xFFB8B8B8),
+  'knob-ink': Color(0xFF121212), 'strong-a': Color(0xFF7AE4FF), 'strong-b': Color(0xFF22B3E0),
+  'strong-ink': Color(0xFF021118), 'strong-ink-2': Color(0xFF0B4A5E), 'ink': Color(0xFFEDEDED),
+  'ink-2': Color(0xFFA3A3A3), 'ink-3': Color(0xFF7A7A7A), 'line': Color(0x14FFFFFF), 'focus': Color(0xFF4FD8FF),
   'accent': Color(0xFF4FD8FF), 'coral-soft': Color(0x33E0745E), 'mint-soft': Color(0x1C4FD8FF),
   'green': Color(0xFF5FD39A), 'green-soft': Color(0x245FD39A), 'red': Color(0xFFFF6B5E),
   'red-soft': Color(0x24FF6B5E), 'amber-ink': Color(0xFFFFC160), 'amber-soft': Color(0x24FFB340),
-  'taupe': Color(0xFF7D8890), 'led': Color(0xFFFFB340), 'led-glow': Color(0x80FFB340), 'led-off': Color(0x14C8E6FF),
-  'metal-a': Color(0xFF9AA4AB), 'metal-b': Color(0xFF262B30), 'dot': Color(0x0DA0D2FF),
+  'taupe': Color(0xFF8A8A8A), 'led': Color(0xFFFFB340), 'led-glow': Color(0x80FFB340), 'led-off': Color(0x14FFFFFF),
+  'metal-a': Color(0xFFA6A6A6), 'metal-b': Color(0xFF2A2A2A), 'dot': Color(0x0DFFFFFF),
   'edge-glow': Color(0x244FD8FF),
 };
 
@@ -315,20 +318,12 @@ const _penguinLight = <String, Color>{
   'reactor': Color(0xFFFFA14D), 'reactor-glow': Color(0x8CFF9F43),
 };
 
-// skins.css penguin dark
+// skins.css penguin dark: its orange and its scarf's red on the neutral dark base (D278: its navy surfaces, the bluish
+// black the owner disliked, are gone)
 const _penguinDark = <String, Color>{
-  'page-glow': Color(0xFF0F1A30), 'page-a': Color(0xFF070B14), 'page-b': Color(0xFF05080F),
-  'sheet-a': Color(0xFF0D1322), 'sheet-b': Color(0xFF0A101C), 'cream-2': Color(0xFF152035),
-  'card-a': Color(0xFF141E33), 'card-b': Color(0xFF101829), 'cream-3': Color(0xFF04070D),
-  'cream-edge': Color(0x0FC8E1FF), 'btn-a': Color(0xFF1C2840), 'btn-b': Color(0xFF141E33),
-  'bar-a': Color(0xFF17213A), 'bar-b': Color(0xFF0F172B), 'well': Color(0xFF03060C), 'on-choc': Color(0xFFE9F0F8),
-  'on-choc-2': Color(0xFF8B9AB0), 'knob-a': Color(0xFFF7F9FC), 'knob-b': Color(0xFFC4CFDC),
-  'knob-ink': Color(0xFF0D1526), 'strong-a': Color(0xFFFFB76B), 'strong-b': Color(0xFFFF8A2A),
-  'strong-ink': Color(0xFF261100), 'strong-ink-2': Color(0xFF6B3A10), 'ink': Color(0xFFE9F0F8),
-  'ink-2': Color(0xFF9DAABC), 'ink-3': Color(0xFF66748A), 'line': Color(0x14B4D2FF), 'focus': Color(0xFFFF9F43),
-  'accent': Color(0xFFFF9F43), 'mint-soft': Color(0x1CFF9F43), 'led': Color(0xFFFF9F43),
-  'led-glow': Color(0x80FF9F43), 'led-off': Color(0x14C8E1FF), 'red': Color(0xFFE0483E),
-  'metal-a': Color(0xFFC4CFDC), 'metal-b': Color(0xFF1F2A40), 'dot': Color(0x0DB4D2FF),
+  'strong-a': Color(0xFFFFB76B), 'strong-b': Color(0xFFFF8A2A), 'strong-ink': Color(0xFF261100),
+  'strong-ink-2': Color(0xFF6B3A10), 'focus': Color(0xFFFF9F43), 'accent': Color(0xFFFF9F43),
+  'mint-soft': Color(0x1CFF9F43), 'led': Color(0xFFFF9F43), 'led-glow': Color(0x80FF9F43), 'red': Color(0xFFE0483E),
   'edge-glow': Color(0x24FF9F43), 'reactor': Color(0xFFFFA14D), 'reactor-glow': Color(0x99FF9F43),
 };
 

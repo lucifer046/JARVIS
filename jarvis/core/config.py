@@ -185,7 +185,8 @@ DEFAULTS = {
     "keys": {"talk": "SUPER + Z", "stop": "SUPER + A", "yes": "SUPER + Y", "web_ui": "SUPER + SHIFT + J",
              "reader": "SUPER + SHIFT + R"},
     # updates (v1.29, D238): check = look for a new version on GitHub now and then and ask before installing it;
-    # branch = where updates come from (main: what the owner releases). A developer's checkout is never updated
+    # branch = the branch an install follows (main). D280: updates come only from published GitHub Releases, never
+    # from a push alone. A developer's checkout is never updated
     "updates": {"check": True, "branch": "main"},
 }
 

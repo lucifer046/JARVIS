@@ -239,7 +239,7 @@ Tailscale starts at boot (step 7c).
 
 ### Updating
 
-Updates come from GitHub; Jarvis checks every 6 hours and tells you when one is ready. To update yourself:
+Updates come from GitHub's Releases; Jarvis checks every 6 hours and tells you when one is ready. To update yourself:
 
 - press **Check for updates** at the bottom of the web UI's sidebar (or in the bar panel). When an update is ready it
   turns into **Install**: one click installs it and **restarts Jarvis by itself**, no second question. The page
@@ -375,9 +375,13 @@ Docker works the same way; the image is built from [Containerfile](Containerfile
 <details>
 <summary><strong>Shipping an update</strong></summary>
 
-Merge into `main`, raise `__version__` in `jarvis/__init__.py`, push: every install sees it within 6 hours. For a
-release, tag it on `main`, attach `jarvis-android-arm64.apk` (and its SHA-256), and push the container image
-(`ghcr.io/lucifer046/jarvis`, the version and `latest` tags).
+Merge into `main` and raise `__version__` in `jarvis/__init__.py` as often as you like: a push alone updates nobody.
+Installs (and the phone app) update only to a **published release**: tag it on `main` (`v0.1.41`), publish the
+release, attach `jarvis-android-arm64.apk` (and its SHA-256), and push the container image (`ghcr.io/lucifer046/jarvis`,
+the version and `latest` tags). Every install sees it within 6 hours and updates to exactly that commit; drafts and
+pre-releases never count. Build the APK with `python usertests/phone_app.py
+--build`: it carries the new version, so phones see the release on Home and update from inside the app. Build it on
+the same PC (its signing key): Android installs an update only over an app signed with the same key.
 
 </details>
 

@@ -5,8 +5,12 @@
   python update.py --rollback   go back to the version before the last update
   jarvis update [--check | --rollback]   the same, from anywhere
 
-Updates come from the `main` branch on GitHub (setting updates.branch). An install is a git clone; an update is a
-fast-forward to origin/main (never a merge, never a reset of your changes), then setup.py again (libraries, the voice
+Updates come only from GitHub's Releases (D280, the owner's choice: push as often as you like, nothing updates until a
+release is published; drafts and pre-releases never count). The latest release is found where the project's
+`releases/latest` page redirects (the website, not the API, which allows 60 checks an hour per address), its tag is
+fetched, and an install is updated to exactly that commit. An install is a git clone on `main` (setting
+updates.branch); an update is a fast-forward to the release's commit (never a merge, never a reset of your changes),
+never past it, then setup.py again (libraries, the voice
 for this CPU, models, web UI), then a restart of the Jarvis service (and of the Omarchy bar when the bar panel's
 files changed: it keeps the files it loaded). If the new Jarvis isn't up within RESTART_WAIT_S,
 the old version comes back the same way. A developer's checkout (another branch, local changes, local commits not on
@@ -27,6 +31,9 @@ import subprocess
 import sys
 import time
 import tomllib
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -41,6 +48,42 @@ SETUP_TIMEOUT_S = 1800  # setup may download a voice model (383 MB) on a slow li
 KEEP_RUNS = 30  # updates.json keeps the last 30 runs
 BAR_PLUGIN = Path.home() / ".config" / "omarchy" / "plugins" / "jarvis.assistant"  # setup.py --desktop's link
 CHANGES_SHOWN = 10
+
+
+# ---------- the latest release on GitHub (D280) ----------
+
+def project_url() -> str:
+    """https://github.com/<owner>/<repo> from the origin remote ('' when it isn't on GitHub)."""
+    url = git("remote", "get-url", REMOTE)
+    found = re.match(r"(?:https://github\.com/|git@github\.com:)([^/]+/[^/]+?)(?:\.git)?/?$", url)
+    return f"https://github.com/{found.group(1)}" if found else ""
+
+
+class _Stay(urllib.request.HTTPRedirectHandler):
+    """Don't follow a redirect: where releases/latest points is the answer."""
+
+    def redirect_request(self, *args, **kwargs):
+        """None: the 3xx comes back as an HTTPError carrying its Location."""
+        return None
+
+
+def latest_release() -> str:
+    """The tag of the latest published release ("v0.1.41"), from where `releases/latest` redirects; '' when the
+    project has none yet. OSError when GitHub can't be reached. Tests replace this."""
+    project = project_url()
+    if not project:
+        raise OSError("this copy doesn't come from GitHub")
+    request = urllib.request.Request(f"{project}/releases/latest", headers={"User-Agent": "jarvis-updater"})
+    try:
+        urllib.request.build_opener(_Stay).open(request, timeout=FETCH_TIMEOUT_S).close()
+        return ""  # no redirect: GitHub showed the releases list (no release yet)
+    except urllib.error.HTTPError as answer:
+        where = answer.headers.get("Location", "")
+        if answer.code in (301, 302, 303, 307, 308):
+            return urllib.parse.unquote(where.split("/releases/tag/", 1)[1]) if "/releases/tag/" in where else ""
+        if answer.code == 404:
+            return ""
+        raise OSError(f"GitHub answered {answer.code}") from None
 
 
 # ---------- git ----------
@@ -77,25 +120,46 @@ def status(fetch: bool = True) -> dict:
     newest titles), count (changes, without merges), checked."""
     want = branch_setting()
     found = {"ok": False, "why": "", "branch": "", "want": want, "head": "", "remote": "", "behind": 0, "ahead": 0,
-             "version": "", "new_version": "", "changes": [], "count": 0, "checked": time.time()}
+             "version": "", "new_version": "", "changes": [], "count": 0, "checked": time.time(), "tag": "",
+             "release_url": ""}
     if not shutil.which("git") or not (ROOT / ".git").exists():
         found["why"] = "this copy of Jarvis isn't a git clone, so it can't update itself"
         return found
     try:
         found.update(branch=git("rev-parse", "--abbrev-ref", "HEAD"), head=git("rev-parse", "HEAD"),
                      version=version_of("HEAD"))
+        # 1. the latest release (asked of GitHub, or the one seen last time when not fetching) and its commit
         if fetch:
-            git("fetch", "--quiet", REMOTE, want, timeout=FETCH_TIMEOUT_S)
-        remote = f"{REMOTE}/{want}"
-        found["remote"] = git("rev-parse", remote)
-        behind, ahead = git("rev-list", "--left-right", "--count", f"{remote}...HEAD").split()
-        found.update(behind=int(behind), ahead=int(ahead), new_version=version_of(remote))
+            git("fetch", "--quiet", REMOTE, want, timeout=FETCH_TIMEOUT_S)  # only to tell commits of this copy's own
+            tag = latest_release()
+            remember_release(tag)
+            if tag:
+                git("fetch", "--quiet", "--no-tags", REMOTE, f"refs/tags/{tag}:refs/tags/{tag}",
+                    timeout=FETCH_TIMEOUT_S)
+        else:
+            tag = str(history().get("release", ""))
+        if not tag:
+            found["why"] = "there is no release on GitHub yet"
+            return found
+        remote = git("rev-parse", f"refs/tags/{tag}^{{commit}}")
+        project = project_url()
+        found.update(tag=tag, remote=remote, new_version=version_of(remote),
+                     release_url=f"{project}/releases/tag/{tag}" if project else "")
+        # 2. how far: commits of this copy's own (not on the branch on GitHub), and what the release adds
+        found["ahead"] = int(git("rev-list", "--count", f"{REMOTE}/{want}..HEAD") or 0)
+        found["behind"] = int(git("rev-list", "--count", f"HEAD..{remote}") or 0)
         # the commits' titles, without "Merge pull request …" (main gets its changes through pull requests)
         found["changes"] = [line for line in git("log", "--no-merges", "--format=%s", f"HEAD..{remote}").splitlines()
                             if line][:CHANGES_SHOWN]
         found["count"] = int(git("rev-list", "--count", "--no-merges", f"HEAD..{remote}") or 0)
+        # the release must continue this copy's history (a fast-forward); a release made from elsewhere is refused
+        diverged = found["behind"] and subprocess.run(
+            ["git", "-C", str(ROOT), "merge-base", "--is-ancestor", "HEAD", remote], capture_output=True).returncode
     except subprocess.TimeoutExpired:
         found["why"] = "GitHub didn't answer in time (no internet?)"
+        return found
+    except OSError as error:  # GitHub's page couldn't be reached (urllib's errors are OSErrors)
+        found["why"] = f"couldn't reach GitHub ({str(error)[:120]})"
         return found
     except subprocess.CalledProcessError as error:
         found["why"] = f"git failed: {(error.stderr or error.stdout or '').strip()[:200]}"
@@ -107,9 +171,19 @@ def status(fetch: bool = True) -> dict:
         found["why"] = "this copy has local changes"
     elif found["ahead"]:
         found["why"] = f"this copy has {found['ahead']} commit(s) of its own that aren't on {want}"
+    elif diverged:
+        found["why"] = f"the latest release ({found['tag']}) doesn't follow this copy's version"
     else:
-        found["ok"] = True
+        found["ok"] = True  # behind 0: this copy is the release, or newer than it
     return found
+
+
+def remember_release(tag: str) -> None:
+    """Keep the latest release's tag in the record, for a check that doesn't ask GitHub (--no-fetch)."""
+    found = history()
+    if found.get("release") != tag:
+        found["release"] = tag
+        paths.write_text_atomic(history_file(), json.dumps(found, indent=1))
 
 
 def local_changes() -> bool:
@@ -216,7 +290,8 @@ def apply(say=print) -> dict:
         run = {"at": time.time(), "from": found["head"], "to": found["remote"], "from_version": found["version"],
                "to_version": found["new_version"], "changes": found["changes"], "result": "", "why": "",
                "said": False}
-        say(f"updating {found['version']} -> {found['new_version']} ({found['behind']} change(s))")
+        say(f"updating {found['version']} -> {found['new_version']} "
+            f"(release {found['tag']}, {found['behind']} change(s))")
         try:
             git("merge", "--ff-only", "--quiet", found["remote"], timeout=120)
             set_up(say)

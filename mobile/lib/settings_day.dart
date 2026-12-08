@@ -25,9 +25,9 @@ String hoursAndMinutes(int minutes) {
   return m == 0 ? '$h h' : '$h h $m min';
 }
 
-// ---------- Work and study ----------
+// ---------- Work limit ----------
 
-/// The daily work limit and what counts as work or study (v1.35, D183).
+/// The daily work limit and what counts as work (v1.35, D183). Study has its own section (D277).
 class WorkSection extends StatelessWidget {
   const WorkSection(this.d, {super.key});
   final SettingsData d;
@@ -57,6 +57,19 @@ class WorkSection extends StatelessWidget {
           WordsRow(label: 'Sites that never count', help: 'Even in a work profile (WhatsApp)',
               words: _words(d, 'worktime.exclude'), onChanged: (l) => d.setWork('worktime.exclude', l)),
         ]),
+      ]);
+}
+
+// ---------- Study ----------
+
+/// Everything about study in one place (D277: it was spread over Work and study, Routines and Speaking up): the
+/// daily goal and its push, what counts as study, and the reminder before a deadline.
+class StudySection extends StatelessWidget {
+  const StudySection(this.d, {super.key});
+  final SettingsData d;
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
         // D200: the daily study goal; Jarvis pushes you while you are behind it (Speaking up → Study push)
         Group('Study goal', [
           TextRow(label: 'Minutes of study a day', help: '0 = no goal', number: true, short: true,
@@ -78,6 +91,11 @@ class WorkSection extends StatelessWidget {
               words: _words(d, 'worktime.study_sites'), onChanged: (l) => d.set('worktime.study_sites', l)),
           SwitchRow(label: 'Claude judges other windows', help: 'Any app, by its title (the title is sent to Claude); off = only the rules above',
               value: d['worktime.study_judge'] != false, onChanged: (v) => d.set('worktime.study_judge', v)),
+        ]),
+        Group('Study deadlines', [
+          TextRow(label: 'Reminder hour', help: '0-23, on the day before a deadline', number: true, short: true,
+              check: checkWhole(0, 23), value: '${d['study.remind_hour'] ?? 18}',
+              onSave: (v) => d.set('study.remind_hour', int.parse(v))),
         ]),
       ]);
 }
@@ -171,10 +189,10 @@ String _calendars(SettingsData d) {
   return names.isEmpty ? 'the default profile' : names.join(', ');
 }
 
-/// Things at set times: the morning briefing, the calendar reminders (v1.41), the evening wrap-up, and the
-/// study deadline reminder.
-class RoutinesSection extends StatelessWidget {
-  const RoutinesSection(this.d, {super.key});
+/// The morning briefing, the calendar reminders (v1.41) and the evening wrap-up (D277: it was Routines, which also
+/// held the study deadline reminder, now in Study).
+class BriefingSection extends StatelessWidget {
+  const BriefingSection(this.d, {super.key});
   final SettingsData d;
 
   @override
@@ -208,11 +226,6 @@ class RoutinesSection extends StatelessWidget {
           TextRow(label: 'Wrap-up at', help: 'HH:MM, or "off" for only when you ask', check: checkTimeOr('off'),
               short: true, value: '${d['routines.wrapup_at'] ?? '22:30'}',
               onSave: (v) => d.set('routines.wrapup_at', v.trim().toLowerCase() == 'off' ? 'off' : v)),
-        ]),
-        Group('Study deadlines', [
-          TextRow(label: 'Reminder hour', help: '0-23, on the day before a deadline', number: true, short: true,
-              check: checkWhole(0, 23), value: '${d['study.remind_hour'] ?? 18}',
-              onSave: (v) => d.set('study.remind_hour', int.parse(v))),
         ]),
       ]);
 }
