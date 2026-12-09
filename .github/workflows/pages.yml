@@ -1,7 +1,9 @@
 # Publishes the website in site/ to GitHub Pages (D281, D284): https://lucifer046.github.io/JARVIS/
 # Runs when site/ changes on main, or by hand from the Actions tab. The site is a Vue app: it is built with Vite
 # (npm ci, npm run build: the app, then every page written as its own HTML file with a sitemap, D288) and
-# site/dist is uploaded.
+# site/dist is uploaded. Two jobs, as GitHub's own Pages workflow has them: `build` uploads the site, `deploy` publishes
+# it. In one job the deploy asked for the artifact a second after it was uploaded and GitHub's list didn't have it yet
+# ("No artifacts named github-pages were found", 2026-12-09); a separate job starts once the upload is finalized.
 # One-time setup in the repository: Settings -> Pages -> Source: GitHub Actions.
 name: Website
 
@@ -24,11 +26,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,5 +44,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4
