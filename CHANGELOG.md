@@ -5,6 +5,21 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 
 ## [Unreleased]
 
+### Added
+- **"Open the control panel"** by voice opens the web UI (also *"open the dashboard on settings"*). Before, only
+  Super+Shift+J and `python run.py ui` could.
+- **"Close my work profile"** closes every tab of that Chrome profile, one by one, so its window closes. Before,
+  only the tabs Jarvis had opened were closed. WhatsApp Web stays open.
+
+### Fixed
+- **"Close all the apps and shut down" takes a few seconds, not 25.** Chrome keeps running after its last window
+  closes, and Jarvis waited 15 s for it before asking it to quit; it now asks after 1 s.
+- **Jarvis stops cleanly when the PC shuts down.** The sound server stops at the same moment, and closing the
+  speaker could hang until the system killed Jarvis.
+- **Asking Claude Code about "the problem you just found" works.** The coding agents' brain now hears what the
+  main brain said just before, and the other way round.
+- The history of a close-all said "close nothing" after the windows had closed; it keeps the words said first.
+
 ## [0.1.43] - 2026-12-09
 
 ### Added

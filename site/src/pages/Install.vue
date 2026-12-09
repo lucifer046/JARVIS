@@ -68,7 +68,8 @@ claude                                           # your browser opens: sign in a
       <span class="n">5</span>
       <div><h3>The browser <em>recommended</em></h3>
         <p>Jarvis works in your own Google Chrome, with your logins, through the Open Browser Use extension. It acts
-          only in the Chrome profiles where you add it, and only in tabs it opened itself.</p>
+          only in the Chrome profiles where you add it, and only in tabs it opened itself (unless you ask it to close a
+          whole profile).</p>
         <ol class="sub-list">
           <li>Open the Browser setup checklist: the web UI (Super+Shift+J → Browser → Setup), or the bar panel (click the Jarvis icon → Browser).</li>
           <li>Go down the list; each step lights up when it is done: Chrome installed (<code>yay -S google-chrome</code>),

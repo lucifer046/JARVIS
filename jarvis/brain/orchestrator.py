@@ -60,7 +60,8 @@ class Decision:
 # the brains (made on first use), news for them, the last thing acted on, and who is answering now
 _STATE: dict = {"claude": None, "sonnet": None, "coding": None, "groq": None, "notes": [], "target": None,
                 "answering": None, "focus": {},  # focus: name -> (text, until), see focus()
-                "untold": {"claude": [], "sonnet": []},  # what each was not told yet of the other's answers, D226
+                # each one's not yet heard answers of the others (D226; the coding desk too, F366)
+                "untold": {"claude": [], "sonnet": [], "coding": []},
                 "desk_asked": 0.0,  # F205: until when an answer goes back to the coding desk that asked
                 "asked": ""}  # F350: the words of the model turn in progress, for tool_actions' check
 DESK_ANSWER_S = 90  # how long the coding desk's question stays open ("which project?" ... "it's workspace 2")
@@ -257,14 +258,18 @@ async def _ask(provider: str, text: str, run_tool, picture: bytes | None):
     async with contextlib.aclosing(events):
         async for event in events:
             yield event
-    if provider in _STATE["untold"] and brain.recent:  # D226: the other model is told this on its next request
-        other = _STATE["untold"]["sonnet" if provider == "claude" else "claude"]
-        other[:] = [*other[1 - UNTOLD_EXCHANGES:], brain.recent[-1]]
+    if provider in _STATE["untold"] and brain.recent:  # D226: the others are told this on their next request
+        # F366 (12-09 14:35): the coding desk is told too, and tells the others. Before, "ask Claude Code to check
+        # the problem you just found" got "I don't have that earlier message": Haiku had found it, not the desk
+        for name, other in _STATE["untold"].items():
+            if name != provider:
+                other[:] = [*other[1 - UNTOLD_EXCHANGES:], brain.recent[-1]]
 
 
 def _untold(provider: str) -> str:
-    """D226: Haiku and Sonnet are two processes: what the other one answered since this one last spoke, so "and why
-    not B?" after Sonnet's answer makes sense to Haiku. Told once; '' when there is nothing new."""
+    """D226: Haiku, Sonnet and the coding desk (F366) are three processes: what the others answered since this one
+    last spoke, so "and why not B?" after Sonnet's answer makes sense to Haiku, and "ask Claude Code about the
+    problem you just found" makes sense to the desk. Told once; '' when there is nothing new."""
     news = _STATE["untold"].get(provider) or []
     if not news:
         return ""

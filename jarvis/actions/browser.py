@@ -8,7 +8,7 @@ Importing this module registers them with the gate. They work in your real Chrom
     browser.tabs      {profile?}                every open tab, named by profile (Kayra B4)       read
     browser.history   {words?, profile?}        pages visited, newest first (F289)                read
     browser.profiles  {}                        your profiles and which are connected             read
-    browser.close     {profile?}                close the tabs Jarvis opened                      change
+    browser.close     {profile?, all?}          close the tabs Jarvis opened (all: every tab)     change
     browser.setup     {profile, page}           D245: a window of that profile on the extension's store page
     browser.whatsapp_host {}                    F331: register the WhatsApp extension's host (setup.py --whatsapp)
                                                 ("store"), chrome://extensions or WhatsApp Web          change
@@ -405,15 +405,39 @@ def _profiles(_args: dict) -> str:
 
 
 def _close(args: dict) -> str:
-    """Close every tab Jarvis opened in that profile (or the current one). Your own tabs stay."""
+    """Close every tab Jarvis opened in that profile (or the current one). Your own tabs stay, unless `all`:
+    then every tab of the profile is closed (F367)."""
     directory = profile_for(args["profile"]).directory if args.get("profile") else (CURRENT["profile"] or "")
     if not directory:
         return "I have no browser tabs open."
+    if args.get("all"):
+        return _close_profile(directory, profile_for(args["profile"]).name if args.get("profile") else "this")
     count = len(obu.session_tabs(directory))
     obu.close_tabs(directory)
     if CURRENT["profile"] == directory:
         CURRENT.update(profile=None, tab=None)
     return f"Closed {count} tab{'s' if count != 1 else ''} I opened." if count else "I had no tabs open there."
+
+
+def _close_profile(directory: str, name: str) -> str:
+    """F367 (12-09 14:33): "close my Work profile" closed only the Gmail tab Jarvis had opened; you meant the whole
+    profile. Every tab is closed one by one (CDP Page.close, as the tab's own X does), so when the last goes Chrome
+    closes that profile's window by itself. WhatsApp Web stays: the WhatsApp assistant reads through it (D204)."""
+    every = obu.user_tabs(directory)
+    tabs = [t for t in every if "web.whatsapp.com" not in str(t.get("url") or "")]
+    closed = 0
+    for tab in tabs:
+        try:
+            obu.cdp(directory, int(tab["id"]), "Page.close", timeout=5)
+            closed += 1
+        except (obu.Unavailable, KeyError, ValueError):  # gone already, or Chrome closed with the last one
+            continue
+    if CURRENT["profile"] == directory:
+        CURRENT.update(profile=None, tab=None)
+    if closed < len(tabs):
+        raise RuntimeError(f"Closed {closed} of {len(tabs)} tabs in the {name} profile; the rest didn't close")
+    kept = " WhatsApp stays open." if len(tabs) < len(every) else ""
+    return f"Closed all {closed} tab{'s' if closed != 1 else ''} in the {name} profile.{kept}"
 
 
 # ---------- browser setup (D245: the web UI's Browser setup buttons) ----------
@@ -502,8 +526,11 @@ register(Spec(kind="browser.tabs", title="List open browser tabs", risk="read", 
               describe=lambda a: "list the browser tabs", args={"profile": "optional: only this profile"}, example={}))
 register(Spec(kind="browser.profiles", title="List browser profiles", risk="read", run=_profiles,
               describe=lambda a: "list the browser profiles", example={}))
-register(Spec(kind="browser.close", title="Close the tabs Jarvis opened", risk="change", run=_close,
-              describe=lambda a: "close the browser tabs I opened", args={"profile": "optional: only this profile"},
+register(Spec(kind="browser.close", title="Close the tabs Jarvis opened (or every tab of a profile)", risk="change",
+              run=_close, describe=lambda a: (f"close every tab in the {a.get('profile') or 'current'} profile"
+                                              if a.get("all") else "close the browser tabs I opened"),
+              args={"profile": "optional: only this profile",
+                    "all": "optional: true = every tab of the profile, yours too (\"close my Work profile\")"},
               example={}))
 register(Spec(kind="browser.setup", title="Open a Chrome profile's extension page (browser setup)", risk="change",
               run=_setup, describe=lambda a: f"open the {a.get('page') or 'store'} page in Chrome profile "

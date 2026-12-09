@@ -266,7 +266,7 @@ Press **Super+Z**, speak, press **Super+Z** again. The character shows *listenin
 | **Super+Z** | talk; press again to send; while Jarvis talks, interrupts it |
 | **Super+A** | stop everything at once: speech, Claude, the request, open questions, the mic |
 | **Super+Y** | yes to Jarvis's question |
-| **Super+Shift+J** | open the web UI |
+| **Super+Shift+J** | open the web UI (or say *"open the control panel"*, *"open the dashboard on settings"*) |
 | **Super+Shift+R** | open or close the answer reader |
 
 Change them in the web UI → Jarvis → **Shortcuts**: click Change and press the new keys (or type them, like
@@ -365,7 +365,8 @@ These are instant (no AI).
 - *"close this window"* *(asks)*, *"minimize"*, *"maximize this"*, *"fullscreen"*, *"float this"*, *"pin this"*,
   *"what windows are open"*
 - *"close everything"*, *"close everything except Spotify and restart"*: one question for the whole plan. If an app
-  still asks you to save, Jarvis tells you and does **not** shut down.
+  still asks you to save, Jarvis tells you and does **not** shut down. An app that keeps running after its window
+  closes (Chrome) is asked to quit after a second, so the shutdown follows in a few seconds.
 - After Jarvis opens or moves something: *"close it"*, *"move it to workspace 3"*.
 
 **Workspaces:** *"workspace 3"*, *"go to an empty workspace"*, *"move this to workspace 2"*,
@@ -427,13 +428,15 @@ only after your yes (Safety → Privacy → *Pictures of your screen*: ask, alwa
 ## 6. The browser
 
 Jarvis uses **your real Chrome** and its profiles. It changes only the tabs it opened; your own tabs are listed,
-never touched. Setting it up: [Step 5: Set up the browser](#step-5-set-up-the-browser) (the web UI's **Browser
+never touched, unless you ask it to close a whole profile. Setting it up: [Step 5: Set up the browser](#step-5-set-up-the-browser) (the web UI's **Browser
 setup** button).
 
 **Open, search, read**
 - *"open github.com"*, *"open docs.python.org in work profile"*, *"google weather in Delhi"*. No profile named means
   **Personal** (setting `browser.profile`).
 - *"what tabs are open"*, *"list my browser profiles"*, *"close the tabs you opened"*
+- *"close my work profile"*, *"close Chrome in my work profile"*: every tab of that profile, one by one, so its
+  window closes. WhatsApp Web stays open (the WhatsApp assistant reads through it).
 - *"what does this page say"*, *"read that page to me"*
 
 **Act on any site.** *"Open the first result"*, *"click the third link"* are instant. Anything else (*"sign in with

@@ -277,7 +277,7 @@ def test_an_app_still_quitting_stops_the_shutdown(hypr, runner, monkeypatch):
         for client in hypr.clients:
             client["pid"] = slow.pid
             client["class"] = "google-chrome"
-        monkeypatch.setattr(apps, "EXIT_WAIT_S", 0.3)
+        monkeypatch.setattr(desktop, "QUIT_ALONE_S", 0.3)
         monkeypatch.setattr(desktop, "END_WAIT_S", 0.3)
         gate = Gate()
         outcome = run(gate.submit(Action("windows.close_all", {"then": "shutdown"}, "voice")))
@@ -312,11 +312,34 @@ def test_an_app_that_keeps_running_after_its_windows_close_is_asked_to_quit(hypr
         for client in hypr.clients:
             client["pid"] = background.pid
             client["class"] = "google-chrome"
-        monkeypatch.setattr(apps, "EXIT_WAIT_S", 0.3)
+        monkeypatch.setattr(desktop, "QUIT_ALONE_S", 0.3)
         gate = Gate()
         outcome = run(gate.submit(Action("windows.close_all", {"then": "shutdown"}, "voice")))
         done = run(gate.answer(outcome.token, True, "voice"))[0]
         assert done.status == "done" and any(line == "systemctl poweroff" for line, _ in runner.calls)
+    finally:
+        background.kill()
+        background.wait()
+
+
+def test_close_all_then_shutdown_asks_a_lingering_app_to_quit_within_seconds(hypr, runner):
+    """F364 (12-09 14:38): "close all the apps and shut down" took 25 s: 15 s waiting for Chrome to quit by itself
+    (it never does, it runs on for its background apps), then the ask to quit. With the real waits, an app that
+    keeps running is now asked after about 1 s, and the shutdown follows as soon as it has quit."""
+    import subprocess
+    import sys
+
+    background = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        for client in hypr.clients:
+            client["pid"] = background.pid
+            client["class"] = "google-chrome"
+        gate = Gate()
+        outcome = run(gate.submit(Action("windows.close_all", {"then": "shutdown"}, "voice")))
+        started = time.monotonic()
+        done = run(gate.answer(outcome.token, True, "voice"))[0]
+        assert done.status == "done" and any(line == "systemctl poweroff" for line, _ in runner.calls)
+        assert time.monotonic() - started < 5  # was 15 s or more
     finally:
         background.kill()
         background.wait()
@@ -331,3 +354,19 @@ def test_window_app_names_are_said_plainly():
     assert desktop.app_name(window("chrome-web.whatsapp.com__-Default", "WhatsApp")) == "Whatsapp"
     assert desktop.app_name(window("chrome-mail.google.com__-Profile_1", "Inbox")) == "Inbox"
     assert desktop.app_name(window("org.gnome.Nautilus")) == "Nautilus"
+
+
+def test_the_history_keeps_the_close_all_words_said_before_it_ran(hypr, runner):
+    """F369 (12-09 14:38): the turn's history said "close nothing (no windows open) and then shut down" for a
+    close-all that had closed two windows: it was described again after they were gone. The gate keeps its words."""
+    from jarvis.services import learning
+
+    gate = Gate()
+    action = Action("windows.close_all", {"then": ""}, "voice")
+    outcome = run(gate.submit(action))
+    run(gate.answer(outcome.token, True, "voice"))
+    assert action.said.startswith("close ") and "nothing" not in action.said
+    assert "nothing" in desktop._describe_close_all(action.args)  # what describe() says now, afterwards
+    conv = SimpleNamespace(current={})
+    learning.acted(conv, action, outcome)
+    assert conv.current["actions"][0]["said"] == action.said

@@ -105,7 +105,7 @@ never touched.
 |---|---|---|
 | **Open and search** | A new tab in the right profile (Personal unless you say otherwise). | *"open github.com in work profile"*, *"google weather in Delhi"* |
 | **Read a page** | Reads the page Jarvis opened, with secrets stripped. | *"what does this page say"* |
-| **Tabs and profiles** | Lists tabs by profile; closes the tabs Jarvis opened. | *"what tabs are open"*, *"close the tabs you opened"* |
+| **Tabs and profiles** | Lists tabs by profile; closes the tabs Jarvis opened, or every tab of a profile you name (WhatsApp Web stays). | *"what tabs are open"*, *"close the tabs you opened"*, *"close my work profile"* |
 | **Any site, step by step** | Claude reads the page, clicks and types one step at a time, and looks at a screenshot when the page doesn't react. Never types passwords, card numbers or codes. | *"sign in with Google"* |
 | **Site skills** | One-step, checked tasks: songs by name on YouTube Music (found, opened and playing); YouTube, Flipkart, Amazon, GitHub, Maps searches; Gmail inbox and unread; today's Calendar; YouTube speed, seek and skip ad; Meet mute, camera, admit, leave. | *"search lofi beats on YouTube"*, *"read my unread emails"* |
 | **Gmail compose** | Fills Gmail's compose window and reads it back; sending always asks. | *"write a mail to Rahul about tomorrow's class"* |
@@ -242,7 +242,7 @@ phone access and pair a phone.
 |---|---|
 | **The character** | Jarvis, Panda, Owl or Penguin, bottom-right, acting out what Jarvis does (listening, thinking, typing, speaking; a crash on the keyboard when something fails), with a speech bubble and Yes/No. Drag it anywhere; three sizes; hidden in screen shares unless you allow it. |
 | **The bar icon and panel** | Click the icon in the Omarchy bar for a panel with seven pages (Home, Speaking up, Character, Voice, Brain, Phone, Browser) and a footer of buttons: on/off, restart, web UI, log, history, memory, settings, and **Check for update** (**Install update** when one is ready). Fully keyboard-driven. |
-| **The web UI** | A command deck: every page in one sidebar tree (Deck, Connected, Setup), each feature with its setup beside it; the top bar holds only Jarvis's state and the controls. The Overview's living core with live panels round it; Stop, Undo, Modes and Talk in the top bar; Ctrl+K to jump anywhere or ask Jarvis; four character palettes, dark only. Opens with Super+Shift+J. |
+| **The web UI** | A command deck: every page in one sidebar tree (Deck, Connected, Setup), each feature with its setup beside it; the top bar holds only Jarvis's state and the controls. The Overview's living core with live panels round it; Stop, Undo, Modes and Talk in the top bar; Ctrl+K to jump anywhere or ask Jarvis; four character palettes, dark only. Opens with Super+Shift+J or by voice (*"open the control panel"*). |
 | **The HUD** | A full-screen dashboard: the arc reactor, the live words, your day, the next deadline, battery, CPU, memory, heat, the music. |
 | **The answer reader** | The full answers, beside the character (see [section 7](#7-questions-and-answers)). |
 

@@ -214,7 +214,19 @@ def _part4(t: str, text: str):
 def match(t: str, text: str = ""):
     """(kind, args) for a system-service, file, admin, notes, inbox, study or local-model request, or None.
     text: the original words (deadlines keep their capitals: "DBMS exam")."""
-    return _rename(text or t) or _services(t) or _part4(t, text or t) or _files(t) or _admin(t)
+    return _rename(text or t) or _web_ui(t) or _services(t) or _part4(t, text or t) or _files(t) or _admin(t)
+
+
+_PANEL = r"(?:web ui|web interface|control panel|dashboard|jarvis panel|settings page)"
+_WEB_UI = re.compile(rf"(?:open|show|bring up|launch)(?: me)? (?:up )?(?:the |your |my )?(?:jarvis'?s? )?{_PANEL}"
+                     rf"(?: {_PANEL})?(?: of(?: jarvis| yours)?)?(?: on (?:the )?(\w+)(?: page)?)?")
+
+
+def _web_ui(t: str):
+    """F368: "open the control panel", "open the web UI of Jarvis", "show the dashboard on settings"."""
+    if found := _WEB_UI.fullmatch(t):
+        return "ui.open", {"page": found.group(1)} if found.group(1) else {}
+    return None
 
 
 def _rename(text: str):

@@ -108,7 +108,10 @@ register(Spec(
 # ---------- A. close everything (and then shut down) ----------
 
 THEN = {"shutdown": ("poweroff", "shut down the computer"), "restart": ("reboot", "restart the computer")}
-END_WAIT_S = 5  # F335: after being asked to quit, an app gets this long to save and exit
+# F364: an app that is quitting by itself has usually gone within a second; one that hasn't (Chrome keeps running
+# for its background apps) never will, so it is asked to quit after 1 s instead of after a 15 s wait
+QUIT_ALONE_S = 1.0
+END_WAIT_S = 10  # F335: after being asked to quit, an app gets this long to save and exit (Chrome takes 1-3 s)
 
 
 def app_name(window) -> str:
@@ -166,8 +169,9 @@ def _close_all(args: dict) -> str:
     if then:
         # F209: a window going away is not its app being done (Chrome saves its session after): wait for every
         # closed app to quit, or a shutdown kills it halfway and Chrome brings all the tabs back next time
-        if busy := apps.wait_exited(closed):
-            # F335: one that hasn't quit by itself (Chrome keeps running for its background apps) is asked to
+        if busy := apps.wait_exited(closed, QUIT_ALONE_S):
+            # F335: one that hasn't quit by itself (Chrome keeps running for its background apps) is asked to.
+            # SIGTERM is what a normal logout sends: Chrome saves its tabs and exits, so F209 stays fixed.
             apps.end_gently(busy)
             busy = apps.wait_exited(busy, END_WAIT_S)
         if busy:

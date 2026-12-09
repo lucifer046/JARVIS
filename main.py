@@ -85,7 +85,7 @@ class Daemon:
 
     async def run(self) -> int:
         """Start every part, wait until asked to stop, then shut down in one place. Returns the exit code."""
-        from jarvis.actions import inbox, registry
+        from jarvis.actions import builtin, inbox, registry
         from jarvis.actions import share as share_actions
         from jarvis.actions import whatsapp as whatsapp_actions
         from jarvis.hands import shortcuts
@@ -111,7 +111,7 @@ class Daemon:
         self.state.update(running=True, starting=True)
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGINT, signal.SIGTERM):
-            loop.add_signal_handler(sig, self.stop.set)
+            loop.add_signal_handler(sig, self.stop_asked, sig.name)
         # 2. how clients reach Jarvis: jarvis.sock, then the web UI (optional: Jarvis runs without it)
         server = await ipc.serve(self.commands, self.bus, self.snapshot)
         await self.whatsapp.start()
@@ -145,6 +145,8 @@ class Daemon:
         except Exception as error:
             logger.error("web UI did not start: %s", error)
             web, port = None, None
+        if port:  # F368: "open the control panel" by voice (the ui.open action), the same window as `run.py ui`
+            builtin.UI["open"] = open_web_ui
         # D214: a full worked answer opens the answer reader, docked on the right of the screen
         reading = asyncio.create_task(reader.watch(self.bus)) if port else None
         # 3. ears, voice, safety gate (the voice model loads in the background). F236: the sound library's first
@@ -232,6 +234,12 @@ class Daemon:
         logger.info("jarvis stopped in %.1f s", time.monotonic() - began)
         print("Jarvis stopped.")
         return 0
+
+    def stop_asked(self, signal_name: str) -> None:
+        """Ctrl+C or systemd's SIGTERM: begin the one shutdown path. Logged at once (F365), so a stop that
+        systemd has to kill still says in the log that it began, and when."""
+        logger.info("stop asked (%s)", signal_name)
+        self.stop.set()
 
     def snapshot(self) -> dict:
         """Everything a UI needs right after it connects: state, revision, version, safety, questions,
@@ -322,6 +330,14 @@ def watch_stalls(thread_id: int, stop) -> None:
 
 
 STEP_LIMIT_S = 10.0  # F199: no part may hold up the stop longer than this (systemd kills Jarvis at 90 s)
+
+
+def open_web_ui(page: str = "") -> None:
+    """Open the logged-in web UI window (D101) on `page`; the ui.open action calls it from a worker thread."""
+    from jarvis.ipc import web
+
+    subprocess.Popen(web.open_command(web.ui_url(page)), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
 
 
 async def stop_step(name: str, work, limit: float = STEP_LIMIT_S) -> None:

@@ -131,6 +131,7 @@ class Gate:
                                 Outcome("denied", f"I won't do that: {verdict.reason}.", kind=action.kind,
                                         blocked=True))
         words = spec.describe(action.args)  # only the first letter is raised: "Close "Claude"?" keeps its capitals
+        action.said = words  # F369: what the history shows is what was said, not a describe() after the run
         risk = spec.risk_of(action.args) if spec.risk_of else spec.risk
         if self.dry_run and risk != "read":  # a preview: say what would happen, change nothing
             self._audit(action, "DRY_RUN", verdict.reason, "not run")

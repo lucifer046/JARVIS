@@ -18,6 +18,7 @@ from jarvis.core import log
 logger = log.get("audio")
 RATE = 44100  # Supertonic's rate (D227), the default; with Phonon the Speaker opens at 24 kHz (tts/engine.py, D237)
 BLOCK_MS = 20  # how often the sound card asks for audio; also the worst-case extra delay of stop()
+CLOSE_WAIT_S = 1.0  # F365: the longest the shutdown waits for the sound server to let the stream go
 
 
 class Speaker:
@@ -44,11 +45,21 @@ class Speaker:
         logger.info("audio output open (%d Hz, %.0f ms device latency)", self.rate, self.stream.latency * 1000)
 
     def close(self) -> None:
-        """Stop everything and close the stream (daemon shutdown)."""
+        """Stop everything and close the stream (daemon shutdown).
+
+        F365 (12-09 14:38): when the PC shuts down, PipeWire stops at the same moment as Jarvis, and a close that
+        hangs on it held the whole stop (it runs on the event loop, so no time limit could fire) until systemd
+        killed Jarvis. The close runs in its own thread and is given CLOSE_WAIT_S; a stuck one is left behind,
+        and the process exits without it."""
         self.stop()
         if self.stream:
-            self.stream.close()
-            self.stream = None
+            stream, self.stream = self.stream, None
+            closer = threading.Thread(target=stream.close, daemon=True, name="audio-close")
+            closer.start()
+            closer.join(CLOSE_WAIT_S)
+            if closer.is_alive():
+                logger.warning("audio output did not close within %g s (the sound server is stopping?)",
+                               CLOSE_WAIT_S)
 
     @property
     def busy(self) -> bool:

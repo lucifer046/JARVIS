@@ -46,8 +46,8 @@ def acted(conv, action: Action, outcome: Outcome) -> None:
         orchestrator.acted_on(action.kind, action.args)
     if conv.current is None:
         return
-    try:
-        said = registry.get(action.kind).describe(action.args)
+    try:  # F369: the words said before it ran; describe() now could see a changed machine
+        said = action.said or registry.get(action.kind).describe(action.args)
     except KeyError:
         said = action.kind
     # saved with the turn: kind, how it ended, and the action in words (argument values only in words)

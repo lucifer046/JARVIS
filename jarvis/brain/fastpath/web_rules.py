@@ -50,6 +50,10 @@ def _browser(t: str, text: str):
         return "window.focus_title", {"title": found.group(1)}
     if re.fullmatch(r"close (?:the |all )?(?:tabs|browser tabs) you opened|close your (?:browser )?tabs", t):
         return "browser.close", {}
+    # F367: "close my work profile", "close chrome in the work profile": every tab of it, so its window closes
+    if found := re.fullmatch(r"close (?:all (?:the )?tabs in )?chrome (?:in|on|with) (?:my |the )?(.+?) profile"
+                             r"|close (?:all (?:the )?tabs (?:in|of|on) )?(?:my |the )?(.+?) (?:chrome )?profile", t):
+        return "browser.close", {"profile": found.group(1) or found.group(2), "all": True}
     # live 11-21 11:25: "play the second result" went to Claude, which asked instead of playing it
     if found := re.fullmatch(r"(?:open|click|go to|show me|play|watch|start)(?: on)? (?:the )?(first|second|third|"
                              r"fourth|fifth|last|1st|2nd|3rd|4th|5th) (?:search )?(?:result|link|video|song|one)"
