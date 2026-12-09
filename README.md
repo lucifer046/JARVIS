@@ -290,6 +290,7 @@ password (sudo). Jarvis itself can't run it, not even when asked. `jarvis uninst
 | "I can't answer that right now" | Claude is signed out or at its usage limit: run `claude`, sign in. Instant commands keep working. |
 | It heard nothing | check the two keys (You → API keys) and the microphone (`jarvis first-run` repeats the mic test). |
 | "I can't control Chrome" | Browser → Setup: add Open Browser Use to that profile. |
+| "Chrome's link to Open Browser Use…" | run `python setup.py` in the Jarvis folder; an open Chrome connects in a moment. |
 | WhatsApp isn't connected | WhatsApp → Setup: reload the WhatsApp tab; check the extension is on in `chrome://extensions`. |
 | **Load unpacked** opens no window | `jarvis doctor`: its file picker line says what is missing. Dragging the folder works too. |
 | The phone can't pair | phone access must be on; scan within 2 minutes; check the firewall (7e). |

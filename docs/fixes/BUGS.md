@@ -6,6 +6,41 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER AND THE LOGS, 2026-12-09 (browser control: "the extension isn't connected")
+
+### F362 — Every browser task failed after a restart: a test run had pointed Chrome at a program in /tmp · fixed 2026-12-09
+- **Seen:** 2026-12-09 14:03 "play some lo-fi on YouTube" failed with "the extension in profile Default didn't
+  connect within 25 s", and 14:11 "check my mail in the work profile" failed the same way in another profile. The Open Browser Use extension had not connected once since the PC was restarted at 04:51 (the WhatsApp
+  extension in the same Chrome connected at 11:14); `/tmp/open-browser-use` (its sockets) did not exist.
+- **Cause:** Chrome's link file for the extension (`~/.config/google-chrome/NativeMessagingHosts/
+  com.ifuryst.open_browser_use.extension.json`) named `/tmp/pytest-of-…/test_kayras_own_gesture_suites0/jarvis-home/
+  bin/open-browser-use`. On 2026-12-08 14:31 a test imported `usertests/gesture.py`, whose first line is
+  `setup.ensure_venv()`, while `.venv` was being rebuilt; that ran the whole `setup()` inside pytest, with the test's
+  temporary `JARVIS_HOME` but the real home folder, and `install_browser()` pointed the real Chrome at the test's
+  copy of the program (the good link was kept as a `.bak`). It kept working until the restart emptied /tmp; after it,
+  Chrome had no program to start, so the extension never connected in any profile.
+- **What changed:** (1) `setup.ensure_venv()` does nothing inside a test run (`PYTEST_CURRENT_TEST`, inherited by
+  programs a test starts), so a test can never install anything. (2) `install_browser()` never links the real Chrome
+  folder to a program inside the temporary folder. (3) The owner's link was repaired with `install_browser()` (the
+  broken one kept as a `.bak`); the extension connected seconds later, without restarting Chrome, and
+  `python usertests/browser.py` passed.
+- **Files:** `setup.py`, `tests/test_setup.py`.
+- **Test:** `test_setup.py` "a usertest imported by a test never runs setup", "the real Chrome is never linked to a
+  program in a temporary folder".
+
+### F363 — The setup checklist said "linked" for a link to a missing program, and Jarvis waited 25 s for nothing · fixed 2026-12-09
+- **Seen:** with F362's broken link, the Browser setup checklist showed browser control as installed and linked, and
+  each browser task opened a Chrome window and waited 25 s before failing with no reason.
+- **Cause:** the checklist (`setup_status`) checked only that the link file existed, not that its program was
+  there; `obu.ensure()` never looked at the link at all.
+- **What changed:** `obu.link_problem()` reads Chrome's link and says plainly what is wrong (missing, unreadable,
+  or naming a program that is gone; each ends "run python setup.py"). `ensure()` says it at once instead of opening
+  a window and waiting 25 s; the checklist shows "linked" only for a working link; `jarvis doctor` has a "Chrome
+  linked to Open Browser Use" line.
+- **Files:** `jarvis/browser/obu.py`, `jarvis/services/browser.py`, `jarvis/firstrun.py`, `tests/test_browser.py`.
+- **Test:** `test_browser.py` "a broken Chrome link is said at once without opening a window", "the setup checklist
+  says what is missing".
+
 ## FROM THE OWNER, 2026-12-09 (the website's deploy)
 
 ### F361 — The website's deploy failed: "No artifacts named github-pages were found" · fixed 2026-12-09

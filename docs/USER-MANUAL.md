@@ -976,6 +976,7 @@ the safety gate stay on the laptop.
 | "I can't answer that right now: …" | It says why (Claude not installed, signed out, or a usage limit). Jarvis → Brain → *Who can answer now*. Rules and shortcuts keep working. |
 | The bar icon or panel is missing or old | `omarchy-restart-shell` (the bar reads its plugin files only when it starts), or `python setup.py --desktop`. |
 | "I can't control Chrome: Open Browser Use isn't installed there" | The Browser setup checklist (bar panel → Browser, or web UI → Browser → Setup) → **Add** next to that profile. |
+| "Chrome's link to Open Browser Use names a program that is gone" (or "isn't linked") | Chrome can't start the program, so no profile connects. Run `python setup.py` in the Jarvis folder; an open Chrome connects within seconds. `jarvis doctor` shows the link on its "Chrome linked to Open Browser Use" line. |
 | WhatsApp says "not connected" | Is WhatsApp Web open in Chrome, in the profile with Jarvis's extension? Browser setup → WhatsApp lists what is missing; `python usertests/whatsapp.py --health` checks it. |
 | Screen sharing gets stuck | `python run.py share trace` shows where; *"set up screen sharing"* once if you haven't. |
 | WhatsApp doesn't answer | `python usertests/whatsapp.py --health`. |

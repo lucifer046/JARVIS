@@ -83,6 +83,8 @@ def doctor_checks() -> list[tuple[str, str, str]]:
         add(True, "Open Browser Use (browser control)", obu.binary())
     except obu.Unavailable as error:
         add(False, "Open Browser Use (browser control)", str(error), WARN)
+    problem = obu.link_problem()  # F363: a link to a missing program blocks every profile
+    add(not problem, "Chrome linked to Open Browser Use", problem or "yes", WARN)
     from jarvis.browser import profiles  # F95: OBU's WebMCP scripts load into every page unless switched off
 
     for profile in [p for p in profiles.every() if p.obu]:

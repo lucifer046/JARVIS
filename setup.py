@@ -30,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import urllib.request
 import webbrowser
 from pathlib import Path
@@ -406,11 +407,21 @@ def download_obu(program: Path, arch: str) -> None:
     unfinished.replace(program)
 
 
+def in_temp_folder(path: Path) -> bool:
+    """True when `path` is inside the system's temporary folder (/tmp), which is emptied at every start."""
+    return path.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
+
+
 def install_browser() -> bool:
     """Install open-browser-use and let its Chrome extension start it. Safe to run again (only missing things are
     done). Returns False, with a note, when the program can't be installed: the rest of Jarvis works without it."""
     program = obu_program()
     fresh = not program.exists()
+    # 0. F362: Chrome's own folder never gets a link into a temporary folder (a JARVIS_HOME under /tmp): /tmp is
+    # emptied at every start, so browser control would break at the next one. Chrome's link is left as it is
+    if in_temp_folder(program) and not in_temp_folder(OBU_MANIFEST):
+        print(f"   browser control: Chrome isn't linked to {program}, which is in a temporary folder")
+        return False
     # 1. the program
     if fresh:
         arch = OBU_ARCH.get(platform.machine())
@@ -443,6 +454,11 @@ def install_browser() -> bool:
 def ensure_venv() -> None:
     """Make sure we run inside .venv with up-to-date libraries; set up and restart if not. A fresh clone (no .venv)
     gets the whole setup; later, changed libraries are only re-installed."""
+    # F362: never inside a test run (pytest sets PYTEST_CURRENT_TEST; programs a test starts inherit it). A test
+    # that imports a usertests file comes here with its temporary JARVIS_HOME: on 12-08 that ran the whole setup
+    # while .venv was being rebuilt, and pointed the real Chrome at a program in /tmp (gone after a restart)
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return
     inside = Path(sys.prefix).resolve() == VENV.resolve()
     if inside and is_ready():
         return
