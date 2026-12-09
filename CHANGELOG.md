@@ -5,6 +5,8 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 
 ## [Unreleased]
 
+## [0.1.43] - 2026-12-09
+
 ### Added
 - **A website** at lucifer046.github.io/JARVIS: a home page with the demo videos and the main features, and a page
   each for the features and the safety gate, the whole install guide with copy buttons, every download (the Android
