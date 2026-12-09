@@ -39,12 +39,21 @@ NOT_EXPLAINED = {"why", "wrong", "repeat", "cancel", "ping", "status"}  # contro
 
 # ---------- noting what each turn did ----------
 
-def acted(conv, action: Action, outcome: Outcome) -> None:
-    """Note one finished action in the current turn (for "why", learning) and for follow-ups ("close it")."""
+def acted(conv, action: Action, outcome: Outcome, turn: dict | None = None) -> None:
+    """Note one finished action in the current turn (for "why", learning) and for follow-ups ("close it").
+
+    turn: the turn the action was asked in, when it may finish after that turn (a brain's tool call). F372
+    (12-09 20:03): a phone press cut off "play Kesariya" while its song was still starting; Claude's tool call runs
+    outside the turn, so 4 s later the play was written into the NEXT turn ("close YouTube"). An action whose turn
+    is over is now only logged; it still counts for follow-ups ("close it")."""
     coding.follow(conv, action, outcome)  # v1.34: a prompt to a coding agent: say when it's done
     if outcome.status == "done":
         orchestrator.acted_on(action.kind, action.args)
     if conv.current is None:
+        return
+    if turn is not None and turn is not conv.current:
+        logger.info("%s finished (%s) after its turn %r ended; not added to the turn now running", action.kind,
+                    outcome.status, str(turn.get("text") or "")[:60])
         return
     try:  # F369: the words said before it ran; describe() now could see a changed machine
         said = action.said or registry.get(action.kind).describe(action.args)

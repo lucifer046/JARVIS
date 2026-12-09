@@ -45,9 +45,10 @@ attacker could do with it. You will get an answer as soon as possible, and the f
 - **Phone access is off by default.** When on, it listens only on your home Wi-Fi and Tailscale addresses, never the
   open internet; a phone must be paired (a QR code valid for 2 minutes and the same 6 digits on both screens); and
   a yes to a risky action, or an owner-only change, from the phone needs your fingerprint.
-- **Browser control is opt-in per Chrome profile** and acts only in tabs Jarvis opened itself. The one exception is
-  when you ask it to close a whole profile ("close my work profile"): then it closes that profile's tabs, through the
-  safety gate like any change. WhatsApp replies are sent only after your yes.
+- **Browser control is opt-in per Chrome profile** and acts only in tabs Jarvis opened itself. The two exceptions are
+  closing, when you ask for it: a whole profile ("close my work profile") or one site ("close YouTube" closes its
+  tabs). Both go through the safety gate like any change, and WhatsApp Web is never closed this way. WhatsApp
+  replies are sent only after your yes.
 
 ### Updates and removal
 - **Updates come only from published releases** on GitHub, never from whatever was pushed last. The PC moves to

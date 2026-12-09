@@ -473,11 +473,14 @@ async def _run_step(conv, name: str, given: dict) -> tuple[str, bool]:
     # mutating actions run one by one, never together (Kayra: a concurrent batch once typed into
     # the wrong window); the gate checks each one on its own
     outcomes = []
+    # F372: the turn this call belongs to. The call runs outside the turn's task, so a press that cuts the turn off
+    # doesn't stop it, and conv.current may be the NEXT turn by the time it finishes
+    turn = conv.current
     for action in found:
         if (conv.current or {}).get("guest"):  # hands-free: a voice that isn't yours (the gate refuses changes)
             action.origin = "guest"
         outcomes.append(await conv.gate.submit(action))
-        learning.acted(conv, action, outcomes[-1])  # for follow-ups, "why?" and the learned fast path
+        learning.acted(conv, action, outcomes[-1], turn)  # for follow-ups, "why?" and the learned fast path
     conv.bus.publish("tool", name=name, results=[o.status for o in outcomes])
     logger.info("tool %s (%s) -> %s", name, orchestrator.answering(), [o.status for o in outcomes])
     return orchestrator.tool_result(outcomes)

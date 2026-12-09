@@ -437,6 +437,8 @@ setup** button).
 - *"what tabs are open"*, *"list my browser profiles"*, *"close the tabs you opened"*
 - *"close my work profile"*, *"close Chrome in my work profile"*: every tab of that profile, one by one, so its
   window closes. WhatsApp Web stays open (the WhatsApp assistant reads through it).
+- *"close YouTube"* *(asks)*: a site that is also a web app (YouTube, YouTube Music) is closed in its Chrome tabs,
+  in every profile, when its own app window isn't open.
 - *"what does this page say"*, *"read that page to me"*
 
 **Act on any site.** *"Open the first result"*, *"click the third link"* are instant. Anything else (*"sign in with
@@ -727,7 +729,7 @@ window. Say the agent's name: plain "Claude" means the **Claude Desktop** app.
 - *"tell it to add tests"*, *"ask Codex what the error means"*: at **free** your words are shown for 3 seconds (say
   "stop" to cancel); at **task** or **ask** they are read back and sent on your yes.
 - *"connect me to Claude Code"*: everything you say goes to it until *"back to Jarvis"*.
-- *"stop Claude Code"* (keeps the session), *"close that job"* (only jobs Jarvis started).
+- *"stop Claude Code"* (keeps the session), *"close Claude Code"* or *"close that job"* (only jobs Jarvis started).
 
 **When an agent waits.** Jarvis says when a job finishes, or reads you the agent's question with its numbered
 choices. Say *"option 2"* and your pick is shown for 3 seconds, then pressed in its window. Jarvis never picks by

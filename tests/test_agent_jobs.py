@@ -226,6 +226,8 @@ def test_a_quick_answer_is_said_at_once(fake, monkeypatch):
      ("agent.start", {"agent": "codex", "project": "portfolio site"})),
     ("stop claude code", ("agent.stop", {"agent": "claude code"})),
     ("close that job", ("agent.close", {})),
+    ("close claude code", ("agent.close", {"agent": "claude code"})),  # F371: the name alone is the job
+    ("close the codex window", ("agent.close", {"agent": "codex"})),
     ("connect me to claude code", ("agent.talk", {"agent": "claude code"})),
     ("back to Jarvis", ("agent.talk", {"off": True})),
 ])
@@ -233,7 +235,17 @@ def test_part_2_rules(said, expected):
     assert rules.match(said) == expected
 
 
-@pytest.mark.parametrize("said", ["tell me a joke", "tell mom I am late", "ask me later", "close chrome"])
+def test_switch_and_close_claude_code_closes_the_job_not_an_app():
+    """F371 (12-09 20:05): "switch to workspace 2 and close claude code" asked app.close for Omarchy's own Claude
+    Code launcher ("isn't open") and the job Jarvis had started there kept running."""
+    from jarvis.brain import orchestrator
+    decision = orchestrator.decide("jarvis switch to workspace 2 and close claude code")
+    assert [(a.kind, a.args) for a in decision.actions] == [("workspace.go", {"number": "2"}),
+                                                           ("agent.close", {"agent": "claude code"})]
+
+
+@pytest.mark.parametrize("said", ["tell me a joke", "tell mom I am late", "ask me later", "close chrome",
+                                  "close claude"])
 def test_part_2_rules_need_an_agent(said):
     found = rules.match(said)
     assert found is None or not found[0].startswith("agent.")

@@ -21,6 +21,12 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 - The history of a close-all said "close nothing" after the windows had closed; it keeps the words said first.
 
 ## [0.1.43] - 2026-12-09
+- **"Close YouTube" closes the YouTube tab** a song is playing in. Before, it looked only for the YouTube web-app
+  window and said "YouTube isn't open".
+- **"Close Claude Code" closes the Claude Code job Jarvis started.** Before, it looked for an app of that name and
+  left the job running.
+- An action that finished after its request was cut off (a new press on the phone) was saved in the next request's
+  history; it is only logged now.
 
 ### Added
 - **A website** at lucifer046.github.io/JARVIS: a home page with the demo videos and the main features, and a page
