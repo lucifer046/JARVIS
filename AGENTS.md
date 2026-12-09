@@ -124,6 +124,7 @@ Nobody should have to ask for the docs to be updated: a change and every documen
 | What changed | Update in the same commit |
 |---|---|
 | Anything a user can see, say or set | `README.md` (setup, commands, troubleshooting), `docs/USER-MANUAL.md`, `docs/FEATURES.md`, and the `[Unreleased]` part of `CHANGELOG.md` |
+| Anything in the phone app (`mobile/`) | also the `[Unreleased]` part of `mobile/CHANGELOG.md`, in plain words: the app shows it to the user (D296) |
 | Setup, install, update or uninstall steps | the README, then the website's `site/src/pages/Install.vue` (and `Use.vue` / `Download.vue` when their commands change); `tests/test_site.py` checks the install command |
 | Safety, data or access: the gate and its levels, what leaves the PC, keys and secrets, anything that listens on a port or socket, pairing, fingerprints, updates and their checks, uninstall | `SECURITY.md` ("How Jarvis protects you"), and the website's `Features.vue` (safety gate, your data) when it says the same thing |
 | A feature added, removed or renamed | the website's `Home.vue` and `Features.vue` cards, the FEATURES list, the user manual |
@@ -132,8 +133,8 @@ Nobody should have to ask for the docs to be updated: a change and every documen
 | A design choice | `docs/overview/decisions.md` (next D-number) and the doc it affects (§7) |
 | The UI changes a lot | film the website's demo videos again (§3, D283) |
 
-**For a release** (`0.1.N`): set the version in `jarvis/__init__.py`, turn `[Unreleased]` in `CHANGELOG.md` into
-`[0.1.N] - date`, and check that README, SECURITY.md and the website say nothing older than the release. SECURITY.md
+**For a release** (`0.1.N`): set the version in `jarvis/__init__.py` and `mobile/pubspec.yaml`, turn `[Unreleased]`
+in `CHANGELOG.md` and in `mobile/CHANGELOG.md` into `[0.1.N] - date` (no phone change: write so, D296), and check that README, SECURITY.md and the website say nothing older than the release. SECURITY.md
 names no version number on purpose ("the latest release"), so it never goes stale.
 
 When unsure whether a document is affected, open it and read the part about what changed. A document that is wrong

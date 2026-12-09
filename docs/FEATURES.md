@@ -220,6 +220,7 @@ phone access and pair a phone.
 | **Inbox** | What happened while the app was closed, grouped by day, with waiting questions on top. |
 | **Settings** | Most of the PC's settings, grouped; risky ones need your fingerprint. |
 | **Looks like the PC** | Your desktop character's colours, light or dark. |
+| **Updates and changelog** | Updates itself from GitHub releases (Android asks first). The update card's Changelog shows what the new version changes; Settings › App › Updates › Changelog shows the version you have, offline. |
 
 ## 13. Safety
 

@@ -237,3 +237,21 @@ def test_memory_and_history_commands(stand_in_claude):
     assert "told my brain" in reply
     assert rows[0]["blocked"] and after == []
     assert fixes[0]["meant"] == "Rekha"
+
+
+def test_an_action_finishing_after_its_turn_is_not_written_into_the_next_turn(caplog):
+    """F372 (12-09 20:03): a phone press cut off "play Kesariya" while its song was starting; Claude's tool call ran on,
+    and 4 s later the play was saved in the next turn ("close YouTube"). It is only logged now."""
+    from jarvis.actions.gate import Outcome
+    from jarvis.actions.registry import Action
+    from jarvis.services import learning
+
+    class Conv:
+        current = {"text": "close YouTube"}
+
+    old_turn = {"text": "play Kesariya"}
+    play = Action("music.play", {"query": "kesariya"}, "claude", said="play Kesariya on YouTube")
+    learning.acted(Conv, play, Outcome("done", "Playing Kesariya."), old_turn)
+    assert "actions" not in Conv.current and "after its turn 'play Kesariya' ended" in caplog.text
+    learning.acted(Conv, play, Outcome("done", "Playing Kesariya."), Conv.current)  # its own turn: kept
+    assert Conv.current["actions"] == [{"kind": "music.play", "status": "done", "said": "play Kesariya on YouTube"}]

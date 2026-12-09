@@ -49,6 +49,8 @@ what Jarvis is doing, sends your voice and typing, plays the reply, and signs a 
 | `lib/pairing.dart` | the QR, the check number, saving the PC, the scan screen |
 | `lib/voice.dart` | the mic (16 kHz PCM up) and the reply player (24 kHz PCM down) |
 | `lib/signer.dart` | the fingerprint signer (calls MainActivity.kt) and the approval message |
+| `lib/updates.dart`, `lib/changelog.dart` | updates from GitHub releases (D279); the changelog sheet, from `CHANGELOG.md` packed in or the release's own copy (D296) |
+| `CHANGELOG.md` | what changed in the app in each release; the app shows it (D296). New changes go under Unreleased |
 | `android/app/src/main/kotlin/.../MainActivity.kt` | the Keystore HMAC key behind the fingerprint, the reply player, files, shares |
 | `android/app/src/main/kotlin/.../JarvisWidget.kt`, `TalkTile.kt` | the home-screen widget and the quick-settings tile (v1.32) |
 | `android/app/src/main/kotlin/.../ClipboardSync.kt` | the PC's clipboard on the phone with the app closed: a foreground service, its encrypted details, the boot start (D180) |

@@ -67,11 +67,22 @@ def _describe_close(args: dict) -> str:
     return f"close {args.get('name')}{f' ({titles})' if titles else ''}{where}"
 
 
+def _close_app(args: dict) -> str:
+    """Close an app's windows. A web app with no window of its own (YouTube, Gmail) is closed in Chrome instead:
+    F370 (12-09 20:03): "close YouTube" said "YouTube isn't open" while the song Jarvis had just played kept going in
+    a Chrome tab, because only Omarchy's YouTube web-app window was looked for."""
+    app, workspace = _app(args), str(args.get("workspace") or "")
+    if app.site and not workspace and not apps.windows_of(app):
+        if closed := browser_actions.close_site_tabs(app.site):
+            return f"Closed {closed} {app.name} tab{'s' if closed != 1 else ''} in Chrome."
+    return apps.close_app(app, workspace)
+
+
 register(Spec(
     # D128: closing can lose unsaved work in that app ("loss": asks, or a countdown at "free"); a terminal's running
     # jobs die without asking, so closing one is "floor"
     kind="app.close", title="Close an app", risk="loss", risk_of=lambda a: _close_risk(a),
-    run=lambda a: apps.close_app(_app(a), str(a.get("workspace") or "")),
+    run=_close_app,
     describe=_describe_close,
     args={"name": "app name", "workspace": "only its windows on this workspace (optional)"},
     example={"name": "calculator"},

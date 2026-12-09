@@ -1,7 +1,8 @@
 """Browser actions (v1.20): open a page in the right profile, read it, list tabs and profiles, close Jarvis's tabs.
 
 Importing this module registers them with the gate. They work in your real Chrome through Open Browser Use
-(browser/obu.py), in tabs Jarvis opens itself; your own tabs are only ever listed, never changed or closed.
+(browser/obu.py), in tabs Jarvis opens itself; your own tabs are only listed, never changed, and closed only when you
+ask to close a whole profile (F367) or a site ("close YouTube", F370).
 
     browser.open      {url | query, profile?, workspace?}   a page (or a Google search) in a new Jarvis tab   change
     browser.read      {elements?}               the Jarvis tab's text (or its numbered elements)  read
@@ -9,6 +10,7 @@ Importing this module registers them with the gate. They work in your real Chrom
     browser.history   {words?, profile?}        pages visited, newest first (F289)                read
     browser.profiles  {}                        your profiles and which are connected             read
     browser.close     {profile?, all?}          close the tabs Jarvis opened (all: every tab)     change
+    (close_site_tabs: "close YouTube" closes that site's tabs, F370; called by app.close, not an action itself)
     browser.setup     {profile, page}           D245: a window of that profile on the extension's store page
     browser.whatsapp_host {}                    F331: register the WhatsApp extension's host (setup.py --whatsapp)
                                                 ("store"), chrome://extensions or WhatsApp Web          change
@@ -438,6 +440,40 @@ def _close_profile(directory: str, name: str) -> str:
         raise RuntimeError(f"Closed {closed} of {len(tabs)} tabs in the {name} profile; the rest didn't close")
     kept = " WhatsApp stays open." if len(tabs) < len(every) else ""
     return f"Closed all {closed} tab{'s' if closed != 1 else ''} in the {name} profile.{kept}"
+
+
+def on_site(url: str, site: str) -> bool:
+    """Is this address on the site or one of its subdomains? ("music.youtube.com" is on "youtube.com")"""
+    host = (urlsplit(url).hostname or "").lower()
+    return bool(site) and (host == site or host.endswith("." + site))
+
+
+def close_site_tabs(site: str) -> int:
+    """F370 (12-09 20:03): close every tab on this site in every connected Chrome profile; how many were closed.
+    "Close YouTube" meant the tab the song played in, but only Omarchy's YouTube web-app window was looked for.
+    WhatsApp Web is never closed here: the WhatsApp assistant reads through it (D204). A profile that doesn't
+    answer is skipped; with no browser link at all, nothing is closed (0)."""
+    if site == "web.whatsapp.com":
+        return 0
+    try:
+        live = [str(row["directory"]) for row in obu.connected()]
+    except obu.Unavailable:
+        return 0
+    closed = 0
+    for directory in live:
+        try:
+            tabs = [t for t in obu.user_tabs(directory) if on_site(str(t.get("url") or ""), site)]
+        except obu.Unavailable:
+            continue
+        for tab in tabs:
+            try:  # Page.close, as the tab's own X does
+                obu.cdp(directory, int(tab["id"]), "Page.close", timeout=5)
+                closed += 1
+            except (obu.Unavailable, KeyError, ValueError):  # gone already
+                continue
+            if CURRENT["profile"] == directory and CURRENT["tab"] == int(tab["id"]):  # Jarvis's own tab went too
+                CURRENT.update(profile=None, tab=None)
+    return closed
 
 
 # ---------- browser setup (D245: the web UI's Browser setup buttons) ----------

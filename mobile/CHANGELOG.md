@@ -1,0 +1,41 @@
+# Phone app changelog
+
+What changed in the Android app in each release (D296). The app shows this file: the notes of the version you have
+in Settings › App › Updates › Changelog, and the notes of a newer release on the update card before you install it.
+Changes to Jarvis on the PC are in the main [CHANGELOG.md](../CHANGELOG.md).
+
+How to write it: one `## [version] - date` per release, then `### Added`, `### Changed` or `### Fixed`, then one
+`- ` line per change in plain words (a line may go on, indented by two spaces; `**bold**` works). New changes go
+under `## [Unreleased]`, which becomes the release's version when it is published. The app never shows Unreleased.
+
+## [Unreleased]
+
+## [0.1.44] - 2026-12-10
+
+### Added
+- **A changelog in the app:** the update card has a Changelog button that shows what is new before you install, and
+  Settings › App › Updates › Changelog shows what changed in the version you have and the ones before it.
+
+## [0.1.43] - 2026-12-09
+
+### Changed
+- No changes to the phone app; it is rebuilt with the same version as Jarvis on the PC.
+
+## [0.1.42] - 2026-12-08
+
+### Added
+- **The app updates itself:** a new release shows on Home and in Settings › App › Updates. Update downloads it,
+  checks it and opens Android's installer (Android asks first); your pairing and settings stay. From GitHub is the
+  fallback.
+- **Rename the assistant** from the phone (You › Profile & look); the app shows the new name everywhere.
+
+### Changed
+- **Settings regrouped:** You, Talking, Your day, Connected, Safety and App, in the same look. Gender is a dropdown.
+- **The dark look is grey-black,** not bluish; each character keeps its own accent colour.
+- The calendars can be set from Settings › Your day.
+
+## [0.1.29] - 2026-12-06
+
+### Added
+- **The first public release of the app:** talk or type to Jarvis, browse and send files, get screenshots of the PC,
+  and approve risky actions with your fingerprint.

@@ -9,7 +9,8 @@
     match("open claude code in jarvis")        -> ("agent.start", {"agent": "claude code", "project": "jarvis"})
     match("open claude code on workspace 2")   -> ("agent.start", {"agent": "claude code", "workspace": "2"})
                                                   (no project: your home folder, F203)
-    match("stop codex"), match("close that job"), match("connect me to claude code"), match("back to jarvis")
+    match("stop codex"), match("close that job"), match("close claude code") (F371, the name alone),
+    match("connect me to claude code"), match("back to jarvis")
     match("option 2"), match("pick the second one") -> ("agent.answer", {"choice": "2"})  only while an agent's
                                                   question was just said (F212); other words go to the coding desk
     match("ask the agent to check this issue") -> None: "this issue" is something said before (F213), so the
@@ -65,8 +66,11 @@ _AND_TASK = re.compile(r" (?:and|then|and then) (?:ask|tell|get|have) it (?:to )
 # F189: words that make "open claude code in <X>" more than one request, or not a project at all
 _SECOND = re.compile(r"\b(?:and|then|also|workspace|open|start|claude code|codex)\b")
 _STOP = re.compile(rf"(?:stop|interrupt|pause) {_AGENT}{_HINT}")
-_CLOSE = re.compile(rf"close (?:the |that |this |my )?(?:{_KIND} )?(?:coding )?(?:job|session|agent tab)"
-                    rf"(?: in (?:the |my )?(.+?))?")
+# F371 (12-09 20:05): "close claude code" (the agent's name alone) went to app.close, which looked for Omarchy's own
+# Claude Code launcher window, said "isn't open", and left the job Jarvis had started running. The name alone is
+# the job too; agent.close only ever closes a job Jarvis started, so the owner's own session stays safe
+_CLOSE = re.compile(rf"close (?:the |that |this |my )?(?:{_KIND}(?: (?:coding )?(?:job|session|agent tab|window|tab))?|"
+                    rf"(?:coding )?(?:job|session|agent tab))(?: in (?:the |my )?(.+?))?")
 _TALK = re.compile(rf"(?:connect me to|talk to|let me talk to|put me through to) {_AGENT}{_HINT}")
 # "back to Jarvis": normalise drops the name, so "back to" is what arrives
 # F212: the owner's pick after Jarvis said an agent's question and its numbered choices

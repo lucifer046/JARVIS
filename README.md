@@ -195,7 +195,8 @@ works on your home Wi-Fi straight away. **Only using it on the same Wi-Fi? You'r
 on mobile data or another Wi-Fi, set up Tailscale (7c and 7d).
 
 **Updates:** the app updates itself. When a new release is out, it shows **Update** on Home (and in Settings → App →
-Updates); tap it and Android asks you to confirm. Your pairing and settings stay.
+Updates); **Changelog** beside it shows what the new version changes. Tap Update and Android asks you to confirm. Your
+pairing and settings stay.
 
 #### 7c. Tailscale on the PC
 

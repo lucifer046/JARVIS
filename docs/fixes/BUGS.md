@@ -6,6 +6,45 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER AND THE LOGS, 2026-12-09 evening (from the phone, 20:03 to 20:05)
+
+### F370 — "Close YouTube" said "YouTube isn't open" while the song played on in Chrome · fixed 2026-12-09
+- **Seen:** 20:03 "open YouTube on workspace 2 in my personal profile and play Kesariya" played the song in a Chrome
+  tab. "Close YouTube" (twice, 20:03:41 and 20:03:52) ran `app.close` and answered "YouTube isn't open."; the song
+  kept playing.
+- **Cause:** "YouTube" is also Omarchy's YouTube web app (its own window). `app.close` looked only for that window;
+  the song Jarvis plays is in an ordinary Chrome tab (`music.play`), so nothing was found.
+- **What changed:** when a web app has no window of its own, `app.close` closes its site's tabs (and subdomains, so
+  YouTube Music too) in every connected Chrome profile, through `Page.close` as F367 does. WhatsApp Web is never
+  closed this way (D204). With no such tab either, it still says "isn't open".
+- **Files:** `jarvis/actions/desktop.py`, `jarvis/actions/browser.py`, `tests/test_music.py`.
+- **Test:** `test_music.py` "close youtube closes its chrome tabs when the web app isn't open".
+
+### F371 — "Switch to workspace 2 and close Claude Code" left the Claude Code job running · fixed 2026-12-09
+- **Seen:** 20:04 Jarvis started Claude Code in the Jarvis folder on workspace 2. 20:05 "switch to workspace 2 and
+  close claude code" switched, then asked and ran `app.close` "Claude Code", which did nothing; the job stayed in
+  `agents.json`.
+- **Cause:** the agent rule for closing needed "job", "session" or "agent tab" after the name. "close claude code"
+  fell through to the app rule, which found Omarchy's own Claude Code launcher (not open) instead of Jarvis's job.
+- **What changed:** "close claude code" / "close codex" (the name alone, or with "window" / "tab") is `agent.close`.
+  It still closes only a job Jarvis started; the owner's own session is left open with a reason. Plain "close
+  claude" stays the Claude desktop app.
+- **Files:** `jarvis/brain/fastpath/agent_rules.py`, `tests/test_agent_jobs.py`.
+- **Test:** `test_agent_jobs.py` two new rule rows, "switch and close claude code closes the job not an app".
+
+### F372 — A song started by a turn that was cut off was saved in the next turn · fixed 2026-12-09
+- **Seen:** the "play Kesariya" turn was saved with "On it." and only the workspace switch; its `music.play` (done at
+  20:03:42) was saved in the next turn, "close YouTube", which never played anything. The log line said
+  `tool web (None)`.
+- **Cause:** a new press on the phone at 20:03:38 cut off the play turn (as it should). But Claude's tool calls run
+  outside the turn's task, so the play went on, and when it finished `learning.acted` wrote it into whatever turn
+  was current: the next one.
+- **What changed:** a brain's tool step remembers the turn it began in. An action that finishes after that turn has
+  ended is logged ("… finished after its turn ended") and still counts for "close it", but is not added to the turn
+  now running.
+- **Files:** `jarvis/services/brain_turn.py`, `jarvis/services/learning.py`, `tests/test_learning.py`.
+- **Test:** `test_learning.py` "an action finishing after its turn is not written into the next turn".
+
 ## FROM THE OWNER AND THE LOGS, 2026-12-09 afternoon (a voice session, 14:03 to 14:38, and the shutdown after it)
 
 ### F364 — "Close all the apps and shut down my computer" took 28 s · fixed 2026-12-09

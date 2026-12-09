@@ -78,3 +78,36 @@ def test_claude_can_play_a_song_and_youtube_music_tabs_count_as_the_player(monke
     monkeypatch.setattr(obu, "connected", lambda: [{"directory": "Default"}])
     monkeypatch.setattr(obu, "user_tabs", lambda d: [{"id": 4, "url": "https://music.youtube.com/watch?v=abc"}])
     assert skills.youtube_tab() == ("Default", 4)
+
+
+def test_close_youtube_closes_its_chrome_tabs_when_the_web_app_isnt_open(monkeypatch):
+    """F370 (12-09 20:03): "close YouTube" said "YouTube isn't open" while the song kept playing in a Chrome tab: only
+    Omarchy's YouTube web-app window was looked for. Its tabs (YouTube Music too) are closed now, in every connected
+    profile; other tabs and WhatsApp Web stay."""
+    from jarvis.actions import desktop  # noqa: F401 (registers app.close)
+    from jarvis.hands import apps
+
+    youtube = apps.App("YouTube", "YouTube", "omarchy-launch-webapp https://youtube.com/", set(), "youtube.com")
+    monkeypatch.setattr(apps, "find", lambda name: youtube if name.lower() == "youtube" else None)
+    monkeypatch.setattr(apps, "windows_of", lambda app: [])  # no web-app window
+    tabs = {"Default": [{"id": 4, "url": "https://www.youtube.com/watch?v=abc"},
+                        {"id": 5, "url": "https://mail.example.com/"}],
+            "Profile 1": [{"id": 7, "url": "https://music.youtube.com/watch?v=xyz"},
+                          {"id": 8, "url": "https://notyoutube.com/"}]}
+    monkeypatch.setattr(obu, "connected", lambda: [{"directory": d} for d in tabs])
+    monkeypatch.setattr(obu, "user_tabs", lambda d: list(tabs[d]))
+
+    def page_close(directory, tab, method, params=None, timeout=15.0):
+        assert method == "Page.close"
+        tabs[directory] = [t for t in tabs[directory] if t["id"] != tab]
+        return {}
+
+    monkeypatch.setattr(obu, "cdp", page_close)
+    music.browser.CURRENT.update(profile="Default", tab=4)  # the tab Jarvis played the song in
+    assert registry.get("app.close").run({"name": "YouTube"}) == "Closed 2 YouTube tabs in Chrome."
+    assert tabs == {"Default": [{"id": 5, "url": "https://mail.example.com/"}],
+                    "Profile 1": [{"id": 8, "url": "https://notyoutube.com/"}]}
+    assert music.browser.CURRENT == {"profile": None, "tab": None}
+    # nothing on the site anywhere: said plainly, as before
+    assert registry.get("app.close").run({"name": "YouTube"}) == "YouTube isn't open."
+    assert music.browser.close_site_tabs("web.whatsapp.com") == 0  # D204: never WhatsApp Web
