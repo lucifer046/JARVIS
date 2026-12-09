@@ -4,6 +4,8 @@
 ///   appUpdates.check();               // at start and back in front (at most every 6 hours; force: Settings' button)
 ///   UpdateSlip()                      // Home's card while one is ready: Later, Update (or Try again, From GitHub)
 ///   UpdatesSection()                  // Settings › App › Updates: the version, Check for updates, the card
+///   appUpdates.whatsNew()             // D296: the release's changelog since this version (the card's Changelog)
+///   appUpdates.installedNotes()       // D296: this app's own changelog (Settings' Changelog), offline
 ///
 /// Where it comes from: the latest release of the project on GitHub, its `jarvis-android-arm64.apk` and that file's
 /// `.sha256`. The release is found by GitHub's website, not its API: `github.com/…/releases/latest` redirects to the
@@ -26,6 +28,7 @@ import 'package:crypto/crypto.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'android.dart';
+import 'changelog.dart';
 import 'controls.dart';
 import 'icons.dart';
 import 'settings.dart' show Group, ReadOnlyRow;
@@ -96,6 +99,22 @@ class AppUpdates extends ChangeNotifier {
   Future<Map<String, dynamic>> Function() fetchLatest = _fetchLatest;
   Future<void> Function(String url, File target, void Function(double) onProgress) download = _download;
   Future<String> Function(String url) fetchText = _fetchText;
+  Future<String> Function() bundled = bundledChangelog; // the changelog packed into this app
+
+  /// D296: what the release found brings, from that release's own changelog on GitHub: every version newer than this
+  /// app, up to it, newest first. Read when the card's Changelog button is tapped, not at every check.
+  Future<List<VersionNotes>> whatsNew() async {
+    final r = release;
+    if (r == null) return const [];
+    return notesBetween(parseChangelog(await fetchText(changelogUrl(r.version))), version, r.version);
+  }
+
+  /// D296: this app's own changelog (packed into it, so it works offline): its version and the ones before it. A
+  /// development build has no version, so it shows them all.
+  Future<List<VersionNotes>> installedNotes() async {
+    final notes = parseChangelog(await bundled());
+    return version.isEmpty ? notes : notesBetween(notes, '0', version);
+  }
 
   /// Ask GitHub for the latest release, at most every [checkEvery] unless [force]d. Quiet on failure (no network):
   /// only Settings' button says why.
@@ -284,8 +303,8 @@ Future<void> _download(String url, File target, void Function(double) onProgress
 // ---------- what you see ----------
 
 /// Home's card while an update is ready, in ApprovalSlip's shape with the accent instead of the amber: what is new,
-/// then Later and Update; a progress line while it downloads; what went wrong, Try again and From GitHub after a
-/// failure.
+/// a Changelog button (D296: that release's notes), then Later and Update; a progress line while it downloads; what
+/// went wrong, Try again and From GitHub after a failure.
 class UpdateSlip extends StatelessWidget {
   const UpdateSlip({super.key, this.updates});
   final AppUpdates? updates; // tests give their own; the app uses [appUpdates]
@@ -335,6 +354,10 @@ class UpdateSlip extends StatelessWidget {
                     backgroundColor: look.cream3)),
               ] else ...[
                 const SizedBox(height: 13),
+                // D296: what this update changes, before you install it
+                PressButton(label: 'Changelog', icon: AppIcons.notes, height: 40, onTap: () => showChangelog(context,
+                    title: "What's new in ${r.version}", load: u.whatsNew, failed: "Couldn't load the changelog from GitHub")),
+                const SizedBox(height: 10),
                 Row(children: [
                   if (u.state == UpdateState.failed)
                     Expanded(child: PressButton(label: 'From GitHub', height: 44, onTap: () => u.fromGitHub(context)))
@@ -356,7 +379,8 @@ class UpdateSlip extends StatelessWidget {
 /// The version as shown ("0.1.40", or "a development build").
 String get appVersionShown => appVersion.isEmpty ? 'a development build' : appVersion;
 
-/// The Updates section's first group: this app's version, and a Check for updates key with what it found.
+/// The Updates section's first group: this app's version, a Check for updates key with what it found, and the
+/// Changelog of the version you have (D296).
 class UpdateRow extends StatelessWidget {
   const UpdateRow({super.key, this.updates});
   final AppUpdates? updates;
@@ -369,6 +393,10 @@ class UpdateRow extends StatelessWidget {
           ReadOnlyRow(label: 'Version', value: appVersionShown, why: 'Updates come from GitHub; Android asks first'),
           PressButton(label: u.checking ? 'Checking…' : 'Check for updates', icon: AppIcons.refresh, height: 44,
               busy: u.checking, onTap: () => u.check(force: true)),
+          const SizedBox(height: 8),
+          // D296: what changed in the version you have (and before), from the copy inside the app
+          PressButton(label: 'Changelog', icon: AppIcons.notes, height: 44, onTap: () => showChangelog(context,
+              title: 'Changelog', load: u.installedNotes, mine: u.version)),
           if (u.said.isNotEmpty)
             Padding(padding: const EdgeInsets.only(top: 8),
                 child: Text(u.said, style: TextStyle(fontSize: 13, color: look.ink2))),

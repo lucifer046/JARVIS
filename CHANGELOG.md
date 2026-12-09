@@ -6,6 +6,8 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 ## [Unreleased]
 
 ### Added
+- **The phone app has a changelog:** the update card's Changelog button shows what the new version changes before
+  you install it, and Settings → App → Updates → Changelog shows what changed in the version you have.
 - **"Open the control panel"** by voice opens the web UI (also *"open the dashboard on settings"*). Before, only
   Super+Shift+J and `python run.py ui` could.
 - **"Close my work profile"** closes every tab of that Chrome profile, one by one, so its window closes. Before,
@@ -19,14 +21,14 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 - **Asking Claude Code about "the problem you just found" works.** The coding agents' brain now hears what the
   main brain said just before, and the other way round.
 - The history of a close-all said "close nothing" after the windows had closed; it keeps the words said first.
-
-## [0.1.43] - 2026-12-09
 - **"Close YouTube" closes the YouTube tab** a song is playing in. Before, it looked only for the YouTube web-app
   window and said "YouTube isn't open".
 - **"Close Claude Code" closes the Claude Code job Jarvis started.** Before, it looked for an app of that name and
   left the job running.
 - An action that finished after its request was cut off (a new press on the phone) was saved in the next request's
   history; it is only logged now.
+
+## [0.1.43] - 2026-12-09
 
 ### Added
 - **A website** at lucifer046.github.io/JARVIS: a home page with the demo videos and the main features, and a page

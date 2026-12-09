@@ -85,6 +85,10 @@ flutter:
         - asset: fonts/Inter-Bold.ttf
           weight: 700
 
+  # D296: the phone app's own changelog, shown in Settings › App › Updates › Changelog (works offline)
+  assets:
+    - CHANGELOG.md
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

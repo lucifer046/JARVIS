@@ -635,6 +635,10 @@ file and opens Android's installer; the first time Android asks you to allow ins
 settings stay. If it can't, From GitHub opens the download in your browser with the steps. Settings › App › Updates
 shows the app's version and has Check for updates.
 
+**Changelog.** Before you update, the update card's **Changelog** shows what the new version changes in the app (and
+in any version you skipped), read from the release on GitHub. After it is installed, Settings › App › Updates ›
+**Changelog** shows the changes of the version you have and the ones before it; it works offline.
+
 ### Calendars and meeting reminders
 
 Add each Google Calendar in Settings → Day → Calendars: pick its Chrome profile (Work, Study) and paste its secret
