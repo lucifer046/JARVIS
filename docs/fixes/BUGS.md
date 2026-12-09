@@ -6,6 +6,76 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER AND THE LOGS, 2026-12-09 afternoon (a voice session, 14:03 to 14:38, and the shutdown after it)
+
+### F364 — "Close all the apps and shut down my computer" took 28 s · fixed 2026-12-09
+- **Seen:** 14:38:21 the close-all countdown; the windows were gone in about a second, yet the action finished only at
+  14:38:46 and the PC shut down after that.
+- **Cause:** after the windows close, F209 waits for each app to quit by itself before the shutdown, up to 15 s.
+  Chrome never does: it keeps running for its background apps. So every close-all with Chrome open waited the full
+  15 s, then (F335) asked Chrome to quit and waited again.
+- **What changed:** the wait for an app to quit by itself is 1 s (`QUIT_ALONE_S`); then it is asked to quit
+  (SIGTERM, as at a logout: Chrome still saves its tabs, so F209 stays fixed) and given up to 10 s. The shutdown
+  follows as soon as it has quit, a few seconds in all.
+- **Files:** `jarvis/actions/desktop.py`, `tests/test_hands_windows.py`.
+- **Test:** `test_hands_windows.py` "close all then shutdown asks a lingering app to quit within seconds" (real waits).
+
+### F365 — At the shutdown Jarvis did not stop within the system's 2 s and was killed · fixed 2026-12-09
+- **Seen:** the system journal: 14:38:47 "Stopping Jarvis voice assistant", 14:38:49 "State 'stop-sigterm' timed
+  out. Killing." Jarvis's own log has no line at all from the stop (normally "jarvis stopped in 0.0 s").
+- **Cause:** the sound server (PipeWire) stops at the same moment as Jarvis. The stop closes the speaker's stream
+  on the event loop; a close that hangs on a sound server going away blocks the loop, so no time limit
+  (`stop_step`) can fire and nothing more is logged.
+- **What changed:** the speaker's stream is closed in its own thread and given 1 s (`CLOSE_WAIT_S`); a stuck close is
+  left behind with a warning. The signal is logged at once ("stop asked (SIGTERM)"), so a stop the system has to
+  kill still shows that it began.
+- **Files:** `jarvis/audio/output.py`, `main.py`, `tests/test_tts.py`.
+- **Test:** `test_tts.py` "a sound server that hangs cannot hold up the stop".
+
+### F366 — The coding desk did not know what Jarvis had said just before ("I don't have that earlier message") · fixed 2026-12-09
+- **Seen:** 14:34 "open the control panel" was answered by Haiku: "I can't find a web control panel among my
+  actions". 14:35 "ask Claude Code to check the problem you just found" went to the coding desk, which answered
+  "I don't have that earlier message about the web UI command, could you repeat it?"
+- **Cause:** the coding desk is its own Claude process (D182) and sees only its own conversation. D226 tells Haiku
+  and Sonnet what the other answered, but the coding desk was left out of it.
+- **What changed:** the coding desk is part of D226's handover both ways: on its next request it is told, once, the
+  last answers of Haiku and Sonnet, and they are told its answers.
+- **Files:** `jarvis/brain/orchestrator.py`, `tests/test_failover.py`.
+- **Test:** `test_failover.py` "the coding desk hears what the other models answered and tells them".
+
+### F367 — "Close my work profile" closed only the one tab Jarvis had opened · fixed 2026-12-09
+- **Seen:** 14:32 Jarvis opened Gmail in the Work profile; 14:33 "close my work profile" answered "I've closed the
+  work profile tab": the Gmail tab only. The other tabs and the window stayed.
+- **Cause:** `browser.close` closes only the tabs Jarvis opened (browser control never touches your own tabs).
+  There was no way to close a whole profile.
+- **What changed (D295):** `browser.close` with `all` closes every tab of the named profile one by one (CDP
+  `Page.close`), so Chrome closes that profile's window when the last one goes; WhatsApp Web stays open, because the
+  WhatsApp assistant reads through it. "close my work profile", "close Chrome in my work profile" and "close all
+  the tabs in my work profile" reach it without a model; Claude's browser tool has `all` too. Checked live: a test
+  tab opened and closed through `Page.close`.
+- **Files:** `jarvis/actions/browser.py`, `jarvis/brain/fastpath/web_rules.py`, `jarvis/brain/claude/schemas.py`,
+  `jarvis/brain/claude/tools.py`, `tests/test_browser.py`.
+- **Test:** `test_browser.py` "closing a whole profile closes every tab one by one but WhatsApp", three new rule rows.
+
+### F368 — No voice command opened the web UI ("I can't find a web control panel") · fixed 2026-12-09
+- **Seen:** 14:34 "open web UI control panel of Jarvis" got "I can't find a web control panel for Jarvis among my
+  actions"; `find_action` found nothing.
+- **Cause:** the web UI opened only from Super+Shift+J, `python run.py ui` and the bar panel's button; there was no
+  action for it.
+- **What changed (D295):** a `ui.open` action (`view`, an optional page) that the daemon connects to the same opener
+  as `run.py ui`; fast-path words "open the control panel / web UI / dashboard (of Jarvis) (on settings)".
+- **Files:** `jarvis/actions/builtin.py`, `jarvis/brain/fastpath/system_rules.py`, `main.py`, `tests/test_actions.py`.
+- **Test:** `test_actions.py` "the control panel opens by voice".
+
+### F369 — The history said "close nothing (no windows open)" for a close-all that closed two windows · fixed 2026-12-09
+- **Seen:** the 14:38 turn's action was saved as "close nothing (no windows open) and then shut down the computer";
+  Jarvis had said "Close 2 windows on 2 workspaces (Claude, Chrome) and then shut down".
+- **Cause:** the turn's history described the action again after it ran, when the windows were already gone.
+- **What changed:** the gate keeps the words it said or asked (`Action.said`), and the history saves those.
+- **Files:** `jarvis/actions/registry.py`, `jarvis/actions/gate.py`, `jarvis/services/learning.py`,
+  `tests/test_hands_windows.py`.
+- **Test:** `test_hands_windows.py` "the history keeps the close-all words said before it ran".
+
 ## FROM THE OWNER AND THE LOGS, 2026-12-09 (browser control: "the extension isn't connected")
 
 ### F362 — Every browser task failed after a restart: a test run had pointed Chrome at a program in /tmp · fixed 2026-12-09

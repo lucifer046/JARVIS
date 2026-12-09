@@ -80,6 +80,9 @@ class FakeOBU:
                 result = {"result": {"value": value}}
             elif method == "Accessibility.getFullAXTree":
                 result = {"nodes": AX_NODES}
+            elif method == "Page.close":  # F367: the tab's own X
+                tab = int(args[args.index("--tab-id") + 1])
+                self.user[directory] = [t for t in self.user[directory] if t["id"] != tab]
         return 0, json.dumps({"jsonrpc": "2.0", "id": "cli-1", "result": result}), ""
 
 
@@ -562,6 +565,22 @@ def test_tabs_are_named_by_profile_and_close_only_closes_jarvis_tabs(chrome):
     assert chrome.tabs["Default"] == [] and chrome.user["Default"]  # the owner's tab is still there
 
 
+def test_closing_a_whole_profile_closes_every_tab_one_by_one_but_whatsapp(chrome):
+    """F367 (12-09 14:33): "close my Work profile" closed only the Gmail tab Jarvis had opened. Every tab of the
+    profile is now closed (so Chrome closes its window), except WhatsApp Web, which the assistant reads through."""
+    chrome.connected = {"Default", "Profile 1"}
+    chrome.user["Profile 1"] = [{"id": 2, "title": "Sheets"}, {"id": 3, "title": "Inbox", "url": "https://mail.x"}]
+    chrome.user["Default"].append({"id": 4, "title": "WhatsApp", "url": "https://web.whatsapp.com/"})
+    said = registry.get("browser.close").run({"profile": "work", "all": True})
+    assert said == "Closed all 2 tabs in the Work profile."
+    assert chrome.user["Profile 1"] == []
+    said = registry.get("browser.close").run({"profile": "personal", "all": True})
+    assert said == "Closed all 1 tab in the Personal profile. WhatsApp stays open."
+    assert [t["id"] for t in chrome.user["Default"]] == [4]
+    described = registry.get("browser.close").describe({"profile": "Work", "all": True})
+    assert described == "close every tab in the Work profile"
+
+
 def test_profiles_lists_every_browser_and_the_default(chrome):
     text = registry.get("browser.profiles").run({})
     assert "Personal (connected)" in text and "Study (no OBU)" in text and "Default for requests: Personal." in text
@@ -584,6 +603,9 @@ def test_a_window_is_named_by_its_profile(chrome):
     ("list my browser profiles", ("browser.profiles", {})),
     ("what tabs are open", ("browser.tabs", {})),
     ("close the tabs you opened", ("browser.close", {})),
+    ("close my work profile", ("browser.close", {"profile": "work", "all": True})),  # F367
+    ("close chrome in my work profile", ("browser.close", {"profile": "work", "all": True})),
+    ("close all the tabs in my work profile", ("browser.close", {"profile": "work", "all": True})),
     ("open the readme.md", None),  # a file, not Moldova's .md domain
 ])
 def test_browser_rules(said, expected):

@@ -304,14 +304,14 @@ More: [User manual → Troubleshooting](docs/USER-MANUAL.md#18-troubleshooting).
 2. **Do something:** *"open Files"*, then *"close it"*. Jarvis remembers what "it" was.
 3. **Ask something hard:** *"explain how a transformer works, step by step"*.
 4. **Take it back:** *"volume 20"*, then *"undo"*.
-5. **Look around:** **Super+Shift+J** opens the web UI. Click the Jarvis icon in the bar for the quick panel.
+5. **Look around:** **Super+Shift+J** (or saying *"open the control panel"*) opens the web UI. Click the Jarvis icon in the bar for the quick panel.
 
 | Key | Does |
 |---|---|
 | **Super+Z** | talk (press again to send) |
 | **Super+A** | stop everything |
 | **Super+Y** | yes to Jarvis's question |
-| **Super+Shift+J** | open the web UI |
+| **Super+Shift+J** | open the web UI (by voice: *"open the control panel"*) |
 | **Super+Shift+R** | open or close the answer reader |
 
 Change any of them in the web UI → **Jarvis → Shortcuts**. Everything else, with a list of things to say: the

@@ -197,6 +197,40 @@ def test_each_model_is_told_what_the_other_answered(monkeypatch):
     assert orchestrator._untold("claude") == ""
 
 
+def test_the_coding_desk_hears_what_the_other_models_answered_and_tells_them(monkeypatch):
+    """F366 (12-09 14:34-14:35): Haiku answered "there is no voice command for the control panel"; "ask Claude Code
+    to check that problem" went to the coding desk, which said it didn't have that earlier message. The desk is now
+    told the others' answers, once, and they are told its answers."""
+    told = []
+
+    class FakeBrain:
+        def __init__(self, name):
+            self.name, self.recent = name, []
+
+        async def ask(self, text, snapshot="", picture=None, carry="", effort=""):
+            """Note what came along; answer with its own name."""
+            told.append((self.name, carry))
+            self.recent.append((text, f"{self.name} says {text}"))
+            yield ("done", {})
+
+    brains = {name: FakeBrain(name) for name in ("claude", "sonnet", "coding")}
+    monkeypatch.setattr(orchestrator, "_brain", brains.get)
+    monkeypatch.setattr(orchestrator, "snapshot", lambda text: "")
+    monkeypatch.setattr(orchestrator, "coding_snapshot", lambda text: "")
+    orchestrator.fresh()
+
+    async def scenario():
+        for provider, text in (("claude", "open the control panel"), ("coding", "ask Claude Code about it"),
+                               ("coding", "close it"), ("claude", "what did it find")):
+            async for _ in orchestrator._ask(provider, text, None, None):
+                pass
+    asyncio.run(scenario())
+    assert "claude says open the control panel" in told[1][1] and told[1][0] == "coding"
+    assert told[2] == ("coding", "")  # told once
+    assert "coding says ask Claude Code about it" in told[3][1] and "coding says close it" in told[3][1]
+    orchestrator.fresh()
+
+
 def test_sonnet_off_for_questions_still_does_its_other_work(monkeypatch):
     """question_model = haiku: no question or escalation goes to Sonnet; brain.sonnet alone decides research and the
     screen agent's second look, and the other way round."""

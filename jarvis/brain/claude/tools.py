@@ -296,7 +296,8 @@ def _browser(a: dict):
         return ("browser.history", {**({"words": a["query"]} if a.get("query") else {}),
                                     **({"profile": a["profile"]} if a.get("profile") else {})})
     return (f"browser.{a['op']}", {k: a[k] for k in ("url", "query", "profile", "elements", "n", "target", "mark", "x",
-                                                      "y", "text", "submit", "key", "direction", "new_tab") if k in a})
+                                                      "y", "text", "submit", "key", "direction", "new_tab", "all")
+                                   if k in a})
 
 
 def _web(a: dict):

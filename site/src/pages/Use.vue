@@ -8,7 +8,7 @@
     <li class="panel"><span class="n">2</span><h3>Do something</h3><p>"open Files", then "close it". Jarvis remembers what "it" was.</p></li>
     <li class="panel"><span class="n">3</span><h3>Ask something hard</h3><p>"explain how a transformer works, step by step".</p></li>
     <li class="panel"><span class="n">4</span><h3>Take it back</h3><p>"volume 20", then "undo".</p></li>
-    <li class="panel"><span class="n">5</span><h3>Look around</h3><p>Super+Shift+J opens the web UI; the bar icon opens the quick panel.</p></li>
+    <li class="panel"><span class="n">5</span><h3>Look around</h3><p>Super+Shift+J or "open the control panel" opens the web UI; the bar icon opens the quick panel.</p></li>
   </ol>
 
   <div class="grid two">

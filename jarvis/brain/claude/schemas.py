@@ -137,7 +137,7 @@ TOOLS = [
            "tag": STR, "old": STR, "new": STR}, ["op"]),
     _tool("browser", "The user's real Chrome. Pages open in tabs Jarvis opens itself; op result (and the web tool's "
           "search) also work on the tab in front of Chrome, even one the user opened (YouTube results: 'play the "
-          "second result' = op result n 2, which starts the video). The user's tabs are never closed. "
+          "second result' = op result n 2, which starts the video). The user's tabs are closed only by op close all. "
           "op open = a web page (url, e.g. github.com) or a Google search (query), in the profile they name "
           "(profile: Personal, Work, Study …; leave out for their default); 'open Chrome (in Work)' with no site "
           "named = op open with NO url and NO query (a plain Chrome window; never add google.com); a Jarvis tab "
@@ -149,7 +149,9 @@ TOOLS = [
           "first (query = words of the title or address, e.g. meet.google.com for 'the latest Meet I joined': then op "
           "open that address in the profile shown in [ ]; use it instead of opening the History page unless they ask "
           "to SEE it: url chrome://history); a profile is only ever one of op profiles' names: never a label read off "
-          "the screen (Chrome calls some accounts School or Work by itself); op close = close the tabs Jarvis opened. "
+          "the screen (Chrome calls some accounts School or Work by itself); op close = close the tabs Jarvis opened; "
+          "'close my Work profile' / 'close Chrome in Work' = op close, all=true, profile (every tab of it, one by "
+          "one, so its window closes). "
           "Acting on the page, one step at a time: op result (n: 1 = first result, -1 = last; the fast way for "
           "'open the first result'); op click (target = the item number from read elements, or words from its label; "
           "or mark = a box number from look; or x, y "
@@ -165,7 +167,7 @@ TOOLS = [
                        "scroll", "back", "look", "recipe_save", "recipe_run", "recipes", "recipe_forget"), "name": STR,
            "url": STR, "query": STR, "profile": STR, "elements": BOOL, "n": NUM, "target": STR, "mark": NUM,
            "x": NUM, "y": NUM, "text": STR, "submit": BOOL, "key": STR, "direction": _enum("up", "down"),
-           "new_tab": BOOL},
+           "new_tab": BOOL, "all": BOOL},
           ["op"]),
     _tool("routine", "Routines and system services: op briefing (the morning briefing), op wrapup (the evening "
           "wrap-up), op scene_save (name, steps = instant commands like 'do not disturb on, go to workspace 3, open "

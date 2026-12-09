@@ -46,6 +46,29 @@ def test_speaker_plays_in_order_and_stop_is_instant():
     asyncio.run(scenario())
 
 
+def test_a_sound_server_that_hangs_cannot_hold_up_the_stop(monkeypatch):
+    """F365 (12-09 14:38): at a shutdown PipeWire stops with Jarvis; a stream close that hangs on it held the
+    whole stop until systemd killed Jarvis. The close is given CLOSE_WAIT_S in its own thread."""
+    import threading
+    import time
+
+    from jarvis.audio import output
+
+    release = threading.Event()
+
+    class StuckStream:
+        def close(self):
+            release.wait(5)  # a sound server that never answers
+
+    monkeypatch.setattr(output, "CLOSE_WAIT_S", 0.2)
+    speaker = Speaker(rate=1000)
+    speaker.stream = StuckStream()
+    started = time.monotonic()
+    speaker.close()
+    assert time.monotonic() - started < 1 and speaker.stream is None
+    release.set()
+
+
 def test_earcons_are_short_and_click_free():
     for name in EARCONS:
         sound = earcon(name)

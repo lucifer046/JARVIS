@@ -32,6 +32,9 @@ class Action:
     kind: str  # e.g. "jarvis.setting", "system.notify", "shell.run"
     args: dict = field(default_factory=dict)
     origin: str = "cli"  # voice | text | ui | cli | overlay | remote:<device>
+    # F369: the words the gate said or asked before running it, kept for the turn's history (a describe() run
+    # afterwards can say something else: "close 2 windows" became "close nothing" once they were closed)
+    said: str = field(default="", compare=False)
 
 
 @dataclass

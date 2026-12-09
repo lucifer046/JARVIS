@@ -147,3 +147,22 @@ def test_every_registered_action_is_complete():
         required = [name for name, text in item.args.items() if "optional" not in text]
         assert item.example or not required, f"{item.kind} has no example for the usertest"
         assert (item.undo is None) == (item.snapshot is None), f"{item.kind}: undo needs a snapshot"
+
+
+def test_the_control_panel_opens_by_voice(monkeypatch):
+    """F368 (12-09 14:34): "open web UI control panel of Jarvis" got "I can't find a web control panel among my
+    actions". The ui.open action opens it (through the daemon's hook), and the words reach it without a model."""
+    from jarvis.brain.fastpath import rules
+
+    opened = []
+    monkeypatch.setitem(builtin.UI, "open", opened.append)
+    assert rules.match("Open web UI control panel of Jarvis") == ("ui.open", {})
+    assert rules.match("open the dashboard on settings") == ("ui.open", {"page": "settings"})
+    spec = registry.get("ui.open")
+    assert spec.risk == "view" and spec.run({}) == "The control panel is open."
+    assert spec.run({"page": "History"}) == "The control panel is open on history." and opened == ["", "history"]
+    with pytest.raises(ValueError, match="page must be one of"):
+        spec.run({"page": "nowhere"})
+    monkeypatch.setitem(builtin.UI, "open", None)
+    with pytest.raises(RuntimeError, match="unavailable"):
+        spec.run({})

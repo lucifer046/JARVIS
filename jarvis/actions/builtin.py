@@ -3,9 +3,11 @@
   jarvis.setting   change a Jarvis setting (can be undone). NOT the safety level: only you change that
   system.notify    show a desktop notification (harmless)
   shell.run        run one command without a shell; the policy's allowlist/deny list decides (D62)
+  ui.open          open Jarvis's own web UI, the control panel (F368)
 
 Importing this module registers them. SETTING_HOOKS lets the daemon apply a changed setting live
-(for example a new voice) — called after a change AND after its undo.
+(for example a new voice) — called after a change AND after its undo. UI["open"] is how the daemon opens the
+web UI (actions may not import ipc, AGENTS.md §3).
 """
 
 import shlex
@@ -18,6 +20,8 @@ from jarvis.actions.registry import Spec, register
 from jarvis.core import config
 
 SETTING_HOOKS: list[Callable[[str, object], None]] = []
+UI: dict = {"open": None}  # the daemon sets it (main.py): page ("" = home) -> opens the web UI's window
+UI_PAGES = ("home", "chat", "timeline", "history", "memory", "safety", "settings", "devices", "agents", "browser")
 SHELL_TIMEOUT_S = 10
 SHELL_OUTPUT_CHARS = 600  # enough to read out or show; long output belongs on screen (v1.11)
 
@@ -97,4 +101,27 @@ register(Spec(
     describe=lambda a: f"run the command: {a.get('command')}",
     args={"command": "one command line; no pipes or redirects"},
     example={"command": "uptime"},
+))
+
+
+# ---------- ui.open ----------
+
+def _open_ui(args: dict) -> str:
+    """F368 (12-09 14:34): "open the web UI control panel of Jarvis" got "I can't find a web control panel among my
+    actions": only the keyboard shortcut and `python run.py ui` could open it. Opens the logged-in window (D101)."""
+    page = str(args.get("page") or "").lower()
+    if page and page not in UI_PAGES:
+        raise ValueError(f"page must be one of {', '.join(UI_PAGES)}")
+    if UI["open"] is None:
+        raise RuntimeError("the web UI is unavailable (it did not start)")
+    UI["open"]("" if page == "home" else page)
+    return f"The control panel is open{f' on {page}' if page and page != 'home' else ''}."
+
+
+register(Spec(
+    kind="ui.open", title="Open Jarvis's web UI (the control panel, dashboard, settings page)", risk="view",
+    run=_open_ui,
+    describe=lambda a: "open the control panel" + (f" on {a['page']}" if a.get("page") else ""),
+    args={"page": "optional: " + ", ".join(UI_PAGES)},
+    example={"page": "home"},
 ))
