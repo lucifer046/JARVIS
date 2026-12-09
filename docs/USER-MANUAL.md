@@ -733,7 +733,9 @@ itself, and never answers an agent's permission requests for you.
 **Claude Desktop:** *"what's in Claude Desktop"* reads its open chat; *"ask Claude Desktop to …"* types your words in
 and sends them (read back first). It refuses while your whole screen is shared.
 
-The web UI's **Agents** page and the phone's Agents card show each agent, its state and what it said last.
+The web UI's **Coding agents** page (Work → Coding agents) shows a tile for each agent, lit with Read, Show and Stop
+when it works or waits for you, and below it what you asked them: pick a prompt on the left to read its whole answer
+on the right. The phone's Agents card shows each agent, its state and what it said last.
 
 ---
 

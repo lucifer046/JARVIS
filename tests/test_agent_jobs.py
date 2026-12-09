@@ -437,6 +437,20 @@ def test_the_coding_desk_sees_input_and_output_only(fake):
     assert len(context.splitlines()[-1]) < 420  # only the start of an answer is kept
 
 
+def test_the_agents_page_gets_every_kind_and_the_whole_answer(fake):
+    """D294: the Agents page shows a tile for every agent Jarvis knows (none running too) and the chosen prompt's
+    whole answer with its lines (the crash check's answer was cut mid-word at 300 characters, on one line)."""
+    registry.get("agent.prompt").run({"agent": "claude code", "text": "check what crashed"})
+    long = "Claude Code in site finished: I found three crashes.\n## What crashed\n- Chrome\n- a player\n" + "y" * 600
+    agent_jobs.note_answer("pid:101", long)
+    page = agent_jobs.overview()
+    assert page["kinds"] == ["Claude Code", "Codex", "Antigravity"]
+    newest = page["prompts"][0]
+    assert newest["text"] == "check what crashed" and newest["folder"].endswith("site")
+    assert newest["answer_full"] == long.strip()  # lines kept, nothing cut under FULL_CHARS
+    assert "\n" not in newest["answer"] and len(newest["answer"]) <= agent_jobs.ANSWER_CHARS  # the desk's short one
+
+
 def test_opening_a_project_is_not_a_task():
     """F193 (agents.json 02:09): Claude sent a made-up task when the owner only asked to open Claude Code there."""
     text = next(t for t in claude_tools.TOOLS if t["name"] == "coding_agent")["description"]

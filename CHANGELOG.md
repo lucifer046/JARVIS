@@ -18,6 +18,8 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
   Actions.
 
 ### Changed
+- **The Coding agents page** shows a tile for every agent and, beside your prompts, the chosen one's whole answer
+  with its headings and lists (answers were cut at 300 characters).
 - **The web UI says less:** help notes are one short line; a More link opens the user manual for the detail.
 - **SECURITY.md** describes today's protections: updates only from published releases, the phone app's checksum
   check, fingerprint approvals, pairing, uninstall only by you, and the privacy check.
