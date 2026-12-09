@@ -222,3 +222,32 @@ def test_every_shown_command_has_a_copy_button():
     assert "export async function copyText" in (src / "jarvis.js").read_text(encoding="utf-8")
     assert "codecopy" in (src / "Reader.vue").read_text(encoding="utf-8")
     assert "codeText.copy()" in (root / "quickshell" / "ReaderBlock.qml").read_text(encoding="utf-8")
+
+
+def test_help_text_is_short_and_more_links_land():
+    """D293: help notes under a card are short (they ran to 539 characters), show no decision numbers, and every
+    `More` link names a heading that exists in the user manual (the website's reader uses GitHub's heading ids)."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    src = root / "ui" / "web" / "src"
+    long_notes, internal, parts = [], [], set()
+    for file in src.rglob("*.vue"):
+        code = re.sub(r"<!--.*?-->", "", file.read_text(encoding="utf-8"), flags=re.S)
+        parts |= set(re.findall(r"manual\('([\w-]+)'\)", code))
+        for m in re.finditer(r'<p class="(?:faint|muted)[^"]*small[^"]*"[^>]*>(.*?)</p>', code, re.S):
+            text = " ".join(re.sub(r"<[^>]+>|\{\{.*?\}\}", "", m.group(1), flags=re.S).split())  # {{ }} may span lines
+            if len(text) > 160:
+                long_notes.append(f"{file.name}: {text[:60]}…")
+            if re.search(r"\bD\d{2,3}\b", text):
+                internal.append(f"{file.name}: {text[:60]}…")
+    assert long_notes == [] and internal == [], (long_notes, internal)
+    # the manual's heading ids, as GitHub makes them (site/src/docs.js slugify)
+    ids = set()
+    for line in (root / "docs" / "USER-MANUAL.md").read_text(encoding="utf-8").splitlines():
+        heading = re.match(r"#+\s+(.*)", line)
+        if heading:
+            words = re.sub(r"[*`]", "", heading.group(1)).strip().lower()
+            ids.add(re.sub(r"\s", "-", re.sub(r"[^\w\s-]", "", words)))
+    assert parts and parts <= ids, parts - ids

@@ -95,7 +95,6 @@ onMounted(load);
             </span>
           </div>
         </div>
-        <p class="faint small">A profile connects when one of its Chrome windows is open. Say "in work profile" to use another.</p>
       </section>
 
       <section class="card panel">
@@ -113,7 +112,7 @@ onMounted(load);
           <figcaption class="faint small">{{ shot.title }} · {{ shot.legend.length }} numbered boxes</figcaption>
           <ol class="legend mono small"><li v-for="line in shot.legend.slice(0, 40)" :key="line">{{ line }}</li></ol>
         </figure>
-        <p class="faint small">{{ $name }} works in tabs it opened itself. Your own tabs are never changed or closed.</p>
+        <p class="faint small">Your own tabs are never touched.</p>
       </section>
 
       <section class="card panel">
@@ -123,7 +122,7 @@ onMounted(load);
             <span class="faint small">{{ r.steps }} steps · starts at <span class="mono">{{ r.start }}</span></span></div>
         </div>
         <p v-else class="faint empty">No recipes yet. After a browser task, say "remember this as …".</p>
-        <p class="faint small">A recipe replays the steps it saved without asking a model, so it is quick.</p>
+        <p class="faint small">Replays saved steps, no model needed.</p>
       </section>
 
       <!-- D257: the benchmark is its own card beside Recipes (it made Recipes twice as tall as Screen sharing) -->

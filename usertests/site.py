@@ -43,6 +43,17 @@ SITE = ROOT / "site"
 DIST = SITE / "dist"
 
 
+class _Slice:
+    """An open file and how many bytes of it a range answer sends."""
+
+    def __init__(self, file, left: int):
+        self.file, self.left = file, left
+
+    def close(self) -> None:
+        """do_GET closes what send_head returned."""
+        self.file.close()
+
+
 class _Handler(http.server.SimpleHTTPRequestHandler):
     """Serves site/dist under /JARVIS/ only, as GitHub Pages does: a page's folder answers with its index.html
     (/JARVIS/install redirects to /JARVIS/install/), and an address with no file answers 404 with 404.html, which
@@ -52,6 +63,56 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
         if not path.startswith(PREFIX + "/"):
             return str(DIST / "missing")  # a path that never exists: the server answers 404
         return super().translate_path(path[len(PREFIX):])
+
+    def log_message(self, *args):
+        pass  # keep the terminal quiet; the browser shows what loaded
+
+    def end_headers(self):
+        """Every answer says byte ranges are welcome: without it a browser treats a video as unseekable (Pages says so
+        too)."""
+        self.send_header("Accept-Ranges", "bytes")
+        super().end_headers()
+
+    def send_head(self):
+        """A "Range: bytes=a-b" request for a file answers 206 with just those bytes, as Pages does, so the demo
+        videos' seek bar works here (the standard library's server only sends whole files)."""
+        wanted = self.headers.get("Range", "")
+        path = Path(self.translate_path(self.path))
+        if not wanted.startswith("bytes=") or "," in wanted or not path.is_file():
+            return super().send_head()
+        size = path.stat().st_size
+        first, _, last = wanted[6:].partition("-")
+        try:
+            # "a-b", "a-" (to the end) or "-n" (the last n bytes)
+            start, end = (int(first), int(last) if last else size - 1) if first else (size - int(last), size - 1)
+        except ValueError:
+            return super().send_head()
+        start, end = max(0, start), min(end, size - 1)
+        if start > end:
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{size}")
+            self.end_headers()
+            return None
+        self.send_response(206)
+        self.send_header("Content-Type", self.guess_type(str(path)))
+        self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        self.send_header("Content-Length", str(end - start + 1))
+        self.end_headers()
+        file = open(path, "rb")  # copyfile() below reads it; do_GET closes it
+        file.seek(start)
+        return _Slice(file, end - start + 1)
+
+    def copyfile(self, source, outputfile):
+        """Copy a whole file, or only a range's bytes."""
+        if not isinstance(source, _Slice):
+            return super().copyfile(source, outputfile)
+        left = source.left
+        while left > 0:
+            chunk = source.file.read(min(65536, left))
+            if not chunk:
+                break
+            outputfile.write(chunk)
+            left -= len(chunk)
 
     def send_error(self, code, message=None, explain=None):
         """A missing page under /JARVIS/: the site's own 404.html, with the 404 status (as on Pages)."""
@@ -79,9 +140,6 @@ def build() -> bool:
             print("The build failed: see the lines above.")
             return False
     return True
-
-    def log_message(self, *args):
-        pass  # keep the terminal quiet; the browser shows what loaded
 
 
 def main() -> None:

@@ -65,8 +65,9 @@ const caps = (keys) => (keys ? keys.split(" + ").map((k) => (k.length === 1 ? k 
 <template>
   <section class="card panel">
     <h2>Keyboard shortcuts</h2>
-    <p class="faint small">Click Change and press the new keys (Escape cancels), or type them. A shortcut needs Super,
-      Ctrl or Alt, and can't be one Omarchy already uses. It works as soon as it's saved.</p>
+    <!-- D293: a key Omarchy already uses is refused when you pick it, with what uses it ("… is already used: Launch
+         apps", shown under that row), so this note doesn't warn about it in advance -->
+    <p class="faint small">Click Change and press the keys. Needs Super, Ctrl or Alt.</p>
     <p v-if="!installed" class="note small">Run <span class="mono">python setup.py --desktop</span> once so Hyprland
       uses these shortcuts; until then your old fixed keys stay as they are.</p>
     <div v-for="row in rows" :key="row.name" class="row">

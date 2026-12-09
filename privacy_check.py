@@ -40,10 +40,14 @@ MIN_LEN = 4  # shorter words would flag ordinary text
 PRIVATE_FILES = re.compile(r"(^|/)([^/]*\.private\.[^/]*|secrets\.env|\.env(\.[^/]*)?)$")
 GROUP_ENDING = re.compile(r"\s*[•|·-]?\s*\d{4}\s*[-–]\s*\d{2,4}\s*$")  # "• 2026–27": the year, not the name
 HOOKS = {"pre-commit": "", "commit-msg": ' --message "$1"', "pre-push": " --push"}
-# D287: text the owner chose to make public, exactly as written: the developer's LinkedIn address on the website
-# (site/src/App.vue). Whole addresses only, never a part of one (a part would let near copies through). Keep this
-# list to links the owner asked for, and nothing else.
-PUBLIC_TEXT = ("https://www.linkedin.com/in/divya-prakash-5b564b273/",)
+# D287, D292: text the owner chose to make public, exactly as written, on the website's Built by panel
+# (site/src/App.vue): the developer's LinkedIn address and the name line. Whole items only, never a part of one (a
+# part would let near copies through): the name is listed with its HTML around it, so the same name anywhere else is
+# still refused. Keep this list to what the owner asked for, and nothing else.
+PUBLIC_TEXT = (
+    "https://www.linkedin.com/in/divya-prakash-5b564b273/",
+    '<p class="credit-name">Divya Prakash</p>',
+)
 
 
 # ---------- what is yours (read from ~/.jarvis at check time) ----------

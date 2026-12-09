@@ -116,7 +116,8 @@ Hyprland on a scratch workspace; nothing shows on your screen). Its parts are in
 | `desktop`, `bot` | film the desktop demo (OpenCode does a real task, no account) / the hover bot | the work folder only |
 | `phone` | build a demo copy of the phone app for Linux, film it | the work folder; turns on Flutter's Linux target |
 | `encode`, `all` | AV1 + H.264 + posters into `<work>/out`; `all` = every step | the work folder only |
-| `--install` | copy the encoded files into `site/video/` | yes: the website's videos |
+| `--name NAME` | the name in the greeting, the deck, the phone and the terminal (default: `user.name` from your settings, D289) | no |
+| `--install` | copy the encoded files into `site/public/video/` | yes: the website's videos |
 
 ## 6. Commands and workflow
 `jarvis usertest --list` · `jarvis usertest tts --text hi` · `jarvis usertest group stt` · `jarvis usertest --all-safe` (only harmless probes: rules, policy, paths, tts, stt recording, vad) · `jarvis test` (automated tiers).

@@ -11,12 +11,14 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
   app, the source code, the container image), everyday use and troubleshooting. The README, the user manual, the
   feature list, the changelog and the community documents can be read on it too. The home page opens with a JARVIS
   wordmark whose letters outline when you point at them and jump when clicked. Every page credits the developer, with
-  links to GitHub, LinkedIn and Instagram.
+  links to GitHub, LinkedIn and Instagram, and their photo. The demo videos play with sound (Mute turns it off) and
+  their bar jumps to any moment.
 - **The website can be found by search engines and AI tools:** every page is built as real HTML with its own title,
   description and preview, with a sitemap, structured data and an `llms.txt`; a new link-preview picture (98 KB). Published from `site/` by GitHub
   Actions.
 
 ### Changed
+- **The web UI says less:** help notes are one short line; a More link opens the user manual for the detail.
 - **SECURITY.md** describes today's protections: updates only from published releases, the phone app's checksum
   check, fingerprint approvals, pairing, uninstall only by you, and the privacy check.
 

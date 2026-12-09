@@ -1,5 +1,7 @@
 // The phone video's stage (usertests/videos, on the sandbox desktop): Jarvis's dark grid on the left with the title and a caption for each moment, and a phone
-// bezel with a status bar drawn around the app's window (its rule puts it at 960,64, 392 x 812 logical).
+// bezel with a status bar drawn around the app's window (its rule puts it at 960,70, 392 x 790 logical, with no
+// border, rounding or shadow: Hyprland's teal border used to show along the screen's edge). The phone is centred
+// top to bottom on the 1600 x 900 logical screen: 790 + 30 (status bar) + 2 x 13 (bezel) leaves 27 above and below.
 // The caption comes from $PHONE_CAPTION (the recorder writes it); the bezel is click-through.
 import QtQuick
 import Quickshell
@@ -7,7 +9,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 
 ShellRoot {
-  readonly property int px: 960; readonly property int py: 64; readonly property int pw: 392; readonly property int ph: 812
+  readonly property int px: 960; readonly property int py: 70; readonly property int pw: 392; readonly property int ph: 790
 
   PanelWindow {
     WlrLayershell.layer: WlrLayer.Background
@@ -68,10 +70,11 @@ ShellRoot {
         c.beginPath(); round(x, y, w, h, r); round(px, py - bar, pw, ph + bar, r - b)
         c.fillRule = Qt.OddEvenFill; c.fillStyle = "#101418"; c.fill(); c.fillRule = Qt.WindingFill
         c.lineWidth = 2; c.strokeStyle = "#2a3540"; c.beginPath(); round(x, y, w, h, r); c.stroke()
-        // the status bar strip above the app, and the camera hole
+        // the status bar strip above the app, in the app's own top colour (page-glow in mobile/lib/theme.dart), so
+        // it reads as one screen instead of a black band; and the camera hole
         c.save(); c.beginPath(); c.rect(px, py - bar, pw, bar); c.clip()
-        c.beginPath(); round(px, py - bar, pw, ph + bar, r - b); c.fillStyle = "#000000"; c.fill(); c.restore()
-        c.beginPath(); c.arc(px + pw / 2, py - bar / 2, 5, 0, Math.PI * 2); c.fillStyle = "#1c242c"; c.fill()
+        c.beginPath(); round(px, py - bar, pw, ph + bar, r - b); c.fillStyle = "#161616"; c.fill(); c.restore()
+        c.beginPath(); c.arc(px + pw / 2, py - bar / 2, 5, 0, Math.PI * 2); c.fillStyle = "#050505"; c.fill()
       }
     }
     Text { x: px + 26; y: py - 24; text: "21:40"; color: "#ffffff"; font.family: "Noto Sans"; font.pixelSize: 14; font.weight: Font.DemiBold }

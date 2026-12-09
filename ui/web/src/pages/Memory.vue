@@ -125,7 +125,7 @@ onMounted(load);
       <p v-if="!(memories[memTab] || []).length" class="faint empty">
         {{ memTab === "active" ? "Nothing yet. Say “remember that …”, or type it above." : "Nothing here." }}</p>
       <Pager :p="memoryPages" />
-      <p class="faint small">Only what fits a request goes to Claude with it (at most 5 lines). A newer fact about the same thing replaces the old one; dated events move to Past after their day.</p>
+      <p class="faint small">Up to 5 matching memories go with each request. Newer facts replace older ones.</p>
     </section>
 
     <!-- one slim readout strip (it was three tall cards) -->
@@ -186,7 +186,6 @@ onMounted(load);
             <li><i class="led"></i>From then on {{ $name }} does it instantly. It still passes the safety gate.</li>
             <li><i class="led"></i>Say <b>“that was wrong”</b> right after one to block it, or Remove it here.</li>
           </ol>
-          <p class="faint small">Corrected names are sent to the speech engine first, so it hears them right next time.</p>
         </section>
       </div>
     </div>

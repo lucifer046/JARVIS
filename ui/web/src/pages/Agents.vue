@@ -45,8 +45,7 @@ onUnmounted(() => clearInterval(timer));
 <template>
   <div class="page">
     <div class="head"><div><h1>Coding agents</h1>
-      <p class="muted">Claude Code and Codex, each in its own terminal window. Say “open Claude Code in my site”,
-        “tell it to add dark mode”, or “connect me to Claude Code”.</p></div>
+      <p class="muted">Each agent in its own terminal. Try “open Claude Code in my site”.</p></div>
       <button class="btn" @click="load"><Icon name="undo" :size="15" />Refresh</button></div>
     <div class="cols">
       <section class="card panel">

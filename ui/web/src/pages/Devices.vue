@@ -99,9 +99,8 @@ onUnmounted(() => { clearInterval(ticker); clearInterval(refresher); });
     <div class="cols">
       <section class="card panel">
         <div class="between"><h2>Phone access</h2><Seg v-model="access" :options="ACCESS" /></div>
-        <p class="small muted">
-          Off by default. When on, {{ $name }} listens for paired phones only on this PC's Wi-Fi and Tailscale addresses
-          (port {{ info.port }}), never on the internet. Say “turn off phone access” to switch it off.</p>
+        <p class="small muted">Off by default. Paired phones only, over your Wi-Fi or Tailscale (port {{ info.port }}), never
+          the internet.</p>
         <div class="rows">
           <div class="row two"><span class="faint">Wi-Fi address</span>
             <span class="mono">{{ info.addresses.lan || "none" }}</span></div>
@@ -160,11 +159,9 @@ onUnmounted(() => { clearInterval(ticker); clearInterval(refresher); });
         <ol class="how">
           <li>Install the Jarvis app on your Android phone.</li>
           <li>Turn phone access on, then press <b>Pair a phone</b> and scan the code with the app.</li>
-          <li>Check that both screens show the same 6 digits, then let it in.</li>
           <li>For mobile data, put both on Tailscale; at home the Wi-Fi is enough.</li>
         </ol>
-        <p class="faint small">A removed phone is shut out at once. “Forget my phone” removes every phone.
-          Risky requests from a phone always need your fingerprint on the phone.</p>
+        <p class="faint small">A removed phone is locked out at once. Risky requests need your fingerprint.</p>
       </section>
     </div>
   </div>

@@ -6,6 +6,43 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER, 2026-12-09 (the website's demo videos)
+
+### F358 — The desktop demo: Jarvis said OpenCode had finished while OpenCode was still working · fixed 2026-12-09
+- **Seen:** in the desktop demo video, OpenCode starts its task and Jarvis says "OpenCode finished. It added tests
+  for the parser, and they all pass" while OpenCode still shows its spinner and "esc interrupt", with no answer on
+  screen.
+- **Cause:** the recorder (`usertests/videos/scenes.py`) took OpenCode as done once its new test file had been quiet
+  for 12 seconds. OpenCode was then still running the tests and writing its answer, and the cut ended 3 s before
+  that guess. "On it" was also said 1.2 s after the launch, before OpenCode showed the task.
+- **What changed:** the recorder waits for OpenCode's own end of turn, the `idle` message in its session database
+  in the sandbox home (`opencode_done`, read-only, at most 3 minutes); its answer stays on screen 3 s before Jarvis
+  speaks, and "on it" waits 3 s until OpenCode shows the task. Checked in the new video: "8 tests ran successfully"
+  is on screen before Jarvis says it finished.
+- **Files:** `usertests/videos/scenes.py`.
+- **Test:** `test_site.py` "video waits for OpenCode to finish".
+
+### F359 — The phone video: a teal line along the screen's edge, and the phone too low · fixed 2026-12-09
+- **Seen:** in the phone app video, a thin teal line ran down the right edge of the phone's screen and showed at its
+  bottom corners; the phone's bottom nearly touched the frame while it had room above; a black band sat between the
+  status bar and the app.
+- **Cause:** the app's window kept Hyprland's border (Omarchy's teal), which the drawn bezel did not fully cover; the
+  phone was placed at y 64 for a height of 812, so 21 px above and 11 px below on the 900 px logical screen; the
+  status bar was drawn black over an app whose top is #161616.
+- **What changed:** the window rule turns off the border, rounding and shadow; the phone is 790 tall at y 70,
+  centred (27 px above and below); the status bar takes the app's top colour and the camera hole is dark.
+- **Files:** `usertests/videos/scenes.py`, `usertests/videos/phone.qml`.
+- **Test:** checked in the new video's frames (a stage drawing has no automated test).
+
+### F360 — The desktop demo said "Good evening" over a deck that said "Good morning" · fixed 2026-12-09
+- **Seen:** found while checking the new videos: filmed at 11 in the morning, the deck showed "Good morning" and the
+  voice said "Good evening".
+- **Cause:** the spoken greeting was fixed text; the deck and the phone greet by the clock.
+- **What changed:** the line is "{greeting}, {name}", the greeting picked by the deck's own rule when the voices are
+  made (`voices.greeting`), just before filming.
+- **Files:** `usertests/videos/voices.py`.
+- **Test:** `test_site.py` "video greeting matches the deck".
+
 ## FOUND WHILE COMMITTING THE WEBSITE, 2026-12-08
 
 ### F357 — The privacy hook crashed on a staged video or font, so the commit could not be made · fixed 2026-12-08

@@ -1,19 +1,22 @@
 """The website's demo videos (D282, D283): film them again from the real app, with made-up data only.
 
-  python usertests/videos.py all             voices, the three videos, encoding (about 12 minutes)
-  python usertests/videos.py voices          the dialogue in Jarvis's voice (M1) and the speaker's (M5)
-  python usertests/videos.py desktop         film the desktop demo (needs voices)
-  python usertests/videos.py phone           build the phone app's demo copy, film it (needs voices)
-  python usertests/videos.py bot             film the hover bot (over a frame of the desktop demo, if filmed)
-  python usertests/videos.py encode          the filmed videos -> <work>/out (AV1, H.264, posters)
+  python usertests/site_videos.py all        voices, the three videos, encoding (about 14 minutes)
+  python usertests/site_videos.py voices     the dialogue in Jarvis's voice (M1) and the speaker's (M5)
+  python usertests/site_videos.py desktop    film the desktop demo (needs voices)
+  python usertests/site_videos.py phone      build the phone app's demo copy, film it (needs voices)
+  python usertests/site_videos.py bot        film the hover bot (over a frame of the desktop demo, if filmed)
+  python usertests/site_videos.py encode     the filmed videos -> <work>/out (AV1, H.264, posters)
   --install    after encoding, copy the files into site/public/video/ (then look: python usertests/site.py --open)
   --work DIR   working files (default ~/.jarvis/cache/site-videos: masters, the phone build, browser profiles)
+  --name NAME  the person's name in the greetings, the phone and the terminal (default: the name in your Jarvis
+               settings, read when the voices are made; it is never written into the repository)
 
 Nothing appears on your screen and your Jarvis is not touched: everything is filmed on a hidden sandbox desktop (a
 nested Hyprland on a scratch workspace, a private D-Bus session, a made-up home), the deck and the character get made-up
-data, and OpenCode does its task with a free built-in model and no account. The update and the shutdown in the desktop
-demo are Jarvis's screens only. It changes nothing on the machine except the work folder (and, for `phone`, Flutter's
-Linux target is turned on: see usertests/videos/phone_build.py). Change the story in usertests/videos/.
+data (only the name is yours, D289), and OpenCode does its task with a free built-in model and no account. The
+update and the shutdown in the desktop demo are Jarvis's screens only. It changes nothing on the machine except the
+work folder (and, for `phone`, Flutter's Linux target is turned on: see usertests/videos/phone_build.py). Change the
+story in usertests/videos/.
 """
 
 import sys
@@ -29,7 +32,7 @@ import asyncio  # noqa: E402
 import shutil  # noqa: E402
 import subprocess  # noqa: E402
 
-from jarvis.core import paths  # noqa: E402
+from jarvis.core import config, paths  # noqa: E402
 from usertests.videos import desk, encode, phone_build, scenes, voices  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -78,11 +81,13 @@ def main() -> int:
     parser.add_argument("step", choices=["all", "voices", "desktop", "phone", "bot", "encode"])
     parser.add_argument("--install", action="store_true", help="copy the encoded files into site/public/video/")
     parser.add_argument("--work", type=Path, help="the working folder (default ~/.jarvis/cache/site-videos)")
+    parser.add_argument("--name", help="the person's name (default: the name in your Jarvis settings)")
     args = parser.parse_args()
     # 1. folders, taken before the deck's sandbox changes JARVIS_HOME for this process
     work = (args.work or paths.home() / "cache" / "site-videos").resolve()
     work.mkdir(parents=True, exist_ok=True)
     models = paths.folder("models")
+    name = (args.name or config.user_name()).strip() or "Rekha"
     steps = ["voices", "desktop", "phone", "bot", "encode"] if args.step == "all" else [args.step]
 
     # 2. each step, stopping at the first that can't run here
@@ -93,7 +98,9 @@ def main() -> int:
             return 1
         print(f"--- {step}")
         if step == "voices":
-            for key, line in voices.render(work, models).items():
+            lines = voices.render(work, models, name)
+            print(f"  name: {lines.pop('_name')}")
+            for key, line in lines.items():
                 print(f"  {key:8} {line['dur']:5.2f} s  {line['text']}")
             continue
         if step == "encode":
@@ -107,6 +114,9 @@ def main() -> int:
             return 1
         icon(work)
         info = voices.load(work)
+        if "_name" not in info:  # voices made before the name was kept with them
+            print(f"{step}: run `voices` again first")
+            return 1
         if step == "desktop":
             asyncio.run(scenes.desktop(work, info))
         elif step == "phone":
