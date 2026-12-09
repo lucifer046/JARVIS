@@ -100,6 +100,54 @@ PROMPTS = [
     {"at": "20:12", "agent": "Claude Code", "text": "Add a dark mode to the phone app settings", "answer": ""},
 ]
 
+DAY_S = 86400
+# the Memory page: things you asked Jarvis to remember, learned shortcuts, corrected names (all made up)
+MEMORIES = {
+    "active": [
+        {"id": 3, "type": "preference", "text": "Likes short spoken replies", "created": NOW - 9 * DAY_S},
+        {"id": 2, "type": "fact", "text": "Rekha Verma leads the Design Team", "created": NOW - 6 * DAY_S},
+        {"id": 1, "type": "fact", "text": "The demo-app project is in ~/Projects", "created": NOW - 2 * DAY_S},
+    ],
+    "past": [{"id": 0, "type": "event", "text": "IIKT quiz on Monday", "created": NOW - 12 * DAY_S}],
+    "replaced": [{"id": -1, "type": "fact", "text": "Rekha leads the Tech Wing", "created": NOW - 20 * DAY_S}],
+}
+# the one the desktop demo adds by voice ("remember that …")
+NEW_MEMORY = {"id": 4, "type": "event", "text": "Design Team review moved to Thursday at 4", "created": NOW,
+              "valid_until": NOW + 2 * DAY_S}
+LEARNED = [
+    {"sentence": "open my notes", "kind": "app.open", "args": {"name": "obsidian"}, "learned": True, "blocked": False,
+     "hits": 3, "needed": 3, "uses": 14, "last_at": NOW - 3600},
+    {"sentence": "make it quieter", "kind": "volume.set", "args": {"level": "-10"}, "learned": True, "blocked": False,
+     "hits": 3, "needed": 3, "uses": 9, "last_at": NOW - 7200},
+    {"sentence": "focus music please", "kind": "media.play", "args": {"query": "focus"}, "learned": False,
+     "blocked": False, "hits": 2, "needed": 3, "uses": 0, "last_at": 0},
+]
+CORRECTIONS = [{"at": NOW - 5 * DAY_S, "heard": "Reka", "meant": "Rekha", "origin": "voice"}]
+# the Research page: earlier reports, and the one the demo asks for (made-up products and sites)
+REPORTS = [
+    {"name": "quiet-keyboard.md", "question": "a quiet mechanical keyboard", "at": NOW - 2 * DAY_S, "pages": 9,
+     "seconds": 71},
+    {"name": "learn-rust.md", "question": "the best way to learn Rust", "at": NOW - 5 * DAY_S, "pages": 14,
+     "seconds": 103},
+]
+NEW_REPORT = {"name": "budget-earbuds.md", "question": "the best budget wireless earbuds", "at": NOW, "pages": 12,
+              "seconds": 94}
+REPORT_TEXT = {
+    "budget-earbuds.md": """# The best budget wireless earbuds
+Three picks under 50 dollars, from 12 review pages.
+## Picks
+- Aurora Buds Lite: the best sound for the money, 28 hours with the case.
+- Pulse Air 2: the best for calls, two microphones in each bud.
+- Nimbus One: the lightest, and water resistant for workouts.
+## What to look for
+- At least 24 hours of battery with the case.
+- Bluetooth 5.3 or newer, for a steady connection.
+## Sources
+- [1] Budget earbuds, tested - https://reviews.example.com/budget-earbuds
+- [2] How to choose earbuds - https://audio.example.org/guide""",
+    "quiet-keyboard.md": "# A quiet mechanical keyboard\nSilent linear switches and a foam-filled case.",
+    "learn-rust.md": "# The best way to learn Rust\nThe free book first, then small projects.",
+}
 
 # ---------- made-up history ----------
 
@@ -125,11 +173,12 @@ def turn(at: float, text: str, reply: str, tier: str = "rule", first: float = 70
     }
 
 
-def history() -> list:
-    """Today's earlier turns (made up) and a few from yesterday, for the Overview's numbers and charts."""
+def history(name: str) -> list:
+    """Today's earlier turns (made up; `name` in the greeting) and a few from yesterday, for the Overview's numbers
+    and charts."""
     morning = time.mktime(time.strptime(time.strftime("%Y-%m-%d") + " 09:05", "%Y-%m-%d %H:%M"))
     said = [
-        ("good morning", "Good morning, Rahul. Three things on today's list.", "claude", 980),
+        ("good morning", f"Good morning, {name}. Three things on today's list.", "claude", 980),
         ("what's on my calendar", "Design Team review at 4, and a call with Rekha at 6.", "claude", 1120),
         ("volume 30", "Volume 30.", "rule", 610),
         ("open chrome in work profile", "Chrome is open in Work.", "rule", 700),
@@ -179,8 +228,8 @@ def audit() -> list:
 class Deck:
     """The real WebUI server with made-up answers, a snapshot that follows the state, and the updater's states."""
 
-    def __init__(self, work: Path):
-        """Point the server's files at the work folder, then build the bus and the answers."""
+    def __init__(self, work: Path, name: str):
+        """Point the server's files at the work folder, then build the bus and the answers (`name`: the person's)."""
         os.environ["JARVIS_HOME"] = str(work / "home")
         os.environ["XDG_RUNTIME_DIR"] = str(work / "run")
         (work / "run").mkdir(mode=0o700, exist_ok=True)
@@ -188,7 +237,7 @@ class Deck:
         from jarvis.ipc import web
 
         self.web, self.bus, self.port, self.server = web, Bus(), 0, None
-        self.turns, self.audit = history(), audit()
+        self.turns, self.audit = history(name), audit()
         self.update = {"ok": True, "why": "", "behind": 0, "version": "0.1.42"}
         self.snap = {
             "rev": 1,
@@ -205,7 +254,7 @@ class Deck:
             "safety_level": "task",
             "assistant_name": "Jarvis",
             "questions": [],
-            "user_name": "Rahul",
+            "user_name": name,
             "voice": "M1",
             "version": "0.1.42",
             "answering": None,
@@ -225,6 +274,11 @@ class Deck:
             "update_install": lambda a: {"status": "done", "message": "Installing 0.1.43: Jarvis restarts by itself"},
             "settings_schema": lambda a: [],
             "agents": lambda a: {"agents": AGENTS, "prompts": PROMPTS},
+            "memories": lambda a: MEMORIES,
+            "learned": lambda a: LEARNED,
+            "corrections": lambda a: CORRECTIONS,
+            "research_list": lambda a: REPORTS,
+            "research_get": lambda a: REPORT_TEXT.get(a.get("name", ""), ""),
             "restart": lambda a: "ok",
         }
 

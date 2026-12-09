@@ -9,7 +9,7 @@ import Dropdown from "../components/Dropdown.vue"; // D275: never the browser's 
 import Seg from "../components/Seg.vue";
 import { confirm } from "../components/Confirm.vue"; // D262: ask before removing
 import TimeField from "../components/TimeField.vue"; // D260: the deck's own time picker
-import { api, jarvis } from "../jarvis.js";
+import { api, jarvis, manual } from "../jarvis.js";
 
 const emit = defineEmits(["saved"]);
 const settings = ref({});
@@ -170,17 +170,17 @@ function toggleKind(kind) {
                @change="(e) => setNumber('worktime.limit_minutes', e.target.value, 15, 960)" /></label>
         <label>Remind again every (minutes)<input class="field" type="number" min="1" max="60" :value="work.repeat_minutes"
                @change="(e) => setNumber('worktime.repeat_minutes', e.target.value, 1, 60)" /></label>
-        <label>Offer to put work away after (minutes over; 0 = never)<input class="field" type="number" min="0" max="240"
+        <label>Put work away after (min, 0 = never)<input class="field" type="number" min="0" max="240"
                :value="work.offer_after_minutes" @change="(e) => setNumber('worktime.offer_after_minutes', e.target.value, 0, 240)" /></label>
         <label>Chrome profiles that are work<input class="field" :value="(work.profiles || []).join(', ')"
                @change="(e) => setList('worktime.profiles', e.target.value)" /></label>
         <label>Chrome profiles that are study<input class="field" :value="(work.study_profiles || []).join(', ')"
                @change="(e) => setList('worktime.study_profiles', e.target.value)" /></label>
-        <label>Words in a title or a playing video's channel that make it study (any profile but Work)<input class="field"
+        <label>Study words (in a title or video channel)<input class="field"
                :value="(work.study_words || []).join(', ')" @change="(e) => setList('worktime.study_words', e.target.value)" /></label>
-        <label>Sites that are study whatever the page (any profile but Work)<input class="field"
+        <label>Study sites<input class="field"
                :value="(work.study_sites || []).join(', ')" @change="(e) => setList('worktime.study_sites', e.target.value)" /></label>
-        <label class="as-field">Claude judges any other window by its title (the title is sent; off = only these rules)
+        <label class="as-field">Let Claude judge other windows by title (sends the title)
           <Seg :model-value="work.study_judge !== false" :options="ON_OFF" @update:model-value="(v) => setWork('worktime.study_judge', v)" /></label>
         <label>Sites that never count as work<input class="field" :value="(work.exclude || []).join(', ')"
                @change="(e) => setList('worktime.exclude', e.target.value)" /></label>
@@ -191,8 +191,8 @@ function toggleKind(kind) {
         <label>Push me again every (minutes, while behind)<input class="field" type="number" min="10" max="120"
                :value="work.study_push_minutes" @change="(e) => setNumber('worktime.study_push_minutes', e.target.value, 10, 120)" /></label>
       </div>
-      <p class="faint small">The limit starts again at midnight. Once it is used up, {{ $name }} reminds you while work is in
-        front. "Give me twenty more minutes" works twice a day; loosening the limit asks first (on the phone: your fingerprint).</p>
+      <p class="faint small">Resets at midnight. "Twenty more minutes" works twice a day. Study words and sites don't count
+        in Work. <a class="more" :href="manual('work-limit')" target="_blank" rel="noopener noreferrer">More</a></p>
     </section>
 
     <!-- ---------- speaking up ---------- -->
@@ -222,9 +222,8 @@ function toggleKind(kind) {
         <label>Eye break every (minutes, 0 = off)<input class="field" type="number" min="0" max="120"
                :value="speak.eyes_minutes" @change="(e) => setNumber('proactive.eyes_minutes', e.target.value, 0, 120)" /></label>
       </div>
-      <p class="faint small">"Not now" right after one quiets that kind for the day; three times in a week turns it off here.
-        During a call, a screen share, a film full screen, focus mode or while you're away, {{ $name }} holds what it would
-        say and tells you all of it together afterwards.</p>
+      <p class="faint small">"Not now" quiets that kind for the day. During calls, films or focus, it saves things for later.
+        <a class="more" :href="manual('speaking-up-by-itself')" target="_blank" rel="noopener noreferrer">More</a></p>
     </section>
 
     <!-- ---------- briefing and wrap-up ---------- -->
@@ -246,9 +245,7 @@ function toggleKind(kind) {
                 :aria-pressed="mailOn(p)" @click="toggleMail(p)">{{ p.name }}</button>
         <span v-if="!chrome.length" class="faint small">no Chrome profiles found</span>
       </div>
-      <p class="faint small">Say "brief me" or "wrap up my day" any time, whatever these are set to. Only mail that matters is
-        named (deadlines, money, replies, Gmail's important mark); Meet updates, attendance sheets, recordings and newsletters
-        are skipped. "Never tell me about …" and "always tell me mails from …" count here too.</p>
+      <p class="faint small">Say "brief me" or "wrap up my day" any time. Only mail that matters is mentioned.</p>
     </section>
 
     <!-- ---------- calendars and reminders (v1.41, D273) ---------- -->
@@ -279,11 +276,8 @@ function toggleKind(kind) {
         </div>
         <button v-if="freeSlot" class="btn small" type="button" @click="extraRow = freeSlot">Add a calendar</button>
       </div>
-      <p class="faint small">The address: Google Calendar → Settings → your calendar → Integrate calendar → "Secret address in
-        iCal format". It is a live link, read every five minutes, so new and moved events show up by themselves; keep it
-        private. A calendar with a profile but no address (some work accounts turn the address off) is read from Chrome in
-        the briefing only, without reminders. After a reminder, say "got it" for no more about that event, "remind me in
-        5 minutes", or "stop reminding me about …". "Join my DBMS lecture" joins in that calendar's profile.</p>
+      <p class="faint small">Google Calendar → Settings → your calendar → Integrate calendar → "Secret address in iCal
+        format". Keep it private. <a class="more" :href="manual('calendars-and-meeting-reminders')" target="_blank" rel="noopener noreferrer">More</a></p>
     </section>
   </div>
 </template>

@@ -320,8 +320,22 @@ kbd { display: inline-block; margin: 0 0.25em; padding: 0 0.6em; border: 1px sol
             font: 600 11px var(--ch); letter-spacing: 0.12em; text-transform: uppercase; transition: color 0.2s, border-color 0.2s, background 0.2s; }
 .demo-btn:hover { color: var(--signal-hi); border-color: var(--signal-dim); }
 .demo-btn[aria-pressed="true"] { color: var(--void); background: var(--signal); border-color: var(--signal); }
-.demo-track { flex: 1; height: 2px; background: var(--line); }
-.demo-track i { display: block; height: 100%; width: 0; background: var(--signal); box-shadow: 0 0 6px var(--signal); }
+/* lit while the browser holds the sound back: one click brings it (D290) */
+.demo-btn.nudge { color: var(--signal-hi); border-color: var(--signal); }
+/* the seek bar (D290): a thin lit line up to --p (set by DemoPlayer.vue), a diamond thumb, a taller hit area */
+.demo-seek { flex: 1; min-width: 0; height: 22px; margin: 0; background: transparent; cursor: pointer; -webkit-appearance: none; appearance: none; }
+.demo-seek::-webkit-slider-runnable-track { height: 2px;
+  background: linear-gradient(90deg, var(--signal) var(--p, 0%), var(--line) var(--p, 0%)); }
+.demo-seek::-moz-range-track { height: 2px; background: var(--line); }
+.demo-seek::-moz-range-progress { height: 2px; background: var(--signal); }
+.demo-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 11px; height: 11px; margin-top: -4.5px; border: 1px solid var(--signal-hi);
+  background: var(--void); transform: rotate(45deg); }
+.demo-seek::-moz-range-thumb { width: 9px; height: 9px; border: 1px solid var(--signal-hi); border-radius: 0; background: var(--void);
+  transform: rotate(45deg); }
+.demo-seek:hover::-webkit-slider-thumb, .demo-seek:focus-visible::-webkit-slider-thumb { background: var(--signal); box-shadow: 0 0 8px var(--signal); }
+.demo-seek:hover::-moz-range-thumb, .demo-seek:focus-visible::-moz-range-thumb { background: var(--signal); box-shadow: 0 0 8px var(--signal); }
+.demo-seek:focus-visible { outline: 1px solid var(--signal-dim); outline-offset: 2px; }
+.demo-time { font: 400 12px var(--mono); color: var(--second); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* one turn: four steps joined by a line; a step's diamond lights on hover */
 .flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 28px; margin: 36px 0 0; padding: 0; list-style: none; }
@@ -461,9 +475,12 @@ tr:hover { background: color-mix(in srgb, var(--signal) 4%, transparent); }
 /* ---------- 9. footer ---------- */
 /* who built it (D287): a panel above the footer, the name on the left, a tile per profile on the right */
 .credit { max-width: var(--wide); margin: 110px auto 0; padding: 0 var(--gutter); }
-.credit-in { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px 40px; align-items: center;
+.credit-in { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 24px 28px; align-items: center;
              padding: 26px 28px; border: 1px solid var(--line); background: color-mix(in srgb, var(--glass) 70%, transparent);
              clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut))); }
+/* the developer's photo, from their GitHub profile's README (the owner's choice): cut corners like the panels */
+.credit-photo { display: block; width: 96px; height: 96px; object-fit: cover; border: 1px solid var(--signal-dim);
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px)); }
 .credit .eyebrow { margin-bottom: 8px; }
 .credit-name { font: 600 26px var(--ch); letter-spacing: 0.06em; color: var(--signal-hi); }
 .credit-line { margin-top: 6px; font-size: 15px; color: var(--muted); }
@@ -553,7 +570,9 @@ tr:hover { background: color-mix(in srgb, var(--signal) 4%, transparent); }
 }
 @media (max-width: 760px) {
   .credit { margin-top: 72px; }
-  .credit-in { grid-template-columns: minmax(0, 1fr); padding: 22px 20px; }
+  .credit-in { grid-template-columns: auto minmax(0, 1fr); padding: 22px 20px; }
+  .credit-photo { width: 72px; height: 72px; }
+  .credit-links { grid-column: 1 / -1; }
   .credit-links { grid-template-columns: minmax(0, 1fr); }
   .credit-link { flex-direction: row; justify-content: space-between; align-items: baseline; min-width: 0; }
   .credit + .foot { margin-top: 24px; }
@@ -591,6 +610,10 @@ tr:hover { background: color-mix(in srgb, var(--signal) 4%, transparent); }
   .foot .fine { font-size: 12px; line-height: 1.6; }
 }
 @media (max-width: 560px) {
+  /* the player's bar: the seek bar on its own full-width row, the buttons and the time under it */
+  .demo-bar { flex-wrap: wrap; gap: 8px 14px; }
+  .demo-seek { order: -1; flex-basis: 100%; }
+  .demo-time { flex: 1; text-align: center; }
   .gate-cards { grid-template-columns: minmax(0, 1fr); }
   .gate-levels li { padding: 12px 10px; }
   .gate-levels b { font-size: 12px; letter-spacing: 0.1em; }

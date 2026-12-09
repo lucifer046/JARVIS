@@ -27,7 +27,7 @@ export const SECTIONS = [
   { value: "devices", title: "Phone", about: "Control Jarvis from your Android phone, at home and anywhere through Tailscale." },
   { value: "privacy", title: "Privacy", about: "What Jarvis may show Claude of your screen." },
   { value: "you", title: "Profile & look", about: "Your name, the desktop character and the colours." },
-  { value: "keys", title: "API keys", about: "Saved in ~/.jarvis/config/secrets.env; this page can set a key, never read one." },
+  { value: "keys", title: "API keys", about: "Saved privately on this PC; this page can set a key, never read one." },
 ];
 </script>
 
@@ -39,7 +39,7 @@ import Pager from "../components/Pager.vue";
 import Dropdown from "../components/Dropdown.vue"; // D275: never the browser's <select>
 import Seg from "../components/Seg.vue";
 import { confirm } from "../components/Confirm.vue"; // D262: ask before removing
-import { api, jarvis, look, paged, setSkin, ui } from "../jarvis.js";
+import { api, jarvis, look, manual, paged, setSkin, ui } from "../jarvis.js";
 import BrowserSetup from "../components/BrowserSetup.vue"; // D246: Settings → Browser
 import Devices from "./Devices.vue";
 import SettingsDay from "./SettingsDay.vue";
@@ -188,7 +188,7 @@ async function handsFree(on) {
           <div v-if="data.settings.voice?.engine !== 'phonon'" class="ctl"><span class="label">Quality</span>
             <Seg :model-value="data.settings.voice?.steps ?? 8" :options="STEPS" @update:model-value="(v) => set('voice.steps', v)" /></div>
           <div v-else class="ctl"><span class="label">Voice model</span>
-            <span class="faint small">Phonon, the lighter voice chosen for this computer (no quality setting)</span></div>
+            <span class="faint small">Phonon (light voice for this PC)</span></div>
           <div class="ctl"><span class="label">Speak replies</span>
             <Seg :model-value="jarvis.muted ? 'off' : 'on'" :options="[{ value: 'on', label: 'Out loud' }, { value: 'off', label: 'Text only' }]"
                  @update:model-value="(v) => api('ask', { text: v === 'off' ? 'text only' : 'voice on' })" /></div>
@@ -199,15 +199,14 @@ async function handsFree(on) {
       <div v-else-if="ui.settingsTab === 'hearing'" key="hearing" class="row2">
         <section class="card panel">
           <h2>Hearing</h2>
-          <p class="faint small">Groq Whisper and AssemblyAI hear you in the cloud. There is no local speech engine (D176).</p>
+          <p class="faint small">Speech is heard in the cloud (Groq, AssemblyAI).</p>
           <div class="ctl gap"><span class="label">How you start talking</span>
             <Seg :model-value="jarvis.handsFree" :options="LISTEN" @update:model-value="handsFree" /></div>
-          <p class="faint small">Hands-free is paused for now (D176): a better way to listen is being chosen. Use Super+Z.</p>
+          <p class="faint small">Hands-free is paused. Use Super+Z.</p>
           <Transition name="list"><p v-if="listenNote" class="small">{{ listenNote }}</p></Transition>
         </section>
         <section class="card panel">
           <h2>Names {{ $name }} must hear right</h2>
-          <p class="faint small">Contacts, chats, apps and files. They go to the speech engine first, so it hears them right.</p>
           <form class="add" @submit.prevent="addName"><input class="field grow" v-model="newName" placeholder="Add a contact, chat, app or file name" />
             <button class="btn small dark" type="submit"><Icon name="plus" :size="14" />Add</button></form>
           <PageSlide :p="namePages"><TransitionGroup name="list" tag="div" class="names">
@@ -233,10 +232,10 @@ async function handsFree(on) {
               <Seg :model-value="data.settings.brain?.effort ?? 'low'" :options="EFFORTS" @update:model-value="(v) => set('brain.effort', v)" /></div>
             <div class="setrow"><div class="txt"><b>Manner</b><span class="faint small">How it talks: {{ $name }}'s own manner, or plain.</span></div>
               <Seg :model-value="data.settings.brain?.persona ?? 'jarvis'" :options="PERSONAS" @update:model-value="(v) => set('brain.persona', v)" /></div>
-            <div class="setrow"><div class="txt"><b>Sonnet for other work</b><span class="faint small">The screen agent's second look and research reports; off, Haiku does them.</span></div>
+            <div class="setrow"><div class="txt"><b>Sonnet for other work</b><span class="faint small">Screen help and research. Off: Haiku.</span></div>
               <Seg :model-value="data.settings.brain?.sonnet ?? true" :options="ON_OFF" @update:model-value="(v) => set('brain.sonnet', v)" /></div>
           </div>
-          <p class="faint small">Claude through your own plan (claude -p). It acts only through the same safety gate.</p>
+          <p class="faint small">Uses your Claude plan. Actions still pass the safety gate.</p>
         </section>
         <!-- D257: the right column holds Questions and Who can answer now, so it ends level with Brain -->
         <div class="col">
@@ -248,12 +247,11 @@ async function handsFree(on) {
             <div class="setrow"><div class="txt"><b>Effort</b><span class="faint small">More effort thinks longer and answers later.</span></div>
               <Seg :model-value="data.settings.brain?.question_effort ?? 'medium'" :options="QUESTION_EFFORTS" @update:model-value="(v) => set('brain.question_effort', v)" /></div>
           </div>
-          <p class="faint small">Assignment, quiz and exam questions, concepts to explain, "think step by step", and the question
-            on your screen.</p>
+          <p class="faint small">Homework, exams, explanations, "think step by step".</p>
         </section>
         <section class="card panel grow-card">
           <h2>Who can answer now</h2>
-          <p class="faint small">Tried in this order; when one can't answer, the next one does.</p>
+          <p class="faint small">Tried top to bottom.</p>
           <div v-for="(b, i) in data.brains" :key="b.name" class="brain">
             <span class="mono faint">{{ String(i + 1).padStart(2, "0") }}</span>
             <span class="chip" :class="b.ok ? 'up' : 'down'"><i v-if="b.ok" class="led ok"></i>{{ b.ok ? "ready" : "not now" }}</span>
@@ -277,9 +275,8 @@ async function handsFree(on) {
             <Seg :model-value="data.settings.privacy?.screen_to_cloud ?? 'ask'" :options="PICTURES" @update:model-value="(v) => set('privacy.screen_to_cloud', v)" /></div>
           <div class="ctl gap"><span class="label">Screen agent looks (pointer clicks)</span>
             <Seg :model-value="data.settings.privacy?.screen_agent ?? 'ask'" :options="AGENT_LOOKS" @update:model-value="(v) => set('privacy.screen_agent', v)" /></div>
-          <p class="faint small">When the page and OCR can't find a button, {{ $name }} looks at the screen and moves the pointer
-            (pictures go to Claude). Password, bank and sign-in windows are never sent. "Never" above sends no picture at
-            all, which also turns the screen agent and page screenshots off.</p>
+          <p class="faint small">If it can't find a button, {{ $name }} looks at the screen (sent to Claude). Password, bank and
+            sign-in windows are never sent. <a class="more" :href="manual('5-your-screen')" target="_blank" rel="noopener noreferrer">More</a></p>
         </section>
       </div>
 
@@ -294,8 +291,7 @@ async function handsFree(on) {
       <!-- ---------- API keys ---------- -->
       <section v-else-if="ui.settingsTab === 'keys'" key="keys" class="card panel">
         <h2>API keys</h2>
-        <p class="faint small">Stored privately in ~/.jarvis/config/secrets.env. This page can set a key but never read one back.
-          Calendar addresses are set in Day, beside each calendar's Chrome profile.</p>
+        <p class="faint small">Calendar addresses are in Your day.</p>
         <form v-for="(isSet, name) in apiKeys" :key="name" class="keyrow" @submit.prevent="saveKey(name)">
           <div><div><Icon name="key" :size="14" /> {{ KEY_LABELS[name] || name }}</div>
             <span class="chip" :class="isSet ? 'up' : ''">{{ isSet ? "set" : "not set" }}</span></div>
@@ -323,7 +319,7 @@ async function handsFree(on) {
           <div class="ctl size"><span class="label">Size</span>
             <Seg :model-value="data.settings.companion?.size ?? 'medium'" :options="SIZES"
                  @update:model-value="(v) => set('companion.size', v)" /></div>
-          <p class="faint small">Character and size change on your desktop at once. On / Off takes effect the next time {{ $name }} starts.</p>
+          <p class="faint small">On / Off applies after a restart.</p>
         </section>
         <div>
           <section class="card panel">
@@ -344,14 +340,11 @@ async function handsFree(on) {
                          :placeholder="jarvis.name" />
                   <button class="btn small" type="submit">Rename</button></form></label>
             </div>
-            <p class="faint small">Renamed, it answers to its new name ("hi {{ $name }}, what's next?") and still to Jarvis, and
-              says and shows the new name everywhere; Rename with the box empty goes back to Jarvis. The badge in the top
-              left, commands (jarvis doctor), folders (~/.jarvis) and the phone app's icon keep the word Jarvis.</p>
+            <p class="faint small">It answers to the new name and to Jarvis. Leave empty to go back.
+              <a class="more" :href="manual('its-name')" target="_blank" rel="noopener noreferrer">More</a></p>
             <h2 class="gap">Colours</h2>
             <Seg :model-value="look.skinChoice" :options="COLOURS" @update:model-value="setSkin" />
-            <p class="faint small">Each character has its own palette: the core, the lines and the lights follow it.
-              "My character" follows the one on your desktop: change it above or in the bar panel and this page changes
-              with it. The palette switch in the top bar (Cyan, Bamboo, Ember, Ice) pins one too.</p>
+            <p class="faint small">"My character" follows your desktop character.</p>
           </section>
         </div>
       </div>

@@ -46,7 +46,6 @@ onMounted(load);
           </button>
         </div>
         <p v-if="!list.length" class="faint empty">No reports yet. Try: “research the best budget earbuds”.</p>
-        <p class="faint small">Reports are kept in ~/.jarvis/data/research. Each one lists the pages it read under Sources.</p>
       </section>
       <section class="card panel report" v-if="text">
         <template v-for="(b, i) in blocks" :key="i">

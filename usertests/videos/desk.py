@@ -31,8 +31,9 @@ def missing() -> list[str]:
     return gone
 
 
-def make_home(home: Path) -> None:
-    """A made-up home folder: the usual folders with a few files, a demo project for OpenCode, terminal colours."""
+def make_home(home: Path, name: str) -> None:
+    """A made-up home folder: the usual folders with a few files, a demo project for OpenCode, terminal colours, and
+    a prompt with `name` in it."""
     shutil.rmtree(home, ignore_errors=True)
     for folder in ("Documents", "Downloads", "Music", "Pictures", "Videos", "Projects"):
         (home / folder).mkdir(parents=True)
@@ -68,7 +69,7 @@ def parse_duration(text: str) -> int:
         "[main]\nfont=JetBrainsMono Nerd Font:size=12\npad=14x12\n[colors-dark]\n"
         "background=0b0f14\nforeground=d8e3ea\nregular6=6fe3ff\n"
     )
-    (home / ".bashrc").write_text('PS1="\\[\\e[36m\\]rahul@jarvis-demo\\[\\e[0m\\] \\w \\$ "\n')
+    (home / ".bashrc").write_text(f'PS1="\\[\\e[36m\\]{name.lower()}@jarvis-demo\\[\\e[0m\\] \\w \\$ "\n')
 
 
 def lua_config(path: Path, scale: float, gaps_top: int = 6, rules: str = "") -> None:

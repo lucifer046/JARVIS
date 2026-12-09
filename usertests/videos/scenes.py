@@ -2,7 +2,8 @@
 master.mkv (30 fps, no sound), audio.wav and take.json (length and the waits to cut).
 
   desktop  the deck and the character on an Omarchy-style desktop: a greeting, the battery, GitHub on workspace 4,
-           Files and a terminal, OpenCode doing a real task, the Coding agents page, the updater, closing everything
+           Files and a terminal, OpenCode doing a real task, the Coding agents page, a memory, a research report,
+           the updater, closing everything
   phone    the real phone app in a phone frame: talk, approve, Chat, PC, Files
   bot      the character alone over a dimmed deck: hello, the mouse pose, a reminder, a Yes / No question
 """
@@ -10,6 +11,7 @@ master.mkv (30 fps, no sound), audio.wav and take.json (length and the waits to 
 import asyncio
 import json
 import shutil
+import sqlite3
 import subprocess
 import time
 from pathlib import Path
@@ -32,15 +34,16 @@ def browser() -> str:
     return next((b for b in ("chromium", "google-chrome-stable", "google-chrome") if shutil.which(b)), "")
 
 
-def character(work: Path, scene: Path, place: tuple[int, int], **snapshot_extra):
-    """A FakeJarvis socket for the character (and the phone), its place file, and the companion's start command."""
+def character(work: Path, scene: Path, place: tuple[int, int], name: str, **snapshot_extra):
+    """A FakeJarvis socket for the character (and the phone), its place file, and the companion's start command.
+    `name` is the person's name (the phone's greeting)."""
     from usertests.companion import COMPANION, FakeJarvis, snapshot
 
     (scene / "place.json").write_text(json.dumps({"x": place[0], "y": place[1]}))
     bot = FakeJarvis(
         scene,
         snapshot(
-            user_name="Rahul",
+            user_name=name,
             companion={**COMPANION, "size": "large", "fade_after_s": 900, "sleep_after_s": 900},
             **snapshot_extra,
         ),
@@ -50,6 +53,23 @@ def character(work: Path, scene: Path, place: tuple[int, int], **snapshot_extra)
         f"JARVIS_HOME={work / 'home'} qs -p {COMPANION_UI}"
     )
     return bot, command
+
+
+def opencode_done(home: Path, since: float) -> bool:
+    """True once OpenCode has finished its turn: its session database (in the sandbox home) holds an "idle" message
+    written after `since` (epoch seconds). The database is OpenCode's own (v2.4); if it is missing or its layout
+    changed, this stays False and the caller's time limit ends the wait."""
+    db = home / ".local" / "share" / "opencode" / "opencode.db"
+    if not db.exists():
+        return False
+    try:
+        with sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=1) as con:
+            row = con.execute(
+                "SELECT 1 FROM session_message WHERE type = 'idle' AND time_created >= ? LIMIT 1", (since * 1000,)
+            ).fetchone()
+        return row is not None
+    except sqlite3.Error:  # busy, or a newer OpenCode with another layout
+        return False
 
 
 def fresh(work: Path, name: str) -> Path:
@@ -64,17 +84,18 @@ def fresh(work: Path, name: str) -> Path:
 
 
 async def desktop(work: Path, info: dict) -> None:
-    """Film the desktop demo (about 2 minutes once its waits are cut)."""
+    """Film the desktop demo (about 2 minutes 20 seconds once its waits are cut)."""
     import aiohttp
 
     scene = fresh(work, "desktop")
+    name = info["_name"]
     desk = Desk(work)
-    make_home(desk.home)
+    make_home(desk.home, name)
     app = desk.home / "Projects" / "demo-app"
     lua_config(scene / "hypr.lua", 1)
-    server = fake.Deck(work)
+    server = fake.Deck(work, name)
     url = await server.start()
-    bot, bot_cmd = character(work, scene, (1720, 900), version="0.1.42")
+    bot, bot_cmd = character(work, scene, (1720, 900), name, version="0.1.42")
     await bot.start()
     show = fake.Show(info, desk, server, bot)
     chrome = browser()
@@ -144,25 +165,28 @@ async def desktop(work: Path, info: dict) -> None:
             show.pub("state", state="working")
             show.pub("doing", kind="agent.start", text="start OpenCode in demo-app")
             desk.go(3)
+            started = time.time()
             desk.exec(f"foot --working-directory={app} opencode --standalone --auto --prompt '{PROMPT}'", "3")
-            await asyncio.sleep(1.2)
+            # Jarvis says OpenCode is on it only once OpenCode shows the task and has started on it
+            await asyncio.sleep(3.0)
             await show.speak("d4_j")
             show.done("d4_you", "d4_j", tier="claude", first=900)
-            await asyncio.sleep(5.0)
+            await asyncio.sleep(4.0)
             wait = show.now()
-            tests = app / "test_parser.py"
-            for _ in range(60):  # done when its test file has been quiet for 12 s (at most 2 minutes)
-                await asyncio.sleep(2)
-                if tests.exists() and time.time() - tests.stat().st_mtime > 12:
+            # its work is cut, up to its real end: OpenCode's own "idle" (a quiet test file is not enough, it was
+            # still running the tests and writing its answer when Jarvis said it had finished); at most 3 minutes
+            for _ in range(180):
+                await asyncio.sleep(1)
+                if opencode_done(desk.home, started):
                     break
-            show.cut(wait, show.now() - 3.0)  # keep the last moments of its answer
+            show.cut(wait, show.now() - 1.5)  # keep its last moments, then its answer on screen
+            await asyncio.sleep(3.0)
             ran = subprocess.run(
                 ["python3", "-m", "unittest", "-q"], cwd=app, capture_output=True, text=True, timeout=60
             )
             passed = ran.returncode == 0 and "Ran 0 tests" not in ran.stderr
             fake.AGENTS[3].update(status="idle", state="is ready for the next task")
             fake.PROMPTS[0]["answer"] = "Added test_parser.py; the tests pass." if passed else "Added test_parser.py."
-            await asyncio.sleep(1.5)
             show.clip("earcon_done")
             await show.speak("d4_done" if passed else "d4_fail")  # only says they pass when they do
             print(f"OpenCode's tests pass: {passed}")
@@ -176,8 +200,33 @@ async def desktop(work: Path, info: dict) -> None:
             await show.speak("d5_j")
             show.done("d5_you", "d5_j", tier="claude", first=820)
 
-            # 7. the updater: check, Install, Jarvis restarts (offline a moment), back on the new version
+            # 7. a memory, by voice: it shows on the Memory page with the things learned from you
             await asyncio.sleep(1.0)
+            await show.listen("d8_you")
+            fake.MEMORIES["active"].insert(0, fake.NEW_MEMORY)
+            await js("location.hash = '#/memory'")
+            await asyncio.sleep(0.8)
+            await show.speak("d8_j")
+            show.done("d8_you", "d8_j", tier="claude", first=760)
+
+            # 8. a research report: asked by voice, announced when ready, opened on the Research page
+            await asyncio.sleep(1.0)
+            await show.listen("d9_you")
+            await js("location.hash = '#/research'")
+            await asyncio.sleep(0.8)
+            await show.speak("d9_j")
+            show.done("d9_you", "d9_j", tier="claude", first=820)
+            await asyncio.sleep(1.2)
+            fake.REPORTS.insert(0, fake.NEW_REPORT)
+            show.done("d9_you", "d9_done", tier="claude", first=820)  # a new turn: the page reloads its list
+            show.clip("earcon_done")
+            await fake.click(js, fake.NEW_REPORT["question"])
+            await asyncio.sleep(0.5)
+            await show.speak("d9_done")
+            await asyncio.sleep(1.5)
+
+            # 9. the updater: check, Install, Jarvis restarts (offline a moment), back on the new version
+            await asyncio.sleep(0.6)
             await js("location.hash = '#/home'")
             await asyncio.sleep(1.2)
             await show.listen("d6_you")
@@ -216,7 +265,7 @@ async def desktop(work: Path, info: dict) -> None:
             show.clip("earcon_done")
             await show.speak("d6_back")
 
-            # 8. close every app, ask first, then the shutdown (shown, not done) and the end card
+            # 10. close every app, ask first, then the shutdown (shown, not done) and the end card
             await asyncio.sleep(1.2)
             await show.listen("d7_you")
             show.pub("confirm", token="t9", question=info["d7_q"]["text"], origin="voice")
@@ -265,11 +314,11 @@ class PhoneJarvis:
     }
 
     @classmethod
-    def answer(cls, original, cmd: str, args: dict):
-        """The phone's commands; anything else as the companion's fake answers it."""
+    def answer(cls, original, cmd: str, args: dict, name: str):
+        """The phone's commands; anything else as the companion's fake answers it (`name`: the person's)."""
         now = fake.NOW
         known = {
-            "history": lambda: fake.history()[-12:],
+            "history": lambda: fake.history(name)[-12:],
             "inbox": lambda: [
                 {"id": 1, "at": now - 900, "kind": "reminder", "title": "Design Team review at 4"},
                 {"id": 2, "at": now - 300, "kind": "agent", "title": "OpenCode finished in demo-app"},
@@ -305,16 +354,18 @@ class PhoneJarvis:
 async def phone(work: Path, info: dict, app_binary: Path) -> None:
     """Film the phone video (about 42 s)."""
     scene = fresh(work, "phone")
+    name = info["_name"]
     desk = Desk(work)
-    make_home(desk.home)
+    make_home(desk.home, name)
+    # the place and size phone.qml draws the bezel around; no border, rounding or shadow, or they show at its edge
     rule = (
-        'hl.window_rule({ match = { class = "^(local.jarvis.jarvis_phone)$" }, float = true, size = "392 812", '
-        'move = "960 64" })'
+        'hl.window_rule({ match = { class = "^(local.jarvis.jarvis_phone)$" }, float = true, size = "392 790", '
+        'move = "960 70", border_size = 0, rounding = 0, no_shadow = true })'
     )
     lua_config(scene / "hypr.lua", 1.2, rules=rule)
-    bot, _ = character(work, scene, (0, 0), version="0.1.43")
+    bot, _ = character(work, scene, (0, 0), name, version="0.1.43")
     original = bot.answer
-    bot.answer = lambda cmd, args: PhoneJarvis.answer(original, cmd, args)
+    bot.answer = lambda cmd, args: PhoneJarvis.answer(original, cmd, args, name)
     await bot.start()
     show = fake.Show(info, desk, None, bot)
 
@@ -375,7 +426,7 @@ async def bot(work: Path, info: dict) -> None:
     video's own character says anything."""
     scene = fresh(work, "bot")
     desk = Desk(work)
-    make_home(desk.home)
+    make_home(desk.home, info["_name"])
     backdrop = scene / "backdrop.jpg"
     master = work / "desktop" / "master.mkv"
     if master.exists():
@@ -385,7 +436,7 @@ async def bot(work: Path, info: dict) -> None:
             timeout=60,
         )
     lua_config(scene / "hypr.lua", 3, gaps_top=12)
-    fake_bot, bot_cmd = character(work, scene, (380, 205))
+    fake_bot, bot_cmd = character(work, scene, (380, 205), info["_name"])
     await fake_bot.start()
     show = fake.Show(info, desk, None, fake_bot)
     try:

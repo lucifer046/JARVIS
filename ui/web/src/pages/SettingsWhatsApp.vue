@@ -9,7 +9,7 @@ import PageSlide from "../components/PageSlide.vue";
 import Pager from "../components/Pager.vue";
 import Seg from "../components/Seg.vue";
 import TimeField from "../components/TimeField.vue"; // D260: the deck's own time picker
-import { api, counted, paged } from "../jarvis.js";
+import { api, counted, manual, paged } from "../jarvis.js";
 
 const emit = defineEmits(["saved"]);
 const whatsapp = ref({});
@@ -158,8 +158,7 @@ async function saveLimits() {
         <form class="add" @submit.prevent="saveCommunity">
           <input class="field grow" v-model="community" autocomplete="off" placeholder="Another community (fancy fonts are fine)" />
           <button class="btn small dark" type="submit" :disabled="!community.trim()">Switch</button></form>
-        <p class="faint small">Its name stays on this computer (~/.jarvis/config/whatsapp.toml), never in the project or the logs.
-          Switching clears the groups; each new one starts read-only.</p>
+        <p class="faint small">Kept only on this PC. Switching clears the groups.</p>
         <div class="steps">
           <button class="btn small" :disabled="!whatsapp.connected || !whatsapp.community || !!finding" @click="findCommunity">
             {{ finding === "community" ? "Looking through your chats…" : "1. Find my community" }}</button>
@@ -193,9 +192,7 @@ async function saveLimits() {
       <!-- watching, and what was sent today -->
       <section class="card panel">
         <div class="between"><h2>Watch my groups</h2><Seg :model-value="periodic" :options="PERIODIC" @update:model-value="setPeriodic" /></div>
-        <p class="faint small">On: {{ $name }} checks your groups by itself (every 5 minutes, and soon after new messages in the
-          auto groups) and replies in the auto groups, never in quiet hours, in standby or while you talk to it, and speaks
-          only when there is something new. Off: no checks by itself at all, and nothing about WhatsApp is said unless you ask.</p>
+        <p class="faint small">On: checks every 5 min and replies in Auto groups (not in quiet hours). Off: only when you ask.</p>
         <div class="between gap"><h2>Sent today</h2><button class="btn small" @click="load">Refresh</button></div>
         <PageSlide :p="sentPages"><div>
           <div v-for="(s, i) in sentPages.shown" :key="i" class="sent">
@@ -206,8 +203,7 @@ async function saveLimits() {
           </div>
         </div></PageSlide>
         <p v-if="!sent.length" class="faint small">Nothing sent today.</p>
-        <p class="faint small">Each sent after your yes, kept in memory only (gone when {{ $name }} restarts). Say "undo that" within
-          {{ whatsapp.limits?.undo_minutes ?? 10 }} minutes of a send to delete it for everyone (you'll be asked first).</p>
+        <p class="faint small">Sent only after your yes. "Undo that" within {{ whatsapp.limits?.undo_minutes ?? 10 }} min deletes it.</p>
         <Pager :p="sentPages" />
       </section>
     </div>
@@ -224,10 +220,8 @@ async function saveLimits() {
         </div>
       </div></PageSlide>
       <p v-if="groups.length" class="faint small legend">
-        <b>Read only</b>: reads and tells you what needs you, with a suggested reply. <b>Drafts</b>: also writes replies to everyday
-        messages and asks "send all, or one by one?". <b>Auto</b>: sends those everyday replies itself, in your tone, and tells you
-        afterwards; money, promises, decisions and anything sensitive always come to you. "Undo that" takes a reply back;
-        "stop WhatsApp" puts every auto group back to drafts.</p>
+        <b>Read only</b>: tells you what needs you. <b>Drafts</b>: writes replies, you send. <b>Auto</b>: sends everyday replies;
+        anything sensitive comes to you. <a class="more" :href="manual('7-whatsapp')" target="_blank" rel="noopener noreferrer">More</a></p>
       <Pager :p="groupPages" />
     </section>
 
@@ -250,8 +244,7 @@ async function saveLimits() {
 
       <section class="card panel">
         <h2>Always ask me about</h2>
-        <p class="faint small lead">A message about one of these topics, or from one of these people, never gets a reply by
-          itself, even in an Auto group: {{ $name }} tells you and waits for you.</p>
+        <p class="faint small lead">These never get an automatic reply, even in Auto groups.</p>
         <span class="label">These topics</span>
         <form class="add" @submit.prevent="addTopic">
           <input class="field grow" v-model="newTopic" placeholder="Add a topic (e.g. budget)" />

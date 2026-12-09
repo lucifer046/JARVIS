@@ -18,8 +18,10 @@ const LEVELS = [{ value: "ask", label: "Ask" }, { value: "task", label: "Task" }
 const EXPLAIN = {
   ask: "Every change asks you first. Looking things up, switching windows and volume never ask.",
   task: "Ordinary changes just happen; closing an app, sleep, Wi-Fi off, sending, deleting, shutting down and unknown commands ask.",
-  free: "Almost nothing asks. Closing apps, sleep, shutting down, unknown commands and WhatsApp messages are said first and happen after 3 seconds: say stop to cancel. Clicking Pay, Buy or Send on a page still asks. Back to Task when Jarvis restarts.",
+  free: "Almost nothing asks. Risky steps are said first and run after 3 s (say stop). Back to Task after a restart.",
 };
+// the exception to Free, on hover over its card (kept off the card to keep it one line, D293)
+const FREE_STILL_ASKS = "Clicking Pay, Buy or Send on a page still asks.";
 const level = computed({
   get: () => jarvis.safetyLevel,
   set: (value) => api("level", { level: value }).catch(() => {}), // "free" asks first; the store updates on the event
@@ -91,10 +93,11 @@ const today = computed(() => {
         <Seg v-model="level" :options="LEVELS" />
         <!-- D257: the three levels side by side, the one in force lit, so you can compare before you switch -->
         <div class="levels">
-          <div v-for="l in LEVELS" :key="l.value" class="lv" :class="{ on: l.value === jarvis.safetyLevel }">
+          <div v-for="l in LEVELS" :key="l.value" class="lv" :class="{ on: l.value === jarvis.safetyLevel }"
+               :title="l.value === 'free' ? FREE_STILL_ASKS : undefined">
             <span class="nm">{{ l.label }}</span><span class="s13">{{ $n(EXPLAIN[l.value]) }}</span></div>
         </div>
-        <p class="faint small">Only you can change this — here, with <CopyCode text="ctl level" inline />, or by saying "set safety to ask". {{ $name }} itself never can.</p>
+        <p class="faint small">Only you can change this: here, by voice, or <CopyCode text="ctl level" inline />.</p>
       </Panel>
 
       <!-- today: the numbers, then any question waiting (it used to be an empty card most of the time) -->

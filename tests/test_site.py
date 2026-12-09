@@ -183,20 +183,24 @@ def test_top_bar_shows_the_app_icon_and_no_version():
 
 
 def test_demo_videos_play_everywhere_and_stay_small():
-    """Each of the three demo videos can autoplay (muted, inline), shows a poster first, offers AV1 then H.264, and
-    the files stay small enough for a phone on mobile data (D282)."""
+    """Each of the three demo videos plays inline, shows a poster first, offers AV1 then H.264, and the files stay
+    small enough for a phone on mobile data (D282). Sound is on by default (no muted attribute; D290), the player
+    falls back to muted only when the browser refuses sound, and its seek bar can jump anywhere."""
     html = _text(SRC / "components" / "DemoPlayer.vue")
     videos = re.findall(r"<video (.*?)>(.*?)</video>", html, re.S)
     assert len(videos) == 3
     folder = SITE / "public" / "video"
     for attrs, inside in videos:
-        assert all(word in attrs for word in ("muted", "playsinline", 'preload="none"'))
+        assert all(word in attrs for word in ("playsinline", 'preload="none"', "data-length="))
+        assert "muted" not in attrs
         poster = re.search(r':poster="`\$\{video\}([^`]+)`"', attrs).group(1)
         assert (folder / poster).is_file()
         sources = re.findall(r'<source :src="`\$\{video\}([^`]+)`" type=\'?"?([^>]+?)[\'"]?>', inside)
         assert [src.endswith(".av1.mp4") for src, _ in sources] == [True, False]  # AV1 first, H.264 after
         assert "av01" in sources[0][1]
         assert all((folder / src).is_file() for src, _ in sources)
+    assert 'type="range"' in html and "data-seek" in html and "data-time" in html  # jump to any moment
+    assert "NotAllowedError" in html and '"pointerdown", "keydown"' in html  # muted only until the first gesture
     total = sum(f.stat().st_size for f in folder.iterdir())
     assert total < 20_000_000, f"site/public/video is {total / 1e6:.1f} MB"
 
@@ -209,7 +213,88 @@ def test_video_tool_says_only_lines_it_has(tmp_path):
     stories = (ROOT / "usertests" / "videos" / "scenes.py").read_text(encoding="utf-8")
     used = set(re.findall(r"""(?:speak|listen)\(\s*"([a-z0-9_]+)\"""", stories))
     used |= set(re.findall(r"""info\["([a-z0-9_]+)"\]""", stories))
+    used.discard("_name")  # the person's name, kept with the lines (D289), not a line
     assert used and used <= set(voices.LINES), used - set(voices.LINES)
+    # the only blanks in the lines are the name and the greeting; nobody's real name is written in them (D289)
+    blanks = {b for _, text in voices.LINES.values() for b in re.findall(r"\{(\w+)\}", text)}
+    assert blanks == {"name", "greeting"}
     desk.lua_config(tmp_path / "hypr.lua", 1.2, rules="-- a rule")
     config = (tmp_path / "hypr.lua").read_text()
     assert 'output = "DEMO"' in config and "scale = 1.2" in config and "-- a rule" in config
+
+
+def test_video_greeting_matches_the_deck():
+    """The spoken greeting follows the deck's clock rule (greeting() in ui/web/src/jarvis.js), so the voice never
+    says "Good evening" over a deck that says "Good morning" (it did when the videos were filmed in the morning)."""
+    from usertests.videos import voices
+
+    said = {hour: voices.greeting(hour) for hour in (0, 4, 5, 11, 12, 16, 17, 23)}
+    assert said == {0: "Good evening", 4: "Good evening", 5: "Good morning", 11: "Good morning",
+                    12: "Good afternoon", 16: "Good afternoon", 17: "Good evening", 23: "Good evening"}
+    deck = _text(ROOT / "ui" / "web" / "src" / "jarvis.js")
+    assert 'hour < 5 ? "Good evening" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon"' in deck
+
+
+def test_video_waits_for_opencode_to_finish(tmp_path):
+    """The desktop demo waits for OpenCode's own "idle" in its session database before Jarvis says it finished. A
+    quiet test file was not enough: Jarvis spoke while OpenCode was still running the tests and writing its answer."""
+    import sqlite3
+
+    from usertests.videos import scenes
+
+    home = tmp_path / "home"
+    assert not scenes.opencode_done(home, 100.0)  # no database yet
+    db = home / ".local" / "share" / "opencode" / "opencode.db"
+    db.parent.mkdir(parents=True)
+    with sqlite3.connect(db) as con:
+        con.execute("CREATE TABLE session_message (id TEXT, type TEXT, time_created INTEGER)")
+        con.execute("INSERT INTO session_message VALUES ('a', 'assistant', 101000), ('b', 'idle', 90000)")
+    assert not scenes.opencode_done(home, 100.0)  # an older session's idle does not count
+    with sqlite3.connect(db) as con:
+        con.execute("INSERT INTO session_message VALUES ('c', 'idle', 130000)")
+    assert scenes.opencode_done(home, 100.0)
+    db.write_text("not a database")  # another layout or a damaged file: keep waiting, never crash
+    assert not scenes.opencode_done(home, 100.0)
+
+
+def test_credit_shows_the_developers_photo():
+    """The Built by panel shows the developer's photo (from their GitHub profile's README, the owner's choice): a small
+    file in public/img, addressed through the base URL, with alternative text."""
+    app = _text(SRC / "App.vue")
+    credit = app[app.index('<section class="credit"'):app.index("</section>", app.index('<section class="credit"'))]
+    assert 'class="credit-photo" :src="`${base}img/developer.jpg`"' in credit and 'alt="' in credit
+    # the name line is exactly the text the owner made public (D292), so the privacy check lets only it through
+    import privacy_check
+
+    name = re.search(r'<p class="credit-name">[^<]*</p>', credit).group(0)
+    assert name in privacy_check.PUBLIC_TEXT
+    photo = SITE / "public" / "img" / "developer.jpg"
+    assert photo.is_file() and photo.stat().st_size < 60_000
+
+
+def test_local_server_sends_byte_ranges(tmp_path):
+    """usertests/site.py answers a Range request with 206 and just those bytes, as GitHub Pages does: without it the
+    demo videos' seek bar can't move when the site is checked locally (Chrome treats the video as unseekable)."""
+    import http.client
+    import threading
+
+    from usertests import site
+
+    (tmp_path / "v.bin").write_bytes(bytes(range(200)))
+    old = site.DIST
+    site.DIST = tmp_path
+    try:
+        handler = lambda *a: site._Handler(*a, directory=str(tmp_path))  # noqa: E731
+        server = site.http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        con = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+        con.request("GET", "/JARVIS/v.bin", headers={"Range": "bytes=10-19"})
+        answer = con.getresponse()
+        assert answer.status == 206 and answer.read() == bytes(range(10, 20))
+        assert answer.getheader("Content-Range") == "bytes 10-19/200"
+        con.request("GET", "/JARVIS/v.bin")
+        whole = con.getresponse()
+        assert whole.status == 200 and whole.getheader("Accept-Ranges") == "bytes" and len(whole.read()) == 200
+        server.shutdown()
+    finally:
+        site.DIST = old

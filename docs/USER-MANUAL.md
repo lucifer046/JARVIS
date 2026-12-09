@@ -498,8 +498,11 @@ at most once an hour. During focus, a call or standby it waits and tells you aft
 |---|---|
 | off | nothing |
 | read *(the start)* | read, summarise, say what needs you, suggest replies |
-| draft | also prepare replies; nothing is sent until you approve |
-| auto | send everyday replies by itself within the limits, then tell you what it sent; a question it can't answer is asked to you |
+| draft | also prepare replies to everyday messages and ask *"send all, or one by one?"*; nothing is sent until you approve |
+| auto | send everyday replies by itself within the limits, in your tone, then tell you what it sent; money, promises, decisions, anything sensitive and a question it can't answer come to you |
+
+*"Undo that"* takes a reply back (within the undo time set under the limits); *"stop WhatsApp"* puts every auto group back to
+draft.
 
 **Good to know.** WhatsApp can stay on another workspace: Jarvis never pulls it to the front. When Jarvis starts with
 Watch my groups on, it opens WhatsApp out of sight on the first empty workspace from 5 (`whatsapp.open_at_start`).
@@ -730,7 +733,9 @@ itself, and never answers an agent's permission requests for you.
 **Claude Desktop:** *"what's in Claude Desktop"* reads its open chat; *"ask Claude Desktop to …"* types your words in
 and sends them (read back first). It refuses while your whole screen is shared.
 
-The web UI's **Agents** page and the phone's Agents card show each agent, its state and what it said last.
+The web UI's **Coding agents** page (Work → Coding agents) shows a tile for each agent, lit with Read, Show and Stop
+when it works or waits for you, and below it what you asked them: pick a prompt on the left to read its whole answer
+on the right. The phone's Agents card shows each agent, its state and what it said last.
 
 ---
 

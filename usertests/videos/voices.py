@@ -9,6 +9,7 @@ touches your ~/.jarvis; the model is linked in from yours.
 
 import json
 import os
+import time
 import wave
 from pathlib import Path
 
@@ -19,10 +20,12 @@ RATE = 44100
 GAP_S = 0.12  # the pause the daemon leaves between clauses
 VOICES = {"you": "M5", "jarvis": "M1"}
 
-# key -> (who, text). Names are AGENTS.md's made-up examples.
+# key -> (who, text). {name} is the person's name, given at render time (render's `name`: by default the name
+# in your own Jarvis settings, so it is never written here); {greeting} follows the clock like the deck's. Other
+# names are AGENTS.md's made-up examples.
 LINES = {
     # ---------- the desktop demo ----------
-    "d0_j": ("jarvis", "Good evening, Rahul. Everything is ready."),
+    "d0_j": ("jarvis", "{greeting}, {name}. Everything is ready."),
     "d1_you": ("you", "What's my battery?"),
     "d1_j": ("jarvis", "84 percent, about five hours left."),
     "d2_you": ("you", "Open the Jarvis page on GitHub in workspace four."),
@@ -39,6 +42,11 @@ LINES = {
         "Four agents. Claude Code is working, Antigravity is waiting for you, "
         "and Codex and OpenCode are ready for the next task.",
     ),
+    "d8_you": ("you", "Remember that the Design Team review moved to Thursday at four."),
+    "d8_j": ("jarvis", "Got it. The Design Team review is on Thursday at four."),
+    "d9_you": ("you", "Research the best budget wireless earbuds."),
+    "d9_j": ("jarvis", "On it. I'll tell you when the report is ready."),
+    "d9_done": ("jarvis", "Your report is ready: three picks, from twelve review pages."),
     "d6_you": ("you", "Check for updates."),
     "d6_j": ("jarvis", "Version 0.1.43 is ready, with six changes. Press Install when you like."),
     "d6_inst": ("jarvis", "Installing version 0.1.43. I'll be right back."),
@@ -66,6 +74,14 @@ LINES = {
 }
 
 
+def greeting(hour: int) -> str:
+    """The deck's and the phone's greeting for this hour (greeting() in ui/web/src/jarvis.js), so the spoken
+    one matches the screen: the videos are filmed right after the voices are made."""
+    if 5 <= hour < 12:
+        return "Good morning"
+    return "Good afternoon" if 12 <= hour < 17 else "Good evening"
+
+
 def _save(path: Path, samples: np.ndarray) -> None:
     """Float samples -> a 16-bit mono wav."""
     with wave.open(str(path), "wb") as f:
@@ -75,8 +91,9 @@ def _save(path: Path, samples: np.ndarray) -> None:
         f.writeframes((np.clip(samples, -1, 1) * 32767).astype(np.int16).tobytes())
 
 
-def render(work: Path, models: Path) -> dict:
-    """Render every line and the earcons into <work>/audio; returns the lines' info (also kept in lines.json)."""
+def render(work: Path, models: Path, name: str) -> dict:
+    """Render every line (with `name` in place of {name}) and the earcons into <work>/audio; returns the lines'
+    info (also kept in lines.json, with the name under "_name" for the scenes)."""
     # 1. a sandbox Jarvis home for the engine, with your downloaded voice model linked in
     home = work / "home"
     (home / "models").mkdir(parents=True, exist_ok=True)
@@ -91,9 +108,10 @@ def render(work: Path, models: Path) -> dict:
     # 2. each line clause by clause, a short pause between clauses, like the daemon
     out = work / "audio"
     out.mkdir(parents=True, exist_ok=True)
-    voices = {who: supertonic.Voice(name, 8, 1.0) for who, name in VOICES.items()}
+    voices = {who: supertonic.Voice(voice, 8, 1.0) for who, voice in VOICES.items()}
     info = {}
     for key, (who, text) in LINES.items():
+        text = text.replace("{name}", name).replace("{greeting}", greeting(time.localtime().tm_hour))
         gap = np.zeros(int(RATE * GAP_S), dtype=np.float32)
         parts = []
         for clause in clauses(text):
@@ -105,8 +123,9 @@ def render(work: Path, models: Path) -> dict:
         rms = [float(np.sqrt(np.mean(audio[i : i + step] ** 2))) for i in range(0, len(audio), step)]
         top = max(rms) or 1
         info[key] = {"who": who, "text": text, "dur": len(audio) / RATE, "env": [round(r / top, 3) for r in rms]}
-    for name in EARCONS:
-        _save(out / f"earcon_{name}.wav", earcon(name, RATE, 0.2))
+    for sound in EARCONS:
+        _save(out / f"earcon_{sound}.wav", earcon(sound, RATE, 0.2))
+    info["_name"] = name  # the scenes show the same name the voice says
     (out / "lines.json").write_text(json.dumps(info))
     return info
 

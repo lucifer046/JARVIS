@@ -92,8 +92,7 @@ async function setAuto(value) {
           <dt>Your data</dt><dd class="mono clip">{{ about.data }}</dd>
           <dt>Python</dt><dd class="mono">{{ about.python }}</dd>
         </dl>
-        <p class="faint small">Your data stays in its own folder: an update or a reinstall never touches it. {{ $name }} keeps the
-          last version, so an update that doesn't start puts it back by itself.</p>
+        <p class="faint small">Updates never touch your data.</p>
       </section>
     </div>
   </div>

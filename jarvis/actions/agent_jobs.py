@@ -35,7 +35,7 @@ FILLER = {"a", "an", "the", "to", "of", "in", "into", "for", "and", "on", "with"
 # ---------- projects, the job record ----------
 
 def _store() -> Path:
-    """~/.jarvis/data/agents.json: Jarvis's jobs and the prompts it sent (never the agents' answers or screens)."""
+    """~/.jarvis/data/agents.json: Jarvis's jobs, the prompts it sent and their answers' text (never screens)."""
     return paths.folder("data") / "agents.json"
 
 
@@ -69,14 +69,19 @@ def prompts_since(stamp: str) -> list[dict]:
 
 
 ANSWER_CHARS = 300  # an answer kept for the coding desk: its first sentences (the agent keeps the whole of it)
+# the answer as the Agents page shows it (D294): its lines kept, so headings and lists can be drawn; long enough for a
+# full report (the crash check's answer was cut mid-word at 300). 200 prompts x 4000 = under 1 MB at worst.
+FULL_CHARS = 4000
 
 
 def note_answer(agent_key: str, said: str) -> None:
-    """Keep the start of an agent's answer with the prompt it answered (the output half of input and output)."""
+    """Keep an agent's answer with the prompt it answered (the output half of input and output): its start on one
+    line for the coding desk, and the answer with its lines for the Agents page."""
     record = _load()
     asked = next((p for p in reversed(record["prompts"]) if p.get("key") == agent_key and not p.get("answer")), None)
     if asked is not None:
         asked["answer"] = " ".join(said.split())[:ANSWER_CHARS]
+        asked["answer_full"] = said.strip()[:FULL_CHARS]
         _save(record)
 
 
@@ -427,8 +432,12 @@ def overview() -> dict:
     record = _load()
     ours = {job.get("pid") for job in record["jobs"].values() if _alive(job)}
     home = str(Path.home())
-    return {"agents": [{"key": key(a), "kind": ca.SPOKEN.get(a.kind, a.kind), "label": a.label, "status": a.status,
+    # kinds: every agent Jarvis knows, so the page shows a tile for each even when none runs (D294); answer_full is
+    # the answer with its lines (older prompts have only the one-line start, which the page shows instead)
+    return {"kinds": list(ca.SPOKEN.values()),
+            "agents": [{"key": key(a), "kind": ca.SPOKEN.get(a.kind, a.kind), "label": a.label, "status": a.status,
                         "state": ca.STATES.get(a.status, a.status), "folder": a.folder.replace(home, "~"),
                         "title": a.title, "waiting_for": a.waiting_for, "own": a.pid in ours} for a in running],
-            "prompts": [{k: p.get(k, "") for k in ("at", "agent", "text", "answer")}
-                        for p in reversed(record["prompts"][-15:])]}
+            "prompts": [{**{k: p.get(k, "") for k in ("at", "agent", "text", "answer", "answer_full")},
+                         "folder": str(p.get("folder", "")).replace(home, "~")}
+                        for p in reversed(record["prompts"][-40:])]}

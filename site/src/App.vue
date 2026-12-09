@@ -71,9 +71,11 @@ watch(() => route.path, () => {
   <!-- ---------- who built it (D287) ---------- -->
   <section class="credit" aria-label="Who built Jarvis">
     <div class="credit-in">
+      <img class="credit-photo" :src="`${base}img/developer.jpg`" width="96" height="96" alt="The developer"
+           loading="lazy" decoding="async">
       <div class="credit-who">
         <p class="eyebrow">Built by</p>
-        <p class="credit-name">lucifer046</p>
+        <p class="credit-name">Divya Prakash</p>
         <p class="credit-line">Jarvis is made by one developer, in the open. Say hello, or follow along.</p>
       </div>
       <nav class="credit-links" aria-label="The developer elsewhere">

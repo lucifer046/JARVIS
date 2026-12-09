@@ -347,6 +347,11 @@ export function greeting() {
   return hour < 5 ? "Good evening" : hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 }
 
+// A part of the user manual on the website's docs reader, for the "More" links (D293): the detail moved off the deck.
+// `part` is the heading's GitHub id ("7-whatsapp", "its-name"). It opens in your browser.
+export const MANUAL = "https://lucifer046.github.io/JARVIS/docs/user-manual";
+export const manual = (part) => `${MANUAL}#${part}`;
+
 export function clock(seconds) {
   // Unix seconds -> "14:05" (today's turns need no date).
   return new Date(seconds * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
