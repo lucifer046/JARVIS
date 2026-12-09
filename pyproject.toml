@@ -1,6 +1,6 @@
 [project]
 name = "jarvis"
-version = "0.1.43"
+version = "0.1.44"
 description = "A voice assistant for Linux desktops: Omarchy, Hyprland, Wayland and PipeWire"
 readme = "README.md"
 # D248: dual licensed, you choose either one; the code ported from Auren stays MIT (ui/quickshell/LICENSE-AUREN)

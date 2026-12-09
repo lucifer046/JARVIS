@@ -10,6 +10,8 @@ under `## [Unreleased]`, which becomes the release's version when it is publishe
 
 ## [Unreleased]
 
+## [0.1.44] - 2026-12-10
+
 ### Added
 - **A changelog in the app:** the update card has a Changelog button that shows what is new before you install, and
   Settings › App › Updates › Changelog shows what changed in the version you have and the ones before it.

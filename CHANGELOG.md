@@ -5,6 +5,8 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 
 ## [Unreleased]
 
+## [0.1.44] - 2026-12-10
+
 ### Added
 - **The phone app has a changelog:** the update card's Changelog button shows what the new version changes before
   you install it, and Settings → App → Updates → Changelog shows what changed in the version you have.
