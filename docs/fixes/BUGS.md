@@ -6,6 +6,21 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER, 2026-12-09 (the website's deploy)
+
+### F361 — The website's deploy failed: "No artifacts named github-pages were found" · fixed 2026-12-09
+- **Seen:** the Website workflow after merging v1 (run 48256092938): the upload step finished ("Artifact github-pages
+  has been successfully uploaded"), then `deploy-pages` found 0 artifacts. Re-running it failed the other way:
+  "Multiple artifacts named github-pages", because the first attempt's artifact had appeared by then.
+- **Cause:** the deploy asked for the artifact a second after the upload, in the same job, and GitHub's artifact list
+  hadn't caught up yet. Not the site or the build: the same workflow had passed four times before.
+- **What changed:** a fresh run by hand published the site (run 48256683123). The workflow is now two jobs, as
+  GitHub's own Pages workflow has them: `build` uploads, `deploy` (`needs: build`) starts once the upload is
+  finalized. A failed deploy is fixed with a new run (Actions → Website → Run workflow), never a re-run of the
+  same one.
+- **Files:** `.github/workflows/pages.yml`.
+- **Test:** `test_site.py` checks the workflow builds and publishes; the next push to main checks the two jobs.
+
 ## FROM THE OWNER, 2026-12-09 (the website's demo videos)
 
 ### F358 — The desktop demo: Jarvis said OpenCode had finished while OpenCode was still working · fixed 2026-12-09

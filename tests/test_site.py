@@ -152,6 +152,8 @@ def test_pages_workflow_builds_and_publishes_the_site():
     flow = _text(ROOT / ".github" / "workflows" / "pages.yml")
     assert "branches: [main]" in flow and "npm ci" in flow and "npm run build" in flow and "path: site/dist" in flow
     assert '"docs/*.md"' in flow  # a changed document rebuilds the pages it is drawn into (D288)
+    # F361: deploying in the upload's own job found no artifact (GitHub's list lagged); deploy is its own job
+    assert "  build:\n" in flow and "  deploy:\n    needs: build" in flow
 
 
 def test_copy_buttons_have_a_command():
