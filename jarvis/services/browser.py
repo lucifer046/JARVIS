@@ -49,21 +49,20 @@ async def end_all() -> None:
 
 # the same places setup.py writes to (Chrome reads its native-messaging hosts there, for every profile)
 CHROME_HOSTS = browser_actions.CHROME_HOSTS
-OBU_HOST_FILE = "com.ifuryst.open_browser_use.extension.json"  # setup.py install_browser
 WHATSAPP_HOST_FILE = browser_actions.WHATSAPP_HOST_FILE        # setup.py --whatsapp, or the web UI's button (F331)
 WHATSAPP_EXTENSION = browser_actions.WHATSAPP_EXTENSION
 
 
 def setup_status() -> dict:
     """What browser control still needs, step by step (read only): Chrome installed, the open-browser-use program,
-    Chrome linked to it, and for WhatsApp the host registered and where its extension folder is. The profiles and
-    which have the extension are in page_status's "profiles"."""
+    Chrome linked to it (F363: to a program that is there), and for WhatsApp the host registered and where its
+    extension folder is. The profiles and which have the extension are in page_status's "profiles"."""
     try:
         program = bool(obu.binary())
     except obu.Unavailable:
         program = False
     return {"chrome": bool(shutil.which(obu.BROWSERS["chrome"])), "program": program,
-            "linked": (CHROME_HOSTS / OBU_HOST_FILE).is_file(), "store": obu.STORE_URL,
+            "linked": not obu.link_problem(), "store": obu.STORE_URL,
             "whatsapp_host": (CHROME_HOSTS / WHATSAPP_HOST_FILE).is_file(),
             "whatsapp_folder": str(WHATSAPP_EXTENSION)}
 

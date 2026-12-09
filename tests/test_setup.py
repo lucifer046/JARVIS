@@ -127,8 +127,35 @@ def test_run_on_a_fresh_clone_does_the_whole_setup(monkeypatch, tmp_path, venv_e
     monkeypatch.setattr(setup, "setup", lambda: ran.append("setup"))
     monkeypatch.setattr(setup, "install_libraries", lambda: ran.append("libraries"))
     monkeypatch.setattr(setup.os, "execv", lambda *args: None)
+    monkeypatch.delenv("PYTEST_CURRENT_TEST")  # as outside a test run
     setup.ensure_venv()
     assert ran == expected
+
+
+def test_a_usertest_imported_by_a_test_never_runs_setup(monkeypatch, tmp_path):
+    """F362 (12-08): a test imported usertests/gesture.py, whose first line is setup.ensure_venv(), while .venv was
+    being rebuilt. The whole setup ran with the test's temporary JARVIS_HOME and pointed the real Chrome at a
+    program in /tmp; after the next restart no browser task could work. Inside a test run nothing is installed."""
+    ran = []
+    monkeypatch.setattr(setup, "VENV_PYTHON", tmp_path / "python")  # no .venv, as during the rebuild
+    monkeypatch.setattr(setup, "is_ready", lambda: False)
+    monkeypatch.setattr(setup, "setup", lambda: ran.append("setup"))
+    monkeypatch.setattr(setup, "install_libraries", lambda: ran.append("libraries"))
+    monkeypatch.setattr(setup.os, "execv", lambda *args: ran.append("restart"))
+    setup.ensure_venv()
+    assert ran == []
+
+
+def test_the_real_chrome_is_never_linked_to_a_program_in_a_temporary_folder(machine, monkeypatch, tmp_path, capsys):
+    """F362: /tmp is emptied at every start, so such a link breaks browser control after the next restart. The link
+    Chrome had is kept as it was, and nothing is downloaded."""
+    monkeypatch.setattr(setup.tempfile, "gettempdir", lambda: str(tmp_path / "temp"))
+    monkeypatch.setenv("JARVIS_HOME", str(tmp_path / "temp" / "jarvis-home"))  # a test's (or any) temporary home
+    setup.OBU_MANIFEST.parent.mkdir(parents=True)
+    setup.OBU_MANIFEST.write_text('{"path": "/home/someone/.jarvis/bin/open-browser-use"}')  # outside that folder
+    assert not setup.install_browser()
+    assert setup.OBU_MANIFEST.read_text() == '{"path": "/home/someone/.jarvis/bin/open-browser-use"}'
+    assert machine.downloads == [] and "temporary folder" in capsys.readouterr().out
 
 
 def test_setup_includes_the_browser(monkeypatch):

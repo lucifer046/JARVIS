@@ -9,6 +9,7 @@
       <tr><th>"I can't answer that right now"</th><td>Claude is signed out or at its usage limit: run <code>claude</code> and sign in. Instant commands keep working.</td></tr>
       <tr><th>It heard nothing</th><td>Check the two keys (You → API keys) and the microphone: <code>jarvis first-run</code> repeats the mic test.</td></tr>
       <tr><th>"I can't control Chrome"</th><td>Browser → Setup: add Open Browser Use to that profile.</td></tr>
+      <tr><th>"Chrome's link to Open Browser Use…"</th><td>Run <code>python setup.py</code> in the Jarvis folder; an open Chrome connects in a moment.</td></tr>
       <tr><th>WhatsApp isn't connected</th><td>WhatsApp → Setup: reload the WhatsApp tab; check the extension is on in <code>chrome://extensions</code>.</td></tr>
       <tr><th>The phone can't pair</th><td>Phone access must be on; scan within 2 minutes; check the firewall (<RouterLink to="/install#step-7e">step 7e</RouterLink>).</td></tr>
       <tr><th>The phone works only at home</th><td>Tailscale on both, same account, both on: <code>tailscale status</code> lists the phone.</td></tr>

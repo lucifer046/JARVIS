@@ -24,6 +24,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from jarvis.browser import profiles
 from jarvis.core import config, log, paths
 
 logger = log.get("browser")
@@ -34,6 +35,7 @@ CONNECT_WAIT_S = 25  # after opening a window in a profile, wait this long for i
 RECONNECT_WAIT_S = 3  # a host that dropped its socket often comes back with a new one within this long (Auren)
 BROWSERS = {"chrome": "google-chrome-stable", "chromium": "chromium", "brave": "brave"}
 STORE_URL = "https://chromewebstore.google.com/detail/bgjoihaepiejlfjinojjfgokghnodnhd"
+HOST = "com.ifuryst.open_browser_use.extension"  # Chrome's name for the program the extension starts (setup.py)
 
 
 class Unavailable(Exception):
@@ -94,6 +96,30 @@ def command(args: list[str], timeout: float = 15.0) -> dict | list:
             raise NotConnected(text)
         raise Unavailable(f"browser: {text}")
     return data.get("result", data) if isinstance(data, dict) else data
+
+
+# ---------- Chrome's link to the program ----------
+
+def host_link() -> Path:
+    """Chrome's link file for Open Browser Use (setup.py writes it): which program the extension may start. Chrome
+    reads it from its own folder, ~/.config/google-chrome (or under $XDG_CONFIG_HOME), for every profile."""
+    return profiles.config_home() / "google-chrome" / "NativeMessagingHosts" / f"{HOST}.json"
+
+
+def link_problem() -> str:
+    """Why Chrome can't start the program, in plain words, or "" when its link is fine (F363). With a broken link
+    the extension never connects, in any profile, however long Jarvis waits."""
+    file = host_link()
+    if not file.is_file():
+        return "Chrome isn't linked to Open Browser Use; run python setup.py"
+    try:
+        program = Path(json.loads(file.read_text(encoding="utf-8")).get("path") or "")
+    except (OSError, ValueError, AttributeError):  # unreadable, not JSON, or JSON that isn't an object
+        return "Chrome's link to Open Browser Use can't be read; run python setup.py"
+    if not program.is_file():
+        # F362: it named a test's folder in /tmp, emptied by the restart
+        return "Chrome's link to Open Browser Use names a program that is gone; run python setup.py"
+    return ""
 
 
 # ---------- which profiles are connected ----------
@@ -176,6 +202,10 @@ def ensure(directory: str, browser: str = "chrome", wait_s: float = CONNECT_WAIT
     if not known:
         raise Unavailable(f"Open Browser Use isn't installed in that profile ({directory}); add it from "
                           f"{STORE_URL}")
+    # F363: with Chrome's link broken the extension can't start in any profile: say why now, not after 25 s
+    problem = link_problem() if browser == "chrome" else ""
+    if problem:
+        raise Unavailable(problem)
     asked = known[0].get("displayName") or directory
     logger.info("opening a %s window in profile %s (%s) so its extension connects", browser, directory, asked)
     launch(directory, browser)

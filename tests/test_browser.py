@@ -93,6 +93,12 @@ AX_NODES = [
 ]
 
 
+def link(program) -> None:
+    """Chrome's link file for Open Browser Use (as setup.py writes it), in the test's own Chrome folder."""
+    obu.host_link().parent.mkdir(parents=True, exist_ok=True)
+    obu.host_link().write_text(json.dumps({"name": obu.HOST, "path": str(program), "type": "stdio"}))
+
+
 @pytest.fixture
 def chrome(tmp_path, monkeypatch):
     """Fake profiles on disk and a fake Open Browser Use with Personal connected."""
@@ -101,6 +107,7 @@ def chrome(tmp_path, monkeypatch):
     binary = tmp_path / "obu"
     binary.write_text("")
     config.set_value("browser.obu_path", str(binary))
+    link(binary)  # Chrome may start the program (F363: ensure() checks the link before opening a window)
     monkeypatch.setattr(obu, "RUN", fake)
     monkeypatch.setattr(obu.time, "sleep", lambda s: None)
     actions.CURRENT.update(profile=None, tab=None)
@@ -166,6 +173,25 @@ def test_opening_work_launches_only_work_and_the_log_says_which_was_asked(chrome
         obu.ensure("Profile 1")
     assert launched == [["/usr/bin/google-chrome-stable", "--profile-directory=Profile 1"]]
     assert "(Profile 1) connected as asked; Chrome also has" in caplog.text and "(Default)" in caplog.text
+
+
+def test_a_broken_chrome_link_is_said_at_once_without_opening_a_window(chrome, tmp_path, monkeypatch):
+    """F362/F363 (12-09): Chrome's link named a program in a test's /tmp folder, gone after a restart. The extension
+    could never start, yet every task opened a window and waited 25 s for nothing. Now the reason comes at once."""
+    launched = []
+    monkeypatch.setattr(obu, "LAUNCH", launched.append)
+    monkeypatch.setattr(obu.shutil, "which", lambda name: f"/usr/bin/{name}")
+    link(tmp_path / "pytest-19" / "jarvis-home" / "bin" / "open-browser-use")  # not there any more
+    with pytest.raises(obu.Unavailable, match="names a program that is gone; run python setup.py"):
+        obu.ensure("Profile 1")
+    obu.host_link().unlink()
+    with pytest.raises(obu.Unavailable, match="isn't linked to Open Browser Use"):
+        obu.ensure("Profile 1")
+    obu.host_link().write_text("[not json")
+    with pytest.raises(obu.Unavailable, match="can't be read"):
+        obu.ensure("Profile 1")
+    assert launched == []
+    obu.ensure("Default")  # a connected profile needs nothing from the link: it already works
 
 
 def test_a_profile_without_the_extension_is_refused_plainly(chrome):
@@ -735,11 +761,13 @@ def test_the_setup_checklist_says_what_is_missing(chrome, tmp_path, monkeypatch)
     from jarvis.services import browser as browser_service
 
     monkeypatch.setattr(browser_service, "CHROME_HOSTS", tmp_path / "hosts")
+    obu.host_link().unlink()
     found = browser_service.setup_status()
     assert found["program"] and not found["linked"] and not found["whatsapp_host"]
     assert found["whatsapp_folder"].endswith("extension/jarvis-whatsapp") and found["store"] == obu.STORE_URL
-    (tmp_path / "hosts").mkdir()
-    (tmp_path / "hosts" / browser_service.OBU_HOST_FILE).write_text("{}")
+    link(tmp_path / "gone" / "open-browser-use")  # F363: a link to a program that isn't there is not "linked"
+    assert not browser_service.setup_status()["linked"]
+    link(obu.binary())
     assert browser_service.setup_status()["linked"]
     config.set_value("browser.obu_path", str(tmp_path / "missing"))
     monkeypatch.setattr(obu.shutil, "which", lambda name: None)
