@@ -23,7 +23,9 @@ attacker could do with it. You will get an answer as soon as possible, and the f
 - **One safety gate.** Every action that changes the computer, whether it comes from an instant rule or from any AI,
   is checked, confirmed when risky, run, verified and written to an audit log. You choose how careful it is (ask,
   task or free); only you can change that, never an action.
-- **Always asks:** deleting or moving your files, and clicks that spend money. A spoken yes while music or a video
+- **Always asks:** deleting or moving your files, and clicks that spend money. Several files are one question that
+  names them; files are deleted for good (no Trash, no undo) only when you say "for good" or "permanently", and that
+  question says it can't be undone. A spoken yes while music or a video
   plays doesn't count: press Super+Y instead.
 - **Never done:** deleting system files, killing processes, `sudo`, buying anything. Jarvis never types passwords,
   card numbers or one-time codes.

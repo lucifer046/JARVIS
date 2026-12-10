@@ -167,7 +167,7 @@ another workspace.
 | **Quizzes** | One question at a time from a PDF or your notes, checked and scored. | *"quiz me on this pdf"* |
 | **Notes search** | Your Markdown, text and Org notes. | *"search my notes for eigenvalues"* |
 | **Find files** | In your home folder, newest first; hidden and tool folders are skipped. | *"find my resume pdf"*, *"what did I work on today"* |
-| **Change files** | Trash, move, rename, make folders, convert, summarize, organize Downloads. Asks first; never overwrites; "undo" puts files back. | *"organize my downloads"*, *"convert my report to pdf"* |
+| **Change files** | Trash or delete for good (several files with one question), move, rename, make folders, convert, summarize, organize Downloads. Asks first; never overwrites; "undo" puts files back (not after a delete for good). | *"organize my downloads"*, *"convert my report to pdf"* |
 | **Disk space** | The biggest folders, duplicate files. Nothing is deleted. | *"what's taking up space"* |
 | **Deep research** | Reads the top pages in the background and writes a report with sources (Research page). | *"research the best budget earbuds"* |
 | **One inbox** | Who wrote on WhatsApp, Gmail, Telegram, Slack, Discord … in one line. Reads only; never keeps message text. | *"who messaged me"* |

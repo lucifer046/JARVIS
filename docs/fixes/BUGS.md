@@ -6,6 +6,48 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER AND THE LOGS, 2026-12-10 afternoon (a voice session, 13:56 to 13:57)
+
+### F373 — Deleting three files asked three times, once per file · fixed 2026-12-10
+- **Seen:** 13:56 three episodes of a web series ("Gram Sabha" seasons 3 to 5) were found in Downloads. The owner
+  said yes to the Trash, and Jarvis then asked "Move file 1 to the trash? Say yes or no.", then file 2, then file 3:
+  three more questions, about 16 s apart. The owner: once I confirm the files, it should just remove them.
+- **Cause:** `files.trash` took one file, so Claude made one call per file and the gate asked for each one (D174:
+  your files always ask).
+- **What changed:** `files.trash` (and the new `files.delete`, F374) take several files in one action: `all` (every
+  file of the last find) or `pick` ("1, 3"). One action is one question. The gate's check freezes the exact paths
+  before the question, so the yes acts on the files it named even if another find runs first. Claude's tool says to
+  put several files in one call, and not to ask first when the owner already said to delete.
+- **Files:** `jarvis/actions/file_edit.py`, `jarvis/actions/policy.py`, `jarvis/brain/claude/schemas.py`,
+  `jarvis/brain/claude/tools.py`, `tests/test_files.py`.
+- **Test:** `test_files.py` "several files are one trash action one question and one short line", "pick and undo
+  bring every trashed file back", "the question names the files and the yes acts on exactly those".
+
+### F374 — "Permanently delete them" was refused: Jarvis could only use the Trash · fixed 2026-12-10
+- **Seen:** 13:56:37 the owner asked to delete the files for good; Claude answered that its file tool only moves
+  files to the Trash and asked again whether to use the Trash.
+- **Cause:** there was no permanent delete action (D152 chose the Trash only).
+- **What changed:** `files.delete` deletes files or folders for good (a link is removed, never what it points to).
+  It is "loss" and in `FILES_ALWAYS_ASK`: one yes or no at every level, and the question ends "(it can't be
+  undone)". No undo. Never a main folder, the home folder or a hidden path. Claude uses it only when the owner says
+  delete for good or permanently; otherwise the Trash (D297).
+- **Files:** `jarvis/actions/file_edit.py`, `jarvis/actions/policy.py`, `jarvis/brain/claude/schemas.py`,
+  `jarvis/brain/claude/tools.py`, `tests/test_files.py`.
+- **Test:** `test_files.py` "delete is for good always asks and says it cannot be undone".
+
+### F375 — Jarvis talked too much while deleting: long file names and its own words around each question · fixed 2026-12-10
+- **Seen:** "Moving file 1, the Gram Sabha Season 5 episodes, to the trash needs your confirmation. Say yes or no.",
+  then "Moved Gram Sabha S03 2024 Hindi DD5.1 224Kbps Completed Web Series HEVC 1080p ESub.mkv to the trash." read
+  out in full.
+- **Cause:** each result named the whole file name, and Claude was told to "ask briefly", so it wrapped the gate's
+  question in words of its own.
+- **What changed:** names are said short (the first 3 words of a long name: "Gram Sabha S03"); several files are
+  "3 files" in the result ("Moved 3 files to the trash."). Claude is told to say the gate's question word for word,
+  with nothing before or after it.
+- **Files:** `jarvis/actions/file_edit.py`, `jarvis/brain/claude/tools.py`, `tests/test_files.py`.
+- **Test:** the F373 test checks the question names "Gram Sabha S0…" without the release details and the one-line
+  result.
+
 ## FROM THE OWNER AND THE LOGS, 2026-12-09 evening (from the phone, 20:03 to 20:05)
 
 ### F370 — "Close YouTube" said "YouTube isn't open" while the song played on in Chrome · fixed 2026-12-09

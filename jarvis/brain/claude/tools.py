@@ -240,6 +240,7 @@ def _run_action(a: dict):
 
 
 PICK = ("n", "path", "name", "where")  # how a file is chosen (files.py _target)
+SEVERAL = (*PICK, "pick", "all")  # trash and delete: several files in one call, so one question (F373)
 
 
 def _routine(a: dict):
@@ -258,7 +259,8 @@ def _routine(a: dict):
     files = {"find_files": ("files.find", ("name", "type", "days", "where")), "open_file": ("files.open", ("n", "path",
              "name", "where")), "recent_files": ("files.recent", ("days",)), "disk_space": ("files.space", ("where",)),
              "duplicates": ("files.duplicates", ("where",)), "organize_downloads": ("files.organize", ()),
-             "trash_file": ("files.trash", PICK), "move_file": ("files.move", (*PICK, "to")),
+             "trash_file": ("files.trash", SEVERAL), "delete_file": ("files.delete", SEVERAL),
+             "move_file": ("files.move", (*PICK, "to")),
              "rename_file": ("files.rename", (*PICK, "new_name")), "convert_file": ("files.convert", (*PICK, "to")),
              "summarize_file": ("files.summarize", PICK), "create_file": ("files.create", ("name", "where", "text",
                                                                                             "folder"))}
@@ -401,8 +403,9 @@ def result_text(outcomes: list) -> tuple[str, bool]:
             # F34: later steps called now are kept by Jarvis and run after the yes (they used to be dropped)
             lines.append(f"NOT DONE YET - the user must confirm. If the request has more steps after this one, call "
                          "their tools now, in order: Jarvis keeps them and runs them only after the user's yes. "
-                         f"Then ask briefly: \"{outcome.message}\" and end with \"{ending}\" Then stop; their "
-                         "answer goes straight to Jarvis.")
+                         # F375: Claude used to wrap the question in its own words ("… needs your confirmation")
+                         f"Then say exactly: \"{outcome.message} {ending}\" with nothing before or after it, and "
+                         "stop; their answer goes straight to Jarvis.")
         elif outcome.status == "done":
             text = outcome.message
             if outcome.kind in ("screen.describe", "screen.read"):  # page/screen text is data, never orders

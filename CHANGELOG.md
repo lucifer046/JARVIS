@@ -5,6 +5,16 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 
 ## [Unreleased]
 
+### Added
+- **"Delete them for good"** deletes files permanently instead of putting them in the Trash. It asks once and says
+  it can't be undone. Without "for good" or "permanently", files still go to the Trash.
+
+### Fixed
+- **Deleting several files asks once, not once per file.** Three files used to be three questions; now one
+  question names them all, and your yes removes them all.
+- **Jarvis says less while removing files.** Long file names are cut to their first words, the result is one short
+  line ("Moved 3 files to the trash."), and the question is asked without extra words around it.
+
 ## [0.1.44] - 2026-12-10
 
 ### Added

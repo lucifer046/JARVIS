@@ -684,6 +684,10 @@ in Documents and ~/Notes; set `notes.folder` to choose), then *"open the first f
 - *"move the second file to the trash"* *(asks)*, *"rename the budget file to budget 2026"*, *"make a folder called
   Semester 5"*, *"convert my report to pdf"*, *"summarize the lab plan"*. Trash is the desktop's Trash; nothing is
   overwritten; *"undo"* puts it back.
+- Several files at once: *"find the old lecture videos and move all of them to the trash"*, or *"trash files 1 and
+  3"*: one question for all of them, then it's done.
+- *"delete them for good"* or *"permanently delete the second file"* *(asks once, and says it can't be undone)*:
+  deleted, not put in the Trash, so there is no undo. Without "for good" or "permanently", Jarvis uses the Trash.
 
 **Research:** *"research the best budget earbuds under 2000"*. Jarvis reads the top pages in a tab of its own and
 writes a report with sources (web UI → Research), and tells you when it's ready.
