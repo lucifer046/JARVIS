@@ -29,11 +29,12 @@ logger = log.get("whatsapp")
 SAID_SENDS = 3  # the report after a check quotes at most this many sends; the rest are counted
 
 
-def auto_args(group: str, item: dict) -> dict:
-    """The send for one sorted item, with what the limits look at (the message's time and text, confidence)."""
-    return {"group": group, "text": item["draft"], "reply_to": item["message_id"], "sender": item["sender"],
+def auto_args(group: dict, item: dict) -> dict:
+    """The send for one sorted item of a sorted group, with what the limits look at: the message's time and text,
+    confidence, and when the owner last typed in that chat (F385)."""
+    return {"group": group["name"], "text": item["draft"], "reply_to": item["message_id"], "sender": item["sender"],
             "auto": True, "message_time": item.get("time", ""), "message_text": item.get("text", ""),
-            "confidence": item.get("confidence", 0)}
+            "confidence": item.get("confidence", 0), "owner_last": group.get("owner_last", "")}
 
 
 async def run(conv, groups: list[dict], say) -> int:
@@ -49,7 +50,7 @@ async def run(conv, groups: list[dict], say) -> int:
                 continue
             if len(sent) >= settings["limits"]["per_check"]:
                 break  # the rest are offered as drafts
-            args = auto_args(group["name"], item)
+            args = auto_args(group, item)
             why = wa_actions.auto_refusal(args)
             if why:  # stays a draft; the limit's own words name no person and quote no text (F261: "a limit"
                 # alone hid which one held the 12-01 reply back)

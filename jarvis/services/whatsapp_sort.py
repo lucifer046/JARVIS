@@ -35,9 +35,17 @@ SPOKEN_ITEMS = 3  # the digest says at most this many needs-you items; the rest 
 
 SORT_SYSTEM = """You help {name} with WhatsApp: the groups of a college council community where {name} \
 holds an elected position. You get the recent messages of ONE group. Sort the NEW messages (those after the \
-line "--- new ---") for {name}.
+line "--- new ---") for {name}. The lines before it are the conversation so far, and the summaries tell what came \
+earlier: read them to understand what each new message is about, but never sort them.
 In WhatsApp, {name} appears as: {whatsapp_names}. Lines marked ME are {name}'s own. A message that @mentions \
 those names, or is marked "(tags the owner)", or replies to a ME line, is FOR {name}: set mentions_you true.
+A reply shows the line it answers: "(replying to [m12]: …)", and "thread m3 > m7 > m12" is the chain of replies \
+it belongs to. Read that thread before you sort or answer a message.
+Who a message is for:
+- A message that @mentions someone else, or replies to someone else's line, is for that person, not {name}: never \
+answer, thank or agree in their place (fyi or ignore).
+- A short reaction to a ME line (haha, waah, nice, ok, an emoji) needs no reply: ignore.
+- If ME has written after a message, {name} is already handling that conversation: ignore it.
 
 Categories:
 - can_answer: a sensible member of this team would reply, and a reply from {name} is natural and safe: \
@@ -61,7 +69,10 @@ message, which emojis and how often (only emojis from their list), their usual l
 textbook English or Hindi. Humour only where the mood is casual and {name} would joke; never at anyone's expense.
 - Language: the same as the message it answers. English for English; Hinglish (Hindi in English letters, \
 {name}'s own spellings) for Hindi or Hinglish. Never write a reply in Devanagari.
-- Never invent facts, dates, times, numbers, links or promises; use only the facts below and the chat itself.
+- Never invent facts, dates, times, numbers, links or promises; use only the facts below and the chat itself. \
+Never add a reason or a story that isn't in the chat (no "it was decided yesterday").
+- A reply answers exactly the message it replies to, on that thread's own topic. If you can't tell what the \
+message is about, leave draft_reply empty and set confidence below 0.5.
 - Not every message needs a reply: one reply per thing, and not to every greeting.
 
 Rules:
@@ -125,26 +136,59 @@ def system_prompt(settings: dict, group: str = "") -> str:
 
 
 def messages_text(messages: list[dict], unread: int) -> tuple[str, dict]:
-    """The messages as short numbered lines inside <untrusted>, the unread ones after a marker.
-    Returns (text, {short id: the message}); short ids (m1, m2 …) are easier for the model than WhatsApp's."""
-    lines, ids = [], {}
-    first_new = len(messages) - unread if unread else len(messages)
-    # F383: after a day is read again from the start, what the lost summaries covered is background, not news
+    """The messages as short numbered lines inside <untrusted>, the new ones after a marker: those not marked seen
+    when read_new split them (F385: the rest is the conversation so far), else the last `unread`. A reply is linked
+    to the line it answers, with its thread. Returns (text, {short id: the message}); short ids (m1, m2 …) are
+    easier for the model than WhatsApp's."""
+    lines, ids, parents = [], {}, {}
     seen = max([0, *(index + 1 for index, m in enumerate(messages) if m.get("seen"))])
-    first_new = max(first_new, seen)
+    split = any("seen" in m for m in messages)  # read_new knew which messages a summary covers
+    first_new = seen if split else (len(messages) - unread if unread else len(messages))
     for index, message in enumerate(messages):
         if index == first_new:
             lines.append("--- new ---")
         short = f"m{index + 1}"
+        parents[short] = replied_to(message, list(ids.items()))
         ids[short] = message
         who = "ME" if message.get("from_me") else (message.get("sender") or "?")
-        quoted = f" (replying to: {message['quoted'][:100]})" if message.get("quoted") else ""
         body = message.get("text") or f"[{message.get('type', 'other')}]"
         tag = " (tags the owner)" if not message.get("from_me") and tags_owner(message) else ""  # D131
-        lines.append(f"[{short}] {message.get('time', '')} | {who}: {body}{quoted}{tag}")
+        lines.append(f"[{short}] {message.get('time', '')} | {who}: {body}{_reply_note(message, short, parents)}{tag}")
     if messages and seen == len(messages):  # F381: read again only to see what is settled (or all seen, F383)
         lines.append("--- nothing new ---")
     return orchestrator.untrusted("\n".join(lines)), ids  # a fake closing tag in a message is disarmed
+
+
+def replied_to(message: dict, earlier: list[tuple[str, dict]]) -> str:
+    """F385: the short id of the earlier line this message replies to ('' when that line isn't among those read).
+    WhatsApp's quote holds the quoted author's name on its first line ("You" for the owner), then its words."""
+    author, _, words = str(message.get("quoted") or "").partition("\n")
+    start = " ".join(words.split())[:40]
+    if not start:
+        return ""
+    mine = author.strip().lower() == "you"
+    for short, other in reversed(earlier):
+        same = other.get("from_me") if mine else str(other.get("sender") or "").strip() == author.strip()
+        if same and " ".join(str(other.get("text") or "").split()).startswith(start):
+            return short
+    return ""
+
+
+def _reply_note(message: dict, short: str, parents: dict) -> str:
+    """' (replying to [m12]: "…"; thread m3 > m7 > m12)', or with the quote's author when its line wasn't read."""
+    author, _, words = str(message.get("quoted") or "").partition("\n")
+    if not author.strip():
+        return ""
+    quote = " ".join(words.split())[:200]
+    parent = parents[short]
+    if not parent:
+        who = "ME" if author.strip().lower() == "you" else author.strip()
+        return f" (replying to {who}: \"{quote}\")"
+    chain = [parent]
+    while parents.get(chain[-1]) and len(chain) < 10:  # up the thread to the message that started it
+        chain.append(parents[chain[-1]])
+    thread = f"; thread {' > '.join(reversed(chain))} > {short}" if len(chain) > 1 else ""
+    return f" (replying to [{parent}]: \"{quote}\"{thread})"
 
 
 def deadline_of(item: dict) -> dict:
@@ -299,6 +343,9 @@ def reminder_items(groups: list[dict]) -> list[dict]:
 # ---------- reading one group, and sorting it with Haiku (moved from services/whatsapp.py, size limit) ----------
 
 SORTING = 3  # sorting requests at once: each is a claude process (~0.2 GB), and your plan's limits count them
+# F385 (D304): messages before the new ones that the sorter also reads, as the conversation so far (the owner: "the
+# last 30-40 messages"); what is older reaches it as the saved summaries
+CONTEXT_BEFORE = 40
 
 
 def read_window(settings: dict, now: datetime | None = None) -> tuple[str, str]:
@@ -310,40 +357,61 @@ def read_window(settings: dict, now: datetime | None = None) -> tuple[str, str]:
 
 
 async def read_group(conv, settings: dict, name: str, unread: int, now: datetime | None = None,
-                     after: str = "") -> dict:
+                     after: str = "", context: int = 0) -> dict:
     """One group's messages: those in the day window plus every unread one (even older), up to context_messages.
     The extension stops scrolling at the first message older than the window (F9: a check read 70 messages of
     old days every time, 15 to 62 s). A chat with nothing today gives only its unread messages (maybe none).
-    after: a message id (the newest one a saved summary covers, F10): only the messages after it.
-    Returns the extension's answer: {group, messages, after_found}."""
+    after: a message id (the newest one a saved summary covers, F10): only the messages after it, and with
+    `context` (F385) also up to that many up to and including it. Returns the extension's answer:
+    {group, messages, after_found}."""
     since, today = read_window(settings, now)
     count = min(100, max(settings["context_messages"], unread))
     wanted = {"group": name, "count": count, "since": since, "today": today, "unread": unread}
     if after:
-        wanted["after"] = after
+        wanted.update(after=after, **({"context": context} if context else {}))
     return await conv.whatsapp.request("read", wanted, timeout=90)
 
 
 async def read_new(conv, settings: dict, name: str, unread: int) -> tuple[list[dict], list[dict]]:
-    """(messages, saved summaries) for one group (F10): the messages after its newest summary. When that message
-    can't be found any more (deleted, cleared, or older than the day window) the summaries are dropped and the
-    day is read fresh: a rebuild (whatsapp.md §18.2)."""
+    """(messages, saved summaries) for one group. With summaries (F10, F385, D304): every message after the newest
+    summary is new ("seen": False), and up to CONTEXT_BEFORE messages before them come along as the conversation
+    so far ("seen": True), so the sorter knows what a new message answers. Without summaries (the first read, a
+    refresh) the messages are as read, and the unread count tells the new ones (whatsapp.md §18.2)."""
     notes = whatsapp_notes.load(settings, name)
     await know_owner(conv)
-    read = await read_group(conv, settings, name, unread, after=whatsapp_notes.last_id(notes))
-    learn_names(read["messages"])  # D131: the name on the owner's own messages
-    newer = whatsapp_notes.after_by_words(notes, read["messages"]) if read.get("after_found") is False else None
-    if notes and read.get("after_found") is False and newer is None:
-        mark_seen(read["messages"], str(notes[-1].get("last_time") or ""))  # F383: before the summaries go
-        whatsapp_notes.forget(name)
-        logger.info("whatsapp %s: summarised message gone; reading the day fresh", community.label(settings, name))
-        notes = []
-    return (read["messages"] if newer is None else newer), notes  # F307: found again by its words
+    read = await read_group(conv, settings, name, unread, after=whatsapp_notes.last_id(notes), context=CONTEXT_BEFORE)
+    messages = read["messages"]
+    learn_names(messages)  # D131: the name on the owner's own messages
+    if not notes:
+        return messages, notes
+    at = summarised_at(messages, notes)
+    if at < 0:  # F383: not among those read (gone, or an id WhatsApp changed): older ones count as seen by time
+        mark_seen(messages, str(notes[-1].get("last_time") or ""))
+        logger.info("whatsapp %s: the newest summarised message isn't among those read; older ones count as seen",
+                    community.label(settings, name))
+    for index, message in enumerate(messages):
+        message["seen"] = index <= at or bool(message.get("seen"))
+    first_new = next((i for i, m in enumerate(messages) if not m["seen"]), len(messages))
+    return messages[max(0, first_new - CONTEXT_BEFORE):], notes  # what is older is in the summaries
+
+
+def summarised_at(messages: list[dict], notes: list[dict]) -> int:
+    """Where the newest summarised message is among those read: by its id, else by its sender, time and words
+    (F307: WhatsApp sometimes changes an id); -1 when it isn't there."""
+    wanted = whatsapp_notes.last_id(notes)
+    at = max((i for i, m in enumerate(messages) if wanted and str(m.get("id", "")) == wanted), default=-1)
+    return at if at >= 0 else whatsapp_notes.found_by_words(notes, messages)
+
+
+def nothing_new(messages: list[dict], notes: list[dict]) -> bool:
+    """F247, F385: with summaries, is every message read one they already cover (or none read)? Then a check has
+    no news there, and "what did I miss" answers from the summaries."""
+    return bool(notes) and all(m.get("seen") for m in messages)
 
 
 def mark_seen(messages: list[dict], before: str) -> None:
     """F383 (12-03: the same tag said at once five times; two came right after a day was read again): marks the
-    messages older than the newest one the lost summaries covered ("18:15, 16/11/2026") as seen, so they go to the
+    messages older than the newest one the summaries covered ("18:15, 16/11/2026") as seen, so they go to the
     sorter as background. Strictly older only: a message in that same minute may be new, and a new message must
     never be lost. An unreadable time marks nothing."""
     limit = wa_actions.message_age_hours(before) if before else None
@@ -377,33 +445,40 @@ async def sort_messages(settings: dict, name: str, unread: int, messages: list[d
     waiting (F381): what is still waiting for the owner in this group ({message_id, sender, what}, from the round-up
     and the reply loop); the summaries' open items are added here. Haiku says which the messages settled; those
     leave the summaries' open lists here, and the caller takes them out of the round-up and the loop.
-    Returns {name, label, new, summary, items, sorted, settled}. At most SORTING requests run at once (each is its
-    own claude process)."""
+    F385 (D304): only the summaries of what is older than the messages read go along (the rest is there word for
+    word), and the new summary covers only the new messages.
+    Returns {name, label, new, summary, items, sorted, settled, owner_last}. At most SORTING requests run at once
+    (each is its own claude process)."""
     waiting = list(waiting or [])
     for what in whatsapp_notes.open_items(notes or []):  # one entry per thing: a held item's words match its note's
         if what not in {w["what"] for w in waiting}:
             waiting.append({"message_id": "", "sender": "", "what": what})
     text, ids = messages_text(messages, min(unread, len(messages)))
-    text = whatsapp_notes.context(notes or []) + waiting_text(waiting) + text
+    shown = {str(m.get("id", "")) for m in messages}
+    text = whatsapp_notes.context(notes or [], shown) + waiting_text(waiting) + text
     async with _sorting():
         started = time.perf_counter()
         answer = await orchestrator.ask_once(system_prompt(settings, name), text)
     result = parse_sorting(answer, ids, waiting)
     # F246 (11-30 13:03): "3 items" said nothing about why no reply went out; the kinds of items say it (counts only)
     kinds = Counter(item["category"] for item in result["items"])
-    logger.info("whatsapp %s: %d messages read, %d items (%s), sorted in %.1f s", community.label(settings, name),
-                len(messages), len(result["items"]), ", ".join(f"{n} {k}" for k, n in sorted(kinds.items())) or "none",
-                time.perf_counter() - started)
+    fresh = [m for m in messages if not m.get("seen")]  # the new ones; the rest was the conversation so far
+    logger.info("whatsapp %s: %d messages read (%d new), %d items (%s), sorted in %.1f s",
+                community.label(settings, name), len(messages), len(fresh), len(result["items"]),
+                ", ".join(f"{n} {k}" for k, n in sorted(kinds.items())) or "none", time.perf_counter() - started)
     if result["settled"]:
         logger.info("whatsapp %s: %d earlier item(s) settled", community.label(settings, name), len(result["settled"]))
     if save:  # F10: the next check starts after these; the owner's own lines teach their style (D298)
         whatsapp_notes.settle(settings, name, {w["what"] for w in result["settled"]})  # F381: no longer open
-        whatsapp_notes.add(settings, name, result, messages)
+        whatsapp_notes.add(settings, name, result, fresh)
         keep_mine(name, messages)
     # the last 15 messages as short lines, for a reply Jarvis writes (D108); memory only, never logged or saved
     context = [f"{'ME' if m.get('from_me') else (m.get('sender') or '?')}: {(m.get('text') or '')[:200]}"
                for m in messages[-15:] if m.get("text")]
-    return {"name": name, "label": community.label(settings, name), "new": unread, "context": context, **result}
+    # F385: when the owner last typed here themself (not a reply Jarvis sent): auto replies wait while they talk
+    owner = [m for m in messages if m.get("from_me") and not whatsapp_learn.by_jarvis(m)]
+    return {"name": name, "label": community.label(settings, name), "new": unread, "context": context,
+            "owner_last": str(owner[-1].get("time") or "") if owner else "", **result}
 
 
 _SEMAPHORE: dict = {}
@@ -415,8 +490,3 @@ def _sorting() -> asyncio.Semaphore:
     if _SEMAPHORE.get("loop") is not loop:
         _SEMAPHORE.update(loop=loop, semaphore=asyncio.Semaphore(SORTING))
     return _SEMAPHORE["semaphore"]
-
-
-def already_summarised(messages: list[dict], notes: list[dict]) -> bool:
-    """F247: is the newest message read the last one of the group's newest summary (nothing new since)?"""
-    return bool(messages and notes) and str(messages[-1].get("id", "")) == whatsapp_notes.last_id(notes)

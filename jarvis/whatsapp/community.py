@@ -29,7 +29,7 @@ DEFAULTS = {
     "groups": [],                   # [{name, mode, announcements}] confirmed by the owner
     "context_messages": 70,         # unread + earlier messages read per group, at most this many
     "day_start_hour": 6,            # F9 (D125): a check before this hour also reads yesterday's messages
-    "summary_keep": 3,              # F10 (D125): saved summaries per group; the oldest drops out
+    "summary_hours": 6,             # F385 (D304): saved summaries per group are kept this many hours (D125: 3)
     # "watch my groups": check by itself every `minutes` and reply in auto groups (the owner's switch, D114)
     "periodic": {"enabled": False, "minutes": 5},
     # D131: auto groups are watched as messages arrive; a group is checked once it has been quiet settle_s
@@ -327,9 +327,9 @@ def set_limits(changes: dict) -> dict:
             if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 12:
                 raise ValueError("day_start_hour must be a number from 0 to 12")
             settings[name] = value
-        elif name == "summary_keep":
-            if isinstance(value, bool) or not isinstance(value, int) or not 2 <= value <= 5:
-                raise ValueError("summary_keep must be a number from 2 to 5")
+        elif name == "summary_hours":
+            if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 24:
+                raise ValueError("summary_hours must be a number from 1 to 24")
             settings[name] = value
         else:
             raise ValueError(f"unknown limit {name!r}")

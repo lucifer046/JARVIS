@@ -22,6 +22,11 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
   it can't be undone. Without "for good" or "permanently", files still go to the Trash.
 
 ### Fixed
+- **WhatsApp replies follow the conversation.** Before, a reply by itself saw only the newest few messages, so it
+  could thank you for praise meant for someone else or answer a "haha" to your own message with something made up.
+  Now Jarvis reads the earlier messages and the thread a message belongs to, keeps summaries of the last 6 hours,
+  never answers a message meant for someone else, and sends nothing by itself in a chat where you wrote in the
+  last 10 minutes. Reading a group also never mixes in another chat that is open in WhatsApp at the time.
 - **WhatsApp no longer asks about what was already answered.** Before, a question kept for the hourly round-up was
   still asked after Jarvis had replied to it, after you replied from your phone, or after someone else answered it,
   and a long chat during a call could be asked about again and again. Now Jarvis looks at the group again before

@@ -184,7 +184,7 @@ def test_a_day_read_again_keeps_what_was_summarised_as_background():
         whatsapp = NotesLink({EVENTS: 3}, {EVENTS: chat})
 
     messages, notes = asyncio.run(whatsapp_sort.read_new(Conv(), settings, EVENTS, 3))
-    assert notes == [] and [bool(m.get("seen")) for m in messages] == [True, False, False]
+    assert len(notes) == 1 and [m["seen"] for m in messages] == [True, False, False]  # D304: the summary stays
     text, _ = whatsapp_sort.messages_text(messages, 3)
     assert text.index("Can you come?") < text.index("--- new ---") < text.index("Hello")
     for m in messages:

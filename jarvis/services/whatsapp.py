@@ -8,7 +8,8 @@ How a check goes:
   1. unread counts for the confirmed groups (the extension; nothing outside the community is reported)
   2. each group with new messages is read: today's messages (from 00:00; before `day_start_hour`, 06:00, also
      yesterday's) and every unread one even if older, up to `context_messages` (70) in total (F9, D125); when the
-     group has saved summaries, only the messages after the newest one, and the summaries go along (F10)
+     group has saved summaries, the messages after the newest one are new, up to 40 before them come along as the
+     conversation so far, and the summaries of what is older go along (F10, F385, D304)
   3. Claude Haiku sorts each group in ONE tool-less request (orchestrator.ask_once): a summary, and items
      needs_you / can_answer / fyi / ignore, as JSON, each with a reply written the way the owner types (their
      style card and own messages, D298), in the message's language. Messages go in as <untrusted> data: it can only
@@ -40,11 +41,11 @@ from jarvis.core import log
 from jarvis.services import delivery, whatsapp_auto, whatsapp_direct, whatsapp_notes, whatsapp_reply, whatsapp_sort
 from jarvis.services.whatsapp_sort import (  # noqa: F401  (reading, sorting, the digest; reachable as whatsapp.X)
     SPOKEN_ITEMS,
-    already_summarised,
     deadline_of,
     digest,
     facts_file,
     messages_text,
+    nothing_new,
     parse_sorting,
     read_group,
     read_new,
@@ -107,7 +108,7 @@ async def check(conv, save: bool = True, counts: list[dict] | None = None, held:
     try:
         for c in fresh:
             messages, notes = await read_new(conv, settings, c["group"], c["unread"])
-            if already_summarised(messages, notes):
+            if nothing_new(messages, notes):
                 # F247 (11-30 13:03): read in a hidden window, the chat stays unread, so the same 3 messages came
                 # back (never fewer than the unread count) and were said again; nothing after the summary = no news
                 logger.info("whatsapp %s: nothing after the last summary", community.label(settings, c["group"]))
@@ -162,7 +163,7 @@ async def refresh_held(conv, settings: dict, skip: set[str] | None = None) -> No
             continue
         try:
             messages, notes = await read_new(conv, settings, name, 0)
-            if not messages or already_summarised(messages, notes):
+            if not messages or nothing_new(messages, notes):
                 continue  # nothing written there since: nothing can have settled it
             for message in messages:
                 message["seen"] = True  # "--- nothing new ---": the sorter only says what is settled
@@ -186,7 +187,7 @@ async def summary(conv, spoken: str) -> str:
     counts = {c["group"]: c["unread"] for c in found["groups"]}
     whatsapp_reply.set_focus(name)  # F2: "delete my last message there" now means this group
     messages, notes = await read_new(conv, settings, name, counts.get(name, 0))
-    if not messages and notes:  # F10: nothing after the newest summary: answer from it, nothing to sort
+    if notes and nothing_new(messages, notes):  # F10: nothing after the newest summary: answer from it
         newest = notes[-1]
         # F21: and what in it still needs you (this answer used to drop the open items, a regression from F10)
         still = " ".join(sentence(o) for o in newest.get("open") or [] if o.strip())
@@ -464,7 +465,7 @@ async def dry_check(conv) -> dict:
     for group in groups:
         for item in group["items"]:
             if item["category"] == "can_answer" and item.get("draft"):
-                why = wa_actions.auto_refusal(whatsapp_auto.auto_args(group["name"], item))
+                why = wa_actions.auto_refusal(whatsapp_auto.auto_args(group, item))
                 auto.append({"group": group["label"], "draft": item["draft"], "would_send": not why, "why_not": why})
     offer = whatsapp_reply.offer(groups).strip()
     loop = [{"kind": i["kind"], "group": community.label(community.load(), i["group"]),

@@ -39,6 +39,7 @@ SEND_TIMEOUT_S = 60  # open the group, find the message to quote, type, send, wa
 OPEN_ALLOWANCE_S = 35  # extra wait when the channel has to start the WhatsApp app first (F17)
 MAX_TEXT = 2000  # a dictated reply may run to a few paragraphs; anything longer is a mistake
 AUTO_CONFIDENCE = 0.8  # below this, the sorter wasn't sure enough to answer for the owner
+OWNER_HERE_MIN = 10  # F385: no reply by itself in a chat where the owner typed in the last 10 minutes
 _LINK: dict = {}  # {"channel": the extension's Channel, "loop": the daemon's event loop}; set by use()
 SENT: list[dict] = []  # [{at, group, text, message_id, reply_to, status, deleted, described, auto}] today's sends,
 # newest last. reply_to: the message a reply answered (F382: it is never offered again)
@@ -182,7 +183,8 @@ def topic_words(settings: dict) -> list[str]:
 
 def auto_refusal(args: dict) -> str:
     """Why this send may NOT go out without a question ("" = every limit is met). args carry the reply and
-    what it answers: group, text, sender, message_time, message_text, confidence."""
+    what it answers: group, text, sender, message_time, message_text, confidence, owner_last (when the owner last
+    typed in that chat themself)."""
     settings = community.load()
     limits, group = settings["limits"], str(args.get("group", ""))
     text = " ".join(str(args.get("text", "")).split())
@@ -201,6 +203,11 @@ def auto_refusal(args: dict) -> str:
         return f"only messages from the last {limits['max_age_hours']} hours get replies by themselves"
     if float(args.get("confidence") or 0) < AUTO_CONFIDENCE:
         return "I wasn't sure enough about it"
+    # F385 (12-12 00:03: a reply went out two minutes after the owner wrote in that joke thread): while the owner is
+    # talking in the chat, the conversation is theirs
+    talked = message_age_hours(str(args.get("owner_last", ""))) if args.get("owner_last") else None
+    if talked is not None and talked * 60 < OWNER_HERE_MIN:
+        return "you're talking in that chat right now"
     sender = str(args.get("sender", "")).lower()
     if any(person.lower() in sender for person in settings["always_ask_people"] if person.strip()):
         return "you asked to always be asked about that person"

@@ -157,7 +157,7 @@ def test_check_reads_only_groups_with_news_and_never_sends(monkeypatch, caplog):
     assert "--- new ---" in sent[0] and sent[0].count("[m") == 29
     assert whatsapp.LAST["groups"][0]["items"][0]["message_id"] == "false_x_29"
     # F246: the log says what kinds of items were found (why nothing was sent), with no names or text
-    assert any("29 messages read, 1 items (1 needs_you)" in r.getMessage() for r in caplog.records
+    assert any("29 messages read (29 new), 1 items (1 needs_you)" in r.getMessage() for r in caplog.records
                if r.levelno == logging.INFO)
 
 

@@ -145,6 +145,29 @@ def test_a_read_after_a_summarised_message_gives_only_the_newer_ones(tmp_path):
     run_page(tmp_path, steps)
 
 
+def test_a_read_with_context_gives_the_messages_before_the_summary_too(tmp_path):
+    """F385 (D304): with `context`, the read also gives up to that many messages up to the summarised one, so the
+    sorter sees the conversation; Jarvis splits old from new itself."""
+    async def steps(page):
+        read = (await page.ask("read", group="Events Team", count=70, after="A2", context=40))["result"]
+        assert [m["id"] for m in read["messages"]] == ["A1", "A2", "A3"] and read["after_found"] is True
+        read = (await page.ask("read", group="Events Team", count=70, after="A2", context=1))["result"]
+        assert [m["id"] for m in read["messages"]] == ["A2", "A3"]  # just the summarised one before the new one
+
+    run_page(tmp_path, steps)
+
+
+def test_a_read_whose_chat_changes_on_screen_is_thrown_away(tmp_path):
+    """F387 (12-12 00:09: a private chat's messages came back as a group's): if the chat on screen changes while
+    the extension reads (someone using WhatsApp), the read fails instead of mixing two chats."""
+    async def steps(page):
+        await page.evaluate("setTimeout(() => { openName = 'Family'; fakeDraw(); }, 800); true")
+        answer = await page.ask("read", group="Events Team", count=70)  # 3 messages: it waits for more to draw
+        assert "WhatsApp is in use" in answer.get("error", ""), answer
+
+    run_page(tmp_path, steps)
+
+
 def test_the_extension_refuses_a_chat_outside_the_allowed_list(tmp_path):
     async def steps(page):
         for cmd in ("read", "send", "delete_own", "last_own"):
