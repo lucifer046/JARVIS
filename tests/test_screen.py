@@ -16,7 +16,7 @@ from jarvis.actions.gate import Gate
 from jarvis.actions.registry import Action
 from jarvis.brain.fastpath import control, rules
 from jarvis.core import config
-from jarvis.hands import keymouse, media, tools
+from jarvis.hands import hyprland, keymouse, media, tools
 from jarvis.hands import screen as hands_screen
 
 TSV_HEAD = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
@@ -84,7 +84,7 @@ def test_every_jarvis_layer_is_left_out_of_the_reading(monkeypatch):
 
     layers = {"eDP-1": {"levels": {"2": [layer("jarvis-overlay", 0), layer("jarvis-bubble", 100),
                                          layer("jarvis-input", 200), layer("omarchy-bar", 300)]}}}
-    monkeypatch.setattr(hyprland, "ask", lambda what: layers)
+    monkeypatch.setattr(hyprland, "ask", lambda what: layers if what == "layers" else [])
     # F47 (11-21): jarvis-input is a see-through full-screen layer; counting it dropped every word on screen
     assert [box[0] for box in hands_screen._overlay_boxes()] == [0, 100]
 
@@ -96,7 +96,7 @@ def test_the_full_screen_input_layer_does_not_hide_the_words(monkeypatch):
 
     layers = {"eDP-2": {"levels": {"3": [{"namespace": "jarvis-input", "x": 0, "y": 0, "w": 1440, "h": 900},
                                          {"namespace": "jarvis-overlay", "x": 1292, "y": 329, "w": 144, "h": 114}]}}}
-    monkeypatch.setattr(hyprland, "ask", lambda what: layers)
+    monkeypatch.setattr(hyprland, "ask", lambda what: layers if what == "layers" else [])
     word = hands_screen.Word("Send", 90, 600, 800, 40, 20, (1, 1, 1))
     assert not hands_screen._on_overlay(word) and not hands_screen.on_own_layer(620, 810)
     assert hands_screen.on_own_layer(1300, 340)  # the character itself is still never read or clicked
@@ -294,7 +294,7 @@ def test_screenshot_saved_copied_and_pruned(monkeypatch):
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(tools, "EXEC", fake)
-    monkeypatch.setattr(hands_screen.hyprland, "ask", lambda what: [{"name": "eDP-2", "focused": True}])
+    monkeypatch.setattr(hyprland, "ask", lambda what: [{"name": "eDP-2", "focused": True}])
     folder = paths.folder("data") / "screenshots"
     folder.mkdir()
     for n in range(hands_screen.KEEP_SCREENSHOTS):
@@ -416,7 +416,7 @@ def a_window(monkeypatch, title="Practice Assignment 5", setting="always"):
     """A focused window with a picture and OCR text; counts the OCR reads."""
     reads = []
     config.set_value("privacy.screen_to_cloud", setting)
-    monkeypatch.setattr(hands_screen, "_target", lambda: {"class": "google-chrome", "title": title})
+    monkeypatch.setattr(hands_screen, "_target", lambda: SimpleNamespace(app="google-chrome", title=title))
     monkeypatch.setattr(hands_screen, "window_picture", lambda fmt="png": (b"JPEG" if fmt == "jpeg" else b"PNG", title))
 
     def read_window(paragraphs=False):

@@ -21,7 +21,7 @@ from pathlib import Path
 from jarvis.actions import file_edit, files, memory
 from jarvis.actions.registry import Spec, register
 from jarvis.core import config
-from jarvis.hands import hyprland, timers, tools
+from jarvis.hands import desktop, timers, tools
 
 QUIZ_CHARS = 12000  # characters of a document given for a quiz (about 3,000 tokens: enough for a chapter)
 DAYS_AHEAD = 7  # "what's due" looks a week ahead unless told otherwise
@@ -35,7 +35,7 @@ def front_document() -> Path:
     """The document open in front: its file name from the focused window's title (a PDF viewer shows it), found in
     your home folder. LookupError when the window in front shows no document."""
     try:
-        window = hyprland.active()
+        window = desktop.active()
     except (tools.Unavailable, RuntimeError):
         window = None
     found = re.search(DOCUMENT, window.title, re.I) if window else None

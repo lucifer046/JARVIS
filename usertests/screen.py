@@ -37,7 +37,7 @@ from jarvis.actions import screen  # noqa: E402, F401  (registers the screen act
 from jarvis.actions.gate import Gate  # noqa: E402
 from jarvis.actions.registry import Action  # noqa: E402
 from jarvis.core import config, paths  # noqa: E402
-from jarvis.hands import hyprland, tools  # noqa: E402
+from jarvis.hands import desktop, tools  # noqa: E402
 from jarvis.hands import screen as hands_screen  # noqa: E402
 from usertests.harness import Report, temp_home  # noqa: E402
 
@@ -45,7 +45,7 @@ from usertests.harness import Report, temp_home  # noqa: E402
 async def click(report: Report, phrase: str) -> None:
     """Click the phrase through the real gate; a risky word asks you here first."""
     gate = Gate()
-    window = hyprland.active()
+    window = desktop.active()
     args = {"text": phrase, "address": window.address if window else "", "title": window.title[:40] if window else ""}
     outcome = await gate.submit(Action("screen.click", args, "cli"))
     if outcome.status == "asked":
@@ -149,7 +149,7 @@ def main() -> int:
     parser.add_argument("--describe", action="store_true", help="with --peek: Claude says what is happening")
     args = parser.parse_args()
     report = Report("Read the focused window with OCR (v1.11)", requires="Hyprland, grim, tesseract")
-    if hyprland.socket_path() is None:
+    if not desktop.available():
         report.result, report.reason = "SKIP", "not in a Hyprland session"
         report.print()
         return 0

@@ -492,6 +492,19 @@ A community assistant for the WhatsApp groups you choose.
   minutes of sending.
 - *"tag Rahul and say make the reel today"*, *"tag everyone and say …"*: real @mentions from the members list.
 - *"what did you reply today?"*: everything Jarvis sent, by itself or with your yes.
+- **In your own style.** Replies Jarvis writes sound like you: it learns from the messages you type yourself (your
+  capitals, the dots at the end, your emojis, how you spell Hinglish words). They come in the language of the
+  message they answer: English for English, Hinglish for Hindi or Hinglish. Say *"in English"* or *"in Hindi"* to
+  choose (*"reply that we start at 5, in hindi"*; just *"in hindi"* after a draft rewrites it). Your own dictated
+  words stay in the language you spoke: English gets its grammar fixed, Hinglish is kept as you write it.
+- **It learns by itself:** a few minutes after Jarvis starts with WhatsApp open, it reads back through each of your
+  groups once (the last 100 messages) and keeps the lines you typed. Groups with unread messages wait until you've
+  seen them. `python run.py style learn` does it again now; keep WhatsApp on screen while it runs, since a hidden
+  WhatsApp shows Jarvis only a few messages.
+- **Teach it faster:** export a casual chat from your phone (WhatsApp → the chat → ⋮ → More → Export chat →
+  Without media), copy the `.txt` to the PC and run `python run.py style import chat.txt` (add `--me "Your Name"`
+  if it asks which one is you). Only your lines are kept, on this PC. `python run.py style show` shows what Jarvis
+  learned; `python run.py style forget` deletes it.
 
 **Watching.** With **Watch my groups** on (WhatsApp → Community & groups), Jarvis checks every few minutes. It speaks at once
 only when someone tags or replies to you with something only you can answer; everything else comes as one round-up
@@ -504,13 +517,15 @@ at most once an hour. During focus, a call or standby it waits and tells you aft
 | off | nothing |
 | read *(the start)* | read, summarise, say what needs you, suggest replies |
 | draft | also prepare replies to everyday messages and ask *"send all, or one by one?"*; nothing is sent until you approve |
-| auto | send everyday replies by itself within the limits, in your tone, then tell you what it sent; money, promises, decisions, anything sensitive and a question it can't answer come to you |
+| auto | send everyday replies by itself within the limits, the way you write, then tell you what it sent; money, promises, decisions, anything sensitive and a question it can't answer come to you |
 
 *"Undo that"* takes a reply back (within the undo time set under the limits); *"stop WhatsApp"* puts every auto group back to
 draft.
 
 **Good to know.** WhatsApp can stay on another workspace: Jarvis never pulls it to the front. When Jarvis starts with
 Watch my groups on, it opens WhatsApp out of sight on the first empty workspace from 5 (`whatsapp.open_at_start`).
+If you close WhatsApp while Watch my groups is on, Jarvis opens it there again after about 5 minutes, so the checks
+go on. To keep it closed, switch Watch my groups off.
 After reading or sending, Jarvis closes the chat it opened, so new messages there stay unread for you.
 
 ---
@@ -684,6 +699,10 @@ in Documents and ~/Notes; set `notes.folder` to choose), then *"open the first f
 - *"move the second file to the trash"* *(asks)*, *"rename the budget file to budget 2026"*, *"make a folder called
   Semester 5"*, *"convert my report to pdf"*, *"summarize the lab plan"*. Trash is the desktop's Trash; nothing is
   overwritten; *"undo"* puts it back.
+- Several files at once: *"find the old lecture videos and move all of them to the trash"*, or *"trash files 1 and
+  3"*: one question for all of them, then it's done.
+- *"delete them for good"* or *"permanently delete the second file"* *(asks once, and says it can't be undone)*:
+  deleted, not put in the Trash, so there is no undo. Without "for good" or "permanently", Jarvis uses the Trash.
 
 **Research:** *"research the best budget earbuds under 2000"*. Jarvis reads the top pages in a tab of its own and
 writes a report with sources (web UI → Research), and tells you when it's ready.
@@ -732,6 +751,11 @@ window. Say the agent's name: plain "Claude" means the **Claude Desktop** app.
 - *"have Claude Code add dark mode to my site"*: Claude works out the project.
 - *"tell it to add tests"*, *"ask Codex what the error means"*: at **free** your words are shown for 3 seconds (say
   "stop" to cancel); at **task** or **ask** they are read back and sent on your yes.
+- *"open Claude Code in an empty window and ask it to …"*: a new session on a free workspace, with your task.
+- *"ask Claude Code to do what I asked you"*, *"… to check this issue"*: words that point back are sent with the
+  request they mean (the file Jarvis found, the problem you described), not on their own.
+- Jarvis has no action for some jobs (installing software, setting up a virtual machine). It says so and names what
+  it found; then *"ask Claude Code to do that"* hands the whole job over.
 - *"connect me to Claude Code"*: everything you say goes to it until *"back to Jarvis"*.
 - *"stop Claude Code"* (keeps the session), *"close Claude Code"* or *"close that job"* (only jobs Jarvis started).
 
@@ -948,7 +972,8 @@ In the web UI (Settings), the bar panel, the phone, by voice (voice, speed, safe
 | `routines.briefing_at` / `wrapup_at` | 09:00 / 22:30 | when the briefing and the wrap-up run by themselves |
 | `worktime.enabled` / `limit_minutes` | false / 180 | the work limit |
 | `study_mode.minutes` | 120 | a study session's length when none is said |
-| `whatsapp.open_at_start` | true | open WhatsApp out of sight when Jarvis starts |
+| `desktop.backend` | auto | which window system Jarvis works with (auto finds it; Hyprland on Omarchy) |
+| `whatsapp.open_at_start` | true | open WhatsApp out of sight when Jarvis starts, and again if closed while watching |
 | `companion.character` / `size` | jarvis / medium | the desktop character and its size |
 | `companion.show_in_shares` | false | let screen shares see the character |
 | `ui.reader` | quickshell | the answer reader: quickshell or web |

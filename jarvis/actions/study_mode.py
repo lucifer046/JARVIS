@@ -45,7 +45,7 @@ from jarvis.actions import browser, day, focus, study
 from jarvis.actions.registry import Spec, register
 from jarvis.browser import obu
 from jarvis.core import config, paths
-from jarvis.hands import hyprland, media, tools
+from jarvis.hands import desktop, media, tools
 
 MAX_MINUTES = 8 * 60  # like focus: a longer session is more likely a misheard number than a plan
 RESET_S = 120  # two minutes back on study and the drift count starts again
@@ -250,9 +250,9 @@ def bring_back(session: dict) -> int:
     back = 0
     for saved in session.get("hidden") or []:
         try:
-            window = hyprland.find(saved["address"])
+            window = desktop.find(saved["address"])
             if window is not None:
-                hyprland.move_to_workspace(window, saved.get("workspace") or "1")
+                desktop.move_to_workspace(window, saved.get("workspace") or "1")
                 back += 1
         except (tools.Unavailable, RuntimeError):  # Hyprland gone: nothing to bring back
             pass
@@ -369,7 +369,7 @@ def _put_away(args: dict) -> str:
     if not active():  # only during a session (the usertest's example stops here and changes nothing)
         raise RuntimeError("you're not in study mode")
     session = load()
-    window = hyprland.active()
+    window = desktop.active()
     if window is None:
         raise RuntimeError("no window is in front")
     name, minutes = str(args.get("label") or window.app), int(args.get("minutes") or 15)
@@ -389,10 +389,10 @@ def _put_away(args: dict) -> str:
             pass
     if not emptied:
         session.setdefault("hidden", []).append({"address": window.address, "workspace": window.workspace})
-        hyprland.move_to_workspace(window, HIDDEN)
+        desktop.move_to_workspace(window, HIDDEN)
     # push back to study: the last study window comes to the front, when it is still open
-    if (back := session.get("study_window")) and (found := hyprland.find(back)) is not None:
-        hyprland.focus(found)
+    if (back := session.get("study_window")) and (found := desktop.find(back)) is not None:
+        desktop.focus(found)
     put_away_done(session, time.time())
     save(session)
     return f"That's {minutes} minutes on {name}, sir. I've put it away. Back to study, please."

@@ -22,6 +22,7 @@ import time
 from jarvis import __version__, cli
 from jarvis.core import config, log, paths
 from jarvis.core.events import Bus, VoiceState
+from jarvis.hands import desktop
 from jarvis.ipc import reader
 from jarvis.ipc import socket as ipc
 
@@ -175,7 +176,7 @@ class Daemon:
         # 4. the desktop companion: its own small Quickshell process that reconnects by itself (D102). It
         #    remembers its place and size in ~/.jarvis/data/companion.json (QML can't ask core/paths.py).
         overlay = None
-        if config.get("companion.enabled") and shutil.which("qs"):
+        if config.get("companion.enabled") and shutil.which("qs") and desktop.can("overlay"):  # P0: not on GNOME, Mac
             env = {**os.environ, "JARVIS_COMPANION_PLACE": str(paths.folder("data") / "companion.json")}
             overlay = subprocess.Popen(["qs", "-p", str(paths_root() / "ui" / "quickshell")], env=env,
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

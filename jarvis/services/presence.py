@@ -29,7 +29,7 @@ import time
 
 from jarvis.actions.registry import Action
 from jarvis.core import config, log, paths
-from jarvis.hands import hyprland, system, tools
+from jarvis.hands import desktop, system, tools
 from jarvis.services import delivery
 
 logger = log.get("presence")
@@ -107,7 +107,7 @@ async def _left(conv, now: float) -> None:
     gate ask, that question reaches the phone's bell as before."""
     loop = asyncio.get_running_loop()
     STATE["asked"] = True
-    if await loop.run_in_executor(None, hyprland.locked) or system.no_lock_until() > now:
+    if await loop.run_in_executor(None, desktop.locked) or system.no_lock_until() > now:
         return
     outcome = await conv.gate.submit(Action("session.lock", {}, "proactive"))
     if outcome.status == "done":

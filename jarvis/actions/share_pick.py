@@ -25,7 +25,7 @@ import time
 from dataclasses import dataclass
 
 from jarvis.core import paths
-from jarvis.hands import hyprland, keymouse, screen, tools
+from jarvis.hands import desktop, keymouse, screen, tools
 
 PRIVATE = ("telegram", "signal", "whatsapp", "keepassxc", "bitwarden", "1password", "thunderbird", "discord",
            "slack", "proton", "mail")  # apps whose window on a shared screen deserves a warning
@@ -56,7 +56,7 @@ class Target:
     """What to share, resolved exactly."""
     surface: str  # screen | window | tab
     monitor: str = ""  # screen: the monitor's name (DP-1, eDP-1)
-    window: hyprland.Window | None = None  # window: the exact window
+    window: desktop.Window | None = None  # window: the exact window
     audio: bool = False
     tab_title: str = ""  # tab: the title of the tab to pick in Chrome's box
 
@@ -102,7 +102,7 @@ def _monitor(want: str, monitors: list[dict]) -> str:
     return str(chosen.get("name", ""))
 
 
-def _window(app: str, windows: list) -> hyprland.Window:
+def _window(app: str, windows: list) -> desktop.Window:
     """Exactly one window by app name or title; "Which window?" when none is named or two fit (never a guess)."""
     if not app:
         names = ", ".join(dict.fromkeys(w.app for w in windows if w.app))
@@ -293,7 +293,7 @@ def box_words(words: list) -> str:
 def answer_box(target: Target) -> str:
     """Read the focused window (the call's) and press what Chrome's box needs: the tab for a tab share, then
     Share. Returns what was done, for the trace. Clicks only words read in a Chrome window that has the focus."""
-    active = hyprland.active()
+    active = desktop.active()
     if active is None or "chrom" not in active.app.lower():
         return "Chrome's box: the call's window isn't focused"
     words, _title = screen.read_window()

@@ -1,16 +1,27 @@
 """Replies Jarvis writes for you (v1.19, D108): "send something funny", "you decide", and Claude's style; plus
 two live fixes from 2026-11-17 ("Let's skip" taken as a reply; a spoken yes racing the screen's yes).
+Also D298: replies written the way you type (your own messages, the style card) in the message's language, or the
+one you name ("in English", "in Hindi").
 
 Every name here is made up (whatsapp.md §5). No test touches WhatsApp or Claude: FakeLink and a fake Haiku.
 """
 
 import asyncio
+import json
+import os
 
 import pytest
 
 from jarvis.actions import whatsapp as wa_actions
 from jarvis.brain import orchestrator
-from jarvis.services import whatsapp_compose, whatsapp_direct, whatsapp_reply
+from jarvis.services import (
+    whatsapp,
+    whatsapp_compose,
+    whatsapp_direct,
+    whatsapp_learn,
+    whatsapp_readback,
+    whatsapp_reply,
+)
 from jarvis.whatsapp import community
 from tests.test_whatsapp_reply import EVENTS, run
 
@@ -19,9 +30,12 @@ CONTEXT = ["Asha: can I share the screenshot of the chat?", "Ravi: sure", "ME: o
 
 @pytest.fixture(autouse=True)
 def fresh_state():
-    """No loop, no sends; a demo community with an announcements group."""
+    """No loop, no sends, no kept messages; a demo community with an announcements group."""
     whatsapp_reply.end()
     wa_actions.SENT.clear()
+    whatsapp_learn.forget_mine()
+    whatsapp_learn.forget()
+    whatsapp_readback.read_back_file().unlink(missing_ok=True)
     community.confirm("Demo Council", [{"name": EVENTS}, {"name": "Demo Council", "announcements": True}])
     yield
     whatsapp_reply.end()
@@ -146,3 +160,245 @@ def test_a_reply_jarvis_writes_goes_through_the_question_and_adds_no_orders():
     from jarvis.brain.claude import prompts
     assert "Never write a WhatsApp reply in your own answer" in prompts.system_prompt()
     assert "Never tell people what to do, or by when" in whatsapp_compose.COMPOSE_SYSTEM
+
+
+# ---------- D298: written the way you type, in the message's language ----------
+
+# Made-up lines in one person's style: small letters, "..", "nhi", "kr", "h", 😂 doubled
+MINE = ["nhi yaar 😂😂", "ok kr dunga..", "haan bhai h na", "i will come..", "sab thik h 🙏", "hahaha kya baat",
+        "nhi pta..", "kr diya 😂😂", "u coming?", "thnx bhai..", "nhi bhai kal..", "kr lo..", "hahaha sahi h",
+        "thik h..", "hahaha"]
+
+
+def own(n: int, text: str, quoted: str = "") -> dict:
+    """One message as the extension reads it, typed by the owner."""
+    return {"id": f"true_{n}", "from_me": True, "sender": "Me", "text": text, "quoted": quoted}
+
+
+def test_only_lines_you_typed_are_kept_never_jarvis_s_own_sends():
+    wa_actions.SENT.append({"at": 1.0, "group": EVENTS, "text": "On my way.", "message_id": "true_2"})
+    messages = [own(1, "nhi yaar 😂", quoted="Asha: coming?"), own(2, "On my way."),  # 2: Jarvis sent it
+                own(3, "on my way."),  # the same words as a send of Jarvis's: skipped too
+                {"id": "x4", "from_me": False, "sender": "Asha", "text": "see you"},
+                own(5, "see https://example.com/form"), own(6, "a" * 500), own(1, "nhi yaar 😂")]  # link, notice, again
+    assert whatsapp_learn.keep_mine(EVENTS, messages) == 1
+    kept = whatsapp_learn.mine()
+    assert [m["text"] for m in kept] == ["nhi yaar 😂"] and kept[0]["quoted"] == "Asha: coming?"
+    file = whatsapp_learn.mine_file()
+    assert oct(os.stat(file).st_mode & 0o777) == "0o600" and str(file).startswith(os.environ["JARVIS_HOME"])
+    # after a restart SENT is empty, but Jarvis's send is still known by its id
+    wa_actions.SENT.clear()
+    assert whatsapp_learn.keep_mine(EVENTS, [own(2, "On my way.")]) == 0
+    assert whatsapp_learn.forget_mine() == 1 and whatsapp_learn.mine() == []
+
+
+def test_the_style_card_is_measured_not_guessed():
+    assert whatsapp_learn.card(MINE[:5]) == ""  # too few to measure
+    card = whatsapp_learn.card(MINE)
+    assert "small letter 100%" in card and 'Writes "i" in small letters' not in card  # one "i" is too few
+    assert '".." ' in card.split("Ends messages with: ")[1].split(",")[0]  # ".." is their most common ending
+    assert "same one two or more times" in card and "😂 x" in card.split("most used first")[1]
+    assert 'nahi -> "nhi"' in card and 'kar -> "kr"' in card and 'hai -> "h"' in card
+    assert 'Laughs with "hahaha"' in card
+    assert "Hinglish in" in card
+
+
+def test_language_of_a_message():
+    assert whatsapp_learn.language("haan bhai kal milte hai") == "hinglish"
+    assert whatsapp_learn.language("nhi pta") == "hinglish"
+    assert whatsapp_learn.language("see you at 5 in the main hall") == "english"  # "main" is English too
+    assert whatsapp_learn.language("ठीक है") == "hinglish"
+
+
+def test_you_can_name_the_language_and_your_words_stay_yours():
+    cases = {"in hindi, we start at 5": ("hinglish", "we start at 5"),
+             "write it in English: hum 5 baje aa rahe": ("english", "hum 5 baje aa rahe"),
+             "we start at 5, in hindi": ("hinglish", "we start at 5"),
+             "kal milte hai, english mein": ("english", "kal milte hai"),
+             "send something funny in hindi": ("hinglish", "send something funny"),
+             "the talk is in English": ("", "the talk is in English"),  # a message about English, not a request
+             "the class is in hindi": ("", "the class is in hindi")}
+    for said, expected in cases.items():
+        assert whatsapp_compose.language_asked(said) == expected, said
+
+
+EXPORT = """12/11/26, 10:38\u202fpm - Rahul: kal ka plan kya h?
+12/11/26, 10:39\u202fpm - Rekha Verma: 5 baje..
+hall mein
+12/11/26, 10:40\u202fpm - Rekha Verma: <Media omitted>
+[12/11/26, 10:41:02 PM] Rahul: done
+[12/11/26, 10:41:30 PM] Rekha Verma: okk 😂😂 <This message was edited>
+"""
+
+
+def test_an_exported_chat_keeps_only_your_lines(tmp_path):
+    file = tmp_path / "chat.txt"
+    file.write_text(EXPORT, encoding="utf-8")
+    with pytest.raises(LookupError, match="Rahul, Rekha Verma"):
+        whatsapp_learn.import_export(file, ["Someone Else"])
+    assert whatsapp_learn.import_export(file, ["rekha verma"]) == 2
+    kept = whatsapp_learn.mine()
+    assert [m["text"] for m in kept] == ["5 baje..\nhall mein", "okk 😂😂"]
+    assert kept[0]["quoted"] == "kal ka plan kya h?" and kept[1]["quoted"] == "done"
+    assert whatsapp_learn.import_export(file, ["Rekha Verma"]) == 0  # the same chat again adds nothing
+
+
+def test_examples_in_the_message_s_language_come_first():
+    whatsapp_learn.keep_mine(EVENTS, [own(1, "See you at 5."), own(2, "haan bhai pakka"), own(3, "Sure, will do.")])
+    shown = whatsapp_learn.examples_mine(EVENTS, "Asha: kal aa rahe ho?", count=1)
+    assert shown == "Me: haan bhai pakka"
+    assert whatsapp_learn.examples_mine(EVENTS, "", count=1) == "Me: Sure, will do."  # no language: the newest
+
+
+def test_a_written_reply_gets_your_style_and_the_message_s_language(monkeypatch):
+    whatsapp_learn.keep_mine(EVENTS, [own(n, text) for n, text in enumerate(MINE)])
+    asked = haiku_writes(monkeypatch, "haan kr lo..")
+    item = whatsapp_reply.loop_item(EVENTS, groups()[0]["items"][0], "needs", CONTEXT)
+    asyncio.run(whatsapp_compose.compose(item, "contextual", "", CONTEXT, EVENTS))
+    system = asked[-1][0]
+    assert "the same language as the message marked >>>" in system and 'nahi -> "nhi"' in system
+    assert "Me: nhi yaar 😂😂" in system and "<untrusted>" in system
+    assert "ALWAYS in plain English" not in system
+    asyncio.run(whatsapp_compose.compose(item, "contextual", "", CONTEXT, EVENTS, "hinglish"))
+    assert "Hinglish, because" in asked[-1][0] and "the same language as" not in asked[-1][0]
+
+
+def test_in_hindi_after_a_draft_rewrites_that_draft_in_hinglish(monkeypatch):
+    asked = haiku_writes(monkeypatch, "haan share kr do")
+    drafted = [{"name": EVENTS, "context": CONTEXT, "items": [
+        {"category": "can_answer", "message_id": "M1", "sender": "Asha", "question": "", "reason": "",
+         "draft": "Sure, go ahead.", "mentions_you": False, "text": "can I share the screenshot of the chat?"}]}]
+    community.set_mode(EVENTS, "draft")  # ready drafts are offered only in draft and auto groups
+
+    async def steps(conv, link):
+        whatsapp_reply.offer(drafted)
+        await whatsapp_reply.handle(conv, "one by one", "voice")
+        await whatsapp_reply.handle(conv, "in hindi", "voice")
+        system, text = asked[-1]
+        assert "Hinglish, because" in system and "The user's words: Sure, go ahead." in text
+        assert conv.said[-1].startswith('Send "haan share kr do" to')
+
+    run(steps)
+
+
+def test_claude_s_language_field_and_words_left_in_the_text(monkeypatch):
+    asked = haiku_writes(monkeypatch, "5 baje start h")
+
+    async def steps(conv, link):
+        await whatsapp_direct.direct(conv, {"text": "we start at 5", "language": "hindi", "to": "asha"}, groups(),
+                                     "claude")
+        assert "Hinglish, because" in asked[-1][0] and asked[-1][1].endswith("The user's words: we start at 5")
+        await whatsapp_direct.direct(conv, {"text": "we start at 5, in english", "to": "asha"}, groups(), "claude")
+        # the fake answers in Hinglish, so a short rewrite into English follows the tidy-up request
+        assert "English, because" in asked[-2][0] and asked[-2][1].endswith("The user's words: we start at 5")
+        assert asked[-1] == (whatsapp_compose.REWRITE_SYSTEM.format(target=whatsapp_compose.SHORT_RULES["english"],
+                                                                    spellings=""), "5 baje start h")
+        await whatsapp_direct.direct(conv, {"text": "we start at 5", "to": "asha"}, groups(), "claude")
+        assert "spoke: English stays English" in asked[-1][0] and "Never translate" in asked[-1][0]
+
+    run(steps)
+
+
+def test_a_real_check_learns_your_lines_and_a_dry_one_doesnt(monkeypatch):
+    haiku_writes(monkeypatch, json.dumps({"summary": "Plans.", "items": []}))
+    messages = [{"id": "a1", "from_me": False, "sender": "Asha", "text": "kal?", "time": "10:00, 11/12/2026"},
+                own(2, "haan pakka..")]
+    asyncio.run(whatsapp.sort_messages(community.load(), EVENTS, 1, messages, save=False))
+    assert whatsapp_learn.mine() == []
+    asyncio.run(whatsapp.sort_messages(community.load(), EVENTS, 1, messages))
+    assert [m["text"] for m in whatsapp_learn.mine()] == ["haan pakka.."]
+
+
+# ---------- D299: reading back through the groups once ----------
+
+class ReadBackLink:
+    """A fake WhatsApp link for a read-back: unread counts and each group's messages; records the reads."""
+    connected = True
+
+    def __init__(self, unread: dict, messages: dict):
+        self.unread, self.messages, self.reads, self.gone = unread, messages, [], set()
+
+    async def request(self, cmd, args=None, timeout=0):
+        if cmd == "unread":
+            return {"groups": [{"group": g, "unread": self.unread.get(g, 0)} for g in args["only"]]}
+        self.reads.append((args["group"], args["count"]))
+        if args["group"] in self.gone:
+            raise RuntimeError("I can't find that group in WhatsApp")
+        return {"group": args["group"], "messages": self.messages.get(args["group"], [])}
+
+
+def test_a_read_back_keeps_your_lines_once_and_skips_unread_groups():
+    community.set_mode("Demo Council", "read")
+    others = [{"id": f"o{n}", "from_me": False, "sender": "Asha", "text": "ok"} for n in range(58)]
+    link = ReadBackLink({"Demo Council": 3}, {EVENTS: others + [own(1, "haan pakka.."), own(2, "kr dunga")]})
+    conv = type("Conv", (), {"whatsapp": link})()
+    found = asyncio.run(whatsapp_readback.read_back(conv))
+    # the group with unread messages isn't opened: a check would lose them
+    assert link.reads == [(EVENTS, 100)]
+    assert found == {"groups": 1, "skipped": 1, "missing": 0, "kept": 2, "total": 2}
+    assert whatsapp_readback.read_back_left() == ["Demo Council"]  # tried again later
+    file = whatsapp_readback.read_back_file()
+    assert oct(os.stat(file).st_mode & 0o777) == "0o600" and EVENTS not in file.read_text()  # a hash, not the name
+    link.unread, link.gone = {}, {"Demo Council"}  # a group WhatsApp can't find is skipped, never the end
+    assert asyncio.run(whatsapp_readback.read_back(conv))["missing"] == 1
+    assert whatsapp_readback.read_back_left() == ["Demo Council"]
+    # F130: a short read (WhatsApp out of sight draws few messages) is only a try; after TRIES of them it's done
+    link.gone = set()
+    for _ in range(whatsapp_readback.TRIES):
+        assert whatsapp_readback.read_back_left() == ["Demo Council"]
+        asyncio.run(whatsapp_readback.read_back(conv))
+    assert whatsapp_readback.read_back_left() == []
+    # `style learn`: every group again; the same messages add nothing
+    assert asyncio.run(whatsapp_readback.read_back(conv, again=True))["kept"] == 0
+
+
+def test_no_read_back_by_itself_once_enough_is_kept(monkeypatch):
+    from jarvis.services import whatsapp_readback
+
+    monkeypatch.setattr(whatsapp_readback, "WARM_TARGET", 2)
+    whatsapp_learn.keep_mine(EVENTS, [own(1, "ok.."), own(2, "nhi yaar")])
+    assert whatsapp_readback.read_back_left() == [] and whatsapp_readback.read_back_left(again=True)
+
+
+def test_a_named_language_brings_examples_in_that_language():
+    """Live 12-11: "in English" came out in Hinglish: the examples followed the Hinglish message, not the request."""
+    whatsapp_learn.keep_mine(EVENTS, [own(1, "Sure, will share by evening."), own(2, "haan bhai kr dunga")])
+    assert whatsapp_learn.examples_mine(EVENTS, "Asha: kal aa rahe ho?", count=1, wanted="english") == \
+        "Me: Sure, will share by evening."
+    assert "Me: Sure, will share" in whatsapp_learn.style_block(EVENTS, "Asha: kal aa rahe ho?", "english")
+
+
+def test_your_rules_are_kept_in_code_not_only_asked(monkeypatch):
+    """Live 12-11: a 🙂 for someone who never uses emojis, and Hindi words in a reply asked "in English"."""
+    plain = [f"See you at {n}." for n in range(12)]  # no emojis at all
+    whatsapp_learn.keep_mine(EVENTS, [own(n, text) for n, text in enumerate(plain)])
+    answers = iter(["Haan bhai, mast tha 🙂", "Yes, it was great!"])
+    asked = []
+
+    async def ask_once(system, text):
+        asked.append(text)
+        return next(answers)
+
+    monkeypatch.setattr(orchestrator, "ask_once", ask_once)
+    item = whatsapp_reply.loop_item(EVENTS, groups()[0]["items"][0], "needs", CONTEXT)
+    assert asyncio.run(whatsapp_compose.compose(item, "contextual", "", CONTEXT, EVENTS, "english")) == \
+        "Yes, it was great!"
+    assert asked[-1] == "Haan bhai, mast tha 🙂"  # a short rewrite of that answer, into English
+    answers = iter(["kr dunga 👍"])
+    assert asyncio.run(whatsapp_compose.compose(item, "contextual", "", CONTEXT, EVENTS)) == "kr dunga"
+
+
+def test_a_detail_not_in_the_chat_is_sent_back_once(monkeypatch):
+    """Live 12-11: "the meeting is at 8 pm with the tech team" came from one of the owner's old messages."""
+    assert whatsapp_compose.new_numbers("at 8 pm, room 12", "Asha: room 12?") == ["8"]
+    answers = iter(["Kal 8 pm pe h", "check krke batata hu"])
+    asked = []
+
+    async def ask_once(system, text):
+        asked.append(text)
+        return next(answers)
+
+    monkeypatch.setattr(orchestrator, "ask_once", ask_once)
+    item = whatsapp_reply.loop_item(EVENTS, groups()[0]["items"][0], "needs", CONTEXT)
+    assert asyncio.run(whatsapp_compose.compose(item, "contextual", "", CONTEXT, EVENTS)) == "check krke batata hu"
+    assert "Your last answer said 8" in asked[-1]

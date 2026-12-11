@@ -52,7 +52,8 @@ from jarvis.brain import orchestrator
 from jarvis.browser import obu
 from jarvis.core import config, log
 from jarvis.core.events import Bus, VoiceState
-from jarvis.hands import hyprland, timers
+from jarvis.hands import desktop as hands_desktop  # the desktop layer (actions.desktop above is its actions)
+from jarvis.hands import timers
 from jarvis.hands.system import no_lock_until
 from jarvis.services import (
     brain_turn,
@@ -66,6 +67,7 @@ from jarvis.services import (
     screen_peek,
     speaking,
     whatsapp,
+    whatsapp_readback,
     whatsapp_reply,
 )
 from jarvis.services.gesture import host as gesture_host
@@ -137,11 +139,11 @@ class Conversation:
             except Exception as error:
                 logger.error("audio output did not start: %s", error)
                 self.speaker = None
-        # WhatsApp checks by themselves (if on), and auto groups watched as messages arrive (D131)
+        # WhatsApp checks by themselves (if on), auto groups watched as messages arrive (D131), a read-back (D299)
         jobs = (speaking.publish_levels(self), self._housekeeping(), whatsapp.periodic_checks(self),
-                whatsapp.realtime_checks(self))
+                whatsapp.realtime_checks(self), whatsapp_readback.read_back_loop(self))
         self.tasks = [asyncio.create_task(job) for job in jobs]
-        self.loop.run_in_executor(None, hyprland.apply_share_setting)  # the companion's share rule matches your setting
+        self.loop.run_in_executor(None, hands_desktop.apply_share_setting)  # the share rule follows your setting
         if config.get("voice.enabled"):  # real sound devices (tests run without): follow changes and sleep (D57)
             self.loop.run_in_executor(None, devices.cleanup)  # an echo canceller left by a crash goes away
             self.tasks += [asyncio.create_task(devices.watch_devices(self.handsfree.device_changed)),
@@ -187,10 +189,8 @@ class Conversation:
 
     def mishap(self, kind: str) -> None:
         """Tell the desktop character something went wrong, so it crashes its head on its keyboard (D111).
-
         kind: "unheard" (nothing understood), "refused" (the safety gate or Jarvis said no),
-        "failed" (an action or a brain failed). Display only: nothing else depends on it.
-        """
+        "failed" (an action or a brain failed). Display only: nothing else depends on it."""
         # F25: the owner saw "it crashed"; every crash animation is now in the log with the request it belongs to
         logger.info("mishap (the character crashes its head): %s, turn %r", kind, (self.current or {}).get("text", ""))
         self.bus.publish("mishap", kind=kind)
@@ -558,7 +558,7 @@ class Conversation:
         if key.startswith("brain.") and key != "brain.question_effort":  # D226: that one goes with each question
             orchestrator.settings_changed()  # the next request starts Claude with the new model / manner
         if key == "companion.show_in_shares":
-            self.loop.run_in_executor(None, hyprland.apply_share_setting)  # Hyprland's rule now, not at next login
+            self.loop.run_in_executor(None, hands_desktop.apply_share_setting)  # now, not at next login
         self.bus.publish("setting", key=key, value=value)
 
     # ---------- turn history ----------

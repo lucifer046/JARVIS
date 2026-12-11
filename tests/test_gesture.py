@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from jarvis.actions import share
-from jarvis.hands import keymouse
+from jarvis.hands import hyprland, keymouse
 from jarvis.services.gesture import host
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,9 +50,9 @@ def test_importing_gestures_is_free_and_settings_come_from_the_gesture_section()
 def fake_injector(monkeypatch):
     """A JarvisInjector whose Hyprland and uinput calls are recorded instead of done."""
     done = []
-    monkeypatch.setattr(host.hyprland, "ask", lambda what: [{"focused": True, "width": 2880, "height": 1800,
+    monkeypatch.setattr(hyprland, "ask", lambda what: [{"focused": True, "width": 2880, "height": 1800,
                                                              "scale": 2.0, "x": 0, "y": 0}])
-    monkeypatch.setattr(host.hyprland, "move_cursor", lambda x, y: done.append(("move", x, y)))
+    monkeypatch.setattr(hyprland, "move_cursor", lambda x, y: done.append(("move", x, y)))
     monkeypatch.setattr(keymouse, "click", lambda button="left": done.append(("click", button)))
     monkeypatch.setattr(keymouse, "scroll", lambda direction, steps: done.append(("scroll", direction, steps)))
     return host.JarvisInjector(), done
@@ -73,10 +73,10 @@ def test_the_hand_reaches_every_monitor_and_never_lands_between_them(monkeypatch
     Now the hand's area is the box around every monitor: a 2x laptop (1440x900 logical) with a 1920x1080 monitor
     to its right; a point in the empty corner under the laptop goes to the nearest monitor."""
     done = []
-    monkeypatch.setattr(host.hyprland, "ask", lambda what: [
+    monkeypatch.setattr(hyprland, "ask", lambda what: [
         {"focused": True, "width": 2880, "height": 1800, "scale": 2.0, "x": 0, "y": 0, "refreshRate": 120.0},
         {"focused": False, "width": 1920, "height": 1080, "scale": 1.0, "x": 1440, "y": 0, "refreshRate": 60.0}])
-    monkeypatch.setattr(host.hyprland, "move_cursor", lambda x, y: done.append((x, y)))
+    monkeypatch.setattr(hyprland, "move_cursor", lambda x, y: done.append((x, y)))
     injector = host.JarvisInjector()
     assert injector.screen_size() == (3360, 1080) and injector.pixel_step == 0.5 and injector.refresh_hz == 120.0
     injector.move(2000, 500)  # on the second monitor

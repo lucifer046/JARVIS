@@ -112,6 +112,9 @@ TOOLS = [
           "never yours; group: the words they used for the group, if any; to: the person it replies to, if "
           "any; style: funny or contextual ONLY when the user asks Jarvis to write the reply itself, e.g. "
           "\"reply something funny\", \"send something according to you\"; then text = their wish, if any; "
+          "language: english or hindi ONLY when the user names the message's language (\"in English\", \"in "
+          "Hindi\", \"Hinglish mein\"); never put those words in text; left out = the language of the message "
+          "answered (Hindi is written as Hinglish in English letters); "
           "tag: the people to @mention, comma-separated, as the user named them (\"tag Rahul and say …\" -> "
           "tag Rahul, text = the rest), or all for \"tag everyone\" / \"@all\"; never put the @names in text). "
           "Jarvis finds the message, tidies or writes the text and asks the user first. op edit = change the "
@@ -133,7 +136,8 @@ TOOLS = [
                        "links"),
            "group": STR,
            "to": STR,
-           "text": STR, "style": _enum("funny", "contextual"), "from_clipboard": BOOL,
+           "text": STR, "style": _enum("funny", "contextual"), "language": _enum("english", "hindi"),
+           "from_clipboard": BOOL,
            "tag": STR, "old": STR, "new": STR}, ["op"]),
     _tool("browser", "The user's real Chrome. Pages open in tabs Jarvis opens itself; op result (and the web tool's "
           "search) also work on the tab in front of Chrome, even one the user opened (YouTube results: 'play the "
@@ -183,7 +187,11 @@ TOOLS = [
           "find_files, or path, or name), op recent_files (days; \"what did I work on today?\"), op disk_space "
           "(where; \"what's taking up space?\"), op duplicates (where; never deletes), op organize_downloads (sorts "
           "Downloads' loose files into type folders; asks the user first; undo puts them back). Changing a file "
-          "(chosen like open_file): op trash_file (to the Trash, never deleted for good), op move_file (to = folder), "
+          "(chosen like open_file): op trash_file (to the Trash; undo brings it back), op delete_file (deleted for "
+          "good, no undo: only when the user says delete for good or permanently). Several files go in ONE call, "
+          "never one call per file: all = true for every file the last find_files listed, or pick = '1, 3'. "
+          "Jarvis asks the user once by itself, so when they already told you to delete, call the tool at once "
+          "and ask nothing first. Op move_file (to = folder), "
           "op rename_file (new_name), op create_file (name, where, text; folder=true for a folder), op convert_file "
           "(to = pdf/docx/png/mp3 …; a copy next to it), op summarize_file (gives you its text: summarize it). "
           "System admin through run_action (find_action shows the args): sys.updates, sys.update and sys.install / "
@@ -213,10 +221,11 @@ TOOLS = [
           "speed (LM Studio).",
           {"op": _enum("briefing", "wrapup", "scene_save", "scene_run", "scene_list", "scene_delete", "diagnose",
                        "status", "day", "backup", "tasks", "cancel_task", "find_files", "open_file", "recent_files",
-                       "disk_space", "duplicates", "organize_downloads", "trash_file", "move_file", "rename_file",
+                       "disk_space", "duplicates", "organize_downloads", "trash_file", "delete_file", "move_file",
+                       "rename_file",
                        "create_file", "convert_file", "summarize_file"), "name": STR, "steps": STR, "kind": STR,
            "type": STR, "where": STR, "days": NUM, "n": NUM, "path": STR, "to": STR, "new_name": STR, "text": STR,
-           "folder": BOOL, "what": _enum("work", "study", "week"), "day": STR},
+           "folder": BOOL, "what": _enum("work", "study", "week"), "day": STR, "pick": STR, "all": BOOL},
           ["op"]),
     _tool("memory", "Long-term memory of what the user asked you to remember (facts, preferences, dated events). "
           "op save (text = what to remember, in their words) only when they ask you to remember or note something; "
@@ -273,8 +282,8 @@ TOOLS = [
           "prompt in their words, ONLY when they said what the agent should do (opening a project is not a task: "
           "leave it out), agent = claude code / codex or leave out, workspace = a number when they say where to "
           "show it ('WP2', 'WS 2', 'workspace two' all mean workspace 2, never a project; 'empty' for an empty or free "
-          "workspace: Jarvis picks one); op answer (choice = the user's pick, as said, for an agent that waits "
-          "with choices: never pick yourself); op "
+          "workspace or window: Jarvis picks one); op answer (choice = the user's pick, as said, for an agent "
+          "that waits with choices: never pick yourself); op "
           "prompt (text = their words for an agent that runs, as said; never write the prompt yourself, but "
           "words that point back, like 'check this issue', mean their earlier message: send it with them); op stop "
           "(interrupt its step); op close (only a job Jarvis started); op talk (talk mode: their words go straight "

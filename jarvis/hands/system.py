@@ -10,7 +10,7 @@ Power: shutdown / restart / sleep ask first, or are said first at safety level f
 power-target rule lives in the brain rules: "shut down" alone is never taken to mean the computer.
 
 No-lock mode (D188): system.set_no_lock(True) keeps the PC from locking by itself or sleeping for a few hours, so
-Jarvis can still work while you are away; the screensaver keeps running (hyprland.wake_screen closes it when Jarvis
+Jarvis can still work while you are away; the screensaver keeps running (desktop.wake_screen closes it when Jarvis
 needs the screen). Both of its parts end by themselves at the set time, even if Jarvis stops.
 """
 
@@ -25,7 +25,7 @@ from datetime import datetime
 from pathlib import Path
 
 from jarvis.core import log, paths
-from jarvis.hands import timers, tools
+from jarvis.hands import desktop, timers, tools
 
 POWER_SUPPLY = Path("/sys/class/power_supply")
 HWMON = Path("/sys/class/hwmon")
@@ -194,11 +194,13 @@ PROFILES = {"performance": "performance", "balanced": "balanced", "power saver":
 
 def power_profile() -> str:
     """The current power profile: performance | balanced | power-saver."""
+    desktop.need("power_profiles", "power profiles")
     return tools.read(["powerprofilesctl", "get"]).strip()
 
 
 def set_power_profile(name: str) -> None:
     """Switch the power profile."""
+    desktop.need("power_profiles", "power profiles")
     tools.change(["powerprofilesctl", "set", PROFILES.get(name, name)])
 
 

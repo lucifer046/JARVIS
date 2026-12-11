@@ -8,7 +8,7 @@ The answer depends on the action's risk class, your safety level, and who asked 
 COUNTDOWN: Jarvis says what it is about to do and waits COUNTDOWN_S; "stop" or a key press cancels it
 (services/controls.py countdown). D174 (2026-11-24, owner: "for free mode it shouldn't ask me questions", F166):
 at "free" nothing asks yes or no, except two things that still ask at every level:
-  - deleting or moving your files (FILES_ALWAYS_ASK: trash, organize, move);
+  - deleting or moving your files (FILES_ALWAYS_ASK: trash, delete, organize, move), once for all of them (F373);
   - * a click that spends money (Pay, Buy, Order, Checkout …: money_words).
 A paired phone (origin "remote:<id>", v1.28) may use "free" too, but its countdown is a FINGERPRINT: no spoken
 countdown (nobody at the PC may hear it, D163) and no question; the phone opens its fingerprint prompt at once and
@@ -74,7 +74,7 @@ SHELL_CHANGING = {"ip": ("add", "del", "delete", "set", "flush", "change", "repl
                                  "--compute-mode", "-e", "--ecc-config", "-am", "-acp", "-mig")}
 
 # D174 (owner's rule, F166): what still asks yes or no at "free". Deleting or moving files ("from my file system")…
-FILES_ALWAYS_ASK = {"files.trash", "files.organize", "files.move"}
+FILES_ALWAYS_ASK = {"files.trash", "files.delete", "files.organize", "files.move"}
 # D183, the no-cheat rule: these are "always" only while they would loosen a used-up work limit (actions/day.py),
 # and then they ask yes or no at every level: no countdown at "free" that runs by itself
 LIMIT_KINDS = {"jarvis.setting", "worktime.today_off"}

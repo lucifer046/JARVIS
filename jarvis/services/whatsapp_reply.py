@@ -378,12 +378,16 @@ async def _dictated(conv, text: str, origin: str) -> None:
     """The owner's words for the current item: the reply itself (tidied), or a request to write one ("send
     something funny", "you decide": D108). Then the gate reads it back and asks."""
     item = current()
-    style = whatsapp_compose.style_asked(text)
+    language, text = whatsapp_compose.language_asked(text)  # "…, in hindi" / "in English: …" (D298)
+    if language and not text.strip() and (STATE.get("proposal") or item.get("draft")):
+        # just "in hindi" after a draft was read out: the same reply, in that language
+        text = STATE.get("proposal") or item["draft"]
+    style = whatsapp_compose.style_asked(text) or ("contextual" if language and not text.strip() else "")
     if not style and item["kind"] == "needs" and not item.get("draft") and phrases.WRITE_IT.match(phrases.words(text)):
         style = "contextual"  # F245: the yes to "Shall I write a reply?"
     if style:
         try:
-            written = await whatsapp_compose.compose(item, style, text, item["context"], item["group"])
+            written = await whatsapp_compose.compose(item, style, text, item["context"], item["group"], language)
         except LookupError as error:
             STATE["stage"] = "reply"
             await conv.speak(f"{error}. What should I send? Or say skip.")
@@ -391,7 +395,7 @@ async def _dictated(conv, text: str, origin: str) -> None:
         STATE["proposal"] = written  # if the owner changes it, the change is learned (part 7)
         await _ask(conv, item, written, origin)
         return
-    await _ask(conv, item, await whatsapp_compose.polish(item, reply_words(text)), origin)
+    await _ask(conv, item, await whatsapp_compose.polish(item, reply_words(text), language), origin)
 
 
 def action(item: dict, text: str, origin: str) -> Action:

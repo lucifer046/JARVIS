@@ -29,8 +29,9 @@ from jarvis.actions.gate import Gate  # noqa: E402
 from jarvis.actions.registry import Action  # noqa: E402
 from jarvis.brain.fastpath import rules  # noqa: E402
 from jarvis.core import config, paths  # noqa: E402
-from jarvis.hands import hyprland, timers, tools  # noqa: E402
+from jarvis.hands import desktop as hands_desktop  # noqa: E402
 from jarvis.hands import system as hands_system  # noqa: E402
+from jarvis.hands import timers, tools  # noqa: E402
 from usertests.harness import Report, temp_home  # noqa: E402
 
 # family -> sentences for the dry run (each one must be understood by a T0 rule)
@@ -148,7 +149,7 @@ def main() -> int:
     families = [args.family] if args.family else list(SENTENCES)
     report = Report("Desktop control, families A–G (v1.10)", requires="Hyprland session; live mode changes "
                     "a workspace, a window, the clipboard and do-not-disturb, then undoes each")
-    if hyprland.socket_path() is None:
+    if not hands_desktop.available():
         report.result, report.reason = "SKIP", "not in a Hyprland session"
         report.print()
         return 0

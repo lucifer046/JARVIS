@@ -107,7 +107,7 @@ def test_the_box_is_answered_by_its_filled_share_button(monkeypatch):
     from jarvis.hands.screen import Word
 
     clicked = []
-    monkeypatch.setattr(share_pick.hyprland, "active", lambda: SimpleNamespace(app="google-chrome"))
+    monkeypatch.setattr(share_pick.desktop, "active", lambda: SimpleNamespace(app="google-chrome"))
     monkeypatch.setattr(share_pick.screen, "read_window", lambda: ([], "Meet"))
     monkeypatch.setattr(share_pick, "read_buttons", lambda words: [Word("Cancel", 90, 300, 400, 50, 20, (1, 1, 1)),
                                                                   Word("Share", 90, 360, 400, 50, 20, (2, 1, 1))])

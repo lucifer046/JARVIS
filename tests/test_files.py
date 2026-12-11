@@ -191,6 +191,68 @@ def test_trash_moves_to_the_desktop_trash_with_a_restore_note_and_undo_brings_it
         registry.get("files.trash").run({"path": ".config"})  # never a hidden one
 
 
+def _series(home):
+    """Three long-named episodes in Downloads and a find that lists them (the F373 to F375 case)."""
+    for season in ("S03", "S04", "S05"):
+        make(home / f"Downloads/Gram Sabha {season} 2024 Hindi DD5.1 Web Series HEVC 1080p ESub.mkv")
+    registry.get("files.find").run({"name": "gram sabha"})
+
+
+def test_several_files_are_one_trash_action_one_question_and_one_short_line(home):
+    # F373: three files used to be three questions; F375: the full release names were read aloud
+    _series(home)
+    gate = __import__("jarvis.actions.gate", fromlist=["Gate"]).Gate()
+    action = registry.Action("files.trash", {"all": True}, "claude")
+
+    async def scenario():
+        asked = await gate.submit(action)
+        return asked, await gate.answer(asked.token, True, "voice")
+
+    asked, answered = __import__("asyncio").run(scenario())
+    assert asked.status == "asked" and len(gate.pending) == 0  # one question, answered once
+    assert asked.message.startswith("Move the 3 files Gram Sabha S0") and "HEVC" not in asked.message
+    assert answered[0].message == "Moved 3 files to the trash."
+    assert not list((home / "Downloads").glob("*.mkv")) and len(list(file_edit.trash_dir().glob("files/*"))) == 3
+
+
+def test_pick_and_undo_bring_every_trashed_file_back(home):
+    _series(home)
+    result, undo = run_with_undo("files.trash", {"pick": "1, 3, 3"})  # a number said twice is one file
+    assert result == "Moved 2 files to the trash." and len(list((home / "Downloads").glob("*.mkv"))) == 1
+    undo()
+    assert len(list((home / "Downloads").glob("*.mkv"))) == 3
+
+
+def test_the_question_names_the_files_and_the_yes_acts_on_exactly_those(home):
+    # the check freezes the paths before the question: a newer find before the yes changes nothing
+    _series(home)
+    args = {"all": True}
+    file_edit._freeze(args)
+    make(home / "Documents/keep me.txt")
+    registry.get("files.find").run({"name": "keep"})
+    assert registry.get("files.delete").run(args) == "Deleted 3 files for good."
+    assert (home / "Documents/keep me.txt").exists() and not list(file_edit.trash_dir().glob("files/*"))
+
+
+def test_delete_is_for_good_always_asks_and_says_it_cannot_be_undone(home):
+    # F374: "permanently delete them" had no tool, so Jarvis said it could only use the Trash
+    from jarvis.actions import policy
+    make(home / "Documents/old.txt")
+    make(home / "Downloads/old show/episode 1.mkv")
+    spec = registry.get("files.delete")
+    for level in ("ask", "task", "free"):
+        assert policy.classify(registry.Action("files.delete", {"path": "Documents/old.txt"}, "voice"), spec,
+                               level).decision == "CONFIRM"
+    assert spec.describe({"path": "Documents/old.txt"}) == "delete old.txt for good (it can't be undone)"
+    assert spec.run({"path": "Documents/old.txt"}) == "Deleted old.txt for good."
+    assert spec.run({"path": "Downloads/old show"}) == "Deleted the folder old show for good."
+    assert not (home / "Documents/old.txt").exists() and not (home / "Downloads/old show").exists()
+    with pytest.raises(PermissionError):
+        spec.run({"path": "Downloads"})  # never a whole main folder
+    with pytest.raises(PermissionError):
+        spec.run({"path": ".config"})  # never a hidden one
+
+
 def test_move_and_rename_never_overwrite_and_undo_puts_them_back(home):
     make(home / "Downloads/notes.txt", "new")
     make(home / "Documents/notes.txt", "old")
@@ -251,6 +313,8 @@ def test_claude_changes_files_through_the_routine_tool():
     def kinds(given):
         return [(a.kind, a.args) for a in claude_tools.to_actions("routine", given)]
     assert kinds({"op": "trash_file", "n": 2}) == [("files.trash", {"n": 2})]
+    assert kinds({"op": "delete_file", "all": True}) == [("files.delete", {"all": True})]  # F373, F374
+    assert kinds({"op": "trash_file", "pick": "1, 3"}) == [("files.trash", {"pick": "1, 3"})]
     assert kinds({"op": "rename_file", "name": "resume", "new_name": "CV"}) == [
         ("files.rename", {"name": "resume", "new_name": "CV"})]
     assert kinds({"op": "convert_file", "path": "a.docx", "to": "pdf"}) == [("files.convert", {"path": "a.docx",

@@ -12,7 +12,7 @@ they all see the same window even if the focus moves meanwhile.
 
 from jarvis.actions import browser as browser_actions
 from jarvis.actions.registry import Spec, register
-from jarvis.hands import apps, hyprland, keymouse, system, tools
+from jarvis.hands import apps, desktop, keymouse, system, tools
 
 VERIFY_WAIT_S = 1.0  # the compositor applies a dispatch within a few frames; look again for up to 1 s
 
@@ -30,10 +30,10 @@ def _app(args: dict) -> apps.App:
     return app
 
 
-def _target(args: dict) -> hyprland.Window:
+def _target(args: dict) -> desktop.Window:
     """The window an action is about: the bound address, else the focused window."""
     address = args.get("address")
-    window = hyprland.find(address) if address else hyprland.active()
+    window = desktop.find(address) if address else desktop.active()
     if window is None:
         raise LookupError("that window is gone" if address else "no window is in front")
     if window.own:
@@ -217,12 +217,12 @@ def _close_risk(args: dict) -> str:
     """D128: "floor" for a terminal (its running jobs die without a save question), else "loss"."""
     try:
         if args.get("address"):
-            window = hyprland.find(str(args["address"]))
+            window = desktop.find(str(args["address"]))
             targets = [window] if window else []
         elif args.get("name"):
             targets = apps.windows_of(_app(args))
         else:
-            targets = [w for w in [hyprland.active()] if w]
+            targets = [w for w in [desktop.active()] if w]
     except (LookupError, tools.Unavailable, RuntimeError):
         return "floor"  # can't tell what it would close: the safe answer
     return "floor" if any(apps.is_terminal(w) for w in targets) else "loss"
@@ -243,22 +243,22 @@ def _focus(args: dict) -> str:
     found = apps.windows_of(app)
     if not found:
         raise LookupError(f"{app.name} isn't open")
-    hyprland.focus(found[0])
+    desktop.focus(found[0])
     return f"{app.name} is in front."
 
 
 def _focused_address(_args: dict) -> str:
     """Snapshot for undo: which window was in front before."""
-    window = hyprland.active()
+    window = desktop.active()
     return window.address if window else ""
 
 
 def _refocus(_args: dict, address: str) -> None:
     """Undo a focus change: bring the earlier window back."""
-    window = hyprland.find(address) if address else None
+    window = desktop.find(address) if address else None
     if window is None:
         raise LookupError("the earlier window is gone")
-    hyprland.focus(window)
+    desktop.focus(window)
 
 
 def _focus_title(args: dict) -> str:
@@ -268,18 +268,18 @@ def _focus_title(args: dict) -> str:
     words = str(args.get("title", "")).lower().split()
     if not words:
         raise ValueError("which window? say words from its title")
-    found = [w for w in hyprland.windows() if all(word in w.title.lower() for word in words)]
+    found = [w for w in desktop.windows() if all(word in w.title.lower() for word in words)]
     if not found:
         title = browser_actions.bring_tab(words)
         if title:  # the tab is in front of its window now: that window's title starts with the tab's title
-            tools.wait_for(lambda: any(w.title.startswith(title[:30]) for w in hyprland.windows()), 2.0)
-            found = [w for w in hyprland.windows() if w.title.startswith(title[:30])][:1]
+            tools.wait_for(lambda: any(w.title.startswith(title[:30]) for w in desktop.windows()), 2.0)
+            found = [w for w in desktop.windows() if w.title.startswith(title[:30])][:1]
     if not found:
         raise LookupError(f"no window or browser tab shows '{args.get('title')}'")
     if len(found) > 1:
         raise LookupError("several windows match: " + "; ".join(f"'{w.title[:40]}'" for w in found[:4])
                           + ". Which one?")
-    hyprland.focus(found[0])
+    desktop.focus(found[0])
     args["address"] = found[0].address  # bind: verify looks at exactly this window
     return f"Switched to {found[0].title[:50]}."
 
@@ -288,7 +288,7 @@ register(Spec(
     kind="window.focus_title", title="Switch to a window by its title (a browser tab in front)", risk="view",
     run=_focus_title,
     describe=lambda a: f"switch to the window showing {a.get('title')}",
-    verify=lambda a, _: _eventually(lambda: (w := hyprland.active()) is not None and w.address == a.get("address")),
+    verify=lambda a, _: _eventually(lambda: (w := desktop.active()) is not None and w.address == a.get("address")),
     snapshot=_focused_address, undo=_refocus,
     args={"title": "words from the window's title"},
     example={"title": "downloads"},
@@ -299,7 +299,7 @@ register(Spec(
     kind="window.focus", title="Switch to an app's window", risk="view",
     run=_focus,
     describe=lambda a: f"switch to {a.get('name')}",
-    verify=lambda a, _: _eventually(lambda: (w := hyprland.active()) is not None and _app(a).owns(w)),
+    verify=lambda a, _: _eventually(lambda: (w := desktop.active()) is not None and _app(a).owns(w)),
     snapshot=_focused_address, undo=_refocus,
     args={"name": "app name"},
     example={"name": "files"},
@@ -309,15 +309,15 @@ register(Spec(
 def _state_snapshot(args: dict) -> dict:
     """Before a state change: the exact window and whether the state was on."""
     window = _target(args)
-    args["_was"] = hyprland.state_of(window, args["op"])  # for verify
+    args["_was"] = desktop.state_of(window, args["op"])  # for verify
     return {"address": window.address, "was": args["_was"]}
 
 
 def _set_state(args: dict) -> str:
     """Toggle maximize / fullscreen / float / pin on the window."""
-    if args.get("op") not in hyprland.STATES:
-        raise ValueError(f"op must be one of {', '.join(hyprland.STATES)}")
-    hyprland.window_state(_target(args), args["op"])
+    if args.get("op") not in desktop.STATES:
+        raise ValueError(f"op must be one of {', '.join(desktop.STATES)}")
+    desktop.window_state(_target(args), args["op"])
     return "Done."
 
 
@@ -325,18 +325,18 @@ def _state_verify(args: dict, _result) -> bool:
     """The state flipped (looked up by the bound address, so a focus change can't fool it)."""
     def flipped() -> bool:
         """The window still exists and its state is no longer what it was."""
-        window = hyprland.find(args["address"])
-        return window is not None and hyprland.state_of(window, args["op"]) != args["_was"]
+        window = desktop.find(args["address"])
+        return window is not None and desktop.state_of(window, args["op"]) != args["_was"]
     return _eventually(flipped)
 
 
 def _state_undo(args: dict, saved: dict) -> None:
     """Toggle back if the window's state is no longer what it was."""
-    window = hyprland.find(saved["address"])
+    window = desktop.find(saved["address"])
     if window is None:
         raise LookupError("that window is gone")
-    if hyprland.state_of(window, args["op"]) != saved["was"]:
-        hyprland.window_state(window, args["op"])
+    if desktop.state_of(window, args["op"]) != saved["was"]:
+        desktop.window_state(window, args["op"])
 
 
 register(Spec(
@@ -359,7 +359,7 @@ register(Spec(
 def _list_windows() -> str:
     """'Workspace 1: Claude. Workspace 2: Visual Studio Code …' grouped by workspace."""
     by_workspace: dict[str, list[str]] = {}
-    for window in hyprland.windows():
+    for window in desktop.windows():
         # F26: the title too ("what runs on workspace 5?"), and which windows Jarvis may never close
         name = f"{window.app.rsplit('.', 1)[-1] or 'window'} \"{window.title[:40]}\""
         by_workspace.setdefault(window.workspace, []).append(name + (" (protected)" if apps.protected(window) else ""))
@@ -375,7 +375,7 @@ def _workspace(args: dict) -> str:
     """The workspace number from the arguments; 'empty' means the lowest-numbered empty one."""
     number = str(args.get("number", "")).strip()
     if number == "empty":
-        args["number"] = number = hyprland.empty_workspace()  # bind: verify and undo use the same one
+        args["number"] = number = desktop.empty_workspace()  # bind: verify and undo use the same one
     if not number.isdigit() or not 1 <= int(number) <= 99:
         raise ValueError("workspace must be a number from 1 to 99, or 'empty'")
     return number
@@ -384,16 +384,16 @@ def _workspace(args: dict) -> str:
 def _go(args: dict) -> str:
     """Switch to the workspace. "Workspace 3." is a fixed phrase, so it is spoken from the cache."""
     number = _workspace(args)
-    hyprland.go_to_workspace(number)
+    desktop.go_to_workspace(number)
     return f"Workspace {number}."
 
 
 register(Spec(
     kind="workspace.go", title="Switch workspace", risk="view",
     run=_go, describe=lambda a: f"switch to workspace {a.get('number')}",
-    verify=lambda a, result: _eventually(lambda: f"Workspace {hyprland.current_workspace()}." == result),
-    snapshot=lambda a: hyprland.current_workspace(),
-    undo=lambda a, before: hyprland.go_to_workspace(before),
+    verify=lambda a, result: _eventually(lambda: f"Workspace {desktop.current_workspace()}." == result),
+    snapshot=lambda a: desktop.current_workspace(),
+    undo=lambda a, before: desktop.go_to_workspace(before),
     args={"number": "1-99, or 'empty' for the first empty one"},
     example={"number": "1"},
 ))
@@ -409,22 +409,22 @@ def _move(args: dict) -> str:
     """Move the window to the workspace (you stay where you are)."""
     number = _workspace(args)
     window = _target(args)
-    hyprland.move_to_workspace(window, number)
+    desktop.move_to_workspace(window, number)
     return f"Moved it to workspace {number}."
 
 
 def _move_undo(_args: dict, saved: dict) -> None:
     """Put the window back on its old workspace."""
-    window = hyprland.find(saved["address"])
+    window = desktop.find(saved["address"])
     if window is None:
         raise LookupError("that window is gone")
-    hyprland.move_to_workspace(window, saved["from"])
+    desktop.move_to_workspace(window, saved["from"])
 
 
 register(Spec(
     kind="workspace.move_window", title="Move a window to another workspace", risk="view",
     run=_move, describe=lambda a: f"move the window to workspace {a.get('number')}",
-    verify=lambda a, _: _eventually(lambda: (w := hyprland.find(a["address"])) is not None
+    verify=lambda a, _: _eventually(lambda: (w := desktop.find(a["address"])) is not None
                                     and w.workspace == str(a["number"])),
     snapshot=_move_snapshot, undo=_move_undo,
     args={"number": "1-99 or 'empty'", "address": "window (optional: the focused one)"},
@@ -437,14 +437,14 @@ MINIMIZED = apps.MINIMIZED  # Hyprland has no real minimize: a hidden workspace 
 
 def _minimize(args: dict) -> str:
     """Hide the window on the hidden workspace; "undo" (or "show it") brings it back."""
-    hyprland.move_to_workspace(_target(args), MINIMIZED)
+    desktop.move_to_workspace(_target(args), MINIMIZED)
     return "Minimized."
 
 
 register(Spec(
     kind="window.minimize", title="Minimize a window", risk="view",
     run=_minimize, describe=lambda a: f"minimize \"{a.get('title') or 'the window'}\"",
-    verify=lambda a, _: _eventually(lambda: (w := hyprland.find(a["address"])) is None or w.workspace == MINIMIZED),
+    verify=lambda a, _: _eventually(lambda: (w := desktop.find(a["address"])) is None or w.workspace == MINIMIZED),
     snapshot=_move_snapshot, undo=_move_undo,
     args={"address": "window (optional: the focused one)", "title": "its title, for the question (optional)"},
     example={},

@@ -22,7 +22,7 @@ from dataclasses import dataclass, field, replace
 from jarvis.actions import policy, registry
 from jarvis.actions.registry import Action
 from jarvis.core import config, log, paths
-from jarvis.hands import hyprland, system
+from jarvis.hands import desktop, system
 from jarvis.hands import tools as hand_tools
 
 logger = log.get("actions")
@@ -285,7 +285,7 @@ class Gate:
         spec = registry.get(action.kind)
         loop = asyncio.get_running_loop()
         if action.kind.startswith(USES_SCREEN):  # before the WhatsApp check: it looks at the window in front
-            await loop.run_in_executor(None, hyprland.wake_screen)
+            await loop.run_in_executor(None, desktop.wake_screen)
         # checked here, just before running (also after a yes): the window in front may have changed since
         if action.kind in TOUCHES_FOCUS and await loop.run_in_executor(None, _whatsapp_in_front, action):
             return self._finish(action, "DENY", "WhatsApp is in front",
@@ -363,7 +363,7 @@ def _whatsapp_in_front(action: Action) -> bool:
     """Would this action land in WhatsApp? The window it names (screen.click's address), else the focused one.
     Without Hyprland (tests, another desktop) there is no WhatsApp window to protect."""
     try:
-        window = hyprland.find(str(action.args["address"])) if action.args.get("address") else hyprland.active()
+        window = desktop.find(str(action.args["address"])) if action.args.get("address") else desktop.active()
     except (hand_tools.Unavailable, RuntimeError):
         return False
     return window is not None and is_whatsapp(window.app, window.title)

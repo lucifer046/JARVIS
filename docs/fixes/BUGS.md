@@ -6,6 +6,111 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER AND THE LOG, 2026-12-11 17:08-17:10 (a job for Claude Code: install an ISO into a VM)
+
+### F377 — "Ask Claude Code to do what I asked you" sent only those words, and Jarvis gave up on the job · fixed 2026-12-11
+- **Seen (made-up words, the same shape):** 17:08 "the Debian ISO is in Downloads, put it in a VM": Jarvis found the
+  file, tried to read the `.iso` as a document (files.summarize: "I can't read .iso files") and answered that it
+  couldn't. 17:10 "open Claude Code and ask Claude Code to do this, what I asked you, setting up the VM": Claude
+  Code got exactly "do this what i asked you setting up the vm" and began with "I don't have the earlier
+  conversation".
+- **Cause:** F213 sent a pointing-back prompt to the coding desk only when the pointer was the WHOLE prompt ("check
+  this issue"); "do this, what I asked you …" has more words, so the rule sent them as they were. Jarvis's own
+  prompt had no word on work no tool covers, so it tried a file tool and stopped.
+- **What changed:** `agent_rules._needs_the_desk`: "do this / that", "what I asked / told / said (you)", "as I said",
+  "the above", "my last request" anywhere in a prompt send it to the coding desk, which writes it with the request
+  they mean (it hears Jarvis's last answers, F366). Jarvis's prompt: work no tool covers (install software, set up a
+  virtual machine) is offered to Claude Code with what Jarvis found, instead of trying to read files for it.
+- **Files:** `jarvis/brain/fastpath/agent_rules.py`, `jarvis/brain/claude/prompts.py`.
+- **Test:** `test_agent_questions.py` "a prompt that points back or holds a second request goes to the coding desk",
+  "jarvis hands work no tool covers to claude code".
+
+### F378 — "Ask Claude Code to do this and open Claude Code in an empty window" failed: "No Claude Code is running" · fixed 2026-12-11
+- **Seen:** 17:09:27, rule agent.prompt with text "do this and open Claude code in some empty window"; no session ran.
+- **Cause:** the prompt rule took everything after "ask Claude Code to" as the words to type, a second request too.
+- **What changed:** a prompt holding another request ("and open / start / launch / close / switch …") goes to the
+  coding desk, which starts the session where you said, with the task.
+- **Files:** `jarvis/brain/fastpath/agent_rules.py`.
+- **Test:** the same parametrized test as F377.
+
+### F379 — "Open Claude Code and ask Claude Code to Y" was a start plus a typed prompt, not one start with a task · fixed 2026-12-11
+- **Seen:** 17:10:10, agent.start, then agent.prompt typed into the new window 10 s later.
+- **Cause:** D196's one-start rule knew only "… and ask IT to Y"; with the agent's name again, the sentence was split
+  into two commands (D132), and a prompt typed into a fresh window was lost once before (D196).
+- **What changed:** `_AND_TASK` takes the agent's name as well as "it".
+- **Files:** `jarvis/brain/fastpath/agent_rules.py`.
+- **Test:** `test_agent_questions.py` "open and ask the agent by name is one start and an empty window is an empty
+  workspace".
+
+### F380 — "In some empty window" was not an empty workspace · fixed 2026-12-11
+- **Seen:** 17:09:27, "open Claude Code in some empty window": the words were not a place Jarvis knew.
+- **Cause:** F210 knew "an empty workspace", "a free one", not "some empty window".
+- **What changed:** `agent_jobs._EMPTY` takes "some" and "window(s)"; the coding desk's tool says "workspace or
+  window".
+- **Files:** `jarvis/actions/agent_jobs.py`, `jarvis/brain/claude/schemas.py`.
+- **Test:** the same test as F379.
+
+## FROM THE OWNER, 2026-12-11 (Watch my groups on, WhatsApp closed later)
+
+### F376 — With WhatsApp closed, "Watch my groups" stopped checking without a word · fixed 2026-12-11
+- **Seen:** 12:31 in `jarvis.log`: "periodic WhatsApp check: I couldn't check WhatsApp: WhatsApp isn't open (not
+  opened for background work)". WhatsApp had been opened out of sight at start (D204), then closed. The owner
+  asked how the checks work with WhatsApp closed, and chose that Jarvis open it again.
+- **Cause:** a check nobody asked for never opens WhatsApp (F38), and WhatsApp was opened only at start or when
+  "Watch my groups" is switched on (F244). Closed later, it stayed closed and every check was skipped, logged only.
+- **What changed:** `services/whatsapp_window.py reopen_if_closed`, called once a minute by the periodic loop: while
+  "Watch my groups" is on, WhatsApp that is gone (the extension isn't connected, or it is but the last command found
+  no WhatsApp page, `channel.no_page`) is opened again out of sight, the same way as at start (through the gate, on
+  the first empty workspace from 5, never focused). F38 is kept: only after it has been gone 5 minutes, at most one
+  try in 10 minutes, never in standby or quiet hours, and `whatsapp.open_at_start` = false turns it off. The check
+  then runs as soon as WhatsApp has connected. D300.
+- **Files:** `jarvis/services/whatsapp_window.py`, `jarvis/services/whatsapp.py`, `jarvis/whatsapp/channel.py`.
+- **Test:** `test_whatsapp_flows.py` "whatsapp closed while watching is opened again after a while", "whatsapp
+  opens at start …" (a connected link with no page); `test_whatsapp.py` "connected but no whatsapp window …"
+  (`no_page` set and cleared).
+
+## FROM THE OWNER AND THE LOGS, 2026-12-10 afternoon (a voice session, 13:56 to 13:57)
+
+### F373 — Deleting three files asked three times, once per file · fixed 2026-12-10
+- **Seen:** 13:56 three episodes of a web series ("Gram Sabha" seasons 3 to 5) were found in Downloads. The owner
+  said yes to the Trash, and Jarvis then asked "Move file 1 to the trash? Say yes or no.", then file 2, then file 3:
+  three more questions, about 16 s apart. The owner: once I confirm the files, it should just remove them.
+- **Cause:** `files.trash` took one file, so Claude made one call per file and the gate asked for each one (D174:
+  your files always ask).
+- **What changed:** `files.trash` (and the new `files.delete`, F374) take several files in one action: `all` (every
+  file of the last find) or `pick` ("1, 3"). One action is one question. The gate's check freezes the exact paths
+  before the question, so the yes acts on the files it named even if another find runs first. Claude's tool says to
+  put several files in one call, and not to ask first when the owner already said to delete.
+- **Files:** `jarvis/actions/file_edit.py`, `jarvis/actions/policy.py`, `jarvis/brain/claude/schemas.py`,
+  `jarvis/brain/claude/tools.py`, `tests/test_files.py`.
+- **Test:** `test_files.py` "several files are one trash action one question and one short line", "pick and undo
+  bring every trashed file back", "the question names the files and the yes acts on exactly those".
+
+### F374 — "Permanently delete them" was refused: Jarvis could only use the Trash · fixed 2026-12-10
+- **Seen:** 13:56:37 the owner asked to delete the files for good; Claude answered that its file tool only moves
+  files to the Trash and asked again whether to use the Trash.
+- **Cause:** there was no permanent delete action (D152 chose the Trash only).
+- **What changed:** `files.delete` deletes files or folders for good (a link is removed, never what it points to).
+  It is "loss" and in `FILES_ALWAYS_ASK`: one yes or no at every level, and the question ends "(it can't be
+  undone)". No undo. Never a main folder, the home folder or a hidden path. Claude uses it only when the owner says
+  delete for good or permanently; otherwise the Trash (D297).
+- **Files:** `jarvis/actions/file_edit.py`, `jarvis/actions/policy.py`, `jarvis/brain/claude/schemas.py`,
+  `jarvis/brain/claude/tools.py`, `tests/test_files.py`.
+- **Test:** `test_files.py` "delete is for good always asks and says it cannot be undone".
+
+### F375 — Jarvis talked too much while deleting: long file names and its own words around each question · fixed 2026-12-10
+- **Seen:** "Moving file 1, the Gram Sabha Season 5 episodes, to the trash needs your confirmation. Say yes or no.",
+  then "Moved Gram Sabha S03 2024 Hindi DD5.1 224Kbps Completed Web Series HEVC 1080p ESub.mkv to the trash." read
+  out in full.
+- **Cause:** each result named the whole file name, and Claude was told to "ask briefly", so it wrapped the gate's
+  question in words of its own.
+- **What changed:** names are said short (the first 3 words of a long name: "Gram Sabha S03"); several files are
+  "3 files" in the result ("Moved 3 files to the trash."). Claude is told to say the gate's question word for word,
+  with nothing before or after it.
+- **Files:** `jarvis/actions/file_edit.py`, `jarvis/brain/claude/tools.py`, `tests/test_files.py`.
+- **Test:** the F373 test checks the question names "Gram Sabha S0…" without the release details and the one-line
+  result.
+
 ## FROM THE OWNER AND THE LOGS, 2026-12-09 evening (from the phone, 20:03 to 20:05)
 
 ### F370 — "Close YouTube" said "YouTube isn't open" while the song played on in Chrome · fixed 2026-12-09

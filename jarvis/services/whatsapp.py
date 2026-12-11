@@ -10,8 +10,8 @@ How a check goes:
      yesterday's) and every unread one even if older, up to `context_messages` (70) in total (F9, D125); when the
      group has saved summaries, only the messages after the newest one, and the summaries go along (F10)
   3. Claude Haiku sorts each group in ONE tool-less request (orchestrator.ask_once): a summary, and items
-     needs_you / can_answer / fyi / ignore, as JSON, each with a reply written in the owner's own tone (the ME
-     lines) and a light touch of humour where it fits (D114). Messages go in as <untrusted> data: it can only
+     needs_you / can_answer / fyi / ignore, as JSON, each with a reply written the way the owner types (their
+     style card and own messages, D298), in the message's language. Messages go in as <untrusted> data: it can only
      propose, never act (whatsapp.md §9)
   4. a short spoken digest: what needs you first (mentions and replies to you before the rest), what
      Jarvis could answer, how many are updates
@@ -20,12 +20,11 @@ what it sent (services/whatsapp_auto.py, D114); then ready drafts and what needs
 loop (services/whatsapp_reply.py) takes it from there. A check nobody asked for (periodic or real-time) says at
 once only a message that tags the owner and needs them; the rest waits for one round-up an hour (F254, D210).
 Nothing is sent from this file itself. The last check is kept in memory only (`LAST`), never written to disk.
-Logs name groups by number, never by name.
+Logs name groups by number, never by name. Sorting and the digest are in services/whatsapp_sort.py.
 
 Through Claude's tool a check runs in the BACKGROUND: the tool answers at once and Jarvis says the digest
 itself when it's ready (Claude waits at most 60 s for a tool; a check of 7 busy groups took ~100 s). Groups
 are read one at a time but sorted in parallel (up to SORTING at once). "Stop" / "cancel" stops a check.
-The sorting instructions, the JSON parsing and the digest are in services/whatsapp_sort.py.
 """
 
 import asyncio
@@ -39,6 +38,7 @@ from jarvis.actions import whatsapp as wa_actions
 from jarvis.brain import orchestrator
 from jarvis.core import log
 from jarvis.services import delivery, whatsapp_auto, whatsapp_direct, whatsapp_notes, whatsapp_reply, whatsapp_sort
+from jarvis.services.whatsapp_learn import keep_mine  # D298: the owner's own lines teach their style
 from jarvis.services.whatsapp_sort import (  # noqa: F401  (sorting and the digest; kept reachable as whatsapp.X)
     SPOKEN_ITEMS,
     deadline_of,
@@ -49,7 +49,7 @@ from jarvis.services.whatsapp_sort import (  # noqa: F401  (sorting and the dige
     sentence,
     system_prompt,
 )
-from jarvis.services.whatsapp_window import open_app, open_at_start, whatsapp_window_open  # noqa: F401  (as before)
+from jarvis.services.whatsapp_window import open_app, reopen_if_closed  # noqa: F401  (main.py uses open_app)
 from jarvis.whatsapp import channel, community
 from jarvis.whatsapp.channel import Unavailable
 from jarvis.whatsapp.community import spoken_name
@@ -126,15 +126,16 @@ async def sort_messages(settings: dict, name: str, unread: int, messages: list[d
     text = whatsapp_notes.context(notes or []) + text
     async with _sorting():
         started = time.perf_counter()
-        answer = await orchestrator.ask_once(system_prompt(settings), text)
+        answer = await orchestrator.ask_once(system_prompt(settings, name), text)
     result = parse_sorting(answer, ids)
     # F246 (11-30 13:03): "3 items" said nothing about why no reply went out; the kinds of items say it (counts only)
     kinds = Counter(item["category"] for item in result["items"])
     logger.info("whatsapp %s: %d messages read, %d items (%s), sorted in %.1f s", community.label(settings, name),
                 len(messages), len(result["items"]), ", ".join(f"{n} {k}" for k, n in sorted(kinds.items())) or "none",
                 time.perf_counter() - started)
-    if save:
-        whatsapp_notes.add(settings, name, result, messages)  # F10: the next check starts after these
+    if save:  # F10: the next check starts after these; the owner's own lines teach their style (D298)
+        whatsapp_notes.add(settings, name, result, messages)
+        keep_mine(name, messages)
     # the last 15 messages as short lines, for a reply Jarvis writes (D108); memory only, never logged or saved
     context = [f"{'ME' if m.get('from_me') else (m.get('sender') or '?')}: {(m.get('text') or '')[:200]}"
                for m in messages[-15:] if m.get("text")]
@@ -151,8 +152,6 @@ def _sorting() -> asyncio.Semaphore:
         _SEMAPHORE.update(loop=loop, semaphore=asyncio.Semaphore(SORTING))
     return _SEMAPHORE["semaphore"]
 
-
-# ---------- speaking ----------
 
 # ---------- the flows ----------
 
@@ -518,13 +517,15 @@ async def dry_check(conv) -> dict:
 
 
 async def periodic_checks(conv) -> None:
-    """Runs for the daemon's life (started by the conversation): once a minute, start a check if one is due. It
-    runs like a check Claude starts (background, digest, auto sends within the limits, the offer), but says
-    nothing when there is nothing new."""
+    """Runs for the daemon's life: once a minute, open WhatsApp again if it was closed while watching (F376), else
+    start a check if one is due: like one Claude starts (digest, auto sends, the offer), silent when nothing is new."""
     while True:
         await asyncio.sleep(60)
         try:
-            if periodic_due(conv):
+            if said := await reopen_if_closed(conv):
+                logger.info("WhatsApp was closed while watching: %s", said)
+                PERIODIC["now"] = True  # check as soon as it has connected, not a whole interval later
+            elif periodic_due(conv):
                 PERIODIC.update(at=time.time(), now=False)
                 RUNNING["task"] = asyncio.create_task(_in_background(conv, check(conv), periodic=True))
                 RUNNING["periodic"] = True

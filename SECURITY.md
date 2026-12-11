@@ -23,7 +23,9 @@ attacker could do with it. You will get an answer as soon as possible, and the f
 - **One safety gate.** Every action that changes the computer, whether it comes from an instant rule or from any AI,
   is checked, confirmed when risky, run, verified and written to an audit log. You choose how careful it is (ask,
   task or free); only you can change that, never an action.
-- **Always asks:** deleting or moving your files, and clicks that spend money. A spoken yes while music or a video
+- **Always asks:** deleting or moving your files, and clicks that spend money. Several files are one question that
+  names them; files are deleted for good (no Trash, no undo) only when you say "for good" or "permanently", and that
+  question says it can't be undone. A spoken yes while music or a video
   plays doesn't count: press Super+Y instead.
 - **Never done:** deleting system files, killing processes, `sudo`, buying anything. Jarvis never types passwords,
   card numbers or one-time codes.
@@ -32,6 +34,8 @@ attacker could do with it. You will get an answer as soon as possible, and the f
 
 ### Your data
 - **Stays on your PC.** Settings, history, memories, logs and keys live in `~/.jarvis/`, written readable by you only.
+  So do the WhatsApp messages you typed yourself that Jarvis keeps to learn your writing style (from your checks
+  and one read-back of your groups; never other people's, and `python run.py style forget` deletes them).
   API keys go in the system keyring or `~/.jarvis/config/secrets.env` (`0600`) and are never written to a log.
 - **What leaves it:** your voice while you talk (to AssemblyAI and Groq), requests the instant rules can't handle (to
   Claude, through your own Claude Code login), and a picture of your screen only when you allow it. Pictures of the

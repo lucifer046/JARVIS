@@ -70,6 +70,9 @@ class Channel:
         self.hello: dict = {}  # what the extension said about itself (its version)
         self.connected_at = 0.0  # loop time of the latest connect (F86: a young page may still be loading)
         self.opener = None  # async function the daemon sets: launches the WhatsApp app, returns "" or a reason (F17)
+        # F376: the extension answered but found no WhatsApp page (Chrome is open, WhatsApp was closed); the
+        # periodic loop opens it again. A command that works clears it
+        self.no_page = False
         self._ids = itertools.count(1)
 
     @staticmethod
@@ -132,6 +135,7 @@ class Channel:
                     return await self._send_when_loaded(cmd, args, timeout, "still loading" in said)  # F86, F308
                 if "isn't open" not in str(error).lower():
                     raise
+                self.no_page = True
         # 3. only a request the owner made may open the app (F38): background work skips this round
         if not open_if_needed or BACKGROUND.get():
             raise Unavailable("WhatsApp isn't open (not opened for background work)")
@@ -196,6 +200,7 @@ class Channel:
             self.pending.pop(rid, None)
         if not reply.get("ok"):
             raise RuntimeError(str(reply.get("error") or "WhatsApp didn't do that"))
+        self.no_page = False  # it answered from a WhatsApp page
         result = reply.get("result")
         if isinstance(result, dict) and result.get("chat_left_open"):
             # F237: the work was done, but the chat it opened stayed open (later messages there may be seen)

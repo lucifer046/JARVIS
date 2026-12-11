@@ -63,7 +63,7 @@ import TechText from "../components/TechText.vue";
       <p>Claude works them out; long answers open in a reader with formulas, code and tables.</p>
       <p class="try">"explain how a transformer works"</p></article>
     <article class="panel feat"><span class="n">04</span><h3>Minds WhatsApp</h3>
-      <p>Tells you what needs you, and sends what you dictate only after your yes.</p>
+      <p>Tells you what needs you, and writes replies the way you text, sent only after your yes.</p>
       <p class="try">"check my WhatsApp"</p></article>
     <article class="panel feat"><span class="n">05</span><h3>Drives coding agents</h3>
       <p>Starts Claude Code, Codex and Antigravity by voice, and tells you when they finish.</p>

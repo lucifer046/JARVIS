@@ -18,7 +18,7 @@ setup.ensure_venv()
 
 import argparse  # noqa: E402
 
-from jarvis.hands import hyprland, shortcuts, tools  # noqa: E402
+from jarvis.hands import desktop, shortcuts, tools  # noqa: E402
 from usertests.harness import Report  # noqa: E402
 
 
@@ -35,13 +35,13 @@ def main() -> int:
     report.details.append(f"keys.lua written: {shortcuts.keys_file().exists()}")
     # 2. each shortcut, and how many times Hyprland has it bound to Jarvis (1 = right, 2 = the old fixed line too)
     try:
-        binds = hyprland.ask("binds")
+        binds = desktop.taken_keys()
     except (tools.Unavailable, RuntimeError) as error:
         binds = []
-        report.details.append(f"Hyprland's binds unavailable: {error}")
+        report.details.append(f"the desktop's key bindings unavailable: {error}")
     for name, keys in shortcuts.current().items():
         description = shortcuts.ACTIONS[name][1]
-        bound = sum(1 for b in binds if b.get("description") == description)
+        bound = sum(1 for b in binds if b["description"] == description)
         report.details.append(f"{description.removeprefix('Jarvis: ')}: "
                               f"{shortcuts.spoken(keys) if keys else 'off'} (bound {bound}x)")
         if keys and installed and binds and bound != 1:

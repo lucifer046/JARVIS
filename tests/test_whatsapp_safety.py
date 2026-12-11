@@ -154,14 +154,16 @@ def test_a_photo_without_a_time_is_answered_by_itself_when_the_message_before_it
     run(steps)
 
 
-def test_drafts_jarvis_writes_are_always_english():
-    """D215 (12-01): a Hinglish draft ("haan, bilkul sahi baat") should have been English; dictated words keep
-    theirs."""
+def test_drafts_answer_in_the_message_s_language_never_in_devanagari():
+    """D298 (replaces D215's "always English", 2026-12-11): a reply Jarvis writes is in the language of the message it
+    answers, Hindi as Hinglish in English letters; your dictated words keep the language you spoke them in."""
     from jarvis.services import whatsapp_compose, whatsapp_sort
-    assert "ALWAYS in plain English" in whatsapp_sort.system_prompt(community.load())
-    assert "Hinglish in English letters" not in whatsapp_sort.SORT_SYSTEM
-    assert "ALWAYS in plain English" in whatsapp_compose.COMPOSE_SYSTEM
-    assert "never translate their words" in whatsapp_compose.POLISH_SYSTEM
+    sorting = whatsapp_sort.system_prompt(community.load())
+    assert "ALWAYS in plain English" not in sorting and "the same as the message it answers" in sorting
+    assert "Never write a reply in Devanagari" in sorting
+    assert "the same language as the message marked >>>" in whatsapp_compose.ANSWERED_LANGUAGE
+    assert "Never translate" in whatsapp_compose.SPOKEN_LANGUAGE
+    assert "never in Devanagari" in whatsapp_compose.POLISH_SYSTEM
 
 
 # ---------- the boundary ----------

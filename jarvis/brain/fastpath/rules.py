@@ -37,7 +37,7 @@ from jarvis.brain.fastpath import agent_rules, day_rules, system_rules, web_rule
 from jarvis.brain.fastpath.control import normalise
 from jarvis.brain.fastpath.control import original as _original
 from jarvis.core import config
-from jarvis.hands import apps, hyprland, keymouse, media, tools
+from jarvis.hands import apps, desktop, keymouse, media, tools
 
 # ---------- numbers and times ----------
 
@@ -417,14 +417,15 @@ def _screen(t: str, original: str):
     return None
 
 
-SHORTCUTS = {"copy": "ctrl+c", "copy that": "ctrl+c", "copy this": "ctrl+c", "paste": "ctrl+v",
-             "paste it": "ctrl+v", "select all": "ctrl+a", "new tab": "ctrl+t", "close tab": "ctrl+w",
-             "close this tab": "ctrl+w", "close the tab": "ctrl+w", "close that tab": "ctrl+w",
-             "close the current tab": "ctrl+w", "close current tab": "ctrl+w",  # F14: a tab, never the window
-             "reopen tab": "ctrl+shift+t", "reopen the tab": "ctrl+shift+t",
+_P = keymouse.primary()  # the app shortcut key: ctrl here, Cmd on a Mac (P0, D301)
+SHORTCUTS = {"copy": f"{_P}+c", "copy that": f"{_P}+c", "copy this": f"{_P}+c", "paste": f"{_P}+v",
+             "paste it": f"{_P}+v", "select all": f"{_P}+a", "new tab": f"{_P}+t", "close tab": f"{_P}+w",
+             "close this tab": f"{_P}+w", "close the tab": f"{_P}+w", "close that tab": f"{_P}+w",
+             "close the current tab": f"{_P}+w", "close current tab": f"{_P}+w",  # F14: a tab, never the window
+             "reopen tab": f"{_P}+shift+t", "reopen the tab": f"{_P}+shift+t",
              "refresh": "f5", "reload": "f5", "refresh the page": "f5", "reload the page": "f5",
-             "go back": "alt+Left", "go forward": "alt+Right", "save": "ctrl+s", "save it": "ctrl+s",
-             "find": "ctrl+f", "press enter": "enter", "hit enter": "enter"}
+             "go back": "alt+Left", "go forward": "alt+Right", "save": f"{_P}+s", "save it": f"{_P}+s",
+             "find": f"{_P}+f", "press enter": "enter", "hit enter": "enter"}
 
 
 def _input(t: str, original: str):
@@ -451,7 +452,7 @@ def _input(t: str, original: str):
 def _bound() -> dict:
     """The focused window's address and title, so the action is bound to it now (target binding)."""
     try:
-        window = hyprland.active()
+        window = desktop.active()
     except tools.Unavailable:
         return {}
     return {"address": window.address, "title": window.title[:60]} if window and not window.own else {}
@@ -465,7 +466,7 @@ def _target(t: str, last: dict | None) -> dict:
     """The window a command means: the last one acted on for "it"/"that" (a follow-up), else the focused one."""
     if last and re.search(r"\b(?:it|that)\b", t):
         if last.get("address"):  # a window Jarvis acted on: only if it is still open
-            window = hyprland.find(last["address"])
+            window = desktop.find(last["address"])
         else:  # an app Jarvis opened or switched to: its newest window
             app = apps.find(last.get("app", ""))
             window = next(iter(apps.windows_of(app)), None) if app else None

@@ -22,7 +22,7 @@ import re
 import time
 from contextlib import contextmanager
 
-from jarvis.hands import hyprland, keymouse, screen, tools
+from jarvis.hands import desktop, keymouse, screen, tools
 
 CLASS = "com.anthropic.Claude"
 # what Claude Desktop's message box says while it is empty (a new chat, a reply, older wording), lowercased
@@ -51,22 +51,22 @@ SHARING_SCREEN = re.compile(r"is sharing your (?:entire )?screen", re.I)
 def screen_shared() -> bool:
     """Is a browser sharing the whole screen right now, even one you started yourself (not only Jarvis's)?"""
     try:
-        return any(SHARING_SCREEN.search(w.title) for w in hyprland.windows(hidden=True))
+        return any(SHARING_SCREEN.search(w.title) for w in desktop.windows(hidden=True))
     except (tools.Unavailable, RuntimeError):
         return False
 
 
-def window() -> hyprland.Window:
+def window() -> desktop.Window:
     """Claude Desktop's window; LookupError when it isn't open (its tray icon alone has no window)."""
-    found = [w for w in hyprland.windows(hidden=True) if w.app == CLASS]
+    found = [w for w in desktop.windows(hidden=True) if w.app == CLASS]
     if not found:
         raise LookupError("Claude Desktop isn't open")
     return found[0]  # the one used most recently
 
 
-def _front_is(target: hyprland.Window) -> bool:
+def _front_is(target: desktop.Window) -> bool:
     """Is this window the one in front?"""
-    active = hyprland.active()
+    active = desktop.active()
     return bool(active and active.address == target.address)
 
 
@@ -74,21 +74,21 @@ def _front_is(target: hyprland.Window) -> bool:
 def in_front(stay: bool = False):
     """Claude Desktop's window in front for the block; the window you had comes back after unless `stay`.
     Raises RuntimeError when it can't be brought up (a minimized window is first unhidden by focusing it)."""
-    target, before = window(), hyprland.active()
+    target, before = window(), desktop.active()
     if not _front_is(target):
-        hyprland.focus(target)
+        desktop.focus(target)
         if not tools.wait_for(lambda: _front_is(target), FRONT_WAIT_S):
             raise RuntimeError("Claude Desktop didn't come to the front")
     try:
         yield target
     finally:
         if not stay and before and before.address != target.address:
-            hyprland.focus(before)
+            desktop.focus(before)
 
 
 # ---------- reading ----------
 
-def chat_lines(words: list[screen.Word], target: hyprland.Window) -> list[str]:
+def chat_lines(words: list[screen.Word], target: desktop.Window) -> list[str]:
     """The open chat's text from the window's words: the sidebar (when open), the message box and the app's own
     labels left out, top to bottom."""
     x, _y, w, _h = target.box
@@ -143,11 +143,11 @@ def ask(text: str) -> str:
         keymouse.type_text(text)
         if not _front_is(target):
             raise RuntimeError("Claude Desktop left the front before I could send")
-        keymouse.press_keys("ctrl+enter" if busy else "enter")
+        keymouse.press_keys(f"{keymouse.primary()}+enter" if busy else "enter")
     return "Queued in Claude Desktop: it sends when Claude finishes." if busy else "Sent to Claude Desktop."
 
 
-def _above_model_line(words: list[screen.Word], target: hyprland.Window) -> tuple[int, int] | None:
+def _above_model_line(words: list[screen.Word], target: desktop.Window) -> tuple[int, int] | None:
     """F348: a click point in the message box from the model line under it (the lowest model name in the window's
     lower part), or None when there is no such line."""
     _x, y, _w, h = target.box
@@ -158,7 +158,7 @@ def _above_model_line(words: list[screen.Word], target: hyprland.Window) -> tupl
     return int(name.x + name.w / 2), int(name.y - name.h * BOX_ABOVE_MODEL)
 
 
-def _says_busy(spot: tuple[int, int], target: hyprland.Window) -> bool:
+def _says_busy(spot: tuple[int, int], target: desktop.Window) -> bool:
     """Does the box found by place say "Ctrl+Enter to queue" (Claude is working)? Its grey hint is read from a strip
     across the box alone; the whole-window read misses it."""
     x, _y, w, _h = target.box
@@ -170,7 +170,7 @@ def _says_busy(spot: tuple[int, int], target: hyprland.Window) -> bool:
 
 def _has_text() -> bool:
     """Does the focused box hold any text? Select all in it and see whether anything was selected."""
-    keymouse.press_keys("ctrl+a")
+    keymouse.press_keys(f"{keymouse.primary()}+a")
     held = keymouse.selection().strip()
     if not held:
         return False

@@ -1,6 +1,9 @@
 """File tools, part 2 (v1.26, family H, D152): change files, and read or convert one.
 
-    files.trash      {path | n | name}               to the desktop's Trash (never deleted for good); undo restores it
+    files.trash      {path | n | pick | all | name}  to the desktop's Trash; undo restores it. Several files are one
+                                                     action, so one question (F373): pick = "1, 3" or all = every
+                                                     file of the last find
+    files.delete     {same as trash}                 deleted for good, no undo (F374): only when you say so
     files.move       {path | n | name, to}           into another folder of yours; undo moves it back
     files.rename     {path | n | name, new_name}     same folder, new name (the ending is kept if you leave it out)
     files.create     {name, where?, folder?, text?}  a new folder, or a text file with your words; undo removes it
@@ -14,7 +17,8 @@
 
 The file is chosen exactly like files.open (files.py `_target`): a path under home, the n-th of the last find, or
 the one file a name finds. Only visible files under your home folder; nothing is ever overwritten (a taken name
-gets " (2)"). Every change asks first at safety level "ask"; trash asks at every level but "free" (D152).
+gets " (2)"). Every change asks first at safety level "ask"; trash and delete ask at every level (D152, D174).
+Names are said short ("Gram Sabha S03", not the whole release name) so a question stays one breath (F375).
 """
 
 import re
@@ -69,33 +73,106 @@ def _record(_args: dict) -> dict:
     return _DONE
 
 
-# ---------- trash ----------
+# ---------- trash and delete: one or several files, one question (F373, F374) ----------
 
 def trash_dir() -> Path:
     """The desktop's Trash (freedesktop.org spec): ~/.local/share/Trash."""
     return files.home() / ".local" / "share" / "Trash"
 
 
+def _targets(args: dict) -> list[Path]:
+    """The files one trash or delete is about: frozen `paths`, every file of the last find (`all`), some numbers of
+    it (`pick` = "1, 3"), or one file chosen like files.open. Never a main folder or the home folder itself."""
+    if isinstance(args.get("n"), list):  # a brain may send n as a list: the same as pick
+        args = {**args, "pick": ",".join(str(n) for n in args["n"]), "n": None}
+    if args.get("paths"):
+        found = [files._target({"path": str(p)}) for p in args["paths"]]
+    elif args.get("all"):
+        if not files.LAST_FOUND:
+            raise LookupError("I have no list of files: find them first")
+        found = [files._target({"path": str(p)}) for p in files.LAST_FOUND]
+    elif args.get("pick"):
+        numbers = re.findall(r"-?\d+", str(args["pick"]))
+        if not numbers:
+            raise ValueError("which numbers from the list?")
+        found = [files._target({"n": n}) for n in numbers]
+    else:
+        found = [files._target(args)]
+    found = list(dict.fromkeys(found))  # "1, 1" is one file
+    protected = [files.home()] + [files.home() / f for f in files.FOLDERS.values() if f]
+    if any(path in protected for path in found):
+        raise PermissionError("I won't remove a whole main folder")
+    return found
+
+
+def _freeze(args: dict) -> None:
+    """The gate's check, run before the question: fix the exact files in args["paths"], so your yes acts on the
+    files the question named even if another find runs before you answer. Raises (no question) if one is missing."""
+    found = _targets(args)
+    for key in ("n", "pick", "all", "name", "where", "path"):
+        args.pop(key, None)
+    args["paths"] = [str(path) for path in found]
+
+
+def short_name(path: Path) -> str:
+    """The name as said aloud (F375): a long release name is cut to its first 3 words ("Gram Sabha S03")."""
+    words = [w for w in re.split(r"[\s._\-\[\]()]+", path.stem) if w]
+    name = path.name if len(words) <= 3 else " ".join(words[:3])
+    return f"the folder {name}" if path.is_dir() else name
+
+
+def _names(args: dict) -> str:
+    """'old report.pdf' / 'the 3 files A, B and C' / 'the 7 files A, B, C and 4 more' for the question."""
+    try:
+        found = _targets(args)
+    except (LookupError, ValueError, PermissionError, OSError):
+        return _which(args)  # the check says what is wrong before anything is asked
+    names = [short_name(p) for p in found]
+    if len(names) == 1:
+        return names[0]
+    if len(names) <= 3:
+        return f"the {len(names)} files {', '.join(names[:-1])} and {names[-1]}"
+    return f"the {len(names)} files {', '.join(names[:3])} and {len(names) - 3} more"
+
+
+def _what(found: list[Path]) -> str:
+    """'old report.pdf' for one file, '3 files' for several: the short result line names no long list (F375)."""
+    return short_name(found[0]) if len(found) == 1 else f"{len(found)} files"
+
+
 def _trash(args: dict) -> str:
-    """Move the file or folder into the Trash, with the .trashinfo note your file manager uses to restore it."""
-    path = files._target(args)
-    if path == files.home() or path in [files.home() / f for f in files.FOLDERS.values() if f]:
-        raise PermissionError("I won't put a whole main folder in the trash")
+    """Move each file or folder into the Trash, with the .trashinfo note your file manager uses to restore it."""
+    found = _targets(args)
     (trash_dir() / "files").mkdir(parents=True, exist_ok=True)
     (trash_dir() / "info").mkdir(parents=True, exist_ok=True)
-    target = _free(trash_dir() / "files" / path.name)
-    info = trash_dir() / "info" / f"{target.name}.trashinfo"
-    info.write_text(f"[Trash Info]\nPath={quote(str(path))}\nDeletionDate={datetime.now():%Y-%m-%dT%H:%M:%S}\n")
-    path.rename(target)  # same disk under home: a rename, never a copy
-    _DONE.update(source=path, target=target, info=info)
-    return f"Moved {path.name} to the trash."
+    _DONE["moved"] = []
+    for path in found:
+        target = _free(trash_dir() / "files" / path.name)
+        info = trash_dir() / "info" / f"{target.name}.trashinfo"
+        info.write_text(f"[Trash Info]\nPath={quote(str(path))}\nDeletionDate={datetime.now():%Y-%m-%dT%H:%M:%S}\n")
+        path.rename(target)  # same disk under home: a rename, never a copy
+        _DONE["moved"].append({"source": path, "target": target, "info": info})  # kept as it goes: undo sees each
+    return f"Moved {_what(found)} to the trash."
 
 
 def _untrash(_args: dict, done: dict) -> None:
-    """Put the trashed file back (if its old place is still free)."""
-    if done.get("target") and done["target"].exists() and not done["source"].exists():
-        done["target"].rename(done["source"])
-        done["info"].unlink(missing_ok=True)
+    """Put the trashed files back (each one whose old place is still free)."""
+    for one in done.get("moved", []):
+        if one["target"].exists() and not one["source"].exists():
+            one["target"].rename(one["source"])
+            one["info"].unlink(missing_ok=True)
+
+
+def _delete(args: dict) -> str:
+    """Delete each file or folder for good (F374: "permanently delete them"). No undo, so it always asks first."""
+    found = _targets(args)
+    said = f"Deleted {_what(found)} for good."  # named first: a deleted folder no longer looks like a folder
+    for path in found:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink()  # a link is removed, never what it points to
+    return said
 
 
 # ---------- move, rename, create ----------
@@ -274,6 +351,9 @@ def _unconvert(_args: dict, done: dict) -> None:
 
 WHICH = {"path": "optional: path under home", "n": "optional: number from the last find",
          "name": "optional: words of the file's name"}
+# trash and delete take several files in one action (F373): one question for all of them
+SEVERAL = {**WHICH, "pick": "optional: several numbers from the last find, '1, 3'",
+           "all": "optional: true = every file of the last find", "paths": "optional: a list of paths under home"}
 NO_FILE = {"name": "jarvis usertest file that does not exist"}  # the examples: each stops at "I didn't find …"
 
 
@@ -282,10 +362,14 @@ def _which(a: dict) -> str:
     return str(a.get("path") or a.get("name") or (f"file {a['n']}" if a.get("n") else "the file"))
 
 
-# trash is "loss": it asks (a countdown at "free"); undo and the Trash both bring it back
-register(Spec(kind="files.trash", title="Move a file to the trash", risk="loss", run=_trash,
-              describe=lambda a: f"move {_which(a)} to the trash", snapshot=_record, undo=_untrash, args=WHICH,
-              example=NO_FILE))
+# trash and delete are "loss" and in policy.FILES_ALWAYS_ASK: one yes or no at every level. The check freezes the
+# files before the question; undo and the Trash bring trashed files back; a delete has no undo, and says so
+register(Spec(kind="files.trash", title="Move files to the trash", risk="loss", run=_trash,
+              describe=lambda a: f"move {_names(a)} to the trash", snapshot=_record, undo=_untrash, args=SEVERAL,
+              example=NO_FILE, check=_freeze))
+register(Spec(kind="files.delete", title="Delete files for good", risk="loss", run=_delete,
+              describe=lambda a: f"delete {_names(a)} for good (it can't be undone)", args=SEVERAL,
+              example=NO_FILE, check=_freeze))
 register(Spec(kind="files.move", title="Move a file to another folder", risk="change", run=_move,
               describe=lambda a: f"move {_which(a)} to {a.get('to', '')}", snapshot=_record, undo=_move_back,
               args={**WHICH, "to": "the folder: downloads, documents … or a path under home"},

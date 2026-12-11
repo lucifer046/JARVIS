@@ -1,6 +1,8 @@
 """The browser agent (v1.22): L2/L3 actions, the anti-stuck guards, risk and pinning, the screenshot's way to
 Claude, and the ordinal rules. The page is faked at the browser-module level; no Chrome is touched."""
 
+import time
+
 import pytest
 
 from jarvis.actions import browser, browser_agent, registry
@@ -76,7 +78,8 @@ def test_the_step_budget_ends_a_loop(fake):
 
 
 def test_a_new_task_after_a_pause_gets_a_fresh_budget(fake, monkeypatch):
-    browser_agent.TASK.update(l3=browser_agent.L3_BUDGET, last=1.0)
+    # long enough ago on any machine (a runner that booted a minute ago has a small monotonic clock)
+    browser_agent.TASK.update(l3=browser_agent.L3_BUDGET, last=time.monotonic() - browser_agent.TASK_GAP_S - 1)
     assert registry.get("browser.click").run({"mark": 1}).startswith("Clicked")
 
 

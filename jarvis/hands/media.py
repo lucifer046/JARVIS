@@ -20,7 +20,7 @@ import os
 import re
 
 from jarvis.core import log
-from jarvis.hands import tools
+from jarvis.hands import desktop, tools
 
 logger = log.get("media")
 MIN_BRIGHTNESS = 5  # never darker than this by voice: a black screen is hard to fix by voice
@@ -224,6 +224,7 @@ def set_brightness(level: str | int) -> int:
 
 def nightlight() -> bool:
     """Is the night light on?"""
+    desktop.need("night_light", "the night light")
     return '"enabled":true' in tools.read(["omarchy-toggle-nightlight", "--status"]).replace(" ", "")
 
 
@@ -235,14 +236,17 @@ def set_nightlight(on: bool) -> None:
 
 def dnd() -> bool:
     """Is do-not-disturb on (notifications silenced)?"""
+    desktop.need("dnd", "do not disturb")
     return tools.read(["omarchy-shell", "notifications", "isDnd"]).strip() == "on"
 
 
 def set_dnd(on: bool) -> None:
     """Silence notifications, or let them through again."""
+    desktop.need("dnd", "do not disturb")
     tools.change(["omarchy-shell", "notifications", "setDnd", "on" if on else "off"])
 
 
 def clear_notifications() -> None:
     """Dismiss every notification on screen."""
+    desktop.need("clear_notifications", "clearing notifications")
     tools.change(["omarchy-shell", "notifications", "dismissAll"])

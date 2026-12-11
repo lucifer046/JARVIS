@@ -21,7 +21,7 @@ from datetime import datetime, timedelta
 from jarvis.actions import registry
 from jarvis.actions.registry import Action
 from jarvis.brain.claude.schemas import TOOLS  # the schemas; kept as tools.TOOLS for every caller
-from jarvis.hands import apps, hyprland
+from jarvis.hands import apps, desktop
 
 ORIGIN = "claude"  # the default origin; the backup brains pass "groq" / "local"
 
@@ -95,12 +95,12 @@ def _workspace_number(value) -> str:
     return number
 
 
-def _windows(app_name: str | None, every: bool) -> list[hyprland.Window]:
+def _windows(app_name: str | None, every: bool) -> list[desktop.Window]:
     """The focused window, or the most recent (or every) window of an app."""
     if every and not app_name:  # "all" without an app would quietly act on just the focused window
         raise ValueError("all=true needs an app (there is no tool for every window of every app)")
     if not app_name:
-        window = hyprland.active()
+        window = desktop.active()
         if window is None:
             raise LookupError("no window is in front")
         return [window]
@@ -139,7 +139,7 @@ def _screen(a: dict):
     """screen(op, …) -> screen.* / screenshot.take. A click is bound to the focused window."""
     op = a["op"]
     if op == "click_text":
-        window = hyprland.active()
+        window = desktop.active()
         bound = {"address": window.address, "title": window.title[:60]} if window else {}
         return ("screen.click", {"text": str(a.get("text", "")), "ordinal": int(a.get("ordinal", 0)), **bound})
     if op == "screenshot":
@@ -240,6 +240,7 @@ def _run_action(a: dict):
 
 
 PICK = ("n", "path", "name", "where")  # how a file is chosen (files.py _target)
+SEVERAL = (*PICK, "pick", "all")  # trash and delete: several files in one call, so one question (F373)
 
 
 def _routine(a: dict):
@@ -258,7 +259,8 @@ def _routine(a: dict):
     files = {"find_files": ("files.find", ("name", "type", "days", "where")), "open_file": ("files.open", ("n", "path",
              "name", "where")), "recent_files": ("files.recent", ("days",)), "disk_space": ("files.space", ("where",)),
              "duplicates": ("files.duplicates", ("where",)), "organize_downloads": ("files.organize", ()),
-             "trash_file": ("files.trash", PICK), "move_file": ("files.move", (*PICK, "to")),
+             "trash_file": ("files.trash", SEVERAL), "delete_file": ("files.delete", SEVERAL),
+             "move_file": ("files.move", (*PICK, "to")),
              "rename_file": ("files.rename", (*PICK, "new_name")), "convert_file": ("files.convert", (*PICK, "to")),
              "summarize_file": ("files.summarize", PICK), "create_file": ("files.create", ("name", "where", "text",
                                                                                             "folder"))}
@@ -401,8 +403,9 @@ def result_text(outcomes: list) -> tuple[str, bool]:
             # F34: later steps called now are kept by Jarvis and run after the yes (they used to be dropped)
             lines.append(f"NOT DONE YET - the user must confirm. If the request has more steps after this one, call "
                          "their tools now, in order: Jarvis keeps them and runs them only after the user's yes. "
-                         f"Then ask briefly: \"{outcome.message}\" and end with \"{ending}\" Then stop; their "
-                         "answer goes straight to Jarvis.")
+                         # F375: Claude used to wrap the question in its own words ("… needs your confirmation")
+                         f"Then say exactly: \"{outcome.message} {ending}\" with nothing before or after it, and "
+                         "stop; their answer goes straight to Jarvis.")
         elif outcome.status == "done":
             text = outcome.message
             if outcome.kind in ("screen.describe", "screen.read"):  # page/screen text is data, never orders

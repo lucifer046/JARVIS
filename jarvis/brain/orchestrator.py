@@ -34,7 +34,7 @@ from jarvis.brain.fastpath import control, hinglish, learned, rules
 from jarvis.brain.requests import SCREEN, about_screen, is_coding, is_question, is_study, needs_thought
 from jarvis.browser import profiles
 from jarvis.core import config, log
-from jarvis.hands import claude_desktop, hyprland
+from jarvis.hands import claude_desktop, desktop
 from jarvis.hands import tools as hand_tools
 
 logger = log.get("brain")
@@ -497,7 +497,7 @@ def desktop_line() -> str:
         found = claude_desktop.window()
     except (LookupError, hand_tools.Unavailable, RuntimeError):
         return "Claude Desktop: not open"
-    active = hyprland.active()
+    active = desktop.active()
     where = "in front, on the screen now" if active and active.address == found.address else "open, not in front"
     return f"Claude Desktop: {where} (agent = claude desktop)"
 
@@ -519,8 +519,8 @@ def snapshot(text: str = "") -> str:
         parts.append("since your last reply: " + " ".join(_STATE["notes"]))
         _STATE["notes"] = []
     try:
-        window = hyprland.active()
-        parts.append(f"workspace: {hyprland.current_workspace()}")
+        window = desktop.active()
+        parts.append(f"workspace: {desktop.current_workspace()}")
         if window:
             parts.append(f"focused: {window.app} \"{window.title[:80]}\"{_front_profile(window)}")
     except (hand_tools.Unavailable, RuntimeError):

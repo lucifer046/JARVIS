@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 
 from jarvis.actions.registry import Spec, register
-from jarvis.hands import antigravity_sessions, claude_desktop, claude_sessions, codex_sessions, hyprland, tools
+from jarvis.hands import antigravity_sessions, claude_desktop, claude_sessions, codex_sessions, desktop, tools
 from jarvis.hands import coding_agents as ca
 
 # asked: (agent key, until when) after Jarvis said an agent's question, so the owner's answer goes to the agent
@@ -189,10 +189,10 @@ def _check_show(args: dict, _result) -> bool:
     agent = pick(args)
     found = ca.window_above({agent.pid})
     try:
-        focused = hyprland.ask("activewindow")
+        focused = desktop.active()
     except (tools.Unavailable, RuntimeError):
         return False
-    return bool(found) and isinstance(focused, dict) and focused.get("address") == found["address"]
+    return bool(found) and focused is not None and focused.address == found.address
 
 
 def _talk(args: dict) -> str:

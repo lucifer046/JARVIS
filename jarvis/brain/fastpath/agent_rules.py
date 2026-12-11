@@ -61,8 +61,10 @@ _PROMPT = re.compile(rf"(?:tell|ask) (?:{_AGENT}|it)(?: in (?:the |my )?(\w+))?(
 _START = re.compile(rf"(?:open|start|launch) (?:a |the |my )?(?:new )?(?:{_KIND}|(?:coding )?agent)"
                     rf"(?: session| job| chat)?(?: (?:in|on|for) (?:the |my )?(.+?)(?: folder| project| repo)?)?")
 # D196: "open claude code (in X) and ask it to Y": ONE start with Y as its task (on the agent's command line), not a
-# start and then a prompt typed into its window (live test 2026-11-28: that typed prompt was lost once)
-_AND_TASK = re.compile(r" (?:and|then|and then) (?:ask|tell|get|have) it (?:to )?")
+# start and then a prompt typed into its window (live test 2026-11-28: that typed prompt was lost once). F379
+# (12-11 17:10): "… and ask Claude Code to Y" (the name again instead of "it") was split into a start and a typed
+# prompt, so the name is taken here too
+_AND_TASK = re.compile(rf" (?:and|then|and then) (?:ask|tell|get|have) (?:it|{_AGENT}) (?:to )?")
 # F189: words that make "open claude code in <X>" more than one request, or not a project at all
 _SECOND = re.compile(r"\b(?:and|then|also|workspace|open|start|claude code|codex)\b")
 _STOP = re.compile(rf"(?:stop|interrupt|pause) {_AGENT}{_HINT}")
@@ -84,6 +86,15 @@ _POINTS_BACK = re.compile(r"\b(?:this|that|these|those|the above|above|what i (?
 _LONE_POINTER = re.compile(r"(?:\w+ ){0,4}(?:this|that|these|those|the above|above|what i (?:just )?said)"
                            r"(?: (?:issues?|problems?|bugs?|ones?|things?|errors?|too|as well|also|out|for me|now|"
                            r"please))*")
+# F377 (12-11 17:10): "ask Claude Code to do this, what I asked you" sent just those words, and Claude Code said "I
+# don't have the earlier conversation". Words like these point back ANYWHERE in a prompt, not only as all of it
+# (F213), so the coding desk writes the prompt with the request they point at (it hears Jarvis's last answers, F366)
+_REFERS_BACK = re.compile(r"\b(?:do (?:this|that|it)|(?:what|which|whatever) i (?:just )?(?:asked|told|said|wanted)"
+                          r"(?: you)?|as i (?:said|asked)|the above|(?:my|the) (?:last|previous|earlier) "
+                          r"(?:request|task|message|question))\b")
+# F378 (12-11 17:09): "ask Claude Code to do this and open Claude Code in some empty window": the second request went
+# into the prompt as words (and no Claude Code ran yet). A prompt holding another open / start is the coding desk's
+_ANOTHER_REQUEST = re.compile(r"\b(?:and|then) (?:also )?(?:open|start|launch|close|switch)\b")
 _TALK_OFF = re.compile(rf"back to|back to you|stop talking to (?:{_AGENT}|it)|disconnect(?: from (?:{_AGENT}|it))?")
 
 
@@ -93,6 +104,13 @@ def _args(found: re.Match) -> dict:
     kind = next((g for g in groups if g and re.fullmatch(_KIND, g)), "")
     hint = next((g for g in reversed(groups) if g and not re.fullmatch(_KIND, g)), "")
     return {**({"agent": kind} if kind else {}), **({"hint": hint} if hint else {})}
+
+
+def _needs_the_desk(words: str) -> bool:
+    """Is this prompt more than the owner's own words: it points back at something said before (F213, F377), or
+    carries a second request (F378)? Then the coding desk writes it, not this rule."""
+    return bool((_LONE_POINTER.fullmatch(words) and _POINTS_BACK.search(words)) or _REFERS_BACK.search(words)
+                or _ANOTHER_REQUEST.search(words))
 
 
 def match(t: str, text: str = ""):
@@ -107,12 +125,12 @@ def match(t: str, text: str = ""):
         return "agent.answer", {"choice": next(g for g in found.groups() if g)}
     if (found := _AND_TASK.search(t)) and (start := match(t[:found.start()])) and start[0] == "agent.start":
         task = t[found.end():]
-        if _LONE_POINTER.fullmatch(task) and _POINTS_BACK.search(task):  # F213: "… and ask it to check this issue"
+        if _needs_the_desk(task):  # F213, F377, F378: "… and ask it to check this issue"
             return None
         return "agent.start", {**start[1], "task": original(text or t, task)}
     if found := _PROMPT.fullmatch(t):
         kind, hint, words = found.groups()
-        if _LONE_POINTER.fullmatch(words) and _POINTS_BACK.search(words):  # F213: "check this issue"
+        if _needs_the_desk(words):  # F213: "check this issue"; F377: "do what I asked you"; F378: "… and open …"
             return None
         return "agent.prompt", {**({"agent": kind} if kind else {}), **({"hint": hint} if hint else {}),
                                 "text": original(text or t, words)}

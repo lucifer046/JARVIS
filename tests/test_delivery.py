@@ -387,7 +387,8 @@ def mic(monkeypatch):
     monkeypatch.setattr(delivery, "call_with", REAL_CALL_WITH)
     monkeypatch.setattr(media, "mic_user", lambda: state["user"])
     monkeypatch.setattr(delivery, "call_tabs", lambda: state["tabs"])
-    monkeypatch.setattr(hyprland, "ask", lambda what: [{"title": t} for t in state["titles"]])
+    monkeypatch.setattr(hyprland, "ask", lambda what: [{"address": f"0x{n}", "title": t}
+                                                        for n, t in enumerate(state["titles"])])
     return state
 
 

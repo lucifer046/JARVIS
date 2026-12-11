@@ -43,14 +43,14 @@ class FakeDesk:
         monkeypatch.setattr(coding_agents, "parent", lambda pid: 0)
         monkeypatch.setattr(coding_agents, "has_tty", lambda pid: pid != 199)  # 199: a run with no terminal
         monkeypatch.setattr(coding_agents, "window_above", self.window_above)
-        monkeypatch.setattr(coding_agents, "bring_up", lambda found: setattr(self, "front", int(found["address"][2:])))
+        monkeypatch.setattr(coding_agents, "bring_up", lambda found: setattr(self, "front", int(found.address[2:])))
         monkeypatch.setattr(coding_agents, "FOCUS_S", 0.05)
         monkeypatch.setattr(claude_sessions, "trusted", lambda folder: self.trusted)
         monkeypatch.setattr(antigravity_sessions, "trusted", lambda folder: self.agy_trusted)
         monkeypatch.setattr(antigravity_sessions, "conversation_of", lambda pid: self.conversations.get(pid))
         monkeypatch.setattr(hyprland, "active", lambda: _Window(f"0x{self.front}") if self.front else None)
         monkeypatch.setattr(hyprland, "find", lambda address: _Window(address))
-        monkeypatch.setattr(hyprland, "hide_special", lambda: False)
+        monkeypatch.setattr(hyprland, "hide_scratchpad", lambda: False)
         monkeypatch.setattr(hyprland, "close", lambda window: self.closed.append(window.address))
         monkeypatch.setattr(hyprland, "move_to_workspace", lambda window, name: self.moved.append(name))
         monkeypatch.setattr(hyprland, "go_to_workspace", lambda name: None)
@@ -65,10 +65,10 @@ class FakeDesk:
         if keys == "Return" and self.trust_on_enter:
             self.trusted = self.agy_trusted = True
 
-    def window_above(self, pids: set[int]) -> dict | None:
+    def window_above(self, pids: set[int]) -> "_Window | None":
         """Each running agent's own window."""
         pid = next((p for p in pids if p in self.alive), 0)
-        return {"address": f"0x{pid}", "workspace": {"name": "1"}} if pid else None
+        return _Window(f"0x{pid}") if pid else None
 
     def launch(self, args: list[str]) -> None:
         """A new terminal: `uwsm-app -- xdg-terminal-exec --dir=<folder> <agent command>` starts the agent as the

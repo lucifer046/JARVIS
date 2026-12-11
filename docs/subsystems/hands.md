@@ -88,6 +88,25 @@ Kayra's pattern: fake compositor + recording runner (unit tier never touches the
 | `hands/screen.py` (v1.11) | focused-window `grim` at 2×, grey + invert on dark themes, Tesseract word boxes, whole-phrase find, overlay excluded; screenshots you ask for (`~/.jarvis/data/screenshots`, newest 30); **screen peek** (v1.32, D177): `peek(workspace, app, fmt)` captures another workspace by switching there with the slide animation off and straight back (always in `finally`, the same window refocused), or one window by its box; refuses a locked PC, a minimized window and switching during a share; in memory only |
 Actions: `actions/desktop.py` (families A, B), `actions/system.py` (C–G) and `actions/screen.py` (L, v1.11: describe, read, copy text, click by text with risky words always asking, screenshots). Undo (M, v1.11): last 10 reversible actions from the last 5 minutes; irreversible ones say so. Sentences: `brain/fastpath/rules.py`. Probe: `python usertests/hands.py` (dry run) / `--live`. Not built yet: per-app volume, audio-output switch, display resolution/scale, screen recording, Bluetooth connect by name, reading notifications, "shut down in 30 minutes", layouts and "what's open where" beyond the list.
 
+## 8e. The desktop layer (v1.44, D301, platforms P0)
+Every caller talks to the window system through `hands/desktop.py`, never `hands/hyprland.py`. `desktop.*` forwards
+to the backend picked once (`desktop.backend` = auto: Hyprland's signature first, then GNOME, then macOS; nothing
+found: Hyprland). Only the Hyprland backend exists; GNOME and macOS answer "isn't available on this desktop" until
+P2 and P3 ([plan](../planning/platforms/README.md)).
+- **Windows and workspaces:** `windows`, `active`, `find`, `focus`, `close`, `window_state`, `go_to_workspace`,
+  `move_to_workspace`, `bring_forward` (shows a scratchpad first), `place`, `place_next` (a window rule for the
+  next window of an app), `hide_scratchpad`, `own_windows` (Jarvis's own, which `windows()` leaves out).
+- **Screens and the pointer:** `monitors()` as plain data in layout points (turned for a rotated screen),
+  `focused_monitor`, `overlay_layers(prefix)`, `cursor_pos`, `move_cursor`, `pause_animations` /
+  `resume_animations` (the screen peek), `locked`, `wake_screen`.
+- **Pictures:** `screenshot(box, file, scale, fmt, quality, output, saving)`, `screenshot_window(ident, …)` (a
+  window's own picture, `Window.ident`), `pick_area()` (you drag a box). On Hyprland: `grim`, `grim -T`, `slurp`.
+- **Keys:** `taken_keys()` and `load_keys(file)` for `hands/shortcuts.py`.
+- **What a desktop may lack:** `can(feature)` and `need(feature, what)` before night light, do not disturb, clearing
+  notifications, power profiles, a look at another workspace, the companion overlay and the Quickshell reader.
+- **Typing and the clipboard:** `keymouse`'s four helpers are its only program calls; `keymouse.primary()` is the
+  app shortcut key (ctrl; Cmd on a Mac), written `f"{primary()}+c"` wherever an app's own shortcut is meant.
+
 ## 8c. Fixes 2026-11-21 (BUGS.md F26, F35, F36)
 - **Protected windows (F26):** a terminal whose title says "claude" (a Claude Code session) is never closed by Jarvis
   (`hands/apps.py protected`, checked in `close_windows`, so every close path refuses). Moving or focusing it is

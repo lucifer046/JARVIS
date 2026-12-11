@@ -63,7 +63,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 
 def requirements(report: Report) -> None:
     """What gesture control needs, each said as present or missing (nothing is installed or changed)."""
-    from jarvis.hands import hyprland
+    from jarvis.hands import desktop
     from jarvis.services.gesture import host
     from jarvis.services.gesture.detector import HAND_MODEL_FILE
 
@@ -72,7 +72,7 @@ def requirements(report: Report) -> None:
         "MediaPipe": importlib.util.find_spec("mediapipe") is not None,
         f"hand model ({host.model_path(HAND_MODEL_FILE)})": Path(host.model_path(HAND_MODEL_FILE)).exists(),
         "a camera (/dev/video0)": Path("/dev/video0").exists(),
-        "Hyprland (the pointer moves)": hyprland.socket_path() is not None,
+        "the desktop (the pointer moves)": desktop.available(),
         "/dev/uinput writable (clicks and scrolling)": os.access("/dev/uinput", os.W_OK),
     }
     for what, ok in found.items():

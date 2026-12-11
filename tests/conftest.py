@@ -1,7 +1,18 @@
 """Every test gets its own temporary JARVIS_HOME, so the real ~/.jarvis is never touched,
 and no test can touch your desktop: every hands/ path (programs, Hyprland, uinput) is blocked."""
 
+import os
+import time
+
 import pytest
+
+
+def pytest_configure(config):
+    """The made-up calendars, day plans and timers in the tests are written in Indian time (IST): run every test in
+    it, so a machine set to another zone gives the same answers (GitHub's runner is in UTC: 10:00 IST read 04:30).
+    Set before any test file is imported, since some modules read the zone when they load."""
+    os.environ["TZ"] = "Asia/Kolkata"
+    time.tzset()
 
 
 @pytest.fixture(autouse=True)
@@ -31,6 +42,10 @@ def temp_jarvis_home(tmp_path, monkeypatch):
     from jarvis.brain import chat_api
 
     monkeypatch.setattr(chat_api, "GROQ_URL", "http://127.0.0.1:9/v1")  # never the real Groq (port 9: nothing listens)
+    from jarvis.hands import desktop, hyprland
+
+    # P0: every test runs against the Hyprland backend (and its fake socket), on any machine or CI runner
+    monkeypatch.setattr(desktop, "BACKEND", {"module": hyprland, "name": "hyprland"})
     from jarvis.hands import claude_sessions
 
     # never your real Claude Code sessions (F185): an empty ~/.claude of the test's own

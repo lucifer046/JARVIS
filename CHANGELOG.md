@@ -5,6 +5,35 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 
 ## [Unreleased]
 
+### Changed
+- **Ready for more systems.** Everything Jarvis does with windows, the screen and the keyboard now goes through one
+  layer, so Debian, Ubuntu, GNOME and macOS can be added later without changing how it works on Arch. Nothing
+  changes for you. `python run.py doctor` now also says which system and desktop Jarvis found.
+
+### Added
+- **WhatsApp replies sound like you.** Jarvis learns from the messages you type yourself: small or capital letters,
+  the dots at the end, which emojis you use, how you spell Hinglish words. Replies come in the language of the
+  message they answer (English or Hinglish); say *"in English"* or *"in Hindi"* to choose. Teach it faster from a
+  chat you export: `python run.py style import chat.txt`. `python run.py style show` shows what it learned.
+- **Jarvis learns your style by itself:** a few minutes after it starts with WhatsApp open, it reads back through
+  each of your groups once and keeps the messages you typed, only on your PC. `python run.py style learn` does it
+  again now.
+- **"Delete them for good"** deletes files permanently instead of putting them in the Trash. It asks once and says
+  it can't be undone. Without "for good" or "permanently", files still go to the Trash.
+
+### Fixed
+- **"Ask Claude Code to do what I asked you" now sends the whole request.** Before, Claude Code got only those words
+  and didn't know what you meant. Jarvis also offers Claude Code for jobs it has no action for (installing software,
+  setting up a virtual machine), and *"open Claude Code in an empty window and ask Claude Code to …"* opens one
+  session on a free workspace with your task.
+- **Watch my groups keeps going when you close WhatsApp.** Before, the checks stopped without a word until Jarvis
+  restarted. Now Jarvis opens WhatsApp again out of sight after about 5 minutes. Switch Watch my groups off to keep
+  it closed.
+- **Deleting several files asks once, not once per file.** Three files used to be three questions; now one
+  question names them all, and your yes removes them all.
+- **Jarvis says less while removing files.** Long file names are cut to their first words, the result is one short
+  line ("Moved 3 files to the trash."), and the question is asked without extra words around it.
+
 ## [0.1.44] - 2026-12-10
 
 ### Added
