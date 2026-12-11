@@ -85,6 +85,17 @@ class WhatsAppCommands:
             wanted["since"] = str(args["since"])
         return await self.whatsapp.request("read", wanted, timeout=60)
 
+    async def cmd_whatsapp_learn(self, args: dict, origin: str) -> dict:
+        """read every switched-on group's last 100 messages again and keep your own lines, to learn how you write
+        (D299; `python run.py style learn`). Groups with unread messages are skipped; nothing is sent"""
+        from jarvis.services import whatsapp, whatsapp_readback
+
+        if whatsapp.running():  # one WhatsApp page: a check or a read-back at a time
+            raise RuntimeError("a WhatsApp check is running; try again in a minute")
+        if self.conv.whatsapp is None or not self.conv.whatsapp.connected:
+            raise RuntimeError("WhatsApp isn't open: open it, then try again")
+        return await whatsapp_readback.run_read_back(self.conv, again=True)
+
     async def cmd_whatsapp_forget(self, args: dict, origin: str) -> dict:
         """[group=…] forget the saved WhatsApp summaries of one group, or of every chat (F10)"""
         from jarvis.services import whatsapp_notes

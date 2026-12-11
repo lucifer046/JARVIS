@@ -45,9 +45,12 @@ sensitive matters; anything urgent. Also EVERYTHING about: {topics}. Also every 
 someone else has already answered.
 
 draft_reply, for can_answer AND needs_you (for needs_you it is only a suggestion {name} approves):
-- Write it as {name} would: copy the tone, length, language and emoji habits of the lines marked ME. Short \
-and natural, usually one line. Warm, with a light touch of humour when the mood is casual; never in serious, \
-sad or formal moments, never at anyone's expense.
+- It must read as if {name} typed it on their phone, never a generic polite reply. Follow "How {name} writes" \
+below and the ME lines: their spellings of Hindi and chat words, small or capital letters, how they end a \
+message, which emojis and how often (only emojis from their list), their usual length. Don't tidy it into \
+textbook English or Hindi. Humour only where the mood is casual and {name} would joke; never at anyone's expense.
+- Language: the same as the message it answers. English for English; Hinglish (Hindi in English letters, \
+{name}'s own spellings) for Hindi or Hinglish. Never write a reply in Devanagari.
 - Never invent facts, dates, times, numbers, links or promises; use only the facts below and the chat itself.
 - Not every message needs a reply: one reply per thing, and not to every greeting.
 
@@ -57,9 +60,7 @@ Rules:
 - Write summary and question_for_you in short, plain English (understand English, Hindi and Hinglish). When a \
 message is in Hindi or Hinglish, don't translate its key words: quote them as said, written in Devanagari, so \
 they are read out in Hindi (Karan says "ये तो एकदम मज़ेदार idea है").
-- draft_reply is ALWAYS in plain English, whatever language the message is in (the owner's choice, D215: \
-never Hindi or Hinglish, not even in English letters). Keep the tone and emoji habits of the ME lines. Leave it \
-empty when you can't write a good one.
+- Leave draft_reply empty when you can't write a good one. language: "en" or "hinglish", the draft's language.
 - confidence is 0..1: how sure you are of the category.
 - deadline: when a new message gives {name} (or the whole group) something to do or attend by a time (a meeting, \
 a submission, a call), fill what (a few words, English) and due (YYYY-MM-DD HH:MM, local time; today is {today}). \
@@ -67,6 +68,7 @@ Leave it out when no time is given or you aren't sure of it. Never guess a time.
 
 Facts {name} gave (with the chat itself, the only things a reply may state):
 {facts}
+
 {examples}
 Answer with ONLY this JSON, nothing else:
 {{"summary": "1-2 sentences about what is new in this group",
@@ -97,14 +99,15 @@ def tags_owner(message: dict) -> bool:
     return any(f"@{name.lower()}" in body or f"@~{name.lower()}" in body for name in ME["names"])
 
 
-def system_prompt(settings: dict) -> str:
-    """The sorting instructions, with the owner's name, WhatsApp names, always-ask topics and people, and facts."""
+def system_prompt(settings: dict, group: str = "") -> str:
+    """The sorting instructions, with the owner's name, WhatsApp names, always-ask topics and people, facts, and how
+    the owner writes (D298: the style card and their own messages, the same group's first)."""
     facts = facts_file().read_text(encoding="utf-8").strip() if facts_file().exists() else ""
     return SORT_SYSTEM.format(name=config.user_name(), topics=", ".join(settings["limits"]["always_ask_topics"]),
                               whatsapp_names=", ".join(sorted(ME["names"])) or "(not known yet)",
                               people=", ".join(settings["always_ask_people"]) or "(nobody listed)",
                               facts=facts or "(none yet)", today=time.strftime("%A %Y-%m-%d %H:%M"),
-                              examples=whatsapp_learn.examples())  # the owner's corrections (part 7)
+                              examples=whatsapp_learn.style_block(group))
 
 
 def messages_text(messages: list[dict], unread: int) -> tuple[str, dict]:

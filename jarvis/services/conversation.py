@@ -66,6 +66,7 @@ from jarvis.services import (
     screen_peek,
     speaking,
     whatsapp,
+    whatsapp_readback,
     whatsapp_reply,
 )
 from jarvis.services.gesture import host as gesture_host
@@ -137,9 +138,9 @@ class Conversation:
             except Exception as error:
                 logger.error("audio output did not start: %s", error)
                 self.speaker = None
-        # WhatsApp checks by themselves (if on), and auto groups watched as messages arrive (D131)
+        # WhatsApp checks by themselves (if on), auto groups watched as messages arrive (D131), a read-back (D299)
         jobs = (speaking.publish_levels(self), self._housekeeping(), whatsapp.periodic_checks(self),
-                whatsapp.realtime_checks(self))
+                whatsapp.realtime_checks(self), whatsapp_readback.read_back_loop(self))
         self.tasks = [asyncio.create_task(job) for job in jobs]
         self.loop.run_in_executor(None, hyprland.apply_share_setting)  # the companion's share rule matches your setting
         if config.get("voice.enabled"):  # real sound devices (tests run without): follow changes and sleep (D57)
@@ -187,10 +188,8 @@ class Conversation:
 
     def mishap(self, kind: str) -> None:
         """Tell the desktop character something went wrong, so it crashes its head on its keyboard (D111).
-
         kind: "unheard" (nothing understood), "refused" (the safety gate or Jarvis said no),
-        "failed" (an action or a brain failed). Display only: nothing else depends on it.
-        """
+        "failed" (an action or a brain failed). Display only: nothing else depends on it."""
         # F25: the owner saw "it crashed"; every crash animation is now in the log with the request it belongs to
         logger.info("mishap (the character crashes its head): %s, turn %r", kind, (self.current or {}).get("text", ""))
         self.bus.publish("mishap", kind=kind)

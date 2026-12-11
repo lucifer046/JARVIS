@@ -526,11 +526,47 @@ def test_whatsapp_opens_at_start_on_the_first_empty_far_workspace(monkeypatch):
     clients.pop()
     Conv.whatsapp = type("Link", (), {"connected": True})()
     assert asyncio.run(whatsapp_window.open_at_start(Conv())) == "already connected"
+    assert asyncio.run(whatsapp_window.open_at_start(Conv(), page_missing=True)).startswith("WhatsApp is open")
+    submitted.pop()  # F376: connected, but the extension found no WhatsApp page
     Conv.whatsapp = None
     config.set_value("whatsapp.open_at_start", False)
     assert asyncio.run(whatsapp_window.open_at_start(Conv())) == "off"
     assert len(submitted) == 1
     assert whatsapp_window.far_workspace(5) == "6" and whatsapp_window.far_workspace(11) == "10"
+
+
+def test_whatsapp_closed_while_watching_is_opened_again_after_a_while(monkeypatch):
+    """F376 (owner, 12-11): with "Watch my groups" on, a WhatsApp closed later is opened again out of sight. Not at
+    once (F38), not while it answers from a page (a tab), once in REOPEN_EVERY_S, never while watching is off."""
+    from jarvis.services import whatsapp_window
+
+    opened, clock = [], {"now": 1000.0}
+
+    async def fake_open(conv, page_missing=False):
+        opened.append(page_missing)
+        return "WhatsApp is open on workspace 6, out of sight."
+
+    class Conv:
+        standby, whatsapp = False, type("Link", (), {"connected": True, "no_page": False})()
+
+    monkeypatch.setattr(whatsapp_window, "open_at_start", fake_open)
+    monkeypatch.setattr(whatsapp_window.time, "time", lambda: clock["now"])
+    monkeypatch.setattr(whatsapp_window, "REOPENED", {"at": 0.0, "gone": 0.0})
+    setup_groups()
+    community.set_periodic(True, 5)
+    reopen = lambda: asyncio.run(whatsapp_window.reopen_if_closed(Conv()))  # noqa: E731
+    assert reopen() == ""  # connected and answering from a page (an app or a tab): open
+    Conv.whatsapp.no_page = True  # the last check found no WhatsApp page: closed
+    assert reopen() == "" and opened == []  # found gone just now: not yet (F38)
+    clock["now"] += whatsapp_window.REOPEN_AFTER_S
+    assert reopen().startswith("WhatsApp is open") and opened == [True]
+    assert reopen() == "" and len(opened) == 1  # one try in REOPEN_EVERY_S
+    clock["now"] += whatsapp_window.REOPEN_EVERY_S
+    community.set_periodic(False, 5)
+    assert reopen() == "" and len(opened) == 1  # watching is off: it stays closed
+    community.set_periodic(True, 5)
+    Conv.whatsapp = type("Link", (), {"connected": False, "no_page": False})()  # Chrome closed altogether
+    assert reopen().startswith("WhatsApp is open") and len(opened) == 2
 
 
 def test_switching_watch_my_groups_on_opens_whatsapp_out_of_sight(monkeypatch):

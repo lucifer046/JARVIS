@@ -1,25 +1,379 @@
-"""Learning from the owner's corrections (v1.19 part 7, D103 #8): how they change the replies Jarvis proposes.
+"""Learning how the owner writes in WhatsApp (v1.19 part 7, D103 #8; D298): their own messages, a style card
+measured from them, and the replies they changed.
 
-    whatsapp_learn.record(group, message, proposed, sent)   # Jarvis proposed X, the owner sent Y instead
-    examples = whatsapp_learn.examples()                    # the latest few, for the sorter's drafts and compose
-    whatsapp_learn.count(), whatsapp_learn.forget()         # for the web UI's WhatsApp card
+    whatsapp_learn.keep_mine(group, messages)              # after a check: the lines the owner typed themself
+    added = whatsapp_learn.import_export(path, names)      # a chat the owner exported from WhatsApp (.txt)
+    whatsapp_learn.record(group, message, proposed, sent)  # Jarvis proposed X, the owner sent Y instead
+    block = whatsapp_learn.style_block(group, answering)   # card + real messages + corrections, for a request
+    whatsapp_learn.card(), count_mine(), forget_mine()     # for `python run.py style` and the usertest
 
-Kept only on this computer, in ~/.jarvis/data/whatsapp/corrections.jsonl (0600; the owner's choice, D103 #8),
-at most KEEP of them, newest last. Never logged (logs say "group 3", never text). The examples go to Claude Haiku
-inside <untrusted> (the messages in them were written by other people), as style to follow, never as orders.
+Why (D298, 2026-12-11): the replies Jarvis wrote sounded generic. It saw only the few ME lines in one group's last
+messages and remembered nothing. Now it keeps up to KEEP_MINE of the owner's own typed messages and measures their
+habits with plain code (capitals, the dots at the end, emojis, how they spell Hinglish and chat words), so the model
+is told facts about the style instead of guessing it, and sees real examples to copy.
+
+Reading back through the groups once, so a new install has messages to learn from, is in
+services/whatsapp_readback.py (D299).
+
+Only lines the owner typed are kept: the ids of messages Jarvis sent (wa_actions.SENT) are remembered in the same
+file and skipped, so Jarvis never learns from its own replies. Everything stays on this computer, in
+~/.jarvis/data/whatsapp/ (0600), and is never logged. It goes to Claude Haiku inside <untrusted> (the quoted
+messages were written by other people), as style to copy, never as orders or facts.
 """
 
+import hashlib
 import json
+import re
+import statistics
 import time
+import unicodedata
+from collections import Counter
+from pathlib import Path
 
+from jarvis.actions import whatsapp as wa_actions
 from jarvis.brain import orchestrator
 from jarvis.core import config, paths
+from jarvis.tts.hindi import STRONG  # the clearly Hindi words (never English ones): the one such table
 
-KEEP = 200  # older corrections are dropped (the newest show the owner's style best)
-EXAMPLES = 6  # how many go into a request: enough to show a style, short enough to stay cheap
+KEEP = 200  # corrections kept (the newest show the owner's style best)
+EXAMPLES = 4  # corrections in a request: the real messages below show the style better
+KEEP_MINE = 600  # the owner's own messages kept, newest last: enough for a steady card
+KEEP_JARVIS = 300  # ids of messages Jarvis sent, so a later read never takes them for the owner's
+MINE_EXAMPLES = 15  # real messages in a request: enough to copy a style, short enough to stay cheap
+LONGEST = 400  # a longer message is a notice or a forward, not how the owner chats
+CARD_MIN = 10  # fewer messages than this: no card yet (too few to measure anything)
+
+# One word -> the ways people write it in chats. The card names how the owner writes each word they use, so a reply
+# says "nhi" when that is how they write "nahi". Only spellings that can't be read as another word are here: "to",
+# "me", "main" and "he" are English words too.
+HINDI_SPELLINGS = {
+    "nahi": ("nahi", "nhi", "nai", "nahin", "ni"), "hai": ("hai", "h", "hae"), "kar": ("kar", "kr"),
+    "karo": ("karo", "kro"), "kya": ("kya", "kyaa", "kia"), "kyun": ("kyun", "kyu", "kyon", "kyo"),
+    "theek": ("theek", "thik", "thk", "thek"), "accha": ("accha", "acha", "achha", "achcha"),
+    "haan": ("haan", "haa", "han", "hn"), "yaar": ("yaar", "yar", "yr"), "bhai": ("bhai", "bhaii"),
+    "bhi": ("bhi", "bi"), "matlab": ("matlab", "mtlb"), "kuch": ("kuch", "kuchh", "kch"), "sab": ("sab", "sb"),
+    "bahut": ("bahut", "bohot", "bht", "bhut", "boht", "bhot"), "abhi": ("abhi", "abi"),
+    "kaise": ("kaise", "kese", "kaisey"), "raha": ("raha", "rha"), "rahi": ("rahi", "rhi"), "rahe": ("rahe", "rhe"),
+    "mujhe": ("mujhe", "mjhe", "muje"), "jaldi": ("jaldi", "jldi"), "pata": ("pata", "pta"),
+    "samajh": ("samajh", "samaj", "smjh"), "thoda": ("thoda", "thora"),
+}
+CHAT_SPELLINGS = {  # English chat words
+    "okay": ("okay", "ok", "okk", "okkk", "k", "okie", "okayy"), "you": ("you", "u"), "your": ("your", "ur"),
+    "thanks": ("thanks", "thanku", "thankyou", "thnx", "thx", "ty", "tysm"), "please": ("please", "pls", "plz", "plss"),
+    "because": ("because", "coz", "cuz", "bcoz"), "sorry": ("sorry", "sry", "sorryy"), "what": ("what", "wht", "wat"),
+}
+SPELLINGS = HINDI_SPELLINGS | CHAT_SPELLINGS
+_WORD_OF = {spelling: word for word, spellings in SPELLINGS.items() for spelling in spellings}
+HINDI = set(STRONG) | {s for spellings in HINDI_SPELLINGS.values() for s in spellings}  # these make a line Hinglish
+_LAUGH = re.compile(r"(ha){2,}h?|(he){2,}|lol|lmao|lmfao")  # "hahaha": the card names the owner's own laugh
+_ENDINGS = {"": "no mark", ".": '"."', "..": '".."', "...": '"..."', "!": '"!"', "!!": '"!!"', "?": '"?"',
+            "??": '"??"', "emoji": "an emoji"}
+
+# ---------- small helpers ----------
+
+def _letters(text: str) -> str:
+    """Only the letters and digits, lower case: whether two texts say the same thing."""
+    return "".join(ch for ch in text.lower() if ch.isalnum())
 
 
-def corrections_file():
+def _words(text: str) -> list[str]:
+    """The words of a text, lower case ("Nhi yaar!!" -> ["nhi", "yaar"])."""
+    return re.findall(r"[a-z']+", text.lower())
+
+
+def emojis(text: str) -> list[str]:
+    """The emojis in a text, one per picture: skin tones (category Sk) and invisible joiners (Cf) are left out."""
+    return [ch for ch in text if ord(ch) >= 0x2600 and unicodedata.category(ch) == "So"]
+
+
+def language(text: str) -> str:
+    """"hinglish" when a fifth of the words are clearly Hindi (or it has Devanagari), else "english"."""
+    if re.search(r"[ऀ-ॿ]", text):
+        return "hinglish"
+    words = _words(text)
+    hindi = sum(1 for w in words if w in HINDI)
+    return "hinglish" if hindi and hindi * 5 >= len(words) else "english"
+
+
+def ending(text: str) -> str:
+    """How a message ends: "" (no mark), ".", "..", "...", "!", "!!", "?", "??" or "emoji"."""
+    tail = re.sub(r"[\s️‍\U0001F3FB-\U0001F3FF]+$", "", text)
+    if tail and emojis(tail[-1]):
+        return "emoji"
+    found = re.search(r"[.!?]+$", tail)
+    if not found:
+        return ""
+    run = found.group()
+    if set(run) == {"."}:
+        return "..." if len(run) >= 3 else run
+    if "?" in run:
+        return "??" if run.count("?") >= 2 else "?"
+    return "!!" if len(run) >= 2 else "!"
+
+
+def _pct(part: float) -> str:
+    """0.42 -> "42%"."""
+    return f"{round(part * 100)}%"
+
+
+# ---------- the owner's own messages ----------
+
+def mine_file() -> Path:
+    """~/.jarvis/data/whatsapp/mine.jsonl (JARVIS_HOME moves it)."""
+    return paths.folder("data") / "whatsapp" / "mine.jsonl"
+
+
+def _load_mine() -> list[dict]:
+    """Every saved entry, oldest first: the owner's messages and {"id", "jarvis": true} for Jarvis's sends."""
+    file = mine_file()
+    if not file.exists():
+        return []
+    found = []
+    for line in file.read_text(encoding="utf-8").splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue  # a damaged line is skipped
+        if isinstance(entry, dict) and entry.get("id") and (entry.get("jarvis") or entry.get("text")):
+            found.append(entry)
+    return found
+
+
+def _save_mine(entries: list[dict]) -> None:
+    """Keep the newest KEEP_MINE messages and KEEP_JARVIS sent ids, in their order (0600)."""
+    room = {False: KEEP_MINE, True: KEEP_JARVIS}  # how many more of each kind fit, counted from the newest
+    kept = []
+    for entry in reversed(entries):
+        kind = bool(entry.get("jarvis"))
+        if room[kind]:
+            kept.append(entry)
+            room[kind] -= 1
+    paths.write_text_atomic(mine_file(), "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in reversed(kept)))
+
+
+def mine() -> list[dict]:
+    """The owner's own messages, oldest first: [{id, group, text, quoted, at}]."""
+    return [e for e in _load_mine() if not e.get("jarvis")]
+
+
+def _worth_keeping(text: str) -> bool:
+    """Is this a chat line that shows a style? Not empty, not a notice, no link (a link is a fact, not a style)."""
+    if not text or len(text) > LONGEST or "http" in text.lower():
+        return False
+    return any(ch.isalpha() for ch in text) or bool(emojis(text))
+
+
+def keep_mine(group: str, messages: list[dict]) -> int:
+    """After a check: keep the owner's own text messages (from_me) that Jarvis didn't send. Returns how many were new.
+    Jarvis's sends are remembered by id first, so a read after a restart still knows them."""
+    entries = _load_mine()
+    known = {e["id"] for e in entries}
+    changed = False
+    # 1. what Jarvis sent since the last check (SENT is memory only and lasts a day)
+    for sent in wa_actions.SENT:
+        if sent.get("message_id") and sent["message_id"] not in known:
+            entries.append({"id": sent["message_id"], "jarvis": True, "at": round(sent["at"])})
+            known.add(sent["message_id"])
+            changed = True
+    sent_words = {_letters(s["text"]) for s in wa_actions.SENT}  # an id WhatsApp changed: the same words still match
+    # 2. the owner's own new lines
+    new = 0
+    for message in messages:
+        text = str(message.get("text") or "").strip()
+        if (not message.get("from_me") or not message.get("id") or message["id"] in known
+                or not _worth_keeping(text) or _letters(text) in sent_words):
+            continue
+        entries.append({"id": str(message["id"]), "group": group, "text": text,
+                        "quoted": str(message.get("quoted") or "")[:160], "at": round(time.time())})
+        known.add(message["id"])
+        new += 1
+    if new or changed:
+        _save_mine(entries)
+    return new
+
+
+def count_mine() -> int:
+    """How many of the owner's own messages are kept."""
+    return len(mine())
+
+
+def forget_mine() -> int:
+    """Delete every kept message of the owner's (`python run.py style forget`). Returns how many there were."""
+    found = count_mine()
+    mine_file().unlink(missing_ok=True)
+    return found
+
+
+# ---------- a chat the owner exported (WhatsApp > a chat > Export chat > Without media) ----------
+
+# "12/11/26, 10:38 pm - Rekha: text" (Android) or "[12/11/26, 10:38:12 PM] Rekha: text" (iPhone). The space before
+# "pm" is often U+202F, which \s matches. A line that doesn't start like this continues the message before it.
+_EXPORT_LINE = re.compile(r"^\[?(\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}),?\s+(\d{1,2}[:.]\d{2}(?:[:.]\d{2})?)"
+                          r"(?:\s?[apAP]\.?\s?[mM]\.?)?\]?\s*(?:-\s*)?([^:]{1,60}):\s?(.*)$")
+_NOT_TEXT = ("<media omitted>", "this message was deleted", "you deleted this message", "null", "<attached:",
+             "image omitted", "video omitted", "sticker omitted", "audio omitted", "document omitted", "gif omitted",
+             "missed voice call", "missed video call", "waiting for this message")
+
+
+def parse_export(text: str) -> list[dict]:
+    """An exported chat as [{when, sender, text}], in order. Lines without a date continue the message before."""
+    found: list[dict] = []
+    for raw in text.splitlines():
+        line = raw.replace("‎", "").replace("‏", "")  # direction marks WhatsApp puts before attachments
+        match = _EXPORT_LINE.match(line)
+        if match:
+            found.append({"when": f"{match[1]} {match[2]}", "sender": match[3].strip(), "text": match[4]})
+        elif found:
+            found[-1]["text"] += "\n" + line
+    for message in found:
+        message["text"] = message["text"].replace("<This message was edited>", "").strip()
+    return found
+
+
+def import_export(path: str | Path, names: list[str]) -> int:
+    """Keep the owner's lines from an exported chat; names = who the owner may be in it (their WhatsApp name, or
+    the --me given). Returns how many were new. Raises LookupError naming the senders when none of them is the owner.
+    Each line keeps the message just before it as what it answered, when someone else wrote that."""
+    messages = parse_export(Path(path).read_text(encoding="utf-8", errors="replace"))
+    senders = list(dict.fromkeys(m["sender"] for m in messages))
+    wanted = {n.strip().lower() for n in names if n.strip()}
+    me = next((s for s in senders if s.lower() in wanted), "")
+    if not me:
+        raise LookupError("Which one is you in this chat: " + ", ".join(senders[:8]) + "? Give it with --me.")
+    entries = _load_mine()
+    known = {e["id"] for e in entries}
+    new = 0
+    for index, message in enumerate(messages):
+        text = message["text"]
+        if message["sender"] != me or text.lower().startswith(_NOT_TEXT) or not _worth_keeping(text):
+            continue
+        # the id is made from the line itself, so importing the same chat again adds nothing
+        key = "import:" + hashlib.sha1(f"{message['when']}|{text}".encode()).hexdigest()[:16]
+        if key in known:
+            continue
+        before = messages[index - 1] if index else None
+        quoted = before["text"][:160] if before and before["sender"] != me else ""
+        entries.append({"id": key, "group": "", "text": text, "quoted": quoted, "at": round(time.time())})
+        known.add(key)
+        new += 1
+    if new:
+        _save_mine(entries)
+    return new
+
+
+# ---------- the style card: the owner's habits, counted ----------
+
+def card(texts: list[str] | None = None) -> str:
+    """The owner's habits as short lines, measured from their own messages ("" with fewer than CARD_MIN)."""
+    texts = [e["text"] for e in mine()] if texts is None else texts
+    if len(texts) < CARD_MIN:
+        return ""
+    lines = []
+    # 1. capitals: the first letter, and "i" or "I"
+    starts = [t.lstrip()[0] for t in texts if t.lstrip()[:1].isalpha()]
+    if starts:
+        small = sum(1 for c in starts if c.islower()) / len(starts)
+        lines.append(f"Starts a message with a small letter {_pct(small)} of the time.")
+    small_i = sum(len(re.findall(r"(?<![\w'])i(?![\w])", t)) for t in texts)
+    capital_i = sum(len(re.findall(r"(?<![\w'])I(?![\w])", t)) for t in texts)
+    if small_i + capital_i >= 3:
+        lines.append('Writes "i" in small letters.' if small_i > capital_i else 'Writes "I" as a capital.')
+    # 2. how messages end
+    ends = Counter(ending(t) for t in texts)
+    said = ", ".join(f"{_ENDINGS[kind]} {_pct(n / len(texts))}" for kind, n in ends.most_common(4))
+    lines.append(f"Ends messages with: {said}.")
+    # 3. emojis: how often, which ones, repeated or not
+    found = [emojis(t) for t in texts]
+    with_emoji = sum(1 for e in found if e) / len(texts)
+    if with_emoji < 0.05:
+        lines.append("Almost never uses emojis: write none.")  # live 12-11: "almost never" still got a 🙂
+    else:
+        # "😂😂": the same emoji twice in a row, among the messages that have any
+        doubled = sum(1 for e in found if any(e[i] == e[i + 1] for i in range(len(e) - 1)))
+        repeats = doubled / max(1, sum(1 for e in found if e))
+        lines.append(f"Uses an emoji in {_pct(with_emoji)} of messages"
+                     + (", often the same one two or more times in a row." if repeats >= 0.3 else "."))
+        favourites = Counter(e for each in found for e in each).most_common(10)
+        lines.append("Their emojis, most used first (use only these): "
+                     + " ".join(f"{e} x{n}" for e, n in favourites) + ".")
+    # 4. length
+    counts = sorted(len(t.split()) for t in texts)
+    low, _, high = statistics.quantiles(counts, n=4) if len(counts) >= 4 else (counts[0], 0, counts[-1])
+    lines.append(f"Usually writes {round(statistics.median(counts))} words (half their messages have "
+                 f"{round(low)} to {round(high)}).")
+    # 5. language
+    hinglish = sum(1 for t in texts if language(t) == "hinglish") / len(texts)
+    lines.append(f"Writes Hinglish in {_pct(hinglish)} of messages and English in the rest.")
+    # 6. how they spell the words they use, and their laugh
+    used: dict[str, Counter] = {}
+    laughs: Counter = Counter()
+    for text in texts:
+        for word in _words(text):
+            if word in _WORD_OF:
+                used.setdefault(_WORD_OF[word], Counter())[word] += 1
+            elif _LAUGH.fullmatch(word):
+                laughs[word] += 1
+    common = sorted(((sum(c.values()), w, c) for w, c in used.items() if sum(c.values()) >= 3), reverse=True)[:15]
+    if common:
+        lines.append("Spells these words like this (copy exactly): "
+                     + ", ".join(f'{w} -> "{c.most_common(1)[0][0]}"' for _, w, c in common) + ".")
+    if sum(laughs.values()) >= 3:
+        lines.append(f'Laughs with "{laughs.most_common(1)[0][0]}".')
+    return "\n".join(f"- {line}" for line in lines)
+
+
+# ---------- what goes into a request ----------
+
+def examples_mine(group: str = "", answering: str = "", count: int = MINE_EXAMPLES, wanted: str = "") -> str:
+    """Real messages of the owner's, newest first by preference: the language wanted ("english" | "hinglish", else
+    the message answered's) and the same group come first. Each shows what it answered when known. "" when none
+    are kept yet."""
+    wanted = wanted or (language(answering) if answering.strip() else "")
+    newest_first = list(reversed(mine()))
+    ordered = sorted(newest_first, key=lambda e: (bool(wanted) and language(e["text"]) != wanted,
+                                                  e.get("group") != group))  # sorted() keeps newest first in a tie
+    picked, seen = [], set()
+    for entry in ordered:
+        if _letters(entry["text"]) in seen:
+            continue
+        seen.add(_letters(entry["text"]))
+        picked.append(entry)
+        if len(picked) >= count:
+            break
+    return "\n\n".join((f"Them: {e['quoted']}\n" if e.get("quoted") else "") + f"Me: {e['text']}"
+                       for e in reversed(picked))
+
+
+def emoji_rule() -> str:
+    """How the reply may use emojis, from the owner's own messages: none, or only theirs, about as often."""
+    texts = [e["text"] for e in mine()]
+    if len(texts) < CARD_MIN:
+        return "at most one, only if it fits"
+    if sum(1 for t in texts if emojis(t)) / len(texts) < 0.05:
+        return "none at all"
+    return "only ones from their list, about as often as they use them"
+
+
+def style_block(group: str = "", answering: str = "", wanted: str = "") -> str:
+    """Everything a request gets about the owner's style: the card, real messages, the replies they changed.
+    wanted: the language the owner asked for; its examples come first (live 12-11: "in English" came out in
+    Hinglish, because the examples were the Hinglish message's)."""
+    name = config.user_name()
+    parts = []
+    texts = [e["text"] for e in mine()]
+    if found := card(texts):
+        parts.append(f"How {name} writes, measured from {len(texts)} of their own messages:\n{found}")
+    if real := examples_mine(group, answering, wanted=wanted):
+        parts.append(f"Messages {name} typed themself (\"Me\"). Copy their style: spellings, capitals, dots, emojis, "
+                     "length. Never copy facts from them:\n" + orchestrator.untrusted(real))
+    if changed := examples():
+        parts.append(changed)
+    return "\n\n".join(parts) or f"(No messages of {name}'s are kept yet: write short, casual and natural.)"
+
+
+# ---------- the replies the owner changed (part 7) ----------
+
+def corrections_file() -> Path:
     """~/.jarvis/data/whatsapp/corrections.jsonl (JARVIS_HOME moves it)."""
     return paths.folder("data") / "whatsapp" / "corrections.jsonl"
 
@@ -66,7 +420,7 @@ def count() -> int:
 
 
 def forget() -> int:
-    """Delete every kept correction (the owner's button). Returns how many there were."""
+    """Delete every kept correction. Returns how many there were."""
     found = count()
     corrections_file().unlink(missing_ok=True)
     return found

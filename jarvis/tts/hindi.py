@@ -45,6 +45,9 @@ STRONG = {
     "kitna": "कितना", "karke": "करके", "karta": "करता", "karte": "करते", "hota": "होता", "hoga": "होगा",
     "hogi": "होगी", "jayega": "जाएगा", "jaega": "जाएगा", "pe": "पे", "tak": "तक", "logon": "लोगों",
     "sab": "सब", "kal": "कल", "ji": "जी",
+    # chat spellings (D298): WhatsApp replies are written the way the owner types, and read back in this voice
+    "nhi": "नहीं", "kr": "कर", "kro": "करो", "pta": "पता", "mtlb": "मतलब", "bht": "बहुत", "rha": "रहा",
+    "rhi": "रही", "rhe": "रहे", "thk": "ठीक", "kyu": "क्यों", "haa": "हाँ", "mjhe": "मुझे", "jldi": "जल्दी",
 }
 # Also English words: changed only inside a run that has a STRONG word ("kya main", "theek to hai").
 WEAK = {"to": "तो", "the": "थे", "main": "मैं", "do": "दो", "ho": "हो", "hi": "ही", "par": "पर", "na": "ना",

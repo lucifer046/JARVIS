@@ -135,8 +135,8 @@ ROWS: dict[str, dict] = {
                                      "help": "Minutes past the limit when Jarvis offers to put work away (0: never)"},
     "notes.folder": {"help": "Where your notes are (Documents: Documents and ~/Notes, code projects left out)"},
     "study.remind_hour": {"min": 0, "max": 23, "help": "Hour on the day before a deadline for the reminder"},
-    "whatsapp.open_at_start": {"help": "Open WhatsApp out of sight when Jarvis starts (on a far, empty workspace); "
-                                         "only while Watch my groups is on"},
+    "whatsapp.open_at_start": {"help": "Open WhatsApp out of sight when Jarvis starts (on a far, empty workspace), "
+                                         "and again if you close it; only while Watch my groups is on"},
     "whatsapp.start_workspace_from": {"min": 2, "max": 10, "help": "The first workspace WhatsApp may open on at "
                                       "start (it takes the first empty one from here)"},
     "study_mode.minutes": {"min": 5, "max": 480, "help": "How long \"study mode\" lasts when you don't say"},

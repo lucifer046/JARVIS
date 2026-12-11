@@ -6,10 +6,20 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 ## [Unreleased]
 
 ### Added
+- **WhatsApp replies sound like you.** Jarvis learns from the messages you type yourself: small or capital letters,
+  the dots at the end, which emojis you use, how you spell Hinglish words. Replies come in the language of the
+  message they answer (English or Hinglish); say *"in English"* or *"in Hindi"* to choose. Teach it faster from a
+  chat you export: `python run.py style import chat.txt`. `python run.py style show` shows what it learned.
+- **Jarvis learns your style by itself:** a few minutes after it starts with WhatsApp open, it reads back through
+  each of your groups once and keeps the messages you typed, only on your PC. `python run.py style learn` does it
+  again now.
 - **"Delete them for good"** deletes files permanently instead of putting them in the Trash. It asks once and says
   it can't be undone. Without "for good" or "permanently", files still go to the Trash.
 
 ### Fixed
+- **Watch my groups keeps going when you close WhatsApp.** Before, the checks stopped without a word until Jarvis
+  restarted. Now Jarvis opens WhatsApp again out of sight after about 5 minutes. Switch Watch my groups off to keep
+  it closed.
 - **Deleting several files asks once, not once per file.** Three files used to be three questions; now one
   question names them all, and your yes removes them all.
 - **Jarvis says less while removing files.** Long file names are cut to their first words, the result is one short

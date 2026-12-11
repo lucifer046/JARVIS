@@ -23,6 +23,9 @@
   python usertests/whatsapp.py --eval-save N       keep group N's latest messages as a sorting case (in ~/.jarvis,
                                                    never the repo), with the sorter's categories for you to correct
   python usertests/whatsapp.py --eval              how often the sorter agrees with your categories in those cases
+  python usertests/whatsapp.py --style             how you write, as Jarvis measured it from your own messages (D298)
+  python usertests/whatsapp.py --style "MESSAGE"   also three replies Jarvis would write to MESSAGE: in its language,
+                                                   in English, in Hinglish (Claude Haiku; nothing is sent)
 
 Trying sends on YOUR OWN test chat (never a community group; it is the only chat these may touch):
   python usertests/whatsapp.py --test-chat "NAME"  set your test chat (exactly as WhatsApp shows it; "" = none)
@@ -367,6 +370,32 @@ def eval_save(report: Report, number: int) -> None:
     report.details.append('now open it and correct each "expected" category to what YOU would say')
 
 
+def show_style(report: Report, message: str) -> None:
+    """D298: the style card from your own messages, a few of them, and (with a message) the replies Jarvis would
+    write to it in each language. Reads only; nothing is sent or saved."""
+    import asyncio
+
+    from jarvis.services import whatsapp_compose, whatsapp_learn
+
+    kept = whatsapp_learn.count_mine()
+    report.details.append(f"{kept} of your messages kept in {whatsapp_learn.mine_file()}")
+    found = whatsapp_learn.card()
+    report.details += (found or f"no card yet: it needs {whatsapp_learn.CARD_MIN} of your messages (a check keeps "
+                                "them, or: python run.py style import CHAT.txt)").splitlines()
+    if not message:
+        report.details += ["", "a few of them:"] + whatsapp_learn.examples_mine(count=5).splitlines()
+        return
+    # a made-up sender: only the words matter here
+    item = {"group": "", "sender": "Rahul", "text": message, "question": message, "reason": ""}
+    for language in ("", "english", "hinglish"):
+        try:
+            written = asyncio.run(whatsapp_compose.compose(item, "contextual", "", [f"Rahul: {message}"], "", language))
+        except LookupError as error:
+            report.fail(str(error))
+            return
+        report.details.append(f"{language or 'in the message’s language'}: {written}")
+
+
 def eval_run(report: Report) -> None:
     """Sort every saved case again and count how often the sorter agrees with the owner's categories."""
     import asyncio
@@ -428,6 +457,7 @@ def main() -> int:
     parser.add_argument("--dry-check", action="store_true", help="the whole check, nothing sent")
     parser.add_argument("--eval-save", type=int, metavar="N", help="keep group N's messages as a sorting case")
     parser.add_argument("--eval", action="store_true", help="the sorter against your categories")
+    parser.add_argument("--style", nargs="?", const="", metavar="MESSAGE", help="your style card (and replies)")
     parser.add_argument("--test-chat", metavar="NAME", help="set your own test chat (the only chat tests may touch)")
     parser.add_argument("--test-probe", action="store_true", help="sending parts of the page, in your test chat")
     parser.add_argument("--test-dry", metavar="TEXT", help="type TEXT in your test chat and clear it (no send)")
@@ -460,6 +490,10 @@ def main() -> int:
         report = Report("WhatsApp: save a sorting case (v1.19 part 8)", "Jarvis running, Claude available",
                         should_see="a case saved in ~/.jarvis/data/whatsapp/eval.jsonl for you to correct")
         eval_save(report, options.eval_save)
+    elif options.style is not None:
+        report = Report("WhatsApp: how you write (D298)", "some of your messages kept; Claude for a MESSAGE",
+                        should_see="your habits as you know them: small letters, dots, your emojis and spellings")
+        show_style(report, options.style)
     elif options.eval:
         report = Report("WhatsApp: the sorter against your judgement (v1.19 part 8)", "saved cases, Claude available",
                         should_see="agreement of 90 % or more before any group goes to auto")

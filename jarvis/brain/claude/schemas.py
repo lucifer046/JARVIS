@@ -112,6 +112,9 @@ TOOLS = [
           "never yours; group: the words they used for the group, if any; to: the person it replies to, if "
           "any; style: funny or contextual ONLY when the user asks Jarvis to write the reply itself, e.g. "
           "\"reply something funny\", \"send something according to you\"; then text = their wish, if any; "
+          "language: english or hindi ONLY when the user names the message's language (\"in English\", \"in "
+          "Hindi\", \"Hinglish mein\"); never put those words in text; left out = the language of the message "
+          "answered (Hindi is written as Hinglish in English letters); "
           "tag: the people to @mention, comma-separated, as the user named them (\"tag Rahul and say …\" -> "
           "tag Rahul, text = the rest), or all for \"tag everyone\" / \"@all\"; never put the @names in text). "
           "Jarvis finds the message, tidies or writes the text and asks the user first. op edit = change the "
@@ -133,7 +136,8 @@ TOOLS = [
                        "links"),
            "group": STR,
            "to": STR,
-           "text": STR, "style": _enum("funny", "contextual"), "from_clipboard": BOOL,
+           "text": STR, "style": _enum("funny", "contextual"), "language": _enum("english", "hindi"),
+           "from_clipboard": BOOL,
            "tag": STR, "old": STR, "new": STR}, ["op"]),
     _tool("browser", "The user's real Chrome. Pages open in tabs Jarvis opens itself; op result (and the web tool's "
           "search) also work on the tab in front of Chrome, even one the user opened (YouTube results: 'play the "

@@ -40,8 +40,8 @@ that community is untouchable (§4). More communities or single chats can be add
 | When | v1.19, one step before the general browser transport (later steps renumbered +1) |
 | Scope | One community, chosen by the owner; only the groups the owner has joined in it |
 | Model | **Claude Haiku** (through `claude -p`, like the v1.12 brain) |
-| The owner's dictated replies | Claude may **fix the grammar** (in the language the owner spoke, never translated; D215); always read back first |
-| Language | Understand English, Hindi and Hinglish (Hindi written in English letters). Replies Jarvis writes are **always in English** (D215, 2026-12-01; was: the language of the message answered) |
+| The owner's dictated replies | Claude tidies them the way the owner types (D298): English grammar fixed, Hinglish never "corrected", the language spoken kept unless the owner names one; always read back first |
+| Language | Understand English, Hindi and Hinglish (Hindi written in English letters). Replies Jarvis writes are in the **language of the message answered** (Hinglish in English letters, never Devanagari), or the one the owner names: "in English", "in Hindi" (D298, 2026-12-11; replaces D215's always English) |
 | Blue ticks | Fine: opening a group to read it marks it read. The chat is closed again after (F237, D204), so a later message isn't marked read while nobody looks |
 | Community name | **Never in the code base.** Typed (or picked) in the web UI and saved in a private file in `~/.jarvis/config/`, never committed (§5) |
 | Name matching | Exact match first, then a font-insensitive match; the owner can paste the name with its fancy font (§4) |
@@ -204,8 +204,8 @@ ends in silence. "Stop" / "cancel" stops it.
   make, discipline, conflicts, complaints, personal or sensitive or urgent things, the always-ask topics and people.
   Jarvis still suggests a reply: "Sir, should I send this reply: '…'? Or if you have something to reply, please
   speak it." Yes sends it (after the usual gate); the owner's own words replace it.
-- Every reply is written like the owner: the tone, length, language and emoji of their own (ME) messages in the
-  chat, short, with a light touch of humour when the mood is casual, never in serious moments, never inventing facts.
+- Every reply is written the way the owner types (D298): their style card and real messages (§10), short, humour
+  only where the mood is casual and the owner would joke, never inventing facts.
 - **Watch my groups** (Settings, one On/Off switch): On = a check every 5 minutes by itself (the first within a
   minute), replying in `auto` groups; Off = it stops at once. Quiet hours, standby and talking to Jarvis pause it.
 - **When a check by itself speaks (F254, D210):** at once only for a message that tags you (or replies to you) and
@@ -252,14 +252,44 @@ everyone"), and a way to send messages. So:
 - A wrong send can be removed by the owner in WhatsApp ("delete for everyone"); Jarvis does not
   delete messages itself in this step (§14).
 - Privacy: during a check, the messages of the community's groups go to Anthropic (Claude Haiku)
-  through the owner's own `claude -p`. Nothing else leaves the computer; chat text is not stored by
-  Jarvis beyond the session (only what was sent, in the review list, for the day).
+  through the owner's own `claude -p`. Nothing else leaves the computer; other people's chat text is not stored
+  by Jarvis beyond the session (only what was sent, in the review list, for the day). The owner's own typed
+  messages are kept, up to 600, in `~/.jarvis/data/whatsapp/mine.jsonl` (0600), each with the message it answered,
+  to learn their style (D298); `python run.py style forget` deletes them.
 
 ## 10. Language
 - Claude reads English, Hindi and Hinglish (Hindi typed in English letters) well; no translation step.
-- Replies Jarvis writes (drafts, auto replies, "send something funny") are **always in plain English**,
-  matching the chat's tone (D215, 2026-12-01; before, they followed the message's language). The owner's
-  dictated replies are polished for grammar only, in the language they were spoken in.
+- Replies Jarvis writes (drafts, auto replies, "send something funny") are in the **language of the message
+  they answer**: English for English, Hinglish (Hindi in English letters, the owner's spellings) for Hindi or
+  Hinglish, never Devanagari (D298, 2026-12-11; D215 had made them always English). The owner can name one:
+  "in English", "in Hindi" (= Hinglish), in the reply loop ("…, in hindi"; just "in hindi" rewrites the draft
+  just read out) or through Claude's `language`. Dictated replies keep the language spoken unless one is named:
+  English is grammar-corrected, Hinglish is never corrected into textbook Hindi or English.
+- **Written the way the owner types (D298).** `services/whatsapp_learn.py` keeps up to 600 of the owner's own
+  typed messages: the ME lines of every real check (never a dry one), and the owner's lines from a chat exported
+  from WhatsApp (`python run.py style import chat.txt [--me NAME]`). Messages Jarvis sent are never kept: their
+  ids are remembered in the same file. A **style card** is measured with plain code: small or capital letters,
+  how messages end ("..", no mark), which emojis and how often, length, how much is Hinglish, and the owner's
+  spellings of common Hindi and chat words (nahi -> "nhi", okay -> "okk"). Every draft, written reply and tidy-up
+  gets the card, ~15 real messages (the same language as the message answered and the same group first) and the
+  latest corrections. `python run.py style show` (or `usertests/whatsapp.py --style "MESSAGE"`) shows the card.
+- **Kept in code, not only asked (first live tries, 12-11).** Haiku followed the style but slipped on three
+  things, so code checks them: an emoji is taken out when the owner's messages show they use none; a reply asked
+  "in English" (or "in Hindi") that comes back in the other language goes to a short rewrite request without the
+  examples; a written reply with a number or time that isn't in the chat, the wish or the facts (copied from an
+  old message of the owner's) is asked once more without it. Each request also ends with a short final check: write
+  as the owner in the first person, the language, the emojis.
+- **Reading back once (D299).** A new install has none of the owner's messages, and a check reads only today's, so
+  `services/whatsapp_readback.py` (started with the daemon) reads each switched-on group's last 100 messages once
+  and keeps the owner's lines, while fewer than 150 are kept: 3 minutes after start, then every 30 minutes, only
+  when WhatsApp is already open and Jarvis is free (like a check by itself), as the one WhatsApp task ("stop"
+  stops it). A group with unread messages is skipped and tried later, so a check never loses them. With WhatsApp
+  on a hidden workspace Chrome draws little (F130): a read gave ~14 messages and groups low in the chat list
+  weren't found (first live run, 12-11). So a read of 50+ messages finishes a group; a shorter one, or a group not
+  found, is tried again (3 times). Tries are kept by a hash of the name in `read-back.json`. `python run.py style
+  learn` reads every group again; with WhatsApp on screen it reads each group's full 100.
+  Known limit: Jarvis's sends are known by id from the day's memory, so one sent just before a restart, read
+  only after it, could be taken for the owner's (its words still match only for that day).
 - Jarvis's voice speaks English only, so the **digest and questions are summarised in English**;
   quoted Hindi words are read in English letters. Hindi heard by speech recognition can be misheard,
   which is why every reply is read back (and can also be typed in the web Chat page).
@@ -429,7 +459,10 @@ everyone"), and a way to send messages. So:
   `whatsapp.start_workspace_from` (5) to 10, without taking you there; an open WhatsApp is never moved
   (`whatsapp.open_at_start` switches it; `python usertests/whatsapp.py --at-start` shows where). Extension 0.1.44.
   F244, D208 (2026-11-30): only while "Watch my groups" is on; switching it on opens WhatsApp the same way, since a
-  check by itself never opens it (F38) and would otherwise never run.
+  check by itself never opens it (F38) and would otherwise never run. F376, D300 (2026-12-11): closed later while
+  watching, it is opened again the same way by the periodic loop (`whatsapp_window.reopen_if_closed`) once it has
+  been gone 5 minutes (gone = the extension isn't connected, or found no WhatsApp page, `channel.no_page`), at most
+  one try in 10 minutes, never in standby or quiet hours.
 - **WhatsApp on another workspace** (F130, 2026-11-23): Chrome gives a hidden window no frames, so WhatsApp can't
   draw more of a scrolled list. "What's new in X" reads only that group's row (no scan of every chat); a full check
   reads only the chat rows already drawn (the most recent chats) and says so. With WhatsApp in view the whole list

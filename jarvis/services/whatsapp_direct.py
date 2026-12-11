@@ -72,6 +72,13 @@ async def direct(conv, given: dict, groups: list[dict], origin: str) -> tuple[st
         if not clipped:
             return "NOT SENT: tell the user: your clipboard has no text (an image can't be sent yet).", True
     text = clipped or whatsapp_reply.reply_words(str(given.get("text") or ""))
+    # D298: the language the owner named (Claude's `language`, or "…, in hindi" left in the words); "" = the
+    # message's own language. Hindi is written as Hinglish, in English letters.
+    language = {"english": "english", "hindi": "hinglish", "hinglish": "hinglish"}.get(
+        str(given.get("language") or "").lower(), "")
+    if not clipped:
+        asked, text = whatsapp_compose.language_asked(text)
+        language = language or asked
     style = "" if clipped else str(given.get("style") or "")
     if not clipped and style not in ("funny", "contextual"):
         style = whatsapp_compose.style_asked(text)  # "send something funny to X" reached here as words
@@ -87,13 +94,13 @@ async def direct(conv, given: dict, groups: list[dict], origin: str) -> tuple[st
     if style:  # Jarvis writes it (D108), from that group's recent messages
         context = next((g.get("context") or [] for g in groups if g["name"] == group), [])
         try:
-            polished = await whatsapp_compose.compose(item, style, text, context, group)
+            polished = await whatsapp_compose.compose(item, style, text, context, group, language)
         except LookupError as error:
             return f"NOT SENT: tell the user: {error}.", True
     elif clipped:
         polished = clipped  # the owner's own copied text goes as it is: never re-worded
     else:
-        polished = await whatsapp_compose.polish(item, text)
+        polished = await whatsapp_compose.polish(item, text, language, group)
     action = (whatsapp_reply.action(item, polished, origin) if item
               else Action("whatsapp.send", {"group": group, "text": polished}, origin))
     if tags := tag_list(str(given.get("tag") or "")):  # F142: @mentions, picked from WhatsApp's own members list

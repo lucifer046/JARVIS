@@ -3,13 +3,15 @@
     await whatsapp_window.open_app(conv)       # no WhatsApp window anywhere: start the app (through the gate)
     await whatsapp_window.open_at_start(conv)  # at start (and when "Watch my groups" is switched on, F244): open it
                                                # on a far, empty workspace, unseen
+    await whatsapp_window.reopen_if_closed(conv)  # F376, once a minute: closed later while watching? open it again
 
 An open WhatsApp window is never moved or brought forward: that switched the owner's workspace once (F131).
-Split from services/whatsapp.py (the checks), which re-exports these names. Reading from WhatsApp in a window you
-can't see works, with one limit (F130): Chrome draws nothing there, so lists are read only as far as drawn.
+Split from services/whatsapp.py (the checks), which uses open_app and reopen_if_closed. Reading WhatsApp in a window
+you can't see works, with one limit (F130): Chrome draws nothing there, so lists are read only as far as drawn.
 """
 
 import asyncio
+import time
 
 from jarvis.actions.registry import Action
 from jarvis.core import config
@@ -44,12 +46,13 @@ def far_workspace(start: int) -> str:
     return next((str(n) for n in range(max(2, start), 11) if str(n) not in taken), "10")
 
 
-async def open_at_start(conv) -> str:
+async def open_at_start(conv, page_missing: bool = False) -> str:
     """D204 (owner, 2026-11-29): when Jarvis starts, the WhatsApp assistant is set up and "Watch my groups" is on
     (F244), open the WhatsApp app out of sight on a far, empty workspace, so the extension has its page without
     WhatsApp on your main screens. Also used when "Watch my groups" is switched on. An open WhatsApp window is left
     where it is (a restart of Jarvis moves nothing). Returns what happened, for the log. It goes through the gate
-    like any app.open, so at safety level ask you are asked first."""
+    like any app.open, so at safety level ask you are asked first. page_missing (F376): the extension is connected
+    but found no WhatsApp page, so a connection alone doesn't mean WhatsApp is open."""
     if not config.get("whatsapp.open_at_start"):
         return "off"
     settings = community.load()
@@ -60,7 +63,7 @@ async def open_at_start(conv) -> str:
     # F244 (owner, 11-30): with "Watch my groups" off nothing checks by itself, so there is no reason to open it
     if not settings["periodic"].get("enabled"):
         return "watch my groups is off"
-    if conv.whatsapp is not None and conv.whatsapp.connected:  # WhatsApp is already open (a tab, say)
+    if conv.whatsapp is not None and conv.whatsapp.connected and not page_missing:  # already open (a tab, say)
         return "already connected"
     try:
         if await asyncio.to_thread(whatsapp_window_open):
@@ -71,3 +74,36 @@ async def open_at_start(conv) -> str:
     outcome = await conv.gate.submit(Action("app.open", {"name": "WhatsApp", "workspace": where, "quiet": True},
                                             "whatsapp"))
     return outcome.message if outcome.status == "done" else f"{outcome.status}: {outcome.message}"
+
+
+# F376: wait this long after WhatsApp was found gone (F38: reopened seconds after the owner closed it, many times,
+# was the complaint), then try at most once in REOPEN_EVERY_S, so a refused or failed open isn't asked every minute
+REOPEN_AFTER_S = 300
+REOPEN_EVERY_S = 600
+REOPENED: dict = {"at": 0.0, "gone": 0.0}  # when the last try started; when WhatsApp was first found gone (memory)
+
+
+async def reopen_if_closed(conv) -> str:
+    """F376 (owner, 2026-12-11): while "Watch my groups" is on, a WhatsApp closed after the start is opened again out
+    of sight, as at start, or the checks by themselves would stop without a word (a check nobody asked for never
+    opens it, F38). Called once a minute by the periodic loop. Only when WhatsApp is really gone: the extension isn't
+    connected (Chrome closed), or it is but the last command found no WhatsApp page. Only after it has been gone
+    REOPEN_AFTER_S, not in standby or quiet hours (no check would run then), and at most once in REOPEN_EVERY_S.
+    Returns what happened, "" when nothing was tried."""
+    # 1. is WhatsApp gone? A connected extension that last answered from a page means it is open (a tab, say)
+    link = conv.whatsapp
+    if link is None or (link.connected and not link.no_page):
+        REOPENED["gone"] = 0.0
+        return ""
+    now = time.time()
+    REOPENED["gone"] = REOPENED["gone"] or now
+    if now - REOPENED["gone"] < REOPEN_AFTER_S or now - REOPENED["at"] < REOPEN_EVERY_S or conv.standby:
+        return ""
+    # 2. would a check run now? (open_at_start checks the rest: the setting, groups switched on, watching on)
+    settings = community.load()
+    clock = time.localtime()
+    if not settings["periodic"].get("enabled") or community.in_quiet_hours(settings, clock.tm_hour, clock.tm_min):
+        return ""
+    # 3. open it out of sight, through the gate, like at start
+    REOPENED["at"] = now
+    return await open_at_start(conv, page_missing=True)

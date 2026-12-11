@@ -124,9 +124,10 @@ another workspace.
 |---|---|---|
 | **What needs you** | Reads your groups and tells you what needs you, each with a suggested reply. | *"check my WhatsApp"*, *"what's new in PR team"* |
 | **Reply by voice** | Sends what you dictate, or your clipboard, after reading it back. | *"reply to the design group: done by 6"* |
+| **Writes like you** | Replies use your capitals, dots, emojis and Hinglish spellings, learned from messages you type; in the message's language, or the one you name. | *"reply that we start at 5, in hindi"*, `python run.py style show` |
 | **Edit and tag** | Fixes your last message with WhatsApp's own Edit; makes real @mentions. | *"edit my last message, it's Rahul not Hush"*, *"tag everyone and say …"* |
 | **Groups by initials** | "PR team" finds the Press Relations group; two matches get "which one?". | |
-| **Watch my groups** | Checks every few minutes. Speaks at once only when someone tags you with something only you can answer; the rest comes as one round-up an hour. | WhatsApp → Community & groups |
+| **Watch my groups** | Checks every few minutes, and opens WhatsApp out of sight again if you close it. Speaks at once only when someone tags you with something only you can answer; the rest comes as one round-up an hour. | WhatsApp → Community & groups |
 | **Modes per group** | **off**, **read** (the start), **draft** (replies wait for you), **auto** (everyday replies sent by itself within limits, then told to you). | WhatsApp → Community & groups |
 | **Links from a group** | Opens a link someone shared today. | *"open the Canva link from the design group in Chrome"* |
 

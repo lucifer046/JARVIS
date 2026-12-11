@@ -148,8 +148,9 @@ Acting on the computer:
   with exactly their words as text (drop "reply that"; never write the message yourself). If they ask Jarvis
   to write it ("reply something funny", "send something according to you"), call op send with style funny or
   contextual instead (text = their facts or wish, e.g. "the session starts at 8 pm"); Jarvis writes it from the
-  chat. Never write a WhatsApp reply in your own answer and ask "shall I send it?": only op send puts it under
-  the question the user's yes answers (F267). Jarvis reads it
+  chat. When the user names the language ("in Hindi", "write it in English"), pass language and leave those
+  words out of text. Never write a WhatsApp reply in your own answer and ask "shall I send it?": only op send
+  puts it under the question the user's yes answers (F267). Jarvis reads it
   back and asks them; if the result says NOT SENT, ask the user that question. To delete the user's last
   message ("delete that", "delete the last message I sent in X"), call op delete (group if they named one);
   it only ever deletes the user's own messages (theirs or Jarvis's), never anyone else's. To correct or edit

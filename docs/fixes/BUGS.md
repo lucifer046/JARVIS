@@ -6,6 +6,25 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER, 2026-12-11 (Watch my groups on, WhatsApp closed later)
+
+### F376 — With WhatsApp closed, "Watch my groups" stopped checking without a word · fixed 2026-12-11
+- **Seen:** 12:31 in `jarvis.log`: "periodic WhatsApp check: I couldn't check WhatsApp: WhatsApp isn't open (not
+  opened for background work)". WhatsApp had been opened out of sight at start (D204), then closed. The owner
+  asked how the checks work with WhatsApp closed, and chose that Jarvis open it again.
+- **Cause:** a check nobody asked for never opens WhatsApp (F38), and WhatsApp was opened only at start or when
+  "Watch my groups" is switched on (F244). Closed later, it stayed closed and every check was skipped, logged only.
+- **What changed:** `services/whatsapp_window.py reopen_if_closed`, called once a minute by the periodic loop: while
+  "Watch my groups" is on, WhatsApp that is gone (the extension isn't connected, or it is but the last command found
+  no WhatsApp page, `channel.no_page`) is opened again out of sight, the same way as at start (through the gate, on
+  the first empty workspace from 5, never focused). F38 is kept: only after it has been gone 5 minutes, at most one
+  try in 10 minutes, never in standby or quiet hours, and `whatsapp.open_at_start` = false turns it off. The check
+  then runs as soon as WhatsApp has connected. D300.
+- **Files:** `jarvis/services/whatsapp_window.py`, `jarvis/services/whatsapp.py`, `jarvis/whatsapp/channel.py`.
+- **Test:** `test_whatsapp_flows.py` "whatsapp closed while watching is opened again after a while", "whatsapp
+  opens at start …" (a connected link with no page); `test_whatsapp.py` "connected but no whatsapp window …"
+  (`no_page` set and cleared).
+
 ## FROM THE OWNER AND THE LOGS, 2026-12-10 afternoon (a voice session, 13:56 to 13:57)
 
 ### F373 — Deleting three files asked three times, once per file · fixed 2026-12-10

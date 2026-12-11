@@ -12,6 +12,8 @@
   replay        decide saved turns again with today's rules and learned shortcuts, and show what changed:
                 replay [last | <how many> | all | <turn id>] [--run]   (--run asks the running Jarvis again)
   phone         phone access (v1.28): phone pair | list | revoke <id> | on | off
+  style         how Jarvis writes your WhatsApp replies (D298): style show | learn | import <chat.txt> [--me NAME]
+                | forget   (learn: read your groups back once more, D299)
   ctl           control the running Jarvis: ctl status | watch | ask <text> | say <text> | talk [start|stop]
                 | cancel | set <key> <value> | do <kind> name=value … | yes | no | undo | level [ask|task|free]
                 | actions | audit [count] | handsfree [on|off] | shutdown | help
@@ -59,6 +61,11 @@ def main(argv: list[str] | None = None) -> int:
     phone = sub.add_parser("phone", help="pair, list or remove phones; phone access on or off (v1.28)")
     phone.add_argument("what", choices=["pair", "list", "revoke", "on", "off"], help="pair | list | revoke | on | off")
     phone.add_argument("id", nargs="?", default="", help="the phone to remove (revoke), from `phone list`")
+    style = sub.add_parser("style", help="your WhatsApp writing style: show it, learn it, import a chat, forget")
+    style.add_argument("what", choices=["show", "learn", "import", "forget"],
+                       help="show | learn (read your groups back) | import <chat.txt> | forget")
+    style.add_argument("file", nargs="?", default="", help="a chat exported from WhatsApp (import)")
+    style.add_argument("--me", default="", help="your name as the export shows it (import)")
     ctl = sub.add_parser("ctl", help="control the running Jarvis (ctl help for the list)")
     ctl.add_argument("cmd", help="status | watch | ask | talk | cancel | set | shutdown | help | ping")
     ctl.add_argument("rest", nargs="*", help="words for the command, e.g. ctl ask open chrome")
@@ -90,6 +97,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_restart()
     if args.command == "phone":
         return cmd_phone(args.what, args.id)
+    if args.command == "style":
+        return cmd_style(args.what, args.file, args.me)
     return cmd_doctor()
 
 
@@ -377,6 +386,42 @@ def _pair(word: str) -> tuple[str, object]:
         return name, json.loads(value)
     except json.JSONDecodeError:
         return name, value
+
+
+def cmd_style(what: str, file: str, me: str) -> int:
+    """`python run.py style …` (D298): the style card Jarvis writes your WhatsApp replies from; teach it from a
+    chat you exported (WhatsApp > a chat > Export chat > Without media); read your groups back through the running
+    Jarvis (learn, D299); or forget every message it kept.
+    Works on the files in ~/.jarvis directly: the running Jarvis reads them again for every reply."""
+    from jarvis.services import whatsapp_learn
+
+    if what == "forget":
+        print(f"Forgot {whatsapp_learn.forget_mine()} of your messages and {whatsapp_learn.forget()} corrections.")
+        return 0
+    if what == "learn":  # the running Jarvis reads the groups (it knows which messages it sent itself)
+        try:
+            found = ipc.request("whatsapp_learn", timeout=900)
+        except (ConnectionError, RuntimeError, TimeoutError) as error:
+            print(f"error: {error}")
+            return 1
+        print(f"Read {found['groups']} groups, kept {found['kept']} new messages of yours ({found['total']} in all)."
+              + (f" Skipped {found['skipped']} with unread messages: they are read later." if found["skipped"] else "")
+              + (f" {found['missing']} not found in WhatsApp (renamed or still loading)." if found["missing"] else ""))
+    if what == "import":
+        if not file or not Path(file).expanduser().is_file():
+            print("Give the exported chat: python run.py style import ~/Downloads/chat.txt [--me \"Your Name\"]")
+            return 1
+        try:
+            added = whatsapp_learn.import_export(Path(file).expanduser(), [me] if me else [config.user_name()])
+        except LookupError as error:
+            print(error)
+            return 1
+        # only your lines are kept, each with the message just before it when someone else wrote it
+        print(f"Kept {added} new messages of yours ({whatsapp_learn.count_mine()} in all).")
+    found = whatsapp_learn.card()
+    kept = whatsapp_learn.count_mine()
+    print(found or f"Only {kept} of your messages are kept so far; the card needs {whatsapp_learn.CARD_MIN}.")
+    return 0
 
 
 def cmd_phone(what: str, device_id: str) -> int:

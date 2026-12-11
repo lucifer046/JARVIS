@@ -312,22 +312,21 @@ def test_a_closed_whatsapp_app_is_opened_and_the_request_then_goes_through():
 
 
 def test_connected_but_no_whatsapp_window_opens_the_app_and_retries():
+    """F17; F376: the channel remembers that the extension found no page (the periodic loop opens it again)."""
     async def scenario():
         link = Channel()
         await link.start()
-        answers = iter([{"ok": False, "error": "WhatsApp isn't open in this Chrome profile"},
-                        {"ok": True, "result": 7}])
+        closed = {"ok": False, "error": "WhatsApp isn't open in this Chrome profile"}
+        answers = iter([closed, closed, {"ok": True, "result": 7}])
         _, writer, task, _ = await fake_host(lambda r: {"id": r["id"], **next(answers)})
         await asyncio.sleep(0.05)
         calls = []
-
-        async def opener():
-            calls.append(1)
-            return ""
-
-        link.opener = opener
+        link.opener = lambda: calls.append(1) or asyncio.sleep(0, result="")  # counts the launch; "" = it opened
+        with pytest.raises(Unavailable, match="background"):
+            await link.request("health", open_if_needed=False)
+        assert link.no_page and calls == []
         assert await link.request("health") == 7
-        assert calls == [1]
+        assert calls == [1] and not link.no_page  # it answered from a page again
         task.cancel()
         writer.close()
         await link.stop()
@@ -391,12 +390,7 @@ def test_a_refused_launch_says_why_and_a_real_error_never_launches():
         _, writer, task, _ = await fake_host(lambda r: {"id": r["id"], "ok": False, "error": "the box is broken"})
         await asyncio.sleep(0.05)
         calls = []
-
-        async def opener():
-            calls.append(1)
-            return ""
-
-        link.opener = opener
+        link.opener = lambda: calls.append(1) or asyncio.sleep(0, result="")  # counts the launch; "" = it opened
         with pytest.raises(RuntimeError, match="box is broken"):
             await link.request("health")
         assert calls == []  # only "not open" starts the app

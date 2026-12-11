@@ -172,7 +172,8 @@ DEFAULTS = {
     # whatsapp (D204): open_at_start = when Jarvis starts (you log in), or "Watch my groups" is switched on, and your
     # WhatsApp assistant is set up and watching (F244: never while "Watch my groups" is off), the WhatsApp app is
     # opened out of sight on the first empty workspace from start_workspace_from (up to 10), so the
-    # extension can work without WhatsApp on your main screens. An open WhatsApp window is never moved
+    # extension can work without WhatsApp on your main screens. An open WhatsApp window is never moved. Closed later
+    # while watching, it is opened the same way again after 5 minutes (F376, D300)
     "whatsapp": {"open_at_start": True, "start_workspace_from": 5},
     # gesture (v1.27, D153): hand gesture control, OFF unless you say "turn on hand gestures". enabled = start it
     # with Jarvis; camera_index = which camera (0 = the first). Any of Kayra's GESTURE_* settings can be added here
