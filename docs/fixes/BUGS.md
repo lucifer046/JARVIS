@@ -6,6 +6,17 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE TESTS, 2026-12-11 23:00 (a test that read the real clock)
+
+### F384 — The "WhatsApp closed while watching" test fails after 23:00 · fixed 2026-12-11
+- **Seen:** `test_whatsapp_closed_while_watching_is_opened_again_after_a_while` failed in the full run at 23:17, with
+  and without the change being made; it passed earlier the same day.
+- **Cause:** `reopen_if_closed` (F376) rightly does nothing in quiet hours (from 23:00 by default), and the test used
+  the real clock for that check.
+- **What changed:** the test fixes quiet hours off, as the other WhatsApp tests already do. The code was right.
+- **Files:** `tests/test_whatsapp_flows.py`.
+- **Test:** the same test, now at any hour.
+
 ## FROM THE OWNER AND THE LOGS, 2026-12-11 and 2026-12-02/03 (WhatsApp asks again about what was answered)
 
 ### F381 — The hourly round-up asks about a message that was already answered · fixed 2026-12-11

@@ -21,6 +21,7 @@ import struct
 import threading
 import time
 
+from jarvis.core import platform
 from jarvis.hands import desktop, tools
 
 # spoken / written key names -> wtype key names
@@ -174,9 +175,9 @@ def copy(text: str) -> str:
 # type_text, press_keys, copy and their callers never change. The mouse goes through _emit (uinput) below.
 
 def primary() -> str:
-    """The modifier app shortcuts use (copy, paste, new tab): ctrl here; Cmd on a Mac (P3). Callers write
+    """The modifier app shortcuts use (copy, paste, new tab): ctrl on Linux, cmd on a Mac (P3). Callers write
     f"{primary()}+c", never "ctrl+c", for an app's own shortcut."""
-    return "ctrl"
+    return "cmd" if platform.system() == "macos" else "ctrl"
 
 
 def _send_text(text: str) -> None:
@@ -197,6 +198,8 @@ def _send_keys(mods: list[str], key: str) -> None:
 
 def _clipboard_get() -> str:
     """The clipboard's text ('' when it is empty or holds an image)."""
+    if platform.system() == "macos":  # P3: pbpaste prints nothing for an empty clipboard or an image
+        return tools.read(["pbpaste"])
     try:
         return tools.read(["wl-paste", "--no-newline", "--type", "text"])
     except RuntimeError:  # wl-paste fails when the clipboard is empty
@@ -204,7 +207,10 @@ def _clipboard_get() -> str:
 
 
 def _clipboard_set(text: str, sensitive: bool = False) -> None:
-    """Put text on the clipboard; sensitive=True asks a clipboard history not to keep it."""
+    """Put text on the clipboard; sensitive=True asks a clipboard history not to keep it (Linux's wl-copy only)."""
+    if platform.system() == "macos":  # P3: pbcopy reads stdin; macOS keeps no clipboard history of its own
+        tools.change(["pbcopy"], stdin=text)
+        return
     if sensitive:
         try:
             tools.change(["wl-copy", "--sensitive", "--"], stdin=text)

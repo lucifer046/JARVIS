@@ -1,7 +1,8 @@
 # P3 — macOS
 
-Part of [the platforms plan](README.md). **Status: planned, for later.** Needs [P0](00-desktop-layer.md) (P1 and P2
-are not needed, but they settle the layer's shape first).
+Part of [the platforms plan](README.md). **Status: being built as v1.45 (D303, from 2026-12-11), on the branch
+`platforms-macos`; parts in §0.** Needs [P0](00-desktop-layer.md) only: P1 and P2 come later, each on its own
+(the owner, 2026-12-11: "P1 is individual, P2 is individual, P3 is completely individual").
 
 **In one sentence:** Jarvis runs on macOS 13 or newer (Apple Silicon and Intel) as a small menu-bar app that you
 start like any app, signed with a certificate made on your own Mac (no paid Apple account), with a Mac backend for
@@ -16,6 +17,55 @@ windows, typing, the screen and the system.
 | **Tested on** | friends' Macs from a branch on GitHub (§8; the owner has no Mac), plus GitHub's `macos-latest` runner |
 
 ---
+
+## 0. Implementation plan (v1.45, D303)
+
+### 0.1 What changes because P3 comes before P1 and P2
+
+P3 was planned as the last of three steps; it now comes straight after P0. Nothing blocks it, but four things the
+plan expected from P1 and P2 are built here first, and later steps reuse them:
+
+| Piece | Planned in | Built in P3 as | Later |
+|---|---|---|---|
+| `install.sh` choosing its path by package manager | P1 | the branching, with the existing Arch path and a new `brew` path | P1 adds `apt` beside them |
+| The browsers' folders (planned as `chrome_dir()` / `native_hosts_dirs()`) | P0 / P1 | `paths.browser_dir()` and `paths.hosts_dir()` in `core/paths.py` (the one path resolver; standard library, so `setup.py` can use them), with the Linux and Mac folders | P1 writes the host files for Chromium and Brave too |
+| The talk keys' writer (`shortcuts._writer()`) | P0 / P1 | a choice: Hyprland's `keys.lua` (as today) or the launcher's hotkeys | P1 adds `hyprland.conf`, P2 `gsettings` |
+| A desktop with no overlays: the web reader, and you choose in the screen-share dialog | P2 | a `can("overlay")` / `can("share_picker")` path in the reader and in `browser/share.py` | P2 reuses it |
+
+**The doors P0 left out on purpose** (v1.44: "an empty choice point now would be code nobody runs") are made in
+P3, each with a Linux branch that is today's code untouched: the system tools in `media.py`, `system.py` and
+`audio/devices.py`; apps in `apps.py`; the keyring in `core/config.py`; the CPU and memory reading in
+`tts/engine.py`. The Mac is also the first desktop that isn't Hyprland, so a few lines of `desktop.py` and its callers
+may change shape where Hyprland's way was taken for granted; each such change keeps Arch's behaviour, and its tests
+say so.
+
+### 0.2 Rules for the whole step
+
+1. **Branch `platforms-macos`, never `main`** (§8). It is merged into `v1` and `main` only when two testers pass.
+2. **Arch is untouched:** every Mac line is behind `platform.system() == "macos"` or the `macos` backend, and Mac
+   libraries are imported only on a Mac. The full suite passes on Arch after every part; the Hyprland backend test
+   stays.
+3. **Testable without a Mac:** every call into macOS (PyObjC, `osascript`, `screencapture`, `pmset` …) sits in a small
+   function that the tests replace, the way the Linux tests replace `tools.read`. The `macos-latest` CI runner runs
+   the Mac tests and imports every Mac module for real from part 1 on, so the owner sees real-Mac results before a
+   friend tries it.
+4. **Each part ends green:** `uv run pytest`, `uv run ruff check .`, the privacy check, files under 600 lines.
+
+### 0.3 The parts, in order
+
+| Part | What | Files | Done when |
+|---|---|---|---|
+| **1. Groundwork** (no Mac needed) **· built 2026-12-11** | D303; `platform` knows macOS (version, the Mac's tools with `brew` install hints, `wanted()`); `runtime_dir()` = `$TMPDIR/jarvis` on a Mac; keys from the Keychain (`security`), else `secrets.env`; `keymouse.primary()` = `cmd` and the clipboard through `pbcopy`/`pbpaste`; RAM and AVX2 read with `sysctl`; `paths.browser_dir()` / `hosts_dir()` with the Mac's folders, used by `setup.py`, `browser/obu.py`, `browser/profiles.py` and the WhatsApp host; the browser bridge's Mac build (the pinned package has `darwin-arm64` and `darwin-amd64`); the `macos-latest` CI job | `core/platform.py`, `core/paths.py`, `core/config.py`, `hands/keymouse.py`, `tts/engine.py`, `browser/profiles.py`, `browser/obu.py`, `setup.py`, `jarvis/firstrun.py`, `.github/workflows/tests.yml`, `tests/test_macos.py` | the Mac tests pass on Linux and on the CI Mac; Arch unchanged |
+| **2. The desktop backend** | PyObjC in `pyproject.toml` for Macs only (its first user); `hands/macos.py` (§2): windows, focus, close, minimise, place, monitors, the pointer, typing any text, keys, screenshots, locked, wake; `desktop.backend()` loads it; `can()` answers (§2); `out_of_sight` minimises (§3); Mission Control's Ctrl+N for "workspace N" | `pyproject.toml`, `uv.lock`, `hands/macos.py`, `hands/desktop.py`, `hands/keymouse.py` | fakes pass; on the CI Mac the module imports and lists windows without a crash |
+| **3. The system** | `hands/macos_system.py` (§4): volume, output device, media and brightness keys, Wi-Fi, Bluetooth, battery and system numbers, lock, sleep, shut down, no-lock (`caffeinate`), Night Shift and Focus through Shortcuts; the choice points in `media.py`, `system.py`, `audio/devices.py`; hands-free on speakers says "use headphones" | `hands/macos_system.py`, `hands/media.py`, `hands/system.py`, `audio/devices.py` | every system action answers or says "unavailable on a Mac" (never a Linux tool's error) |
+| **4. Apps and the browser** | `.app` bundles, `open -b`, AppleScript quit, Mac aliases (§5); Chrome started with its flags; the reader as a Chrome app window; Meet share: Jarvis clicks Share and you pick; presence from the lock state | `hands/apps.py`, `browser/*`, `ipc/reader.py` | "open Safari", "close Notes", the reader and a Meet share work in fakes |
+| **5. The launcher** | `macos/launcher/` (Swift, `Info.plist`; a new top-level folder, decision recorded): starts and restarts Python, menu-bar icon and menu, global talk keys, sleep and wake, notifications, Login Item; the local signing certificate; `setup.py` builds, signs and places `~/Applications/Jarvis.app`; `jarvis restart` / `status` without systemd | `macos/launcher/`, `setup.py`, `jarvis/cli.py`, `main.py` | `swiftc` compiles on the CI Mac; a rebuilt launcher keeps its signature identity |
+| **6. Install, update, uninstall** | `install.sh`: the branching and the `brew` path, bash 3.2 safe (§6); `update.py` rebuilds the launcher only when `macos/launcher/` changed; `uninstall.sh` on a Mac; the web UI built with Homebrew's Node | `install.sh`, `update.py`, `uninstall.sh`, `setup.py` | `install.sh --dry-run` on the CI Mac prints the Mac path; on Arch the same commands as before (a test) |
+| **7. First run and the testers' report** | `doctor` and the first-run wizard show each permission (§1.3) and open its System Settings page; `usertests/macos.py --report` (§8.5) | `jarvis/firstrun.py`, `usertests/macos.py` | the report runs on the CI Mac (permissions "not given" there) |
+| **8. Docs, website, testers** | everything in §10; a friend installs from the branch (§8.3); fixes from their reports; merge after two Macs pass (§8.7) | docs, `site/` | §8.7 |
+
+Sizes and sessions: parts 1-4 are Python (~1,800 lines with tests), part 5 Swift (~250) and setup (~200), parts 6-8
+installer, wizard and docs. About 6-8 sessions in all, as estimated; part 1 is the first.
 
 ## 1. The launcher app (the permission answer the owner chose, option 3)
 
@@ -144,9 +194,9 @@ function and no caller changes.
 |---|---|
 | `hands/apps.py` (behind P0's `_installed_apps`, `_launch`, `_quit`) | apps from `/Applications`, `~/Applications`, `/System/Applications` (`*.app`, name and bundle id from `Info.plist`), in place of XDG entries; open with `open -b <bundle id>`; close with AppleScript `quit` or the windows' close buttons; Mac aliases ("finder", "terminal" → Terminal or iTerm, "vs code" → Visual Studio Code). ~100 lines |
 | `core/paths.py` | `runtime_dir()` on a Mac: `$TMPDIR/jarvis` (private to you, emptied at restart, short enough for socket paths' 104-character limit). `~/.jarvis` stays the data folder on every system |
-| Chrome profiles and native-messaging hosts | `~/Library/Application Support/Google/Chrome` (and `…/NativeMessagingHosts`) behind P0's `chrome_dir()` and `native_hosts_dirs()` |
+| Chrome profiles and native-messaging hosts | `~/Library/Application Support/Google/Chrome` (and `…/NativeMessagingHosts`) from `paths.browser_dir()` / `hosts_dir()` (built in part 1) |
 | Chrome flags (F119, `chrome-flags.conf`) | Linux's Chrome launcher reads that file; on a Mac flags are only given when Chrome starts, so Jarvis starts Chrome with them when it opens Chrome itself |
-| Browser bridge (OBU) | the pinned `open-browser-use` package must have a macOS build. If it doesn't, the bridge is unavailable on Mac (WhatsApp still works through its own extension) until one exists or is built from source. Checked first in P3 |
+| Browser bridge (OBU) | the pinned `open-browser-use` 1.1.0 package has `darwin-arm64` and `darwin-amd64` builds (checked 2026-12-11): `setup.py` takes the one for the Mac's chip, with the same SHA-512 check |
 | Meet screen share | Chrome's own picker (tab, window, screen) appears; Jarvis clicks Share and says "pick the screen in Chrome's dialog". **Alternative:** a dedicated Chrome profile started with `--auto-select-desktop-capture-source` |
 | The answer reader | the web reader in a Chrome app window (`open -na "Google Chrome" --args --app=…`) |
 | Companion character | the menu-bar icon (§1.2). **Alternative, later:** a small floating window drawn by the launcher (AppKit, ~300 Swift lines) |

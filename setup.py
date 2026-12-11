@@ -35,6 +35,9 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+from jarvis.core import paths as jarvis_paths  # standard library only: Chrome's folder on this system (P3)
+from jarvis.core import platform as jarvis_platform  # standard library only: linux or macos
+
 ROOT = Path(__file__).resolve().parent
 VENV = ROOT / ".venv"
 VENV_PYTHON = VENV / "bin" / "python"
@@ -343,7 +346,7 @@ def undo_desktop() -> None:
 # the extension's ID is fixed by the "key" in extension/jarvis-whatsapp/manifest.json (same on every computer)
 WHATSAPP_EXTENSION_ID = "gfnfolfpbeanjbanjgdkmhebmakfgfai"
 HOST_NAME = "com.jarvis.whatsapp"
-HOST_MANIFEST = Path.home() / ".config" / "google-chrome" / "NativeMessagingHosts" / f"{HOST_NAME}.json"
+HOST_MANIFEST = jarvis_paths.hosts_dir("chrome") / f"{HOST_NAME}.json"
 
 
 def host_manifest() -> dict:
@@ -375,15 +378,16 @@ def undo_whatsapp() -> None:
 
 # ---------- browser control: the open-browser-use program (v1.20, F275, D221) ----------
 
-# pinned: the version Jarvis is built for, and the checksum npm publishes for it. The program inside the package is
-# a plain Linux one, so neither npm nor Node is needed
+# pinned: the version Jarvis is built for, and the checksum npm publishes for it. The package holds a ready program
+# for Linux and for macOS (darwin; checked for P3 on 2026-12-11), so neither npm nor Node is needed
 OBU_URL = "https://registry.npmjs.org/open-browser-use/-/open-browser-use-1.1.0.tgz"
 OBU_SHA512 = "09BRXu+lLzKFxpWWu8a/RbCJRrc4ieY7EBodQXbumgWAPpoMIcvhxF/DqsHVWG4kF/rtaEUsyA1ucZn530ouZA=="
-OBU_ARCH = {"x86_64": "amd64", "aarch64": "arm64"}  # this machine's processor -> its folder in the package
+OBU_ARCH = {"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}  # processor -> its folder (arm64: Apple Silicon)
+OBU_SYSTEMS = {"linux": "linux", "macos": "darwin"}  # this system -> its folder in the package
 OBU_EXTENSION_ID = "bgjoihaepiejlfjinojjfgokghnodnhd"  # the same on every computer (Chrome Web Store)
 OBU_STORE = f"https://chromewebstore.google.com/detail/{OBU_EXTENSION_ID}"
 OBU_HOST = "com.ifuryst.open_browser_use.extension"
-CHROME = Path.home() / ".config" / "google-chrome"
+CHROME = jarvis_paths.browser_dir("chrome")
 OBU_MANIFEST = CHROME / "NativeMessagingHosts" / f"{OBU_HOST}.json"
 
 
@@ -399,7 +403,8 @@ def download_obu(program: Path, arch: str) -> None:
     if base64.b64encode(hashlib.sha512(data).digest()).decode() != OBU_SHA512:
         raise ValueError("the download's checksum doesn't match, so it was not installed")
     with tarfile.open(fileobj=io.BytesIO(data)) as package:
-        content = package.extractfile(f"package/native/linux-{arch}/open-browser-use").read()
+        system = OBU_SYSTEMS[jarvis_platform.system()]
+        content = package.extractfile(f"package/native/{system}-{arch}/open-browser-use").read()
     program.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     unfinished = program.with_name(program.name + ".new")  # moved into place whole: never a half-written program
     unfinished.write_bytes(content)
@@ -425,6 +430,9 @@ def install_browser() -> bool:
     # 1. the program
     if fresh:
         arch = OBU_ARCH.get(platform.machine())
+        if jarvis_platform.system() not in OBU_SYSTEMS:
+            print(f"   browser control is unavailable: no open-browser-use for {jarvis_platform.system()}")
+            return False
         if not arch:
             print(f"   browser control is unavailable: no open-browser-use for a {platform.machine()} processor")
             return False

@@ -11,7 +11,7 @@ import shutil
 import sys
 
 # Tool -> (which build step first needs it, how to install it per package manager). P0 (D301) gave this its shape;
-# only pacman's hints exist yet: P1 adds apt's names, P3 brew's.
+# pacman's hints for Linux, Homebrew's for a Mac (P3); P1 adds apt's names.
 TOOLS_ON_ARCH = {
     "uv": ("v1.1", "already used to run Jarvis"),
     "secret-tool": ("v1.1", "pacman -S libsecret  (stores API keys in the keyring)"),
@@ -32,6 +32,17 @@ TOOLS_ON_ARCH = {
     "tesseract": ("v1.11", "pacman -S tesseract tesseract-data-eng"),
 }
 TOOLS = {name: (step, {"pacman": hint}) for name, (step, hint) in TOOLS_ON_ARCH.items()}
+# On a Mac (P3, D303) only what Homebrew or Apple adds: osascript, screencapture, pmset, caffeinate and pbcopy come
+# with macOS itself, and none of the Linux tools above is used there.
+TOOLS_ON_MAC = {
+    "uv": ("v1.1", "brew install uv"),
+    "claude": ("v1.12", "Claude Code CLI"),
+    "tesseract": ("v1.11", "brew install tesseract"),
+    "blueutil": ("v1.45", "brew install blueutil  (Bluetooth on and off)"),
+    "SwitchAudioSource": ("v1.45", "brew install switchaudio-osx  (headphones or speakers)"),
+    "swiftc": ("v1.45", "xcode-select --install  (builds the launcher app)"),
+}
+MAC_TOOLS = {name: (step, {"brew": hint}) for name, (step, hint) in TOOLS_ON_MAC.items()}
 MANAGERS = {"arch": "pacman", "debian": "apt", "ubuntu": "apt", "macos": "brew"}  # distro -> its package manager
 
 
@@ -72,9 +83,19 @@ def omarchy() -> bool:
     return shutil.which("omarchy-shell") is not None
 
 
+def mac_version() -> str:
+    """The macOS version ("14.5"), '' on any other system."""
+    return _platform.mac_ver()[0] if system() == "macos" else ""
+
+
+def wanted() -> dict:
+    """The tools Jarvis uses on this system -> (the build step that first needs it, install hints per manager)."""
+    return MAC_TOOLS if system() == "macos" else TOOLS
+
+
 def install_hint(name: str) -> str:
     """How to install the tool `name` on this system's package manager, or a plain sentence when unknown yet."""
-    hints = TOOLS[name][1]
+    hints = wanted()[name][1]
     return hints.get(MANAGERS.get(distro(), "pacman"), "") or f"install {name} with your package manager"
 
 
@@ -88,6 +109,8 @@ def detect() -> dict:
         "omarchy": omarchy(),
         "os": _platform.system(),
         "kernel": _platform.release(),
+        "machine": _platform.machine(),  # x86_64, aarch64; arm64 on Apple Silicon
+        "mac_version": mac_version(),
         "python": sys.version.split()[0],
         "desktop": os.environ.get("XDG_CURRENT_DESKTOP", "") or "unknown",
         "wayland": bool(os.environ.get("WAYLAND_DISPLAY")),
@@ -97,8 +120,8 @@ def detect() -> dict:
 
 
 def tools() -> dict[str, str | None]:
-    """Each tool in TOOLS -> its full path, or None if it is not installed."""
-    return {name: shutil.which(name) for name in TOOLS}
+    """Each tool this system needs (wanted()) -> its full path, or None if it is not installed."""
+    return {name: shutil.which(name) for name in wanted()}
 
 
 def uinput_writable() -> bool:

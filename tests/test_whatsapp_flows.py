@@ -552,6 +552,8 @@ def test_whatsapp_closed_while_watching_is_opened_again_after_a_while(monkeypatc
     monkeypatch.setattr(whatsapp_window, "open_at_start", fake_open)
     monkeypatch.setattr(whatsapp_window.time, "time", lambda: clock["now"])
     monkeypatch.setattr(whatsapp_window, "REOPENED", {"at": 0.0, "gone": 0.0})
+    # F384: never quiet hours, whatever the real clock says (the test failed when run after 23:00)
+    monkeypatch.setattr(community, "in_quiet_hours", lambda settings, hour, minute: False)
     setup_groups()
     community.set_periodic(True, 5)
     reopen = lambda: asyncio.run(whatsapp_window.reopen_if_closed(Conv()))  # noqa: E731

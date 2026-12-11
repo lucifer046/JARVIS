@@ -12,7 +12,7 @@ from pathlib import Path
 
 import tomlkit
 
-from jarvis.core import paths
+from jarvis.core import paths, platform
 
 # Every setting Jarvis knows, with its default. New steps add their own section here.
 # v1.36 (D198): the proactive kinds of part 2 of the proactive Jarvis (screen is left out: off unless you add it)
@@ -403,7 +403,7 @@ def set_secret(name: str, value: str) -> None:
 
 
 def secret(name: str) -> str | None:
-    """An API key, looked up in this order: environment, system keyring, secrets.env."""
+    """An API key, looked up in this order: environment, system keyring (the Keychain on a Mac), secrets.env."""
     if os.environ.get(name):
         return os.environ[name]
     value = _from_keyring(name)
@@ -418,13 +418,18 @@ def secrets_file_is_private() -> bool:
     return not file.exists() or (file.stat().st_mode & 0o077) == 0
 
 
+def _keyring_command(name: str) -> list[str]:
+    """The command that prints one key from the system keyring: secret-tool on Linux; on a Mac (P3) the login
+    Keychain, where `security add-generic-password -s jarvis -a NAME -w` stores one."""
+    if platform.system() == "macos":
+        return ["security", "find-generic-password", "-s", "jarvis", "-a", name, "-w"]
+    return ["secret-tool", "lookup", "service", "jarvis", "key", name]
+
+
 def _from_keyring(name: str) -> str | None:
-    """Look the key up in the system keyring (secret-tool). None if missing or no keyring."""
+    """Look the key up in the system keyring. None if missing or no keyring."""
     try:
-        result = subprocess.run(
-            ["secret-tool", "lookup", "service", "jarvis", "key", name],
-            capture_output=True, text=True, timeout=3, check=False,
-        )
+        result = subprocess.run(_keyring_command(name), capture_output=True, text=True, timeout=3, check=False)
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return None
     return result.stdout.strip() or None

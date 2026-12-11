@@ -23,10 +23,10 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from jarvis.core import config
+from jarvis.core import config, paths
 
-# browser -> its folder under ~/.config (Chrome, Chromium, Brave: the three browser.md §4 names)
-FOLDERS = {"chrome": "google-chrome", "chromium": "chromium", "brave": "BraveSoftware/Brave-Browser"}
+# Chrome, Chromium, Brave: the three browser.md §4 names. Their folders come from core/paths.py browser_dir()
+# (under ~/.config on Linux, under ~/Library/Application Support on a Mac, P3)
 LABELS = {"chrome": "Chrome", "chromium": "Chromium", "brave": "Brave"}
 OBU_ID = "bgjoihaepiejlfjinojjfgokghnodnhd"  # the Open Browser Use extension's id
 
@@ -46,15 +46,15 @@ class Profile:
 
 
 def config_home() -> Path:
-    """~/.config (or $XDG_CONFIG_HOME)."""
+    """~/.config (or $XDG_CONFIG_HOME): where Linux's Chrome launcher reads chrome-flags.conf."""
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 
 
 def every() -> list[Profile]:
     """Every profile of every installed Chromium browser, in the browser's own order."""
     found = []
-    for browser, folder in FOLDERS.items():
-        root = config_home() / folder
+    for browser in LABELS:
+        root = paths.browser_dir(browser)
         try:
             state = json.loads((root / "Local State").read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -80,7 +80,7 @@ def holding(title: str) -> Profile | None:
     if not wanted:
         return None
     best: tuple[float, Profile] | None = None
-    root = config_home() / FOLDERS["chrome"]
+    root = paths.browser_dir("chrome")
     for profile in (p for p in every() if p.browser == "chrome"):
         try:
             # Chrome names the files by time: the last one is the session in use (older ones are kept a while)
@@ -99,7 +99,7 @@ CHROME_EPOCH_S = 11_644_473_600  # Chrome counts time from 1601, in microseconds
 def history(profile: Profile, words: str, limit: int = 10) -> list[tuple[float, str, str]]:
     """The pages of a profile's history whose title or address holds every word, newest visit first, each page once.
     Chrome keeps the file locked while it runs, so a private copy is read and deleted at once (a few milliseconds)."""
-    source = config_home() / FOLDERS[profile.browser] / profile.directory / "History"
+    source = paths.browser_dir(profile.browser) / profile.directory / "History"
     if not source.exists():
         return []
     # the words are data: bound as parameters, with LIKE's own wildcards escaped
@@ -126,7 +126,7 @@ def webmcp_off(profile: Profile) -> bool:
     """Has the owner turned off Open Browser Use's WebMCP scripts in this profile? (F95: they load into every page
     you open unless the switch is false.) Read from the extension's own storage files without opening them as a
     database: the newest record for the key is looked at. False when the switch was never set (= on)."""
-    folder = config_home() / FOLDERS[profile.browser] / profile.directory / "Local Extension Settings" / OBU_ID
+    folder = paths.browser_dir(profile.browser) / profile.directory / "Local Extension Settings" / OBU_ID
     data = b"".join(f.read_bytes() for f in sorted(folder.glob("*.l*"), key=lambda f: f.stat().st_mtime)
                     if f.suffix in (".log", ".ldb")) if folder.is_dir() else b""
     at = data.rfind(WEBMCP_KEY)
@@ -190,7 +190,7 @@ def debugger_extensions(profile: Profile) -> list[str]:
     """Names of the extensions in this profile whose manifest asks for the `debugger` permission. With the flag on,
     Chrome no longer warns when any of these attaches, so doctor lists them for the owner to look over."""
     names = []
-    for manifest in sorted((config_home() / FOLDERS[profile.browser] / profile.directory / "Extensions")
+    for manifest in sorted((paths.browser_dir(profile.browser) / profile.directory / "Extensions")
                            .glob("*/*/manifest.json")):
         try:
             data = json.loads(manifest.read_text(encoding="utf-8"))
