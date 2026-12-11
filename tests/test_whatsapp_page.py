@@ -59,7 +59,8 @@ def with_page(steps):
                                     PAGE.as_uri()], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             port_file = profile / "DevToolsActivePort"
-            for _ in range(100):  # Chrome writes its port here once it listens
+            # Chrome writes its port here once it listens: up to 30 s (a busy CI runner took over 10 s, 12-12)
+            for _ in range(300):
                 if port_file.exists() and port_file.read_text().strip():
                     break
                 await asyncio.sleep(0.1)
