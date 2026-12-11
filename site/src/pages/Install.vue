@@ -1,4 +1,4 @@
-<!-- The Install page (/install): the whole install guide, step by step, and running Jarvis from a clone. The words follow README.md: when its setup changes, change this page in the same commit (tests/test_site.py checks the install command). -->
+<!-- The Install page (/install): the whole install guide, step by step, the macOS beta for testers (v1.45), and running Jarvis from a clone. The words follow README.md: when its setup changes, change this page in the same commit (tests/test_site.py checks the install command). -->
 <template>
 <!-- ---------- install guide ---------- -->
 <section class="block page-top" id="install">
@@ -127,6 +127,63 @@ tailscale ip -4                              # your PC's Tailscale address, 100.
 sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale</code></pre><button class="copy" type="button">Copy</button></div>
         </details>
         <p class="check"><b>Check</b> the phone is listed under Paired phones with a lit light, and the app shows Jarvis's state.</p></div>
+    </li>
+  </ol>
+</section>
+
+<!-- ---------- macOS beta: testers only (v1.45; the README's "macOS beta" part, keep the two in step) ---------- -->
+<section class="block" id="macos">
+  <p class="eyebrow">macOS · beta</p>
+  <h2>For testers only. Not tested on a real Mac yet.</h2>
+  <p class="caution"><b>Beta</b> Jarvis on macOS is being built now and is under testing: so far it was checked only on
+    a fake Mac in the automated tests, and Jarvis itself (voice, the brain, the character) doesn't run on a Mac yet.
+    Install this only to test the macOS parts built so far and send back a report, on a Mac you don't mind testing
+    on. Every step that changes something asks first and puts it back.</p>
+  <div class="panel needs">
+    <div class="panel-head"><span>What is tested now</span><span class="tag warn">testing only</span></div>
+    <ul class="cols">
+      <li>The Mac's folders, tools and Keychain</li>
+      <li>Windows: focus, move, maximize, minimise</li>
+      <li>Typing in any language, the pointer</li>
+      <li>Pictures of the screen</li>
+      <li>Volume, music players, brightness</li>
+      <li>Wi-Fi, Bluetooth, the lock, battery and memory</li>
+    </ul>
+  </div>
+  <p class="sub">You'll need a Mac with macOS 13 or newer and <a href="https://brew.sh">Homebrew</a>. About 15 minutes, all in Terminal.</p>
+  <ol class="steps">
+    <li class="step"><span class="n">1</span>
+      <div><h3>The tools</h3>
+        <div class="cmd"><pre><code>brew install uv git blueutil switchaudio-osx</code></pre><button class="copy" type="button">Copy</button></div></div>
+    </li>
+    <li class="step"><span class="n">2</span>
+      <div><h3>The test code, from its own branch</h3>
+        <div class="cmd"><pre><code>git clone -b platforms-macos https://<wbr>github.com/<wbr>lucifer046/<wbr>JARVIS.git jarvis-test && cd jarvis-test && uv sync</code></pre><button class="copy" type="button">Copy</button></div>
+        <p class="note">The branch is never the release: installs of Jarvis on Linux don't get it.</p></div>
+    </li>
+    <li class="step"><span class="n">3</span>
+      <div><h3>The read-only report</h3>
+        <div class="cmd"><pre><code>uv run python usertests/macos.py --report</code></pre><button class="copy" type="button">Copy</button></div>
+        <p>It changes nothing on the Mac; the first run installs the libraries.</p></div>
+    </li>
+    <li class="step"><span class="n">4</span>
+      <div><h3>Two permissions for Terminal</h3>
+        <p>System Settings → Privacy &amp; Security → <b>Accessibility</b> and <b>Screen Recording</b>: switch Terminal on.
+          Quit Terminal, open it again, <code>cd jarvis-test</code> and run the report again.</p></div>
+    </li>
+    <li class="step"><span class="n">5</span>
+      <div><h3>The live steps</h3>
+        <div class="cmd"><pre><code>uv run python usertests/macos.py --live</code></pre><button class="copy" type="button">Copy</button></div>
+        <p>Each says what it will do and asks first, checks itself, asks what you saw, and puts everything back.
+          Wi-Fi off, Bluetooth off and the screen lock ask twice; skip any you don't want. Type <code>q</code> to stop.</p></div>
+    </li>
+    <li class="step"><span class="n">6</span>
+      <div><h3>Send back the report</h3>
+        <p>Open a <a href="https://github.com/lucifer046/JARVIS/issues">GitHub issue</a> titled "macOS test" with
+          <code>macos-report.txt</code> (in <code>jarvis-test</code>). It holds the macOS version, the chip and each
+          check's result, never a name, window title, network or picture: read it first. Then clean up with
+          <code>cd .. &amp;&amp; rm -rf jarvis-test</code>.</p>
+        <p class="check"><b>Check</b> the lines say PASS, or SKIP for a permission you didn't give. A FAIL is a real finding.</p></div>
     </li>
   </ol>
 </section>
