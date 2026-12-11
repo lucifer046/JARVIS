@@ -149,7 +149,8 @@ def test_setup_takes_the_browser_program_for_this_mac(mac, monkeypatch, tmp_path
 # ---------- on a real Mac only (GitHub's macos-latest runner) ----------
 
 @pytest.mark.skipif(not ON_A_MAC, reason="reads the real macOS")
-def test_the_real_mac_is_known():
+def test_the_real_mac_is_known(monkeypatch):
+    monkeypatch.delenv("XDG_RUNTIME_DIR")  # the Mac's own folder, not the test's long one (conftest sets it)
     assert platform.system() == "macos" and platform.distro() == "macos"
     assert platform.mac_version().split(".")[0].isdigit()
     assert engine._ram_gb() > 0

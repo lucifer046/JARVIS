@@ -245,8 +245,9 @@ def test_a_device_change_is_noticed_by_polling(mac, monkeypatch):
 # ---------- on a real Mac only (GitHub's macos-latest runner) ----------
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="reads the real macOS")
-def test_the_real_mac_answers_its_numbers():
+def test_the_real_mac_answers_its_numbers(monkeypatch):
     """Read-only: the real tools answer in the shapes parsed above. Nothing is changed."""
+    monkeypatch.setattr(tools, "EXEC", tools._exec)  # conftest blocks programs; these only read
     assert system.info("memory").startswith("Using ") and system.info("uptime").startswith("Up for ")
     assert system.info("battery")  # a runner may have no battery: then it says so
     assert 0 <= system.numbers()["cpu"] <= 100
@@ -259,6 +260,7 @@ def test_the_real_mac_answers_its_numbers():
 def test_the_testers_report_runs_clean_on_a_fake_mac(mac, monkeypatch, capsys):
     """usertests/macos.py --report on the fake Macs of this file and test_macos_desktop.py: every check answers
     (PASS or a SKIP for a permission), none breaks; and nothing personal goes into its lines."""
+    from jarvis.core import paths as paths_module
     from jarvis.hands import macos
     from tests.test_macos_desktop import FakeMac as DesktopMac
     from usertests import macos as tester
@@ -273,6 +275,9 @@ def test_the_testers_report_runs_clean_on_a_fake_mac(mac, monkeypatch, capsys):
     mac.answers['osascript -e tell application "Spotify" to (name of current track) & "\\n" & '
                 '(artist of current track)'] = "Night Drive\nThe Made Up Band"
     monkeypatch.setattr(tester, "LINES", [])
+    # the socket check measures the Mac's own short temporary folder, not the test's long one (conftest sets it)
+    monkeypatch.delenv("XDG_RUNTIME_DIR")
+    monkeypatch.setattr(paths_module.tempfile, "gettempdir", lambda: "/var/folders/ab/cdefgh/T")
     tester.report()
     lines = tester.LINES
     assert not [line for line in lines if line.startswith("FAIL")], "\n".join(lines)
