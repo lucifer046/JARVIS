@@ -70,11 +70,13 @@ def _media_snapshot(args: dict):
 
 
 def _media_verify(args: dict, _result) -> bool:
-    """For play/pause, the player really is playing/paused now. Skips are trusted (no clear signal)."""
+    """For play/pause, the player really is playing/paused now. Skips are trusted (no clear signal), and so is a
+    player whose state can't be read (a Mac's media keys, P3: "Unknown")."""
     op = args.get("op")
     if op not in ("play", "pause") or tools.DRY_RUN is not None:
         return True
-    return _eventually(lambda: media.status(args["player"]) == ("Playing" if op == "play" else "Paused"))
+    wanted = "Playing" if op == "play" else "Paused"
+    return _eventually(lambda: media.status(args["player"]) in (wanted, "Unknown"))
 
 
 def _media_undo(_args: dict, saved: dict) -> None:

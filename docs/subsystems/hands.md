@@ -116,6 +116,17 @@ this desktop" until P2 ([plan](../planning/platforms/README.md)).
   Pictures come from `screencapture`, scaled and written as PPM, PNG or JPEG with ImageIO. Without the
   Accessibility or Screen Recording permission Jarvis says which one to switch on. Every call into macOS is in the
   small functions at the end of each file, which the tests replace (`tests/test_macos_desktop.py`).
+- **The system on a Mac** (v1.45 part 3): `media.py`, `system.py` and `audio/devices.py` each have a `_mac()`
+  switch that sends their public functions to `hands/macos_media.py`, `hands/macos_system.py` and
+  `audio/macos_audio.py`; the Linux code below it is unchanged. Volume and the microphone's level through
+  AppleScript (the microphone's mute = level 0 and back); Music and Spotify through AppleScript, anything else
+  through the media keys (state "Unknown", which play/pause's check accepts); brightness of the built-in screen
+  through DisplayServices; who has the mic = "an app" (CoreAudio, not while Jarvis records itself); Wi-Fi with
+  `networksetup` (the name needs the Location permission), Bluetooth with `blueutil`; lock = Ctrl+Cmd+Q, sleep
+  `pmset`, shut down and restart through System Events; No-lock = `caffeinate`; battery, memory, uptime, CPU and
+  the top program from `pmset`, `vm_stat`, `sysctl`, `ps`. Hands-free on a Mac's speakers says "plug in
+  headphones" (no echo canceller). Night light, do not disturb, clearing notifications, power profiles and the CPU
+  temperature say unavailable (`tests/test_macos_system.py`).
 
 ## 8c. Fixes 2026-11-21 (BUGS.md F26, F35, F36)
 - **Protected windows (F26):** a terminal whose title says "claude" (a Claude Code session) is never closed by Jarvis

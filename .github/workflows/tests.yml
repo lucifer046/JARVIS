@@ -48,4 +48,4 @@ jobs:
       - name: Install the libraries
         run: uv sync --python 3.13
       - name: The Mac tests
-        run: uv run pytest -q tests/test_macos.py tests/test_macos_desktop.py
+        run: uv run pytest -q tests/test_macos.py tests/test_macos_desktop.py tests/test_macos_system.py

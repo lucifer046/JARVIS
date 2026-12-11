@@ -15,6 +15,9 @@ Jarvis loads PipeWire's WebRTC echo canceller (`module-echo-cancel`, not saved i
 makes its sink and source the defaults, so everything you hear — music, videos, Jarvis's own voice —
 is removed from what the mic hears. The defaults it replaced are saved in the runtime folder and put
 back when hands-free stops; after a crash, the next start puts them back (`cleanup()`).
+
+On a Mac (P3) the devices come from audio/macos_audio.py (`_MAC` below). It has no echo canceller Jarvis can load,
+so hands-free there needs headphones (services/handsfree.py says so); sleep and wake will come from the Jarvis app.
 """
 
 import asyncio
@@ -23,7 +26,7 @@ import json
 import os
 import subprocess
 
-from jarvis.core import log, paths
+from jarvis.core import log, paths, platform
 
 logger = log.get("audio")
 TIMEOUT_S = 5
@@ -42,14 +45,27 @@ def _pactl(*args: str) -> str:
     return done.stdout
 
 
+def _mac():
+    """audio/macos_audio.py on a Mac (P3), else None: Linux runs the code below, as before."""
+    if platform.system() != "macos":
+        return None
+    from jarvis.audio import macos_audio
+
+    return macos_audio
+
+
 def defaults() -> tuple[str, str]:
-    """(default sink, default source) as PipeWire names."""
+    """(default sink, default source) as PipeWire names (a Mac's device names there)."""
+    if mac := _mac():
+        return mac.defaults()
     info = json.loads(_pactl("-f", "json", "info"))
     return info.get("default_sink_name", ""), info.get("default_source_name", "")
 
 
 def output_kind(sink: str) -> str:
     """'headphones' (no echo cancelling needed) or 'speakers'. Unknown counts as speakers (the safe side)."""
+    if mac := _mac():
+        return mac.kind(sink)
     found = next((s for s in json.loads(_pactl("-f", "json", "list", "sinks")) if s.get("name") == sink), None)
     props = (found or {}).get("properties", {})
     words = " ".join([sink, str((found or {}).get("active_port") or ""), str(props.get("device.form_factor") or ""),
@@ -68,8 +84,11 @@ def media_playing() -> bool:
 
     Counts playback streams that are running (not paused) and belong to a real program. Filter chains
     such as your "studio" EQ effects and echo-cancel streams have no program and are skipped; so is
-    Jarvis's own voice (this process).
+    Jarvis's own voice (this process). On a Mac: no. Hands-free runs there only with headphones (no echo
+    canceller), so nothing that plays can reach the microphone and be taken for your "yes".
     """
+    if _mac():
+        return False
     own = os.getpid()
     for stream in json.loads(_pactl("-f", "json", "list", "sink-inputs")):
         pid = str(stream.get("properties", {}).get("application.process.id") or "")
@@ -80,6 +99,8 @@ def media_playing() -> bool:
 
 def is_bluetooth(source: str) -> bool:
     """Is this mic a Bluetooth headset's? (Opening one drops the headset to call quality, D57.)"""
+    if mac := _mac():
+        return mac.is_bluetooth(source)
     return source.startswith("bluez_")
 
 
@@ -146,7 +167,9 @@ def _restore(saved: tuple[str, str] | None, module: str) -> None:
 
 
 def cleanup() -> None:
-    """At start: a canceller left by a crash is removed and your defaults are put back."""
+    """At start: a canceller left by a crash is removed and your defaults are put back (nothing to do on a Mac)."""
+    if _mac():
+        return
     file = _saved_file()
     if file.exists():
         with contextlib.suppress(ValueError, OSError):
@@ -164,8 +187,11 @@ async def watch_devices(on_change) -> None:
     """Call `on_change()` (a coroutine function) when the default devices may have changed.
 
     `pactl subscribe` streams one line per event; events come in bursts, so they are gathered for
-    0.5 s first. If pactl stops (PipeWire restarted), it is started again after 5 s.
+    0.5 s first. If pactl stops (PipeWire restarted), it is started again after 5 s. A Mac's are polled.
     """
+    if mac := _mac():
+        await mac.watch(on_change)
+        return
     while True:
         try:
             proc = await asyncio.create_subprocess_exec("pactl", "subscribe", stdout=asyncio.subprocess.PIPE,
@@ -196,7 +222,10 @@ async def _drain_for(proc, seconds: float) -> None:
 
 
 async def watch_sleep(on_sleep, on_wake) -> None:
-    """Call `on_sleep()` before the laptop sleeps and `on_wake()` after it wakes (logind's PrepareForSleep)."""
+    """Call `on_sleep()` before the laptop sleeps and `on_wake()` after it wakes (logind's PrepareForSleep). A Mac
+    has no logind: the Jarvis app forwards sleep and wake there (P3 part 5)."""
+    if _mac():
+        return
     args = ["gdbus", "monitor", "--system", "--dest", "org.freedesktop.login1",
             "--object-path", "/org/freedesktop/login1"]
     while True:
