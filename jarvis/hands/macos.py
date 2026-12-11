@@ -300,6 +300,12 @@ def _capture(args: list[str], file, scale, fmt, quality: int, saving: bool, poin
         _image(raw, str(file), size, fmt, quality)
 
 
+def permissions() -> dict:
+    """Which of the two window permissions Jarvis's process has: accessibility (windows, keys, clicks) and
+    screen_recording (window titles, pictures). For the testers' report and `doctor` (no window names)."""
+    return {"accessibility": macos_input.ax_trusted(), "screen_recording": _screen_trusted()}
+
+
 def pick_area() -> tuple:
     """Dragging a box to choose an area isn't available on a Mac yet (screencapture's own picker returns a picture,
     not the box)."""
@@ -333,12 +339,13 @@ def _window_list(everything: bool) -> list[dict]:
                                               Quartz.kCGNullWindowID) or []
     bundles: dict = {}
     found = []
-    for info in infos:
+    for entry in infos:
+        info = dict(entry)  # the window server's dictionaries as plain Python ones
         pid = int(info.get("kCGWindowOwnerPID", 0))
         if pid not in bundles:
             app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
             bundles[pid] = str((app.bundleIdentifier() if app else None) or info.get("kCGWindowOwnerName") or "")
-        bounds = info.get("kCGWindowBounds") or {}
+        bounds = dict(info.get("kCGWindowBounds") or {})
         found.append({"id": int(info.get("kCGWindowNumber", 0)), "app": bundles[pid],
                       "title": str(info.get("kCGWindowName") or ""), "pid": pid,
                       "box": (bounds.get("X", 0), bounds.get("Y", 0), bounds.get("Width", 0), bounds.get("Height", 0)),
@@ -361,6 +368,13 @@ def _activate(pid: int) -> None:
     app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
     if app is not None:
         app.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
+
+
+def _screen_trusted() -> bool:
+    """Has Jarvis's process the Screen Recording permission? (Asking never shows macOS's question.)"""
+    import Quartz
+
+    return bool(Quartz.CGPreflightScreenCaptureAccess())
 
 
 def _ax_windows(pid: int) -> list:
@@ -395,9 +409,9 @@ def _ax_set(element, attribute: str, value) -> bool:
     import Quartz
 
     if attribute == "AXPosition":
-        value = ApplicationServices.AXValueCreate(ApplicationServices.kAXValueCGPointType, Quartz.CGPoint(*value))
+        value = ApplicationServices.AXValueCreate(ApplicationServices.kAXValueCGPointType, Quartz.CGPointMake(*value))
     elif attribute == "AXSize":
-        value = ApplicationServices.AXValueCreate(ApplicationServices.kAXValueCGSizeType, Quartz.CGSize(*value))
+        value = ApplicationServices.AXValueCreate(ApplicationServices.kAXValueCGSizeType, Quartz.CGSizeMake(*value))
     return ApplicationServices.AXUIElementSetAttributeValue(element, attribute, value) == 0
 
 

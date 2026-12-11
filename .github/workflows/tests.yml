@@ -49,3 +49,5 @@ jobs:
         run: uv sync --python 3.13
       - name: The Mac tests
         run: uv run pytest -q tests/test_macos.py tests/test_macos_desktop.py tests/test_macos_system.py
+      - name: The testers' report on a real Mac (read only; no permissions on a runner, so those checks SKIP)
+        run: uv run python usertests/macos.py --report && cat macos-report.txt

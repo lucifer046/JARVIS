@@ -86,6 +86,11 @@ def type_text(text: str) -> None:
         _post_text(chunk)
 
 
+def ax_trusted() -> bool:
+    """Has Jarvis's process the Accessibility permission? (For the testers' report and `doctor`.)"""
+    return _ax_trusted()
+
+
 def need_access() -> None:
     """Without the Accessibility permission macOS drops Jarvis's events without a word: say so instead."""
     if not _ax_trusted():

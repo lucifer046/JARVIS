@@ -61,7 +61,7 @@ say so.
 | **4. Apps and the browser** | `.app` bundles, `open -b`, AppleScript quit, Mac aliases (§5); WhatsApp "out of sight" opened minimised (`apps.open_app` with a far workspace, §3); choosing an area for a screenshot; Chrome started with its flags; the reader as a Chrome app window; Meet share: Jarvis clicks Share and you pick; presence from the lock state | `hands/apps.py`, `browser/*`, `ipc/reader.py` | "open Safari", "close Notes", the reader and a Meet share work in fakes |
 | **5. The launcher** | `macos/launcher/` (Swift, `Info.plist`; a new top-level folder, decision recorded): starts and restarts Python, menu-bar icon and menu, global talk keys, sleep and wake, notifications, Login Item; the local signing certificate; `setup.py` builds, signs and places `~/Applications/Jarvis.app`; `jarvis restart` / `status` without systemd | `macos/launcher/`, `setup.py`, `jarvis/cli.py`, `main.py` | `swiftc` compiles on the CI Mac; a rebuilt launcher keeps its signature identity |
 | **6. Install, update, uninstall** | `install.sh`: the branching and the `brew` path, bash 3.2 safe (§6); `update.py` rebuilds the launcher only when `macos/launcher/` changed; `uninstall.sh` on a Mac; the web UI built with Homebrew's Node | `install.sh`, `update.py`, `uninstall.sh`, `setup.py` | `install.sh --dry-run` on the CI Mac prints the Mac path; on Arch the same commands as before (a test) |
-| **7. First run and the testers' report** | `doctor` and the first-run wizard show each permission (§1.3) and open its System Settings page; `usertests/macos.py --report` (§8.5) | `jarvis/firstrun.py`, `usertests/macos.py` | the report runs on the CI Mac (permissions "not given" there) |
+| **7. First run and the testers' report** | `doctor` and the first-run wizard show each permission (§1.3) and open its System Settings page; `usertests/macos.py --report` (§8.5; a first version for parts 1-3 was built early, 2026-12-12, §8.8, and grows with each part) | `jarvis/firstrun.py`, `usertests/macos.py` | the report runs on the CI Mac (permissions "not given" there) |
 | **8. Docs, website, testers** | everything in §10; a friend installs from the branch (§8.3); fixes from their reports; merge after two Macs pass (§8.7) | docs, `site/` | §8.7 |
 
 Sizes and sessions: parts 1-4 are Python (~1,800 lines with tests), part 5 Swift (~250) and setup (~200), parts 6-8
@@ -259,6 +259,38 @@ The owner has no Mac; friends who have one test P3. They can only get the code f
    tester's Mac is left as it was (Homebrew packages stay; they say so).
 7. **Done means:** two testers on two different Macs (one Apple Silicon; Intel if one is available) pass the report
    and the spoken checks, and a launcher rebuild keeps its permissions. Then the branch is merged to `main`.
+
+### 8.8 Testing parts 1-3 now, before the installer (2026-12-12)
+
+The installer (part 6) and the Jarvis app (part 5) don't exist yet, so Jarvis itself doesn't run on a Mac. What
+is built so far (the Mac's places and tools, windows, typing, the pointer, pictures, volume, players, brightness,
+Wi-Fi, Bluetooth, power and the numbers) is tested with `usertests/macos.py`, from Terminal, in about 15 minutes.
+For the tester, step by step:
+
+1. **What you need:** a Mac with macOS 13 or newer, and [Homebrew](https://brew.sh). Nothing is installed
+   outside one folder, except four small Homebrew tools.
+2. **Tools:** `brew install uv git blueutil switchaudio-osx`
+3. **The code:** `git clone -b platforms-macos https://github.com/lucifer046/JARVIS.git jarvis-test`, then
+   `cd jarvis-test`, then `uv sync` (it fetches Python 3.13 if the Mac doesn't have it).
+4. **The read-only report:** `uv run python usertests/macos.py --report`. The first run installs the libraries
+   (a minute or two). It changes nothing on the Mac; one check downloads the browser bridge into a temporary
+   folder and starts it once, to see whether macOS lets it run.
+5. **Permissions:** System Settings, Privacy & Security: under **Accessibility** and **Screen Recording** switch
+   **Terminal** on (add it with + if it isn't listed). Quit Terminal and open it again, `cd jarvis-test`, and run
+   the report again: the permissions line should say yes twice, and the picture check should run.
+6. **The live steps:** `uv run python usertests/macos.py --live` (`--list` shows them). Each says what it will do
+   and asks first; it then checks itself and asks what you saw, and puts everything back. macOS asks once whether
+   Terminal may control TextEdit: allow it. Step 9 (switching desktops) needs two desktops in Mission Control and
+   the "Switch to Desktop 1/2" shortcuts switched on (System Settings, Keyboard, Keyboard Shortcuts, Mission
+   Control); otherwise answer no. Steps 11-13 turn Wi-Fi off, Bluetooth off (a Bluetooth keyboard or mouse stops
+   for five seconds) and lock the screen: each asks twice; skip any you don't want. Typing `q` stops the run.
+7. **Send back** `macos-report.txt` (in `jarvis-test`): read it first; it holds the macOS version, the chip, each
+   check's PASS / FAIL / SKIP with its error, timings, and your answers. No names, titles, networks or pictures.
+8. **Clean up:** `cd .. && rm -rf jarvis-test`; switch Terminal off again in Privacy & Security if you like;
+   `brew uninstall blueutil switchaudio-osx` if you don't use them.
+
+What a FAIL means is in its line (the error's own text). The checks are tested on a fake Mac on every change
+(`tests/test_macos*.py`, also on GitHub's Mac runner), so a FAIL on a real Mac is a real finding.
 
 ## 9. Pros, cons, what is lost, alternatives
 

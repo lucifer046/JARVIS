@@ -252,3 +252,32 @@ def test_the_real_mac_answers_its_numbers():
     assert 0 <= system.numbers()["cpu"] <= 100
     level, _muted = media.audio()
     assert 0 <= level <= 100
+
+
+# ---------- the testers' report (usertests/macos.py) ----------
+
+def test_the_testers_report_runs_clean_on_a_fake_mac(mac, monkeypatch, capsys):
+    """usertests/macos.py --report on the fake Macs of this file and test_macos_desktop.py: every check answers
+    (PASS or a SKIP for a permission), none breaks; and nothing personal goes into its lines."""
+    from jarvis.hands import macos
+    from tests.test_macos_desktop import FakeMac as DesktopMac
+    from usertests import macos as tester
+
+    DesktopMac().install(monkeypatch)
+    monkeypatch.setattr(macos, "_screen_trusted", lambda: False)  # pictures: a SKIP, as without the permission
+    monkeypatch.setattr(macos_audio, "_switch", lambda direction: {"output": "Rekha's AirPods",
+                                                                    "input": "MacBook Pro Microphone"}[direction])
+    monkeypatch.setattr(macos_audio, "input_running", lambda: False)
+    monkeypatch.setattr(macos_media, "_display_brightness", lambda: 0.5)
+    monkeypatch.setattr(tester, "_bridge", lambda: "darwin-arm64 (not downloaded in a test)")
+    mac.answers['osascript -e tell application "Spotify" to (name of current track) & "\\n" & '
+                '(artist of current track)'] = "Night Drive\nThe Made Up Band"
+    monkeypatch.setattr(tester, "LINES", [])
+    tester.report()
+    lines = tester.LINES
+    assert not [line for line in lines if line.startswith("FAIL")], "\n".join(lines)
+    assert any("desktop backend: macos" in line for line in lines)
+    assert any(line.startswith("SKIP") and "pictures" in line for line in lines)
+    report = "\n".join(lines)
+    for private in ("Campus Guest", "Rekha", "AirPods", "Shopping", "Inbox", "Google Chrome Helper", "Night Drive"):
+        assert private not in report  # a network, a person's device, window titles, a program's name
