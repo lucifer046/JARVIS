@@ -91,8 +91,8 @@ Actions: `actions/desktop.py` (families A, B), `actions/system.py` (C–G) and `
 ## 8e. The desktop layer (v1.44, D301, platforms P0)
 Every caller talks to the window system through `hands/desktop.py`, never `hands/hyprland.py`. `desktop.*` forwards
 to the backend picked once (`desktop.backend` = auto: Hyprland's signature first, then GNOME, then macOS; nothing
-found: Hyprland). Only the Hyprland backend exists; GNOME and macOS answer "isn't available on this desktop" until
-P2 and P3 ([plan](../planning/platforms/README.md)).
+found: Hyprland). Two backends exist: Hyprland and macOS (P3 part 2, D303); GNOME answers "isn't available on
+this desktop" until P2 ([plan](../planning/platforms/README.md)).
 - **Windows and workspaces:** `windows`, `active`, `find`, `focus`, `close`, `window_state`, `go_to_workspace`,
   `move_to_workspace`, `bring_forward` (shows a scratchpad first), `place`, `place_next` (a window rule for the
   next window of an app), `hide_scratchpad`, `own_windows` (Jarvis's own, which `windows()` leaves out).
@@ -106,6 +106,16 @@ P2 and P3 ([plan](../planning/platforms/README.md)).
   notifications, power profiles, a look at another workspace, the companion overlay and the Quickshell reader.
 - **Typing and the clipboard:** `keymouse`'s four helpers are its only program calls; `keymouse.primary()` is the
   app shortcut key (ctrl; Cmd on a Mac), written `f"{primary()}+c"` wherever an app's own shortcut is meant.
+- **On a Mac** (`hands/macos.py`, `hands/macos_input.py`, v1.45): windows from the window server, front to back
+  (the front one counts as the most recent); focus, close, minimise, move and resize through the Accessibility API;
+  maximize fills the screen without the menu bar and the Dock, and a second maximize puts the window back.
+  Workspaces have no names (`current_workspace()` is ''); "workspace N" presses Ctrl+N (Mission Control's "Switch
+  to Desktop N", switched on once); a hidden `special:` workspace becomes a real minimise; moving a window to
+  another Space, float, pin, choosing an area and every `can()` feature say "isn't available on a Mac". Keys, text
+  (any language, emoji too), clicks and the wheel are Quartz events; "cmd"/"command" and "option" are key names.
+  Pictures come from `screencapture`, scaled and written as PPM, PNG or JPEG with ImageIO. Without the
+  Accessibility or Screen Recording permission Jarvis says which one to switch on. Every call into macOS is in the
+  small functions at the end of each file, which the tests replace (`tests/test_macos_desktop.py`).
 
 ## 8c. Fixes 2026-11-21 (BUGS.md F26, F35, F36)
 - **Protected windows (F26):** a terminal whose title says "claude" (a Claude Code session) is never closed by Jarvis
