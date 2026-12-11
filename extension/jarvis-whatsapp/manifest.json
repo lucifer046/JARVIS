@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Jarvis for WhatsApp",
-  "version": "0.1.46",
+  "version": "0.1.47",
   "description": "Lets your Jarvis read and answer the groups of the one WhatsApp community you chose. Talks only to Jarvis on this computer.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2Ay2FUA4V98lJmnK+GogR735Jg4UCYFdo9FElfYyuWlJE3Xe15PPp4R8l3UMQZ4bAky81U9z0u/eFKLDek491vP39xF7eR+7utWmKYLqFuq28QPpxUrJdiApMQPE+rOV+FAHFJyG+ZZLp6PxR6PTuAlIJrAHW4A6N0dKd+8OAf1y6R2pFntrqYjFyrV92YDBOSY8MmTukjyTD83ab/vSZj0ES/Q1Go7O4dbJWjZs/uNIwhHBHmdPj0wvIptVuGvgl/BizmMIGCGuY7a8M9ywsgwujoIxdBzVdgFMYXEiqPx5FzcZkya2jEpz97l9aYeG7o3T22RXwY2fATmNy8wSFwIDAQAB",
   "minimum_chrome_version": "116",

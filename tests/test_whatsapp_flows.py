@@ -157,7 +157,7 @@ def test_check_reads_only_groups_with_news_and_never_sends(monkeypatch, caplog):
     assert "--- new ---" in sent[0] and sent[0].count("[m") == 29
     assert whatsapp.LAST["groups"][0]["items"][0]["message_id"] == "false_x_29"
     # F246: the log says what kinds of items were found (why nothing was sent), with no names or text
-    assert any("29 messages read, 1 items (1 needs_you)" in r.getMessage() for r in caplog.records
+    assert any("29 messages read (29 new), 1 items (1 needs_you)" in r.getMessage() for r in caplog.records
                if r.levelno == logging.INFO)
 
 
@@ -552,6 +552,8 @@ def test_whatsapp_closed_while_watching_is_opened_again_after_a_while(monkeypatc
     monkeypatch.setattr(whatsapp_window, "open_at_start", fake_open)
     monkeypatch.setattr(whatsapp_window.time, "time", lambda: clock["now"])
     monkeypatch.setattr(whatsapp_window, "REOPENED", {"at": 0.0, "gone": 0.0})
+    # F384: never quiet hours, whatever the real clock says (the test failed when run after 23:00)
+    monkeypatch.setattr(community, "in_quiet_hours", lambda settings, hour, minute: False)
     setup_groups()
     community.set_periodic(True, 5)
     reopen = lambda: asyncio.run(whatsapp_window.reopen_if_closed(Conv()))  # noqa: E731

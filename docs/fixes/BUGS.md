@@ -6,6 +6,64 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER, 2026-12-12 00:06 (WhatsApp replies that miss the conversation)
+
+### F385 — Replies by themselves miss what the conversation is about · fixed 2026-12-12
+- **Seen:** Design Team (group 2). 23:53 Asha: "@Neha good work, everyone liked it, keep going"; 23:54 Jarvis replied
+  by itself "thanks Asha, glad everyone liked it" (the praise was for Neha). 00:01 the owner wrote twice in a joke
+  thread; 00:01 Neha: "Waah" to the owner's line; 00:03 Jarvis replied "haha thanks, it was decided yesterday" (a
+  made-up fact, to a reaction, while the owner was in the chat). The owner: it doesn't get the context; it should
+  read the earlier messages, the message it replies to and the replies around it.
+- **Cause:** each check reads only the messages after the newest saved summary (2 and 5 messages here); everything
+  before reaches the sorter only as summaries, and D125 keeps the last 3, which with checks every 1-5 minutes is
+  about 15 minutes, not the hours planned. A reply shows 100 characters of its quote and no link to the message it
+  answers. The rules call any reply to a ME line "for you", say nothing of a message tagging someone else, and no
+  auto limit holds back while the owner is writing in that chat.
+- **What changed (D304):** every check also reads up to 40 messages before the new ones as the conversation so far
+  (the extension's `read` takes `context`; `read_new` marks old and new); summaries are kept for `summary_hours`
+  (default 6, replacing `summary_keep`) and only those older than the messages read go to the sorter, and they stay
+  when the summarised message is missing; each reply is linked to the line it answers, with its thread; new rules
+  (context lines never sorted, a message to someone else is theirs, a reaction to the owner's line needs no reply,
+  no new facts or stories); no auto reply while the owner typed in that chat in the last 10 minutes. With WhatsApp
+  out of sight Chrome draws only the newest 10-20 messages (F130), so the context is often that many.
+- **Files:** `extension/jarvis-whatsapp/content.js` (0.1.47), `jarvis/services/whatsapp_sort.py`,
+  `whatsapp_notes.py`, `whatsapp.py`, `whatsapp_auto.py`, `whatsapp_learn.py`, `jarvis/actions/whatsapp.py`,
+  `jarvis/whatsapp/community.py`, `jarvis/ipc/whatsapp_commands.py`.
+- **Test:** `test_whatsapp_context.py` (6 new), `test_whatsapp_page.py` "a read with context gives the messages
+  before the summary too", `test_whatsapp_notes.py` "rolling summaries sort what is new with the conversation
+  before it".
+
+### F386 — A message that tags someone else got a reply as if it were for the owner · fixed 2026-12-12
+- **Seen:** 23:54 above. **Cause:** the sorting rules never said a message to someone else is for that person.
+- **What changed:** the rule "a message that @mentions or replies to someone else is for that person: never answer,
+  thank or agree in their place", with F385's thread links so the sorter sees who it is for.
+- **Test:** `test_whatsapp_context.py` "the sorter is told who a message is for".
+
+### F387 — A group read picked up messages from another chat · fixed 2026-12-12
+- **Seen:** 12-12 00:09, `usertests/whatsapp.py --read 2`: the first 13 of 53 messages (00:03-00:08, a private
+  conversation) came before the group's own messages of the day before, out of time order.
+- **Cause (likely):** `content.js read()` takes every message row on the page and checks the open chat's name only
+  when it opens it; when the chat on screen changes during the read (the owner using WhatsApp Web), the other
+  chat's rows are read as the group's.
+- **Found:** the window was being used at the time (frames drawn; out of sight it draws none), so the read switched
+  the chat under the owner, who switched back.
+- **What changed:** rows only from the open chat's own message panel; the chat's name checked before and after every
+  scroll; a read whose chat changed fails with "WhatsApp is in use" and the check tries again later. Tried live
+  12-12 00:30 (extension 0.1.47): the same read gave only the group's own messages, in time order.
+- **Files:** `extension/jarvis-whatsapp/content.js`.
+- **Test:** `test_whatsapp_page.py` "a read whose chat changes on screen is thrown away".
+
+## FROM THE TESTS, 2026-12-11 23:00 (a test that read the real clock)
+
+### F384 — The "WhatsApp closed while watching" test fails after 23:00 · fixed 2026-12-11
+- **Seen:** `test_whatsapp_closed_while_watching_is_opened_again_after_a_while` failed in the full run at 23:17, with
+  and without the change being made; it passed earlier the same day.
+- **Cause:** `reopen_if_closed` (F376) rightly does nothing in quiet hours (from 23:00 by default), and the test used
+  the real clock for that check.
+- **What changed:** the test fixes quiet hours off, as the other WhatsApp tests already do. The code was right.
+- **Files:** `tests/test_whatsapp_flows.py`.
+- **Test:** the same test, now at any hour.
+
 ## FROM THE OWNER AND THE LOGS, 2026-12-11 and 2026-12-02/03 (WhatsApp asks again about what was answered)
 
 ### F381 — The hourly round-up asks about a message that was already answered · fixed 2026-12-11

@@ -442,7 +442,8 @@ everyone"), and a way to send messages. So:
   - Claude's `whatsapp` tool op `send`: "reply that …" / "send a message to X saying …" → the daemon finds the
     group and message from the last check → Haiku tidies → the gate reads it back (`whatsapp_reply.direct`).
   - `draft` groups: ready replies offered after the digest; "send all" = one question, or one by one.
-  - `auto` groups (`services/whatsapp_auto.py`): every limit in `actions/whatsapp.py auto_refusal`, no countdown,
+  - `auto` groups (`services/whatsapp_auto.py`): every limit in `actions/whatsapp.py auto_refusal` (F385: also none
+    while the owner typed in that chat in the last 10 minutes, `OWNER_HERE_MIN`), no countdown,
     one spoken report of what was sent ("undo that" takes the last back), the rest offered as drafts; nothing by itself at safety level `ask`.
   - Kill switch "stop WhatsApp" (control word): stops everything, auto groups → draft. Modes: the web UI's
     WhatsApp card (Off / Read only / Drafts / Auto; no Auto for the announcements group), usertest `--mode`.
@@ -517,12 +518,39 @@ everyone"), and a way to send messages. So:
 - Summaries come from other people's messages, so they go to Claude inside the `<untrusted>` block like the messages themselves (§9). Logs name chats by number only.
 - Jarvis may say "from the 2:10 PM summary" when it answers from a saved summary, so the owner knows it did not re-read.
 
-**18.4 Settings added.** `day_start_hour` (0 to 12, default 6), `summary_keep` (2 to 5, default 3). Both validated in `community.py` like `context_messages`.
+**18.4 Settings added.** `day_start_hour` (0 to 12, default 6), `summary_hours` (1 to 24, default 6; D304 replaced
+`summary_keep`, 2 to 5, default 3). Both validated in `community.py` like `context_messages`.
 
 
 **18.5 The chat in focus (F2, as built 2026-11-20).** The chat last read ("what did I miss in X", or a check where only one group had news), opened, sent to or deleted in is "that group" for 10 minutes (`services/whatsapp_reply.py` `set_focus` / `focus_group`, `FOCUS_S`). Claude is told it in each request's snapshot (`orchestrator.focus`; the group's name only, never message text). A delete or a send that names no group goes there; closing the chat forgets it. A declined message outside the reply loop gets "Okay, not sent. What should I change?" and Claude is told it may send the changed words; the loop keeps its own "What should I send instead?".
 
 **18.6 Rolling summaries as built (F10, 2026-11-20).** `services/whatsapp_notes.py`: one JSON file per chat in `~/.jarvis/data/whatsapp-notes/`, named by a hash of the group's key (the folder never shows a name), 0600. A check and "what did I miss" read with `after` = the newest summarised message id (`content.js` stops there and answers `after_found`); the saved summaries go into the sorting request inside `<untrusted>`, and a new summary (its slice's first/last id and time, the summary, up to 5 open items) is saved after sorting, the oldest dropped beyond `summary_keep`. A dry check saves nothing. Rebuild: Claude's `whatsapp` op `refresh` ("refresh that group"; empty group = the chat in focus), a gone summarised message (`after_found` false), or `python run.py ctl whatsapp_forget` (every chat; the daemon command also takes `group`, the exact name; this computer only). Open items go to the sorter as numbered `[w1]` lines (not inside the summaries) and leave every summary once it calls them settled (D302). After a gone summarised message, the messages older than the lost summary's newest one go in as background, before `--- new ---` (F383). Not built: "from the 2:10 PM summary" is said only when nothing is new.
+
+**18.6b The conversation, not only its last lines (F385-F387, D304, 2026-12-12).** D125 kept the last 3
+summaries; with a check every 1-5 minutes each one covered a few messages, so the sorter knew about 15 minutes of
+the chat and replied to the newest line without its thread (it thanked the owner for praise meant for someone
+else, and answered a reaction to the owner's own line with a made-up fact). Now:
+- **Read:** the extension's `read` takes `context`: with `after` it goes on until that many messages up to and
+  including the summarised one are read, and gives them back too. `whatsapp_sort.read_new` splits them itself:
+  after the summarised message = new (`seen: False`); up to `CONTEXT_BEFORE` (40) before = the conversation so far
+  (`seen: True`). The summarised message is found by id, then by words (F307), else the split goes by its time
+  (F383); the summaries are no longer thrown away when it is missing. With WhatsApp out of sight Chrome draws only
+  the newest 10-20 messages (F130), so the context is often that many.
+- **Summaries:** kept by age, `summary_hours` (default 6), at most 40 (`whatsapp_notes.SUMMARY_MAX`); each still
+  covers only its own new messages. Only those older than the messages read go to the sorter (`context(notes,
+  shown)`): the rest is there word for word.
+- **Threads:** a reply is linked to the line it answers among those read, `(replying to [m12]: "…"; thread m3 >
+  m7 > m12)`, by the quote's author and the start of its words (`whatsapp_sort.replied_to`); quotes are kept up
+  to 300 characters.
+- **Rules (the sorter):** the lines before `--- new ---` are context, never sorted; a message that tags or replies
+  to someone else is for them (never answered in their place); a short reaction to a ME line needs no reply; a
+  message ME already answered after is the owner's; a reply answers exactly its message on that thread's topic and
+  adds no fact, reason or story; unsure = no draft, confidence below 0.5.
+- **Auto:** no reply by itself while the owner typed in that chat in the last 10 minutes (`owner_last`, Jarvis's own
+  sends not counted: `whatsapp_learn.by_jarvis`).
+- **One chat only (F387):** `read` takes rows only from the open chat's message panel and checks the chat's name
+  before and after every scroll; when it changes (someone using WhatsApp in that window), the read fails with
+  "WhatsApp is in use" and the check tries again later.
 
 ### 18.7 Fixes 2026-11-21 (BUGS.md F21, F22, F28, F31, F32)
 - The reply loop understands mixed answers: "no, skip the deadlines" drops the reminder offers and goes on;

@@ -29,7 +29,7 @@ class WhatsAppCommands:
         return {"community": settings["community"], "groups": settings["groups"],
                 "periodic": settings["periodic"], "limits": settings["limits"],
                 "always_ask_people": settings["always_ask_people"], "context_messages": settings["context_messages"],
-                "day_start_hour": settings["day_start_hour"], "summary_keep": settings["summary_keep"],
+                "day_start_hour": settings["day_start_hour"], "summary_hours": settings["summary_hours"],
                 "connected": self.whatsapp.connected, "extension": self.whatsapp.hello.get("version", "")}
 
     async def cmd_whatsapp_community(self, args: dict, origin: str) -> dict:
@@ -169,7 +169,7 @@ class WhatsAppCommands:
         logger.info("WhatsApp limits changed (from %s)", origin)  # never the topics or people themselves
         return {"limits": settings["limits"], "always_ask_people": settings["always_ask_people"],
                 "context_messages": settings["context_messages"], "day_start_hour": settings["day_start_hour"],
-                "summary_keep": settings["summary_keep"]}
+                "summary_hours": settings["summary_hours"]}
 
     async def cmd_whatsapp_test(self, args: dict, origin: str) -> dict:
         """op=chat|probe|dry|send|edit|delete|last|reload (name=…, text=…, tags=[…]) try sending on YOUR OWN test chat
