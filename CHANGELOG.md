@@ -11,6 +11,10 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
   changes for you. `python run.py doctor` now also says which system and desktop Jarvis found.
 
 ### Added
+- **macOS beta, for testers only.** Jarvis on macOS is being built and is not tested on a real Mac yet; Jarvis itself
+  doesn't run there yet. Testers can check the macOS parts built so far (windows, typing, the screen, volume, music,
+  brightness, Wi-Fi, Bluetooth and more) from a separate branch with `usertests/macos.py` and send back a report.
+  The steps are in the README and on the website's Install page.
 - **WhatsApp replies sound like you.** Jarvis learns from the messages you type yourself: small or capital letters,
   the dots at the end, which emojis you use, how you spell Hinglish words. Replies come in the language of the
   message they answer (English or Hinglish); say *"in English"* or *"in Hindi"* to choose. Teach it faster from a
@@ -22,6 +26,16 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
   it can't be undone. Without "for good" or "permanently", files still go to the Trash.
 
 ### Fixed
+- **WhatsApp replies follow the conversation.** Before, a reply by itself saw only the newest few messages, so it
+  could thank you for praise meant for someone else or answer a "haha" to your own message with something made up.
+  Now Jarvis reads the earlier messages and the thread a message belongs to, keeps summaries of the last 6 hours,
+  never answers a message meant for someone else, and sends nothing by itself in a chat where you wrote in the
+  last 10 minutes. Reading a group also never mixes in another chat that is open in WhatsApp at the time.
+- **WhatsApp no longer asks about what was already answered.** Before, a question kept for the hourly round-up was
+  still asked after Jarvis had replied to it, after you replied from your phone, or after someone else answered it,
+  and a long chat during a call could be asked about again and again. Now Jarvis looks at the group again before
+  the round-up and leaves out what is settled. A ready reply is not offered once the chat has moved on, and a
+  message already answered (by Jarvis or by you through Jarvis) is never offered again.
 - **"Ask Claude Code to do what I asked you" now sends the whole request.** Before, Claude Code got only those words
   and didn't know what you meant. Jarvis also offers Claude Code for jobs it has no action for (installing software,
   setting up a virtual machine), and *"open Claude Code in an empty window and ask Claude Code to …"* opens one

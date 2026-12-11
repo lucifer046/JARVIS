@@ -508,7 +508,8 @@ A community assistant for the WhatsApp groups you choose.
 
 **Watching.** With **Watch my groups** on (WhatsApp → Community & groups), Jarvis checks every few minutes. It speaks at once
 only when someone tags or replies to you with something only you can answer; everything else comes as one round-up
-at most once an hour. During focus, a call or standby it waits and tells you afterwards.
+at most once an hour. During focus, a call or standby it waits and tells you afterwards. What you (or Jarvis, or
+anyone in the group) answered in the meantime is left out, even a reply you typed on your phone.
 
 **Modes per group** (WhatsApp → Community & groups):
 
@@ -517,7 +518,7 @@ at most once an hour. During focus, a call or standby it waits and tells you aft
 | off | nothing |
 | read *(the start)* | read, summarise, say what needs you, suggest replies |
 | draft | also prepare replies to everyday messages and ask *"send all, or one by one?"*; nothing is sent until you approve |
-| auto | send everyday replies by itself within the limits, the way you write, then tell you what it sent; money, promises, decisions, anything sensitive and a question it can't answer come to you |
+| auto | send everyday replies by itself within the limits, the way you write, then tell you what it sent; money, promises, decisions, anything sensitive and a question it can't answer come to you. It reads the conversation first (the earlier messages and the thread a message belongs to), never answers a message meant for someone else, and stays quiet in a chat where you wrote in the last 10 minutes |
 
 *"Undo that"* takes a reply back (within the undo time set under the limits); *"stop WhatsApp"* puts every auto group back to
 draft.

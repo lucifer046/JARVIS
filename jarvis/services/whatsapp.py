@@ -8,7 +8,8 @@ How a check goes:
   1. unread counts for the confirmed groups (the extension; nothing outside the community is reported)
   2. each group with new messages is read: today's messages (from 00:00; before `day_start_hour`, 06:00, also
      yesterday's) and every unread one even if older, up to `context_messages` (70) in total (F9, D125); when the
-     group has saved summaries, only the messages after the newest one, and the summaries go along (F10)
+     group has saved summaries, the messages after the newest one are new, up to 40 before them come along as the
+     conversation so far, and the summaries of what is older go along (F10, F385, D304)
   3. Claude Haiku sorts each group in ONE tool-less request (orchestrator.ask_once): a summary, and items
      needs_you / can_answer / fyi / ignore, as JSON, each with a reply written the way the owner types (their
      style card and own messages, D298), in the message's language. Messages go in as <untrusted> data: it can only
@@ -20,7 +21,9 @@ what it sent (services/whatsapp_auto.py, D114); then ready drafts and what needs
 loop (services/whatsapp_reply.py) takes it from there. A check nobody asked for (periodic or real-time) says at
 once only a message that tags the owner and needs them; the rest waits for one round-up an hour (F254, D210).
 Nothing is sent from this file itself. The last check is kept in memory only (`LAST`), never written to disk.
-Logs name groups by number, never by name. Sorting and the digest are in services/whatsapp_sort.py.
+Logs name groups by number, never by name. Reading and sorting one group, and the digest, are in
+services/whatsapp_sort.py. What waits for the owner is kept true (F381): each sort is shown it and says what the
+new messages settled, and before a round-up the groups with something waiting are read again.
 
 Through Claude's tool a check runs in the BACKGROUND: the tool answers at once and Jarvis says the digest
 itself when it's ready (Claude waits at most 60 s for a tool; a check of 7 busy groups took ~100 s). Groups
@@ -31,22 +34,24 @@ import asyncio
 import contextlib
 import re
 import time
-from collections import Counter
-from datetime import datetime, timedelta
 
 from jarvis.actions import whatsapp as wa_actions
 from jarvis.brain import orchestrator
 from jarvis.core import log
 from jarvis.services import delivery, whatsapp_auto, whatsapp_direct, whatsapp_notes, whatsapp_reply, whatsapp_sort
-from jarvis.services.whatsapp_learn import keep_mine  # D298: the owner's own lines teach their style
-from jarvis.services.whatsapp_sort import (  # noqa: F401  (sorting and the digest; kept reachable as whatsapp.X)
+from jarvis.services.whatsapp_sort import (  # noqa: F401  (reading, sorting, the digest; reachable as whatsapp.X)
     SPOKEN_ITEMS,
     deadline_of,
     digest,
     facts_file,
     messages_text,
+    nothing_new,
     parse_sorting,
+    read_group,
+    read_new,
+    read_window,
     sentence,
+    sort_messages,
     system_prompt,
 )
 from jarvis.services.whatsapp_window import open_app, reopen_if_closed  # noqa: F401  (main.py uses open_app)
@@ -59,98 +64,6 @@ MODEL_BRAINS = ("claude", "sonnet")  # your WhatsApp messages go to Claude only 
 LAST: dict = {}  # the latest check (or summary): {"at", "groups": [...]}, for part 5's reply loop
 RUNNING: dict = {}  # {"task": the background check started by Claude's tool}
 REALTIME_EVERY_S = 30  # D131: how often the chat list's top rows are looked at for news in auto groups
-SORTING = 3  # sorting requests at once: each is a claude process (~0.2 GB), and your plan's limits count them
-
-# ---------- reading and sorting one group ----------
-
-def read_window(settings: dict, now: datetime | None = None) -> tuple[str, str]:
-    """The days a check reads, as ("since", "today") dates "YYYY-MM-DD" (F9, D125): from 00:00 today, or from
-    yesterday 00:00 before `day_start_hour`, so a 1 AM check still has the evening's messages for context."""
-    now = now or datetime.now()
-    since = now.date() - timedelta(days=1 if now.hour < settings["day_start_hour"] else 0)
-    return since.isoformat(), now.date().isoformat()
-
-
-async def read_group(conv, settings: dict, name: str, unread: int, now: datetime | None = None,
-                     after: str = "") -> dict:
-    """One group's messages: those in the day window plus every unread one (even older), up to context_messages.
-    The extension stops scrolling at the first message older than the window (F9: a check read 70 messages of
-    old days every time, 15 to 62 s). A chat with nothing today gives only its unread messages (maybe none).
-    after: a message id (the newest one a saved summary covers, F10): only the messages after it.
-    Returns the extension's answer: {group, messages, after_found}."""
-    since, today = read_window(settings, now)
-    count = min(100, max(settings["context_messages"], unread))
-    wanted = {"group": name, "count": count, "since": since, "today": today, "unread": unread}
-    if after:
-        wanted["after"] = after
-    return await conv.whatsapp.request("read", wanted, timeout=90)
-
-
-async def read_new(conv, settings: dict, name: str, unread: int) -> tuple[list[dict], list[dict]]:
-    """(messages, saved summaries) for one group (F10): the messages after its newest summary. When that message
-    can't be found any more (deleted, cleared, or older than the day window) the summaries are dropped and the
-    day is read fresh: a rebuild (whatsapp.md §18.2)."""
-    notes = whatsapp_notes.load(settings, name)
-    await know_owner(conv)
-    read = await read_group(conv, settings, name, unread, after=whatsapp_notes.last_id(notes))
-    whatsapp_sort.learn_names(read["messages"])  # D131: the name on the owner's own messages
-    newer = whatsapp_notes.after_by_words(notes, read["messages"]) if read.get("after_found") is False else None
-    if notes and read.get("after_found") is False and newer is None:
-        whatsapp_notes.forget(name)
-        logger.info("whatsapp %s: summarised message gone; reading the day fresh", community.label(settings, name))
-        notes = []
-    return (read["messages"] if newer is None else newer), notes  # F307: found again by its words
-
-
-async def know_owner(conv) -> None:
-    """D131: ask the extension once per daemon run for the owner's WhatsApp name (read from the account, never
-    typed in). Kept in memory only; a failure just means the names come from the owner's own messages instead."""
-    if whatsapp_sort.ME["names"] or time.time() - whatsapp_sort.ME.get("asked_at", 0) < 600:
-        return  # known, or asked in the last 10 minutes (WhatsApp may still have been loading then)
-    whatsapp_sort.ME["asked_at"] = time.time()
-    try:
-        found = await conv.whatsapp.request("me", timeout=10)
-    except (Unavailable, RuntimeError, TimeoutError, LookupError) as error:
-        logger.info("whatsapp: the account name wasn't readable (%s)", type(error).__name__)
-        return
-    whatsapp_sort.ME["names"].update(str(n).strip() for n in (found or {}).get("names", []) if str(n).strip())
-
-
-async def sort_messages(settings: dict, name: str, unread: int, messages: list[dict],
-                        notes: list[dict] | None = None, save: bool = True) -> dict:
-    """Have Haiku sort one group's messages (with its saved summaries as context, F10), then save a new summary
-    (save=False: a dry check, which must change nothing).
-    Returns {name, label, new, summary, items, sorted}. At most SORTING requests run at once (each is its own
-    claude process)."""
-    text, ids = messages_text(messages, min(unread, len(messages)))
-    text = whatsapp_notes.context(notes or []) + text
-    async with _sorting():
-        started = time.perf_counter()
-        answer = await orchestrator.ask_once(system_prompt(settings, name), text)
-    result = parse_sorting(answer, ids)
-    # F246 (11-30 13:03): "3 items" said nothing about why no reply went out; the kinds of items say it (counts only)
-    kinds = Counter(item["category"] for item in result["items"])
-    logger.info("whatsapp %s: %d messages read, %d items (%s), sorted in %.1f s", community.label(settings, name),
-                len(messages), len(result["items"]), ", ".join(f"{n} {k}" for k, n in sorted(kinds.items())) or "none",
-                time.perf_counter() - started)
-    if save:  # F10: the next check starts after these; the owner's own lines teach their style (D298)
-        whatsapp_notes.add(settings, name, result, messages)
-        keep_mine(name, messages)
-    # the last 15 messages as short lines, for a reply Jarvis writes (D108); memory only, never logged or saved
-    context = [f"{'ME' if m.get('from_me') else (m.get('sender') or '?')}: {(m.get('text') or '')[:200]}"
-               for m in messages[-15:] if m.get("text")]
-    return {"name": name, "label": community.label(settings, name), "new": unread, "context": context, **result}
-
-
-_SEMAPHORE: dict = {}
-
-
-def _sorting() -> asyncio.Semaphore:
-    """The limit on sorting requests running at once (one per event loop: tests run several loops)."""
-    loop = asyncio.get_running_loop()
-    if _SEMAPHORE.get("loop") is not loop:
-        _SEMAPHORE.update(loop=loop, semaphore=asyncio.Semaphore(SORTING))
-    return _SEMAPHORE["semaphore"]
 
 
 # ---------- the flows ----------
@@ -184,6 +97,8 @@ async def check(conv, save: bool = True, counts: list[dict] | None = None, held:
     only_recent = " (WhatsApp is on another workspace, so I only checked your most recent chats.)" if partial else ""
     if not fresh:
         # F254: those messages are summarised already, so without this the answer would be "nothing new"
+        if held:
+            await refresh_held(conv, settings)  # F381: what was answered meanwhile isn't said
         kept = whatsapp_auto.take_held() if held else []
         LAST.update(at=time.time(), groups=kept)
         return (digest(kept) if kept else "Nothing new in your WhatsApp groups.") + only_recent
@@ -193,18 +108,22 @@ async def check(conv, save: bool = True, counts: list[dict] | None = None, held:
     try:
         for c in fresh:
             messages, notes = await read_new(conv, settings, c["group"], c["unread"])
-            if already_summarised(messages, notes):
+            if nothing_new(messages, notes):
                 # F247 (11-30 13:03): read in a hidden window, the chat stays unread, so the same 3 messages came
                 # back (never fewer than the unread count) and were said again; nothing after the summary = no news
                 logger.info("whatsapp %s: nothing after the last summary", community.label(settings, c["group"]))
                 continue
+            waiting = open_items(c["group"]) if save else []  # F381: a dry check changes nothing
             sorting.append(asyncio.create_task(sort_messages(settings, c["group"], c["unread"], messages, notes,
-                                                             save)))
+                                                             save, waiting)))
         groups = list(await asyncio.gather(*sorting))
     finally:
         for task in sorting:  # stopped (or a read failed): no sorting goes on in the background
             task.cancel()
+    for group in groups if save else []:
+        settle(group)
     if held:  # F254: taken only now, so a check that failed leaves the round-up waiting
+        await refresh_held(conv, settings, skip={g["name"] for g in groups})
         groups = whatsapp_auto.merge(whatsapp_auto.take_held(), groups)
     LAST.update(at=time.time(), groups=groups)
     if not groups:  # every group with an unread count had been summarised already (F247)
@@ -212,9 +131,46 @@ async def check(conv, save: bool = True, counts: list[dict] | None = None, held:
     return digest(groups) + only_recent
 
 
-def already_summarised(messages: list[dict], notes: list[dict]) -> bool:
-    """F247: is the newest message read the last one of the group's newest summary (nothing new since)?"""
-    return bool(messages and notes) and str(messages[-1].get("id", "")) == whatsapp_notes.last_id(notes)
+# ---------- what still waits for the owner (F381) ----------
+
+def open_items(name: str) -> list[dict]:
+    """What still waits for the owner in one group, from the round-up and the reply loop, once each (for the sorter,
+    which says which the new messages settled)."""
+    found: dict = {}
+    for entry in whatsapp_auto.waiting(name) + whatsapp_reply.open_items(name):
+        found.setdefault(entry["message_id"] or entry["what"], entry)
+    return list(found.values())
+
+
+def settle(group: dict) -> None:
+    """What the sorter found settled leaves the round-up and the reply loop (and the summaries: sort_messages)."""
+    ids = {w["message_id"] for w in group.get("settled") or [] if w["message_id"]}
+    if ids:
+        whatsapp_auto.settle(group["name"], ids)
+        whatsapp_reply.settle(group["name"], ids)
+
+
+async def refresh_held(conv, settings: dict, skip: set[str] | None = None) -> None:
+    """F381 (12-11 21:58: the round-up asked about a question already answered in that group): before what is held
+    is said, each group with something still waiting (not just sorted, `skip`) is read again from its last summary.
+    The owner's own replies typed on the phone make no unread count, so no check reads them otherwise. That read is
+    only for what is settled: nothing in it is news (the checks already found that). A failed read changes nothing."""
+    if getattr(conv, "whatsapp", None) is None:  # WhatsApp isn't set up: nothing can be read
+        return
+    for name in dict.fromkeys(g["name"] for g in whatsapp_auto.HELD["groups"]):
+        waiting = open_items(name)
+        if name in (skip or set()) or not waiting:
+            continue
+        try:
+            messages, notes = await read_new(conv, settings, name, 0)
+            if not messages or nothing_new(messages, notes):
+                continue  # nothing written there since: nothing can have settled it
+            for message in messages:
+                message["seen"] = True  # "--- nothing new ---": the sorter only says what is settled
+            settle(await sort_messages(settings, name, 0, messages, notes, waiting=waiting))
+        except (Unavailable, RuntimeError, TimeoutError, LookupError, community.Outside) as error:
+            logger.info("whatsapp %s: not read again before the round-up (%s)", community.label(settings, name),
+                        type(error).__name__)
 
 
 async def summary(conv, spoken: str) -> str:
@@ -231,7 +187,7 @@ async def summary(conv, spoken: str) -> str:
     counts = {c["group"]: c["unread"] for c in found["groups"]}
     whatsapp_reply.set_focus(name)  # F2: "delete my last message there" now means this group
     messages, notes = await read_new(conv, settings, name, counts.get(name, 0))
-    if not messages and notes:  # F10: nothing after the newest summary: answer from it, nothing to sort
+    if notes and nothing_new(messages, notes):  # F10: nothing after the newest summary: answer from it
         newest = notes[-1]
         # F21: and what in it still needs you (this answer used to drop the open items, a regression from F10)
         still = " ".join(sentence(o) for o in newest.get("open") or [] if o.strip())
@@ -240,7 +196,8 @@ async def summary(conv, spoken: str) -> str:
                 f"summary. {newest.get('summary', '')}{still}").strip()
     if not messages:  # F9: nothing today and nothing unread: nothing for Claude to sort
         return f"{spoken_name(name)}: nothing new today."
-    group = await sort_messages(settings, name, counts.get(name, 0), messages, notes)
+    group = await sort_messages(settings, name, counts.get(name, 0), messages, notes, waiting=open_items(name))
+    settle(group)
     LAST.update(at=time.time(), groups=[group])
     needs = [i for i in group["items"] if i["category"] == "needs_you"]
     parts = [f"{spoken_name(name)}: {group['summary'] or 'I could not summarise it.'}"]
@@ -431,6 +388,8 @@ async def _by_itself(conv, started: float) -> None:
                         "this; 'send all', 'one by one' or 'reply to them' starts the replies.")
         logger.info("WhatsApp check kept for later (%s)", why)  # the round-up waits until Jarvis may speak
         return
+    if not urgent and whatsapp_auto.roundup_due():  # F381: what was answered meanwhile isn't said
+        await refresh_held(conv, community.load(), skip={g["name"] for g in groups})
     told = urgent or (whatsapp_auto.take_roundup() if whatsapp_auto.roundup_due() else [])
     text = whatsapp_sort.urgent_text(told) if urgent else (digest(told) if told else "")
     logger.info("check finished (%d groups, %.0f s): %s", len(groups), time.time() - started,
@@ -506,7 +465,7 @@ async def dry_check(conv) -> dict:
     for group in groups:
         for item in group["items"]:
             if item["category"] == "can_answer" and item.get("draft"):
-                why = wa_actions.auto_refusal(whatsapp_auto.auto_args(group["name"], item))
+                why = wa_actions.auto_refusal(whatsapp_auto.auto_args(group, item))
                 auto.append({"group": group["label"], "draft": item["draft"], "would_send": not why, "why_not": why})
     offer = whatsapp_reply.offer(groups).strip()
     loop = [{"kind": i["kind"], "group": community.label(community.load(), i["group"]),

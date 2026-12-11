@@ -14,7 +14,7 @@ a web UI and an Android app. Every action goes through one safety gate you contr
 [![Android app](https://img.shields.io/badge/Android-download%20APK-3DDC84)](https://github.com/lucifer046/JARVIS/releases/latest/download/jarvis-android-arm64.apk)
 
 **[Website](https://lucifer046.github.io/JARVIS/)** · [What it does](#what-it-does) · [Setup guide](#setup-guide) · [Phone and Tailscale](#step-7-the-phone-app-and-tailscale-optional) ·
-[Starting, updating and uninstalling](#starting-stopping-updating-and-uninstalling) · [Troubleshooting](#troubleshooting) ·
+[macOS beta (testers only)](#macos-beta-for-testers-only) · [Starting, updating and uninstalling](#starting-stopping-updating-and-uninstalling) · [Troubleshooting](#troubleshooting) ·
 [First five minutes](#your-first-five-minutes) · [Privacy](#your-data-and-privacy) · [Developers](#for-developers)
 
 </div>
@@ -237,6 +237,49 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale
 
 *"turn off phone access"* stops it at once; *"forget my phone"* removes every paired phone. Full guide:
 [User manual → The phone app](docs/USER-MANUAL.md#13-the-phone-app).
+
+## macOS beta *(for testers only)*
+
+> [!WARNING]
+> **Beta, under testing, not for daily use.** Jarvis on macOS is being built now (step v1.45) and has **not been
+> tested on a real Mac yet**: everything so far was checked only on a fake Mac in the automated tests. Jarvis itself
+> (voice, the brain, the desktop character) does **not** run on a Mac yet. If you install this, it is only to test
+> the macOS parts built so far and send back a report. Use a Mac you don't mind testing on; every step that changes
+> something asks first and puts it back.
+
+**What is tested now:** the Mac's own folders and tools, windows (focus, move, maximize, minimise), typing in any
+language, the pointer, pictures of the screen, volume, music players, brightness, Wi-Fi, Bluetooth, the screen lock
+and the battery, memory and other numbers. About 15 minutes, all from Terminal.
+
+**You'll need:** a Mac with macOS 13 or newer and [Homebrew](https://brew.sh).
+
+1. The tools (four small Homebrew packages):
+   ```bash
+   brew install uv git blueutil switchaudio-osx
+   ```
+2. The test code, from its own branch (never the release):
+   ```bash
+   git clone -b platforms-macos https://github.com/lucifer046/JARVIS.git jarvis-test && cd jarvis-test && uv sync
+   ```
+3. The read-only report (it changes nothing on the Mac; the first run installs the libraries):
+   ```bash
+   uv run python usertests/macos.py --report
+   ```
+4. Give Terminal two permissions: System Settings → Privacy & Security → **Accessibility** and **Screen Recording**:
+   switch **Terminal** on. Quit Terminal, open it again, `cd jarvis-test`, and run the report again.
+5. The live steps: each says what it will do and asks first, checks itself, asks what you saw, and puts everything
+   back. Wi-Fi off, Bluetooth off and the screen lock ask twice; skip any you don't want. Type `q` to stop.
+   ```bash
+   uv run python usertests/macos.py --live
+   ```
+6. Send back `macos-report.txt` (in `jarvis-test`) as a [GitHub issue](https://github.com/lucifer046/JARVIS/issues)
+   with the title "macOS test". It holds the macOS version, the chip and each check's result, never a name, window
+   title, network or picture: read it first.
+7. Clean up: `cd .. && rm -rf jarvis-test`; switch Terminal off again under Privacy & Security if you like.
+
+**Check:** the report's lines say PASS, or SKIP for a permission you didn't give. A FAIL is a real finding: its line
+has the error. The full plan and what works where:
+[macOS plan](https://github.com/lucifer046/JARVIS/blob/platforms-macos/docs/planning/platforms/03-macos.md#88-testing-parts-1-3-now-before-the-installer-2026-12-12).
 
 ## Starting, stopping, updating and uninstalling
 

@@ -87,7 +87,8 @@ async function run(cmd, args, allowed) {
     case "fresh": return fresh(allowed);
     case "me": return { names: whoAmI().names };  // D131: the owner's WhatsApp name, read from the account
     case "read": return read(String(args.group), Math.min(MAX_MESSAGES, Number(args.count) || 70),
-      String(args.since || ""), Number(args.unread) || 0, String(args.today || ""), String(args.after || ""));
+      String(args.since || ""), Number(args.unread) || 0, String(args.today || ""), String(args.after || ""),
+      Math.min(MAX_MESSAGES, Number(args.context) || 0));
     case "send": return send(String(args.group), String(args.text || ""), String(args.reply_to || ""), !!args.dry,
       Array.isArray(args.tags) ? args.tags.map(String).slice(0, 10) : []);
     case "probe_send": return probeSend(String(args.group));
@@ -410,7 +411,8 @@ function parseMessage(element, me) {
     sender: match ? match[2] : text($(SELECTORS.messageAuthor, element)),
     time: match ? match[1] : "",
     text: body,
-    quoted: quoteEl ? text(quoteEl).slice(0, 160) : "",
+    // the quoted message: its author's name on the first line, then its words (F385: enough to find it again)
+    quoted: quoteEl ? text(quoteEl).slice(0, 300) : "",
     type: hasImage ? "image" : body || header ? "text" : "other",
     mentions: tags.mentions,
     mentions_me: tags.mentions_me,
@@ -448,37 +450,51 @@ function olderThan(message, since, today) {
   return days.length > 0 && days.every((d) => d < since);
 }
 
-async function read(group, count, since, unread, today, after) {
+async function read(group, count, since, unread, today, after, context = 0) {
   // The last `count` messages of a group, oldest first: open it, then scroll up for older ones until there are
   // enough or the chat's start is reached. With `since` ("YYYY-MM-DD", F9 / D125) it also stops at the first
   // message older than that day, and gives back only the messages from that day on, but never fewer than the
   // last `unread` (what the owner hasn't seen is always read, however old). With `after` (a message id: the
   // newest one Jarvis already summarised, F10) it stops there and gives back only the newer messages;
-  // `after_found` false tells Jarvis that message is gone, so it reads the day fresh.
+  // `after_found` false tells Jarvis that message is gone, so it reads the day fresh. With `context` too (F385,
+  // D304) it goes on until that many messages up to and including `after` are read, and gives them back as well:
+  // Jarvis then splits old from new itself, and the sorter sees the conversation, not only its last lines.
+  // F387: only the open chat's own rows are read, and the chat's name is checked before and after every scroll; a
+  // read whose chat changed on screen (someone using WhatsApp) is thrown away.
   await openChat(group);
   const panel = $(SELECTORS.messages);
   if (!panel) throw new Error("WhatsApp changed its page: the messages aren't there");
   const box = scrollerOf(panel);
+  const rows = () => $$("[data-id]", panel);
+  const stillHere = () => {
+    if (!panel.isConnected || openChatName() !== group) {
+      throw new Error("the chat on screen changed while it was being read (WhatsApp is in use); try again later");
+    }
+  };
+  const before = (list) => { const at = list.findIndex((m) => m.id === after); return at < 0 ? 0 : at + 1; };
   const seen = new Set();
   let all = [];
   for (let pass = 0; pass < 40; pass++) {
+    stillHere();
     const me = whoAmI();
-    const fresh = $$(SELECTORS.message).map((m) => parseMessage(m, me)).filter((m) => m.id && !seen.has(m.id));
+    const fresh = rows().map((m) => parseMessage(m, me)).filter((m) => m.id && !seen.has(m.id));
     fresh.forEach((m) => seen.add(m.id));
     all = pass === 0 ? fresh : fresh.concat(all); // scrolling up: newly drawn ones are older
     if (all.length >= count) break;
-    if (after && seen.has(after) && all.length >= unread) break; // back to what was already summarised
+    // back to what was already summarised (with `context`: and that many of the messages up to it)
+    if (after && seen.has(after) && all.length >= unread && before(all) >= context) break;
     // the window is covered: the oldest drawn message is from before it, and every unread one is drawn
     if (since && all.length >= unread && all.length && olderThan(all[0], since, today)) break;
     const firstId = all.length ? all[0].id : "";
     box.scrollTop = 0;
     // wait for older messages to draw; none within the limit = the start of the chat
     const more = await until(() => {
-      const first = $(SELECTORS.message);
+      const first = rows()[0];
       return first && first.getAttribute("data-id") !== firstId;
     }, 2500);
     if (!more) break;
   }
+  stillHere();
   box.scrollTop = box.scrollHeight; // back to the newest messages
   let kept = all.slice(-count);
   if (since) {
@@ -490,7 +506,9 @@ async function read(group, count, since, unread, today, after) {
     kept = windowed.length >= least ? windowed : kept.slice(kept.length - least);
   }
   const at = after ? all.findIndex((m) => m.id === after) : -1;
-  if (at >= 0) { // only what came after the summarised message (still never fewer than the unread ones)
+  if (at >= 0 && context) { // F385: every newer message and up to `context` before them, the summarised one included
+    kept = all.slice(Math.max(0, at + 1 - context));
+  } else if (at >= 0) { // only what came after the summarised message (still never fewer than the unread ones)
     const later = new Set(all.slice(at + 1).map((m) => m.id));
     const newer = kept.filter((m) => later.has(m.id));
     const least = Math.min(unread, kept.length);

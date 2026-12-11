@@ -192,6 +192,15 @@ def keep_mine(group: str, messages: list[dict]) -> int:
     return new
 
 
+def by_jarvis(message: dict) -> bool:
+    """Did Jarvis send this message (F385)? By the ids of its sends (today's, and those kept in mine.jsonl), or
+    by the words of today's sends (an id WhatsApp changed)."""
+    ids = {s["message_id"] for s in wa_actions.SENT if s.get("message_id")}
+    ids |= {e["id"] for e in _load_mine() if e.get("jarvis")}
+    words = _letters(str(message.get("text") or ""))
+    return str(message.get("id", "")) in ids or bool(words) and words in {_letters(s["text"]) for s in wa_actions.SENT}
+
+
 def count_mine() -> int:
     """How many of the owner's own messages are kept."""
     return len(mine())

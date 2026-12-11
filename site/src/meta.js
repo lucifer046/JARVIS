@@ -13,7 +13,7 @@ export const PAGES = {
   "/features": { title: "Features",
     about: "What Jarvis does: your desktop, your Chrome, WhatsApp, hard questions, your day, coding agents and the phone, all behind one safety gate." },
   "/install": { title: "Install guide",
-    about: "Install Jarvis on Omarchy: Claude Code, two speech keys, one command and a short wizard, then the browser, WhatsApp and the phone app." },
+    about: "Install Jarvis on Omarchy: Claude Code, two speech keys, one command and a short wizard, then the browser, WhatsApp and the phone app; and the macOS beta for testers." },
   "/download": { title: "Download",
     about: "Download Jarvis: the one-command install, the Android app, the source code, a container image for testing and every release." },
   "/use": { title: "Everyday use",

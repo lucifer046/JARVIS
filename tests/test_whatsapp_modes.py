@@ -336,13 +336,13 @@ def test_message_times_in_several_formats():
 def test_limits_are_checked_before_they_are_saved():
     saved = community.set_limits({"max_chars": 200, "quiet_from": "22:30", "always_ask_topics": ["Budget", "budget"],
                                   "always_ask_people": ["Asha"], "context_messages": 80, "day_start_hour": 4,
-                                  "summary_keep": 5})
+                                  "summary_hours": 12})
     assert saved["limits"]["max_chars"] == 200 and saved["limits"]["quiet_from"] == "22:30"
     assert saved["limits"]["always_ask_topics"] == ["Budget"] and saved["always_ask_people"] == ["Asha"]
     assert community.load()["context_messages"] == 80 and community.load()["day_start_hour"] == 4
     for wrong in ({"max_chars": 5000}, {"per_hour": True}, {"quiet_to": "25:00"}, {"always_ask_people": "Asha"},
                   {"always_ask_topics": [""]}, {"surprise": 1}, {"day_start_hour": 13}, {"day_start_hour": True},
-                  {"summary_keep": 1}, {"summary_keep": 6}):
+                  {"summary_hours": 0}, {"summary_hours": 25}):
         with pytest.raises(ValueError):
             community.set_limits(wrong)
     assert community.load()["limits"]["max_chars"] == 200  # nothing changed by a refused edit

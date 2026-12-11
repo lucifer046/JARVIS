@@ -1,17 +1,22 @@
-"""Rolling chat summaries (F10, D125, whatsapp.md §18.2): each group keeps its last few summaries, so a check
-reads only the messages after the newest one instead of the whole day again.
+"""Rolling chat summaries (F10, D125, D304, whatsapp.md §18.2): each group keeps the summaries of its last few hours,
+so a check sorts only the messages after the newest one, while the sorter still knows what came before.
 
-    notes = whatsapp_notes.load(settings, group)        # oldest first, at most summary_keep, none older than 3 days
-    after = whatsapp_notes.last_id(notes)               # the extension reads only the messages after this one
-    newer = whatsapp_notes.after_by_words(notes, msgs)  # F307: the same, by sender, time and words (None: gone)
-    text = whatsapp_notes.context(notes)                # the saved summaries, for the sorting request (untrusted)
+    notes = whatsapp_notes.load(settings, group)        # oldest first: the last `summary_hours`, at most SUMMARY_MAX
+    after = whatsapp_notes.last_id(notes)               # the newest summarised message: new messages come after it
+    at = whatsapp_notes.found_by_words(notes, msgs)     # F307: where it is by sender, time and words (-1: not there)
+    text = whatsapp_notes.context(notes, shown)         # the summaries older than the messages read (untrusted)
+    still = whatsapp_notes.open_items(notes)            # what in them still needs the owner (F381: asked as [w1] …)
+    whatsapp_notes.settle(settings, group, done)        # F381: open items someone has answered (their words)
     whatsapp_notes.add(settings, group, sorted, messages)   # after a check: a new summary; the oldest drops out
     whatsapp_notes.forget(group)  /  forget()           # "refresh that group" / ctl whatsapp_forget (all chats)
 
 One small JSON file per chat in ~/.jarvis/data/whatsapp-notes/ (0600), named by a hash of the group's key, so
 the folder never shows a group's name. Each summary covers only its own slice of messages (never a summary of a
-summary). Summaries come from other people's messages: they go back to Claude inside <untrusted> like the
-messages themselves, and a summary alone never causes a send. Logs name groups by number only.
+summary). F385 (D304): D125 kept the last 3, which with a check every few minutes was a quarter of an hour, not the
+hours meant; now they are kept by age (`summary_hours`, default 6). The last 40 messages go to the sorter word for
+word (services/whatsapp_sort.py), so only the summaries of what is older than those go with them.
+Summaries come from other people's messages: they go back to Claude inside <untrusted> like the messages
+themselves, and a summary alone never causes a send. Logs name groups by number only.
 """
 
 import hashlib
@@ -23,7 +28,7 @@ from jarvis.core import log, paths
 from jarvis.whatsapp import community
 
 logger = log.get("whatsapp")
-MAX_AGE_S = 3 * 24 * 3600  # summaries older than 3 days are deleted (on load and on every new one)
+SUMMARY_MAX = 40  # a busy chat checked every few minutes: about 6 hours of summaries, a few hundred words each
 
 
 def folder():
@@ -37,15 +42,20 @@ def _file(group: str):
 
 
 def load(settings: dict, group: str) -> list[dict]:
-    """The group's saved summaries, oldest first: at most `summary_keep`, none older than 3 days.
+    """The group's saved summaries, oldest first: those of the last `summary_hours`, at most SUMMARY_MAX.
     A damaged file counts as no summaries (the next check simply reads the day again)."""
     file = _file(group)
     try:
         notes = json.loads(file.read_text(encoding="utf-8")) if file.exists() else []
     except (OSError, json.JSONDecodeError):
         return []
-    fresh = [n for n in notes if isinstance(n, dict) and time.time() - float(n.get("at", 0)) < MAX_AGE_S]
-    return fresh[-int(settings["summary_keep"]):]
+    return _recent(settings, [n for n in notes if isinstance(n, dict)])
+
+
+def _recent(settings: dict, notes: list[dict]) -> list[dict]:
+    """The notes made in the last `summary_hours`, the newest SUMMARY_MAX of them."""
+    oldest = time.time() - float(settings["summary_hours"]) * 3600
+    return [n for n in notes if float(n.get("at", 0)) >= oldest][-SUMMARY_MAX:]
 
 
 def last_id(notes: list[dict]) -> str:
@@ -58,32 +68,50 @@ def words_of(message: dict) -> str:
     return f"{message.get('sender', '')}|{message.get('time', '')}|{str(message.get('text', ''))[:80]}"
 
 
-def after_by_words(notes: list[dict], messages: list[dict]) -> list[dict] | None:
+def found_by_words(notes: list[dict], messages: list[dict]) -> int:
     """F307 (group 11, 12-02 to 12-04: "summarised message gone" nine times, each time with the day re-read): the
-    newest summarised message wasn't found by its id, though it was still in the chat. Found again by its words
-    (the newest match), the messages after it are given back; None when it is really gone."""
+    newest summarised message wasn't found by its id, though it was still in the chat. Where it is among
+    `messages` by its words (the newest match); -1 when it isn't there."""
     wanted = str(notes[-1].get("last_words", "")) if notes else ""
     if not wanted.split("|", 2)[-1]:  # no words to go by (an older summary, or a message with no text)
-        return None
+        return -1
     at = max((i for i, m in enumerate(messages) if words_of(m) == wanted), default=-1)
-    if at < 0:
-        return None
-    logger.info("whatsapp: a summarised message was found again by its words (its id changed)")
-    return messages[at + 1:]
+    if at >= 0:
+        logger.info("whatsapp: a summarised message was found again by its words (its id changed)")
+    return at
 
 
-def context(notes: list[dict]) -> str:
-    """The summaries as plain lines for the sorting request, inside <untrusted> (other people's words)."""
+def context(notes: list[dict], shown: set[str] | None = None) -> str:
+    """The summaries as plain lines for the sorting request, inside <untrusted> (other people's words). Their open
+    items go separately, numbered, so the sorter can say which are settled (open_items, F381). shown (F385): the
+    ids of the messages the sorter gets word for word; a summary whose last message is among them adds nothing."""
+    notes = [n for n in notes if str(n.get("last_id", "")) not in (shown or set())]
     if not notes:
         return ""
-    lines = [f"[summary {time.strftime('%H:%M', time.localtime(n['at']))}] {n.get('summary', '')}"
-             + (f" Open: {'; '.join(n['open'])}" if n.get("open") else "") for n in notes]
+    lines = [f"[summary {time.strftime('%H:%M', time.localtime(n['at']))}] {n.get('summary', '')}" for n in notes]
     return "Earlier summaries of this group:\n" + orchestrator.untrusted("\n".join(lines)) + "\n"
 
 
+def open_items(notes: list[dict]) -> list[str]:
+    """What the summaries still list as needing the owner, each once, oldest first."""
+    return list(dict.fromkeys(what for n in notes for what in n.get("open") or [] if what.strip()))
+
+
+def settle(settings: dict, group: str, done: set[str]) -> None:
+    """F381 (12-11: answered questions came back as "Open" on every later check): take these open items out of
+    every saved summary of the group. Written only when something changed."""
+    notes = load(settings, group)
+    if not done or not any(what in done for n in notes for what in n.get("open") or []):
+        return
+    for note in notes:
+        note["open"] = [what for what in note.get("open") or [] if what not in done]
+    paths.write_text_atomic(_file(group), json.dumps(notes, ensure_ascii=False))
+
+
 def add(settings: dict, group: str, sorted_group: dict, messages: list[dict]) -> None:
-    """Save a summary of the messages just read (only when there were any and Claude sorted them), and drop
-    the oldest beyond `summary_keep`, in the same write. Open items = what still needs the owner."""
+    """Save a summary of the new messages just sorted (only when there were any and Claude sorted them), and drop
+    those older than `summary_hours` (or beyond SUMMARY_MAX), in the same write. Open items = what still needs the
+    owner."""
     if not messages or not sorted_group.get("sorted"):
         return
     notes = load(settings, group)
@@ -94,7 +122,7 @@ def add(settings: dict, group: str, sorted_group: dict, messages: list[dict]) ->
             "summary": str(sorted_group.get("summary") or "")[:600],
             "open": [str(i.get("question") or i.get("reason") or "")[:160] for i in sorted_group.get("items", [])
                      if i.get("category") == "needs_you"][:5]}
-    keep = [*notes, note][-int(settings["summary_keep"]):]
+    keep = _recent(settings, [*notes, note])
     paths.write_text_atomic(_file(group), json.dumps(keep, ensure_ascii=False))
     logger.info("whatsapp %s: summary %d saved (%d kept)", community.label(settings, group), note["seq"], len(keep))
 
