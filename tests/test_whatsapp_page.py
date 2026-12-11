@@ -49,6 +49,13 @@ class Page:
         return await self.evaluate(f"handle({call}).then(r => ({{result: r}}))"
                                    ".catch(e => ({error: String(e.message)}))")
 
+    async def result(self, cmd: str, **args):
+        """One command's result; a failed command fails the test with the extension's own error (12-12: a CI run
+        said only KeyError: 'result', and the reason was lost)."""
+        answer = await self.ask(cmd, **args)
+        assert "result" in answer, f"{cmd} failed: {answer.get('error')}"
+        return answer["result"]
+
 
 def with_page(steps):
     """Start Chrome on the fake page, run `steps(page)`, always stop Chrome."""
@@ -59,7 +66,8 @@ def with_page(steps):
                                     PAGE.as_uri()], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             port_file = profile / "DevToolsActivePort"
-            for _ in range(100):  # Chrome writes its port here once it listens
+            # Chrome writes its port here once it listens: up to 30 s (a busy CI runner took over 10 s, 12-12)
+            for _ in range(300):
                 if port_file.exists() and port_file.read_text().strip():
                     break
                 await asyncio.sleep(0.1)
@@ -90,15 +98,15 @@ def run_page(tmp_path, steps):
 
 def test_health_unread_and_read_on_the_fake_page(tmp_path):
     async def steps(page):
-        health = (await page.ask("health"))["result"]
+        health = await page.result("health")
         assert health["ok"] and health["state"] == "ready"
-        found = (await page.ask("unread"))["result"]
+        found = await page.result("unread")
         assert {u["group"] for u in found["groups"]} == {"Events Team", "Tech Wing"}  # "Family": never reported
         assert found["partial"] is False  # the page is drawn: the whole list was scanned
         # F130: one group's row only, from the rows already drawn; a group outside is never looked up
-        assert [u["group"] for u in (await page.ask("unread", only=["Tech Wing"]))["result"]["groups"]] == ["Tech Wing"]
-        assert (await page.ask("unread", only=["Family"]))["result"]["groups"] != []  # outside: falls back to all
-        read = (await page.ask("read", group="Events Team", count=70))["result"]
+        assert [u["group"] for u in (await page.result("unread", only=["Tech Wing"]))["groups"]] == ["Tech Wing"]
+        assert (await page.result("unread", only=["Family"]))["groups"] != []  # outside: falls back to all
+        read = await page.result("read", group="Events Team", count=70)
         texts = [(m["from_me"], m["text"]) for m in read["messages"]]
         assert texts[-1] == (True, "I'll check the venue")  # yours: by its tick label (ids have no "true_" now)
         assert texts[0][0] is False and read["messages"][0]["sender"] == "Asha"
@@ -133,13 +141,13 @@ def test_a_read_keeps_to_the_day_window_but_always_gives_the_unread(tmp_path):
 def test_a_read_after_a_summarised_message_gives_only_the_newer_ones(tmp_path):
     """F10: `after` = the newest message a saved summary covers; a gone message says so (Jarvis then rebuilds)."""
     async def steps(page):
-        read = (await page.ask("read", group="Events Team", count=70, after="A1"))["result"]
+        read = await page.result("read", group="Events Team", count=70, after="A1")
         assert [m["id"] for m in read["messages"]] == ["A2", "A3"] and read["after_found"] is True
-        read = (await page.ask("read", group="Events Team", count=70, after="A3"))["result"]
+        read = await page.result("read", group="Events Team", count=70, after="A3")
         assert read["messages"] == [] and read["after_found"] is True  # nothing new since the summary
-        read = (await page.ask("read", group="Events Team", count=70, after="A3", unread=1))["result"]
+        read = await page.result("read", group="Events Team", count=70, after="A3", unread=1)
         assert [m["id"] for m in read["messages"]] == ["A3"]  # unread is always given back
-        read = (await page.ask("read", group="Events Team", count=70, after="GONE"))["result"]
+        read = await page.result("read", group="Events Team", count=70, after="GONE")
         assert len(read["messages"]) == 3 and read["after_found"] is False
 
     run_page(tmp_path, steps)
@@ -149,9 +157,9 @@ def test_a_read_with_context_gives_the_messages_before_the_summary_too(tmp_path)
     """F385 (D304): with `context`, the read also gives up to that many messages up to the summarised one, so the
     sorter sees the conversation; Jarvis splits old from new itself."""
     async def steps(page):
-        read = (await page.ask("read", group="Events Team", count=70, after="A2", context=40))["result"]
+        read = await page.result("read", group="Events Team", count=70, after="A2", context=40)
         assert [m["id"] for m in read["messages"]] == ["A1", "A2", "A3"] and read["after_found"] is True
-        read = (await page.ask("read", group="Events Team", count=70, after="A2", context=1))["result"]
+        read = await page.result("read", group="Events Team", count=70, after="A2", context=1)
         assert [m["id"] for m in read["messages"]] == ["A2", "A3"]  # just the summarised one before the new one
 
     run_page(tmp_path, steps)
@@ -181,12 +189,12 @@ def test_the_extension_refuses_a_chat_outside_the_allowed_list(tmp_path):
 def test_open_a_group_and_close_it_but_never_a_private_chat(tmp_path):
     """D116: "open Events Team" / "close this chat" work for community groups only."""
     async def steps(page):
-        assert (await page.ask("open_group", group="Events Team"))["result"] == {"open": "Events Team"}
+        assert await page.result("open_group", group="Events Team") == {"open": "Events Team"}
         assert await page.evaluate("openName") == "Events Team"
         closed = await page.ask("close_chat")
         assert closed.get("result") == {"closed": True, "group": "Events Team"}, closed
         assert await page.evaluate("openName") == "" and await page.evaluate("window.escapes") == 1
-        assert (await page.ask("close_chat"))["result"]["closed"] is False  # nothing open: nothing pressed
+        assert (await page.result("close_chat"))["closed"] is False  # nothing open: nothing pressed
         assert "isn't one of your community's groups" in (await page.ask("open_group", group="Family"))["error"]
         await page.evaluate("openName = 'Family'; fakeDraw(); true")  # the owner opened a private chat
         assert "leave it alone" in (await page.ask("close_chat"))["error"]
@@ -199,7 +207,7 @@ def test_a_read_closes_the_chat_it_opened_but_not_the_owners(tmp_path):
     """F237: after a read the chat it opened is closed, so a later message there isn't marked read while nobody
     looks. A chat the owner had open stays; another chat the owner had open is not opened again."""
     async def steps(page):
-        read = (await page.ask("read", group="Events Team", count=70))["result"]
+        read = await page.result("read", group="Events Team", count=70)
         assert read["messages"] and "chat_left_open" not in read
         assert await page.evaluate("openName") == "" and await page.evaluate("window.escapes") == 1
         await page.ask("open_group", group="Tech Wing")  # the owner is in Tech Wing
@@ -299,7 +307,7 @@ def test_a_window_left_by_a_delete_is_cancelled_before_the_chat_closes(tmp_path)
 
 def test_a_send_types_checks_sends_and_confirms_with_the_tick(tmp_path):
     async def steps(page):
-        sent = (await page.ask("send", group="Events Team", text="We start at 5"))["result"]
+        sent = await page.result("send", group="Events Team", text="We start at 5")
         assert sent["status"] == "sent" and sent["checked"] and sent["id"].startswith("3EB0")
         assert await page.evaluate("CHATS['Events Team'].messages.at(-1).text") == "We start at 5"
         # F237: Escape only once, after the send, to close the chat it opened
@@ -310,7 +318,7 @@ def test_a_send_types_checks_sends_and_confirms_with_the_tick(tmp_path):
 
 def test_lines_are_kept_and_a_quoted_reply_is_checked_by_its_own_words(tmp_path):
     async def steps(page):
-        sent = (await page.ask("send", group="Events Team", text="Yes, share it\nThanks", reply_to="A1"))["result"]
+        sent = await page.result("send", group="Events Team", text="Yes, share it\nThanks", reply_to="A1")
         assert sent["status"] == "sent" and sent["checked"]  # the quote ("Can I share …") is not read as the reply
         last = await page.evaluate("JSON.stringify(CHATS['Events Team'].messages.at(-1))")
         assert json.loads(last)["text"] == "Yes, share it\nThanks"
@@ -336,7 +344,7 @@ def test_text_you_are_typing_is_never_touched(tmp_path):
 def test_a_dry_run_types_checks_and_clears_without_sending(tmp_path):
     async def steps(page):
         before = await page.evaluate("CHATS['Events Team'].messages.length")
-        dry = (await page.ask("send", group="Events Team", text="line one\nline two", dry=True))["result"]
+        dry = await page.result("send", group="Events Team", text="line one\nline two", dry=True)
         assert dry == {"dry": True, "lines": 2, "sendButton": True, "emptied": True, "typed": "line one\nline two",
                        "plain_tags": []}
         assert await page.evaluate("CHATS['Events Team'].messages.length") == before
@@ -348,10 +356,10 @@ def test_a_dry_run_types_checks_and_clears_without_sending(tmp_path):
 
 def test_delete_for_everyone_through_select_mode_and_escape_only_to_close(tmp_path):
     async def steps(page):
-        sent = (await page.ask("send", group="Events Team", text="oops"))["result"]
-        newest = (await page.ask("last_own", group="Events Team"))["result"]
+        sent = await page.result("send", group="Events Team", text="oops")
+        newest = await page.result("last_own", group="Events Team")
         assert newest["found"] and newest["id"] == sent["id"] and newest["text"] == "oops"
-        done = (await page.ask("delete_own", group="Events Team", message=sent["id"], text="oops"))["result"]
+        done = await page.result("delete_own", group="Events Team", message=sent["id"], text="oops")
         assert done == {"id": sent["id"], "deleted": True}
         assert await page.evaluate("CHATS['Events Team'].messages.at(-1).deleted") is True
         # never Escape inside a command (it would close the chat mid-way); once after each of the three (F237)
@@ -378,7 +386,7 @@ def test_a_menu_that_didnt_open_is_tried_again_on_the_redrawn_message(tmp_path):
     """F136 (11-23 15:51): "I couldn't open the message's menu" for a message sent 25 s earlier; the same delete
     worked 37 s later. WhatsApp had drawn the bubble again; the message is found again and its menu opened."""
     async def steps(page):
-        sent = (await page.ask("send", group="Events Team", text="oops"))["result"]
+        sent = await page.result("send", group="Events Team", text="oops")
         await page.evaluate("window.redrawOnce = true; true")
         done = await page.ask("delete_own", group="Events Team", message=sent["id"], text="oops")
         assert done.get("result") == {"id": sent["id"], "deleted": True}, done
@@ -393,7 +401,7 @@ def test_edit_your_own_message_in_place(tmp_path):
     """F141 (11-23 15:51): "edit the last message, it's Rahul not Hush" deleted it and sent a new one. Now
     WhatsApp's own Edit changes the words of that same message; never someone else's, never other words."""
     async def steps(page):
-        sent = (await page.ask("send", group="Events Team", text="Hush, make the reel"))["result"]
+        sent = await page.result("send", group="Events Team", text="Hush, make the reel")
         done = await page.ask("edit_own", group="Events Team", message=sent["id"], text="Hush, make the reel",
                               new="Rahul, make the reel")
         assert done.get("result") == {"id": sent["id"], "edited": True, "text": "Rahul, make the reel"}, done
@@ -425,7 +433,7 @@ def test_a_tag_picks_the_person_from_whatsapps_list(tmp_path):
     """F142: "tag Rahul and say …" makes a real mention of Rahul Kumar (picked from WhatsApp's own members list,
     not Rahulika), then the words; the send is checked with the mention included."""
     async def steps(page):
-        sent = (await page.ask("send", group="Events Team", text="make the reel", tags=["Rahul"]))["result"]
+        sent = await page.result("send", group="Events Team", text="make the reel", tags=["Rahul"])
         assert sent["status"] == "sent" and sent["checked"], sent
         assert sent["text"] == "@Rahul Kumar make the reel"
         shown = await page.evaluate("CHATS['Events Team'].messages.at(-1).text")
@@ -439,10 +447,10 @@ def test_tag_all_uses_whatsapps_all_or_plain_words(tmp_path):
     WhatsApp's @all row (a row with no role or title, outside the chat, "@all" + "Notify everyone …") where the
     group has it, else the plain words "@all" stay, and the answer says so (plain_tags)."""
     async def steps(page):
-        first = (await page.ask("send", group="Events Team", text="meet at 5", tags=["all"]))["result"]
+        first = await page.result("send", group="Events Team", text="meet at 5", tags=["all"])
         assert first["checked"] and first["text"] == "@all meet at 5" and first["plain_tags"] == [], first
         assert await page.evaluate("CHATS['Events Team'].messages.at(-1).mentions") == ["all"]  # a real @all
-        second = (await page.ask("send", group="Tech Wing", text="build at 6", tags=["all"]))["result"]
+        second = await page.result("send", group="Tech Wing", text="build at 6", tags=["all"])
         assert second["checked"] and second["text"] == "@all build at 6" and second["plain_tags"] == ["all"], second
         assert await page.evaluate("CHATS['Tech Wing'].messages.at(-1).mentions") == []
 
@@ -503,12 +511,12 @@ def test_the_owner_name_and_tags_come_from_the_account(tmp_path):
                             '\'hi <span data-jid="15550001111@c.us">@Sammy</span> can you check?\' });'
                             'CHATS["Tech Wing"].messages.push({ id: "B3", own: false, sender: "Mia", text: '
                             '\'and <span data-jid="15559999999@c.us">@Leo</span> too\' }); fakeDraw(); true')
-        me = (await page.ask("me"))["result"]
+        me = await page.result("me")
         assert me == {"names": ["Sam Demo"]}  # the number never leaves the page
-        read = (await page.ask("read", group="Tech Wing", count=70, unread=2))["result"]
+        read = await page.result("read", group="Tech Wing", count=70, unread=2)
         tags = {m["id"]: (m["mentions"], m["mentions_me"]) for m in read["messages"]}
         assert tags["B2"] == (["@Sammy"], True) and tags["B3"] == (["@Leo"], False)
-        fresh = (await page.ask("fresh"))["result"]
+        fresh = await page.result("fresh")
         assert fresh["scrolled"] is False and {g["group"] for g in fresh["groups"]} <= {"Events Team", "Tech Wing"}
 
     run_page(tmp_path, steps)
@@ -522,7 +530,7 @@ def test_a_page_with_none_of_its_parts_drawn_is_loading_not_changed(tmp_path):
         assert (await page.ask("unread"))["error"] == "WhatsApp changed its page: reading is paused"
         await page.evaluate('document.querySelectorAll("[data-testid=wa-web-main-screen], [data-testid=chat-list]")'
                             '.forEach((e) => e.remove()); true')
-        assert (await page.ask("health"))["result"]["state"] == "loading"
+        assert (await page.result("health"))["state"] == "loading"
         assert (await page.ask("unread"))["error"] == "WhatsApp is still loading"
 
     run_page(tmp_path, steps)

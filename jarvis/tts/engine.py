@@ -12,11 +12,12 @@ Standard library only (and core/paths.py, which is too): setup.py imports this f
 import importlib
 import importlib.util
 import os
+import subprocess
 import time
 import tomllib
 from pathlib import Path
 
-from jarvis.core import paths
+from jarvis.core import paths, platform
 
 ENGINES = ("supertonic", "phonon")
 LIBRARIES = {"supertonic": "supertonic", "phonon": "ptts"}  # engine -> the Python package it needs
@@ -67,7 +68,10 @@ def speed_test() -> float:
 
 
 def _ram_gb() -> float:
-    """Total RAM in GB from /proc/meminfo (0 when it can't be read)."""
+    """Total RAM in GB from /proc/meminfo, or `sysctl hw.memsize` on a Mac (P3); 0 when it can't be read."""
+    if platform.system() == "macos":
+        found = _sysctl("hw.memsize")  # bytes
+        return round(int(found) / 1024 ** 3, 1) if found.isdigit() else 0
     try:
         for line in Path("/proc/meminfo").read_text().splitlines():
             if line.startswith("MemTotal:"):
@@ -78,13 +82,29 @@ def _ram_gb() -> float:
 
 
 def _has_avx2() -> bool:
-    """True if the CPU has AVX2 (/proc/cpuinfo flags). Unknown counts as yes: a missing file is no proof of weakness."""
+    """True if the CPU has AVX2 (/proc/cpuinfo flags). Unknown counts as yes: a missing file is no proof of weakness.
+    On a Mac (P3): Apple Silicon has no AVX2 but its own vector unit, on which both models run well, so yes; an Intel
+    Mac is asked with sysctl."""
+    if platform.system() == "macos":
+        if os.uname().machine == "arm64":
+            return True
+        features = _sysctl("machdep.cpu.leaf7_features").split()
+        return not features or "AVX2" in features
     try:
         text = Path("/proc/cpuinfo").read_text()
     except OSError:
         return True
     flags = next((line for line in text.splitlines() if line.startswith("flags")), "")
     return not flags or "avx2" in flags.split()
+
+
+def _sysctl(name: str) -> str:
+    """One macOS system value (`sysctl -n name`), '' when it can't be read."""
+    try:
+        return subprocess.run(["sysctl", "-n", name], capture_output=True, text=True, timeout=5,
+                              check=False).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
 
 
 # ---------- the saved choice and what is installed ----------

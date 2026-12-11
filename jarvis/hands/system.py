@@ -12,6 +12,9 @@ power-target rule lives in the brain rules: "shut down" alone is never taken to 
 No-lock mode (D188): system.set_no_lock(True) keeps the PC from locking by itself or sleeping for a few hours, so
 Jarvis can still work while you are away; the screensaver keeps running (desktop.wake_screen closes it when Jarvis
 needs the screen). Both of its parts end by themselves at the set time, even if Jarvis stops.
+
+On a Mac (P3) Wi-Fi, Bluetooth, power, No-lock's block and the machine's numbers come from hands/macos_system.py
+(`_mac()` below), in the same words; power profiles and the CPU temperature say unavailable there.
 """
 
 import os
@@ -24,7 +27,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from jarvis.core import log, paths
+from jarvis.core import log, paths, platform
 from jarvis.hands import desktop, timers, tools
 
 POWER_SUPPLY = Path("/sys/class/power_supply")
@@ -32,20 +35,35 @@ HWMON = Path("/sys/class/hwmon")
 CPU_SENSORS = ("k10temp", "coretemp", "zenpower", "cpu_thermal")  # AMD, Intel, AMD alt, ARM
 
 
+def _mac():
+    """hands/macos_system.py on a Mac (P3), else None: Linux runs the code below, as before."""
+    if platform.system() != "macos":
+        return None
+    from jarvis.hands import macos_system
+
+    return macos_system
+
+
 # ---------- Wi-Fi and Bluetooth ----------
 
 def wifi_on() -> bool:
     """Is the Wi-Fi radio on?"""
+    if mac := _mac():
+        return mac.wifi_on()
     return tools.read(["nmcli", "radio", "wifi"]).strip() == "enabled"
 
 
 def set_wifi(on: bool) -> None:
     """Turn the Wi-Fi radio on or off."""
+    if mac := _mac():
+        return mac.set_wifi(on)
     tools.change(["nmcli", "radio", "wifi", "on" if on else "off"], timeout=10)
 
 
 def wifi_network() -> str:
     """The Wi-Fi network you are connected to ('' if none)."""
+    if mac := _mac():
+        return mac.wifi_network()
     # --rescan no: without it nmcli starts a Wi-Fi scan first and can take over 5 s
     for line in tools.read(["nmcli", "-t", "-f", "active,ssid", "dev", "wifi", "list", "--rescan", "no"]).splitlines():
         if line.startswith("yes:"):
@@ -55,16 +73,22 @@ def wifi_network() -> str:
 
 def bluetooth_on() -> bool:
     """Is Bluetooth powered on?"""
+    if mac := _mac():
+        return mac.bluetooth_on()
     return bool(re.search(r"Powered:\s*yes", tools.read(["bluetoothctl", "show"])))
 
 
 def set_bluetooth(on: bool) -> None:
     """Turn Bluetooth on or off."""
+    if mac := _mac():
+        return mac.set_bluetooth(on)
     tools.change(["bluetoothctl", "power", "on" if on else "off"], timeout=10)
 
 
 def bluetooth_devices() -> list[str]:
     """Names of the connected Bluetooth devices."""
+    if mac := _mac():
+        return mac.bluetooth_devices()
     out = tools.read(["bluetoothctl", "devices", "Connected"])
     return [line.split(" ", 2)[2] for line in out.splitlines() if line.startswith("Device ") and line.count(" ") >= 2]
 
@@ -74,14 +98,16 @@ def bluetooth_devices() -> list[str]:
 def power(op: str) -> str:
     """lock | sleep | shutdown | restart. Returns what is happening, in words.
     "lock" locks even in No-lock mode (you asked for it; only the automatic lock is skipped)."""
+    if op == "sleep" and no_lock_until():  # No-lock's sleep block would refuse the sleep you asked for
+        set_no_lock(False)
+    if mac := _mac():
+        return mac.power(op)
     if op == "lock":
         if tools.have("omarchy-system-lock"):
             tools.change(["omarchy-system-lock"])
         else:
             tools.change(["loginctl", "lock-session"])
         return "Locked."
-    if op == "sleep" and no_lock_until():  # No-lock's sleep block would refuse the sleep you asked for
-        set_no_lock(False)
     command, words = {"sleep": ("suspend", "Going to sleep."), "shutdown": ("poweroff", "Shutting down."),
                       "restart": ("reboot", "Restarting.")}[op]
     tools.change(["systemctl", command])
@@ -139,13 +165,16 @@ def set_no_lock(on: bool, hours: float = 4) -> float:
         _reminder(lambda: timers.cancel(due=old))
     if not on:
         return 0.0
-    # 2. the sleep block, which ends by itself after `seconds` (sleep is its child; killed as one group)
-    if not tools.have("systemd-inhibit"):
-        raise tools.Unavailable("systemd-inhibit isn't installed")
+    # 2. the sleep block, which ends by itself after `seconds` (sleep is its child; killed as one group). A Mac's is
+    # caffeinate (P3): no idle sleep of the computer or the screen, for `seconds`
     seconds = max(60, round(float(hours) * 3600))
-    block = LAUNCH(["systemd-inhibit", "--what=sleep:handle-lid-switch", f"--who={NO_LOCK_WHO}",
-                    "--why=Jarvis works while you are away", "--mode=block", "sleep", str(seconds)],
-                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    mac = _mac()
+    command = mac.no_lock_command(seconds) if mac else [
+        "systemd-inhibit", "--what=sleep:handle-lid-switch", f"--who={NO_LOCK_WHO}",
+        "--why=Jarvis works while you are away", "--mode=block", "sleep", str(seconds)]
+    if not tools.have(command[0]):
+        raise tools.Unavailable(f"{command[0]} isn't installed")
+    block = LAUNCH(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                    start_new_session=True)
     _BLOCK["proc"] = block
     # 3. the flag, then the reminder at the same moment (a whole second, so the reminder can be found again by it)
@@ -171,11 +200,16 @@ def _end_sleep_block() -> None:
     number the system gave to another program since is left alone: never kill by guess)."""
     lines = _no_lock_lines()
     pid = int(lines[1]) if len(lines) > 1 and lines[1].isdigit() else 0
-    try:
-        command = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
-    except OSError:
-        command = ""  # already gone
-    if pid and "systemd-inhibit" in command and NO_LOCK_WHO in command:
+    if mac := _mac():  # P3: no /proc on a Mac; its block is caffeinate, which names no one
+        command = mac.command_of(pid) if pid else ""
+        ours = command.startswith("caffeinate -d -i -t")
+    else:
+        try:
+            command = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+        except OSError:
+            command = ""  # already gone
+        ours = "systemd-inhibit" in command and NO_LOCK_WHO in command
+    if pid and ours:
         try:
             os.killpg(pid, signal.SIGTERM)  # its own session (start_new_session): the block and its sleep
         except OSError:
@@ -216,6 +250,8 @@ def _read(path: Path, default: str = "") -> str:
 
 def battery() -> str:
     """Battery level, state, and time left when the kernel can tell."""
+    if mac := _mac():
+        return mac.battery()
     cells = sorted(POWER_SUPPLY.glob("BAT*"))
     if not cells:
         return "This computer has no battery."
@@ -242,6 +278,8 @@ def _cpu_milli() -> int | None:
 
 def cpu_temperature() -> str:
     """CPU temperature from the kernel's hardware sensors."""
+    if _mac():
+        raise tools.Unavailable("the CPU temperature needs an administrator on a Mac")
     milli = _cpu_milli()
     if milli is None:
         raise tools.Unavailable("no CPU temperature sensor found")
@@ -250,6 +288,8 @@ def cpu_temperature() -> str:
 
 def memory() -> str:
     """Memory in use, from /proc/meminfo."""
+    if mac := _mac():
+        return mac.memory()
     info = dict(re.findall(r"^(\w+):\s+(\d+)", _read(Path("/proc/meminfo")), re.M))
     total, free = int(info["MemTotal"]), int(info["MemAvailable"])
     return f"Using {(total - free) / 2**20:.1f} of {total / 2**20:.0f} GB of memory."
@@ -263,6 +303,8 @@ def disk() -> str:
 
 def uptime() -> str:
     """How long the computer has been on."""
+    if mac := _mac():
+        return mac.uptime()
     seconds = float(_read(Path("/proc/uptime"), "0").split()[0])
     hours, minutes = int(seconds // 3600), int(seconds % 3600 // 60)
     return f"Up for {hours} hours {minutes} minutes." if hours else f"Up for {minutes} minutes."
@@ -279,7 +321,10 @@ def ip_address() -> str:
 
 
 def _cpu_busy() -> float:
-    """Percent of CPU time busy over a short sample of /proc/stat (0.2 s)."""
+    """Percent of CPU time busy over a short sample of /proc/stat (0.2 s); from `ps` on a Mac."""
+    if mac := _mac():
+        return mac.cpu_busy()
+
     def sample() -> tuple[int, int]:
         """(idle, total) jiffies since boot."""
         jiffies = [int(n) for n in _read(Path("/proc/stat")).splitlines()[0].split()[1:]]
@@ -300,6 +345,8 @@ def numbers() -> dict:
     """The PC's state as numbers for the phone's status card (v1.32, D179): battery % and charging (None when the
     PC has no battery), CPU busy % and memory used %, and (D207) heat: the CPU's temperature in whole degrees (None
     without a sensor). Takes ~0.2 s (the CPU sample): call it off the event loop."""
+    if mac := _mac():
+        return mac.numbers()
     cells = sorted(POWER_SUPPLY.glob("BAT*"))
     level = _read(cells[0] / "capacity") if cells else ""
     state = _read(cells[0] / "status").lower() if cells else ""
@@ -315,6 +362,8 @@ def numbers() -> dict:
 
 def top_process(by: str = "cpu") -> str:
     """The program using the most CPU or memory, from `ps`."""
+    if mac := _mac():
+        return mac.top_process(by)
     field = "%cpu" if by == "cpu" else "%mem"
     lines = tools.read(["ps", "-eo", f"comm,{field}", f"--sort=-{field}", "--no-headers"]).splitlines()
     if not lines:
@@ -325,6 +374,8 @@ def top_process(by: str = "cpu") -> str:
 
 def wifi_info() -> str:
     """Which Wi-Fi network, in words."""
+    if mac := _mac():
+        return mac.wifi_info()
     if not wifi_on():
         return "Wi-Fi is off."
     network = wifi_network()

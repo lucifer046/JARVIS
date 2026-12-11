@@ -46,7 +46,7 @@ from jarvis.audio import devices, voiceprint
 from jarvis.audio.capture import Mic
 from jarvis.audio.handsfree import Ears, Endpointer, Recent, Tap, models_missing
 from jarvis.brain import orchestrator
-from jarvis.core import config, log
+from jarvis.core import config, log, platform
 
 logger = log.get("handsfree")
 ECHO_WINDOW_S = 15  # a command matching what Jarvis said this recently may be its own voice
@@ -103,6 +103,8 @@ class HandsFree:
                 return ("I can't go hands-free: your microphone is the Bluetooth headset's, and keeping it open "
                         "drops the headset to call quality. Choose the laptop microphone first.")
             output = await run(None, devices.output_kind, sink)
+            if output == "speakers" and platform.system() == "macos":  # P3: no echo canceller Jarvis can load
+                return "I can't go hands-free on a Mac's speakers yet: plug in headphones, then try again."
             if output == "speakers":
                 await run(None, self.echo.start)  # D58: music and Jarvis's voice are cancelled from the mic
         except RuntimeError as error:

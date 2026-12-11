@@ -13,6 +13,8 @@ Mouse buttons and the wheel go through /dev/uinput, written with the standard li
 evdev dependency): a small virtual mouse is created on first use and kept open. Moving the
 pointer to an exact position uses Hyprland instead (uinput only knows relative moves).
 release_all() lets go of every mouse button; "stop everything" calls it.
+On a Mac (P3) the keys, text, clicks and the wheel are Quartz events (hands/macos_input.py), and app shortcuts use
+Cmd: "cmd" and "command" are names for the logo key (Super on Linux, Command on a Mac), "option" for alt.
 """
 
 import fcntl
@@ -21,11 +23,12 @@ import struct
 import threading
 import time
 
+from jarvis.core import platform
 from jarvis.hands import desktop, tools
 
 # spoken / written key names -> wtype key names
-MODIFIERS = {"ctrl": "ctrl", "control": "ctrl", "shift": "shift", "alt": "alt", "super": "logo",
-             "win": "logo", "windows": "logo", "meta": "logo", "logo": "logo"}
+MODIFIERS = {"ctrl": "ctrl", "control": "ctrl", "shift": "shift", "alt": "alt", "option": "alt", "super": "logo",
+             "win": "logo", "windows": "logo", "meta": "logo", "logo": "logo", "cmd": "logo", "command": "logo"}
 KEYS = {"enter": "Return", "return": "Return", "esc": "Escape", "escape": "Escape", "tab": "Tab",
         "space": "space", "backspace": "BackSpace", "delete": "Delete", "del": "Delete", "up": "Up",
         "down": "Down", "left": "Left", "right": "Right", "home": "Home", "end": "End",
@@ -110,7 +113,7 @@ def press_keys(combo: str) -> str:
     made-up keycodes and Chromium reads the keycode for Ctrl+1..9, so wtype's Ctrl+2 did nothing in Chrome (Auren's
     lesson). Without uinput it falls back to wtype."""
     mods, key = parse_keys(combo)
-    if mods and key.isdigit():
+    if mods and key.isdigit() and not _mac():  # a Mac's key events are physical keys already
         try:
             return _press_physical(mods, key, combo)
         except tools.Unavailable:
@@ -173,19 +176,30 @@ def copy(text: str) -> str:
 # keyboard and a paste) and P3 (macOS: Quartz events, pbcopy) put their own way behind these few functions, so
 # type_text, press_keys, copy and their callers never change. The mouse goes through _emit (uinput) below.
 
+def _mac() -> bool:
+    """Is this a Mac (P3)? Keys, text, clicks and the wheel go through hands/macos_input.py there."""
+    return platform.system() == "macos"
+
+
 def primary() -> str:
-    """The modifier app shortcuts use (copy, paste, new tab): ctrl here; Cmd on a Mac (P3). Callers write
+    """The modifier app shortcuts use (copy, paste, new tab): ctrl on Linux, cmd on a Mac (P3). Callers write
     f"{primary()}+c", never "ctrl+c", for an app's own shortcut."""
-    return "ctrl"
+    return "cmd" if _mac() else "ctrl"
 
 
 def _send_text(text: str) -> None:
     """Type text key by key (wtype). On stdin: no quoting problems, and the text is never on a command line."""
+    if _mac():
+        _on_mac("type", lambda m: m.type_text(text))
+        return
     tools.change(["wtype", "-"], stdin=text)
 
 
 def _send_keys(mods: list[str], key: str) -> None:
     """Press one shortcut in a single call that presses and releases everything (Kayra rule)."""
+    if _mac():
+        _on_mac(f"keys {'+'.join([*mods, key])}", lambda m: m.press(mods, key))
+        return
     args = ["wtype"]
     for mod in mods:
         args += ["-M", mod]
@@ -197,6 +211,8 @@ def _send_keys(mods: list[str], key: str) -> None:
 
 def _clipboard_get() -> str:
     """The clipboard's text ('' when it is empty or holds an image)."""
+    if _mac():  # P3: pbpaste prints nothing for an empty clipboard or an image
+        return tools.read(["pbpaste"])
     try:
         return tools.read(["wl-paste", "--no-newline", "--type", "text"])
     except RuntimeError:  # wl-paste fails when the clipboard is empty
@@ -204,7 +220,10 @@ def _clipboard_get() -> str:
 
 
 def _clipboard_set(text: str, sensitive: bool = False) -> None:
-    """Put text on the clipboard; sensitive=True asks a clipboard history not to keep it."""
+    """Put text on the clipboard; sensitive=True asks a clipboard history not to keep it (Linux's wl-copy only)."""
+    if _mac():  # P3: pbcopy reads stdin; macOS keeps no clipboard history of its own
+        tools.change(["pbcopy"], stdin=text)
+        return
     if sensitive:
         try:
             tools.change(["wl-copy", "--sensitive", "--"], stdin=text)
@@ -278,6 +297,9 @@ def click(button: str = "left", x: int | None = None, y: int | None = None, doub
         raise ValueError(f"unknown mouse button {button!r}")
     if x is not None and y is not None:
         desktop.move_cursor(x, y)
+    if _mac():
+        _on_mac(f"{'double-' if double else ''}click {button}", lambda m: m.click(button, double))
+        return "Clicked."
     if tools.DRY_RUN is not None:
         tools.DRY_RUN.append(f"uinput {'double-' if double else ''}click {button}")
         return "Clicked."
@@ -291,6 +313,9 @@ def click(button: str = "left", x: int | None = None, y: int | None = None, doub
 def scroll(direction: str, steps: int = 3) -> str:
     """Turn the mouse wheel up or down by a few notches, over whatever is under the pointer."""
     notches = max(1, min(int(steps), 20)) * (1 if direction == "up" else -1)
+    if _mac():
+        _on_mac(f"wheel {notches}", lambda m: m.scroll(notches))
+        return "Scrolled."
     if tools.DRY_RUN is not None:
         tools.DRY_RUN.append(f"uinput wheel {notches}")
         return "Scrolled."
@@ -307,3 +332,13 @@ def release_all() -> None:
         return
     with _LOCK:
         _emit([(EV_KEY, code, 0) for code in [*BUTTONS.values(), *KEY_CODES.values()]])
+
+
+def _on_mac(what: str, act) -> None:
+    """Do one input act with hands/macos_input.py (imported only on a Mac); a dry run only records it."""
+    if tools.DRY_RUN is not None:
+        tools.DRY_RUN.append(f"quartz {what}")
+        return
+    from jarvis.hands import macos_input
+
+    act(macos_input)

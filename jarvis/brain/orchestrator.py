@@ -520,7 +520,8 @@ def snapshot(text: str = "") -> str:
         _STATE["notes"] = []
     try:
         window = desktop.active()
-        parts.append(f"workspace: {desktop.current_workspace()}")
+        if workspace := desktop.current_workspace():  # '' on a Mac: its Spaces have no names (P3)
+            parts.append(f"workspace: {workspace}")
         if window:
             parts.append(f"focused: {window.app} \"{window.title[:80]}\"{_front_profile(window)}")
     except (hand_tools.Unavailable, RuntimeError):

@@ -1,12 +1,13 @@
-# Runs Jarvis's tests and lint on every push to v1 or main and on every pull request (P0, D301): a change made for
-# one system can't quietly break another. Ubuntu now; a macOS runner is added in P3. Every test uses fakes for the
-# desktop (Hyprland's socket, the tools), so no desktop is needed. The privacy check doesn't run here: it needs your
+# Runs Jarvis's tests and lint on every push to v1, main or platforms-macos and on every pull request (P0, D301): a
+# change made for one system can't quietly break another. Ubuntu runs everything; the macOS runner (P3, D303) runs
+# the Mac tests on a real Mac, more of them part by part as the Mac backend grows (the Linux-only tests need
+# Hyprland's fakes). Every test uses fakes for the desktop (Hyprland's socket, the tools), so no desktop is needed. The privacy check doesn't run here: it needs your
 # ~/.jarvis, and it already runs before every commit on your own machine.
 name: Tests
 
 on:
   push:
-    branches: [v1, main]
+    branches: [v1, main, platforms-macos]
   pull_request:
   workflow_dispatch:
 
@@ -36,3 +37,17 @@ jobs:
         run: uv run ruff check .
       - name: Tests
         run: uv run pytest -q
+
+  macos:
+    runs-on: macos-latest  # Apple Silicon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - name: Install the libraries
+        run: uv sync --python 3.13
+      - name: The Mac tests
+        run: uv run pytest -q tests/test_macos.py tests/test_macos_desktop.py tests/test_macos_system.py
+      - name: The testers' report on a real Mac (read only; no permissions on a runner, so those checks SKIP)
+        run: uv run python usertests/macos.py --report && cat macos-report.txt

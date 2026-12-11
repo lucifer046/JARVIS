@@ -24,7 +24,6 @@ import subprocess
 import time
 from pathlib import Path
 
-from jarvis.browser import profiles
 from jarvis.core import config, log, paths
 
 logger = log.get("browser")
@@ -102,8 +101,8 @@ def command(args: list[str], timeout: float = 15.0) -> dict | list:
 
 def host_link() -> Path:
     """Chrome's link file for Open Browser Use (setup.py writes it): which program the extension may start. Chrome
-    reads it from its own folder, ~/.config/google-chrome (or under $XDG_CONFIG_HOME), for every profile."""
-    return profiles.config_home() / "google-chrome" / "NativeMessagingHosts" / f"{HOST}.json"
+    reads it from its own folder (core/paths.py hosts_dir(): ~/.config/google-chrome on Linux), for every profile."""
+    return paths.hosts_dir("chrome") / f"{HOST}.json"
 
 
 def link_problem() -> str:

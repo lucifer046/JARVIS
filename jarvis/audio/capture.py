@@ -21,6 +21,8 @@ logger = log.get("audio")
 RATE = 16000  # what both speech engines want
 CHUNK_MS = 50  # AssemblyAI recommends 50-100 ms frames
 CHUNK_SAMPLES = RATE * CHUNK_MS // 1000
+OPEN = {"mics": 0}  # Jarvis's own open microphones: on a Mac "the mic is in use" can't name the app (P3), so
+# while Jarvis itself records, another app's use can't be told apart from its own
 
 
 class Mic:
@@ -52,6 +54,7 @@ class Mic:
         self.stream = sounddevice.RawInputStream(samplerate=RATE, channels=1, dtype="int16",
                                                  blocksize=CHUNK_SAMPLES, latency="low", callback=callback)
         self.stream.start()
+        OPEN["mics"] += 1
 
     def stop(self) -> None:
         """Close the mic (safe to call twice)."""
@@ -59,6 +62,7 @@ class Mic:
             self.stream.stop()
             self.stream.close()
             self.stream = None
+            OPEN["mics"] = max(0, OPEN["mics"] - 1)
 
 
 class WavSource:

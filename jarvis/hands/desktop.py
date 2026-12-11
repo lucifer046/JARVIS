@@ -6,8 +6,8 @@
 
 Everything that lists, focuses, closes or moves windows, switches workspaces, reads the pointer or the screens goes
 through these functions, never through `hyprland` directly. Each one forwards to the backend module picked once:
-`hyprland` today; `gnome` (P2) and `macos` (P3) are added next to it later, so the code calling these functions
-never changes again (docs/planning/platforms/00-desktop-layer.md).
+`hyprland`, and `macos` (P3, hands/macos.py); `gnome` (P2) is added next to them later, so the code calling these
+functions never changes again (docs/planning/platforms/00-desktop-layer.md).
 
 The backend is imported only when it is picked, so a GNOME or Mac library is never loaded on Arch. With Hyprland's
 signature set, Hyprland is always picked, whatever else is set (the promise that Arch never breaks).
@@ -64,7 +64,7 @@ BACKEND: dict = {"module": None, "name": ""}  # picked once at first use (tests 
 
 
 class NoDesktop:
-    """The backend when this desktop has none yet (GNOME before P2, macOS before P3) or `desktop.backend` = none:
+    """The backend when this desktop has none yet (GNOME before P2) or `desktop.backend` = none:
     every window call says plainly that it isn't available here, and Jarvis still runs (voice, brain, WhatsApp,
     web UI). The few calls that never raise on Hyprland (locked, cursor_pos, wake_screen) answer "no" here too."""
 
@@ -128,7 +128,10 @@ def backend():
         if name == "hyprland":
             from jarvis.hands import hyprland  # late: hyprland imports Window from this file
             BACKEND["module"] = hyprland
-        else:  # TODO(P2, P3): the gnome and macos backends
+        elif name == "macos":  # P3 (D303): imported only here, so PyObjC is never needed anywhere else
+            from jarvis.hands import macos
+            BACKEND["module"] = macos
+        else:  # TODO(P2): the gnome backend
             BACKEND["module"] = NoDesktop(name)
         BACKEND["name"] = name
     return BACKEND["module"]

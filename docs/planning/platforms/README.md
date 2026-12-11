@@ -6,8 +6,8 @@ without changing how it runs on the first one. Nothing here is built yet.
 | | |
 |---|---|
 | **Last updated** | 2026-12-11 |
-| **Status** | **P0 built as v1.44 (2026-12-11, D301)**; P1-P3 planned, for later. Listed under v2 in [BUILD-ORDER](../../overview/BUILD-ORDER.md) as "Platforms P0-P3"; the `v2.x` numbers are given when v2 starts |
-| **Asked for** | the owner, 2026-12-11: grow Jarvis to Debian/Ubuntu with Hyprland, then Debian/Ubuntu with GNOME, then macOS, in that order; skip Windows; "my own Arch plus Hyprland code won't break" |
+| **Status** | **P0 built as v1.44 (2026-12-11, D301)**; **P3 (macOS) being built as v1.45 (D303)**, on the branch `platforms-macos`; P1 and P2 planned, for later, each on its own |
+| **Asked for** | the owner, 2026-12-11: grow Jarvis to Debian/Ubuntu with Hyprland, Debian/Ubuntu with GNOME and macOS; skip Windows; "my own Arch plus Hyprland code won't break". Order changed the same day (D303): macOS first, after P0; P1 and P2 later, each on its own |
 | **Decision** | taken when P0 starts (the next free D-number in [decisions.md](../../overview/decisions.md)); this plan is the proposal |
 
 ## The four steps
@@ -25,7 +25,11 @@ each platform is built **on its own**, one after the other, each tested on its o
 All platforms' code in one go was weighed and not picked: GNOME and Mac code can't be tested on Arch, it would sit
 untested for weeks, each step teaches the next, and separate steps keep separate rollbacks (P0 §1).
 
-Why this order (the owner's choice, and it also makes sense technically):
+**Order changed (D303, 2026-12-11):** P3 is built first, straight after P0, without P0's week of use (the owner:
+P0 works well; the three steps don't depend on each other). P3 builds the shared pieces P1 and P2 would have made
+first (P3 §0.1). The reasons below were the first order's.
+
+Why the first order was P1, P2, P3:
 - **P1 is the cheapest step after P0:** the Hyprland backend already works; only the installer and the parts Omarchy
   provided change. It also proves the P0 layer on a second system with almost no new code.
 - **P2 reuses P1's `apt` installer** and Linux's shared tools (PipeWire, NetworkManager, BlueZ, MPRIS, the keyring),

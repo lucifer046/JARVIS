@@ -1,14 +1,22 @@
 """Where Jarvis keeps its files.
 
 Everything Jarvis saves lives in one hidden folder, ~/.jarvis/ (or $JARVIS_HOME).
-This is the only file that knows that location — all other code asks here.
+This is the only file that knows that location — all other code asks here. It also knows the system's own places
+Jarvis uses: the runtime folder for its sockets, and the Chromium browsers' folders (P3, D303: they differ on a Mac).
+Standard library only (setup.py imports it before any library is installed).
 """
 
 import os
 import tempfile
 from pathlib import Path
 
+from jarvis.core import platform
+
 FOLDERS = ("config", "data", "logs", "backups", "cache", "models", "bin")
+# browser -> its own folder: under ~/.config (or $XDG_CONFIG_HOME) on Linux, under ~/Library/Application Support on a
+# Mac (P3). Chrome, Chromium and Brave are the three browser.md §4 names.
+BROWSER_FOLDERS = {"linux": {"chrome": "google-chrome", "chromium": "chromium", "brave": "BraveSoftware/Brave-Browser"},
+                   "macos": {"chrome": "Google/Chrome", "chromium": "Chromium", "brave": "BraveSoftware/Brave-Browser"}}
 
 
 def home() -> Path:
@@ -40,9 +48,27 @@ def log_file() -> Path:
 
 
 def runtime_dir() -> Path:
-    """Sockets and locks. Lives in $XDG_RUNTIME_DIR so it is wiped at logout."""
+    """Sockets and locks. Lives in $XDG_RUNTIME_DIR so it is wiped at logout. A Mac has none (P3): its own temporary
+    folder ($TMPDIR, /var/folders/…/T) is private to you, emptied at restart and short enough for a socket's path
+    (104 characters at most on a Mac)."""
     base = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+    if not base and platform.system() == "macos":
+        base = tempfile.gettempdir()
     return (Path(base) if base else home() / "run") / "jarvis"
+
+
+def browser_dir(browser: str = "chrome") -> Path:
+    """A Chromium browser's own folder: its profiles, "Local State" and NativeMessagingHosts (where Chrome finds the
+    programs its extensions may start). browser: chrome, chromium or brave."""
+    if platform.system() == "macos":
+        return Path.home() / "Library" / "Application Support" / BROWSER_FOLDERS["macos"][browser]
+    config_home = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+    return Path(config_home) / BROWSER_FOLDERS["linux"][browser]
+
+
+def hosts_dir(browser: str = "chrome") -> Path:
+    """Where a browser reads the link files for the programs its extensions may start (native messaging hosts)."""
+    return browser_dir(browser) / "NativeMessagingHosts"
 
 
 def ensure() -> list[Path]:

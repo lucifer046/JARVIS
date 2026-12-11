@@ -13,18 +13,29 @@ goes through Omarchy's own script,
 which knows which of this laptop's two backlights is the screen; plain `brightnessctl` otherwise.
 Night light and do-not-disturb are toggles in Omarchy, so the state is read first and only
 toggled when it differs (D42).
+On a Mac (P3) volume, the microphone, the players and brightness come from hands/macos_media.py (`_mac()` below);
+the level arithmetic here is shared. Night light, do-not-disturb and clearing notifications say unavailable there.
 """
 
 import json
 import os
 import re
 
-from jarvis.core import log
+from jarvis.core import log, platform
 from jarvis.hands import desktop, tools
 
 logger = log.get("media")
 MIN_BRIGHTNESS = 5  # never darker than this by voice: a black screen is hard to fix by voice
 MPRIS = "org.mpris.MediaPlayer2"
+
+
+def _mac():
+    """hands/macos_media.py on a Mac (P3), else None: Linux runs the code below, as before."""
+    if platform.system() != "macos":
+        return None
+    from jarvis.hands import macos_media
+
+    return macos_media
 
 
 # ---------- media players (MPRIS) ----------
@@ -36,7 +47,9 @@ def _bus(dest: str, path: str, method: str, *args: str, change: bool = False) ->
 
 
 def players() -> list[str]:
-    """The bus names of every running media player."""
+    """The bus names of every running media player (on a Mac: Music, Spotify and the media keys)."""
+    if mac := _mac():
+        return mac.players()
     names = _bus("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.ListNames")
     return re.findall(rf"'({re.escape(MPRIS)}\.[^']+)'", names)
 
@@ -47,13 +60,17 @@ def _property(player: str, name: str, interface: str = f"{MPRIS}.Player") -> str
 
 
 def status(player: str) -> str:
-    """Playing | Paused | Stopped."""
+    """Playing | Paused | Stopped (Unknown for a Mac's media keys)."""
+    if mac := _mac():
+        return mac.status(player)
     found = re.search(r"'(\w+)'", _property(player, "PlaybackStatus"))
     return found.group(1) if found else "Stopped"
 
 
 def pick_player(op: str) -> str:
     """Which player a command is for: the playing one for pause/next, a paused one for play."""
+    if mac := _mac():
+        return mac.pick_player(op)
     found = players()
     if not found:
         raise tools.Unavailable("no media player is open")
@@ -64,6 +81,8 @@ def pick_player(op: str) -> str:
 
 def player_command(op: str, player: str = "") -> str:
     """play | pause | toggle | next | previous on one player. Returns the player's bus name."""
+    if mac := _mac():
+        return mac.player_command(op, player)
     method = {"play": "Play", "pause": "Pause", "toggle": "PlayPause", "next": "Next", "previous": "Previous"}[op]
     player = player or pick_player(op)
     _bus(player, "/org/mpris/MediaPlayer2", f"{MPRIS}.Player.{method}", change=True)
@@ -72,6 +91,8 @@ def player_command(op: str, player: str = "") -> str:
 
 def playing() -> bool:
     """Is any media player playing right now? (The phone's Play / Pause tile, D190.)"""
+    if mac := _mac():
+        return mac.playing()
     return any(status(p) == "Playing" for p in players())
 
 
@@ -85,6 +106,8 @@ def _track(player: str) -> tuple[str, str]:
 
 def now_playing() -> str:
     """What is playing, in words."""
+    if mac := _mac():
+        return mac.now_playing()
     found = players()
     if not found:
         return "Nothing is playing."
@@ -97,6 +120,8 @@ def now_playing() -> str:
 
 def playing_track() -> tuple[str, str]:
     """(title, artist) of the media playing right now, in any window or tab; ("", "") when nothing plays."""
+    if mac := _mac():
+        return mac.playing_track()
     player = next((p for p in players() if status(p) == "Playing"), None)
     return _track(player) if player else ("", "")
 
@@ -123,6 +148,8 @@ def _real_speaker() -> str:
 
 def audio(device: str = SPEAKER) -> tuple[int, bool]:
     """(volume in percent, muted?) of the speaker (the real one, see _real_speaker) or the default microphone."""
+    if mac := _mac():
+        return mac.volume(mic=device == MIC)
     if device == SPEAKER and (sink := _real_speaker()):
         volume = re.search(r"(\d+)%", tools.read(["pactl", "get-sink-volume", sink]))  # "… / 40% / -23.88 dB"
         if not volume:
@@ -148,6 +175,9 @@ def target_level(level: str | int, current: int, low: int = 0) -> int:
 def set_volume(level: str | int, device: str = SPEAKER) -> int:
     """Set the speaker (or mic) volume; also unmutes, so you hear the change. Returns the new percent."""
     percent = target_level(level, audio(device)[0])
+    if mac := _mac():
+        mac.set_level(percent, mic=device == MIC)
+        return percent
     if device == SPEAKER and (sink := _real_speaker()):
         tools.change(["pactl", "set-sink-volume", sink, f"{percent}%"])
         tools.change(["pactl", "set-sink-mute", sink, "0"])
@@ -159,6 +189,9 @@ def set_volume(level: str | int, device: str = SPEAKER) -> int:
 
 def set_mute(muted: bool, device: str = SPEAKER) -> None:
     """Mute or unmute the speaker (the real one, see _real_speaker) or the default microphone."""
+    if mac := _mac():
+        mac.set_muted(muted, mic=device == MIC)
+        return
     if device == SPEAKER and (sink := _real_speaker()):
         tools.change(["pactl", "set-sink-mute", sink, "1" if muted else "0"])
         return
@@ -179,6 +212,8 @@ _MIC = {"user": ""}
 
 def mic_user() -> str:
     """The name of the other app recording from a microphone now, '' when none (or when it can't be told)."""
+    if mac := _mac():  # a Mac can't name it: "an app"
+        return mac.mic_user()
     try:
         objects = json.loads(tools.read(["pw-dump"], timeout=3))
     except (RuntimeError, ValueError):
@@ -205,6 +240,8 @@ def mic_user() -> str:
 
 def brightness() -> int:
     """Screen brightness in percent."""
+    if mac := _mac():
+        return mac.brightness()
     if tools.have("omarchy-brightness-display"):
         return int(tools.read(["omarchy-brightness-display", "--no-osd"]).strip().rstrip("%"))
     return int(tools.read(["brightnessctl", "-m"]).split(",")[3].rstrip("%"))
@@ -213,7 +250,9 @@ def brightness() -> int:
 def set_brightness(level: str | int) -> int:
     """Set screen brightness ('60', '+10', '-10'), never below MIN_BRIGHTNESS. Returns the new percent."""
     percent = target_level(level, brightness(), MIN_BRIGHTNESS)
-    if tools.have("omarchy-brightness-display"):
+    if mac := _mac():
+        mac.set_brightness(percent)
+    elif tools.have("omarchy-brightness-display"):
         tools.change(["omarchy-brightness-display", f"{percent}%"])  # also shows Omarchy's on-screen meter
     else:
         tools.change(["brightnessctl", "set", f"{percent}%"])

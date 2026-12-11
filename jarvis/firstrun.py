@@ -72,7 +72,7 @@ def doctor_checks() -> list[tuple[str, str, str]]:
         add(False, "config.toml parses", str(error))
 
     for name, where in platform.tools().items():
-        step, fix = platform.TOOLS[name][0], platform.install_hint(name)
+        step, fix = platform.wanted()[name][0], platform.install_hint(name)
         add(where is not None, f"tool {name}", where or f"missing (needed from {step}): {fix}", WARN)
     import subprocess
 
