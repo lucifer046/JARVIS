@@ -110,6 +110,7 @@ This is the step-by-step version of [BLUEPRINT §10](BLUEPRINT.md). Every step i
 
 ## v2 — Phase 2 (starts after v1.29)
 M8: Jarvis Bridge browser backend B (Native Messaging, D60), Spotify, judge-verified sending in hands-free mode, updater with rollback, Automations & skills editor page, mascot ports to the web. The exact `v2.x` steps are written when v1 is done.
+**Platforms P0-P3 (planned 2026-12-11, owner's request; for later):** Jarvis on more systems without changing Arch + Hyprland: P0 a desktop layer in front of Hyprland, P1 Debian/Ubuntu with Hyprland, P2 Debian/Ubuntu with GNOME, P3 macOS (a menu-bar launcher app signed with a local certificate). Windows stays under v3. Plans, sizes, what each loses and the alternatives: [planning/platforms](../planning/platforms/README.md). They get `v2.x` numbers when v2 starts.
 **To decide for v2:** which brain answers when the Claude plan ends: Codex or Antigravity's `agy`, tested live on 2026-11-27 ([brain-options-v2](../planning/brain-options-v2.md); research only, not chosen yet).
 
 ## v3 and later — not scheduled

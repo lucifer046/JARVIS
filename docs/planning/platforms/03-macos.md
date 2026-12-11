@@ -1,0 +1,226 @@
+# P3 — macOS
+
+Part of [the platforms plan](README.md). **Status: planned, for later.** Needs [P0](00-desktop-layer.md) (P1 and P2
+are not needed, but they settle the layer's shape first).
+
+**In one sentence:** Jarvis runs on macOS 13 or newer (Apple Silicon and Intel) as a small menu-bar app that you
+start like any app, signed with a certificate made on your own Mac (no paid Apple account), with a Mac backend for
+windows, typing, the screen and the system.
+
+| | |
+|---|---|
+| **Size** | ~2,700-3,300 new lines (about 250 of them Swift for the launcher), ~300 changed |
+| **New files** | `macos/launcher/` (`main.swift`, `Info.plist`; a new top-level folder, so a decision is recorded, AGENTS §3), `jarvis/hands/macos.py`, `jarvis/hands/macos_system.py` |
+| **New dependencies** | PyObjC (`pyobjc-framework-Quartz`, `-ApplicationServices`, `-Cocoa`, `-CoreAudio`), installed **only on a Mac** (a platform marker in `pyproject.toml`); Homebrew tools `blueutil` and `switchaudio-osx`; Apple's free Command Line Tools (for `swiftc`) |
+| **Visible change on Arch** | none: nothing Mac-only is imported or installed on Linux |
+| **Tested on** | friends' Macs from a branch on GitHub (§8; the owner has no Mac), plus GitHub's `macos-latest` runner |
+
+---
+
+## 1. The launcher app (the permission answer the owner chose, option 3)
+
+### 1.1 Why it is needed
+
+macOS gives the microphone, Accessibility (typing, clicks, window control) and Screen Recording permissions to the
+app that started a process, identified by its code signature. An unsigned Python in `.venv` is identified by a hash
+of its file, which changes with every Python or `.venv` update, so permissions would silently stop working. A small
+launcher app that rarely changes, signed with the same certificate every time, keeps one identity forever: Python,
+`.venv` and Jarvis's code can update freely underneath it.
+
+### 1.2 Its four parts (all built by `setup.py`, once)
+
+1. **The app, `~/Applications/Jarvis.app`** (no admin password needed for this folder). `main.swift`, ~250 lines:
+   - starts `.venv/bin/python main.py` as its child process, restarts it if it crashes (with a growing pause, like
+     the systemd service's `Restart=on-failure`), and stops it when you quit;
+   - a **menu-bar icon** (`NSStatusItem`): Jarvis's state (idle, listening, speaking, muted) and a menu: Talk, Mute,
+     Open the web UI, Open the reader, Restart, Quit. It stands in for Omarchy's bar panel and the companion;
+   - **global talk keys** through `RegisterEventHotKey` (works without the Accessibility permission): each key sends
+     the same command `jarvis ctl talk` sends today, over Jarvis's own socket;
+   - forwards **sleep and wake** (`NSWorkspace.willSleep` / `didWake`) to the daemon, in place of logind;
+   - shows **Jarvis's notifications** as "Jarvis" (`UNUserNotificationCenter`).
+2. **The certificate, made on your Mac.** `setup.py` creates a code-signing certificate ("Jarvis Local Signing") with
+   `openssl`, adds it to your login keychain with `security import`, and marks it trusted for code signing
+   (`security add-trusted-cert -p codeSign`: macOS asks for your login password once). It never leaves your Mac and
+   isn't in the repository. `codesign --sign "Jarvis Local Signing"` signs the app. macOS then identifies the app by
+   its bundle id and this certificate, so a rebuilt launcher keeps its permissions.
+3. **`Info.plist`**: bundle id `local.jarvis.launcher`; `LSUIElement` (menu bar only, no Dock icon); the reasons macOS
+   shows for each permission (`NSMicrophoneUsageDescription`, `NSCameraUsageDescription` for gestures,
+   `NSAppleEventsUsageDescription` for controlling Music, Spotify and System Events). Without these lines macOS refuses
+   the permission outright.
+4. **Start at login** through `SMAppService.mainApp.register()` (macOS 13+): Jarvis shows in System Settings →
+   General → Login Items, where you can switch it off like any app.
+
+Compiling needs `swiftc` from Apple's Command Line Tools (free; `xcode-select --install`; Homebrew needs them anyway).
+`update.py` rebuilds and re-signs the launcher only when `macos/launcher/` changed, which should be rare.
+
+### 1.3 Permissions you give once
+
+| Permission | When | How |
+|---|---|---|
+| Microphone | the first time Jarvis listens | macOS asks; click Allow |
+| Accessibility (typing, clicks, windows) | first-run wizard | macOS opens the page; you switch Jarvis on |
+| Screen Recording (screenshots, window titles) | first-run wizard | the same; macOS asks you to confirm again about monthly (Apple does this for every app) |
+| Automation (control Music, Spotify, System Events, Chrome) | the first time Jarvis controls each app | macOS asks once per app |
+| Camera | only if you switch hand gestures on | macOS asks |
+| Location | only for the Wi-Fi network's name (macOS 14+ hides it otherwise) | optional; without it Jarvis says "connected" without the name |
+
+`jarvis doctor` shows each permission's state (`AXIsProcessTrusted`, `CGPreflightScreenCaptureAccess` …) and the
+wizard opens the right System Settings page for each.
+
+### 1.4 Alternatives weighed (from the 2026-12-11 discussion)
+
+| Option | Verdict |
+|---|---|
+| **The launcher app with a self-made certificate** | **picked** |
+| Run from Terminal | Terminal gets every permission for everything run in it; Jarvis stops when the window closes; no start at login |
+| Ad-hoc signing (`codesign --sign -`) | the identity is still a file hash: permissions reset after updates |
+| A paid Apple Developer account and notarization | the owner won't buy one; not needed for an app built on the user's own Mac (it carries no quarantine flag) |
+
+## 2. `hands/macos.py`: windows, typing, the pointer, the screen (~450 lines)
+
+| Need | macOS way | Permission |
+|---|---|---|
+| List windows (app, title, box, pid) | `CGWindowListCopyWindowInfo` | Screen Recording (for titles) |
+| Focus, close, minimise, restore, move, resize, maximise | the Accessibility API on the app's windows (`AXRaise`, `AXMinimized`, `AXPosition`/`AXSize`, the close button) plus `NSRunningApplication.activate` | Accessibility |
+| Match a listed window to its Accessibility object | by the window id (`_AXUIElementGetWindow`, widely used though not documented), else by title and box | — |
+| Monitors | `NSScreen` | — |
+| Pointer position, move, clicks, scrolling | Quartz events (`CGEventCreateMouseEvent`, `CGWarpMouseCursorPosition`, scroll events) | Accessibility |
+| Typing text | `CGEventKeyboardSetUnicodeString`: **any text, Hindi and emoji included**, no clipboard needed (better than Linux) | Accessibility |
+| Key combinations | Quartz key events with Mac key codes | Accessibility |
+| Clipboard | `pbcopy` / `pbpaste` | — |
+| Screenshot of an area or a window | `screencapture -x -R x,y,w,h` / `-l <window id>` | Screen Recording |
+| Locked? | `CGSessionCopyCurrentDictionary` (`CGSSessionScreenIsLocked`) | — |
+| Wake the screen | `caffeinate -u -t 2` | — |
+| `can()` | `workspaces` no, `overlay` no, `share_picker` no, `night_light` no, `dnd` no, `power_profiles` no | — |
+
+**Ctrl and Cmd.** Shortcuts that are Ctrl on Linux are Cmd on a Mac (copy, paste, new tab, the address bar, tab 2).
+`keymouse` gains `primary()` = `cmd` on a Mac, `ctrl` elsewhere, and the places that mean "the app's shortcut" use it.
+The brain's key words stay the same; `parse_keys` maps them.
+
+## 3. Workspaces (Spaces): what is possible
+
+Apple gives apps no public way to list Spaces, move a window to another Space, or put a new window on one.
+
+| Feature | macOS plan | Alternative |
+|---|---|---|
+| "Switch to workspace 2" | **partly:** if you switch on Mission Control's "Switch to Desktop N" shortcuts (System Settings → Keyboard Shortcuts), Jarvis presses Ctrl+2. The wizard offers to show you where | yabai (needs System Integrity Protection partly off: not acceptable for Jarvis) |
+| "Move this window to workspace 5" | **not possible** | — |
+| WhatsApp "out of sight" (D204, F376) | WhatsApp's window is **minimised** instead of moved to workspace 5. Chrome may draw less in a minimised window, as on a hidden Hyprland workspace (F130); the same "read only as far as drawn" limits apply | keep it on a second Space by hand; Jarvis never moves it |
+| Screen peek of another workspace | **not possible**; a peek of another app's window works (`screencapture -l`) | — |
+| Study mode | works without the workspace parts (it closes or hides the distracting app) | — |
+
+## 4. `hands/macos_system.py`: the system (~450 lines)
+
+`hands/system.py` and `hands/media.py` keep their Linux code; each public function gets a two-line branch at the top
+that hands a Mac call to `macos_system.py` (plain and easy to follow; ~40 functions, so both files stay under 450
+lines). `audio/devices.py` gets the same for its few functions.
+
+| Feature | macOS way | Result |
+|---|---|---|
+| Volume, mute (read and set) | `osascript` (`set volume output volume 40`) | ✅ |
+| Output device, headphones or speakers | `SwitchAudioSource` (Homebrew `switchaudio-osx`) | ✅ |
+| Device changes (headphones plugged in) | polling `SwitchAudioSource -c` every 2 s | ✅ |
+| Is the mic in use, by whom | CoreAudio's "running somewhere" flag | ⚠️ "in use", not which app |
+| Echo cancelling for hands-free on speakers | no PipeWire module. First version: hands-free on speakers says "use headphones on a Mac" | later option: the launcher records with Apple's own voice processing (`AVAudioEngine` voice processing) and streams the cleaned audio to Python (~150 more Swift lines) |
+| Play, pause, next, previous (any player) | the media keys, posted as system events | ✅ |
+| "What's playing" | AppleScript for Music and Spotify; Chrome tabs through the browser bridge (YouTube titles) | ⚠️ (Apple closed the general "Now Playing" API in macOS 15.4) |
+| Brightness | the brightness keys, posted as system events | ⚠️ brighter and dimmer in steps; no exact level, built-in screen only |
+| Night Shift, Focus (do not disturb) | no public API | ⚠️ alternative: two Shortcuts you make once in the Shortcuts app ("Jarvis Night Shift", "Jarvis Focus"); Jarvis runs them with `shortcuts run`. The wizard shows how (1 minute) |
+| Clear notifications | no public API | ❌ |
+| Wi-Fi on/off, network name | `networksetup -setairportpower`; the name through CoreWLAN | ✅ (the name needs Location) |
+| Bluetooth on/off, devices | `blueutil` (Homebrew) | ✅ |
+| Battery, memory, disk, uptime, IP, CPU load, top process | `pmset -g batt`, `vm_stat`/`sysctl`, `shutil`, `sysctl kern.boottime`, `os.getloadavg`, `ps` | ✅ |
+| CPU temperature | needs admin (`powermetrics`) | ❌ |
+| Power profiles | Low Power Mode needs admin | ❌ |
+| Lock, sleep | `pmset displaysleepnow` (locks when "require password" is on), `pmset sleepnow` | ✅ |
+| Shut down, restart | AppleScript to System Events (apps may ask to save) | ✅ |
+| No-lock mode | `caffeinate -d -i -t <seconds>` | ✅ |
+| Keys and secrets | `security add-generic-password` / `find-generic-password -w` (Keychain), else `secrets.env` 0600 | ✅ |
+
+## 5. Apps, browsers and the other OS-bound pieces
+
+| Piece | Change |
+|---|---|
+| `hands/apps.py` | apps from `/Applications`, `~/Applications`, `/System/Applications` (`*.app`, name and bundle id from `Info.plist`), in place of XDG entries; open with `open -b <bundle id>`; close with AppleScript `quit` or the windows' close buttons; Mac aliases ("finder", "terminal" → Terminal or iTerm, "vs code" → Visual Studio Code). ~100 lines |
+| `core/paths.py` | `runtime_dir()` on a Mac: `$TMPDIR/jarvis` (private to you, emptied at restart, short enough for socket paths' 104-character limit). `~/.jarvis` stays the data folder on every system |
+| Chrome profiles and native-messaging hosts | `~/Library/Application Support/Google/Chrome` (and `…/NativeMessagingHosts`) in `browser/profiles.py` and `setup.py` |
+| Chrome flags (F119, `chrome-flags.conf`) | Linux's Chrome launcher reads that file; on a Mac flags are only given when Chrome starts, so Jarvis starts Chrome with them when it opens Chrome itself |
+| Browser bridge (OBU) | the pinned `open-browser-use` package must have a macOS build. If it doesn't, the bridge is unavailable on Mac (WhatsApp still works through its own extension) until one exists or is built from source. Checked first in P3 |
+| Meet screen share | Chrome's own picker (tab, window, screen) appears; Jarvis clicks Share and says "pick the screen in Chrome's dialog". **Alternative:** a dedicated Chrome profile started with `--auto-select-desktop-capture-source` |
+| The answer reader | the web reader in a Chrome app window (`open -na "Google Chrome" --args --app=…`) |
+| Companion character | the menu-bar icon (§1.2). **Alternative, later:** a small floating window drawn by the launcher (AppKit, ~300 Swift lines) |
+| Voice model choice (`tts/engine.py`) | reads `/proc` today; on a Mac `sysctl` (memory, CPU). Apple Silicon picks Supertonic |
+| Hand gestures | camera through the launcher's permission; pointer through Quartz; `mediapipe` has Mac builds |
+| `jarvis restart`, `status` (systemd today) | on a Mac the daemon exits with a "restart" code and the launcher starts it again; `status` asks the daemon's socket |
+| Speech-to-text, voices, brain, WhatsApp logic, web UI, phone app | unchanged |
+
+## 6. Installer
+
+`install.sh` must run under macOS's own bash 3.2 (`curl … | bash`): no associative arrays or `mapfile` in the Mac
+branch. The Mac path, in the same 7 steps:
+1. Checks: macOS 13+; not root; the Command Line Tools (`xcode-select -p`, else start their installer and stop with
+   "run this again when it finishes"); Homebrew (else print its official install line and stop: Jarvis doesn't
+   install Homebrew itself).
+2. `brew install git node uv tesseract blueutil switchaudio-osx` (only the missing ones).
+3. No `/dev/uinput` step (Quartz events need no device).
+4. The same git clone.
+5. `python setup.py`: libraries (PyObjC only here), the voice, models, web UI (P1's pre-built download if Node is
+   old), the certificate, the launcher (build, sign, place in `~/Applications`), the host manifests.
+6. The `jarvis` command in `~/.local/bin` (and a note to add it to PATH in `~/.zshrc` if missing).
+7. The first-run wizard: opens Jarvis.app, then walks through the permissions in §1.3.
+
+`uninstall.sh` on a Mac: removes the app, its Login Item, the host manifests and, if you say yes, the certificate;
+never Homebrew or its packages; `~/.jarvis` stays (as on Linux).
+
+## 7. Tests
+
+- `macos.py` and `macos_system.py` against fakes (PyObjC calls behind small functions the tests replace, as the
+  Linux tests replace `tools.read`).
+- CI on `macos-latest`: the suite with Linux-only tests skipped and Mac tests run; `swiftc` compiles the launcher;
+  `install.sh --dry-run` on the Mac path.
+- Live on a real Mac: `usertests/hands.py`, `screen.py`, `system.py`, `whatsapp.py`, `voice_loop.py`, `gesture.py`,
+  plus a new `usertests/macos.py` (permissions, the launcher's restart, the hotkeys, a launcher rebuild that keeps
+  its permissions).
+- **Arch guard:** PyObjC is not installed on Linux (platform marker); a test imports every `jarvis` module on Linux
+  with `sys.platform` patched to `darwin` only where safe, and the P0 backend test (Hyprland wins).
+
+## 8. Testing without your own Mac (owner, 2026-12-11: friends with Macs test it)
+
+The owner has no Mac; friends who have one test P3. They can only get the code from GitHub, so:
+
+1. **A branch of its own, never `main`.** P3 is pushed to a branch such as `platforms-macos`. Updates reach every
+   install from `main` (D238), so unfinished Mac code must not land there until the friends' tests pass.
+2. **CI first.** The `macos-latest` runner (tests, `swiftc`, `install.sh --dry-run`) must be green before a friend
+   spends time: it catches what doesn't even start.
+3. **Installing from the branch:** `install.sh` already reads `JARVIS_BRANCH`:
+   `curl -fsSL https://raw.githubusercontent.com/lucifer046/JARVIS/platforms-macos/install.sh | JARVIS_BRANCH=platforms-macos bash`.
+   A new round of fixes: run the same line again (each step skips what is done), or `git pull` and
+   `python setup.py` in the clone.
+4. **Their own accounts:** Jarvis signs in with the tester's own Claude, AssemblyAI and Groq accounts, never the
+   owner's keys (nothing personal leaves the owner's PC). The safety level stays at "ask", so nothing changes on their
+   Mac without a yes.
+5. **A report that holds nothing personal.** `usertests/macos.py --report` runs every check in §7 that needs no
+   speaking, and writes `macos-report.txt`: macOS version, chip, each permission's state, which checks passed or
+   failed and their error text, timings. No window titles, app lists, names, screenshots or log lines with words in
+   them. The tester reads it, then sends it (a GitHub issue with a "macOS test" label, or a message). A short list of
+   spoken checks goes with it ("say: open Safari … did it?").
+6. **Clean up:** `uninstall.sh` removes the app, its Login Item, the host manifests and the local certificate, so a
+   tester's Mac is left as it was (Homebrew packages stay; they say so).
+7. **Done means:** two testers on two different Macs (one Apple Silicon; Intel if one is available) pass the report
+   and the spoken checks, and a launcher rebuild keeps its permissions. Then the branch is merged to `main`.
+
+## 9. Pros, cons, what is lost, alternatives
+
+| | |
+|---|---|
+| **Pros** | the biggest group of likely users after Windows; Apple Silicon runs the voices and speech models well; typing any language works better than on Linux; an app-like start (menu-bar icon, Login Item); no paid account needed |
+| **Cons** | needs a real Mac to test; almost every system tool is different, so the most new code; several permissions to switch on by hand once, and Screen Recording re-confirmed about monthly; Apple can close more APIs in future releases |
+| **What is lost vs Arch** | workspaces (only switching, with Mission Control's shortcuts), WhatsApp on a far workspace (minimised instead), the screen peek of a workspace, the companion overlay and Quickshell reader (a menu-bar icon and the web reader instead), night light and DND without the Shortcuts trick, exact brightness, clearing notifications, power profiles, CPU temperature, automatic screen-share picking, echo cancelling on speakers in the first version |
+| **Alternatives** | the Shortcuts app for Night Shift and Focus; Apple's voice processing in the launcher for hands-free on speakers; a floating companion window drawn by the launcher; Mission Control's shortcuts for switching Spaces |
+
+## 10. Docs to update when built (§7c)
+
+README (a macOS install part), `site/src/pages/Install.vue` (a macOS tab) and `Download.vue`, USER-MANUAL (what
+differs on a Mac, the permissions), FEATURES, CHANGELOG, SECURITY.md (the local certificate, the permissions and what
+each lets Jarvis do, the Keychain), `docs/subsystems/hands.md`, decisions.md (the launcher, the new `macos/` folder,
+PyObjC), `Help.vue` (permission troubleshooting), and the update log.
