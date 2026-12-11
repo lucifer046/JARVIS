@@ -5,6 +5,8 @@ reads only the messages after the newest one instead of the whole day again.
     after = whatsapp_notes.last_id(notes)               # the extension reads only the messages after this one
     newer = whatsapp_notes.after_by_words(notes, msgs)  # F307: the same, by sender, time and words (None: gone)
     text = whatsapp_notes.context(notes)                # the saved summaries, for the sorting request (untrusted)
+    still = whatsapp_notes.open_items(notes)            # what in them still needs the owner (F381: asked as [w1] …)
+    whatsapp_notes.settle(settings, group, done)        # F381: open items someone has answered (their words)
     whatsapp_notes.add(settings, group, sorted, messages)   # after a check: a new summary; the oldest drops out
     whatsapp_notes.forget(group)  /  forget()           # "refresh that group" / ctl whatsapp_forget (all chats)
 
@@ -73,12 +75,28 @@ def after_by_words(notes: list[dict], messages: list[dict]) -> list[dict] | None
 
 
 def context(notes: list[dict]) -> str:
-    """The summaries as plain lines for the sorting request, inside <untrusted> (other people's words)."""
+    """The summaries as plain lines for the sorting request, inside <untrusted> (other people's words). Their open
+    items go separately, numbered, so the sorter can say which are settled (open_items, F381)."""
     if not notes:
         return ""
-    lines = [f"[summary {time.strftime('%H:%M', time.localtime(n['at']))}] {n.get('summary', '')}"
-             + (f" Open: {'; '.join(n['open'])}" if n.get("open") else "") for n in notes]
+    lines = [f"[summary {time.strftime('%H:%M', time.localtime(n['at']))}] {n.get('summary', '')}" for n in notes]
     return "Earlier summaries of this group:\n" + orchestrator.untrusted("\n".join(lines)) + "\n"
+
+
+def open_items(notes: list[dict]) -> list[str]:
+    """What the summaries still list as needing the owner, each once, oldest first."""
+    return list(dict.fromkeys(what for n in notes for what in n.get("open") or [] if what.strip()))
+
+
+def settle(settings: dict, group: str, done: set[str]) -> None:
+    """F381 (12-11: answered questions came back as "Open" on every later check): take these open items out of
+    every saved summary of the group. Written only when something changed."""
+    notes = load(settings, group)
+    if not done or not any(what in done for n in notes for what in n.get("open") or []):
+        return
+    for note in notes:
+        note["open"] = [what for what in note.get("open") or [] if what not in done]
+    paths.write_text_atomic(_file(group), json.dumps(notes, ensure_ascii=False))
 
 
 def add(settings: dict, group: str, sorted_group: dict, messages: list[dict]) -> None:

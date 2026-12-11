@@ -22,6 +22,11 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
   it can't be undone. Without "for good" or "permanently", files still go to the Trash.
 
 ### Fixed
+- **WhatsApp no longer asks about what was already answered.** Before, a question kept for the hourly round-up was
+  still asked after Jarvis had replied to it, after you replied from your phone, or after someone else answered it,
+  and a long chat during a call could be asked about again and again. Now Jarvis looks at the group again before
+  the round-up and leaves out what is settled. A ready reply is not offered once the chat has moved on, and a
+  message already answered (by Jarvis or by you through Jarvis) is never offered again.
 - **"Ask Claude Code to do what I asked you" now sends the whole request.** Before, Claude Code got only those words
   and didn't know what you meant. Jarvis also offers Claude Code for jobs it has no action for (installing software,
   setting up a virtual machine), and *"open Claude Code in an empty window and ask Claude Code to …"* opens one

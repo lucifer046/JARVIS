@@ -6,6 +6,56 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER AND THE LOGS, 2026-12-11 and 2026-12-02/03 (WhatsApp asks again about what was answered)
+
+### F381 — The hourly round-up asks about a message that was already answered · fixed 2026-12-11
+- **Seen:** 12-11 21:17 a check of Design Team (group 6) found a question for the owner ("needs info"); Jarvis was
+  quiet (full screen), so it was kept for the round-up. 21:41 Jarvis replied in that group by itself; 21:47 the group
+  was read again and nothing needed the owner. 21:58 the round-up still asked: "WhatsApp: Shall we go through them?"
+  with the 21:17 question as its only item. 17:23-18:13 (in a call) the same group was sorted six times and every
+  "needs you" item was kept, most of them the same conversation; only a restart cleared them. The owner: it replied
+  and still asks what to do, again and again.
+- **Cause:** `whatsapp_auto.hold` and `merge` only ever add items; nothing takes out what a later check, a send or
+  the owner's own reply (typed on the phone, which makes no unread count, so the group isn't even read again) has
+  answered. Each saved summary's "Open" list is given back to the sorter on every later check too.
+- **What changed:** each sort is shown what still waits for the owner in that group (round-up items, reply-loop
+  items not yet asked, the summaries' open items) as `[w1]` lines and answers `settled`; settled items leave the
+  round-up, the loop (the item being asked stays) and every summary's open list. Before a round-up, and before a
+  check the owner asks for, each held group with something waiting is read again from its last summary and sorted
+  under "--- nothing new ---", which only settles (D302).
+- **Files:** `jarvis/services/whatsapp.py`, `whatsapp_sort.py`, `whatsapp_auto.py`, `whatsapp_reply.py`,
+  `whatsapp_notes.py`.
+- **Test:** `test_whatsapp_settle.py` "the round-up does not ask about a question answered since", "a later check
+  settles what waits in the round-up and the loop", "answered questions leave the summaries' open lists", "the
+  reply loop keeps the item it is asking about".
+
+### F382 — A reply sent through Claude or the reply loop doesn't clear the same message waiting elsewhere · fixed 2026-12-11
+- **Seen:** 12-11 15:07 a ready reply for Tech Wing (group 4) was kept for the round-up; 15:19 the group had moved
+  on (3 newer messages); 15:59 the round-up offered the 15:07 draft and "go ahead" sent it, 52 minutes late.
+  10:42-10:47 Events Team (group 2) was answered three times by voice and through Claude, while checks kept sorting
+  it again and keeping more drafts.
+- **Cause:** only the check's own item is marked `sent`; the same message kept by an earlier check, and a draft
+  written before the chat moved on, are still offered. The send record (`SENT`) doesn't keep which message a reply
+  answered.
+- **What changed:** `SENT` keeps `reply_to`; a message a reply went to today (any way) is left out of the round-up,
+  the offer and what the sorter is shown. A newer sort of a group keeps one item per message (the newest) and drops
+  its older unsent drafts.
+- **Files:** `jarvis/actions/whatsapp.py`, `jarvis/services/whatsapp_auto.py`, `whatsapp_reply.py`.
+- **Test:** `test_whatsapp_settle.py` "a message replied to is not offered or said again", "a newer sort keeps one
+  item per message and drops old drafts", "a made-up settled id is dropped".
+
+### F383 — After "summarised message gone", the day's old tags are said again as new · fixed 2026-12-11
+- **Seen:** 12-03 group 11 "tagged you" said at once at 12:21, 16:09, 16:13, 16:18 and 16:30; 16:13 and 16:30 came
+  right after "summarised message gone; reading the day fresh". Still happening 12-11 16:34 and 21:35 (F307's
+  find-by-words didn't catch these).
+- **Cause:** `read_new` drops the summaries and gives the whole day back; with a hidden window the chat stays unread
+  (F247), so the old messages land after "--- new ---" and are sorted as news.
+- **What changed:** before the summaries are dropped, messages older than the newest summarised one are marked seen
+  (`whatsapp_sort.mark_seen`) and go to the sorter before "--- new ---"; one in the same minute stays new, so a new
+  message is never lost. Why the message isn't found (F307) is still unknown.
+- **Files:** `jarvis/services/whatsapp_sort.py`.
+- **Test:** `test_whatsapp_settle.py` "a day read again keeps what was summarised as background".
+
 ## FROM THE OWNER AND THE LOG, 2026-12-11 17:08-17:10 (a job for Claude Code: install an ISO into a VM)
 
 ### F377 — "Ask Claude Code to do what I asked you" sent only those words, and Jarvis gave up on the job · fixed 2026-12-11

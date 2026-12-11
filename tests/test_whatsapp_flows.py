@@ -102,7 +102,7 @@ def test_a_broken_or_made_up_sorting_is_never_trusted():
            '{"id": "m9", "category": "needs_you"}, {"id": "m1", "category": "send_now"}]}\n```'
     result = whatsapp.parse_sorting(good, ids)
     assert result["sorted"] and [i["question"] for i in result["items"]] == ["Venue?"]  # m9 and send_now dropped
-    assert whatsapp.parse_sorting("sorry, I can't", ids) == {"summary": "", "items": [], "sorted": False}
+    assert whatsapp.parse_sorting("sorry, I can't", ids) == {"summary": "", "items": [], "sorted": False, "settled": []}
 
 
 def test_the_digest_says_mentions_first_and_counts_the_rest():

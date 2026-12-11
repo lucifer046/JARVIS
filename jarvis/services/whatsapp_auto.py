@@ -14,6 +14,8 @@ At safety level `ask` nothing is sent by itself (every change asks there), so ev
 
 Also here: when a check nobody asked for may speak (F254, D210). A message that tags the owner and only they can
 answer is said at once; everything else waits in HELD for one round-up an hour (services/whatsapp.py says it).
+What waits there is kept true (F381, F382): a message a reply went to (any way) is never offered again, a later
+sort of the group drops older drafts and keeps one item per message, and what the sorter calls settled goes.
 """
 
 import time
@@ -131,14 +133,19 @@ def split_urgent(groups: list[dict]) -> tuple[list[dict], list[dict]]:
 
 def merge(groups: list[dict], more: list[dict]) -> list[dict]:
     """The two lists as one entry per group: new counts added, items one after the other, the newest summary and
-    recent messages (for a reply Jarvis writes). Neither list is changed."""
+    recent messages (for a reply Jarvis writes). `more` is the newer sort: an older item about the same message
+    gives way to it, and an older draft not sent is dropped (F382: the chat has moved on; the newer sort writes one
+    again if a reply still fits). Neither list is changed."""
     merged = {g["name"]: {**g, "items": list(g["items"])} for g in groups}
     for group in more:
         old = merged.get(group["name"])
         if old is None:
             merged[group["name"]] = {**group, "items": list(group["items"])}
             continue
-        old.update(new=old["new"] + group["new"], items=old["items"] + group["items"],
+        newer = {item["message_id"] for item in group["items"] if item["message_id"]}
+        kept = [item for item in old["items"] if item["message_id"] not in newer
+                and not (item["category"] == "can_answer" and not item.get("sent"))]
+        old.update(new=old["new"] + group["new"], items=kept + group["items"],
                    sorted=old["sorted"] and group["sorted"], summary=group.get("summary") or old.get("summary", ""),
                    context=group.get("context") or old.get("context", []))
     return list(merged.values())
@@ -155,10 +162,48 @@ def roundup_due(now: float | None = None) -> bool:
 
 
 def take_held() -> list[dict]:
-    """Everything held, forgotten here; the hour starts again, since the owner hears it now."""
-    groups, HELD["groups"] = HELD["groups"], []
+    """Everything held, forgotten here; the hour starts again, since the owner hears it now. A message a reply went
+    to since it was held (F382: through Claude or the reply loop) is left out."""
+    done = answered()
+    groups = [{**g, "items": [i for i in g["items"] if i["message_id"] not in done]} for g in HELD["groups"]]
+    HELD["groups"] = []
     HELD["said_at"] = time.time()
     return groups
+
+
+# ---------- what still waits for the owner, and what is settled (F381, F382) ----------
+
+ASKS = ("needs_you", "needs_info", "can_answer")  # the kinds of item that ask something of the owner
+
+
+def answered() -> set[str]:
+    """F382: the messages a reply went to today, sent any way (by itself, the reply loop, through Claude)."""
+    return {s["reply_to"] for s in wa_actions.SENT if s.get("reply_to") and not s.get("deleted")}
+
+
+def entry(item: dict) -> dict:
+    """An item as the sorter is shown it among the things waiting ({message_id, sender, what}). `what` is written
+    as a summary's open item is (whatsapp_notes.add), so the two are known as one thing."""
+    return {"message_id": item.get("message_id", ""), "sender": item.get("sender", ""),
+            "what": str(item.get("question") or item.get("reason") or item.get("text") or "")[:160]}
+
+
+def waiting(group: str) -> list[dict]:
+    """F381: what is held for the round-up in one group that still asks something of the owner."""
+    done = answered()
+    return [entry(i) for g in HELD["groups"] if g["name"] == group for i in g["items"]
+            if i["category"] in ASKS and not i.get("sent") and i["message_id"] not in done]
+
+
+def settle(group: str, ids: set[str]) -> int:
+    """F381: take the items about these messages out of what is held for the round-up. Returns how many went."""
+    gone = 0
+    for held in HELD["groups"]:
+        if held["name"] == group:
+            kept = [i for i in held["items"] if not (i["message_id"] and i["message_id"] in ids)]
+            gone += len(held["items"]) - len(kept)
+            held["items"] = kept
+    return gone
 
 
 def take_roundup() -> list[dict]:

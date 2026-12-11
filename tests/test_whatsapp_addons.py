@@ -266,17 +266,21 @@ def test_a_check_you_ask_for_includes_what_was_held():
     whatsapp_auto.HELD["said_at"] = time.time()
     by_itself(Speaker(), [group(EVENTS, item(1, "needs_you"))])
 
+    asked = []
+
     class Link:
         connected = True
 
         async def request(self, cmd, args=None, timeout=0, test=False):
-            assert cmd == "unread"
-            return {"groups": []}
+            asked.append(cmd)
+            # F381: the held group is read again first (nothing written there since: it stays)
+            return {"unread": {"groups": []}, "me": {"names": []}, "read": {"messages": [], "after_found": True}}[cmd]
 
     class Conv:
         whatsapp = Link()
 
     said = asyncio.run(whatsapp.check(Conv(), held=True))
+    assert "read" in asked
     assert said.startswith("1 new message in 1 group. 1 needs you.")
     assert whatsapp_auto.HELD["groups"] == [] and whatsapp.LAST["groups"][0]["name"] == EVENTS
 

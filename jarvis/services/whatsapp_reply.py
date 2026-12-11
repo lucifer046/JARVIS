@@ -97,6 +97,8 @@ def offer(groups: list[dict]) -> str:
     and offer them. Returns the sentence to add to the digest ("" when there is nothing to answer)."""
     settings = community.load()
     modes = {g["name"]: g["mode"] for g in settings["groups"]}
+    done = whatsapp_auto.answered()  # F382: a message a reply already went to is never offered again
+    groups = [{**g, "items": [i for i in g["items"] if i["message_id"] not in done]} for g in groups]
     drafts = [loop_item(g["name"], i, "draft", g.get("context")) for g in groups for i in g["items"]
               if i["category"] == "can_answer" and i.get("draft") and not i.get("sent")
               and modes.get(g["name"]) in ("draft", "auto")]
@@ -145,6 +147,32 @@ def waiting() -> str:
         return ""
     return (" Waiting in the reply loop (\"one by one\" or \"which reply\" reads them; answer from this when asked "
             "what is ready): " + " | ".join(lines))
+
+
+def open_items(group: str) -> list[dict]:
+    """F381: what the loop still has to ask about in one group (not yet reached), as the sorter is shown it."""
+    if time.time() - STATE.get("made", 0) > STALE_S:
+        return []
+    return [whatsapp_auto.entry(item) for item in STATE.get("items", [])[_first_open():]
+            if item["group"] == group and item["kind"] in ("draft", "needs", "info")]
+
+
+def settle(group: str, ids: set[str]) -> None:
+    """F381: drop the loop's items about messages a later check found answered. The one being asked right now
+    stays (the owner is in the middle of it), and so does a "send all" question already put; with nothing left, the
+    loop ends."""
+    if not STATE.get("items") or STATE.get("stage") == "batch":
+        return
+    start = _first_open()
+    ahead = [i for i in STATE["items"][start:] if not (i["group"] == group and i["message_id"] in ids)]
+    STATE["items"] = STATE["items"][:start] + ahead
+    if not STATE["items"][STATE["index"]:]:
+        end()
+
+
+def _first_open() -> int:
+    """The first item nobody is being asked about: the current one once the loop has asked it, else the current."""
+    return STATE.get("index", 0) + (1 if STATE.get("stage") in ("reply", "confirm") else 0)
 
 
 def hold() -> None:
