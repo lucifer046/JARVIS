@@ -1,7 +1,18 @@
 """Every test gets its own temporary JARVIS_HOME, so the real ~/.jarvis is never touched,
 and no test can touch your desktop: every hands/ path (programs, Hyprland, uinput) is blocked."""
 
+import os
+import time
+
 import pytest
+
+
+def pytest_configure(config):
+    """The made-up calendars, day plans and timers in the tests are written in Indian time (IST): run every test in
+    it, so a machine set to another zone gives the same answers (GitHub's runner is in UTC: 10:00 IST read 04:30).
+    Set before any test file is imported, since some modules read the zone when they load."""
+    os.environ["TZ"] = "Asia/Kolkata"
+    time.tzset()
 
 
 @pytest.fixture(autouse=True)
