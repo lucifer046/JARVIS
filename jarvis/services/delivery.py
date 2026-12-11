@@ -49,7 +49,7 @@ from jarvis.actions import focus, inbox, share
 from jarvis.brain import orchestrator
 from jarvis.browser.share import call_tabs
 from jarvis.core import config, log, paths
-from jarvis.hands import hyprland, media, tools
+from jarvis.hands import desktop, media, tools
 
 logger = log.get("delivery")
 URGENCIES = ("urgent", "normal", "low")
@@ -97,7 +97,7 @@ def _fullscreen_media() -> bool:
     """The window shown full screen is the one playing (a film, a lecture): not the moment to talk. Music playing
     behind a full-screen editor doesn't count."""
     try:
-        front = hyprland.active()
+        front = desktop.active()
         if not front or front.fullscreen != 2:
             return False
         found = re.match(r"Playing in (.+?):", media.now_playing())
@@ -149,11 +149,11 @@ def _call_site() -> str:
         if tabs := call_tabs():
             return tabs[0][3].title()
     try:
-        windows = hyprland.ask("clients")
+        windows = desktop.windows(hidden=True)
     except (tools.Unavailable, RuntimeError):
         return ""
     for window in windows:
-        if found := CALL_WINDOW.search(str(window.get("title", ""))):
+        if found := CALL_WINDOW.search(window.title):
             return found.group(0).title()
     return ""
 

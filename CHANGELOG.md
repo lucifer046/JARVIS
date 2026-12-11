@@ -5,6 +5,11 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 
 ## [Unreleased]
 
+### Changed
+- **Ready for more systems.** Everything Jarvis does with windows, the screen and the keyboard now goes through one
+  layer, so Debian, Ubuntu, GNOME and macOS can be added later without changing how it works on Arch. Nothing
+  changes for you. `python run.py doctor` now also says which system and desktop Jarvis found.
+
 ### Added
 - **WhatsApp replies sound like you.** Jarvis learns from the messages you type yourself: small or capital letters,
   the dots at the end, which emojis you use, how you spell Hinglish words. Replies come in the language of the
@@ -17,6 +22,10 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
   it can't be undone. Without "for good" or "permanently", files still go to the Trash.
 
 ### Fixed
+- **"Ask Claude Code to do what I asked you" now sends the whole request.** Before, Claude Code got only those words
+  and didn't know what you meant. Jarvis also offers Claude Code for jobs it has no action for (installing software,
+  setting up a virtual machine), and *"open Claude Code in an empty window and ask Claude Code to …"* opens one
+  session on a free workspace with your task.
 - **Watch my groups keeps going when you close WhatsApp.** Before, the checks stopped without a word until Jarvis
   restarted. Now Jarvis opens WhatsApp again out of sight after about 5 minutes. Switch Watch my groups off to keep
   it closed.

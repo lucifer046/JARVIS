@@ -32,7 +32,7 @@ from jarvis.actions.gate import Outcome
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.core import config, log
-from jarvis.hands import hyprland, screen
+from jarvis.hands import desktop, screen
 from jarvis.hands import tools as hand_tools
 
 logger = log.get("screen")
@@ -235,8 +235,8 @@ def _pinned(x: int, y: int) -> dict:
     """The window in front and the window under the point now, so screen.point re-checks them before it clicks
     (after a yes the screen may have changed). {} when Hyprland can't say (the click then isn't pinned)."""
     try:
-        front = hyprland.active()
-        return {"front": front.address if front else "", "under": hyprland.window_at(x, y)}
+        front = desktop.active()
+        return {"front": front.address if front else "", "under": desktop.window_at(x, y)}
     except (hand_tools.Unavailable, RuntimeError, KeyError):
         return {}
 
@@ -261,7 +261,7 @@ def _action(step: Step, shot: screen.Shot, goal: str, origin: str, share: bool) 
 def _browser_in_front() -> bool:
     """Is a Chrome window in front (so the page's own accessibility tree can be tried first)?"""
     try:
-        window = hyprland.active()
+        window = desktop.active()
     except hand_tools.Unavailable:
         return False
     return window is not None and any(name in window.app.lower() for name in ("chrome", "chromium"))

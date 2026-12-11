@@ -24,7 +24,7 @@ from pathlib import Path
 from jarvis.actions import agent_jobs, share
 from jarvis.actions.registry import Action
 from jarvis.core import log
-from jarvis.hands import coding_agents, hyprland, screen
+from jarvis.hands import coding_agents, desktop, screen
 from jarvis.services import delivery
 
 logger = log.get("screen_errors")
@@ -100,7 +100,7 @@ async def check(conv, seen, away: bool, now: float | None = None) -> None:
     if now - STATE["asked_at"] < ASK_GAP_S:
         return
     loop = asyncio.get_running_loop()
-    front = await loop.run_in_executor(None, hyprland.active)
+    front = await loop.run_in_executor(None, desktop.active)
     if front is None or not _steady(now, (front.address, front.title, front.box[2:])):
         return
     if await delivery.why_not(conv):

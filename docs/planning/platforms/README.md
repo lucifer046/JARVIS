@@ -6,7 +6,7 @@ without changing how it runs on the first one. Nothing here is built yet.
 | | |
 |---|---|
 | **Last updated** | 2026-12-11 |
-| **Status** | **planned, for later**: not started. Listed under v2 in [BUILD-ORDER](../../overview/BUILD-ORDER.md) as "Platforms P0-P3"; the `v2.x` numbers are given when v2 starts |
+| **Status** | **P0 built as v1.44 (2026-12-11, D301)**; P1-P3 planned, for later. Listed under v2 in [BUILD-ORDER](../../overview/BUILD-ORDER.md) as "Platforms P0-P3"; the `v2.x` numbers are given when v2 starts |
 | **Asked for** | the owner, 2026-12-11: grow Jarvis to Debian/Ubuntu with Hyprland, then Debian/Ubuntu with GNOME, then macOS, in that order; skip Windows; "my own Arch plus Hyprland code won't break" |
 | **Decision** | taken when P0 starts (the next free D-number in [decisions.md](../../overview/decisions.md)); this plan is the proposal |
 
@@ -14,10 +14,16 @@ without changing how it runs on the first one. Nothing here is built yet.
 
 | Step | Plan | What it delivers | Depends on |
 |---|---|---|---|
-| **P0** | [00-desktop-layer.md](00-desktop-layer.md) | One "desktop" layer in front of everything that touches the OS, with today's Hyprland code as its first backend, unchanged. Setup learns which system it is on. **Nothing changes for the user** | nothing |
+| **P0** | [00-desktop-layer.md](00-desktop-layer.md) | One door for everything that touches the OS (windows, screen, typing, system, apps, keys), **shaped for all four platforms at once**, with today's Hyprland and Linux code behind every door, unchanged. Setup learns which system it is on. **Nothing changes for the user** | nothing |
 | **P1** | [01-debian-hyprland.md](01-debian-hyprland.md) | Jarvis on Debian 13 and Ubuntu 26.04 LTS running Hyprland: `apt` in the installer, Hyprland's older config format, the extras Omarchy gave for free | P0 |
 | **P2** | [02-gnome.md](02-gnome.md) | Jarvis on Ubuntu/Debian with GNOME (Ubuntu's own desktop): a small GNOME Shell extension, typing through Jarvis's own virtual keyboard, screenshots through the desktop portal | P0, P1 (the `apt` installer) |
 | **P3** | [03-macos.md](03-macos.md) | Jarvis on macOS (Apple Silicon and Intel): a small signed launcher app (no paid Apple account), a Mac backend, Homebrew in the installer | P0 |
+
+**How the work is split (owner, 2026-12-11):** the shared groundwork for every platform is done **once**, in P0:
+every line of your code that calls the OS changes there, a single time, in the shape GNOME and the Mac need. Then
+each platform is built **on its own**, one after the other, each tested on its own system before the next starts.
+All platforms' code in one go was weighed and not picked: GNOME and Mac code can't be tested on Arch, it would sit
+untested for weeks, each step teaches the next, and separate steps keep separate rollbacks (P0 §1).
 
 Why this order (the owner's choice, and it also makes sense technically):
 - **P1 is the cheapest step after P0:** the Hyprland backend already works; only the installer and the parts Omarchy
@@ -48,6 +54,8 @@ This is the first rule of every step. Each plan repeats how it keeps it.
    commands, in the same order.
 5. **Every existing test keeps passing, untouched in meaning.** The ~2,150 tests run on Arch with the fake Hyprland
    socket as today. About 31 test files patch `hyprland.*`; they keep patching the same module (P0 keeps the names).
+   P0 also records the exact commands Jarvis runs on Arch (typing, keys, screenshots, volume, Wi-Fi) and checks
+   they stay the same.
 6. **Your own usertests decide "done".** Each step ends with the hands, screen, share, WhatsApp, study-mode and
    companion usertests on your Arch machine (`usertests/hands.py`, `screen.py`, `whatsapp.py` …), and the voice-path
    timings compared with the last ones. A step that slows the voice path is not done.
@@ -119,21 +127,25 @@ pairing, WhatsApp's logic, the calendar, the update checker. That is most of the
 
 | Step | New lines | Changed lines | New files | New dependencies | Risk to Arch |
 |---|---|---|---|---|---|
-| **P0** desktop layer | ~300 | ~800-1,000 (mostly renames) | `hands/desktop.py`, CI workflow | none | **the only step that touches your code paths**: guarded by §1 |
-| **P1** Debian/Ubuntu + Hyprland | ~600-800 | ~150 | none in `jarvis/` (installer, setup) | none | very low: separate installer branch |
-| **P2** GNOME | ~1,500-2,000 (incl. ~400 JavaScript) | ~150 | `hands/gnome.py`, the extension folder | none (Python); the GNOME extension | very low: new backend, loaded only on GNOME |
-| **P3** macOS | ~2,700-3,300 (incl. ~250 Swift) | ~300 | `hands/macos.py`, `hands/macos_system.py`, `macos/launcher/` | PyObjC (Mac only), two Homebrew tools | very low: new backend, loaded only on a Mac |
+| **P0** desktop layer, every platform's doors | ~450-550 | ~1,300-1,600 (mostly renames and named helpers) | `hands/desktop.py`, CI workflow | none | **the only step that touches your code paths**: guarded by §1 |
+| **P1** Debian/Ubuntu + Hyprland | ~600-800 | ~100 | none in `jarvis/` (installer, setup) | none | very low: separate installer branch |
+| **P2** GNOME | ~1,500-2,000 (incl. ~400 JavaScript) | ~50 | `hands/gnome.py`, the extension folder | none (Python); the GNOME extension | very low: new backend, loaded only on GNOME |
+| **P3** macOS | ~2,700-3,300 (incl. ~250 Swift) | ~100 | `hands/macos.py`, `hands/macos_system.py`, `macos/launcher/` | PyObjC (Mac only), two Homebrew tools | very low: new backend, loaded only on a Mac |
 | Docs and website (all steps) | ~400-600 lines of text | | | | none |
 
-Today Jarvis is ~45,000 lines; all four steps add about 11-15 %.
+Today Jarvis is ~45,000 lines; all four steps add about 11-15 %. "Changed" for P1-P3 is lines changed in existing
+files: small, because P0 already made the doors they fill.
+
+**Work, in sessions (estimates):** P0 about 3-4, then a week of use on your machine; P1 about 2-3 (plus a VM);
+P2 about 4-5 (a VM); P3 about 6-8 (friends' Macs).
 
 ### Pros, cons and what each step costs you
 
 | | P0 | P1 | P2 | P3 |
 |---|---|---|---|---|
-| **You get** | a cleaner layer between Jarvis and the OS; CI on three systems; nothing visible | Jarvis for Hyprland users on the two biggest Linux families | Jarvis on Ubuntu's default desktop: by far the most Linux desktop users | Jarvis on Mac: the largest group of likely users after Windows |
+| **You get** | one door per OS job, so your code changes once for all platforms; CI; nothing visible | Jarvis for Hyprland users on the two biggest Linux families | Jarvis on Ubuntu's default desktop: by far the most Linux desktop users | Jarvis on Mac: the largest group of likely users after Windows |
 | **Pros** | every later step gets cheaper; tests and code read the same as today | almost free after P0; tests on a free VM on your PC | most of Linux works as on Arch; free VM testing | fast Apple Silicon; a polished, app-like start (menu-bar icon, Login Item) |
-| **Cons** | a large but mechanical diff in 37 files | Debian's Hyprland is older than Arch's (no Lua config); no Omarchy extras | a GNOME extension to keep up with GNOME releases (about once a year); typing needs a one-time group change | needs a real Mac to test; no Spaces control; permissions to switch on by hand once; many small tools differ |
+| **Cons** | a large, mostly mechanical diff in ~40 files, in one step | Debian's Hyprland is older than Arch's (no Lua config); no Omarchy extras | a GNOME extension to keep up with GNOME releases (about once a year); typing needs a one-time group change | needs a real Mac to test; no Spaces control; permissions to switch on by hand once; many small tools differ |
 | **What is lost** | nothing | Omarchy's bar panel, its lock/brightness meter scripts (plain tools instead) | the companion and Quickshell reader, automatic screen-share picking | moving windows between workspaces, the companion overlay, exact brightness, power profiles, CPU temperature, clearing notifications, automatic screen-share picking, echo cancelling on speakers (first version) |
 | **Alternatives to get the same** | — | install Quickshell from source for the companion; `hyprsunset` for night light; a Waybar module for a bar icon | the extension's top-bar indicator (KDE Plasma would allow overlays, but it is not planned, §5) | minimise in place of a far workspace; a menu-bar icon in place of the overlay; Shortcuts for Night Shift and Focus; Apple's voice processing for echo cancelling |
 
@@ -141,6 +153,7 @@ Today Jarvis is ~45,000 lines; all four steps add about 11-15 %.
 
 | Choice | Picked | Not picked, and why |
 |---|---|---|
+| How the work is split | P0 makes every platform's doors once; P1, P2, P3 one at a time | each step changing the lines it needs (your code edited three times); all platforms in one go (untestable on Arch) |
 | How the backends are chosen | one `hands/desktop.py` with plain functions that forward to the backend module picked once at start | a class hierarchy with an abstract base class: more code and harder to read (AGENTS §1); a plugin system: not needed for three backends |
 | Where the Hyprland code lives | stays in `hands/hyprland.py` | moving it to `hands/desktop/hyprland.py`: churn for nothing, and 31 test files would change |
 | One installer or several | one `install.sh` that branches on `pacman` / `apt` / `brew` | three scripts: three copies of the same steps to keep in step |

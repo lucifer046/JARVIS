@@ -47,7 +47,7 @@ from datetime import datetime
 from jarvis.actions import day, inbox, registry, routines, study, study_mode
 from jarvis.actions.registry import Action
 from jarvis.core import config, log
-from jarvis.hands import hyprland, media
+from jarvis.hands import desktop, media
 from jarvis.services import care, day_ahead, delivery, presence, study_judge, study_push, suggest, watch_jobs
 
 logger = log.get("proactive")
@@ -235,10 +235,10 @@ async def _present(watch: Watch, seen: day.Seen, now: float) -> bool:
     # new window you opened. Checked before "changed", so the away begins at your last real change.
     if seen.app == "screensaver":
         return False
-    pointer = await loop.run_in_executor(None, hyprland.cursor_pos)
+    pointer = await loop.run_in_executor(None, desktop.cursor_pos)
     if (seen.key, pointer) != watch.still:
         watch.still, watch.changed_at = (seen.key, pointer), now
-    if await loop.run_in_executor(None, hyprland.locked):
+    if await loop.run_in_executor(None, desktop.locked):
         return False
     if now - max(watch.changed_at, watch.activity_at) < AWAY_S:
         return True

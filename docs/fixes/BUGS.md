@@ -6,6 +6,50 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER AND THE LOG, 2026-12-11 17:08-17:10 (a job for Claude Code: install an ISO into a VM)
+
+### F377 — "Ask Claude Code to do what I asked you" sent only those words, and Jarvis gave up on the job · fixed 2026-12-11
+- **Seen (made-up words, the same shape):** 17:08 "the Debian ISO is in Downloads, put it in a VM": Jarvis found the
+  file, tried to read the `.iso` as a document (files.summarize: "I can't read .iso files") and answered that it
+  couldn't. 17:10 "open Claude Code and ask Claude Code to do this, what I asked you, setting up the VM": Claude
+  Code got exactly "do this what i asked you setting up the vm" and began with "I don't have the earlier
+  conversation".
+- **Cause:** F213 sent a pointing-back prompt to the coding desk only when the pointer was the WHOLE prompt ("check
+  this issue"); "do this, what I asked you …" has more words, so the rule sent them as they were. Jarvis's own
+  prompt had no word on work no tool covers, so it tried a file tool and stopped.
+- **What changed:** `agent_rules._needs_the_desk`: "do this / that", "what I asked / told / said (you)", "as I said",
+  "the above", "my last request" anywhere in a prompt send it to the coding desk, which writes it with the request
+  they mean (it hears Jarvis's last answers, F366). Jarvis's prompt: work no tool covers (install software, set up a
+  virtual machine) is offered to Claude Code with what Jarvis found, instead of trying to read files for it.
+- **Files:** `jarvis/brain/fastpath/agent_rules.py`, `jarvis/brain/claude/prompts.py`.
+- **Test:** `test_agent_questions.py` "a prompt that points back or holds a second request goes to the coding desk",
+  "jarvis hands work no tool covers to claude code".
+
+### F378 — "Ask Claude Code to do this and open Claude Code in an empty window" failed: "No Claude Code is running" · fixed 2026-12-11
+- **Seen:** 17:09:27, rule agent.prompt with text "do this and open Claude code in some empty window"; no session ran.
+- **Cause:** the prompt rule took everything after "ask Claude Code to" as the words to type, a second request too.
+- **What changed:** a prompt holding another request ("and open / start / launch / close / switch …") goes to the
+  coding desk, which starts the session where you said, with the task.
+- **Files:** `jarvis/brain/fastpath/agent_rules.py`.
+- **Test:** the same parametrized test as F377.
+
+### F379 — "Open Claude Code and ask Claude Code to Y" was a start plus a typed prompt, not one start with a task · fixed 2026-12-11
+- **Seen:** 17:10:10, agent.start, then agent.prompt typed into the new window 10 s later.
+- **Cause:** D196's one-start rule knew only "… and ask IT to Y"; with the agent's name again, the sentence was split
+  into two commands (D132), and a prompt typed into a fresh window was lost once before (D196).
+- **What changed:** `_AND_TASK` takes the agent's name as well as "it".
+- **Files:** `jarvis/brain/fastpath/agent_rules.py`.
+- **Test:** `test_agent_questions.py` "open and ask the agent by name is one start and an empty window is an empty
+  workspace".
+
+### F380 — "In some empty window" was not an empty workspace · fixed 2026-12-11
+- **Seen:** 17:09:27, "open Claude Code in some empty window": the words were not a place Jarvis knew.
+- **Cause:** F210 knew "an empty workspace", "a free one", not "some empty window".
+- **What changed:** `agent_jobs._EMPTY` takes "some" and "window(s)"; the coding desk's tool says "workspace or
+  window".
+- **Files:** `jarvis/actions/agent_jobs.py`, `jarvis/brain/claude/schemas.py`.
+- **Test:** the same test as F379.
+
 ## FROM THE OWNER, 2026-12-11 (Watch my groups on, WhatsApp closed later)
 
 ### F376 — With WhatsApp closed, "Watch my groups" stopped checking without a word · fixed 2026-12-11

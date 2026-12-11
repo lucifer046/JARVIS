@@ -40,7 +40,7 @@ from jarvis.actions import agents, day, registry, routines
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.core import config, log, paths
-from jarvis.hands import hyprland
+from jarvis.hands import desktop
 from jarvis.services import care, delivery, history, screen_errors
 
 logger = log.get("suggest")
@@ -275,7 +275,7 @@ async def routine_check(conv, seen: day.Seen, away: bool, now: float | None = No
     loop = asyncio.get_running_loop()
     if away or await loop.run_in_executor(None, morning_of, now) is None:
         return  # outside the morning's first hour nothing is read (no extra Hyprland or /proc look all day)
-    front = await loop.run_in_executor(None, hyprland.active) if seen.kind != "none" else None
+    front = await loop.run_in_executor(None, desktop.active) if seen.kind != "none" else None
     live = [a.spoken for a in await loop.run_in_executor(None, agents.live)]
     await loop.run_in_executor(None, record, now, seen, front.workspace if front else "", live)
     saved = load()

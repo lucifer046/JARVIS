@@ -41,7 +41,7 @@ from jarvis.actions.share_pick import (
 from jarvis.browser import act, obu, page
 from jarvis.browser import share as web
 from jarvis.core import log, paths
-from jarvis.hands import hyprland, keymouse, media
+from jarvis.hands import desktop, keymouse, media
 
 logger = log.get("share")
 
@@ -95,17 +95,17 @@ class Trace:
 class World:
     """How the state machine sees and touches the computer. Tests replace it with a fake."""
 
-    def windows(self) -> list[hyprland.Window]:
+    def windows(self) -> list[desktop.Window]:
         """Every window (Hyprland)."""
-        return hyprland.windows()
+        return desktop.windows()
 
-    def active(self) -> hyprland.Window | None:
+    def active(self) -> desktop.Window | None:
         """The focused window."""
-        return hyprland.active()
+        return desktop.active()
 
     def monitors(self) -> list[dict]:
-        """Hyprland's monitors (name, focused, x, y …)."""
-        return hyprland.ask("monitors") or []
+        """The screens (name, focused, x, y …)."""
+        return desktop.monitors()
 
     def controls(self, profile: str, tab: int) -> page.Snapshot:
         """A fresh accessibility snapshot of the call page."""
@@ -129,11 +129,11 @@ class World:
         """Run a script in the call page."""
         return obu.evaluate(profile, tab, script, timeout=5)
 
-    def enter_on(self, window: hyprland.Window) -> bool:
+    def enter_on(self, window: desktop.Window) -> bool:
         """Press Enter in `window` ONLY if it really has the focus after focusing it (no blind Enter, H1)."""
-        hyprland.focus(window)
+        desktop.focus(window)
         time.sleep(0.15)
-        now = hyprland.active()
+        now = desktop.active()
         if not now or now.address != window.address:
             return False
         keymouse.press_keys("enter")
@@ -163,25 +163,25 @@ class World:
         """Put the call's tab in front of its window and that window on screen (its workspace). Returns the
         workspace the owner was on before ('' when nothing moved). F72 (11-21 11:34, 11:36): asked from another
         workspace, Chrome's dialog opened where nobody, not even the screen agent, could see it."""
-        before = hyprland.current_workspace()
+        before = desktop.current_workspace()
         obu.cdp(profile, tab, "Page.bringToFront")
         title = str(obu.evaluate(profile, tab, "document.title", timeout=5) or "").strip()
         for _ in range(10):  # the window's title follows its front tab a moment later
-            hits = [w for w in hyprland.windows() if "chrom" in w.app.lower()
+            hits = [w for w in desktop.windows() if "chrom" in w.app.lower()
                     and re.sub(r" - (Google Chrome|Chromium)$", "", w.title).strip() == title]
             if len(hits) == 1:
                 break
             time.sleep(0.1)
         else:
             raise LookupError("I can't tell which window shows the call")
-        if hits[0].workspace == before and (now := hyprland.active()) and now.address == hits[0].address:
+        if hits[0].workspace == before and (now := desktop.active()) and now.address == hits[0].address:
             return ""
-        hyprland.focus(hits[0])
+        desktop.focus(hits[0])
         return before if hits[0].workspace != before else ""
 
     def go_back(self, workspace: str) -> None:
         """Back to the workspace the owner was on (an entire-screen share should show their work, not Meet)."""
-        hyprland.go_to_workspace(workspace)
+        desktop.go_to_workspace(workspace)
 
     def tabs(self, profile: str) -> list[dict]:
         """The owner's tabs in that profile, most recently used first (to pick "this tab", D147)."""
@@ -365,7 +365,7 @@ def _run(target: Target, profile: str, tab: int, world: World, instead: bool, tr
                        f"{reached}. The trace is in logs/share-trace.json")
 
 
-def _pickers(world: World) -> list[hyprland.Window]:
+def _pickers(world: World) -> list[desktop.Window]:
     """The system's share picker windows open right now (exact, from Hyprland's window list: no picture)."""
     return [w for w in world.windows() if any(c in w.app.lower() for c in PICKER_CLASSES)]
 

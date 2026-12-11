@@ -183,6 +183,46 @@ def test_a_prompt_with_its_own_words_is_still_instant():
         "agent.prompt", {"agent": "claude code", "text": "fix this issue in the header"})
 
 
+# ---------- F377-F380 (log 2026-12-11 17:08-17:10: "install the Ubuntu ISO into the VM") ----------
+
+@pytest.mark.parametrize("said", [
+    "open Claude code and ask Claude code to do this what I asked you basically setting up the debian vm",
+    "ask Claude code to do this and open Claude code in some empty window",
+    "tell claude code to do what I told you",
+    "ask codex to finish my last request"])
+def test_a_prompt_that_points_back_or_holds_a_second_request_goes_to_the_coding_desk(said):
+    """F377: "do this, what I asked you" was sent as those words alone, and Claude Code said it didn't have the
+    earlier conversation. F378: "… and open Claude Code in some empty window" was typed in as part of the prompt
+    (and failed: none was running). Both go to the coding desk, which knows Jarvis's last answers (F366)."""
+    from jarvis.brain import orchestrator
+
+    assert rules.match(said) is None
+    decision = orchestrator.decide(said)
+    assert decision.tier != "rule" and orchestrator._to_desk(said)  # a brain answers: the coding desk
+
+
+def test_open_and_ask_the_agent_by_name_is_one_start_and_an_empty_window_is_an_empty_workspace():
+    """F379: "open Claude Code and ask Claude Code to Y" (the name again, not "it") became a start and a typed
+    prompt; it is ONE start with Y as its task (D196). F380: "in some empty window" is an empty workspace."""
+    assert rules.match("open claude code and ask claude code to check the system logs") == (
+        "agent.start", {"agent": "claude code", "task": "check the system logs"})
+    assert rules.match("open claude code in some empty window") == (
+        "agent.start", {"agent": "claude code", "workspace": "empty"})
+    assert rules.match("tell claude code to add a dark mode") == (
+        "agent.prompt", {"agent": "claude code", "text": "add a dark mode"})  # its own words: still instant
+
+
+def test_jarvis_hands_work_no_tool_covers_to_claude_code():
+    """F377: Jarvis tried to read the ISO as a document and gave up; it now says Claude Code can do such work and
+    names what it found, so "ask Claude Code to do that" carries everything."""
+    from jarvis.brain.claude import prompts, schemas
+
+    assert "set up a virtual machine" in prompts.system_prompt(False) and "Claude Code can do it" in \
+        prompts.system_prompt(False)
+    tool = next(t for t in schemas.TOOLS if t["name"] == "coding_agent")
+    assert "workspace or window" in tool["description"]
+
+
 def test_the_coding_desk_knows_how_to_answer_and_what_pointing_back_means():
     """F212-F214: the desk tells the question's choices and answers with the owner's pick, sends the words "this
     issue" points at, and offers to pass a reported problem on instead of saying it can't help."""

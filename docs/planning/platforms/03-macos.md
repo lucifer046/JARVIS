@@ -9,7 +9,7 @@ windows, typing, the screen and the system.
 
 | | |
 |---|---|
-| **Size** | ~2,700-3,300 new lines (about 250 of them Swift for the launcher), ~300 changed |
+| **Size** | ~2,700-3,300 new lines (about 250 of them Swift for the launcher), ~100 changed (only inside P0's doors; their callers don't change) |
 | **New files** | `macos/launcher/` (`main.swift`, `Info.plist`; a new top-level folder, so a decision is recorded, AGENTS §3), `jarvis/hands/macos.py`, `jarvis/hands/macos_system.py` |
 | **New dependencies** | PyObjC (`pyobjc-framework-Quartz`, `-ApplicationServices`, `-Cocoa`, `-CoreAudio`), installed **only on a Mac** (a platform marker in `pyproject.toml`); Homebrew tools `blueutil` and `switchaudio-osx`; Apple's free Command Line Tools (for `swiftc`) |
 | **Visible change on Arch** | none: nothing Mac-only is imported or installed on Linux |
@@ -94,7 +94,8 @@ wizard opens the right System Settings page for each.
 | `can()` | `workspaces` no, `overlay` no, `share_picker` no, `night_light` no, `dnd` no, `power_profiles` no | — |
 
 **Ctrl and Cmd.** Shortcuts that are Ctrl on Linux are Cmd on a Mac (copy, paste, new tab, the address bar, tab 2).
-`keymouse` gains `primary()` = `cmd` on a Mac, `ctrl` elsewhere, and the places that mean "the app's shortcut" use it.
+`keymouse.primary()` (made in P0, with every "app's shortcut" caller already using it) answers `cmd` on a Mac,
+`ctrl` elsewhere: P3 changes only that one function.
 The brain's key words stay the same; `parse_keys` maps them.
 
 ## 3. Workspaces (Spaces): what is possible
@@ -105,15 +106,15 @@ Apple gives apps no public way to list Spaces, move a window to another Space, o
 |---|---|---|
 | "Switch to workspace 2" | **partly:** if you switch on Mission Control's "Switch to Desktop N" shortcuts (System Settings → Keyboard Shortcuts), Jarvis presses Ctrl+2. The wizard offers to show you where | yabai (needs System Integrity Protection partly off: not acceptable for Jarvis) |
 | "Move this window to workspace 5" | **not possible** | — |
-| WhatsApp "out of sight" (D204, F376) | WhatsApp's window is **minimised** instead of moved to workspace 5. Chrome may draw less in a minimised window, as on a hidden Hyprland workspace (F130); the same "read only as far as drawn" limits apply | keep it on a second Space by hand; Jarvis never moves it |
+| WhatsApp "out of sight" (D204, F376) | `desktop.out_of_sight()` (P0) **minimises** WhatsApp's window instead of moving it to workspace 5. Chrome may draw less in a minimised window, as on a hidden Hyprland workspace (F130); the same "read only as far as drawn" limits apply | keep it on a second Space by hand; Jarvis never moves it |
 | Screen peek of another workspace | **not possible**; a peek of another app's window works (`screencapture -l`) | — |
 | Study mode | works without the workspace parts (it closes or hides the distracting app) | — |
 
 ## 4. `hands/macos_system.py`: the system (~450 lines)
 
-`hands/system.py` and `hands/media.py` keep their Linux code; each public function gets a two-line branch at the top
-that hands a Mac call to `macos_system.py` (plain and easy to follow; ~40 functions, so both files stay under 450
-lines). `audio/devices.py` gets the same for its few functions.
+`hands/system.py`, `hands/media.py` and `audio/devices.py` keep their Linux code and their public functions. P0 put
+one choice point in each file in front of its OS tools; P3 points it at `macos_system.py` on a Mac. No public
+function and no caller changes.
 
 | Feature | macOS way | Result |
 |---|---|---|
@@ -141,15 +142,15 @@ lines). `audio/devices.py` gets the same for its few functions.
 
 | Piece | Change |
 |---|---|
-| `hands/apps.py` | apps from `/Applications`, `~/Applications`, `/System/Applications` (`*.app`, name and bundle id from `Info.plist`), in place of XDG entries; open with `open -b <bundle id>`; close with AppleScript `quit` or the windows' close buttons; Mac aliases ("finder", "terminal" → Terminal or iTerm, "vs code" → Visual Studio Code). ~100 lines |
+| `hands/apps.py` (behind P0's `_installed_apps`, `_launch`, `_quit`) | apps from `/Applications`, `~/Applications`, `/System/Applications` (`*.app`, name and bundle id from `Info.plist`), in place of XDG entries; open with `open -b <bundle id>`; close with AppleScript `quit` or the windows' close buttons; Mac aliases ("finder", "terminal" → Terminal or iTerm, "vs code" → Visual Studio Code). ~100 lines |
 | `core/paths.py` | `runtime_dir()` on a Mac: `$TMPDIR/jarvis` (private to you, emptied at restart, short enough for socket paths' 104-character limit). `~/.jarvis` stays the data folder on every system |
-| Chrome profiles and native-messaging hosts | `~/Library/Application Support/Google/Chrome` (and `…/NativeMessagingHosts`) in `browser/profiles.py` and `setup.py` |
+| Chrome profiles and native-messaging hosts | `~/Library/Application Support/Google/Chrome` (and `…/NativeMessagingHosts`) behind P0's `chrome_dir()` and `native_hosts_dirs()` |
 | Chrome flags (F119, `chrome-flags.conf`) | Linux's Chrome launcher reads that file; on a Mac flags are only given when Chrome starts, so Jarvis starts Chrome with them when it opens Chrome itself |
 | Browser bridge (OBU) | the pinned `open-browser-use` package must have a macOS build. If it doesn't, the bridge is unavailable on Mac (WhatsApp still works through its own extension) until one exists or is built from source. Checked first in P3 |
 | Meet screen share | Chrome's own picker (tab, window, screen) appears; Jarvis clicks Share and says "pick the screen in Chrome's dialog". **Alternative:** a dedicated Chrome profile started with `--auto-select-desktop-capture-source` |
 | The answer reader | the web reader in a Chrome app window (`open -na "Google Chrome" --args --app=…`) |
 | Companion character | the menu-bar icon (§1.2). **Alternative, later:** a small floating window drawn by the launcher (AppKit, ~300 Swift lines) |
-| Voice model choice (`tts/engine.py`) | reads `/proc` today; on a Mac `sysctl` (memory, CPU). Apple Silicon picks Supertonic |
+| Voice model choice (`tts/engine.py`) | reads `/proc` today (behind P0's `_cpu_and_memory()`); on a Mac `sysctl` (memory, CPU). Apple Silicon picks Supertonic |
 | Hand gestures | camera through the launcher's permission; pointer through Quartz; `mediapipe` has Mac builds |
 | `jarvis restart`, `status` (systemd today) | on a Mac the daemon exits with a "restart" code and the launcher starts it again; `status` asks the daemon's socket |
 | Speech-to-text, voices, brain, WhatsApp logic, web UI, phone app | unchanged |

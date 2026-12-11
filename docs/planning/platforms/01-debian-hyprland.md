@@ -9,7 +9,7 @@ gave for free.
 
 | | |
 |---|---|
-| **Size** | ~600-800 new lines, ~150 changed |
+| **Size** | ~600-800 new lines, ~100 changed (P0 already made the doors this step fills: the key writer, the browser folders, the package names) |
 | **New files** | none in `jarvis/` (the work is in `install.sh`, `setup.py`, `hands/shortcuts.py`, small fallbacks) |
 | **New dependencies** | none in Python; system packages through `apt` |
 | **Visible change on Arch** | none |
@@ -83,7 +83,8 @@ Three things write Hyprland config today, all in the Lua format:
 
 How the format is chosen: by Hyprland's version (`j/version` on the socket) and by which file exists
 (`bindings.lua` / `hyprland.lua` → Lua, `hyprland.conf` only → classic). The choice lives in `hyprland.py`
-(`config_style()`), so `shortcuts.py` and `setup.py` ask one place. **Arch guard:** on Lua Hyprland every path is
+(`config_style()`), so `shortcuts.py` and `setup.py` ask one place; the classic writer sits behind P0's
+`shortcuts._writer()`, so nothing that calls `shortcuts.py` changes. **Arch guard:** on Lua Hyprland every path is
 today's; a test runs `shortcuts.apply()` against a Lua setup and expects today's exact `keys.lua`.
 
 ## 5. The web UI without a new enough Node.js
@@ -126,7 +127,7 @@ The code already falls back for brightness (`brightnessctl`), lock (`loginctl lo
 ## 8. Browsers and native-messaging hosts
 
 `setup.py` writes the WhatsApp and bridge host manifests to `~/.config/google-chrome/NativeMessagingHosts` only.
-P1 writes them for every Chromium-family browser `browser/profiles.py` knows and finds installed (`google-chrome`,
+P1 fills P0's `native_hosts_dirs()` with every Chromium-family browser `browser/profiles.py` knows and finds installed (`google-chrome`,
 `chromium`, `BraveSoftware/Brave-Browser`). A snap Chromium (`/snap/bin/chromium`) is detected and reported: "Ubuntu's
 Chromium snap can't talk to Jarvis; install Google Chrome (or Chromium as a .deb)". The OBU program already has
 Linux x86-64 and ARM64 builds.

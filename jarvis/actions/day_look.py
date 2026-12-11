@@ -29,7 +29,7 @@ from urllib.parse import urlsplit
 
 from jarvis.browser import obu, profiles
 from jarvis.core import config, paths
-from jarvis.hands import hyprland, media, tools
+from jarvis.hands import desktop, media, tools
 
 CHROME = ("google-chrome", "google-chrome-stable")  # a normal Chrome window's class, whatever its profile
 CHROME_TITLE = " - Google Chrome"  # Chrome ends every window title with this
@@ -63,7 +63,7 @@ def _profile_name(directory: str) -> str:
     return found.name if found else directory
 
 
-def chrome_profile(window: hyprland.Window) -> tuple[str, str]:
+def chrome_profile(window: desktop.Window) -> tuple[str, str]:
     """(profile name, site of the tab in front) for a Chrome window; ("", "") when it can't be told."""
     app = window.app.lower()
     if app.startswith("chrome-") and "__-" in app:  # a web app: "chrome-web.whatsapp.com__-Profile_1"
@@ -133,7 +133,7 @@ def lecture_playing() -> bool:
     return _study_title(title) or _study_title(channel)
 
 
-def _app_name(window: hyprland.Window, site: str) -> str:
+def _app_name(window: desktop.Window, site: str) -> str:
     """A short name for the totals: 'Chrome', 'Code', 'Claude' (com.anthropic.Claude) or a web app's site."""
     if window.app.lower() in CHROME:
         return "Chrome"
@@ -144,13 +144,13 @@ def look() -> Seen:
     """What the window in front counts as now. A Chrome window is looked up again only when it or its title
     changed, so a quiet afternoon on one page costs one Hyprland call every 30 s."""
     try:
-        window = hyprland.active()
+        window = desktop.active()
     except (tools.Unavailable, RuntimeError):
         return Seen("none")
     if window is None:
         return Seen("none")
     key = (window.address, window.title)
-    if window.app.startswith(hyprland.READER_CLASS):  # F280: its answers are worked study answers
+    if window.app.startswith(desktop.READER_CLASS):  # F280: its answers are worked study answers
         return Seen("study", READER, "", key)
     if _LOOK["key"] == key:
         return _LOOK["seen"]

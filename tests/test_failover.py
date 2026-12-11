@@ -8,6 +8,7 @@ import contextlib
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
@@ -258,7 +259,7 @@ def test_a_private_window_is_never_sent_with_a_question(monkeypatch):
     monkeypatch.setattr(screen, "window_picture", lambda: (b"PNG", "t"))
     for title in ("Practice Assignment 5", "HDFC NetBanking"):
         monkeypatch.setitem(orchestrator._STATE, "notes", [])
-        monkeypatch.setattr(screen, "_target", lambda title=title: {"class": "google-chrome", "title": title})
+        monkeypatch.setattr(screen, "_target", lambda title=title: SimpleNamespace(app="google-chrome", title=title))
         asyncio.run(brain_turn.think(None, "explain this question on my screen", "voice", hard=True))
     # without a picture the brain is told to look for itself (F284)
     assert seen == [(True, b"PNG", False), (True, None, True)]
@@ -461,7 +462,7 @@ def test_picture_of_the_window_only_with_permission(monkeypatch, setting, answer
     said = []
     fake_think(monkeypatch, said).append(None)
     monkeypatch.setattr(screen, "window_picture", lambda: (b"PNG", "Assignment 3"))
-    monkeypatch.setattr(screen, "_target", lambda: {"class": "google-chrome", "title": "Assignment 3"})
+    monkeypatch.setattr(screen, "_target", lambda: SimpleNamespace(app="google-chrome", title="Assignment 3"))
 
     async def check(daemon):
         conv = daemon.conversation

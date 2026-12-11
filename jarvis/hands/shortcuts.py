@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 from jarvis.core import config, paths
-from jarvis.hands import hyprland, tools
+from jarvis.hands import desktop, tools
 
 ROOT = Path(__file__).resolve().parents[2]  # the project folder: run.py is here (the keys run it, like setup.py's)
 
@@ -90,13 +90,13 @@ def taken_by(keys: str) -> str:
     Without Hyprland nothing can be checked: ''."""
     mask, key = _mask(keys)
     try:
-        binds = hyprland.ask("binds")
+        binds = desktop.taken_keys()
     except (tools.Unavailable, RuntimeError):
         return ""
     for bind in binds:
-        if bind.get("modmask") == mask and str(bind.get("key", "")).upper() == key.upper() \
-                and not str(bind.get("description", "")).startswith("Jarvis:"):
-            return str(bind.get("description") or bind.get("arg") or bind.get("dispatcher") or "another shortcut")
+        ours = bind["description"].startswith("Jarvis:")
+        if bind["mods"] == mask and bind["key"].upper() == key.upper() and not ours:
+            return bind["what"]
     return ""
 
 
@@ -159,6 +159,6 @@ def apply() -> str:
     paths.write_text_atomic(keys_file(), lua(current()))
     if not installed():
         return "shortcuts saved; run python setup.py --desktop once so Hyprland uses them"
-    reply = (hyprland.SEND(f"eval dofile({json.dumps(str(keys_file()))})") or "").strip()
+    reply = desktop.load_keys(str(keys_file()))
     return "ok" if reply == "ok" else f"Hyprland didn't load the shortcuts ({reply or 'no Hyprland'})"
 

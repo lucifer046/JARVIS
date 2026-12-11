@@ -31,6 +31,10 @@ def temp_jarvis_home(tmp_path, monkeypatch):
     from jarvis.brain import chat_api
 
     monkeypatch.setattr(chat_api, "GROQ_URL", "http://127.0.0.1:9/v1")  # never the real Groq (port 9: nothing listens)
+    from jarvis.hands import desktop, hyprland
+
+    # P0: every test runs against the Hyprland backend (and its fake socket), on any machine or CI runner
+    monkeypatch.setattr(desktop, "BACKEND", {"module": hyprland, "name": "hyprland"})
     from jarvis.hands import claude_sessions
 
     # never your real Claude Code sessions (F185): an empty ~/.claude of the test's own

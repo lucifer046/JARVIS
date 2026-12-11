@@ -52,7 +52,8 @@ from jarvis.brain import orchestrator
 from jarvis.browser import obu
 from jarvis.core import config, log
 from jarvis.core.events import Bus, VoiceState
-from jarvis.hands import hyprland, timers
+from jarvis.hands import desktop as hands_desktop  # the desktop layer (actions.desktop above is its actions)
+from jarvis.hands import timers
 from jarvis.hands.system import no_lock_until
 from jarvis.services import (
     brain_turn,
@@ -142,7 +143,7 @@ class Conversation:
         jobs = (speaking.publish_levels(self), self._housekeeping(), whatsapp.periodic_checks(self),
                 whatsapp.realtime_checks(self), whatsapp_readback.read_back_loop(self))
         self.tasks = [asyncio.create_task(job) for job in jobs]
-        self.loop.run_in_executor(None, hyprland.apply_share_setting)  # the companion's share rule matches your setting
+        self.loop.run_in_executor(None, hands_desktop.apply_share_setting)  # the share rule follows your setting
         if config.get("voice.enabled"):  # real sound devices (tests run without): follow changes and sleep (D57)
             self.loop.run_in_executor(None, devices.cleanup)  # an echo canceller left by a crash goes away
             self.tasks += [asyncio.create_task(devices.watch_devices(self.handsfree.device_changed)),
@@ -557,7 +558,7 @@ class Conversation:
         if key.startswith("brain.") and key != "brain.question_effort":  # D226: that one goes with each question
             orchestrator.settings_changed()  # the next request starts Claude with the new model / manner
         if key == "companion.show_in_shares":
-            self.loop.run_in_executor(None, hyprland.apply_share_setting)  # Hyprland's rule now, not at next login
+            self.loop.run_in_executor(None, hands_desktop.apply_share_setting)  # now, not at next login
         self.bus.publish("setting", key=key, value=value)
 
     # ---------- turn history ----------

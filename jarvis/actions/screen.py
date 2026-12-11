@@ -23,7 +23,7 @@ import time
 from jarvis.actions.registry import Spec, register
 from jarvis.browser import look
 from jarvis.core import config, log, paths
-from jarvis.hands import hyprland, keymouse, screen, tools
+from jarvis.hands import desktop, keymouse, screen, tools
 
 logger = log.get("screen")
 
@@ -142,12 +142,12 @@ def _click(args: dict) -> str:
         raise ValueError("what should I click?")
     address = args.get("address")
     if address:  # target binding: the window the request was about, brought forward if needed
-        window = hyprland.find(address)
+        window = desktop.find(address)
         if window is None:
             raise LookupError("that window is gone")
-        active = hyprland.active()
+        active = desktop.active()
         if active is None or active.address != address:
-            hyprland.focus(window)
+            desktop.focus(window)
     points = screen.find(screen.read_window()[0], phrase)
     ordinal = int(args.get("ordinal") or 0)
     if not points:
@@ -207,10 +207,10 @@ def _point(args: dict) -> str:
     if screen.on_own_layer(x, y):
         raise PermissionError("that point is on Jarvis's own overlay")
     if args.get("front") is not None:
-        now = hyprland.active()
+        now = desktop.active()
         if (now.address if now else "") != args["front"]:
             raise PermissionError("a different window is in front now; ask me again so I look at the screen again")
-    if args.get("under") is not None and hyprland.window_at(x, y) != args["under"]:
+    if args.get("under") is not None and desktop.window_at(x, y) != args["under"]:
         raise PermissionError("that spot shows another window now; ask me again so I look at the screen again")
     keymouse.glide(x, y)
     time.sleep(0.12)  # let the page see the pointer arrive (hover styles, tooltips) before the press

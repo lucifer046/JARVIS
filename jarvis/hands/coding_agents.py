@@ -21,7 +21,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from jarvis.hands import apps, hyprland, keymouse, tools
+from jarvis.hands import apps, desktop, keymouse, tools
 
 START_S = 15.0  # the agent's process shows up in /proc within ~1 s; this only guards a terminal that never opens
 OPEN_S = 8.0  # its terminal window is mapped well within this
@@ -188,13 +188,13 @@ def multiplexed(pid: int) -> bool:
 
 # ---------- windows ----------
 
-def window_above(pids: set[int]) -> dict | None:
+def window_above(pids: set[int]) -> desktop.Window | None:
     """The window of the terminal process that is an ancestor of one of `pids` (terminal -> agent, or terminal ->
     shell -> agent), or None. A terminal that draws all its windows from one process (a terminal server) is
     ambiguous: then None, so Jarvis never types into the wrong one of them."""
-    by_pid: dict[int, list[dict]] = {}
-    for client in hyprland.ask("clients"):
-        by_pid.setdefault(int(client.get("pid") or 0), []).append(client)
+    by_pid: dict[int, list[desktop.Window]] = {}
+    for window in desktop.windows(hidden=True):  # a terminal on a hidden scratchpad too
+        by_pid.setdefault(window.pid, []).append(window)
     for pid in pids:
         for _ in range(6):  # a few generations up is always enough
             pid = parent(pid)
@@ -205,18 +205,12 @@ def window_above(pids: set[int]) -> dict | None:
     return None
 
 
-def bring_up(found: dict) -> None:
-    """Focus a window from Hyprland's client list, showing the hidden special workspace (scratchpad) it is on."""
-    workspace = str(found["workspace"]["name"])
-    shown = {str((m.get("specialWorkspace") or {}).get("name") or "") for m in hyprland.ask("monitors")}
-    if workspace.startswith("special:") and workspace not in shown:
-        name = workspace.removeprefix("special:")
-        hyprland.dispatch(f"hl.dsp.workspace.toggle_special({hyprland.lua(name)})", f"togglespecialworkspace {name}")
-    selector = f"address:{found['address']}"
-    hyprland.dispatch(f"hl.dsp.focus({{ window = {hyprland.lua(selector)} }})", f"focuswindow {selector}")
+def bring_up(found: desktop.Window) -> None:
+    """Focus the agent's window, showing the hidden scratchpad it may be on first."""
+    desktop.bring_forward(found)
 
 
-def _window_of(agent: Agent) -> dict:
+def _window_of(agent: Agent) -> desktop.Window:
     """The agent's terminal window, or tools.Unavailable said plainly."""
     found = window_above({agent.pid})
     if found is None:
@@ -237,7 +231,7 @@ def _focus(agent: Agent) -> None:
         raise RuntimeError(f"{agent.spoken} runs inside a terminal multiplexer, so I typed nothing: type it there")
     found = _window_of(agent)
     bring_up(found)
-    if not tools.wait_for(lambda: (hyprland.active() or _NONE).address == found["address"], FOCUS_S):
+    if not tools.wait_for(lambda: (desktop.active() or _NONE).address == found.address, FOCUS_S):
         raise RuntimeError(f"{agent.spoken}'s window didn't come to the front, so I typed nothing")
 
 
@@ -278,9 +272,9 @@ def choose(agent: Agent, choice: int, numbered: bool) -> None:
 def close(agent: Agent) -> None:
     """Close the agent's terminal window (the caller checks it is one of Jarvis's own jobs); the agent ends with it,
     as when you close the window yourself. Its session stays on disk (`claude --resume` finds it)."""
-    found = hyprland.find(_window_of(agent)["address"])
+    found = desktop.find(_window_of(agent).address)
     if found is not None:
-        hyprland.close(found)
+        desktop.close(found)
 
 
 # ---------- starting a job ----------
@@ -303,7 +297,7 @@ def _launch(folder: str, args: list[str]) -> None:
     """Open a new terminal in `folder` running `args`, as Omarchy's own Super+Return does (uwsm-app runs it as an
     app of its own; xdg-terminal-exec picks your terminal). The scratchpad is hidden first, so the window opens on
     the normal workspace."""
-    hyprland.hide_special()
+    desktop.hide_scratchpad()
     apps.launch(["uwsm-app", "--", "xdg-terminal-exec", f"--dir={folder}", *args])
 
 
@@ -379,9 +373,9 @@ def start(kind: str, folder: str, task: str, name: str) -> Agent:
 
 def move_to(agent: Agent, workspace: str) -> None:
     """Move the agent's window to a workspace and go there with it ("open Claude Code on workspace 4", F189)."""
-    target = hyprland.find(_window_of(agent)["address"])
+    target = desktop.find(_window_of(agent).address)
     if target is None:
         raise RuntimeError(f"{agent.spoken}'s window closed, so I can't move it")
-    hyprland.move_to_workspace(target, workspace)
-    hyprland.go_to_workspace(workspace)
-    hyprland.focus(target)
+    desktop.move_to_workspace(target, workspace)
+    desktop.go_to_workspace(workspace)
+    desktop.focus(target)

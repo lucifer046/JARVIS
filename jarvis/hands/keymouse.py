@@ -21,7 +21,7 @@ import struct
 import threading
 import time
 
-from jarvis.hands import hyprland, tools
+from jarvis.hands import desktop, tools
 
 # spoken / written key names -> wtype key names
 MODIFIERS = {"ctrl": "ctrl", "control": "ctrl", "shift": "shift", "alt": "alt", "super": "logo",
@@ -53,17 +53,17 @@ def type_text(text: str) -> str:
     known, window = _front()
     if len(text) > MAX_TYPED or (known and not _is_terminal(window)):
         said = _paste(text)
-    else:  # a terminal, or no Hyprland to ask (wtype is the old, safe way)
-        tools.change(["wtype", "-"], stdin=text)  # stdin: no quoting problems, text never on a command line
+    else:  # a terminal, or no desktop to ask (typing key by key is the old, safe way)
+        _send_text(text)
         said = f"Typed {len(text)} characters."
     return f"{said[:-1]} into {window.title[:40] or window.app}." if window else said
 
 
-def _front() -> tuple[bool, "hyprland.Window | None"]:
+def _front() -> tuple[bool, "desktop.Window | None"]:
     """(Hyprland answered, the window in front). F318: typing with nothing in front, or into Jarvis's own window,
     would land nowhere you can see, so it is refused (LookupError)."""
     try:
-        window = hyprland.active()
+        window = desktop.active()
     except (tools.Unavailable, RuntimeError):
         return False, None
     if window is None:
@@ -82,11 +82,8 @@ def _paste(text: str) -> str:
     """Paste text through the clipboard, marked sensitive (a clipboard history doesn't keep it), then put the old
     clipboard back, unless you copied something else meanwhile."""
     before = clipboard()
-    try:
-        tools.change(["wl-copy", "--sensitive", "--"], stdin=text)
-    except RuntimeError:  # an older wl-copy without --sensitive
-        copy(text)
-    press_keys("ctrl+v")
+    _clipboard_set(text, sensitive=True)
+    press_keys(f"{primary()}+v")
     if tools.DRY_RUN is None:
         time.sleep(PASTE_SETTLE_S)
     if before and clipboard() == text:
@@ -118,13 +115,7 @@ def press_keys(combo: str) -> str:
             return _press_physical(mods, key, combo)
         except tools.Unavailable:
             pass
-    args = ["wtype"]
-    for mod in mods:
-        args += ["-M", mod]
-    args += ["-k", key]
-    for mod in reversed(mods):
-        args += ["-m", mod]
-    tools.change(args)
+    _send_keys(mods, key)
     return f"Pressed {combo}."
 
 
@@ -154,21 +145,15 @@ def _press_physical(mods: list[str], key: str, combo: str) -> str:
 
 def clipboard() -> str:
     """What is on the clipboard now ('' when it is empty or holds an image)."""
-    try:
-        return tools.read(["wl-paste", "--no-newline", "--type", "text"])
-    except RuntimeError:  # wl-paste fails when the clipboard is empty
-        return ""
+    return _clipboard_get()
 
 
 def selection() -> str:
     """The text selected in the app in front ('' when nothing is): Ctrl+C over a marker put on the clipboard first,
     so "nothing was copied" can be told apart from your own clipboard; the clipboard is put back after."""
     before, mark = clipboard(), f"jarvis-{time.monotonic_ns()}"
-    try:
-        tools.change(["wl-copy", "--sensitive", "--"], stdin=mark)  # sensitive: a clipboard history skips it
-    except RuntimeError:  # an older wl-copy without --sensitive
-        copy(mark)
-    press_keys("ctrl+c")
+    _clipboard_set(mark, sensitive=True)  # sensitive: a clipboard history skips it
+    press_keys(f"{primary()}+c")
     if tools.DRY_RUN is None:
         time.sleep(PASTE_SETTLE_S)
     got = clipboard()
@@ -179,8 +164,54 @@ def selection() -> str:
 
 def copy(text: str) -> str:
     """Put text on the clipboard."""
-    tools.change(["wl-copy", "--"], stdin=text)  # "--": text that starts with "-" isn't an option
+    _clipboard_set(text)
     return f"Copied {len(text)} characters."
+
+
+# ---------- the system's tools (P0, D301) ----------
+# The only lines in this file that start a program: typing, key presses and the clipboard. P2 (GNOME: Jarvis's own
+# keyboard and a paste) and P3 (macOS: Quartz events, pbcopy) put their own way behind these few functions, so
+# type_text, press_keys, copy and their callers never change. The mouse goes through _emit (uinput) below.
+
+def primary() -> str:
+    """The modifier app shortcuts use (copy, paste, new tab): ctrl here; Cmd on a Mac (P3). Callers write
+    f"{primary()}+c", never "ctrl+c", for an app's own shortcut."""
+    return "ctrl"
+
+
+def _send_text(text: str) -> None:
+    """Type text key by key (wtype). On stdin: no quoting problems, and the text is never on a command line."""
+    tools.change(["wtype", "-"], stdin=text)
+
+
+def _send_keys(mods: list[str], key: str) -> None:
+    """Press one shortcut in a single call that presses and releases everything (Kayra rule)."""
+    args = ["wtype"]
+    for mod in mods:
+        args += ["-M", mod]
+    args += ["-k", key]
+    for mod in reversed(mods):
+        args += ["-m", mod]
+    tools.change(args)
+
+
+def _clipboard_get() -> str:
+    """The clipboard's text ('' when it is empty or holds an image)."""
+    try:
+        return tools.read(["wl-paste", "--no-newline", "--type", "text"])
+    except RuntimeError:  # wl-paste fails when the clipboard is empty
+        return ""
+
+
+def _clipboard_set(text: str, sensitive: bool = False) -> None:
+    """Put text on the clipboard; sensitive=True asks a clipboard history not to keep it."""
+    if sensitive:
+        try:
+            tools.change(["wl-copy", "--sensitive", "--"], stdin=text)
+            return
+        except RuntimeError:  # an older wl-copy without --sensitive: a plain copy
+            pass
+    tools.change(["wl-copy", "--"], stdin=text)  # "--": text that starts with "-" isn't an option
 
 
 # ---------- mouse (uinput) ----------
@@ -230,14 +261,14 @@ GLIDE_S = 0.35  # … over 0.35 s: slow enough to follow with your eyes, fast en
 def glide(x: int, y: int) -> None:
     """Move the pointer to x, y in small eased steps (v1.30: you see where the screen agent is about to click).
     Without a known start position it simply jumps there."""
-    start = hyprland.cursor_pos() if tools.DRY_RUN is None else None
+    start = desktop.cursor_pos() if tools.DRY_RUN is None else None
     if start is None:
-        hyprland.move_cursor(x, y)
+        desktop.move_cursor(x, y)
         return
     for step in range(1, GLIDE_STEPS + 1):
         t = step / GLIDE_STEPS
         eased = t * t * (3 - 2 * t)  # smoothstep: starts and ends gently
-        hyprland.move_cursor(round(start[0] + (x - start[0]) * eased), round(start[1] + (y - start[1]) * eased))
+        desktop.move_cursor(round(start[0] + (x - start[0]) * eased), round(start[1] + (y - start[1]) * eased))
         time.sleep(GLIDE_S / GLIDE_STEPS)
 
 
@@ -246,7 +277,7 @@ def click(button: str = "left", x: int | None = None, y: int | None = None, doub
     if button not in BUTTONS:
         raise ValueError(f"unknown mouse button {button!r}")
     if x is not None and y is not None:
-        hyprland.move_cursor(x, y)
+        desktop.move_cursor(x, y)
     if tools.DRY_RUN is not None:
         tools.DRY_RUN.append(f"uinput {'double-' if double else ''}click {button}")
         return "Clicked."

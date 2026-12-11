@@ -23,7 +23,7 @@ import os
 
 from jarvis.actions import share
 from jarvis.core import config, log, paths
-from jarvis.hands import hyprland, keymouse, tools
+from jarvis.hands import desktop, keymouse, tools
 
 logger = log.get("gesture")
 
@@ -168,15 +168,15 @@ class JarvisInjector:
         self._during_share = env_bool("GESTURE_DURING_SHARE", False)
         self.refresh_hz, self.pixel_step = 120.0, 1.0  # for the glide (motion.py): ticks a second, one pixel
         try:
-            monitors = [m for m in hyprland.ask("monitors") if not m.get("disabled")]
+            monitors = desktop.monitors()  # layout points, turned for a rotated screen
         except (tools.Unavailable, RuntimeError):
             monitors = []
-        self._rects = [_layout_rect(m) for m in monitors] or [(0, 0, 1920, 1080)]  # (x, y, width, height)
-        focused = next((m for m in monitors if m.get("focused")), monitors[0] if monitors else None)
+        self._rects = [(m["x"], m["y"], m["width"], m["height"]) for m in monitors] or [(0, 0, 1920, 1080)]
+        focused = next((m for m in monitors if m["focused"]), monitors[0] if monitors else None)
         if focused:
-            self.refresh_hz = float(focused.get("refreshRate") or 120.0)
+            self.refresh_hz = float(focused["refresh"] or 120.0)
         if monitors:  # one physical pixel on the sharpest monitor: half a layout pixel on a 2x screen
-            self.pixel_step = min(1.0 / (float(m.get("scale") or 1.0) or 1.0) for m in monitors)
+            self.pixel_step = min(1.0 / (m["scale"] or 1.0) for m in monitors)
         # the box around every monitor: the hand's area, in layout pixels
         left, top = min(r[0] for r in self._rects), min(r[1] for r in self._rects)
         right, bottom = max(r[0] + r[2] for r in self._rects), max(r[1] + r[3] for r in self._rects)
@@ -206,11 +206,11 @@ class JarvisInjector:
     def move(self, x: float, y: float) -> None:
         """Put the pointer at x, y of the desktop (fractions allowed: the glide sends physical pixels)."""
         if not self._sharing():
-            hyprland.move_cursor(*self._on_a_monitor(self._origin[0] + x, self._origin[1] + y))
+            desktop.move_cursor(*self._on_a_monitor(self._origin[0] + x, self._origin[1] + y))
 
     def position(self) -> tuple[int, int]:
         """Where the pointer is on the desktop; LookupError when Hyprland can't say."""
-        found = hyprland.cursor_pos()
+        found = desktop.cursor_pos()
         if found is None:
             raise LookupError("the pointer position is unknown")
         return found[0] - self._origin[0], found[1] - self._origin[1]
@@ -231,20 +231,10 @@ class JarvisInjector:
         keymouse.release_all()
 
 
-def _layout_rect(monitor: dict) -> tuple[int, int, int, int]:
-    """A Hyprland monitor as (x, y, width, height) in LOGICAL pixels, the space movecursor uses (Kayra's
-    _layout_size): its pixel size divided by its scale, turned when the monitor is rotated 90 or 270 degrees."""
-    scale = float(monitor.get("scale") or 1.0) or 1.0
-    width, height = round(int(monitor["width"]) / scale), round(int(monitor["height"]) / scale)
-    if int(monitor.get("transform") or 0) % 2:
-        width, height = height, width
-    return int(monitor.get("x") or 0), int(monitor.get("y") or 0), width, height
-
-
 def pointer_injector():
     """(injector, detail) like Kayra's; None when Hyprland isn't running. Clicks need /dev/uinput write access."""
-    if hyprland.socket_path() is None:
-        return None, "Hyprland isn't running, so the pointer can't be moved"
+    if not desktop.available():
+        return None, "the desktop isn't reachable, so the pointer can't be moved"
     detail = JarvisInjector.name
     if not os.access("/dev/uinput", os.W_OK):
         detail += " (clicks unavailable: no write access to /dev/uinput)"

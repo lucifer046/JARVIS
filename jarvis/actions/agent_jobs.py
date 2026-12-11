@@ -22,7 +22,7 @@ from pathlib import Path
 from jarvis.actions.agents import ARGS, STATE, asking, key, live, named, pick
 from jarvis.actions.registry import Spec, register
 from jarvis.core import config, paths
-from jarvis.hands import antigravity_sessions, claude_sessions, hyprland, tools
+from jarvis.hands import antigravity_sessions, claude_sessions, desktop, tools
 from jarvis.hands import coding_agents as ca
 
 KEPT_PROMPTS = 200  # prompts remembered in agents.json (input only; a few hundred tokens a day)
@@ -137,10 +137,11 @@ NUMBERS = {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six"
 _SPACE_WORD = r"(?:workspace|work space|wp|ws)"
 _SPACE_NUMBER = rf"(\d{{1,2}}|{'|'.join(NUMBERS)})"
 _WORKSPACE = re.compile(rf"\b(?:(?:in|on|at) )?(?:the )?{_SPACE_WORD} ?{_SPACE_NUMBER}\b", re.IGNORECASE)
-# F210: "in any of the empty workspaces", "on an empty workspace", "a free one": the lowest workspace with no windows
+# F210: "in any of the empty workspaces", "on an empty workspace", "a free one": the lowest workspace with no windows.
+# F380 (12-11 17:09): "in some empty window" means the same (a window of its own on a free workspace)
 EMPTY = "empty"
-_EMPTY = re.compile(rf"\b(?:(?:in|on|at|to) )?(?:(?:any|one) (?:of )?)?(?:the |an? |my )?(?:empty|free|blank|unused) "
-                    rf"(?:{_SPACE_WORD}s?|one)\b", re.IGNORECASE)
+_EMPTY = re.compile(rf"\b(?:(?:in|on|at|to) )?(?:(?:any|one|some) (?:of )?)?(?:the |an? |my )?"
+                    rf"(?:empty|free|blank|unused) (?:{_SPACE_WORD}s?|windows?|one)\b", re.IGNORECASE)
 
 
 def placed(args: dict) -> dict:
@@ -315,7 +316,7 @@ def _workspace(args: dict) -> str:
     lowest-numbered workspace with no windows, looked up now). ValueError otherwise, said plainly."""
     said = str(args.get("workspace") or "").strip().lower()
     if said == EMPTY or _EMPTY.fullmatch(said) or said in ("empty", "free", "blank", "unused"):
-        return hyprland.empty_workspace()
+        return desktop.empty_workspace()
     found = re.fullmatch(rf"(?:{_SPACE_WORD} ?)?{_SPACE_NUMBER}", str(args.get("workspace") or "").strip().lower())
     if not found:
         raise ValueError(f"{args.get('workspace')} isn't a workspace number")

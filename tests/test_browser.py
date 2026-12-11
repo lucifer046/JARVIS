@@ -519,10 +519,10 @@ def test_chromes_history_page_opens_with_chromes_own_key_and_is_checked(chrome, 
     window = hyprland.Window("0x1", "google-chrome", "New Tab - Google Chrome", "1", False, 0, False, 0)
     pressed, titles = [], ["New Tab - Google Chrome", "History - Google Chrome"]
     monkeypatch.setattr(actions, "_new_window", lambda target: window)
-    monkeypatch.setattr(actions.hyprland, "focus", lambda w: pressed.append("focus"))
-    monkeypatch.setattr(actions.hyprland, "active", lambda: window)
+    monkeypatch.setattr(actions.desktop, "focus", lambda w: pressed.append("focus"))
+    monkeypatch.setattr(actions.desktop, "active", lambda: window)
     monkeypatch.setattr(actions.keymouse, "press_keys", lambda keys: pressed.append(keys))
-    monkeypatch.setattr(actions.hyprland, "find", lambda address: hyprland.Window(
+    monkeypatch.setattr(actions.desktop, "find", lambda address: hyprland.Window(
         "0x1", "google-chrome", titles.pop(0) if len(titles) > 1 else titles[0], "1", False, 0, False, 0))
     spec = registry.get("browser.open")
     assert spec.run({"url": "chrome://history", "profile": "work"}) == "Opened the History page in Chrome (Work)."
@@ -532,7 +532,7 @@ def test_chromes_history_page_opens_with_chromes_own_key_and_is_checked(chrome, 
     with pytest.raises(RuntimeError, match="History page didn't open"):
         spec.run({"url": "chrome://history/"})
     pressed.clear()
-    monkeypatch.setattr(actions.hyprland, "active", lambda: None)  # another window came in front: no key is pressed
+    monkeypatch.setattr(actions.desktop, "active", lambda: None)  # another window came in front: no key is pressed
     with pytest.raises(RuntimeError, match="didn't come to the front"):
         spec.run({"url": "chrome://history"})
     assert "ctrl+h" not in pressed
@@ -548,11 +548,11 @@ def test_the_snapshot_names_the_chrome_profile_in_front(monkeypatch):
     asked = []
     monkeypatch.setattr(orchestrator.profiles, "holding", lambda title: asked.append(title) or work)
     window = hyprland.Window("0x1", "google-chrome", "History - Google Chrome", "1", False, 0, False, 0)
-    monkeypatch.setattr(orchestrator.hyprland, "active", lambda: window)
-    monkeypatch.setattr(orchestrator.hyprland, "current_workspace", lambda: "1")
+    monkeypatch.setattr(orchestrator.desktop, "active", lambda: window)
+    monkeypatch.setattr(orchestrator.desktop, "current_workspace", lambda: "1")
     assert 'focused: google-chrome "History - Google Chrome" in the Work profile' in orchestrator.snapshot()
     assert asked == ["History"]
-    monkeypatch.setattr(orchestrator.hyprland, "active",
+    monkeypatch.setattr(orchestrator.desktop, "active",
                         lambda: hyprland.Window("0x2", "foot", "~", "1", False, 0, False, 0))
     assert "profile" not in orchestrator.snapshot().split("focused:")[1].split(";")[0] and len(asked) == 1
 

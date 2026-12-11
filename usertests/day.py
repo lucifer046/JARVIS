@@ -188,9 +188,9 @@ def main() -> int:
         elif args.calendar:
             calendar_check(report, args.mail)
         elif args.screen_error:
-            from jarvis.hands import hyprland, screen
+            from jarvis.hands import desktop, screen
             from jarvis.services import screen_errors
-            front = hyprland.active()
+            front = desktop.active()
             said_where = screen_errors.where(front.app if front else "")
             if not said_where:
                 report.details.append(f"{front.app if front else 'no window'} is not a terminal or editor: never read")

@@ -33,7 +33,7 @@ from datetime import datetime  # noqa: E402
 
 from jarvis.brain.fastpath import rules  # noqa: E402
 from jarvis.core import paths  # noqa: E402
-from jarvis.hands import hyprland, system, tools  # noqa: E402
+from jarvis.hands import desktop, hyprland, system, tools  # noqa: E402
 from usertests.harness import Report, temp_home  # noqa: E402
 
 PLUGIN = Path.home() / ".config/omarchy/plugins/alex.idle/Service.qml"
@@ -96,7 +96,7 @@ def main() -> None:
             print(f"Waiting {args.wake:g} s: leave the PC alone so the screensaver can start …")
             time.sleep(args.wake)
             with report.timer("close the screensaver"):
-                closed = hyprland.wake_screen()
+                closed = desktop.wake_screen()
             report.details.append("screensaver: closed" if closed else "screensaver: wasn't up (or the PC is locked)")
         # 2. the state now
         until = system.no_lock_until()

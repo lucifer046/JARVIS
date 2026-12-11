@@ -1,0 +1,38 @@
+# Runs Jarvis's tests and lint on every push to v1 or main and on every pull request (P0, D301): a change made for
+# one system can't quietly break another. Ubuntu now; a macOS runner is added in P3. Every test uses fakes for the
+# desktop (Hyprland's socket, the tools), so no desktop is needed. The privacy check doesn't run here: it needs your
+# ~/.jarvis, and it already runs before every commit on your own machine.
+name: Tests
+
+on:
+  push:
+    branches: [v1, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# a newer push to the same branch replaces a run still going
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"]  # AGENTS §3: both must work
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install the libraries
+        run: uv sync --python ${{ matrix.python }}
+      - name: Lint
+        run: uv run ruff check .
+      - name: Tests
+        run: uv run pytest -q

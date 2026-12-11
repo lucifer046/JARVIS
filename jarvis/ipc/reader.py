@@ -37,13 +37,13 @@ import threading
 import time
 
 from jarvis.core import config, log, paths
-from jarvis.hands import hyprland, tools
+from jarvis.hands import desktop, tools
 from jarvis.ipc import reader_qt, web
 from jarvis.services import reader_chat
 
 logger = log.get("web")
 
-CLASS = hyprland.READER_CLASS
+CLASS = desktop.READER_CLASS
 SIZE = (420, 560)  # the first size, in layout points; after that the size you picked (reader.json)
 SMALLEST = (260, 180)  # small enough to sit in a corner, still big enough for a line of text and the buttons
 GAP, MARGIN, TOP = 12, 12, 48  # beside the bot; from the screen's edges; 48 px from the top clears the bar
@@ -102,13 +102,10 @@ def saved_size() -> tuple[int, int]:
 
 def _screen_and_bot() -> tuple[tuple, tuple | None]:
     """((x, y, w, h) of the focused monitor in layout points, the hover bot's (x, y, w, h) on it or None)."""
-    monitors = hyprland.ask("monitors")
-    mon = next((m for m in monitors if m.get("focused")), monitors[0])
-    scale = float(mon.get("scale") or 1)
-    screen = (int(mon["x"]), int(mon["y"]), round(mon["width"] / scale), round(mon["height"] / scale))
-    layers = hyprland.ask("layers").get(mon["name"], {}).get("levels", {})
-    bot = next(((b["x"], b["y"], b["w"], b["h"]) for level in layers.values() for b in level
-                if b.get("namespace") == OVERLAY), None)
+    mon = desktop.focused_monitor()
+    screen = (mon["x"], mon["y"], mon["width"], mon["height"])
+    bot = next((layer["box"] for layer in desktop.overlay_layers(OVERLAY)
+                if layer["namespace"] == OVERLAY and layer["monitor"] == mon["name"]), None)
     return screen, bot
 
 
@@ -124,14 +121,9 @@ def placement(screen: tuple, bot: tuple | None, size: tuple) -> tuple[int, int, 
     return (max(MARGIN, min(x, sw - w - MARGIN)), max(TOP, min(by, sh - h - MARGIN)), w, h)
 
 
-def rule(box: tuple) -> str:
-    """The window rule as Lua for Hyprland's eval (named, so setting it again replaces it). Hyprland matches the WHOLE
-    class, so the pattern ends in -.*$ (the profile part): "^…__reader" alone matched nothing. Fully opaque:
-    Omarchy fades windows without focus, and the reader opens without focus (the text behind showed)."""
-    x, y, w, h = box
-    return ('hl.window_rule({ name = "jarvis-reader", match = { class = "^chrome-jarvis\\\\.localhost__reader-.*$" }, '
-            f'float = true, size = "{w} {h}", move = "{x} {y}", no_initial_focus = true, '
-            'opacity = "1.0 override 1.0 override" })')
+# the reader's window class as a pattern of the WHOLE class: Hyprland matches all of it, so it ends in -.*$ (the
+# profile part); "^…__reader" alone matched nothing
+CLASS_PATTERN = r"^chrome-jarvis\.localhost__reader-.*$"
 
 
 # ---------- the window ----------
@@ -139,7 +131,7 @@ def rule(box: tuple) -> str:
 def is_open() -> bool:
     """True when a reader window is open (False without Hyprland: then a new one is opened each time)."""
     try:
-        return any(str(c.get("class", "")).startswith(CLASS) for c in hyprland.ask("clients"))
+        return any(w.app.startswith(CLASS) for w in desktop.own_windows())
     except (tools.Unavailable, RuntimeError):
         return False
 
@@ -157,9 +149,9 @@ def open_window() -> str:
         screen, bot = _screen_and_bot()
     except (tools.Unavailable, RuntimeError, KeyError, IndexError, TypeError, AttributeError):
         screen, bot = (0, 0, 1280, 800), None  # no Hyprland answer: the rule below is refused anyway
-    reply = hyprland.SEND(f"eval {rule(placement(screen, bot, saved_size()))}")
-    if (reply or "").strip() != "ok":
-        logger.info("reader: Hyprland did not take the window rule (%s)", (reply or "no Hyprland").strip()[:80])
+    # opaque and without the focus: Omarchy fades windows without focus, and the text behind showed through
+    if not desktop.place_next("jarvis-reader", CLASS_PATTERN, placement(screen, bot, saved_size())):
+        logger.info("reader: the desktop did not take the window rule")
     # 2. a Chrome app window, like `python run.py ui`
     try:
         LAUNCH(web.open_command(url))
@@ -175,38 +167,31 @@ def close_window() -> str:
         window = _reader_window()
         if window is None:
             return ""
-        hyprland.close(window)
+        desktop.close(window)
     except (tools.Unavailable, RuntimeError) as error:  # no Hyprland: it can't be found, so the key opens instead
         logger.info("reader: could not close the window (%s)", error)
         return ""
     return "The reader is closed."
 
 
-def _reader_window() -> hyprland.Window | None:
+def _reader_window() -> desktop.Window | None:
     """The open reader window, or None."""
-    client = next((c for c in hyprland.ask("clients") if str(c.get("class", "")).startswith(CLASS)), None)
-    return hyprland._window(client) if client else None
+    return next((w for w in desktop.own_windows() if w.app.startswith(CLASS)), None)
 
 
 def _cursor() -> tuple[int, int]:
     """Where the pointer is, in layout points (the whole desktop)."""
-    found = hyprland.ask("cursorpos")
-    return int(found["x"]), int(found["y"])
+    found = desktop.cursor_pos()
+    if found is None:
+        raise tools.Unavailable("the desktop can't say where the pointer is")
+    return found
 
 
-def place_window(window: hyprland.Window, kind: str, box: tuple) -> None:
+def place_window(window: desktop.Window, kind: str, box: tuple) -> None:
     """Move the reader's top-left to box[:2] (kind "move"), or give it the size box[2:] with its top-left kept at
     box[:2] (kind "size")."""
-    x, y, w, h = (int(v) for v in box)
-    if kind == "move":
-        hyprland.dispatch(f"hl.dsp.window.move({{ x = {x}, y = {y}, window = {hyprland.lua(window.selector)} }})",
-                          f"movewindowpixel exact {x} {y},{window.selector}")
-    else:
-        hyprland.dispatch(f"hl.dsp.window.resize({{ x = {w}, y = {h}, window = {hyprland.lua(window.selector)} }})",
-                          f"resizewindowpixel exact {w} {h},{window.selector}")
-        # Hyprland resizes a floating window around its centre (measured 12-01: 420x560 -> 360x420 moved it by
-        # +30,+70), so the top-left corner is put back: the grip's corner is the one that follows the pointer
-        place_window(window, "move", box)
+    # the size first: the desktop may resize around the window's centre, so the corner is put back after it
+    desktop.place(window, box, resize=kind != "move")
 
 
 DRAG: dict = {"until": 0.0}  # a resize running (until = when it stops by itself); "end" sets it to 0
@@ -288,7 +273,7 @@ def follow() -> None:
         time.sleep(1 / (MOVE_HZ if now < moving_until else FOLLOW_HZ))
 
 
-def hover_focus(window: hyprland.Window, was_inside: bool) -> bool:
+def hover_focus(window: desktop.Window, was_inside: bool) -> bool:
     """Give the reader focus when the pointer moves onto it while a fullscreen (or maximized) window on its workspace
     has focus. Returns whether the pointer is over the reader now (the follow loop passes it back next time).
     F295 (the owner, 12-03: "if I leave it for 1 or 2 minutes … then I start scrolling, it freezes"): Hyprland gives
@@ -302,10 +287,9 @@ def hover_focus(window: hyprland.Window, was_inside: bool) -> bool:
         bx, by, bw, bh = window.box
         inside = bx <= x < bx + bw and by <= y < by + bh
         if inside and not was_inside and window.recent != 0:  # recent 0: the reader has the focus already
-            focused = hyprland.ask("activewindow") or {}
-            on_same = str((focused.get("workspace") or {}).get("name", "")) == window.workspace
-            if int(focused.get("fullscreen") or 0) and on_same:
-                hyprland.focus(window)
+            focused = desktop.active()
+            if focused is not None and focused.fullscreen and focused.workspace == window.workspace:
+                desktop.focus(window)
                 logger.info("reader: focused under the pointer (a fullscreen window had the focus)")
         return inside
     except (tools.Unavailable, RuntimeError, KeyError, TypeError, ValueError, AttributeError) as error:
@@ -325,8 +309,9 @@ def start_following() -> None:
 # ---------- which reader opens (D229) ----------
 
 def quickshell() -> bool:
-    """True when ui.reader picks the Quickshell reader (the D229 trial), False for the web reader (D214)."""
-    return config.get("ui.reader") == "quickshell"
+    """True when ui.reader picks the Quickshell reader (the D229 trial), False for the web reader (D214). A desktop
+    without overlays (P0, D301: GNOME, macOS) always gets the web reader."""
+    return config.get("ui.reader") == "quickshell" and desktop.can("overlay")
 
 
 async def show(bus, toggle: bool = False) -> str:

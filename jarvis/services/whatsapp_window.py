@@ -15,7 +15,7 @@ import time
 
 from jarvis.actions.registry import Action
 from jarvis.core import config
-from jarvis.hands import hyprland
+from jarvis.hands import desktop
 from jarvis.hands import tools as hand_tools
 from jarvis.whatsapp import community
 
@@ -23,7 +23,7 @@ from jarvis.whatsapp import community
 def whatsapp_window_open() -> bool:
     """Is the WhatsApp web app's window open anywhere (any workspace, minimized too)? False without Hyprland."""
     try:
-        return any("web.whatsapp.com" in w.app.lower() for w in hyprland.windows(hidden=True))
+        return any("web.whatsapp.com" in w.app.lower() for w in desktop.windows(hidden=True))
     except (hand_tools.Unavailable, RuntimeError, OSError):
         return False
 
@@ -42,7 +42,7 @@ async def open_app(conv) -> str:
 
 def far_workspace(start: int) -> str:
     """The first workspace from `start` to 10 with no window on it; "10" when all of them have one (D204)."""
-    taken = {w.workspace for w in hyprland.windows(hidden=True)}
+    taken = {w.workspace for w in desktop.windows(hidden=True)}
     return next((str(n) for n in range(max(2, start), 11) if str(n) not in taken), "10")
 
 

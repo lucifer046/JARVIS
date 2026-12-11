@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from jarvis.core import paths
-from jarvis.hands import hyprland, tools
+from jarvis.hands import desktop, tools
 
 SCALE = 2  # image pixels per screen point for OCR
 MIN_CONFIDENCE = 50  # Tesseract's own 0-100 score; below this a word is a guess (Kayra used 50 too)
@@ -60,51 +60,38 @@ class Word:
 
 # ---------- taking pictures ----------
 
-def _own(client: dict) -> bool:
-    """Is this window one of Jarvis's own (the answer reader, the web UI)?"""
-    return any(name in str(client.get("class", "")).lower() for name in hyprland.OWN_CLASSES)
-
-
-def _target() -> dict | None:
+def _target() -> desktop.Window | None:
     """The window to read: the focused one, or (F264) when that is Jarvis's own, the one used before it on the same
     workspace (clicking the reader's grip focuses the reader, but "the question on my screen" is the window under)."""
-    window = hyprland.ask("activewindow")
-    if not (isinstance(window, dict) and window.get("address")):
-        return None
-    if not _own(window):
+    window = desktop.active()
+    if window is None or not window.own:
         return window
-    here = str((window.get("workspace") or {}).get("name", ""))
-    others = [c for c in hyprland.ask("clients") if c.get("mapped", True) and not c.get("hidden") and not _own(c)
-              and str((c.get("workspace") or {}).get("name", "")) == here]
-    return min(others, key=lambda c: int(c.get("focusHistoryID", 99)), default=window)
+    others = [w for w in desktop.windows() if w.workspace == window.workspace]  # most recently used first
+    return others[0] if others else window
 
 
 def _area(with_id: bool = False) -> tuple:
     """(x, y, width, height, title) of the window to read (_target), or of the focused screen if none; with_id adds
-    the window's toplevel id for `grim -T` ('' for the screen)."""
+    the window's own picture id (desktop.screenshot_window; '' for the screen)."""
     window = _target()
     if window is not None:
-        (x, y), (w, h) = window["at"], window["size"]
-        found = (x, y, w, h, str(window.get("title", "")))
-        return (*found, str(window.get("stableId") or "")) if with_id else found
-    monitor = next((m for m in hyprland.ask("monitors") if m.get("focused")), None)
-    if monitor is None:
-        raise tools.Unavailable("no screen found")
-    found = (monitor["x"], monitor["y"], round(monitor["width"] / monitor["scale"]),
-             round(monitor["height"] / monitor["scale"]), "the screen")
+        found = (*window.box, window.title)
+        return (*found, window.ident) if with_id else found
+    monitor = desktop.focused_monitor()
+    found = (monitor["x"], monitor["y"], monitor["width"], monitor["height"], "the screen")
     return (*found, "") if with_id else found
 
 
 def _grab(x: int, y: int, w: int, h: int, file: Path, ident: str = "") -> bool:
-    """grim, as a PPM file: the window's own picture when its toplevel id is known (F264: nothing on top of it is
-    in it; True), else the screen area x,y w×h at SCALE pixels per point (False)."""
+    """A PPM picture: the window's own picture when its id is known (F264: nothing on top of it is in it; True),
+    else the screen area x,y w×h at SCALE pixels per point (False)."""
     if ident:
         try:
-            tools.read(["grim", "-T", ident, "-t", "ppm", str(file)], timeout=10)
+            desktop.screenshot_window(ident, file)
             return True
         except RuntimeError:  # an older grim or compositor: the screen area, as before
             pass
-    tools.read(["grim", "-s", str(SCALE), "-g", f"{x},{y} {w}x{h}", "-t", "ppm", str(file)], timeout=10)
+    desktop.screenshot((x, y, w, h), file, SCALE)
     return False
 
 
@@ -130,7 +117,7 @@ def read_window(paragraphs: bool = False) -> tuple[list[Word], str]:
     Tesseract's reading order, so a side panel (a call's chat) comes out as one block instead of its lines being
     mixed with the rest of the window. The default (--psm 11, sparse text) finds lone buttons and labels best,
     which is what clicking by text needs."""
-    hyprland.wake_screen()  # D188: the screensaver would be in the picture
+    desktop.wake_screen()  # D188: the screensaver would be in the picture
     x, y, w, h, title, ident = _area(with_id=True)
     folder = paths.folder("cache") / "screen"
     folder.mkdir(exist_ok=True)
@@ -190,25 +177,20 @@ def _on_overlay(word: Word) -> bool:
 
 
 def _overlay_boxes() -> list[tuple[int, int, int, int]]:
-    """Where Jarvis's overlay and its own windows are on screen (Hyprland's layer and window lists)."""
+    """Where Jarvis's overlay and its own windows are on screen."""
     try:
-        layers = hyprland.ask("layers")
+        layers = desktop.overlay_layers(OWN_LAYER)
     except (tools.Unavailable, RuntimeError):
         return []
-    boxes = [(layer["x"], layer["y"], layer["w"], layer["h"]) for monitor in layers.values()
-             for level in monitor.get("levels", {}).values() for layer in level
-             if str(layer.get("namespace", "")).startswith(OWN_LAYER) and layer.get("namespace") not in SEE_THROUGH]
+    boxes = [layer["box"] for layer in layers if layer["namespace"] not in SEE_THROUGH]
     # F264: and Jarvis's own windows in view (the answer reader): a click there would land on Jarvis. F349: only on
     # a workspace that is showing; the web UI on workspace 2 hid every word of the window under its place on 1
     try:
-        clients, monitors = hyprland.ask("clients"), hyprland.ask("monitors")
+        own, monitors = desktop.own_windows(), desktop.monitors()
     except (tools.Unavailable, RuntimeError):
-        clients, monitors = [], []
-    shown = {str((m.get(key) or {}).get("name") or "") for m in monitors if isinstance(m, dict)
-             for key in ("activeWorkspace", "specialWorkspace")} - {""}
-    return boxes + [(*c["at"], *c["size"]) for c in clients if isinstance(c, dict) and _own(c)
-                    and not c.get("hidden") and "at" in c and "size" in c
-                    and str((c.get("workspace") or {}).get("name", "")) in shown]
+        own, monitors = [], []
+    shown = {m[key] for m in monitors for key in ("workspace", "special")} - {""}
+    return boxes + [w.box for w in own if w.workspace in shown]
 
 
 def lines(words: list[Word], reading_order: bool = False) -> list[str]:
@@ -258,21 +240,21 @@ def window_picture(fmt: str = "png") -> tuple[bytes, str]:
 
     Kept in memory only: the file grim writes is deleted at once, nothing is saved.
     """
-    hyprland.wake_screen()  # D188: the screensaver would be in the picture
+    desktop.wake_screen()  # D188: the screensaver would be in the picture
     x, y, w, h, title, ident = _area(with_id=True)
     folder = paths.folder("cache") / "screen"
     folder.mkdir(exist_ok=True)
     file = folder / f"{time.time_ns()}.{fmt}"
-    kind = ["-t", "jpeg", "-q", "90"] if fmt == "jpeg" else ["-t", "png"]
+    quality = 90 if fmt == "jpeg" else 0
     try:
         try:  # F264: the window's own picture, so the reader on top can't hide the question
             if not ident:
                 raise RuntimeError("no toplevel id")
             # the window's own picture is at the screen's scale (2.25 here): back to 1 pixel per point, as before
-            scale = next((float(m.get("scale") or 1) for m in hyprland.ask("monitors") if m.get("focused")), 1.0)
-            tools.read(["grim", "-T", ident, "-s", f"{1 / scale:.4f}", *kind, str(file)], timeout=10)
+            scale = desktop.focused_monitor()["scale"] or 1.0
+            desktop.screenshot_window(ident, file, 1 / scale, fmt, quality)
         except RuntimeError:
-            tools.read(["grim", "-s", "1", "-g", f"{x},{y} {w}x{h}", *kind, str(file)], timeout=10)
+            desktop.screenshot((x, y, w, h), file, 1, fmt, quality)
         return file.read_bytes(), title
     finally:
         file.unlink(missing_ok=True)
@@ -291,8 +273,8 @@ PRIVATE_WINDOW = re.compile(r"password|passwort|keepass|bitwarden|1password|prot
 
 def target_is_private() -> bool:
     """Is the window to read (_target) a private one, so its picture may not leave the PC (F278, D226)?"""
-    window = _target() or {}
-    return bool(PRIVATE_WINDOW.search(f"{window.get('class', '')} {window.get('title', '')}"))
+    window = _target()
+    return bool(window and PRIVATE_WINDOW.search(f"{window.app} {window.title}"))
 
 
 @dataclass
@@ -324,29 +306,25 @@ def private_window(windows: list) -> str:
 
 def screen_windows() -> tuple[dict, list]:
     """(the focused monitor, the windows visible on it now): what a whole-screen picture would show."""
-    monitor = next((m for m in hyprland.ask("monitors") if m.get("focused")), None)
-    if monitor is None:
-        raise tools.Unavailable("no screen found")
-    shown = str((monitor.get("activeWorkspace") or {}).get("name", ""))
-    return monitor, [w for w in hyprland.windows() if w.workspace == shown]
+    monitor = desktop.focused_monitor()
+    return monitor, [w for w in desktop.windows() if w.workspace == monitor["workspace"]]
 
 
 def screen_shot() -> Shot:
     """The focused screen, PICTURE_WIDTH pixels wide, with a labelled grid so the model reads positions off the
     picture instead of guessing them (Auren's lesson). Points map back to the pointer's own layout points
     (Shot.to_screen), so a 2.25x screen has no scaling error. Kept in memory; the file is deleted."""
-    hyprland.wake_screen()  # D188: the screensaver would be in the picture
+    desktop.wake_screen()  # D188: the screensaver would be in the picture
     import numpy as np  # loaded only when the agent looks
 
     monitor, shown = screen_windows()
-    w, h = round(monitor["width"] / monitor["scale"]), round(monitor["height"] / monitor["scale"])
+    w, h = monitor["width"], monitor["height"]
     scale = PICTURE_WIDTH / w
     folder = paths.folder("cache") / "screen"
     folder.mkdir(exist_ok=True)
     file = folder / f"{time.time_ns()}.ppm"
     try:
-        tools.read(["grim", "-s", f"{scale:.4f}", "-t", "ppm", "-g", f"{monitor['x']},{monitor['y']} {w}x{h}",
-                    str(file)], timeout=10)
+        desktop.screenshot((monitor["x"], monitor["y"], w, h), file, scale)
         data = file.read_bytes()
     finally:
         file.unlink(missing_ok=True)
@@ -420,19 +398,19 @@ def on_own_layer(x: int, y: int) -> bool:
 
 def save_screenshot(what: str = "screen") -> Path:
     """screen | window | region (you drag a box). Saved in ~/.jarvis/data/screenshots and copied."""
-    hyprland.wake_screen()  # D188: the screensaver would be in the picture
+    desktop.wake_screen()  # D188: the screensaver would be in the picture
     folder = paths.folder("data") / "screenshots"
     folder.mkdir(exist_ok=True)
     file = folder / time.strftime("screenshot-%Y%m%d-%H%M%S.png")
+    # at the screen's own scale (full detail), the format from the file's name
     if what == "window":
         x, y, w, h, _title = _area()
-        tools.change(["grim", "-g", f"{x},{y} {w}x{h}", str(file)], timeout=10)
+        desktop.screenshot((x, y, w, h), file, None, None, saving=True)
     elif what == "region":
-        box = tools.read(["slurp"], timeout=60)  # you drag a box; Escape cancels (slurp then fails)
-        tools.change(["grim", "-g", box, str(file)], timeout=10)
+        box = desktop.pick_area()  # you drag a box; Escape cancels (RuntimeError)
+        desktop.screenshot(box, file, None, None, saving=True)
     else:
-        monitor = next((m["name"] for m in hyprland.ask("monitors") if m.get("focused")), "")
-        tools.change(["grim", *(["-o", monitor] if monitor else []), str(file)], timeout=10)
+        desktop.screenshot(None, file, None, None, output=desktop.focused_monitor()["name"], saving=True)
     if tools.DRY_RUN is not None:
         return file
     file.chmod(0o600)
@@ -448,16 +426,15 @@ def phone_picture(width: int = 1080) -> tuple[bytes, str]:
     """(JPEG bytes, "") of the focused screen, `width` pixels wide, for a paired phone; or (b"", title) when a
     private window (password manager, bank, payment, sign-in) is showing: then nothing is taken at all.
     Kept in memory only: grim's file (in the runtime folder) is deleted at once."""
-    hyprland.wake_screen()  # D188: the screensaver would be in the picture
+    desktop.wake_screen()  # D188: the screensaver would be in the picture
     monitor, shown = screen_windows()
     private = private_window(shown)
     if private:
         return b"", private
-    w, h = round(monitor["width"] / monitor["scale"]), round(monitor["height"] / monitor["scale"])
+    w, h = monitor["width"], monitor["height"]
     file = paths.runtime_dir() / f"phone-{time.time_ns()}.jpg"
     try:
-        tools.read(["grim", "-s", f"{width / w:.4f}", "-t", "jpeg", "-q", "70", "-g",
-                    f"{monitor['x']},{monitor['y']} {w}x{h}", str(file)], timeout=10)
+        desktop.screenshot((monitor["x"], monitor["y"], w, h), file, width / w, "jpeg", 70)
         return file.read_bytes(), ""
     finally:
         file.unlink(missing_ok=True)
@@ -483,14 +460,14 @@ class Peek:
 
 def _shown() -> dict:
     """Workspace name -> the monitor showing it now (one entry per monitor)."""
-    return {str((m.get("activeWorkspace") or {}).get("name", "")): m for m in hyprland.ask("monitors")}
+    return {m["workspace"]: m for m in desktop.monitors()}
 
 
-def _pick_window(app: str) -> hyprland.Window:
+def _pick_window(app: str) -> desktop.Window:
     """The one window whose app or title has these words. Minimized: refused (it isn't drawn); several on
     different workspaces: asks which; none: says so."""
     words = app.lower().strip()
-    found = [w for w in hyprland.windows(hidden=True) if words in f"{w.app} {w.title}".lower()]
+    found = [w for w in desktop.windows(hidden=True) if words in f"{w.app} {w.title}".lower()]
     if not found:
         raise LookupError(f"I can't find a window for {app}")
     places = sorted({w.workspace for w in found})
@@ -508,17 +485,17 @@ def peek(workspace: str = "", app: str = "", fmt: str = "jpeg", sharing: bool = 
     Refuses (PermissionError) a locked PC, a minimized window, and switching during a screen share (`sharing`:
     the call would see the other workspace). The caller decides what to do with a private window (Peek.private).
     Always switches back, refocuses the same window and restores the slide, whatever fails in between."""
-    hyprland.wake_screen()  # D188: the screensaver would be in the picture
-    if hyprland.locked():
+    desktop.wake_screen()  # D188: the screensaver would be in the picture
+    if desktop.locked():
         raise PermissionError("your PC is locked, so I can't see it")
     shown = _shown()
-    here = next((name for name, m in shown.items() if m.get("focused")), "")
+    here = next((name for name, m in shown.items() if m["focused"]), "")
     window = _pick_window(app) if app else None
     target = window.workspace if window else (str(workspace) if workspace else here)
     # the window is named with the owner's own words ("Chrome"): its class may be "google-chrome"
     caption = app.strip()[:1].upper() + app.strip()[1:] if window else (
         "your screen" if target == here and not workspace else f"workspace {target}")
-    on_it = [w for w in hyprland.windows() if w.workspace == target]
+    on_it = [w for w in desktop.windows() if w.workspace == target]
     if not on_it and not window:
         return Peek(b"", caption, [])  # an empty workspace: nothing to switch to or show
     shows = [window] if window else on_it
@@ -526,11 +503,12 @@ def peek(workspace: str = "", app: str = "", fmt: str = "jpeg", sharing: bool = 
     private = private_window(shows)
     monitor = shown.get(target)
     switch = monitor is None  # not on any monitor now: switch the focused one there and back
+    if switch:
+        desktop.need("peek_workspace", "a look at another workspace")
     if switch and sharing:
         raise PermissionError("you're sharing your screen, so I won't switch workspaces now")
     monitor = monitor or shown[here]
-    w, h = round(monitor["width"] / monitor["scale"]), round(monitor["height"] / monitor["scale"])
-    x, y = monitor["x"], monitor["y"]
+    x, y, w, h = monitor["x"], monitor["y"], monitor["width"], monitor["height"]
     if window:  # just that window (cropped to the monitor it is drawn on)
         x, y, w, h = window.box
     scale = PEEK_WIDTH[fmt] / w if not window else min(PEEK_WIDTH[fmt] / w, 1.0)
@@ -544,31 +522,27 @@ def _switch_and_grab(target: str, home: str, area: tuple, scale: float, fmt: str
     refocus the window that was in front. The way back is in `finally`: an error never leaves you elsewhere."""
     started = time.monotonic()
     ms: dict = {}
-    front = hyprland.active() if target else None
+    front = desktop.active() if target else None
     slide = None
     folder = paths.runtime_dir()  # RAM (the runtime folder); the file is deleted at once
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     file = folder / f"peek-{time.time_ns()}.{fmt}"
     try:
         if target:
-            slide = hyprland.workspace_slide()
-            hyprland.set_workspace_slide(slide, False)
-            hyprland.go_to_workspace(target)
+            slide = desktop.pause_animations()
+            desktop.go_to_workspace(target)
             time.sleep(FRAME_WAIT_S)
             ms["switch"] = round((time.monotonic() - started) * 1000)
-        x, y, w, h = area
-        quality = ["-q", "70"] if fmt == "jpeg" else []
-        tools.read(["grim", "-s", f"{scale:.4f}", "-t", fmt, *quality, "-g", f"{x},{y} {w}x{h}", str(file)],
-                   timeout=10)
+        desktop.screenshot(area, file, scale, fmt, 70 if fmt == "jpeg" else 0)
         ms["capture"] = round((time.monotonic() - started) * 1000)
         return file.read_bytes(), ms
     finally:
         file.unlink(missing_ok=True)
         if target:
             try:
-                hyprland.go_to_workspace(home)
+                desktop.go_to_workspace(home)
                 if front and front.workspace == home:
-                    hyprland.focus(front)
+                    desktop.focus(front)
             finally:
-                hyprland.set_workspace_slide(slide, True)
+                desktop.resume_animations(slide)
             ms["back"] = round((time.monotonic() - started) * 1000)

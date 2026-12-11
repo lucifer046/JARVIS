@@ -148,6 +148,8 @@ ROWS: dict[str, dict] = {
     "study_mode.break_minutes": {"min": 1, "max": 60, "help": "How long \"give me a break\" lasts in study mode"},
     "study_mode.allowed_apps": {"help": "Apps that count as study in study mode (besides your Study profiles, "
                                 "lectures and documents)"},
+    "desktop.backend": {"choices": ["auto", "hyprland", "gnome", "macos", "none"],
+                        "help": "Which window system Jarvis works with (auto finds it)"},
     "gesture.enabled": {"help": "Hand gestures with the camera"},
     "gesture.camera_index": {"min": 0, "max": 9, "help": "Which camera (0 = the first)"},
     "keys.talk": {"help": "Talk (press again to send)"},

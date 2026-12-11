@@ -49,7 +49,7 @@ from jarvis.actions.day_look import (
 from jarvis.actions.registry import NO_UNDO, Spec, register
 from jarvis.browser import obu, profiles
 from jarvis.core import config, log, paths
-from jarvis.hands import hyprland
+from jarvis.hands import desktop
 
 logger = log.get("day")
 # used through this file
@@ -356,10 +356,10 @@ def _work_directories(only: str = "") -> list[str]:
     return [p.directory for p in profiles.every() if p.browser == "chrome" and p.name.lower() in wanted]
 
 
-def _work_windows(only: str = "") -> list[hyprland.Window]:
+def _work_windows(only: str = "") -> list[desktop.Window]:
     """The open windows that count as work (WhatsApp and the other excluded sites never do)."""
     found = []
-    for window in hyprland.windows(hidden=True):
+    for window in desktop.windows(hidden=True):
         profile, site = chrome_profile(window)
         if kind_of(profile, site) == "work" and (not only or profile.lower() == only.lower()):
             found.append(window)
@@ -397,7 +397,7 @@ def _put_away(args: dict) -> str:
     if saved:
         paths.write_text_atomic(paths.folder("data") / "day" / "work-tabs.json", json.dumps(saved, indent=1))
     for window in windows:  # by address, never by process name (AGENTS.md §5)
-        hyprland.close(window)
+        desktop.close(window)
     count = sum(len(pages) for pages in saved.values())
     return (f"Put away: {len(windows)} work window{'s' if len(windows) != 1 else ''}"
             + (f" with {count} tab{'s' if count != 1 else ''}" if count else "")

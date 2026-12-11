@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from jarvis.core import paths
+from jarvis.hands import hyprland
 from jarvis.ipc import reader, web
 from tests.test_web import run_with_web, session
 
@@ -34,8 +35,8 @@ def test_the_reader_lists_the_newest_answers_first():
 def test_an_open_reader_is_left_alone(monkeypatch):
     """A second answer shows in the window already open (it loads it over /ws): no new window, no rule."""
     sent = []
-    monkeypatch.setattr(reader.hyprland, "ask", lambda what: [{"class": reader.CLASS + "-Profile_1"}])
-    monkeypatch.setattr(reader.hyprland, "SEND", sent.append)
+    monkeypatch.setattr(hyprland, "ask", lambda what: [{"address": "0x1", "class": reader.CLASS + "-Profile_1"}])
+    monkeypatch.setattr(hyprland, "SEND", sent.append)
     monkeypatch.setattr(reader, "LAUNCH", lambda args: sent.append(args))
     assert reader.open_window().startswith("The reader is open")
     assert sent == []
@@ -44,8 +45,8 @@ def test_an_open_reader_is_left_alone(monkeypatch):
 def test_without_the_bot_a_new_reader_opens_on_the_right(monkeypatch):
     """The window rule goes to Hyprland first (floating, on the right, no focus), then Chrome opens the page."""
     steps = []
-    monkeypatch.setattr(reader.hyprland, "ask", lambda what: [{"class": "chrome-jarvis.localhost__-Profile_1"}])
-    monkeypatch.setattr(reader.hyprland, "SEND", lambda command: steps.append(command) or "ok")
+    monkeypatch.setattr(hyprland, "ask", lambda w: [{"address": "0x1", "class": "chrome-jarvis.localhost__-Profile_1"}])
+    monkeypatch.setattr(hyprland, "SEND", lambda command: steps.append(command) or "ok")
     monkeypatch.setattr(reader, "LAUNCH", steps.append)
     monkeypatch.setattr(web, "reader_url", lambda: "http://jarvis.localhost:8765/reader#token=t")
     assert reader.open_window() == "The reader is opening on the right of the screen."
@@ -159,7 +160,7 @@ def test_the_reader_key_closes_an_open_web_reader_and_opens_a_closed_one(monkeyp
     config.set_value("ui.reader", "web")
     windows, closed, opened = [SimpleNamespace(selector="address:0x1")], [], []
     monkeypatch.setattr(reader, "_reader_window", lambda: windows[0] if windows else None)
-    monkeypatch.setattr(reader.hyprland, "close", lambda window: closed.append(window) or windows.clear())
+    monkeypatch.setattr(hyprland, "close", lambda window: closed.append(window) or windows.clear())
     monkeypatch.setattr(reader, "open_window", lambda: opened.append(1) or "opened")
     monkeypatch.setattr(reader, "start_following", lambda: None)
     assert asyncio.run(reader.show(Bus(), toggle=True)) == "The reader is closed."
@@ -222,8 +223,8 @@ def test_a_new_reader_is_placed_beside_the_bot_with_the_size_you_picked(monkeypa
                "layers": {"eDP-2": {"levels": {"3": [{"namespace": "jarvis-overlay", "x": 1100, "y": 650,
                                                       "w": 144, "h": 114}]}}}}
     steps = []
-    monkeypatch.setattr(reader.hyprland, "ask", answers.__getitem__)
-    monkeypatch.setattr(reader.hyprland, "SEND", lambda command: steps.append(command) or "ok")
+    monkeypatch.setattr(hyprland, "ask", answers.__getitem__)
+    monkeypatch.setattr(hyprland, "SEND", lambda command: steps.append(command) or "ok")
     monkeypatch.setattr(reader, "LAUNCH", steps.append)
     monkeypatch.setattr(web, "reader_url", lambda: "http://jarvis.localhost:8765/reader#token=t")
     assert reader.open_window() == "The reader is opening beside the hover bot."
@@ -232,7 +233,6 @@ def test_a_new_reader_is_placed_beside_the_bot_with_the_size_you_picked(monkeypa
 
 def test_the_grip_resizes_with_the_pointer_and_the_size_is_remembered(monkeypatch):
     """The page's corner grip starts a resize; Jarvis sizes the window with the pointer until the release."""
-    from jarvis.hands import hyprland
     window = hyprland.Window("0x1", reader.CLASS + "-Default", "Answers", "1", True, 0, False, 0, (156, 48, 420, 560))
     pointer = iter([(500, 300), (300, 100), (420, 400), (420, 400)])  # where it began, shrink past the smallest, grow
     placed = []
@@ -253,7 +253,6 @@ def test_the_grip_resizes_with_the_pointer_and_the_size_is_remembered(monkeypatc
 def test_the_reader_moves_with_the_bot_and_only_with_the_bot(monkeypatch):
     """D217 (the owner): "I can move the hover part and the panel should follow … the movement can be done by only
     hoverbot". A resize (the window's size changing, the bot still) never moves it."""
-    from jarvis.hands import hyprland
     window = hyprland.Window("0x1", reader.CLASS + "-Default", "Answers", "1", True, 0, False, 0, (156, 48, 420, 560))
     bots = iter([(0, 0, 144, 114), (0, 0, 144, 114), (1100, 650, 144, 114), (1100, 650, 144, 114)])
     moved = []
@@ -275,7 +274,6 @@ def test_the_reader_follows_fast_while_the_bot_moves_and_slowly_otherwise(monkey
     """F283 (the owner, 12-02): the bot moved smoothly (120 Hz) and the reader in steps: it was placed ~28 times a
     second. While the bot moves the follow loop runs at MOVE_HZ, more than the screen draws; once it has been still
     for SETTLE_S it goes back to FOLLOW_HZ, so a still bot costs next to nothing."""
-    from jarvis.hands import hyprland
     window = hyprland.Window("0x1", reader.CLASS + "-Default", "Answers", "1", True, 0, False, 0, (156, 48, 420, 560))
     clock, pauses = {"now": 100.0}, []
 
@@ -322,9 +320,8 @@ def test_over_a_fullscreen_window_the_reader_takes_focus_when_the_pointer_moves_
     jump, because Hyprland doesn't redraw a floating window over a fullscreen one without focus. The pointer moving
     onto it gives it focus (what follow_mouse does for other windows), once per entry; never when nothing is
     fullscreen, when it has the focus already, or when the fullscreen window is on another workspace."""
-    from jarvis.hands import hyprland
     window = hyprland.Window("0x1", reader.CLASS + "-Default", "Answers", "1", True, 0, False, 1, (800, 100, 360, 500))
-    focused, pointer, active = [], {"at": (100, 100)}, {"fullscreen": 2, "workspace": {"name": "1"}}
+    focused, pointer, active = [], {"at": (100, 100)}, {"address": "0x9", "fullscreen": 2, "workspace": {"name": "1"}}
     monkeypatch.setattr(reader, "_cursor", lambda: pointer["at"])
     monkeypatch.setattr(hyprland, "ask", lambda what: active)
     monkeypatch.setattr(hyprland, "focus", lambda win: focused.append(win.address))

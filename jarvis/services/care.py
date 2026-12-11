@@ -53,7 +53,7 @@ from datetime import date, datetime, timedelta
 from jarvis.actions import agent_jobs, agents, day, share, study
 from jarvis.actions.registry import Action
 from jarvis.core import config, log
-from jarvis.hands import hyprland, timers
+from jarvis.hands import desktop, timers
 from jarvis.services import delivery
 
 logger = log.get("care")
@@ -431,7 +431,7 @@ async def leaving_check(conv, away: bool, now: float | None = None) -> None:
     if not (was_here and away) or now - CARE["noted_at"] < NOTED_S:
         return
     loop = asyncio.get_running_loop()
-    if not await loop.run_in_executor(None, hyprland.locked):
+    if not await loop.run_in_executor(None, desktop.locked):
         return  # away for another reason (five still minutes, the screensaver): not a leaving moment
     waiting = [p.actions[0].kind for p in conv.gate.pending.values() if p.actions]  # the gate's open questions
     facts = await loop.run_in_executor(None, leaving_facts, "session.lock", {}, waiting)

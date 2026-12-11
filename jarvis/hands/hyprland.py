@@ -13,21 +13,21 @@ connection, so a client that took "any reply" as success silently did nothing. d
 Lua first, falls back to the old form, and counts only a literal "ok" as success.
 
 Jarvis's own windows are never targets (automation-catalog §P).
+
+This is the `hyprland` backend of the desktop layer (P0, D301): the rest of Jarvis calls `hands/desktop.py`, which
+forwards here. `Window` lives in desktop.py, shared by every backend.
 """
 
 import json
 import os
 import socket
 import time
-from dataclasses import dataclass
 
 from jarvis.core import config, log
 from jarvis.hands import tools
+from jarvis.hands.desktop import OWN_CLASSES, READER_CLASS, Window  # noqa: F401  (shared by every backend)
 
 TIMEOUT_S = 0.5
-# the answer reader's window class (Chrome names an app window after its address; "-<profile>" follows)
-READER_CLASS = "chrome-jarvis.localhost__reader"
-OWN_CLASSES = ("jarvis",)  # window classes that belong to Jarvis itself (never closed or moved)
 _LUA = {"works": None}  # learned from the first dispatch: does this Hyprland speak Lua?
 
 
@@ -125,29 +125,9 @@ def show_in_shares(show: bool) -> None:
 
 # ---------- windows ----------
 
-@dataclass
-class Window:
-    """One window, as Hyprland reports it (only the fields Jarvis uses)."""
-    address: str
-    app: str  # window class, e.g. "com.microsoft.VSCode"
-    title: str
-    workspace: str
-    floating: bool
-    fullscreen: int  # 0 none, 1 maximized, 2 fullscreen
-    pinned: bool
-    recent: int  # focus history: 0 = focused now, 1 = before that …
-    box: tuple = (0, 0, 0, 0)  # x, y, width, height in layout points (a screenshot of just this window, D177)
-    pid: int = 0  # the app's process; a closed window's app may still be saving (F209: wait for it to exit)
-
-    @property
-    def selector(self) -> str:
-        """How dispatchers name this exact window (never by name: by address)."""
-        return f"address:{self.address}"
-
-    @property
-    def own(self) -> bool:
-        """True for Jarvis's own windows."""
-        return any(name in self.app.lower() for name in OWN_CLASSES)
+def can(feature: str) -> bool:
+    """Hyprland (with Omarchy or the plain tools) has every feature the desktop layer asks about."""
+    return True
 
 
 def _window(client: dict) -> Window:
@@ -156,7 +136,8 @@ def _window(client: dict) -> Window:
                   str(client.get("title") or ""), str((client.get("workspace") or {}).get("name", "")),
                   bool(client.get("floating")), int(client.get("fullscreen") or 0), bool(client.get("pinned")),
                   int(client.get("focusHistoryID", 99)),
-                  (*client.get("at", (0, 0)), *client.get("size", (0, 0))), int(client.get("pid") or 0))
+                  (*client.get("at", (0, 0)), *client.get("size", (0, 0))), int(client.get("pid") or 0),
+                  str(client.get("stableId") or ""))
 
 
 def windows(hidden: bool = False) -> list[Window]:
@@ -346,3 +327,147 @@ def cursor_pos() -> tuple[int, int] | None:
     except (tools.Unavailable, RuntimeError):
         return None
     return (int(found["x"]), int(found["y"])) if isinstance(found, dict) and "x" in found else None
+
+
+# ---------- named questions and moves for the desktop layer (P0, D301) ----------
+# Before P0 the rest of Jarvis sent these raw requests itself; now they have names that say what they are for, so
+# the GNOME and macOS backends can answer the same questions their own way.
+
+def available() -> bool:
+    """Is Hyprland running here (its socket found)?"""
+    return socket_path() is not None
+
+
+def monitors() -> list[dict]:
+    """Every screen that is on, as plain data: name, focused, x, y, width, height (layout points, turned for a
+    rotated screen), scale, refresh (Hz), workspace (the one showing), special (a scratchpad showing on it, or '')."""
+    found = []
+    for monitor in ask("monitors") or []:
+        if monitor.get("disabled"):
+            continue
+        scale = float(monitor.get("scale") or 1.0) or 1.0
+        width = round(int(monitor.get("width") or 0) / scale)
+        height = round(int(monitor.get("height") or 0) / scale)
+        if int(monitor.get("transform") or 0) % 2:  # turned 90 or 270 degrees
+            width, height = height, width
+        found.append({"name": str(monitor.get("name", "")), "focused": bool(monitor.get("focused")),
+                      "x": int(monitor.get("x") or 0), "y": int(monitor.get("y") or 0), "width": width,
+                      "height": height, "scale": scale, "refresh": float(monitor.get("refreshRate") or 60.0),
+                      "workspace": str((monitor.get("activeWorkspace") or {}).get("name", "")),
+                      "special": str((monitor.get("specialWorkspace") or {}).get("name") or "")})
+    return found
+
+
+def own_windows() -> list[Window]:
+    """Jarvis's own windows (the answer reader, the web UI), which windows() leaves out; hidden ones too."""
+    return [w for w in (_window(c) for c in ask("clients") if c.get("address")) if w.own]
+
+
+def overlay_layers(prefix: str) -> list[dict]:
+    """Jarvis's own overlay layers (the character, its bubble; namespaces starting with `prefix`): namespace,
+    monitor and box (x, y, width, height in layout points) of each."""
+    return [{"namespace": str(layer.get("namespace", "")), "monitor": str(monitor),
+             "box": (layer["x"], layer["y"], layer["w"], layer["h"])}
+            for monitor, data in (ask("layers") or {}).items() for level in data.get("levels", {}).values()
+            for layer in level if str(layer.get("namespace", "")).startswith(prefix)]
+
+
+def hide_scratchpad() -> bool:
+    """Hide a scratchpad showing on the focused screen, so a new window opens on the normal workspace. True when one
+    was hidden; best effort."""
+    return hide_special()
+
+
+def bring_forward(window: Window) -> None:
+    """Focus a window, first showing the hidden scratchpad (special workspace) it may be on."""
+    if window.workspace.startswith("special:") and window.workspace not in {m["special"] for m in monitors()}:
+        name = window.workspace.removeprefix("special:")
+        dispatch(f"hl.dsp.workspace.toggle_special({lua(name)})", f"togglespecialworkspace {name}")
+    focus(window)
+
+
+def place(window: Window, box: tuple, resize: bool = True) -> None:
+    """Put a floating window's top-left at box[:2] and, with resize, give it the size box[2:]. Hyprland resizes
+    around the centre (measured 12-01: 420x560 -> 360x420 moved it by +30,+70), so the move comes after the resize."""
+    x, y, w, h = (int(v) for v in box)
+    if resize:
+        dispatch(f"hl.dsp.window.resize({{ x = {w}, y = {h}, window = {lua(window.selector)} }})",
+                 f"resizewindowpixel exact {w} {h},{window.selector}")
+    dispatch(f"hl.dsp.window.move({{ x = {x}, y = {y}, window = {lua(window.selector)} }})",
+             f"movewindowpixel exact {x} {y},{window.selector}")
+
+
+def place_next(name: str, app_pattern: str, box: tuple) -> bool:
+    """Open the next window whose class matches `app_pattern` (a regular expression of the WHOLE class) floating at
+    box, opaque and without taking the focus: a named window rule, so setting it again replaces it. True when
+    Hyprland took it."""
+    x, y, w, h = box
+    pattern = app_pattern.replace("\\", "\\\\")
+    rule = (f'hl.window_rule({{ name = {lua(name)}, match = {{ class = "{pattern}" }}, float = true, '
+            f'size = "{w} {h}", move = "{x} {y}", no_initial_focus = true, opacity = "1.0 override 1.0 override" }})')
+    return (SEND(f"eval {rule}") or "").strip() == "ok"
+
+
+def pause_animations() -> dict | None:
+    """Turn the workspace slide off for a blink (a screen peek); returns what to put back."""
+    saved = workspace_slide()
+    set_workspace_slide(saved, False)
+    return saved
+
+
+def resume_animations(saved: dict | None) -> None:
+    """Put the workspace slide back as pause_animations() found it."""
+    set_workspace_slide(saved, True)
+
+
+def taken_keys() -> list[dict]:
+    """Every key combination the desktop has bound: mods (Hyprland's modifier mask), key, and what it does."""
+    return [{"mods": bind.get("modmask"), "key": str(bind.get("key", "")),
+             "what": str(bind.get("description") or bind.get("arg") or bind.get("dispatcher") or "another shortcut"),
+             "description": str(bind.get("description", ""))} for bind in ask("binds")]
+
+
+def load_keys(file: str) -> str:
+    """Load Jarvis's key file into the running Hyprland now. "ok", or Hyprland's answer ('' without Hyprland)."""
+    return (SEND(f"eval dofile({json.dumps(file)})") or "").strip()
+
+
+# ---------- pictures of the screen (grim; P0 moved them here from hands/screen.py) ----------
+
+def screenshot(box: tuple | None, file, scale: float | None = 1.0, fmt: str | None = "ppm", quality: int = 0,
+               output: str = "", saving: bool = False) -> None:
+    """grim: the screen area box (x, y, width, height in layout points) into `file`, at `scale` pixels per point
+    (None: the screen's own scale). fmt ppm | png | jpeg (None: from the file's name), quality for jpeg. Without a
+    box: the whole screen `output` (a monitor's name; '' = all). saving=True (a screenshot you asked to keep) runs
+    it as a change, so a dry run only records it."""
+    args = ["grim"]
+    if scale is not None:
+        args += ["-s", f"{scale:.4f}".rstrip("0").rstrip(".")]
+    if fmt:
+        args += ["-t", fmt, *(["-q", str(quality)] if quality else [])]
+    if box is not None:
+        x, y, w, h = box
+        args += ["-g", f"{x},{y} {w}x{h}"]
+    elif output:
+        args += ["-o", output]
+    (tools.change if saving else tools.read)([*args, str(file)], timeout=10)
+
+
+def screenshot_window(ident: str, file, scale: float | None = None, fmt: str = "ppm", quality: int = 0) -> None:
+    """grim -T: one window's own picture (F264: nothing on top of it is in it), at its own scale unless `scale` is
+    given. RuntimeError when the window's id is unknown or grim is too old for -T."""
+    if not ident:
+        raise RuntimeError("no toplevel id")
+    args = ["grim", "-T", ident]
+    if scale is not None:
+        args += ["-s", f"{scale:.4f}"]
+    tools.read([*args, "-t", fmt, *(["-q", str(quality)] if quality else []), str(file)], timeout=10)
+
+
+def pick_area() -> tuple:
+    """Let you drag a box on the screen (slurp); (x, y, width, height). Escape cancels: RuntimeError."""
+    found = tools.read(["slurp"], timeout=60).strip()
+    corner, size = found.split(" ")
+    x, y = corner.split(",")
+    w, h = size.split("x")
+    return int(x), int(y), int(w), int(h)

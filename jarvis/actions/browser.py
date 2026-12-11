@@ -28,7 +28,7 @@ from urllib.parse import quote_plus, urlsplit
 from jarvis.actions.registry import Spec, progress, register
 from jarvis.browser import obu, page, profiles
 from jarvis.browser import share as tab_lane  # claiming / releasing a user's tab lives with screen sharing
-from jarvis.hands import hyprland, keymouse
+from jarvis.hands import desktop, keymouse
 from jarvis.hands import tools as hand_tools
 
 HISTORY_ROWS = 10  # F289: pages given back by one look in the history
@@ -157,21 +157,21 @@ def _window(target: profiles.Profile, args: dict) -> str:
     # F44: Chrome opens where it likes; the window is moved to the asked workspace, and we go there
     if workspace := str(args.get("workspace") or ""):
         if new.workspace != workspace:
-            hyprland.move_to_workspace(new, workspace)
-        hyprland.go_to_workspace(workspace)
+            desktop.move_to_workspace(new, workspace)
+        desktop.go_to_workspace(workspace)
         where += f" on workspace {workspace}"
     return f"Opened Chrome{where}."
 
 
-def _new_window(target: profiles.Profile) -> hyprland.Window:
+def _new_window(target: profiles.Profile) -> desktop.Window:
     """Open a new Chrome window in that profile and return it. RuntimeError when none shows up."""
     def chrome() -> list:
-        return [w for w in hyprland.windows() if "chrome" in w.app.lower()]
+        return [w for w in desktop.windows() if "chrome" in w.app.lower()]
     before = {w.address for w in chrome()}
     obu.launch(target.directory, target.browser)
     for _ in range(40):  # a cold start of Chrome takes a few seconds (40 x 0.25 s = 10 s)
         if new := [w for w in chrome() if w.address not in before]:
-            return new[0]  # newest first (hyprland.windows): the window just made
+            return new[0]  # newest first (desktop.windows): the window just made
         time.sleep(0.25)
     raise RuntimeError(f"Chrome didn't open a window in {target.label}")
 
@@ -182,14 +182,14 @@ def _history_page(target: profiles.Profile, url: str) -> str:
     if urlsplit(url).netloc.lower() != "history":
         raise ValueError("of Chrome's own pages I can only open History")
     window = _new_window(target)
-    hyprland.focus(window)
-    front = hyprland.active()
+    desktop.focus(window)
+    front = desktop.active()
     if front is None or front.address != window.address:  # never press a key in another window
         raise RuntimeError("the new Chrome window didn't come to the front, so I pressed nothing")
     time.sleep(0.8)  # a window just made takes no keys for a moment
-    keymouse.press_keys("ctrl+h")
+    keymouse.press_keys(f"{keymouse.primary()}+h")
     for _ in range(20):  # 5 s
-        now = hyprland.find(window.address)
+        now = desktop.find(window.address)
         if now and now.title.lower().startswith("history"):
             return f"Opened the History page in {target.label}."
         time.sleep(0.25)
@@ -200,7 +200,7 @@ def _place(title: str, workspace: str) -> None:
     """Move the Chrome window showing the tab titled `title` to `workspace`, go there, and check it arrived.
     F44 (11-21 09:46): "open Chrome in workspace 4 with my work profile" left the window where it was, twice."""
     for _ in range(10):  # a window Chrome just made may need a moment to show the new tab's title
-        hits = [w for w in hyprland.windows() if "chrome" in w.app.lower()
+        hits = [w for w in desktop.windows() if "chrome" in w.app.lower()
                 and re.sub(r" - Google Chrome$", "", w.title).strip() == title]
         if len(hits) == 1:
             break
@@ -208,9 +208,9 @@ def _place(title: str, workspace: str) -> None:
     else:
         raise LookupError(f"the page opened, but I can't tell which Chrome window to move to workspace {workspace}")
     if hits[0].workspace != workspace:
-        hyprland.move_to_workspace(hits[0], workspace)
-    hyprland.go_to_workspace(workspace)
-    moved = hyprland.find(hits[0].address)
+        desktop.move_to_workspace(hits[0], workspace)
+    desktop.go_to_workspace(workspace)
+    moved = desktop.find(hits[0].address)
     if moved is None or moved.workspace != workspace:
         raise RuntimeError(f"the page opened, but its window didn't move to workspace {workspace}")
 
@@ -334,7 +334,7 @@ def _history(args: dict) -> str:
     return page.clean_text("\n".join(lines))
 
 
-def window_profile(window: hyprland.Window) -> str | None:
+def window_profile(window: desktop.Window) -> str | None:
     """Kayra B4: which profile a Chrome window belongs to, by matching its title with each profile's tabs
     (Chrome's title is "<front tab> - Google Chrome"). None when no profile's tab matches."""
     front_title = re.sub(r" - Google Chrome$", "", window.title).strip()
@@ -349,7 +349,7 @@ def front_tab() -> tuple[str, int, str]:
     "click join" / "search X in YouTube" on a tab you opened by hand). LookupError when Chrome isn't in front or the
     tab can't be told apart (two tabs with the same title): never a guess."""
     try:
-        window = hyprland.active()
+        window = desktop.active()
     except hand_tools.Unavailable:
         window = None  # no Hyprland: no window is "in front"
     if window is None or not any(name in window.app.lower() for name in ("chrome", "chromium")):

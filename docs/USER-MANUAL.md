@@ -751,6 +751,11 @@ window. Say the agent's name: plain "Claude" means the **Claude Desktop** app.
 - *"have Claude Code add dark mode to my site"*: Claude works out the project.
 - *"tell it to add tests"*, *"ask Codex what the error means"*: at **free** your words are shown for 3 seconds (say
   "stop" to cancel); at **task** or **ask** they are read back and sent on your yes.
+- *"open Claude Code in an empty window and ask it to …"*: a new session on a free workspace, with your task.
+- *"ask Claude Code to do what I asked you"*, *"… to check this issue"*: words that point back are sent with the
+  request they mean (the file Jarvis found, the problem you described), not on their own.
+- Jarvis has no action for some jobs (installing software, setting up a virtual machine). It says so and names what
+  it found; then *"ask Claude Code to do that"* hands the whole job over.
 - *"connect me to Claude Code"*: everything you say goes to it until *"back to Jarvis"*.
 - *"stop Claude Code"* (keeps the session), *"close Claude Code"* or *"close that job"* (only jobs Jarvis started).
 
@@ -967,6 +972,7 @@ In the web UI (Settings), the bar panel, the phone, by voice (voice, speed, safe
 | `routines.briefing_at` / `wrapup_at` | 09:00 / 22:30 | when the briefing and the wrap-up run by themselves |
 | `worktime.enabled` / `limit_minutes` | false / 180 | the work limit |
 | `study_mode.minutes` | 120 | a study session's length when none is said |
+| `desktop.backend` | auto | which window system Jarvis works with (auto finds it; Hyprland on Omarchy) |
 | `whatsapp.open_at_start` | true | open WhatsApp out of sight when Jarvis starts, and again if closed while watching |
 | `companion.character` / `size` | jarvis / medium | the desktop character and its size |
 | `companion.show_in_shares` | false | let screen shares see the character |

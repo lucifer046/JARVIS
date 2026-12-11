@@ -49,6 +49,13 @@ def doctor_checks() -> list[tuple[str, str, str]]:
     add(sys.prefix != sys.base_prefix, "running inside the project venv", sys.prefix, WARN)
     add(info["wayland"], "Wayland session", info["desktop"], WARN)
     add(info["hyprland"], "Hyprland", "running" if info["hyprland"] else "not found", WARN)
+    # P0 (D301): what Jarvis runs on, and which desktop backend it uses for windows and the screen
+    add(bool(info["distro"]), "system", f"{info['system']} ({info['distro'] or 'unknown distribution'})"
+        + (", Omarchy" if info["omarchy"] else ""), WARN)
+    from jarvis.hands import desktop  # late: doctor's other checks don't need the hands
+
+    add(desktop.name() != "none" and desktop.available(), "desktop backend",
+        f"{desktop.name()} (session: {info['session']})", WARN)
     add(info["pipewire"], "PipeWire", "socket found" if info["pipewire"] else "socket not found", WARN)
 
     home = paths.home()
@@ -65,7 +72,7 @@ def doctor_checks() -> list[tuple[str, str, str]]:
         add(False, "config.toml parses", str(error))
 
     for name, where in platform.tools().items():
-        step, fix = platform.TOOLS[name]
+        step, fix = platform.TOOLS[name][0], platform.install_hint(name)
         add(where is not None, f"tool {name}", where or f"missing (needed from {step}): {fix}", WARN)
     import subprocess
 

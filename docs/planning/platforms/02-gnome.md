@@ -9,7 +9,7 @@ plus Jarvis's own virtual keyboard for typing.
 
 | | |
 |---|---|
-| **Size** | ~1,500-2,000 new lines (about 400 of them JavaScript for the extension), ~150 changed |
+| **Size** | ~1,500-2,000 new lines (about 400 of them JavaScript for the extension), ~50 changed (only inside P0's doors: `keymouse`'s helpers, `shortcuts._writer()`, `media.py`'s choice point) |
 | **New files** | `jarvis/hands/gnome.py`, `extension/jarvis-gnome/` (`metadata.json`, `extension.js`, `indicator.js`) |
 | **New dependencies** | none in Python. The extension uses only GNOME Shell's own libraries |
 | **GNOME versions** | 48 (Debian 13), 50 (Ubuntu 26.04 LTS; the only Ubuntu supported, owner 2026-12-11); newer ones added as they come |
@@ -109,7 +109,8 @@ The same functions as `hyprland.py` (P0's interface), each one D-Bus call to the
 | Clicks and scrolling | the uinput mouse (already on Arch) | — |
 | Moving the pointer to an exact spot | the extension's `WarpPointer` | a uinput absolute device (needs per-screen scaling; less exact) |
 
-The uinput keyboard follows the keyboard layout GNOME has set: for a non-US layout, text goes through the clipboard
+All of this goes behind `keymouse`'s helpers from P0 (`_send_text`, `_send_keys`, `_pointer_*`); `type_text`,
+`press_keys` and their callers don't change. The uinput keyboard follows the keyboard layout GNOME has set: for a non-US layout, text goes through the clipboard
 path so letters are never wrong.
 
 ## 5. Screenshots and reading the screen
@@ -123,7 +124,7 @@ dialog, and it's slower (~300 ms more).
 
 GNOME's own custom shortcuts (`org.gnome.settings-daemon.plugins.media-keys custom-keybindings`, set with `gsettings`)
 run `jarvis ctl talk` and the others, exactly like the Hyprland binds. `hands/shortcuts.py` gains a GNOME writer
-(~120 lines) next to the Lua one and P1's classic one, and `taken_keys()` reads GNOME's window-manager, shell and
+(~120 lines, behind P0's `_writer()`) next to the Lua one and P1's classic one, and `taken_keys()` reads GNOME's window-manager, shell and
 media-key settings to warn about clashes (GNOME uses Super for its overview; Super+Z, Super+Y and Super+Shift+J are
 free by default). **Alternative:** the extension grabs the keys itself (`Main.wm.addKeybinding`): would give key
 release events too, but needs the extension active before the keys work.
@@ -132,7 +133,7 @@ release events too, but needs the extension active before the keys work.
 
 | Feature | GNOME plan |
 |---|---|
-| Night light | `gsettings org.gnome.settings-daemon.plugins.color night-light-enabled` |
+| Night light (behind `media.py`'s P0 choice point, like DND) | `gsettings org.gnome.settings-daemon.plugins.color night-light-enabled` |
 | Do not disturb | `gsettings org.gnome.desktop.notifications show-banners` |
 | Clear notifications | the extension's `ClearNotifications` |
 | Brightness | `brightnessctl` (works through logind without extra groups) |
@@ -141,7 +142,7 @@ release events too, but needs the extension active before the keys work.
 | Presence ("away" when locked) | `locked()` above |
 | Volume, mic, media, Wi-Fi, Bluetooth, power profiles, battery | unchanged Linux code |
 | Apps | unchanged: XDG entries; windows found through the extension |
-| WhatsApp out of sight | open, wait for its window, `MoveTo(id, 5, follow=false)`. A short flash on your current workspace is possible (GNOME places new windows where you are); the alternative is opening it minimised |
+| WhatsApp out of sight | `desktop.out_of_sight()` (P0): open, wait for its window, `MoveTo(id, 5, follow=false)`. A short flash on your current workspace is possible (GNOME places new windows where you are); the alternative is opening it minimised |
 | Study mode | works (windows and closing through the extension) |
 | Hand gestures | the uinput mouse; exact moves through `WarpPointer` |
 
