@@ -92,7 +92,9 @@ def test_settings_change_a_shortcut_live_and_refuse_a_taken_one(hypr):
     listed = asyncio.run(Commands.cmd_shortcuts(commands, {}, "ui"))
     assert listed["installed"] and listed["keys"][-1] == {
         "name": "reader", "keys": "SUPER + ALT + R", "default": "SUPER + SHIFT + R",
-        "does": "open or close the answer reader"}
+        "does": "open or close the answer reader", "shown": ["Super", "Alt", "R"],
+        "default_shown": ["Super", "Shift", "R"]}
+    assert listed["mac"] is False  # D305: Linux names (a Mac's are in test_macos_launcher.py)
 
 
 def test_shortcuts_are_changed_only_at_the_pc():

@@ -305,3 +305,26 @@ def test_doctor_on_a_mac_leaves_out_what_only_linux_has(mac):
                        "mouse control (/dev/uinput)"):
         assert linux_only not in checks
     assert checks["mouse control"] == firstrun.OK
+
+
+def test_shortcuts_are_named_the_way_the_computer_names_them(monkeypatch):
+    """The web UI shows the daemon's words: Super on Linux; Control and Option on a Mac (D305), whose Settings page
+    needs no Hyprland install note."""
+    monkeypatch.setattr(platform, "system", lambda: "linux")
+    assert shortcuts.shown("SUPER + SHIFT + R") == ["Super", "Shift", "R"]
+    assert shortcuts.shown("CTRL + PAGE_UP") == ["Ctrl", "Page up"] and shortcuts.shown("") == []
+    config.set_value("keys.talk", "Super + Z")
+    assert shortcuts.talk_key() == "Super+Z"
+    monkeypatch.setattr(platform, "system", lambda: "macos")
+    assert shortcuts.shown("SUPER + SHIFT + R") == ["Control", "Option", "Shift", "R"]
+    assert shortcuts.shown("CTRL + ALT + Z") == ["Control", "Option", "Z"]
+    assert shortcuts.talk_key() == "Control+Option+Z" and shortcuts.installed()
+    config.set_value("keys.talk", "off")
+    assert shortcuts.talk_key() == ""
+
+
+def test_opening_the_app_again_shows_its_menu_at_the_pointer():
+    """The way in when macOS hides the menu-bar icon (no room beside the notch): the reopen handler pops the menu."""
+    swift = (LAUNCHER / "main.swift").read_text()
+    assert "func applicationShouldHandleReopen" in swift
+    assert "popUp(positioning: nil, at: NSEvent.mouseLocation" in swift

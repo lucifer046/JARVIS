@@ -102,7 +102,7 @@ watch(() => jarvis.messages.length, async () => { await nextTick(); toNewest("sm
         <div class="bubble typing" :aria-label="`${$name} is ${jarvis.status}`"><i></i><i></i><i></i></div>
       </div>
       <div v-if="!jarvis.messages.length && jarvis.status !== 'listening'" class="empty faint">
-        <p>Say something with Super+Z, or type below.</p>
+        <p>Say something with {{ jarvis.talkKey || "your talk key" }}, or type below.</p>
       </div>
     </div>
     <form class="composer" @submit.prevent="send">

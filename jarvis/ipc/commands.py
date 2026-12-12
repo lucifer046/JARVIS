@@ -17,7 +17,7 @@ from jarvis.actions import gate as gate_module
 from jarvis.actions.policy import LEVELS
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
-from jarvis.core import config, log, paths, tasks
+from jarvis.core import config, log, paths, platform, tasks
 from jarvis.hands import media, shortcuts, system
 from jarvis.ipc import phone_inbox
 from jarvis.ipc.devices import DeviceCommands
@@ -266,10 +266,12 @@ class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands, 
         return settings_schema.schema()
 
     async def cmd_shortcuts(self, args: dict, origin: str) -> dict:
-        """your keyboard shortcuts (D218): [{name, keys, default, does}] and whether Hyprland loads them (installed)"""
-        return {"installed": await asyncio.to_thread(shortcuts.installed),
+        """your keyboard shortcuts (D218): [{name, keys, default, does, shown, default_shown}], whether Hyprland
+        loads them (installed), and mac (D305: shown names Control and Option, and Cmd can't be a shortcut there)"""
+        return {"installed": await asyncio.to_thread(shortcuts.installed), "mac": platform.system() == "macos",
                 "keys": [{"name": name, "keys": keys, "default": shortcuts.ACTIONS[name][0],
-                          "does": shortcuts.ACTIONS[name][1].removeprefix("Jarvis: ")}
+                          "does": shortcuts.ACTIONS[name][1].removeprefix("Jarvis: "),
+                          "shown": shortcuts.shown(keys), "default_shown": shortcuts.shown(shortcuts.ACTIONS[name][0])}
                          for name, keys in shortcuts.current().items()]}
 
     async def cmd_set_secret(self, args: dict, origin: str) -> str:

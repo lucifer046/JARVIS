@@ -97,7 +97,7 @@ const ECG = [0, 200, 400].map((o) => `M${o} 22 L${o + 40} 22 L${o + 46} 17 L${o 
 const parts = computed(() => (jarvis.live ? liveParts.value : liveParts.value.map((p) => ({ ...p, state: "off", word: "OFFLINE" }))));
 const liveParts = computed(() => [
   { name: "BRAIN", role: "Claude", ...(["thinking", "working"].includes(jarvis.status) ? { state: "working", word: "WORKING" } : { state: "ready", word: "READY" }) },
-  { name: "HEARING", role: jarvis.handsFree ? `Hands-free, says ${jarvis.name}` : "Super+Z to talk",
+  { name: "HEARING", role: jarvis.handsFree ? `Hands-free, says ${jarvis.name}` : `${jarvis.talkKey || "A key"} to talk`,
     ...(jarvis.handsFree && !jarvis.voiceEnrolled ? { state: "needs", word: "VOICE CHECK OFF" } : { state: "ready", word: jarvis.status === "listening" ? "LISTENING" : "READY" }) },
   { name: "VOICE", role: jarvis.voice || "Speech", ...(jarvis.muted ? { state: "off", word: "TEXT ONLY" } : { state: "ready", word: jarvis.status === "speaking" ? "SPEAKING" : "OUT LOUD" }) },
   { name: "SAFETY", role: `Level ${jarvis.safetyLevel}`, ...(jarvis.questions.length ? { state: "needs", word: "NEEDS YOU" } : { state: "ready", word: "ARMED" }) },

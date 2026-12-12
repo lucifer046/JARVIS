@@ -77,7 +77,7 @@ function exportCsv() {
         <AreaChart v-if="turns.length" :height="280" unit=" ms" :labels="turns.map((t) => clock(t.at))"
                    :series="[{ name: 'first words', color: 'var(--accent)', fill: true, values: turns.map((t) => t.ms?.first_words ?? null) },
                              { name: 'heard', color: 'var(--ink)', fill: false, values: turns.map((t) => t.ms?.heard ?? null) }]" />
-        <p v-else class="faint empty">No turns yet. Press Super+Z and talk, or type in the bar above.</p>
+        <p v-else class="faint empty">No turns yet. Press {{ jarvis.talkKey || "your talk key" }} and talk, or type in the bar above.</p>
       </section>
       <section class="card">
         <h2>Who answered</h2>
