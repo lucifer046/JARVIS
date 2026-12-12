@@ -323,8 +323,8 @@ are best), your own [Claude Code](#step-1-claude-code-the-brain) sign-in and the
    with **+** and switch it on, then **Quit Jarvis** from its menu and open it again from Applications. The
    microphone is asked the first time you talk.
 7. Try it: the menu's **Open the web UI** → Chat: *"what time is it"*, *"open calculator"*, *"close calculator"*,
-   *"volume 30"*, *"what's on my screen"*, *"remind me in 1 minute to stretch"*. Then talk: **Control+Option+Z**,
-   speak, Control+Option+Z again (on a Mac, "Super" in Jarvis's shortcuts is Control+Option).
+   *"volume 30"*, *"what's on my screen"*, *"remind me in 1 minute to stretch"*. Then talk: **Cmd+Option+Z**,
+   speak, Cmd+Option+Z again (on a Mac, "Super" in Jarvis's shortcuts is Cmd+Option).
 8. Report and clean up: run `uv run python usertests/macos.py --report` and open a
    [GitHub issue](https://github.com/lucifer046/JARVIS/issues) titled "macOS test" with `macos-report.txt` and
    which of step 7 worked. Every step, the logs to look at and how to remove everything:

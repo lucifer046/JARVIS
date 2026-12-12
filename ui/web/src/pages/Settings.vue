@@ -129,7 +129,7 @@ const EFFORTS = [{ value: "low", label: "Quick" }, { value: "medium", label: "Me
 const GENDERS = [{ value: "", label: "Not set" }, { value: "male", label: "Male (sir)" }, { value: "female", label: "Female (ma'am)" }];
 // v1.42: the manner is shown under the assistant's own name (its value stays "jarvis")
 const PERSONAS = computed(() => [{ value: "jarvis", label: jarvis.name }, { value: "plain", label: "Plain" }]);
-// the talk key as this computer names it (D305: Control+Option+Z on a Mac)
+// the talk key as this computer names it (D305: Cmd+Option+Z on a Mac)
 const LISTEN = computed(() => [{ value: false, label: jarvis.talkKey || "Talk key" }, { value: true, label: "Hands-free" }]);
 const PICTURES = [{ value: "ask", label: "Ask each time" }, { value: "always", label: "Always" }, { value: "never", label: "Never" }];
 // the screen agent's pictures (v1.30, D141): ask once after each start of Jarvis, or never ask

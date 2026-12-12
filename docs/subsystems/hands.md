@@ -138,7 +138,7 @@ this desktop" until P2 ([plan](../planning/platforms/README.md)).
   (`tests/test_macos_apps.py`).
 - **The Jarvis app on a Mac** (v1.45 part 5, D305, `macos/launcher/`): a signed Swift menu-bar app starts Jarvis
   and holds its permissions. For `hands/`: `shortcuts.apply()` writes the keys to `keys.json` in the runtime folder
-  (Mac key codes; Super = Control+Option there), which the app registers as global hotkeys, and
+  (Mac key codes; Super = Cmd+Option there), which the app registers as global hotkeys, and
   `macos_system.notify()` leaves notifications in `notify/` for the app to show as Jarvis
   (`tests/test_macos_launcher.py`).
 
