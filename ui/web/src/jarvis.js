@@ -142,7 +142,7 @@ function handle(e) {
     jarvis.voice = e.voice || ""; jarvis.version = e.version; jarvis.uptime = e.uptime_s; jarvis.snapshotAt = Date.now();
     jarvis.character = (e.companion || {}).character || "jarvis";
     jarvis.updateWaiting = !!e.update_waiting; // F54: newer code on disk: "Restart to update"
-    jarvis.talkKey = e.talk_key || ""; // D305: as this computer names it ("Super+Z", or "Control+Option+Z" on a Mac)
+    jarvis.talkKey = e.talk_key || ""; // D305: as this computer names it ("Super+Z", or "Cmd+Option+Z" on a Mac)
     jarvis.partial = ""; jarvis.level = 0;
     api("history", { count: 200 }).then((turns) => {
       jarvis.turns = turns;

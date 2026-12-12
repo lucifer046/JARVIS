@@ -3,8 +3,8 @@
      (a modifier and one key, not used by another Jarvis shortcut or by Omarchy) and gives them to Hyprland at once,
      so the new key works straight away. Off turns one shortcut off; Reset puts its first key back.
      A key Hyprland already uses never reaches this page (Hyprland takes it first), which is fine: it isn't free.
-     On a Mac (D305) the keys are shown with the Mac's names (the daemon's `shown`: Super is Control+Option), pressing
-     Control+Option records Super, and Cmd is refused: Cmd shortcuts belong to the apps. -->
+     On a Mac (D305) the keys are shown with the Mac's names (the daemon's `shown`: Super is Cmd+Option), pressing
+     Cmd+Option records Super, and Cmd without Option is refused: plain Cmd shortcuts belong to the apps. -->
 <script setup>
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api, jarvis } from "../jarvis.js";
@@ -56,14 +56,14 @@ function onKey(event) {
   const key = keyName(event.code);
   if (!key) return; // a modifier on its own: wait for the real key
   let mods = [event.metaKey && "SUPER", event.ctrlKey && "CTRL", event.altKey && "ALT", event.shiftKey && "SHIFT"];
-  if (mac.value) { // a Mac: Control+Option is Super, Cmd isn't allowed (it would take an app's own shortcut)
-    if (event.metaKey) {
-      problem.value = { ...problem.value, [recording.value]: "Cmd shortcuts belong to the apps: use Control or Option" };
+  if (mac.value) { // a Mac: Cmd+Option is Super; Cmd without Option isn't allowed (it would take an app's shortcut)
+    if (event.metaKey && !event.altKey) {
+      problem.value = { ...problem.value, [recording.value]: "Cmd alone belongs to the apps: add Option (Cmd+Option)" };
       recording.value = "";
       return;
     }
-    const both = event.ctrlKey && event.altKey;
-    mods = [both && "SUPER", !both && event.ctrlKey && "CTRL", !both && event.altKey && "ALT", event.shiftKey && "SHIFT"];
+    const sup = event.metaKey && event.altKey;
+    mods = [sup && "SUPER", event.ctrlKey && "CTRL", !sup && event.altKey && "ALT", event.shiftKey && "SHIFT"];
   }
   save(recording.value, [...mods.filter(Boolean), key].join(" + "));
 }
@@ -77,7 +77,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey, true));
     <h2>Keyboard shortcuts</h2>
     <!-- D293: a key Omarchy already uses is refused when you pick it, with what uses it ("… is already used: Launch
          apps", shown under that row), so this note doesn't warn about it in advance -->
-    <p class="faint small">Click Change and press the keys. {{ mac ? "Needs Control or Option." : "Needs Super, Ctrl or Alt." }}</p>
+    <p class="faint small">Click Change and press the keys. {{ mac ? "Needs Cmd+Option, Control or Option." : "Needs Super, Ctrl or Alt." }}</p>
     <p v-if="!installed" class="note small">Run <span class="mono">python setup.py --desktop</span> once so Hyprland
       uses these shortcuts; until then your old fixed keys stay as they are.</p>
     <div v-for="row in rows" :key="row.name" class="row">

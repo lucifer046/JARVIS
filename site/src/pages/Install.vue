@@ -228,7 +228,7 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale</c
     <li class="step"><span class="n">6</span>
       <div><h3>Try it, then report</h3>
         <p>Menu → Open the web UI → Chat: "what time is it", "open calculator", "volume 30". Talk with
-          <b>Control+Option+Z</b>, again to send. Send <code>macos-report.txt</code> from
+          <b>Cmd+Option+Z</b>, again to send. Send <code>macos-report.txt</code> from
           <code>uv run python usertests/macos.py --report</code> with what worked, in a
           <a href="https://github.com/lucifer046/JARVIS/issues">GitHub issue</a> titled "macOS test".</p>
         <p class="check"><b>Check</b> the menu says "Jarvis: idle", and a typed question gets a spoken answer.</p></div>

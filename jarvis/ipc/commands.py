@@ -267,7 +267,7 @@ class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands, 
 
     async def cmd_shortcuts(self, args: dict, origin: str) -> dict:
         """your keyboard shortcuts (D218): [{name, keys, default, does, shown, default_shown}], whether Hyprland
-        loads them (installed), and mac (D305: shown names Control and Option, and Cmd can't be a shortcut there)"""
+        loads them (installed), and mac (D305: Super is shown as Cmd+Option there, and plain Cmd can't be a shortcut)"""
         return {"installed": await asyncio.to_thread(shortcuts.installed), "mac": platform.system() == "macos",
                 "keys": [{"name": name, "keys": keys, "default": shortcuts.ACTIONS[name][0],
                           "does": shortcuts.ACTIONS[name][1].removeprefix("Jarvis: "),

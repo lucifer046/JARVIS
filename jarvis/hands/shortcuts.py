@@ -7,7 +7,8 @@
 
 On a Mac (D305) the Jarvis app registers them as hotkeys instead: `apply()` writes keys.json in the runtime folder
 (each key as a Mac key code and its modifiers, with the command it sends over jarvis.sock) and the app reads it
-within a second. Super is Control+Option there: Cmd shortcuts belong to the apps (Cmd+Z is undo).
+within a second. Super is Cmd+Option there (the owner's choice): Cmd alone belongs to the apps (Cmd+Z is undo,
+Cmd+A select all), so Jarvis never takes a plain Cmd shortcut.
 
 The keys are settings (`keys.talk`, `keys.reader` …, changed in the web UI's Settings → Shortcuts). Hyprland reads
 them from keys.lua, which your bindings.lua loads (`python setup.py --desktop` puts that one line there), so they
@@ -165,7 +166,7 @@ def installed() -> bool:
 
 # ---------- giving them to the Mac's Jarvis app (D305) ----------
 
-MAC_MODS = {"SUPER": ("control", "option"), "CTRL": ("control",), "ALT": ("option",), "SHIFT": ("shift",)}
+MAC_MODS = {"SUPER": ("command", "option"), "CTRL": ("control",), "ALT": ("option",), "SHIFT": ("shift",)}
 # Hyprland's key names -> keymouse's, whose Mac key codes macos_input knows (letters and digits: lower case)
 MAC_NAMES = {"SPACE": "space", "RETURN": "Return", "TAB": "Tab", "BACKSPACE": "BackSpace", "DELETE": "Delete",
              "HOME": "Home", "END": "End", "ESCAPE": "Escape", "UP": "Up", "DOWN": "Down", "LEFT": "Left",
@@ -191,23 +192,26 @@ def mac_keys(keys: dict[str, str]) -> list[dict]:
     return entries
 
 
+MAC_NAMES_SHOWN = {"command": "Cmd", "control": "Control", "option": "Option", "shift": "Shift"}
+
+
 def shown(keys: str) -> list[str]:
     """How these keys are written for people on this computer, one key cap each: "SUPER + SHIFT + R" is
-    ["Super", "Shift", "R"] on Linux and ["Control", "Option", "Shift", "R"] on a Mac (D305: Super is Control+Option
-    there; Ctrl is Control, Alt is Option). [] for no keys."""
+    ["Super", "Shift", "R"] on Linux and ["Cmd", "Option", "Shift", "R"] on a Mac (D305: Super is Cmd+Option there;
+    Ctrl is Control, Alt is Option). [] for no keys."""
     if not keys:
         return []
     *mods, key = keys.split(" + ")
     if platform.system() == "macos":
-        wanted = {name for mod in mods for name in MAC_MODS[mod]}  # control, option, shift
-        names = [name.title() for name in ("control", "option", "shift") if name in wanted]
+        wanted = {name for mod in mods for name in MAC_MODS[mod]}  # command, control, option, shift
+        names = [MAC_NAMES_SHOWN[name] for name in ("command", "control", "option", "shift") if name in wanted]
     else:
         names = [mod.title() for mod in mods]
     return names + [key if len(key) == 1 else key[0] + key[1:].lower().replace("_", " ")]
 
 
 def talk_key() -> str:
-    """The talk shortcut as people write it on this computer ("Super+Z", "Control+Option+Z"); '' when it is off."""
+    """The talk shortcut as people write it on this computer ("Super+Z", "Cmd+Option+Z"); '' when it is off."""
     return "+".join(shown(current().get("talk", "")))
 
 

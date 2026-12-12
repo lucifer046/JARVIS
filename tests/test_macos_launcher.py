@@ -84,17 +84,17 @@ def test_sleep_and_wake_from_the_app_reach_hands_free():
 # ---------- the shortcuts ----------
 
 def test_the_shortcuts_become_mac_hotkeys_in_keys_json(mac):
-    """Super is Control+Option on a Mac (Cmd belongs to the apps); each key is a Mac key code with the command it
-    sends over the socket; a key with no Mac code is left out; an empty one is off."""
+    """Super is Cmd+Option on a Mac (plain Cmd belongs to the apps: Cmd+Z is undo); each key is a Mac key code with
+    the command it sends over the socket; a key with no Mac code is left out; an empty one is off."""
     config.set_value("keys.talk", "Super + Z")
     config.set_value("keys.reader", "super+shift+r")
     config.set_value("keys.stop", "ctrl+alt+F13")
     config.set_value("keys.yes", "off")
     assert shortcuts.apply() == "ok"
     entries = {e["name"]: e for e in json.loads(shortcuts.mac_keys_file().read_text())}
-    assert entries["talk"] == {"name": "talk", "code": 6, "mods": ["control", "option"], "cmd": "talk",
+    assert entries["talk"] == {"name": "talk", "code": 6, "mods": ["command", "option"], "cmd": "talk",
                                "args": {"action": "toggle"}}
-    assert entries["reader"]["mods"] == ["control", "option", "shift"] and entries["reader"]["args"] == {"toggle": True}
+    assert entries["reader"]["mods"] == ["command", "option", "shift"] and entries["reader"]["args"] == {"toggle": True}
     assert "stop" not in entries and "yes" not in entries
     assert set(shortcuts.SOCKET) == set(shortcuts.ACTIONS)  # every shortcut has its socket command
 
@@ -308,7 +308,7 @@ def test_doctor_on_a_mac_leaves_out_what_only_linux_has(mac):
 
 
 def test_shortcuts_are_named_the_way_the_computer_names_them(monkeypatch):
-    """The web UI shows the daemon's words: Super on Linux; Control and Option on a Mac (D305), whose Settings page
+    """The web UI shows the daemon's words: Super on Linux; Cmd+Option on a Mac (D305), whose Settings page
     needs no Hyprland install note."""
     monkeypatch.setattr(platform, "system", lambda: "linux")
     assert shortcuts.shown("SUPER + SHIFT + R") == ["Super", "Shift", "R"]
@@ -316,9 +316,9 @@ def test_shortcuts_are_named_the_way_the_computer_names_them(monkeypatch):
     config.set_value("keys.talk", "Super + Z")
     assert shortcuts.talk_key() == "Super+Z"
     monkeypatch.setattr(platform, "system", lambda: "macos")
-    assert shortcuts.shown("SUPER + SHIFT + R") == ["Control", "Option", "Shift", "R"]
+    assert shortcuts.shown("SUPER + SHIFT + R") == ["Cmd", "Option", "Shift", "R"]
     assert shortcuts.shown("CTRL + ALT + Z") == ["Control", "Option", "Z"]
-    assert shortcuts.talk_key() == "Control+Option+Z" and shortcuts.installed()
+    assert shortcuts.talk_key() == "Cmd+Option+Z" and shortcuts.installed()
     config.set_value("keys.talk", "off")
     assert shortcuts.talk_key() == ""
 
