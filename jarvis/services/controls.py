@@ -18,7 +18,7 @@ from jarvis.actions import update as update_actions  # v1.29 (D238): also regist
 from jarvis.actions.gate import Outcome
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
-from jarvis.core import config, log, paths
+from jarvis.core import config, log, paths, platform
 from jarvis.hands import keymouse
 from jarvis.services import brain_turn, dictation, learning, whatsapp, whatsapp_direct, whatsapp_reply
 from jarvis.services.gesture import host as gesture_host
@@ -143,6 +143,38 @@ async def run(conv, action: str, origin: str, arg: str = "") -> None:
 
 
 # ---------- phone access (v1.28, D163) ----------
+
+# ---------- F392: a Mac's open mic has a limit ----------
+
+# F392 (12-12, the first Mac run): the talk key is press-again-to-send, and one press was missed: the mic stayed open
+# 109 s, recorded Jarvis's own question and went out as a garbled request. On a Mac a recording now ends by itself
+# after this long, as if the key were pressed again. Dictation (meant to run long) and a phone's mic have no limit;
+# Linux keeps its behaviour.
+MAC_LISTEN_MAX_S = 60
+LIMIT: dict = {"task": None}
+
+
+def limit_listening(conv, origin: str, phone: bool) -> None:
+    """Start the limit for a recording that just opened (a Mac only; never for dictation or a phone)."""
+    unlimit_listening(conv)
+    if platform.system() == "macos" and not conv.dictating and not phone:
+        LIMIT["task"] = asyncio.create_task(_end_listening_after(conv, origin, MAC_LISTEN_MAX_S))
+
+
+def unlimit_listening(conv) -> None:
+    """The recording ended (the key was pressed again): its limit is no longer needed."""
+    task, LIMIT["task"] = LIMIT["task"], None
+    if task is not None and task is not asyncio.current_task():
+        task.cancel()
+
+
+async def _end_listening_after(conv, origin: str, seconds: float) -> None:
+    """After `seconds`, end a recording that is still open, as a second press of the talk key does."""
+    await asyncio.sleep(seconds)
+    if conv.listener.listening:
+        logger.info("the mic was open %d s: the recording ends by itself (F392)", seconds)
+        await conv.talk("stop", origin)
+
 
 async def phone_access(action: str, origin: str) -> str:
     """"Turn off phone access" / "turn on phone access" / "forget my phone": done at the PC only. Returns the words."""

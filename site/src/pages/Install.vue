@@ -218,7 +218,8 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale</c
     <li class="step"><span class="n">4</span>
       <div><h3>Your keys, then open Jarvis</h3>
         <div class="cmd"><pre><code>uv run python run.py first-run</code></pre><button class="copy" type="button">Copy</button></div>
-        <p>Keep the safety level at <b>ask</b>. Its last step opens Jarvis: a round icon in the menu bar.</p></div>
+        <p>Keep the safety level at <b>ask</b>. Its last step opens Jarvis: a round icon in the menu bar, and its
+          character at the bottom right (click it to talk, drag it anywhere).</p></div>
     </li>
     <li class="step"><span class="n">5</span>
       <div><h3>Two permissions for Jarvis</h3>
@@ -231,7 +232,9 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale</c
           <b>Cmd+Option+Z</b>, again to send. Send <code>macos-report.txt</code> from
           <code>uv run python usertests/macos.py --report</code> with what worked, in a
           <a href="https://github.com/lucifer046/JARVIS/issues">GitHub issue</a> titled "macOS test".</p>
-        <p class="check"><b>Check</b> the menu says "Jarvis: idle", and a typed question gets a spoken answer.</p></div>
+        <p class="check"><b>Check</b> the menu says "Jarvis: idle", and a typed question gets a spoken answer.</p>
+        <p>Slow speech with pauses: turn off Low Power Mode. "Open Browser Use isn't installed there":
+          <code>uv run python run.py doctor</code> names the Chrome profiles that have it.</p></div>
     </li>
   </ol>
 </section>

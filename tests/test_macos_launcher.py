@@ -278,7 +278,7 @@ def test_doctor_and_the_wizard_use_the_jarvis_app_on_a_mac(mac, monkeypatch, tmp
     assert not firstrun._start(None, None)  # not built: says how
     (tmp_path / "Jarvis.app").mkdir()
     opened = []
-    monkeypatch.setattr(firstrun.subprocess, "run", lambda args, **kwargs: opened.append(args))
+    monkeypatch.setattr(firstrun, "OPEN_APP", lambda args, **kwargs: opened.append(args))
     assert firstrun._start(None, None) and opened == [["open", str(tmp_path / "Jarvis.app")]]
 
 

@@ -6,6 +6,271 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE FIRST REAL MAC RUN, 2026-12-12 13:20-14:24 (v1.45; a MacBook Air M4, macOS 26.7.1, `main` at 46b23dc)
+
+Found by the tester's report (the logs, `audit.jsonl`, `turns.jsonl`, `hearing.jsonl`, `jarvis doctor` and
+`uv run pytest` on that Mac) and checked against the code here. Profiles below are made up ("Personal" is the one
+`browser.profile` names, "Work" the one that has the extension). Order = priority. Settings that changed the
+results, not bugs: Low Power Mode was on (most of the slow speech and the 14 s freezes; fine once off), and
+Accessibility and Screen Recording were off for Jarvis.app at first.
+
+### F388 — "Close Finder" quits Finder · fixed 2026-12-12
+- **Seen:** 13:43:07 "close finder" → `app.close` → 13:43:23 "Closed Finder."; the Finder process started again at
+  13:43:53 (macOS restarts it), and its windows were lost meanwhile.
+- **Cause:** `apps.close_app` quits every Mac app (`_quit` → `macos_apps.quit_app`, AppleScript `quit`) unless it
+  is hide-only; Finder is listed as an app (`macos_apps.EXTRA`) with no exception. Finder must never be quit.
+- **Fix:** a short list of Mac apps that are closed by their windows only (Finder; check System Settings too):
+  `close_app` skips `_quit` for them and uses `close_windows(targets)`. "Close everything" (and "… and shut
+  down") must also never quit Finder.
+- **Files:** `jarvis/hands/apps.py`, `jarvis/hands/macos_apps.py`, `jarvis/actions/desktop.py` (close everything).
+- **Test:** on a fake Mac, "close Finder" sends no `quit`, only window closes; close everything leaves Finder running.
+- **What changed:** `apps.WINDOWS_ONLY` (Finder): on a Mac its windows are closed and it is never quit, waited for or ended, also by close everything.
+- **Test:** `test_macos_apps.py` "closing finder closes its windows and never quits it"; live: `usertests/macos.py --live`, step finder.
+
+### F389 — The tests overwrote Chrome's real link to Open Browser Use on a Mac · fixed 2026-12-12
+- **Seen:** after `uv run pytest` on the Mac (the second run, 13:52), browser control said "not connected" in every
+  profile. Chrome's `NativeMessagingHosts/com.ifuryst.open_browser_use.extension.json` named an empty file in a
+  pytest temporary folder; `jarvis doctor` still said "Chrome linked to Open Browser Use: yes".
+- **Cause:** `tests/conftest.py` keeps tests off the real Chrome folder with `XDG_CONFIG_HOME`, which only Linux
+  reads; on a Mac `paths.browser_dir()` is `~/Library/Application Support/Google/Chrome`, so the `chrome` fixture's
+  `link()` (`tests/test_browser.py`) wrote into the owner's real Chrome. Same class as F362 (a link into /tmp).
+- **Fix:** (1) the shared test setup pins the platform to Linux (`core.platform.system`) and points `HOME` at the
+  test's folder, so no test can reach a Mac path (the Mac tests set "macos" themselves, with their own fakes);
+  (2) `obu.link_problem()` also refuses a link to a program inside a temporary folder or not executable, so the
+  doctor says so (see F391). Repair on the Mac now: `uv run python setup.py` (rewrites the link, keeps a backup),
+  then restart Chrome.
+- **Files:** `tests/conftest.py`, `tests/test_browser.py`, `jarvis/browser/obu.py`.
+- **Test:** with the platform said to be a Mac, the browser tests write nothing under the real home; `link_problem`
+  names a link to an empty file in a temporary folder.
+- **What changed:** on a Mac the test setup pins Linux and gives every test its own home folder, so no test reaches `~/Library`; `obu.link_problem` names a real link to a program in a temporary folder.
+- **Test:** `test_macos_fixes.py` "a real link to a program in a temporary folder is a problem".
+
+### F390 — YouTube and web actions fail: the default Chrome profile has no extension · fixed 2026-12-12
+- **Seen:** 13:48:29 and 14:09:46 `music.play` failed: "I can't control Chrome: Open Browser Use isn't installed
+  there". The extension was only in "Work"; `browser.profile` named "Personal" (Chrome's `Default`). 13:47:18 the
+  store page had been opened (`browser.setup`) in a third profile.
+- **Cause:** `profiles.default()` returns the setting's profile whether or not it has the extension, and
+  `obu.ensure` then refuses. Nothing says which profile does have it.
+- **Fix:** when a request names no profile and the default has no extension, use the one profile that has it and
+  say which once ("using Work: Personal has no browser control"); with none or several, the refusal names them.
+  The first run asks which profile Jarvis uses when more than one exists. Now, by hand: install the extension in
+  the default profile, or `jarvis set browser.profile <name>`.
+- **Files:** `jarvis/browser/profiles.py`, `jarvis/browser/obu.py`, `jarvis/firstrun.py`.
+- **Test:** default without the extension and one other profile with it → that profile is used and named.
+- **What changed:** `actions/browser.py _one_that_can`: with no profile named and none being worked in, a default without the extension gives way to the one profile that has it (logged); with several, the refusal names them. Reached only where the request was refused before.
+- **Test:** `test_macos_fixes.py` (4 tests).
+
+### F391 — `jarvis doctor` says Chrome is linked when browser control can't work · fixed 2026-12-12
+- **Seen:** 14:10 doctor: "Chrome linked to Open Browser Use: yes", 0 failures, while F389's link named an empty
+  test file and F390's default profile had no extension.
+- **Cause:** `firstrun.doctor_checks` checks only that the link names a file that exists (`obu.link_problem`).
+- **Fix:** with F389's stricter `link_problem`, also add "default profile has Open Browser Use" (warn, naming the
+  profiles that do).
+- **Files:** `jarvis/firstrun.py`, `jarvis/browser/obu.py`.
+- **Test:** doctor warns for a default profile without the extension, and for a link into a temporary folder.
+- **What changed:** doctor's line "Open Browser Use in your default profile" (warn, naming the profiles that have it), and F389's stricter link check.
+- **Test:** `test_macos_fixes.py` "the doctor warns when the default profile has no extension".
+
+### F392 — The mic can stay open with no limit (109 s recorded, with Jarvis's own voice in it) · fixed 2026-12-12 (Mac only)
+- **Seen:** 13:27:42 one recording of 109.35 s; it held Jarvis's own confirmation question ("say yes or no") and
+  went out as a garbled request; Groq gave no answer within 3 s. Later 17.2 s and 11.3 s for short commands: the
+  second press of the talk key is easy to miss.
+- **Cause:** the talk key is a toggle (press again to send, `hands/shortcuts.py`); `Conversation.talk` opens the
+  listener and nothing in `stt/listen.py` ends a recording by length or silence. Not Mac only.
+- **Fix:** a longest recording (about 30 s, a setting), then the turn is sent as if the key was pressed again, and
+  an end on long silence after speech (the hands-free silence check exists); while Jarvis is speaking a question,
+  its own voice is not recorded (the barge-in already stops speech on open). The web UI and the menu-bar icon show
+  the mic is open.
+- **Files:** `jarvis/services/conversation.py`, `jarvis/stt/listen.py`.
+- **Test:** a fake mic that never stops ends after the limit with one turn; silence after speech ends it sooner.
+- **What changed:** `controls.limit_listening`: on a Mac a recording ends by itself after 60 s, as a second press; never for dictation or a phone; Linux unchanged. Not done: ending on silence, and keeping Jarvis's own question out of an open mic.
+- **Test:** `test_macos_fixes.py` (3 tests).
+
+### F393 — On a Mac, an app on another desktop or minimised counts as not open · fixed 2026-12-12
+- **Seen (code):** `apps.windows_of` uses `desktop.windows()`, which on a Mac (`macos._all(hidden=False)`) keeps
+  only windows on screen. So "close X" says "X isn't open" for an app on another desktop, in full screen elsewhere
+  or minimised, and "open X" launches it again (for a minimised window `open -b` may show nothing: "didn't open a
+  window in 10 seconds", suspected). During the report no normal window was on screen from a terminal although
+  Terminal, Finder and Chrome had windows.
+- **Fix:** `windows_of` asks for every window (`hidden=True`) on a Mac, keeping only real windows of the app
+  (layer 0, a title or a real size, not the app's helper windows); `open_app` brings a minimised one back
+  (`focus` already un-minimises).
+- **Files:** `jarvis/hands/apps.py`, `jarvis/hands/macos.py`.
+- **Test:** a minimised Calculator is found by close and by open; open un-minimises it instead of launching.
+- **What changed:** on a Mac `apps.windows_of` also counts minimised windows and those on other desktops when none is on screen; a quit waits for every window to go.
+- **Test:** `test_macos_apps.py` "a minimised app is open and comes back instead of starting again".
+
+### F394 — On a Mac, opening an app that is already open needs Accessibility · fixed 2026-12-12
+- **Seen:** 13:28:59 "open Finder" failed: "I need the Accessibility permission"; the "close" after it never ran.
+  Worked once the permission was given (13:42:33, 3.5 s).
+- **Cause:** `apps._bring_forward` → `desktop.focus` → `macos._element` → `macos_input.need_access()`; `open -b`,
+  which needs no permission and brings an app forward too, is used only for an app with no window.
+- **Fix:** on a Mac without Accessibility, bring the app forward with `open -b <bundle id>` and check it is in
+  front; the permission is needed only for one window of several.
+- **Files:** `jarvis/hands/apps.py`.
+- **Test:** with Accessibility refused, opening an open app runs `open -b` and succeeds.
+- **What changed:** `apps._mac_forward`: the window is raised with Accessibility, else `open -b` brings the app forward (no permission); done once a window of the app is in front.
+- **Test:** `test_macos_apps.py` "without accessibility an open app comes forward with open -b".
+
+### F395 — `jarvis doctor` doesn't check the Mac's permissions · deferred (v1.45 part 7, set aside by the owner until the Mac runs well)
+- **Seen (code):** `firstrun.doctor_checks` treats "mouse control" as always fine on a Mac; Accessibility and Screen
+  Recording are never checked although `macos_input.ax_trusted()` and `macos._screen_trusted()` exist. Both were
+  off on the first run and only showed as failed actions (F394).
+- **Fix:** part 7 (plan 03-macos.md §1.3): doctor lines for Accessibility, Screen Recording, Microphone and
+  Automation, read from the Jarvis app (the permissions are the app's, not Terminal's), each with the System
+  Settings link. Could be pulled forward alone, small.
+
+### F396 — 210 tests fail on a Mac · fixed 2026-12-12 (on Linux; to confirm on a Mac)
+- **Seen:** `uv run pytest` on the Mac: 2023 passed, 210 failed, 30 skipped, the same in two runs (CI's Mac job runs
+  only `tests/test_macos*.py`, which pass).
+- **Causes (from each failure's first lines):**
+  - socket path too long (about 63 tests, more after them): `XDG_RUNTIME_DIR` is `tmp_path/run`, and a Mac's
+    pytest folder (`/private/var/folders/…/pytest-of-…/…`) makes `jarvis.sock` longer than 104 characters;
+  - the platform isn't pinned: tests reach the Mac code (`cmd+w` for `ctrl+w`, `caffeinate`, the Mac Chrome path,
+    `osascript`, "test guard: Mac program reached", the real Accessibility check);
+  - the real Mac leaks in: real Chrome profiles (F389), real apps (`/Applications` read for the app list, an app
+    "didn't open a window"), `/proc` missing.
+- **Fix:** in `tests/conftest.py`: pin `core.platform.system` to "linux", point `HOME` at the test's folder, and put
+  the runtime folder in a short temporary folder (`tempfile.mkdtemp(dir="/tmp")`); then run the suite on the Mac
+  again and treat what still fails as real bugs (look first at `test_share`, `test_handsfree`, `test_day`,
+  `test_no_lock`, `test_proactive`, `test_screen_agent`). Then CI's Mac job runs the whole suite.
+- **Files:** `tests/conftest.py`, `.github/workflows/tests.yml`.
+- **Test:** the whole suite on CI's Mac.
+- **What changed:** `tests/conftest.py _off_the_real_mac`: on a Mac, Linux pinned, a home folder and a short socket folder per test (`real_mac` tests left alone). CI's Mac job runs the whole suite as a report (continue-on-error) until it passes; then it becomes required.
+
+### F397 — A test can start the real Jarvis app on a Mac · fixed 2026-12-12
+- **Seen (code):** `test_firstrun.py::test_no_service_means_start_it_by_hand` reaches `firstrun._start`'s Mac branch,
+  which runs `open Jarvis.app` with a plain `subprocess.run`, outside the test guard (AGENTS.md §4, §6).
+- **Fix:** F396's pinned platform keeps the test off it; `_start` also opens the app through a module-level
+  `LAUNCH` the test setup blocks, as `reader.LAUNCH` is.
+- **Files:** `jarvis/firstrun.py`, `tests/conftest.py`.
+- **Test:** the first run on a fake Mac opens the app through the fake only.
+- **What changed:** `firstrun.OPEN_APP`, blocked by the test setup.
+- **Test:** `test_macos_launcher.py` "doctor and the wizard use the jarvis app on a mac".
+
+### F398 — "Play X on YouTube. Play Y on YouTube." became one search · deferred (not the Mac's own: it would change Arch too; the owner asked for Mac-only fixes this round)
+- **Seen:** 14:09:46 three "play … on YouTube" sentences in one turn matched `music.play` with all three as the query.
+- **Cause:** `_music` (`brain/fastpath/web_rules.py`) uses `play (.+?) (?:on|in|from) (youtube…)` with `fullmatch`
+  on the whole text, so the lazy group still swallows the earlier sentences; `_NOT_A_SONG` never sees "this song"
+  inside the longer text. Not Mac only.
+- **Fix:** a query holding another "play" or a sentence end is not a song: the rule returns None and Claude reads
+  the turn (it asks which one, or plays the first).
+- **Files:** `jarvis/brain/fastpath/web_rules.py`.
+- **Test:** the three-sentence turn doesn't match the rule; one sentence still does.
+- **What changed:** nothing yet.
+
+### F399 — A failed rule action is spoken with a raw web address and the profile name · deferred (partly fixed 2026-12-12)
+- **Seen:** 13:48 and 14:09 the rule path said "That didn't work: …" with the whole error: the Chrome Web Store
+  address and the profile's name. The Claude path worded the same failure properly.
+- **Fix:** the spoken failure drops web addresses and long ids (the full text stays in the log and the chat), and
+  says "the setup page is open in Chrome" instead.
+- **Files:** where the rule path words a failed action (`jarvis/services/conversation.py` / `actions/gate.py`).
+- **Test:** an action failing with an address is spoken without it.
+- **What changed:** the browser's refusal no longer carries the store's address (F390's change); other spoken failures still show the raw error, which is shared with Arch.
+
+### F400 — Speech can gap whenever making a sentence is slower than playing it · deferred (partly fixed 2026-12-12)
+- **Seen:** with Low Power Mode on, 3.3-7.8 s from reply text to the first sound and pauses between sentences
+  (benchmark: 11 s of audio took 17-34 s at 8 steps, 8-10 s at 4 steps with 2 threads). Fine after Low Power Mode
+  was turned off.
+- **Cause (code):** `tts/streamer.py` makes only one clause ahead; in `say_stream` a clause that arrives while one
+  is playing is made only after playback ends. `engine.pick` and `THREADS = 4` were tuned on a Ryzen and never
+  measure this machine; no synthesis time is logged.
+- **Fix:** keep making clauses while one plays (a small queue); log the time per clause; doctor warns on a Mac in
+  Low Power Mode (`pmset -g` `lowpowermode 1`) and suggests 4 steps.
+- **Files:** `jarvis/tts/streamer.py`, `jarvis/tts/engine.py`, `jarvis/firstrun.py`.
+- **Test:** a slow fake voice: the next clause is being made while the first plays.
+- **What changed:** doctor warns about Low Power Mode on a Mac (`firstrun._low_power_check`; test: `test_macos_fixes.py`). The voice streamer's one-clause lookahead is shared with Arch: waits for the owner.
+
+### F401 — The event loop still does file and process work · deferred (not the Mac's own: shared with Arch)
+- **Seen:** 13:20-13:35 (Low Power Mode on) 512 "loop was blocked" warnings, the longest 14.3 s; after the 14:08
+  restart 12, none over 146 ms. Most dumps show no Jarvis code (the process got no CPU), but these are real and in
+  the code: `config.get` reads and parses `config.toml` every time (`config.load`); a Keychain lookup runs
+  `security` as a process (`config._from_keyring`) from the listener's prewarm and the web settings command; the
+  WhatsApp community file is loaded in `realtime_checks`.
+- **Fix:** cache the parsed config by the file's change time; look keys up once (cached, cleared when one is set)
+  or in a thread; load the community file once per change.
+- **Files:** `jarvis/core/config.py`, `jarvis/stt/listen.py`, `jarvis/services/whatsapp.py`.
+- **Test:** many `config.get` calls read the file once; a changed file is read again.
+- **What changed:** nothing yet.
+
+### F402 — A question about the screen took 40 s · deferred (not the Mac's own: shared with Arch)
+- **Seen:** 14:08:46 "what's happening on my screen": acknowledged at 2.5 s, `screen.read` 8 s, `screen.describe` 7 s,
+  first reply text at 21.7 s, 40.5 s in all; reasoning was raised from low to medium for the turn. The answer was
+  right.
+- **Fix (to look at):** read and describe at once instead of one after the other, a smaller picture on a Retina
+  screen (it is 2x), and keep reasoning low for "what's on my screen".
+- **Files:** `jarvis/hands/screen.py`, `jarvis/brain/requests.py`, `jarvis/actions/` (screen actions).
+- **Test:** timing in `usertests/macos.py --live`; a unit test that read and describe run together.
+- **What changed:** nothing yet.
+
+### F403 — An English command was heard as Hindi · deferred (not the Mac's own: shared with Arch)
+- **Seen:** 13:29:08 the cloud heard "open finder close finder", Groq heard Hindi words before it and was preferred
+  ("Groq heard hindi; the cloud only knows English"); the same choice at 13:43:08 and 13:48:26.
+- **Fix:** when the cloud's English text is a full known command (a rule matches it) and Groq's adds only a few
+  words around it, prefer the cloud.
+- **Files:** `jarvis/stt/` (the referee).
+- **Test:** the two texts above pick the cloud's.
+- **What changed:** nothing yet.
+
+### F404 — The web UI's Chrome and your Chrome have the same bundle id · deferred (suspected; needs a check on the tester's Mac, owner's call 2026-12-12)
+- **Seen (code):** the web UI and the reader run as a second Chrome (`com.google.Chrome`, its own profile folder).
+  "Open Chrome" (`open -b`) or "close Chrome" (AppleScript quit by bundle id) may reach that one instead of yours.
+- **Check:** with only the web UI open, say "open Chrome" and "close Chrome"; the web UI must stay.
+- **Fix if seen:** on a Mac, never quit by bundle id while Jarvis's own Chrome runs (close your Chrome's windows
+  instead), and open your Chrome by its app path.
+- **Files:** `jarvis/hands/apps.py`, `jarvis/hands/macos_apps.py`.
+
+### F405 — "notification log unavailable: dbus-monitor isn't installed" at every start on a Mac · fixed 2026-12-12
+- **Seen:** every start. Reading notifications is a Linux feature (`actions/inbox.py`, `dbus-monitor`); the Mac plan
+  says nothing about it.
+- **Fix:** on a Mac say once that reading notifications isn't available there (no warning at every start), and add
+  it to the plan's limits (§9).
+- **Files:** `jarvis/actions/inbox.py`, `docs/planning/platforms/03-macos.md`.
+- **Test:** on a fake Mac the notification log isn't started and logs no warning.
+- **What changed:** `inbox.start` on a Mac logs once that reading notifications isn't possible there (macOS allows no app to) and starts nothing; added to the plan's limits.
+- **Test:** `test_macos_fixes.py` "the notification log isnt started on a mac".
+
+### F414 — The hover bot never showed on a Mac · fixed 2026-12-12
+- **Seen:** the owner, 12-12: no character on the Mac's desktop.
+- **Cause:** the hover bot is a Quickshell program, which needs Wayland; `main.py` starts it only where
+  `desktop.can("overlay")`.
+- **What changed (D306):** `macos/companion/` runs the same character files with PySide6 (Mac only) in two floating
+  windows; `main.mac_companion` starts it, and its windows are Jarvis's own (`macos.OWN_PIDS`).
+- **Test:** `test_macos_fixes.py` (its place, its start, and the real QML offscreen where PySide6 is installed);
+  live: `usertests/macos.py --live`, step hover bot.
+
+## FROM THE OWNER, 2026-12-12 morning (the first Mac run's setup, fixed the same day)
+
+### F406 — `uv` picked Python 3.15, which has no onnxruntime · fixed 2026-12-12
+- **What changed:** `requires-python = ">=3.13,<3.15"` in `pyproject.toml`, and `uv.lock` again.
+
+### F407 — The daemon crashed on a Mac: `time.CLOCK_BOOTTIME` is Linux only · fixed 2026-12-12
+- **What changed:** `main.BOOT_CLOCK` falls back to `CLOCK_MONOTONIC`; CI's Mac job starts and stops the daemon and
+  checks exit code 0 and no traceback. Test: `test_macos_launcher.py` "the boot clock".
+
+### F408 — The testers' report failed: "'macos' is not a package" · fixed 2026-12-12
+- **Cause:** `usertests/macos.py` hid the `macos/` folder. **What changed:** `macos/__init__.py` and
+  `macos/launcher/__init__.py`.
+
+### F409 — The Jarvis app had no icon · fixed 2026-12-12
+- **What changed:** `macos/launcher/icon.png` (the arc reactor) becomes `AppIcon.icns` when the app is built.
+
+### F410 — No Jarvis icon in the menu bar · fixed 2026-12-12
+- **Cause:** the icon was made (launcher.log) but hidden beside the notch / by macOS 26's menu bar settings.
+  **What changed:** opening Jarvis again shows its menu at the pointer (`applicationShouldHandleReopen`).
+
+### F411 — The first run said `jarvis ui` and Super+Z, and doctor failed "Linux" on a Mac · fixed 2026-12-12
+- **What changed:** Mac wording in the first run (Cmd+Option+Z, the menu's Open the web UI, `run.py ui`); doctor
+  skips the Wayland, Hyprland and PipeWire lines and says "system kind".
+
+### F412 — The web UI showed Hyprland's shortcut names on a Mac · fixed 2026-12-12
+- **What changed:** shortcuts are shown and recorded the Mac's way (`shortcuts.shown`, `talk_key`), and the Mac's
+  default is Cmd+Option (D305).
+
+### F413 — The web UI didn't open from the Jarvis menu · fixed 2026-12-12 (works in the later run; cause not confirmed)
+- **What changed:** the open is logged and Chrome's errors go to `~/Library/Logs/Jarvis/ui-chrome.log`. If it comes
+  back, that log says why.
+
 ## FROM THE OWNER, 2026-12-12 00:06 (WhatsApp replies that miss the conversation)
 
 ### F385 — Replies by themselves miss what the conversation is about · fixed 2026-12-12

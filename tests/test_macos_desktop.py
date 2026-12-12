@@ -245,6 +245,7 @@ def test_clicks_the_wheel_and_the_pointer(mac):
 
 # ---------- on a real Mac only (GitHub's macos-latest runner) ----------
 
+@pytest.mark.real_mac
 @pytest.mark.skipif(sys.platform != "darwin", reason="needs a real Mac and PyObjC")
 def test_the_real_mac_answers(monkeypatch):
     """The real PyObjC calls run: screens, windows (titles may be empty without Screen Recording), the pointer and

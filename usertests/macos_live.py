@@ -254,12 +254,12 @@ def step_app():
 
 def step_out_of_sight():
     """Calculator opens minimised, out of sight (how WhatsApp opens when Jarvis starts on a Mac), then quits."""
-    from jarvis.hands import apps
+    from jarvis.hands import apps, desktop
 
     app = apps.find("calculator")
     said = apps.open_app(app, "5", quiet=True)
     try:
-        if apps.windows_of(app):
+        if any(app.owns(w) for w in desktop.windows()):  # on screen only (windows_of counts minimised ones, F393)
             raise AssertionError("its window is on the screen")
         return said
     finally:
@@ -299,6 +299,57 @@ def step_reader():
     return "opened, found as Jarvis's own, closed"
 
 
+def step_finder():
+    """F388: "close Finder" closes a Finder window and leaves Finder running (it was quit before)."""
+    from jarvis.hands import apps, desktop
+
+    subprocess.run(["open", str(Path.home())], check=False)  # a Finder window of your home folder
+    time.sleep(1.5)
+    finder = apps.find("finder")
+    said = apps.close_app(finder)
+    time.sleep(1)
+    if subprocess.run(["pgrep", "-x", "Finder"], capture_output=True, check=False).returncode != 0:
+        raise AssertionError("Finder isn't running any more")
+    if any(finder.owns(w) for w in desktop.windows()):
+        raise AssertionError("a Finder window is still on the screen")
+    return said
+
+
+def step_hover_bot():
+    """D306: the hover bot (Jarvis's character) shows as Jarvis's own window. With Jarvis running it is already
+    there; otherwise it is started for a few seconds, greyed out (Jarvis is off), then closed."""
+    import os
+    import sys
+
+    from jarvis.hands import desktop, macos
+    from jarvis.ipc import socket as ipc
+
+    def shown():
+        """The hover bot's windows Jarvis can see."""
+        return [w for w in desktop.own_windows() if w.app == macos.COMPANION_APP]
+
+    started = None
+    if not shown():
+        script = Path(__file__).resolve().parents[1] / "macos" / "companion" / "companion.py"
+        env = {**os.environ, "JARVIS_SOCKET": str(ipc.socket_path())}
+        started = subprocess.Popen([sys.executable, str(script)], env=env)
+        macos.OWN_PIDS.add(started.pid)
+    try:
+        for _ in range(20):
+            time.sleep(0.5)
+            if shown():
+                break
+        else:
+            raise AssertionError("no hover bot window was found (is PySide6 installed? python setup.py)")
+        if any(w.app == macos.COMPANION_APP for w in desktop.windows()):
+            raise AssertionError("the hover bot is listed among your windows (it would be counted or closed)")
+        time.sleep(3)  # time to look at it
+        return "shown, found as Jarvis's own"
+    finally:
+        if started is not None:
+            started.terminate()
+
+
 # (step, what you should see, needs a second yes: it disconnects or locks)
 STEPS = [(step_clipboard, "", False), (step_typing, "the line appeared in TextEdit, then became a single x", False),
          (step_windows, "TextEdit filled the screen, came back, moved, went to the Dock and came back", False),
@@ -314,4 +365,6 @@ STEPS = [(step_clipboard, "", False), (step_typing, "the line appeared in TextEd
          (step_app, "Calculator opened and then quit (gone from the Dock)", False),
          (step_out_of_sight, "Calculator appeared only in the Dock, minimised, then quit", False),
          (step_area, "Preview shows the box you dragged", False),
-         (step_reader, "a small window titled Jarvis answer opened and closed", False)]
+         (step_reader, "a small window titled Jarvis answer opened and closed", False),
+         (step_finder, "a Finder window opened and closed; Finder stayed in the Dock, running", False),
+         (step_hover_bot, "Jarvis's character floated at the bottom right (grey if Jarvis is off)", False)]

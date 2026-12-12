@@ -2,6 +2,9 @@
 and no test can touch your desktop: every hands/ path (programs, Hyprland, uinput) is blocked."""
 
 import os
+import shutil
+import sys
+import tempfile
 import time
 
 import pytest
@@ -16,10 +19,12 @@ def pytest_configure(config):
 
 
 @pytest.fixture(autouse=True)
-def temp_jarvis_home(tmp_path, monkeypatch):
+def temp_jarvis_home(tmp_path, monkeypatch, request):
     home = tmp_path / "jarvis-home"
     monkeypatch.setenv("JARVIS_HOME", str(home))
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "run"))
+    if sys.platform == "darwin" and "real_mac" not in request.keywords:  # real_mac: the few that read the real Mac
+        _off_the_real_mac(tmp_path, monkeypatch, request)
     # installed apps are read from here, so tests see the same (empty) app list on every machine
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("XDG_DATA_DIRS", str(tmp_path / "data-dirs"))
@@ -108,8 +113,6 @@ def temp_jarvis_home(tmp_path, monkeypatch):
     whatsapp_sort.ME["names"] = set()
     orchestrator._STATE["focus"].clear()
     # F126's Hindi words heard lately are module state: one test's words must never reach another's voice
-    import sys
-
     from jarvis.stt import whisper
 
     whisper.HEARD.clear()
@@ -120,6 +123,22 @@ def temp_jarvis_home(tmp_path, monkeypatch):
     day.forget_loaded()  # v1.35: today's totals belong to the previous test's data folder
     day.LAST_SAID.update(kind="", at=0.0)  # and so does the last nudge ("not now")
     return home
+
+
+def _off_the_real_mac(tmp_path, monkeypatch, request) -> None:
+    """F389/F396 (12-12, the first Mac run): on a Mac the tests reached the real machine. The XDG folders above are
+    read only on Linux, so Chrome's real link to Open Browser Use was overwritten, the real apps and profiles were
+    read, and 210 tests failed. Every test runs as on Linux (the Mac tests set "macos" themselves, with their own
+    fakes), with a home folder of its own. Linux is untouched: this runs only on a Mac."""
+    from jarvis.core import platform
+
+    monkeypatch.setattr(platform, "system", lambda: "linux")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))  # Path.home(): ~/Library, ~/Applications, Chrome's folder
+    # a Mac's pytest folder (/private/var/folders/…/pytest-of-…/…) makes jarvis.sock longer than the 104 characters
+    # a socket's path may have; a short folder of the test's own instead
+    run = tempfile.mkdtemp(prefix="jt", dir="/tmp")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", run)
+    request.addfinalizer(lambda: shutil.rmtree(run, ignore_errors=True))
 
 
 @pytest.fixture(autouse=True)
@@ -174,6 +193,12 @@ def no_desktop(monkeypatch):
         """The answer reader is a real browser window (D214): never opened by a test."""
         raise tools.Unavailable("tests never open the answer reader")
     monkeypatch.setattr(reader, "LAUNCH", no_window)
+    from jarvis import firstrun
+
+    def no_app(args, **kwargs):
+        """F397: the first run opens the Jarvis app on a Mac: never from a test."""
+        raise tools.Unavailable("tests never open the Jarvis app")
+    monkeypatch.setattr(firstrun, "OPEN_APP", no_app)
     yield
     timers.stop()  # a test that started timers must not leave countdown threads behind
     # a Conversation registers these hooks; one left over would point at a finished test's event loop

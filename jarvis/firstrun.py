@@ -35,6 +35,32 @@ PORTALS = Path("/usr/share/xdg-desktop-portal/portals")  # one <name>.portal fil
 
 # ---------- doctor ----------
 
+def _default_profile_check(add, profiles) -> None:
+    """F391 (12-12, a Mac): the profile Jarvis uses when you name none must have Open Browser Use, or every web
+    request fails there. Says which profiles have it (F390 uses one of them instead, saying so)."""
+    chosen = profiles.default()
+    if chosen is None:
+        return  # no Chrome profiles at all: the lines above already say browser control is unavailable
+    having = [p.name for p in profiles.every() if p.browser == "chrome" and p.obu]
+    detail = "yes" if chosen.obu else (f"{chosen.name} doesn't have it; " + (
+        f"these do: {', '.join(having)}" if having else "install it from the Chrome Web Store"))
+    add(chosen.obu, f"Open Browser Use in your default profile ({chosen.name})", detail, WARN)
+
+
+def _low_power_check(add) -> None:
+    """F400 (12-12, a Mac): with Low Power Mode on, speech came 3-8 s late with pauses between sentences, and the
+    event loop froze for up to 14 s. `pmset -g` says "lowpowermode 1" while it is on."""
+    from jarvis.hands import tools
+
+    try:
+        settings = tools.read(["pmset", "-g"], timeout=5)  # through tools: the tests' guard sees it
+    except (tools.Unavailable, RuntimeError, OSError):
+        return
+    on = any(line.split() == ["lowpowermode", "1"] for line in settings.splitlines())
+    add(not on, "Low Power Mode", "on: speech will be slow and pause between sentences; turn it off in System "
+        "Settings > Battery, or set voice steps to 4 in Settings" if on else "off", WARN)
+
+
 def doctor_checks() -> list[tuple[str, str, str]]:
     """Every check as (status, what, detail). Used by `doctor`, the first-run wizard and the usertest."""
     checks = []
@@ -79,6 +105,8 @@ def doctor_checks() -> list[tuple[str, str, str]]:
         add(where is not None, f"tool {name}", where or f"missing (needed from {step}): {fix}", WARN)
     if not mac:  # D305: on a Mac the Jarvis app shows notifications
         _notification_check(add)
+    else:
+        _low_power_check(add)
     from jarvis.browser import obu  # v1.20: browser control needs Open Browser Use (setup.py installs it)
 
     try:
@@ -88,6 +116,8 @@ def doctor_checks() -> list[tuple[str, str, str]]:
     problem = obu.link_problem()  # F363: a link to a missing program blocks every profile
     add(not problem, "Chrome linked to Open Browser Use", problem or "yes", WARN)
     from jarvis.browser import profiles  # F95: OBU's WebMCP scripts load into every page unless switched off
+
+    _default_profile_check(add, profiles)
 
     for profile in [p for p in profiles.every() if p.obu]:
         off = profiles.webmcp_off(profile)
@@ -535,6 +565,9 @@ def _safety(ask, secret) -> bool:
     return True
 
 
+OPEN_APP = subprocess.run  # F397: opens the Jarvis app on a Mac; the test setup blocks it, so no test starts it
+
+
 def _start(ask, secret) -> bool:
     """Start Jarvis as the service (and at every login); without one, say how to start it. On a Mac: open the
     Jarvis app, which starts Jarvis and starts itself at every login (D305)."""
@@ -544,7 +577,7 @@ def _start(ask, secret) -> bool:
         if not build.APP.exists():
             print("  The Jarvis app isn't built yet: python setup.py --launcher, then open it from ~/Applications.")
             return False
-        subprocess.run(["open", str(build.APP)], capture_output=True, timeout=30, check=False)
+        OPEN_APP(["open", str(build.APP)], capture_output=True, timeout=30, check=False)
         print("  Jarvis is starting from its menu-bar icon, and starts with every login (switch that in its menu).")
         return True
     unit = Path.home() / ".config" / "systemd" / "user" / "jarvis.service"

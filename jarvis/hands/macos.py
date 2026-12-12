@@ -36,6 +36,9 @@ NEAR_PT = 3  # a window's box from the window server and from Accessibility may 
 MIN_SIZE_PT = 20  # smaller windows at the normal level are helpers (a tooltip, a hidden sheet), never targets
 SAVED_BOX: dict = {}  # window address -> its box before maximize, so a second maximize puts it back
 UI_PIDS: dict[int, bool] = {}  # a Chrome process -> is it the web UI's own Chrome? (asked once per process)
+# D306: the hover bot's process (macos/companion/companion.py, started by main.py): its windows are Jarvis's own
+OWN_PIDS: set[int] = set()
+COMPANION_APP = "jarvis.companion"
 UI_APP = "jarvis.ui"  # the web UI's windows on a Mac ("jarvis" in it makes them Jarvis's own, desktop.OWN_CLASSES)
 READER_TITLE = "Jarvis answer"  # the reader page's title (ui/web/reader.html)
 
@@ -62,7 +65,9 @@ def _window(info: dict, recent: int) -> Window:
 def _own_name(app: str, pid: int, title: str) -> str:
     """The app name a window is listed under: Linux's names for Jarvis's own Chrome windows (the reader by its
     title; without the Screen Recording permission there is no title, so it counts as the web UI, still Jarvis's
-    own), the bundle id for every other window."""
+    own), the hover bot's windows by its process (D306), the bundle id for every other window."""
+    if pid in OWN_PIDS:
+        return COMPANION_APP
     if not any(name in app.lower() for name in ("chrome", "chromium", "brave")):
         return app
     if pid not in UI_PIDS:
@@ -234,7 +239,7 @@ def hide_scratchpad() -> bool:
 
 
 def overlay_layers(prefix: str) -> list[dict]:
-    """No overlay layers on a Mac (the companion lives in the menu bar there)."""
+    """No overlay layers on a Mac: the hover bot is two plain windows there (D306), marked by OWN_PIDS."""
     return []
 
 
