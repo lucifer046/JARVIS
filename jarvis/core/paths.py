@@ -66,6 +66,12 @@ def browser_dir(browser: str = "chrome") -> Path:
     return Path(config_home) / BROWSER_FOLDERS["linux"][browser]
 
 
+def ui_chrome_dir() -> Path:
+    """The web UI's own small Chrome profile (D250), in the cache folder. Its windows are Jarvis's own: on a Mac
+    (P3) they are told apart from your Chrome's by this folder on their program's command line."""
+    return folder("cache") / "ui-chrome"
+
+
 def hosts_dir(browser: str = "chrome") -> Path:
     """Where a browser reads the link files for the programs its extensions may start (native messaging hosts)."""
     return browser_dir(browser) / "NativeMessagingHosts"

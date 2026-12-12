@@ -11,9 +11,11 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
   changes for you. `python run.py doctor` now also says which system and desktop Jarvis found.
 
 ### Added
-- **macOS beta, for testers only.** Jarvis on macOS is being built and is not tested on a real Mac yet; Jarvis itself
-  doesn't run there yet. Testers can check the macOS parts built so far (windows, typing, the screen, volume, music,
-  brightness, Wi-Fi, Bluetooth and more) from a separate branch with `usertests/macos.py` and send back a report.
+- **macOS beta, for testers only.** Jarvis on macOS is being built and is not tested on a real Mac yet. Jarvis can
+  now run on a Mac through its own menu-bar app (it starts Jarvis, keeps its permissions, and has Talk, the web UI
+  and the reader in its menu; talk with Control+Option+Z), installed by hand from the README for now. Testers can check the macOS parts built so far (windows, typing, the screen, volume, music,
+  brightness, Wi-Fi, Bluetooth, opening and quitting apps, Jarvis's window in Chrome, screenshots of an area and
+  more) from a separate branch with `usertests/macos.py` and send back a report.
   The steps are in the README and on the website's Install page.
 - **WhatsApp replies sound like you.** Jarvis learns from the messages you type yourself: small or capital letters,
   the dots at the end, which emojis you use, how you spell Hinglish words. Replies come in the language of the

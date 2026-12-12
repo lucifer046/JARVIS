@@ -21,9 +21,12 @@ from jarvis.whatsapp import community
 
 
 def whatsapp_window_open() -> bool:
-    """Is the WhatsApp web app's window open anywhere (any workspace, minimized too)? False without Hyprland."""
+    """Is the WhatsApp web app's window open anywhere (any workspace, minimized too)? False without Hyprland.
+    On a Mac (P3) the web app is a bundle of its own (com.google.Chrome.app.<id>), named in its window's title."""
     try:
-        return any("web.whatsapp.com" in w.app.lower() for w in desktop.windows(hidden=True))
+        return any("web.whatsapp.com" in w.app.lower() or
+                   (w.app.lower().startswith("com.google.chrome.app.") and "whatsapp" in w.title.lower())
+                   for w in desktop.windows(hidden=True))
     except (hand_tools.Unavailable, RuntimeError, OSError):
         return False
 

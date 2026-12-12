@@ -14,6 +14,9 @@ A Mac has no public way to list Spaces or move a window to one (§3): workspaces
 presses Ctrl+3 (Mission Control's "Switch to Desktop 3", when you switched those shortcuts on), and the hidden
 "special:" workspaces Hyprland uses for minimising become a real minimise.
 Accessibility (keys, clicks, windows) and Screen Recording (titles, pictures) are permissions you give once.
+Jarvis's own windows (the web UI and the answer reader, part 4) are Chrome app windows of the UI's own Chrome
+profile (D250): they are recognised by that profile on their process's command line and given the names they have
+on Linux, so the rest of Jarvis never closes, counts or moves them.
 
 Every call into macOS sits in the small functions at the end of this file ("the Mac's own calls"); the tests
 replace them, so this file is tested on any machine (tests/test_macos_desktop.py) and for real on GitHub's Mac.
@@ -22,8 +25,9 @@ replace them, so this file is tested on any machine (tests/test_macos_desktop.py
 import os
 import tempfile
 
+from jarvis.core import paths
 from jarvis.hands import macos_input, tools
-from jarvis.hands.desktop import Window
+from jarvis.hands.desktop import READER_CLASS, Window
 
 # what the Mac lacks of desktop.FEATURES (§2, §3): no Spaces to list or move windows to, no overlays above apps, no
 # picker for screen shares, and no public way to set Night Shift, Focus, power modes or the exact brightness
@@ -31,6 +35,9 @@ CAN: set[str] = set()
 NEAR_PT = 3  # a window's box from the window server and from Accessibility may differ by a point or two
 MIN_SIZE_PT = 20  # smaller windows at the normal level are helpers (a tooltip, a hidden sheet), never targets
 SAVED_BOX: dict = {}  # window address -> its box before maximize, so a second maximize puts it back
+UI_PIDS: dict[int, bool] = {}  # a Chrome process -> is it the web UI's own Chrome? (asked once per process)
+UI_APP = "jarvis.ui"  # the web UI's windows on a Mac ("jarvis" in it makes them Jarvis's own, desktop.OWN_CLASSES)
+READER_TITLE = "Jarvis answer"  # the reader page's title (ui/web/reader.html)
 
 
 # ---------- windows ----------
@@ -47,8 +54,24 @@ def available() -> bool:
 
 def _window(info: dict, recent: int) -> Window:
     """A Window from one entry of _window_list(). Every Mac window floats; workspaces have no names here."""
-    return Window(str(info["id"]), info["app"], info["title"], "", True, 0, False, recent,
+    app = _own_name(info["app"], int(info["pid"]), info["title"])
+    return Window(str(info["id"]), app, info["title"], "", True, 0, False, recent,
                   tuple(int(v) for v in info["box"]), int(info["pid"]), str(info["id"]))
+
+
+def _own_name(app: str, pid: int, title: str) -> str:
+    """The app name a window is listed under: Linux's names for Jarvis's own Chrome windows (the reader by its
+    title; without the Screen Recording permission there is no title, so it counts as the web UI, still Jarvis's
+    own), the bundle id for every other window."""
+    if not any(name in app.lower() for name in ("chrome", "chromium", "brave")):
+        return app
+    if pid not in UI_PIDS:
+        if len(UI_PIDS) > 200:  # processes come and go all day: forget the old ones now and then
+            UI_PIDS.clear()
+        UI_PIDS[pid] = f"--user-data-dir={paths.ui_chrome_dir()}" in _command_of(pid)
+    if not UI_PIDS[pid]:
+        return app
+    return READER_CLASS if title.startswith(READER_TITLE) else UI_APP
 
 
 def _all(hidden: bool) -> list[Window]:
@@ -75,7 +98,7 @@ def find(address: str) -> Window | None:
 
 
 def own_windows() -> list[Window]:
-    """Jarvis's own windows (none today: the launcher lives in the menu bar; the reader comes in part 4)."""
+    """Jarvis's own windows: the web UI and the answer reader (the launcher lives in the menu bar)."""
     return [w for w in _all(True) if w.own]
 
 
@@ -307,9 +330,17 @@ def permissions() -> dict:
 
 
 def pick_area() -> tuple:
-    """Dragging a box to choose an area isn't available on a Mac yet (screencapture's own picker returns a picture,
-    not the box)."""
-    raise tools.Unavailable("choosing an area isn't available on a Mac yet; ask for the screen or a window")
+    """A box can't be chosen on its own on a Mac: screencapture's picker gives the picture, never the box
+    (a screenshot of an area you choose uses screenshot_picked instead)."""
+    raise tools.Unavailable("choosing an area isn't available on a Mac; ask for a screenshot of an area instead")
+
+
+def screenshot_picked(file) -> None:
+    """You drag a box with macOS's own crosshair (Escape cancels: RuntimeError) and its picture is saved in `file`
+    as PNG, at the screen's own scale. A change: a dry run only records it."""
+    tools.change(["screencapture", "-i", "-s", "-x", "-t", "png", str(file)], timeout=60)
+    if tools.DRY_RUN is None and not os.path.exists(file):  # Escape writes nothing; so does a missing permission
+        raise RuntimeError("no area was chosen (cancelled, or Jarvis lacks the Screen Recording permission)")
 
 
 # ---------- the pointer (clicks, the wheel and keys: hands/macos_input.py, used by keymouse) ----------
@@ -351,6 +382,14 @@ def _window_list(everything: bool) -> list[dict]:
                       "box": (bounds.get("X", 0), bounds.get("Y", 0), bounds.get("Width", 0), bounds.get("Height", 0)),
                       "layer": int(info.get("kCGWindowLayer", 0)), "onscreen": bool(info.get("kCGWindowIsOnscreen"))})
     return found
+
+
+def _command_of(pid: int) -> str:
+    """A process's command line ('' when it is gone or can't be read)."""
+    try:
+        return tools.read(["ps", "-o", "command=", "-p", str(pid)], timeout=3)
+    except (RuntimeError, tools.Unavailable, OSError):
+        return ""
 
 
 def _front_pid() -> int:

@@ -31,7 +31,9 @@ from jarvis.browser import obu, profiles
 from jarvis.core import config, paths
 from jarvis.hands import desktop, media, tools
 
-CHROME = ("google-chrome", "google-chrome-stable")  # a normal Chrome window's class, whatever its profile
+# a normal Chrome window's class, whatever its profile; on a Mac (P3) Chrome's bundle id, lower case
+CHROME = ("google-chrome", "google-chrome-stable", "com.google.chrome")
+MAC_WEB_APP = "com.google.chrome.app."  # a Mac's installed web app (WhatsApp) is a bundle of its own: …app.<id>
 CHROME_TITLE = " - Google Chrome"  # Chrome ends every window title with this
 READER = "Answer reader"  # the reader's name in the totals (F280)
 _LOOK: dict = {"key": None, "seen": None}  # the last Chrome window looked up, reused while it doesn't change
@@ -137,6 +139,8 @@ def _app_name(window: desktop.Window, site: str) -> str:
     """A short name for the totals: 'Chrome', 'Code', 'Claude' (com.anthropic.Claude) or a web app's site."""
     if window.app.lower() in CHROME:
         return "Chrome"
+    if window.app.lower().startswith(MAC_WEB_APP):  # its bundle id ends in a random id: the title names it
+        return site or window.title[:30] or "Chrome app"
     return site or window.app.split(".")[-1]
 
 

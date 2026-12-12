@@ -464,6 +464,11 @@ def screenshot_window(ident: str, file, scale: float | None = None, fmt: str = "
     tools.read([*args, "-t", fmt, *(["-q", str(quality)] if quality else []), str(file)], timeout=10)
 
 
+def screenshot_picked(file) -> None:
+    """You drag a box (slurp) and its picture is saved in `file` at the screen's own scale. Escape: RuntimeError."""
+    screenshot(pick_area(), file, None, None, saving=True)
+
+
 def pick_area() -> tuple:
     """Let you drag a box on the screen (slurp); (x, y, width, height). Escape cancels: RuntimeError."""
     found = tools.read(["slurp"], timeout=60).strip()

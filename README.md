@@ -242,14 +242,18 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale
 
 > [!WARNING]
 > **Beta, under testing, not for daily use.** Jarvis on macOS is being built now (step v1.45) and has **not been
-> tested on a real Mac yet**: everything so far was checked only on a fake Mac in the automated tests. Jarvis itself
-> (voice, the brain, the desktop character) does **not** run on a Mac yet. If you install this, it is only to test
-> the macOS parts built so far and send back a report. Use a Mac you don't mind testing on; every step that changes
-> something asks first and puts it back.
+> tested on a real Mac yet**: everything so far was checked only on a fake Mac in the automated tests and on
+> GitHub's Mac. Jarvis can now run on a Mac through its own menu-bar app, but nobody has started it there yet: the
+> first tester's run is the first real one, and failures are expected. Use a Mac you don't mind testing on. There
+> are two tests: **A**, a 20-minute check of the Mac parts that changes nothing it doesn't put back, and **B**,
+> running Jarvis itself.
+
+### A. Check the Mac parts (about 20 minutes)
 
 **What is tested now:** the Mac's own folders and tools, windows (focus, move, maximize, minimise), typing in any
 language, the pointer, pictures of the screen, volume, music players, brightness, Wi-Fi, Bluetooth, the screen lock
-and the battery, memory and other numbers. About 15 minutes, all from Terminal.
+and the battery, memory and other numbers; opening and quitting apps, Jarvis's own window in Chrome, and a screenshot
+of an area you drag. About 20 minutes, all from Terminal.
 
 **You'll need:** a Mac with macOS 13 or newer and [Homebrew](https://brew.sh).
 
@@ -268,7 +272,8 @@ and the battery, memory and other numbers. About 15 minutes, all from Terminal.
 4. Give Terminal two permissions: System Settings → Privacy & Security → **Accessibility** and **Screen Recording**:
    switch **Terminal** on. Quit Terminal, open it again, `cd jarvis-test`, and run the report again.
 5. The live steps: each says what it will do and asks first, checks itself, asks what you saw, and puts everything
-   back. Wi-Fi off, Bluetooth off and the screen lock ask twice; skip any you don't want. Type `q` to stop.
+   back. Wi-Fi off, Bluetooth off and the screen lock ask twice; skip any you don't want. When macOS asks whether
+   Terminal may control Calculator or TextEdit, allow it. The last step needs Google Chrome. Type `q` to stop.
    ```bash
    uv run python usertests/macos.py --live
    ```
@@ -279,7 +284,53 @@ and the battery, memory and other numbers. About 15 minutes, all from Terminal.
 
 **Check:** the report's lines say PASS, or SKIP for a permission you didn't give. A FAIL is a real finding: its line
 has the error. The full plan and what works where:
-[macOS plan](https://github.com/lucifer046/JARVIS/blob/platforms-macos/docs/planning/platforms/03-macos.md#88-testing-parts-1-3-now-before-the-installer-2026-12-12).
+[macOS plan](https://github.com/lucifer046/JARVIS/blob/platforms-macos/docs/planning/platforms/03-macos.md#88-testing-parts-1-4-now-before-the-installer-2026-12-12).
+
+### B. Run Jarvis itself (about 30 minutes, plus downloads)
+
+This is a real install: Jarvis keeps its data in `~/.jarvis` until you remove it (step 8). The one-command
+installer for a Mac comes later, so it is done by hand. You'll also need Google Chrome, a microphone (headphones
+are best), your own [Claude Code](#step-1-claude-code-the-brain) sign-in and the two free
+[hearing keys](#step-2-the-assemblyai-and-groq-keys).
+
+1. The tools (the first line is Apple's Command Line Tools, which build the Jarvis app):
+   ```bash
+   xcode-select --install
+   ```
+   ```bash
+   brew install uv git node tesseract blueutil switchaudio-osx
+   ```
+2. Claude Code, signed in (check: `claude -p "say hello"` answers):
+   ```bash
+   curl -fsSL https://claude.ai/install.sh | bash
+   ```
+3. The code (already cloned for A: `cd jarvis-test && git pull` instead):
+   ```bash
+   git clone -b platforms-macos https://github.com/lucifer046/JARVIS.git jarvis-test && cd jarvis-test
+   ```
+4. Set up: libraries, the web UI, the voice and the **Jarvis app** in `~/Applications`. macOS asks for your login
+   password once (to trust Jarvis's own signing certificate) and may ask whether codesign may use its key: click
+   **Always Allow**.
+   ```bash
+   uv run python setup.py
+   ```
+5. Your keys, your name, the voice and the safety level (keep it at **ask**); the last step opens Jarvis:
+   ```bash
+   uv run python run.py first-run
+   ```
+6. Jarvis is a round icon in the menu bar; it starts at every login (untick "Start at login" in its menu to stop
+   that). In System Settings → Privacy & Security, add **Jarvis** under **Accessibility** and **Screen Recording**
+   with **+** and switch it on, then **Quit Jarvis** from its menu and open it again from Applications. The
+   microphone is asked the first time you talk.
+7. Try it: the menu's **Open the web UI** → Chat: *"what time is it"*, *"open calculator"*, *"close calculator"*,
+   *"volume 30"*, *"what's on my screen"*, *"remind me in 1 minute to stretch"*. Then talk: **Control+Option+Z**,
+   speak, Control+Option+Z again (on a Mac, "Super" in Jarvis's shortcuts is Control+Option).
+8. Report and clean up: run `uv run python usertests/macos.py --report` and open a
+   [GitHub issue](https://github.com/lucifer046/JARVIS/issues) titled "macOS test" with `macos-report.txt` and
+   which of step 7 worked. Every step, the logs to look at and how to remove everything:
+   [running Jarvis on a Mac](https://github.com/lucifer046/JARVIS/blob/platforms-macos/docs/planning/platforms/03-macos.md#89-running-jarvis-itself-on-a-mac-beta-testers-from-part-5-2026-12-12).
+
+**Check:** the menu says *Jarvis: idle* once it has started, and a typed *"what time is it"* gets a spoken answer.
 
 ## Starting, stopping, updating and uninstalling
 

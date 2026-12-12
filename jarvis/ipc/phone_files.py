@@ -23,8 +23,8 @@ from aiohttp import web
 
 from jarvis.actions import file_edit, files
 from jarvis.actions.registry import Action
-from jarvis.core import config, log, paths
-from jarvis.hands import screen, tools
+from jarvis.core import config, log, paths, platform
+from jarvis.hands import macos_system, screen, tools
 from jarvis.ipc import devices
 from jarvis.ipc.web import read_json
 
@@ -180,6 +180,9 @@ def routes(server) -> list:
 def _tell_pc() -> None:
     """A desktop notification: your phone is looking at the screen (missing notify-send: the event is enough)."""
     try:
+        if platform.system() == "macos":  # D305: shown by the Jarvis app
+            macos_system.notify("Jarvis", "Your phone is viewing the screen")
+            return
         tools.change(["notify-send", "Jarvis", "Your phone is viewing the screen"])
     except (tools.Unavailable, RuntimeError) as error:
         logger.info("viewing notice not shown: %s", error)

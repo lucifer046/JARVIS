@@ -17,7 +17,8 @@ from collections.abc import Callable
 from jarvis.actions import day
 from jarvis.actions.policy import protected
 from jarvis.actions.registry import Spec, register
-from jarvis.core import config
+from jarvis.core import config, platform
+from jarvis.hands import macos_system
 
 SETTING_HOOKS: list[Callable[[str, object], None]] = []
 UI: dict = {"open": None}  # the daemon sets it (main.py): page ("" = home) -> opens the web UI's window
@@ -67,8 +68,11 @@ register(Spec(
 # ---------- system.notify ----------
 
 def _notify(args: dict) -> str:
-    """notify-send through the desktop's notification service (the Omarchy shell here)."""
+    """notify-send through the desktop's notification service (the Omarchy shell here); on a Mac, the Jarvis app."""
     title = str(args.get("title") or config.assistant_name())  # v1.42: the assistant's own name by default
+    if platform.system() == "macos":  # D305
+        macos_system.notify(config.named(title), config.named(str(args.get("text", ""))))
+        return "Notification shown."
     subprocess.run(["notify-send", "--app-name=Jarvis", config.named(title), config.named(str(args.get("text", "")))],
                    check=True, timeout=5, capture_output=True)
     return "Notification shown."

@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from jarvis.core import paths
-from jarvis.hands import desktop, tools
+from jarvis.hands import desktop, keymouse, tools
 
 SCALE = 2  # image pixels per screen point for OCR
 MIN_CONFIDENCE = 50  # Tesseract's own 0-100 score; below this a word is a guess (Kayra used 50 too)
@@ -407,14 +407,13 @@ def save_screenshot(what: str = "screen") -> Path:
         x, y, w, h, _title = _area()
         desktop.screenshot((x, y, w, h), file, None, None, saving=True)
     elif what == "region":
-        box = desktop.pick_area()  # you drag a box; Escape cancels (RuntimeError)
-        desktop.screenshot(box, file, None, None, saving=True)
+        desktop.screenshot_picked(file)  # you drag a box; Escape cancels (RuntimeError)
     else:
         desktop.screenshot(None, file, None, None, output=desktop.focused_monitor()["name"], saving=True)
     if tools.DRY_RUN is not None:
         return file
     file.chmod(0o600)
-    tools.change(["wl-copy", "--type", "image/png"], stdin=file.read_bytes())
+    keymouse.copy_image(file)
     for old in sorted(folder.glob("screenshot-*.png"))[:-KEEP_SCREENSHOTS]:  # keep the newest 30
         old.unlink()
     return file

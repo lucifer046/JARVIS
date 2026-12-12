@@ -505,7 +505,8 @@ def desktop_line() -> str:
 def _front_profile(window) -> str:
     """' in the Work profile' for a Chrome window, '' for any other (F290: Claude took Chrome's own label "School" for a
     profile name). From Chrome's saved sessions: a few milliseconds, in snapshot's worker thread."""
-    if window.app != "google-chrome":  # an installed app's window (WhatsApp) is not a page to open things in
+    # an installed app's window (WhatsApp) is not a page to open things in; com.google.Chrome: a Mac (P3)
+    if window.app not in ("google-chrome", "com.google.Chrome"):
         return ""
     found = profiles.holding(re.sub(r" - Google Chrome$", "", window.title).strip())
     return f" in the {found.name} profile" if found else ""

@@ -24,7 +24,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from jarvis.core import config, log, paths
+from jarvis.core import config, log, paths, platform
 
 logger = log.get("browser")
 
@@ -33,6 +33,9 @@ CACHE_S = 2.0  # a scan of the connected profiles is reused this long (each scan
 CONNECT_WAIT_S = 25  # after opening a window in a profile, wait this long for its extension to connect
 RECONNECT_WAIT_S = 3  # a host that dropped its socket often comes back with a new one within this long (Auren)
 BROWSERS = {"chrome": "google-chrome-stable", "chromium": "chromium", "brave": "brave"}
+# P3 part 4 (a Mac): Chrome reads no chrome-flags.conf there, so the flags Linux keeps in that file (F119: no
+# debugger bar) are given when Jarvis starts Chrome itself. They count only when Chrome wasn't running yet.
+MAC_FLAGS = ("--silent-debugger-extension-api",)
 STORE_URL = "https://chromewebstore.google.com/detail/bgjoihaepiejlfjinojjfgokghnodnhd"
 HOST = "com.ifuryst.open_browser_use.extension"  # Chrome's name for the program the extension starts (setup.py)
 
@@ -181,12 +184,14 @@ def call(directory: str, args: list[str], timeout: float = 15.0) -> dict | list:
 def launch(directory: str, browser: str = "chrome", urls: list[str] | tuple = ()) -> None:
     """Open a new window of that profile on the browser's own new-tab page (no address is given, so no extra
     tab: F155), or with `urls` as its tabs (v1.35: your work tabs, opened again). Chrome starts when it isn't
-    running. Raises Unavailable when the browser isn't installed."""
-    program = shutil.which(BROWSERS.get(browser, browser))
+    running. Raises Unavailable when the browser isn't installed. On a Mac the program inside the app is started
+    (platform.mac_browser), with MAC_FLAGS."""
+    mac = platform.system() == "macos"
+    program = platform.mac_browser(browser) if mac else shutil.which(BROWSERS.get(browser, browser))
     if not program:
         raise Unavailable(f"{browser} isn't installed")
     # F45: only the asked profile is ever launched; the addresses are plain arguments (no shell)
-    LAUNCH([program, f"--profile-directory={directory}", *[str(u) for u in urls]])
+    LAUNCH([program, *(MAC_FLAGS if mac else ()), f"--profile-directory={directory}", *[str(u) for u in urls]])
 
 
 def ensure(directory: str, browser: str = "chrome", wait_s: float = CONNECT_WAIT_S) -> None:

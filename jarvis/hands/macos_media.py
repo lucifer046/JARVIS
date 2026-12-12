@@ -63,12 +63,15 @@ def set_muted(muted: bool, mic: bool = False) -> None:
     set_level(0 if muted else (level or MIC_SAVED["level"]), mic=True)
 
 
+MIC_USER = "an app"  # what a Mac says records from the microphone: CoreAudio can't say which app
+
+
 def mic_user() -> str:
     """'an app' when another app records from the microphone, '' when none (or when Jarvis records itself)."""
     if capture.OPEN["mics"]:
         return ""
     try:
-        return "an app" if macos_audio.input_running() else ""
+        return MIC_USER if macos_audio.input_running() else ""
     except (OSError, RuntimeError):
         return ""  # can't tell: don't block Jarvis on it
 

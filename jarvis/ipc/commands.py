@@ -103,6 +103,13 @@ class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands, 
             return "busy: a request is running; restart after it"
         return await controls.restart(self.conv)
 
+    async def cmd_sleep_wake(self, args: dict, origin: str) -> str:
+        """state=sleep | wake: the Mac is going to sleep or woke up (the Jarvis app sends it there, D305; on Linux
+        logind tells Jarvis itself, audio/devices.py watch_sleep)"""
+        handsfree = self.conv.handsfree
+        await (handsfree.sleeping() if args.get("state") == "sleep" else handsfree.woke())
+        return "ok"
+
     # ---------- talking ----------
 
     async def cmd_talk(self, args: dict, origin: str) -> str:

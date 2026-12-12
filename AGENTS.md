@@ -38,6 +38,8 @@ update.py           updates from GitHub's main, with a rollback (v1.29, D238); i
 site/               the public website on GitHub Pages (D281, D284): a Vue app with a route per page, built
                     by Vite and published by .github/workflows/pages.yml
 mobile/             the Android phone app (Flutter; v1.31, D163, D166): talks to the PC only through ipc/phone.py
+macos/              the Mac's Jarvis app (Swift launcher, D305): starts Jarvis and holds its permissions; talks to it
+                    only through jarvis.sock and two files in the runtime folder; built by setup.py (macos/launcher/build.py)
 jarvis/
 ├─ cli.py           all commands (firstrun.py: doctor and the first-run wizard, v1.29)
 ├─ core/            paths, config, log, events, platform   (used by everything)

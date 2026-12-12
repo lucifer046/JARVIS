@@ -257,15 +257,28 @@ def test_the_real_mac_answers_its_numbers(monkeypatch):
 
 # ---------- the testers' report (usertests/macos.py) ----------
 
-def test_the_testers_report_runs_clean_on_a_fake_mac(mac, monkeypatch, capsys):
-    """usertests/macos.py --report on the fake Macs of this file and test_macos_desktop.py: every check answers
-    (PASS or a SKIP for a permission), none breaks; and nothing personal goes into its lines."""
+def test_the_testers_report_runs_clean_on_a_fake_mac(mac, monkeypatch, capsys, tmp_path):
+    """usertests/macos.py --report on the fake Macs of this file, test_macos_desktop.py and test_macos_apps.py
+    (its app folders): every check answers (PASS or a SKIP for a permission, or Chrome not installed), none breaks;
+    and nothing personal goes into its lines."""
+    from jarvis.browser import profiles
     from jarvis.core import paths as paths_module
-    from jarvis.hands import macos
+    from jarvis.hands import macos, macos_apps
+    from tests.test_macos_apps import BUNDLES, make_bundle
     from tests.test_macos_desktop import FakeMac as DesktopMac
     from usertests import macos as tester
 
     DesktopMac().install(monkeypatch)
+    for folder, bundles in BUNDLES.items():  # part 4: the Mac's apps (and Finder, outside the app folders)
+        for name, bundle_id, extra in bundles:
+            make_bundle(tmp_path / folder, name, bundle_id, extra)
+    finder = make_bundle(tmp_path / "CoreServices", "Finder", "com.apple.finder", {})
+    folders = tuple(str(tmp_path / folder) for folder in ("Applications", "Applications/Utilities"))
+    monkeypatch.setattr(macos_apps, "FOLDERS", folders)
+    monkeypatch.setattr(macos_apps, "EXTRA", (str(finder),))
+    monkeypatch.setattr(macos_apps, "_CACHE", {"stamp": None, "apps": {}})
+    monkeypatch.setattr(macos_apps, "_default_browser", lambda: "com.google.Chrome")
+    monkeypatch.setattr(profiles, "_mac_chrome_command", lambda: "")  # no real `ps` from a test
     monkeypatch.setattr(macos, "_screen_trusted", lambda: False)  # pictures: a SKIP, as without the permission
     monkeypatch.setattr(macos_audio, "_switch", lambda direction: {"output": "Rekha's AirPods",
                                                                     "input": "MacBook Pro Microphone"}[direction])

@@ -8,7 +8,9 @@ picker request and its ack, and the portal setup. The state machine that uses th
     setup() / remove()               point xdph at Jarvis's helper (backed up) / put the old picker back
 
 The helper (extension/jarvis-share-picker) answers the portal itself, so no picker window and no blind Enter
-(Kayra's H1/H2). Labels are an accelerator: the buttons are found in the accessibility tree by their name.
+(Kayra's H1/H2). A Mac (P3 part 4) has no portal and no way for Jarvis to answer Chrome's "choose what to share"
+dialog: picker_status() says "you-pick" there, Jarvis presses the call's Share button and you choose.
+Labels are an accelerator: the buttons are found in the accessibility tree by their name.
 """
 
 import json
@@ -21,7 +23,7 @@ import time
 from pathlib import Path
 
 from jarvis.browser import obu
-from jarvis.core import paths
+from jarvis.core import paths, platform
 
 HELPER = Path(__file__).resolve().parents[2] / "extension" / "jarvis-share-picker" / "jarvis-share-picker"
 XDPH_KEY = "custom_picker_binary"
@@ -181,7 +183,10 @@ def configured_picker() -> str:
 
 
 def picker_status() -> str:
-    """"installed" (xdph points at Jarvis's helper), "not-installed", or "no-portal"."""
+    """"installed" (xdph points at Jarvis's helper), "not-installed", "no-portal", or "you-pick" on a Mac (you
+    choose in Chrome's own dialog; nothing to set up)."""
+    if platform.system() == "macos":
+        return "you-pick"
     current = configured_picker()
     if current and os.path.realpath(current.split()[0]) == os.path.realpath(HELPER):
         return "installed"
@@ -190,9 +195,14 @@ def picker_status() -> str:
     return "not-installed"
 
 
+MAC_SETUP = "A Mac needs no share setup: I press Share in the call and you choose what to share in Chrome's dialog."
+
+
 def setup() -> str:
     """Point xdph at Jarvis's helper. The old picker is recorded (the helper falls back to it, remove() puts it
     back) and xdph.conf is backed up first. Applies after the portal restarts (restart_portal)."""
+    if picker_status() == "you-pick":
+        return MAC_SETUP
     if picker_status() == "installed":
         return "Jarvis's share picker is already set."
     file = xdph_file()
@@ -216,6 +226,8 @@ def setup() -> str:
 
 def remove() -> str:
     """Put back the picker that was configured before (or remove the line)."""
+    if picker_status() == "you-pick":
+        return MAC_SETUP
     if picker_status() != "installed":
         return "Jarvis's share picker is not set."
     record = paths.folder("config") / "share-picker-fallback"
@@ -228,7 +240,9 @@ def remove() -> str:
 
 
 def restart_portal() -> bool:
-    """Restart xdg-desktop-portal-hyprland (a user service) so it reads xdph.conf again."""
+    """Restart xdg-desktop-portal-hyprland (a user service) so it reads xdph.conf again. A Mac has none: True."""
+    if platform.system() == "macos":
+        return True
     try:
         return subprocess.run(["systemctl", "--user", "restart", "xdg-desktop-portal-hyprland.service"],
                               capture_output=True, timeout=10, check=False).returncode == 0
@@ -237,8 +251,11 @@ def restart_portal() -> bool:
 
 
 def precheck() -> list[str]:
-    """H8 (screen-share.md §10): portal, environment and Chrome flags that no macro can fix. Problems, in words."""
+    """H8 (screen-share.md §10): portal, environment and Chrome flags that no macro can fix. Problems, in words.
+    A Mac has none of these (Chrome asks for the Screen Recording permission itself the first time)."""
     problems = []
+    if platform.system() == "macos":
+        return problems
     if picker_status() == "no-portal":
         problems.append("xdg-desktop-portal-hyprland isn't installed (no screen sharing on Hyprland without it)")
     try:

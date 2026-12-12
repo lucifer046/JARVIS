@@ -26,7 +26,7 @@ import time
 from pathlib import Path
 
 from jarvis import __version__
-from jarvis.core import config, log, paths
+from jarvis.core import config, log, paths, platform
 
 # doctor moved to firstrun.py (v1.29, size limit); kept importable from here for the usertests and tests
 from jarvis.firstrun import BAD, OK, WARN, cmd_doctor, cmd_first_run, doctor_checks  # noqa: F401
@@ -114,8 +114,17 @@ def start() -> None:
 
 
 def cmd_restart() -> int:
-    """F54: restart Jarvis's systemd service (the only way it runs in the background), so new code is used."""
+    """F54: restart Jarvis's systemd service (the only way it runs in the background), so new code is used.
+    On a Mac (D305) there is no systemd: Jarvis is asked over its socket, stops, and the Jarvis app starts it again."""
     import subprocess
+
+    if platform.system() == "macos":
+        try:
+            print(ipc.request("restart"))
+            return 0
+        except (ConnectionError, RuntimeError, TimeoutError) as error:
+            print(f"Jarvis isn't running ({error}). Open Jarvis from ~/Applications.")
+            return 1
 
     def systemctl(*words: str) -> subprocess.CompletedProcess:
         """One `systemctl --user` command, with a time limit."""

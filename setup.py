@@ -12,6 +12,8 @@
   python setup.py --desktop    add the Super+Z talk and Super+Y "yes" keys (Hyprland) and the Jarvis bar widget
   python setup.py --undo-desktop   remove both again
   python setup.py --gesture    also install hand gestures (OpenCV + MediaPipe, ~150 MB) and its hand model (v1.27)
+  python setup.py --launcher   on a Mac: build, sign and place ~/Applications/Jarvis.app again (D305; the full
+                               setup builds it only when it is missing or its source changed)
 
 Works with Python 3.13 or 3.14. Uses `uv` if it is installed (fast, exact versions from uv.lock),
 otherwise the standard `venv` + `pip`. Uses only the standard library, so it runs before anything is installed.
@@ -164,12 +166,26 @@ def setup(models: bool = True, voice: str | None = None) -> None:
         run([sys.executable, str(ROOT / "privacy_check.py"), "--install"])
     print("4/5 web UI (Vue, built into ui/web/dist)")
     build_web_ui()
+    if jarvis_platform.system() == "macos":  # D305: the Mac's Jarvis app starts Jarvis and holds its permissions
+        print("    the Jarvis app (~/Applications/Jarvis.app)")
+        print(f"    {install_launcher()}")
     if models:
         print("5/5 speech models into ~/.jarvis/models (only missing ones; the voice: only this computer's)")
         run([VENV_PYTHON, "-m", "eval.run", "fetch"])
     else:
         print("5/5 models skipped (--no-models)")
     print("\nDone. Start Jarvis with:  python run.py")
+
+
+def install_launcher(force: bool = False) -> str:
+    """Build, sign and place the Mac's Jarvis app (macos/launcher/build.py, D305). Returns what happened; a failed
+    step is said, never a reason to stop the rest of the setup."""
+    from macos.launcher import build  # standard library only, like this file
+
+    try:
+        return build.install(ROOT, force=force)
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+        return f"Jarvis.app not built: {error}"
 
 
 def install_gesture() -> None:
@@ -489,6 +505,7 @@ if __name__ == "__main__":
     parser.add_argument("--whatsapp", action="store_true", help="register the WhatsApp extension's host with Chrome")
     parser.add_argument("--undo-whatsapp", action="store_true", help="unregister it")
     parser.add_argument("--gesture", action="store_true", help="install hand gestures (OpenCV + MediaPipe)")
+    parser.add_argument("--launcher", action="store_true", help="on a Mac: build and sign Jarvis.app again")
     parser.add_argument("--voice", choices=["supertonic", "phonon", "auto"],
                         help="the voice model: supertonic (strong CPU, Hindi), phonon (weak CPU, English only), "
                              "auto (check this computer again)")
@@ -498,6 +515,9 @@ if __name__ == "__main__":
         sys.exit(0)
     if options.undo_whatsapp:
         undo_whatsapp()
+        sys.exit(0)
+    if options.launcher:
+        print(install_launcher(force=True))
         sys.exit(0)
     setup(models=not options.no_models, voice=options.voice)
     if options.service:

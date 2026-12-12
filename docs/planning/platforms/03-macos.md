@@ -58,8 +58,8 @@ say so.
 | **1. Groundwork** (no Mac needed) **· built 2026-12-11** | D303; `platform` knows macOS (version, the Mac's tools with `brew` install hints, `wanted()`); `runtime_dir()` = `$TMPDIR/jarvis` on a Mac; keys from the Keychain (`security`), else `secrets.env`; `keymouse.primary()` = `cmd` and the clipboard through `pbcopy`/`pbpaste`; RAM and AVX2 read with `sysctl`; `paths.browser_dir()` / `hosts_dir()` with the Mac's folders, used by `setup.py`, `browser/obu.py`, `browser/profiles.py` and the WhatsApp host; the browser bridge's Mac build (the pinned package has `darwin-arm64` and `darwin-amd64`); the `macos-latest` CI job | `core/platform.py`, `core/paths.py`, `core/config.py`, `hands/keymouse.py`, `tts/engine.py`, `browser/profiles.py`, `browser/obu.py`, `setup.py`, `jarvis/firstrun.py`, `.github/workflows/tests.yml`, `tests/test_macos.py` | the Mac tests pass on Linux and on the CI Mac; Arch unchanged |
 | **2. The desktop backend** **· built 2026-12-11** | PyObjC in `pyproject.toml` for Macs only (its first user); `hands/macos.py` (§2): windows, focus, close, minimise, maximize, fullscreen, place, monitors, screenshots, locked, wake; `hands/macos_input.py` (split for size): the pointer, clicks, the wheel, keys, typing any text, for `keymouse`; `desktop.backend()` loads it; `can()` answers (§2); a hidden `special:` workspace becomes a minimise; Mission Control's Ctrl+N for "workspace N" | `pyproject.toml`, `uv.lock`, `hands/macos.py`, `hands/macos_input.py`, `hands/desktop.py`, `hands/keymouse.py`, `brain/orchestrator.py`, `tests/test_macos_desktop.py` | fakes pass; on the CI Mac the module imports and lists windows without a crash |
 | **3. The system** **· built 2026-12-12** | `hands/macos_system.py`, `hands/macos_media.py` and `audio/macos_audio.py` (split by layer: devices are below `hands/`) (§4): volume, output device, media and brightness keys, Wi-Fi, Bluetooth, battery and system numbers, lock, sleep, shut down, no-lock (`caffeinate`), Night Shift and Focus through Shortcuts; the choice points in `media.py`, `system.py`, `audio/devices.py`; hands-free on speakers says "use headphones" | `hands/macos_system.py`, `hands/media.py`, `hands/system.py`, `audio/devices.py` | every system action answers or says "unavailable on a Mac" (never a Linux tool's error) |
-| **4. Apps and the browser** | `.app` bundles, `open -b`, AppleScript quit, Mac aliases (§5); WhatsApp "out of sight" opened minimised (`apps.open_app` with a far workspace, §3); choosing an area for a screenshot; Chrome started with its flags; the reader as a Chrome app window; Meet share: Jarvis clicks Share and you pick; presence from the lock state | `hands/apps.py`, `browser/*`, `ipc/reader.py` | "open Safari", "close Notes", the reader and a Meet share work in fakes |
-| **5. The launcher** | `macos/launcher/` (Swift, `Info.plist`; a new top-level folder, decision recorded): starts and restarts Python, menu-bar icon and menu, global talk keys, sleep and wake, notifications, Login Item; the local signing certificate; `setup.py` builds, signs and places `~/Applications/Jarvis.app`; `jarvis restart` / `status` without systemd | `macos/launcher/`, `setup.py`, `jarvis/cli.py`, `main.py` | `swiftc` compiles on the CI Mac; a rebuilt launcher keeps its signature identity |
+| **4. Apps and the browser** **· built 2026-12-12** | `.app` bundles, `open -b`, AppleScript quit, Mac aliases (§5); WhatsApp "out of sight" opened minimised (`apps.open_app` with a far workspace, §3); choosing an area for a screenshot; Chrome started with its flags; the reader as a Chrome app window; Meet share: Jarvis clicks Share and you pick; presence from the lock state. As built: `hands/macos_apps.py`; "close" quits the app; Jarvis's own windows by the UI's Chrome profile; `desktop.screenshot_picked` (`screencapture -i -s`); a call named by its open tab when the Mac says only "an app"; the bridge runs on Apple Silicon unsigned (CI) | `hands/apps.py`, `hands/macos_apps.py`, `browser/*`, `ipc/web.py` | "open Safari", "close Notes", the reader and a Meet share work in fakes |
+| **5. The launcher** **· built 2026-12-12 (D305)** | `macos/launcher/` (Swift, `Info.plist`; a new top-level folder, decision recorded): starts and restarts Python, menu-bar icon and menu, global talk keys, sleep and wake, notifications, Login Item; the local signing certificate; `setup.py` builds, signs and places `~/Applications/Jarvis.app`; `jarvis restart` / `status` without systemd. As built: exit code 75 = restart; the shortcuts in the runtime folder's `keys.json` (Super = Control+Option on a Mac), notifications in its `notify/`; the build in `macos/launcher/build.py`; no Mute in the menu; `status` is `ctl status` (already over the socket) | `macos/launcher/`, `setup.py`, `jarvis/cli.py`, `main.py`, `services/controls.py`, `hands/shortcuts.py`, `hands/macos_system.py` | `swiftc` compiles on the CI Mac; a rebuilt launcher keeps its signature identity |
 | **6. Install, update, uninstall** | `install.sh`: the branching and the `brew` path, bash 3.2 safe (§6); `update.py` rebuilds the launcher only when `macos/launcher/` changed; `uninstall.sh` on a Mac; the web UI built with Homebrew's Node | `install.sh`, `update.py`, `uninstall.sh`, `setup.py` | `install.sh --dry-run` on the CI Mac prints the Mac path; on Arch the same commands as before (a test) |
 | **7. First run and the testers' report** | `doctor` and the first-run wizard show each permission (§1.3) and open its System Settings page; `usertests/macos.py --report` (§8.5; a first version for parts 1-3 was built early, 2026-12-12, §8.8, and grows with each part) | `jarvis/firstrun.py`, `usertests/macos.py` | the report runs on the CI Mac (permissions "not given" there) |
 | **8. Docs, website, testers** | everything in §10; a friend installs from the branch (§8.3); fixes from their reports; merge after two Macs pass (§8.7) | docs, `site/` | §8.7 |
@@ -82,10 +82,13 @@ launcher app that rarely changes, signed with the same certificate every time, k
 1. **The app, `~/Applications/Jarvis.app`** (no admin password needed for this folder). `main.swift`, ~250 lines:
    - starts `.venv/bin/python main.py` as its child process, restarts it if it crashes (with a growing pause, like
      the systemd service's `Restart=on-failure`), and stops it when you quit;
-   - a **menu-bar icon** (`NSStatusItem`): Jarvis's state (idle, listening, speaking, muted) and a menu: Talk, Mute,
-     Open the web UI, Open the reader, Restart, Quit. It stands in for Omarchy's bar panel and the companion;
+   - a **menu-bar icon** (`NSStatusItem`): Jarvis's state (idle, listening, speaking, muted) and a menu: Talk, Stop,
+     Open the web UI, Open the reader, Start at login, Restart, Quit (as built, D305: no Mute, which has no single
+     command yet). It stands in for Omarchy's bar panel and the companion;
    - **global talk keys** through `RegisterEventHotKey` (works without the Accessibility permission): each key sends
-     the same command `jarvis ctl talk` sends today, over Jarvis's own socket;
+     the same command `jarvis ctl talk` sends today, over Jarvis's own socket. As built (D305): the daemon writes the
+     keys to `keys.json` in its runtime folder as Mac key codes, and Super means Control+Option on a Mac (Cmd
+     shortcuts belong to the apps: Cmd+Z is undo), so talk is Control+Option+Z;
    - forwards **sleep and wake** (`NSWorkspace.willSleep` / `didWake`) to the daemon, in place of logind;
    - shows **Jarvis's notifications** as "Jarvis" (`UNUserNotificationCenter`).
 2. **The certificate, made on your Mac.** `setup.py` creates a code-signing certificate ("Jarvis Local Signing") with
@@ -260,11 +263,12 @@ The owner has no Mac; friends who have one test P3. They can only get the code f
 7. **Done means:** two testers on two different Macs (one Apple Silicon; Intel if one is available) pass the report
    and the spoken checks, and a launcher rebuild keeps its permissions. Then the branch is merged to `main`.
 
-### 8.8 Testing parts 1-3 now, before the installer (2026-12-12)
+### 8.8 Testing parts 1-4 now, before the installer (2026-12-12)
 
-The installer (part 6) and the Jarvis app (part 5) don't exist yet, so Jarvis itself doesn't run on a Mac. What
+This is the short check of the Mac parts on their own; running Jarvis itself through the Jarvis app is §8.9. What
 is built so far (the Mac's places and tools, windows, typing, the pointer, pictures, volume, players, brightness,
-Wi-Fi, Bluetooth, power and the numbers) is tested with `usertests/macos.py`, from Terminal, in about 15 minutes.
+Wi-Fi, Bluetooth, power and the numbers; apps, Chrome, the reader window, area screenshots) is tested with
+`usertests/macos.py`, from Terminal, in about 20 minutes.
 For the tester, step by step:
 
 1. **What you need:** a Mac with macOS 13 or newer, and [Homebrew](https://brew.sh). Nothing is installed
@@ -283,7 +287,10 @@ For the tester, step by step:
    Terminal may control TextEdit: allow it. Step 9 (switching desktops) needs two desktops in Mission Control and
    the "Switch to Desktop 1/2" shortcuts switched on (System Settings, Keyboard, Keyboard Shortcuts, Mission
    Control); otherwise answer no. Steps 11-13 turn Wi-Fi off, Bluetooth off (a Bluetooth keyboard or mouse stops
-   for five seconds) and lock the screen: each asks twice; skip any you don't want. Typing `q` stops the run.
+   for five seconds) and lock the screen: each asks twice; skip any you don't want. Steps 14-17 (part 4) open and
+   quit Calculator (macOS asks once whether Terminal may control it: allow it), open it minimised, let you drag a
+   box for a screenshot (Escape cancels), and open a small Chrome window titled "Jarvis answer" (needs Google
+   Chrome). Typing `q` stops the run.
 7. **Send back** `macos-report.txt` (in `jarvis-test`): read it first; it holds the macOS version, the chip, each
    check's PASS / FAIL / SKIP with its error, timings, and your answers. No names, titles, networks or pictures.
 8. **Clean up:** `cd .. && rm -rf jarvis-test`; switch Terminal off again in Privacy & Security if you like;
@@ -291,6 +298,68 @@ For the tester, step by step:
 
 What a FAIL means is in its line (the error's own text). The checks are tested on a fake Mac on every change
 (`tests/test_macos*.py`, also on GitHub's Mac runner), so a FAIL on a real Mac is a real finding.
+
+### 8.9 Running Jarvis itself on a Mac (beta testers, from part 5, 2026-12-12)
+
+With the Jarvis app (part 5, D305) Jarvis can run on a Mac: the app starts it, holds its permissions and gives it a
+menu-bar icon. The one-command installer (part 6) and the Mac's own first-run steps (part 7) come later, so a tester
+installs by hand, about 30 minutes plus the downloads. **Nobody has run this on a real Mac yet**: the first tester is
+the first real start, and every failure they report is expected and useful. Use your own Claude, AssemblyAI and
+Groq accounts (§8 point 4). Unlike §8.8 this is a real install: Jarvis keeps its data in `~/.jarvis` on the Mac
+until it is removed (step 10).
+
+1. **What you need:** macOS 13 or newer; [Homebrew](https://brew.sh); Google Chrome (the web UI and the browser
+   parts use it); about 2 GB free; a microphone (headphones are best: hands-free on a Mac's speakers isn't
+   supported yet).
+2. **Tools:** `xcode-select --install` (Apple's Command Line Tools: they compile the Jarvis app; skip if Homebrew
+   already put them there), then `brew install uv git node tesseract blueutil switchaudio-osx`.
+3. **Claude Code, signed in:** `curl -fsSL https://claude.ai/install.sh | bash`, then `claude`: sign in in the
+   browser and type `/exit`. Check: `claude -p "say hello"` answers. Get the two hearing keys too (README step 2:
+   free accounts at AssemblyAI and Groq).
+4. **The code:** `git clone -b platforms-macos https://github.com/lucifer046/JARVIS.git jarvis-test`, then
+   `cd jarvis-test` (already cloned for §8.8: `cd jarvis-test && git pull`).
+5. **Set up:** `uv run python setup.py` (libraries, the browser bridge, `~/.jarvis`, the web UI, the Jarvis app,
+   the voice model). Building the app makes Jarvis's own signing certificate: macOS asks for **your login
+   password** once to trust it, and may ask whether **codesign** may use its key: click **Always Allow**. The
+   line `Jarvis.app is in …/Applications, signed with Jarvis Local Signing` means it worked; "signed ad hoc" means
+   the password was cancelled (it still runs, but macOS forgets its permissions after each rebuild: run
+   `uv run python setup.py --launcher` again and give the password).
+6. **The first-run questions:** `uv run python run.py first-run` (your keys, your name, the voice, the safety
+   level: keep it at **ask**, so nothing changes on the Mac without your yes). Its last step opens the Jarvis app;
+   lines about Linux-only things (the service, PipeWire) can be ignored on a Mac.
+7. **Open Jarvis:** `open ~/Applications/Jarvis.app` (or from Finder, or Spotlight). A round icon appears in the
+   menu bar; its menu says Jarvis's state. Allow notifications when macOS asks. Jarvis starts at every login from
+   now on (untick "Start at login" in its menu to stop that).
+8. **Permissions** (System Settings, Privacy & Security): under **Accessibility** and **Screen Recording** add
+   **Jarvis** with **+** (from your own Applications folder) and switch it on; then **Quit Jarvis** from its menu
+   and open it again. The **microphone** is asked the first time you talk; Music, Spotify, System Events and
+   Chrome are each asked the first time Jarvis controls them. If anything was given to **Terminal** for §8.8, that
+   doesn't count for the app.
+9. **Try it** (each line: what to do, what should happen). Typed first, from the menu's **Open the web UI**, Chat:
+   - "what time is it": an answer, also spoken;
+   - "open calculator", then "close calculator": it opens, then quits;
+   - "volume 30", "mute", "unmute": the volume changes;
+   - "what's on my screen": it describes the screen (needs Screen Recording);
+   - "take a screenshot of an area": a crosshair; drag a box; the picture is on the clipboard;
+   - "remind me in 1 minute to stretch": a notification from Jarvis a minute later.
+
+   Then by voice: **Control+Option+Z**, speak, Control+Option+Z again (on a Mac "Super" in the shortcuts is
+   Control+Option). Try "how's my battery" and "open Safari". The menu's **Talk** does the same. Then
+   **Restart Jarvis** from the menu: the icon shows an hourglass for a few seconds, then Jarvis is back.
+10. **Report and clean up:** `uv run python usertests/macos.py --report` (its part 5 lines say whether the app is
+    built and Jarvis answers) and send `macos-report.txt` with a list of the steps above that worked or didn't, as
+    a GitHub issue titled "macOS test". Two logs help with a failure, but they hold what you said: read them and
+    send only the lines around the error: `~/.jarvis/logs/jarvis.log` and `~/Library/Logs/Jarvis/daemon-errors.log`.
+    To remove everything (part 6 makes this one command): untick "Start at login" and **Quit Jarvis** in its menu;
+    `security delete-identity -t -c "Jarvis Local Signing"` (the certificate, its key and its trust);
+    `rm -rf ~/Applications/Jarvis.app ~/Library/Logs/Jarvis ~/.jarvis`;
+    `rm -f ~/Library/Application\ Support/Google/Chrome/NativeMessagingHosts/com.ifuryst.open_browser_use.extension.json`;
+    remove Jarvis from the Privacy & Security lists (select it, then **−**); `cd .. && rm -rf jarvis-test`; and
+    `brew uninstall` the tools you don't want.
+
+**Updating** during the test: `cd jarvis-test && git pull && uv run python setup.py`. When the app itself changed,
+setup builds it again: quit Jarvis from its menu and open it again. Jarvis's own "update" doesn't apply here (it
+updates only installs on `main`, and says so).
 
 ## 9. Pros, cons, what is lost, alternatives
 

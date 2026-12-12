@@ -44,11 +44,13 @@ def doctor_checks() -> list[tuple[str, str, str]]:
         """Record one check as ok, or as `bad` (FAIL by default, or WARN) when `good` is false."""
         checks.append((OK if good else bad, what, detail))
 
-    add(info["os"] == "Linux", "Linux", f"{info['os']} {info['kernel']}")
+    mac = info["system"] == "macos"  # P3: a Mac has no Wayland, Hyprland, PipeWire, session bus or /dev/uinput
+    add(info["os"] == "Linux" or mac, "system kind", f"{info['os']} {info['kernel']}")
     add(sys.version_info >= (3, 13), "Python 3.13+", info["python"])
     add(sys.prefix != sys.base_prefix, "running inside the project venv", sys.prefix, WARN)
-    add(info["wayland"], "Wayland session", info["desktop"], WARN)
-    add(info["hyprland"], "Hyprland", "running" if info["hyprland"] else "not found", WARN)
+    if not mac:
+        add(info["wayland"], "Wayland session", info["desktop"], WARN)
+        add(info["hyprland"], "Hyprland", "running" if info["hyprland"] else "not found", WARN)
     # P0 (D301): what Jarvis runs on, and which desktop backend it uses for windows and the screen
     add(bool(info["distro"]), "system", f"{info['system']} ({info['distro'] or 'unknown distribution'})"
         + (", Omarchy" if info["omarchy"] else ""), WARN)
@@ -56,7 +58,8 @@ def doctor_checks() -> list[tuple[str, str, str]]:
 
     add(desktop.name() != "none" and desktop.available(), "desktop backend",
         f"{desktop.name()} (session: {info['session']})", WARN)
-    add(info["pipewire"], "PipeWire", "socket found" if info["pipewire"] else "socket not found", WARN)
+    if not mac:
+        add(info["pipewire"], "PipeWire", "socket found" if info["pipewire"] else "socket not found", WARN)
 
     home = paths.home()
     private = home.exists() and (home.stat().st_mode & 0o077) == 0
@@ -74,16 +77,8 @@ def doctor_checks() -> list[tuple[str, str, str]]:
     for name, where in platform.tools().items():
         step, fix = platform.wanted()[name][0], platform.install_hint(name)
         add(where is not None, f"tool {name}", where or f"missing (needed from {step}): {fix}", WARN)
-    import subprocess
-
-    try:  # F29: without a notification service (mako, dunst, swaync …) timers can only be spoken
-        names = subprocess.run(["busctl", "--user", "--no-pager", "--no-legend", "list"], capture_output=True,
-                               text=True, timeout=5, check=False).stdout
-        add("org.freedesktop.Notifications" in names, "desktop notifications",
-            "a notification service is running" if "org.freedesktop.Notifications" in names
-            else "no notification service: timers are only spoken (start mako, dunst or swaync)", WARN)
-    except (OSError, subprocess.TimeoutExpired):
-        add(False, "desktop notifications", "couldn't ask the session bus (busctl missing)", WARN)
+    if not mac:  # D305: on a Mac the Jarvis app shows notifications
+        _notification_check(add)
     from jarvis.browser import obu  # v1.20: browser control needs Open Browser Use (setup.py installs it)
 
     try:
@@ -105,12 +100,15 @@ def doctor_checks() -> list[tuple[str, str, str]]:
                     for name in profiles.debugger_extensions(p)})
     add(silenced, "Chrome debugger bar hidden",
         f"on; extensions that can use the debugger: {', '.join(users) or 'none'}" if silenced
+        else "off: quit Chrome, and Jarvis starts it with the switch the next time it opens Chrome (F119)"
+        if platform.system() == "macos"
         else f"off: add {profiles.SILENT_FLAG} to ~/.config/chrome-flags.conf and restart Chrome (F119)", WARN)
     from jarvis.browser import share  # v1.21: the screen-share picker helper
 
-    add(share.picker_status() == "installed", "screen-share picker helper",
-        "set" if share.picker_status() == "installed" else "not set: `python run.py share setup` (you'd pick by hand)",
-        WARN)
+    picker = share.picker_status()  # "you-pick" on a Mac: nothing to set up there (P3 part 4)
+    add(picker in ("installed", "you-pick"), "screen-share picker helper",
+        {"installed": "set", "you-pick": "not needed on a Mac: you choose in Chrome's dialog"}.get(
+            picker, "not set: `python run.py share setup` (you'd pick by hand)"), WARN)
     from jarvis.tts import engine  # D237: Supertonic or Phonon, whichever setup.py installed for this computer
 
     voice = engine.current()
@@ -121,8 +119,8 @@ def doctor_checks() -> list[tuple[str, str, str]]:
         ready = module.model_ready(module.model_dir())
         add(ready, "voice model", f"{voice} (setting voice.engine = {engine.saved()})" if ready
             else f"{voice}: model not downloaded yet (python setup.py)", WARN)
-    mouse = platform.uinput_writable()
-    add(mouse, "mouse control (/dev/uinput)",
+    mouse = platform.uinput_writable() or mac  # a Mac's clicks are Quartz events (the Accessibility permission)
+    add(mouse, "mouse control (/dev/uinput)" if not mac else "mouse control",
         "can write" if mouse else "no permission: clicks and scrolling unavailable (run install.sh, then log out "
         "and in)", WARN)
     ship_checks(add)  # v1.29: the brain, the ears, the mic, the web UI, the service, space, memory, updates
@@ -145,11 +143,23 @@ def cmd_doctor() -> int:
     return 1 if failed else 0
 
 
+def _notification_check(add) -> None:
+    """F29: without a notification service (mako, dunst, swaync …) timers can only be spoken (Linux)."""
+    try:
+        names = subprocess.run(["busctl", "--user", "--no-pager", "--no-legend", "list"], capture_output=True,
+                               text=True, timeout=5, check=False).stdout
+        add("org.freedesktop.Notifications" in names, "desktop notifications",
+            "a notification service is running" if "org.freedesktop.Notifications" in names
+            else "no notification service: timers are only spoken (start mako, dunst or swaync)", WARN)
+    except (OSError, subprocess.TimeoutExpired):
+        add(False, "desktop notifications", "couldn't ask the session bus (busctl missing)", WARN)
+
+
 def ship_checks(add) -> None:
     """The checks a fresh install needs (v1.29): the brain, the ears, a microphone, the web UI, the service, free
     space, the memory model and the updates. `add(good, what, detail, bad)` is doctor_checks' recorder."""
     # 1. the brain: Claude Code, signed in (Jarvis runs `claude -p` with your own plan, D181)
-    claude, signed_in = shutil.which("claude"), (Path.home() / ".claude" / ".credentials.json").exists()
+    claude, signed_in = shutil.which("claude"), claude_signed_in()
     add(bool(claude and signed_in), "Claude (the brain)", "installed and signed in" if claude and signed_in
         else "signed out: run  claude  once and sign in" if claude
         else "not installed: npm install -g @anthropic-ai/claude-code, then run  claude  and sign in")
@@ -169,11 +179,23 @@ def ship_checks(add) -> None:
     # 4. the web UI, built by setup.py (needs npm)
     built = (ROOT / "ui" / "web" / "dist" / "index.html").exists()
     add(built, "web UI built", "yes" if built else "not built: install npm, then python setup.py", WARN)
-    # 5. the service: starts with your session, restarts after a crash (watchdog and memory limits, D59)
+    # 5. the service: starts with your session, restarts after a crash (watchdog and memory limits, D59); on a Mac
+    #    the Jarvis app does that job (D305)
+    if platform.system() == "macos":
+        from macos.launcher import build  # standard library only
+
+        add(build.up_to_date(ROOT), "Jarvis app", "built, up to date" if build.up_to_date(ROOT)
+            else "missing or older than this code: python setup.py --launcher", WARN)
+        return _rest_of_ship_checks(add)
     unit = Path.home() / ".config" / "systemd" / "user" / "jarvis.service"
     state = _systemctl("is-active", "jarvis") if unit.exists() else "not installed"
     add(state == "active", "Jarvis service", state if unit.exists() else "not installed: python setup.py --service",
         WARN)
+    _rest_of_ship_checks(add)
+
+
+def _rest_of_ship_checks(add) -> None:
+    """ship_checks' last three: free space, the memory model and updates (the same on every system)."""
     # 6. space for models, backups and the cache
     free = shutil.disk_usage(paths.home() if paths.home().exists() else Path.home()).free / 2**30
     add(free >= MIN_FREE_GB, "free disk space", f"{free:.0f} GB", WARN)
@@ -190,6 +212,21 @@ def ship_checks(add) -> None:
         f"{found.get('version')}, up to date"
     add(found.get("ok") or "branch" in str(found.get("why")) or "commit" in str(found.get("why")),
         "updates", detail, WARN)  # a developer's checkout is fine; a broken check is a warning
+
+
+def claude_signed_in() -> bool:
+    """Is Claude Code signed in? Its login is a file on Linux; on a Mac it is a Keychain item instead (only its
+    presence is asked for, never its contents)."""
+    if (Path.home() / ".claude" / ".credentials.json").exists():
+        return True
+    if platform.system() != "macos":
+        return False
+    try:
+        found = subprocess.run(["security", "find-generic-password", "-s", "Claude Code-credentials"],
+                               capture_output=True, timeout=10, check=False)
+    except (OSError, subprocess.TimeoutExpired):  # no keychain tool answering: not known to be signed in
+        return False
+    return found.returncode == 0
 
 
 def file_picker() -> tuple[bool, str]:
@@ -327,7 +364,7 @@ def _doctor(ask, secret) -> bool:
 def _claude(ask, secret) -> bool:
     """Claude Code installed and signed in: Jarvis's brain uses your own plan (D181)."""
     while True:
-        installed, signed_in = shutil.which("claude"), (Path.home() / ".claude" / ".credentials.json").exists()
+        installed, signed_in = shutil.which("claude"), claude_signed_in()
         if installed and signed_in:
             print("  Claude Code is installed and signed in.")
             return True
@@ -495,7 +532,17 @@ def _safety(ask, secret) -> bool:
 
 
 def _start(ask, secret) -> bool:
-    """Start Jarvis as the service (and at every login); without one, say how to start it."""
+    """Start Jarvis as the service (and at every login); without one, say how to start it. On a Mac: open the
+    Jarvis app, which starts Jarvis and starts itself at every login (D305)."""
+    if platform.system() == "macos":
+        from macos.launcher import build
+
+        if not build.APP.exists():
+            print("  The Jarvis app isn't built yet: python setup.py --launcher, then open it from ~/Applications.")
+            return False
+        subprocess.run(["open", str(build.APP)], capture_output=True, timeout=30, check=False)
+        print("  Jarvis is starting from its menu-bar icon, and starts with every login (switch that in its menu).")
+        return True
     unit = Path.home() / ".config" / "systemd" / "user" / "jarvis.service"
     if not unit.exists():
         print("  No service installed here: start Jarvis with  jarvis  (or python run.py).")

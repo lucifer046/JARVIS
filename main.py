@@ -32,6 +32,9 @@ from jarvis.ipc import socket as ipc
 
 logger = log.get("daemon")
 LAG_WARN_MS = 50  # D59: anything that blocks the loop longer than this is logged
+# a clock that keeps counting while the computer sleeps, so a sleep is never taken for a blocked loop: Linux's
+# CLOCK_BOOTTIME; a Mac has none, but its CLOCK_MONOTONIC counts sleep too (P3: Jarvis crashed on a Mac without this)
+BOOT_CLOCK = getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC)
 
 
 
@@ -234,7 +237,7 @@ class Daemon:
         lock.close()
         logger.info("jarvis stopped in %.1f s", time.monotonic() - began)
         print("Jarvis stopped.")
-        return 0
+        return controls.EXIT["code"]  # D305: 75 on a Mac after "restart", so the Jarvis app starts it again
 
     def stop_asked(self, signal_name: str) -> None:
         """Ctrl+C or systemd's SIGTERM: begin the one shutdown path. Logged at once (F365), so a stop that
@@ -286,10 +289,10 @@ class Daemon:
             if not self.update_waiting and time.monotonic() - last_code_check > CODE_CHECK_S:
                 last_code_check = time.monotonic()
                 await self.check_code()
-            start, boot, wall = time.perf_counter(), time.clock_gettime(time.CLOCK_BOOTTIME), time.time()
+            start, boot, wall = time.perf_counter(), time.clock_gettime(BOOT_CLOCK), time.time()
             BEAT["at"] = time.monotonic()  # F92: the stall watcher thread reads this
             await asyncio.sleep(0.1)
-            now_boot = time.clock_gettime(time.CLOCK_BOOTTIME)
+            now_boot = time.clock_gettime(BOOT_CLOCK)
             lag_ms = loop_lag_ms(start, boot, time.perf_counter(), now_boot)
             if lag_ms > LAG_WARN_MS:
                 logger.warning("event loop was blocked for %.0f ms", lag_ms)

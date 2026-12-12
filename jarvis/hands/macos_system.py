@@ -16,9 +16,25 @@ import os
 import re
 import time
 
+from jarvis.core import paths
 from jarvis.hands import macos_input, tools
 
 WIFI: dict = {"device": ""}  # the Wi-Fi interface (en0 on most Macs), found once
+
+
+# ---------- notifications (D305) ----------
+
+def notify(title: str, text: str) -> None:
+    """Show a notification on a Mac. Started by the Jarvis app (JARVIS_LAUNCHER): a file in the runtime folder's
+    notify/, which the app shows as "Jarvis" within a second and deletes. Run from a terminal (a tester): through
+    AppleScript, shown as Script Editor's. The words are arguments, never written into the script."""
+    if os.environ.get("JARVIS_LAUNCHER"):
+        # written whole, then renamed (the app reads only finished *.json files)
+        file = paths.runtime_dir() / "notify" / f"{time.time_ns()}.json"
+        paths.write_text_atomic(file, json.dumps({"title": title, "text": text}))
+        return
+    tools.change(["osascript", "-e", "on run argv", "-e",
+                  "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run", title, text])
 
 
 # ---------- Wi-Fi and Bluetooth ----------

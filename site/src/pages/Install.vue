@@ -136,9 +136,9 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale</c
   <p class="eyebrow">macOS · beta</p>
   <h2>For testers only. Not tested on a real Mac yet.</h2>
   <p class="caution"><b>Beta</b> Jarvis on macOS is being built now and is under testing: so far it was checked only on
-    a fake Mac in the automated tests, and Jarvis itself (voice, the brain, the character) doesn't run on a Mac yet.
-    Install this only to test the macOS parts built so far and send back a report, on a Mac you don't mind testing
-    on. Every step that changes something asks first and puts it back.</p>
+    a fake Mac in the automated tests and on GitHub's Mac. Jarvis can now run on a Mac through its own menu-bar app,
+    but nobody has started it there yet, so failures are expected. Test on a Mac you don't mind testing on: first
+    the 20-minute check below, which puts back everything it changes, then running Jarvis itself.</p>
   <div class="panel needs">
     <div class="panel-head"><span>What is tested now</span><span class="tag warn">testing only</span></div>
     <ul class="cols">
@@ -148,9 +148,11 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale</c
       <li>Pictures of the screen</li>
       <li>Volume, music players, brightness</li>
       <li>Wi-Fi, Bluetooth, the lock, battery and memory</li>
+      <li>Opening and quitting apps, Jarvis's window in Chrome</li>
+      <li>A screenshot of an area you drag</li>
     </ul>
   </div>
-  <p class="sub">You'll need a Mac with macOS 13 or newer and <a href="https://brew.sh">Homebrew</a>. About 15 minutes, all in Terminal.</p>
+  <p class="sub">You'll need a Mac with macOS 13 or newer and <a href="https://brew.sh">Homebrew</a>. About 20 minutes, all in Terminal.</p>
   <ol class="steps">
     <li class="step"><span class="n">1</span>
       <div><h3>The tools</h3>
@@ -175,7 +177,8 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale</c
       <div><h3>The live steps</h3>
         <div class="cmd"><pre><code>uv run python usertests/macos.py --live</code></pre><button class="copy" type="button">Copy</button></div>
         <p>Each says what it will do and asks first, checks itself, asks what you saw, and puts everything back.
-          Wi-Fi off, Bluetooth off and the screen lock ask twice; skip any you don't want. Type <code>q</code> to stop.</p></div>
+          Wi-Fi off, Bluetooth off and the screen lock ask twice; skip any you don't want. When macOS asks whether
+          Terminal may control Calculator or TextEdit, allow it. Type <code>q</code> to stop.</p></div>
     </li>
     <li class="step"><span class="n">6</span>
       <div><h3>Send back the report</h3>
@@ -184,6 +187,51 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale</c
           check's result, never a name, window title, network or picture: read it first. Then clean up with
           <code>cd .. &amp;&amp; rm -rf jarvis-test</code>.</p>
         <p class="check"><b>Check</b> the lines say PASS, or SKIP for a permission you didn't give. A FAIL is a real finding.</p></div>
+    </li>
+  </ol>
+</section>
+
+<section class="block" id="macos-run">
+  <p class="eyebrow">macOS · beta</p>
+  <h2>Then run Jarvis itself.</h2>
+  <p class="sub">A real install: Jarvis keeps its data in <code>~/.jarvis</code> until you remove it. You'll also need
+    Google Chrome, a microphone (headphones are best), Claude Code signed in, and the two free hearing keys
+    (<a href="#step-2">step 2 above</a>). About 30 minutes, plus downloads.</p>
+  <ol class="steps">
+    <li class="step"><span class="n">1</span>
+      <div><h3>The tools</h3>
+        <div class="cmd"><pre><code>xcode-select --install</code></pre><button class="copy" type="button">Copy</button></div>
+        <div class="cmd"><pre><code>brew install uv git node tesseract blueutil switchaudio-osx</code></pre><button class="copy" type="button">Copy</button></div>
+        <p>The first is Apple's Command Line Tools: they build the Jarvis app.</p></div>
+    </li>
+    <li class="step"><span class="n">2</span>
+      <div><h3>Claude Code, signed in</h3>
+        <div class="cmd"><pre><code>curl -fsSL https://<wbr>claude.ai/<wbr>install.sh | bash</code></pre><button class="copy" type="button">Copy</button></div>
+        <p>Then run <code>claude</code> and sign in. <code>claude -p "say hello"</code> should answer.</p></div>
+    </li>
+    <li class="step"><span class="n">3</span>
+      <div><h3>Set up, with the Jarvis app</h3>
+        <div class="cmd"><pre><code>cd jarvis-test && git pull && uv run python setup.py</code></pre><button class="copy" type="button">Copy</button></div>
+        <p>In the folder of the check above (not done yet: clone it first, as there). macOS asks for your login password once, to trust Jarvis's own signing
+          certificate, and may ask whether codesign may use its key: click <b>Always Allow</b>.</p></div>
+    </li>
+    <li class="step"><span class="n">4</span>
+      <div><h3>Your keys, then open Jarvis</h3>
+        <div class="cmd"><pre><code>uv run python run.py first-run</code></pre><button class="copy" type="button">Copy</button></div>
+        <p>Keep the safety level at <b>ask</b>. Its last step opens Jarvis: a round icon in the menu bar.</p></div>
+    </li>
+    <li class="step"><span class="n">5</span>
+      <div><h3>Two permissions for Jarvis</h3>
+        <p>System Settings → Privacy &amp; Security → <b>Accessibility</b> and <b>Screen Recording</b>: add Jarvis with
+          <b>+</b> and switch it on. Then Quit Jarvis from its menu and open it again.</p></div>
+    </li>
+    <li class="step"><span class="n">6</span>
+      <div><h3>Try it, then report</h3>
+        <p>Menu → Open the web UI → Chat: "what time is it", "open calculator", "volume 30". Talk with
+          <b>Control+Option+Z</b>, again to send. Send <code>macos-report.txt</code> from
+          <code>uv run python usertests/macos.py --report</code> with what worked, in a
+          <a href="https://github.com/lucifer046/JARVIS/issues">GitHub issue</a> titled "macOS test".</p>
+        <p class="check"><b>Check</b> the menu says "Jarvis: idle", and a typed question gets a spoken answer.</p></div>
     </li>
   </ol>
 </section>
