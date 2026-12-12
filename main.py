@@ -234,7 +234,7 @@ class Daemon:
         lock.close()
         logger.info("jarvis stopped in %.1f s", time.monotonic() - began)
         print("Jarvis stopped.")
-        return 0
+        return controls.EXIT["code"]  # D305: 75 on a Mac after "restart", so the Jarvis app starts it again
 
     def stop_asked(self, signal_name: str) -> None:
         """Ctrl+C or systemd's SIGTERM: begin the one shutdown path. Logged at once (F365), so a stop that

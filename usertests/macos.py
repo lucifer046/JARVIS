@@ -1,4 +1,4 @@
-"""macOS check (v1.45, platforms P3 parts 1-4; plan 03-macos.md §8): for a tester on a real Mac.
+"""macOS check (v1.45, platforms P3 parts 1-5; plan 03-macos.md §8): for a tester on a real Mac.
 
   python usertests/macos.py --report          read only: every check that needs no answer from you, written to
                                               macos-report.txt (send that file back). Nothing on the Mac changes.
@@ -89,6 +89,7 @@ def write_report() -> None:
 
 def report() -> None:
     """Every check that changes nothing, part by part."""
+    from jarvis import firstrun
     from jarvis.audio import devices
     from jarvis.core import config, paths, platform
     from jarvis.hands import desktop, keymouse, media, system
@@ -140,6 +141,10 @@ def report() -> None:
     check("4", "Chrome debugger bar hidden", _chrome_flag)
     check("4", "screen share", lambda: _expect(_share(), "you-pick"))
     check("4", "Jarvis's own windows", lambda: f"{len(desktop.own_windows())} open")
+    # part 5: the Jarvis app (built by `python setup.py --launcher`; this only looks at it)
+    check("5", "Jarvis app", _jarvis_app)
+    check("5", "Jarvis answers", _jarvis_answers)
+    check("5", "Claude Code signed in", lambda: "yes" if firstrun.claude_signed_in() else "no: run claude, sign in")
 
 
 def _apps() -> str:
@@ -172,6 +177,29 @@ def _share() -> str:
     from jarvis.browser import share
 
     return share.picker_status()
+
+
+def _jarvis_app() -> str:
+    """Is ~/Applications/Jarvis.app there, built from this code, and signed with Jarvis's own certificate?"""
+    from jarvis.hands import tools
+    from macos.launcher import build
+
+    if not build.APP.exists():
+        raise tools.Unavailable("not built yet (python setup.py --launcher)")
+    signed = "Jarvis's certificate" if "certificate" in build.requirement() else "ad hoc"
+    return f"built, {'up to date' if build.up_to_date(ROOT) else 'older than this code'}, signed: {signed}"
+
+
+def _jarvis_answers() -> str:
+    """Is a Jarvis running on this Mac, answering on its socket (started by the Jarvis app)? Asks its state only."""
+    from jarvis.hands import tools
+    from jarvis.ipc import socket as ipc
+
+    try:
+        state = ipc.request("status", timeout=5)
+    except (ConnectionError, RuntimeError, TimeoutError) as error:
+        raise tools.Unavailable(f"not running (open Jarvis from Applications): {error}") from error
+    return f"yes, {state.get('state', '?') if isinstance(state, dict) else 'answered'}"
 
 
 def _short_socket(folder: Path) -> str:

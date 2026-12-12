@@ -152,7 +152,7 @@ def ship_checks(add) -> None:
     """The checks a fresh install needs (v1.29): the brain, the ears, a microphone, the web UI, the service, free
     space, the memory model and the updates. `add(good, what, detail, bad)` is doctor_checks' recorder."""
     # 1. the brain: Claude Code, signed in (Jarvis runs `claude -p` with your own plan, D181)
-    claude, signed_in = shutil.which("claude"), (Path.home() / ".claude" / ".credentials.json").exists()
+    claude, signed_in = shutil.which("claude"), claude_signed_in()
     add(bool(claude and signed_in), "Claude (the brain)", "installed and signed in" if claude and signed_in
         else "signed out: run  claude  once and sign in" if claude
         else "not installed: npm install -g @anthropic-ai/claude-code, then run  claude  and sign in")
@@ -172,11 +172,23 @@ def ship_checks(add) -> None:
     # 4. the web UI, built by setup.py (needs npm)
     built = (ROOT / "ui" / "web" / "dist" / "index.html").exists()
     add(built, "web UI built", "yes" if built else "not built: install npm, then python setup.py", WARN)
-    # 5. the service: starts with your session, restarts after a crash (watchdog and memory limits, D59)
+    # 5. the service: starts with your session, restarts after a crash (watchdog and memory limits, D59); on a Mac
+    #    the Jarvis app does that job (D305)
+    if platform.system() == "macos":
+        from macos.launcher import build  # standard library only
+
+        add(build.up_to_date(ROOT), "Jarvis app", "built, up to date" if build.up_to_date(ROOT)
+            else "missing or older than this code: python setup.py --launcher", WARN)
+        return _rest_of_ship_checks(add)
     unit = Path.home() / ".config" / "systemd" / "user" / "jarvis.service"
     state = _systemctl("is-active", "jarvis") if unit.exists() else "not installed"
     add(state == "active", "Jarvis service", state if unit.exists() else "not installed: python setup.py --service",
         WARN)
+    _rest_of_ship_checks(add)
+
+
+def _rest_of_ship_checks(add) -> None:
+    """ship_checks' last three: free space, the memory model and updates (the same on every system)."""
     # 6. space for models, backups and the cache
     free = shutil.disk_usage(paths.home() if paths.home().exists() else Path.home()).free / 2**30
     add(free >= MIN_FREE_GB, "free disk space", f"{free:.0f} GB", WARN)
@@ -193,6 +205,21 @@ def ship_checks(add) -> None:
         f"{found.get('version')}, up to date"
     add(found.get("ok") or "branch" in str(found.get("why")) or "commit" in str(found.get("why")),
         "updates", detail, WARN)  # a developer's checkout is fine; a broken check is a warning
+
+
+def claude_signed_in() -> bool:
+    """Is Claude Code signed in? Its login is a file on Linux; on a Mac it is a Keychain item instead (only its
+    presence is asked for, never its contents)."""
+    if (Path.home() / ".claude" / ".credentials.json").exists():
+        return True
+    if platform.system() != "macos":
+        return False
+    try:
+        found = subprocess.run(["security", "find-generic-password", "-s", "Claude Code-credentials"],
+                               capture_output=True, timeout=10, check=False)
+    except (OSError, subprocess.TimeoutExpired):  # no keychain tool answering: not known to be signed in
+        return False
+    return found.returncode == 0
 
 
 def file_picker() -> tuple[bool, str]:
@@ -330,7 +357,7 @@ def _doctor(ask, secret) -> bool:
 def _claude(ask, secret) -> bool:
     """Claude Code installed and signed in: Jarvis's brain uses your own plan (D181)."""
     while True:
-        installed, signed_in = shutil.which("claude"), (Path.home() / ".claude" / ".credentials.json").exists()
+        installed, signed_in = shutil.which("claude"), claude_signed_in()
         if installed and signed_in:
             print("  Claude Code is installed and signed in.")
             return True
@@ -498,7 +525,17 @@ def _safety(ask, secret) -> bool:
 
 
 def _start(ask, secret) -> bool:
-    """Start Jarvis as the service (and at every login); without one, say how to start it."""
+    """Start Jarvis as the service (and at every login); without one, say how to start it. On a Mac: open the
+    Jarvis app, which starts Jarvis and starts itself at every login (D305)."""
+    if platform.system() == "macos":
+        from macos.launcher import build
+
+        if not build.APP.exists():
+            print("  The Jarvis app isn't built yet: python setup.py --launcher, then open it from ~/Applications.")
+            return False
+        subprocess.run(["open", str(build.APP)], capture_output=True, timeout=30, check=False)
+        print("  Jarvis is starting from its menu-bar icon, and starts with every login (switch that in its menu).")
+        return True
     unit = Path.home() / ".config" / "systemd" / "user" / "jarvis.service"
     if not unit.exists():
         print("  No service installed here: start Jarvis with  jarvis  (or python run.py).")

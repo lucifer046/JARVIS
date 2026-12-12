@@ -48,6 +48,49 @@ jobs:
       - name: Install the libraries
         run: uv sync --python 3.13
       - name: The Mac tests
-        run: uv run pytest -q tests/test_macos.py tests/test_macos_desktop.py tests/test_macos_system.py
+        run: uv run pytest -q tests/test_macos.py tests/test_macos_desktop.py tests/test_macos_system.py tests/test_macos_apps.py tests/test_macos_launcher.py
+      - name: The Jarvis app's Swift compiles (D305)
+        run: swiftc -typecheck -swift-version 5 -target arm64-apple-macos13.0 macos/launcher/main.swift
+      # A runner can't show macOS's password question, so the certificate goes into a keychain of the job's own and
+      # is trusted with sudo; on your Mac setup.py makes it in your login keychain and macOS asks once.
+      - name: A throw-away keychain with Jarvis's signing certificate
+        run: |
+          security create-keychain -p ci jarvis-ci.keychain
+          security unlock-keychain -p ci jarvis-ci.keychain
+          security list-keychains -d user -s jarvis-ci.keychain $(security list-keychains -d user | tr -d '"')
+          security default-keychain -s jarvis-ci.keychain
+          uv run python -c "from macos.launcher import build; build.make_certificate(trust=False)"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci jarvis-ci.keychain
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$HOME/.jarvis/cache/jarvis-signing.pem"
+      - name: The Jarvis app is built, signed, and keeps its identity when rebuilt
+        run: |
+          uv run python - <<'PY'
+          from pathlib import Path
+          from macos.launcher import build
+          print(build.install(Path.cwd(), trust=False, force=True))
+          first = build.requirement()
+          print(build.install(Path.cwd(), trust=False, force=True))
+          second = build.requirement()
+          print("designated:", first)
+          assert first == second and build.BUNDLE_ID in first and "certificate" in first, (first, second)
+          PY
+      # The daemon itself on a real Mac: it starts, answers on its socket and takes its one shutdown path. A runner
+      # has no voice model, web UI build, keys or microphone; Jarvis must say those are missing and still run.
+      - name: Jarvis starts on a Mac, answers and stops
+        run: |
+          export JARVIS_HOME="$RUNNER_TEMP/jarvis-home"
+          uv run python main.py doctor || true
+          uv run python main.py > "$RUNNER_TEMP/daemon.out" 2>&1 &
+          ok=no
+          for i in $(seq 1 90); do
+            if uv run python main.py ctl ping 2>/dev/null | grep -q pong; then ok=yes; break; fi
+            sleep 1
+          done
+          uv run python main.py ctl status || true
+          uv run python main.py ctl shutdown || true
+          sleep 10
+          echo "--- what the daemon printed"; cat "$RUNNER_TEMP/daemon.out"
+          echo "--- its log"; tail -60 "$JARVIS_HOME/logs/jarvis.log" || true
+          test "$ok" = yes
       - name: The testers' report on a real Mac (read only; no permissions on a runner, so those checks SKIP)
         run: uv run python usertests/macos.py --report && cat macos-report.txt

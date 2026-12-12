@@ -22,8 +22,8 @@ import importlib.util
 import os
 
 from jarvis.actions import share
-from jarvis.core import config, log, paths
-from jarvis.hands import desktop, keymouse, tools
+from jarvis.core import config, log, paths, platform
+from jarvis.hands import desktop, keymouse, macos_system, tools
 
 logger = log.get("gesture")
 
@@ -343,6 +343,9 @@ def hold(on: bool) -> None:
 def _notify(title: str, text: str) -> None:
     """A desktop notification (the privacy indicator); a missing notify-send is not an error here."""
     try:
+        if platform.system() == "macos":  # D305: shown by the Jarvis app
+            macos_system.notify(title, text)
+            return
         tools.change(["notify-send", "-a", "Jarvis", "-i", "camera-web", title, text])
     except (tools.Unavailable, RuntimeError) as failure:
         logger.info("camera notification not shown: %s", failure)

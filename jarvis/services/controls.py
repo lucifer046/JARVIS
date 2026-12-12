@@ -10,6 +10,7 @@ A voice that isn't yours (hands-free speaker check, v1.17) may only use the harm
 import asyncio
 import os
 import re
+import signal
 import time
 
 from jarvis.actions import share
@@ -166,6 +167,8 @@ def update_ready() -> bool:
 
 
 RESTART = ["systemctl", "--user", "--no-block", "restart", "jarvis.service"]
+RESTART_CODE = 75  # D305: on a Mac the daemon exits with this, and the Jarvis app starts it again at once
+EXIT = {"code": 0}  # what main.py's daemon returns when it stops (RESTART_CODE after a restart on a Mac)
 
 
 async def restart(conv) -> str:
@@ -180,6 +183,12 @@ async def restart(conv) -> str:
         except (OSError, subprocess.TimeoutExpired) as error:
             logger.warning("restart unavailable: %s", error)
 
+    if os.environ.get("JARVIS_LAUNCHER"):  # D305, a Mac: the Jarvis app started us and starts us again
+        logger.info("restart asked: the Jarvis app starts Jarvis again to use the new code")
+        EXIT["code"] = RESTART_CODE
+        # the one shutdown path, as a stop from the app would (main.py's SIGTERM handler), 1.5 s from now
+        asyncio.get_running_loop().call_later(1.5, os.kill, os.getpid(), signal.SIGTERM)
+        return "Restarting, sir. I'll be back in a few seconds."
     if not os.environ.get("INVOCATION_ID"):  # set by systemd for its services: no service = nothing to restart
         return "I can't restart myself: I'm not running as the Jarvis service. Stop me and run python run.py."
     logger.info("restart asked: systemd restarts Jarvis to use the new code")

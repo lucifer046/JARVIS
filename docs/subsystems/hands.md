@@ -136,6 +136,11 @@ this desktop" until P2 ([plan](../planning/platforms/README.md)).
   and "on workspace N" switches to desktop N before the app opens. Jarvis's own windows (the web UI, the reader)
   are the UI Chrome profile's app windows, found by that profile on their process's command line
   (`tests/test_macos_apps.py`).
+- **The Jarvis app on a Mac** (v1.45 part 5, D305, `macos/launcher/`): a signed Swift menu-bar app starts Jarvis
+  and holds its permissions. For `hands/`: `shortcuts.apply()` writes the keys to `keys.json` in the runtime folder
+  (Mac key codes; Super = Control+Option there), which the app registers as global hotkeys, and
+  `macos_system.notify()` leaves notifications in `notify/` for the app to show as Jarvis
+  (`tests/test_macos_launcher.py`).
 
 ## 8c. Fixes 2026-11-21 (BUGS.md F26, F35, F36)
 - **Protected windows (F26):** a terminal whose title says "claude" (a Claude Code session) is never closed by Jarvis

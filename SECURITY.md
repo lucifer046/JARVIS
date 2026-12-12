@@ -47,6 +47,10 @@ attacker could do with it. You will get an answer as soon as possible, and the f
   DNS rebinding), needs a login token, and sends a strict Content Security Policy.
 - **The local socket** (`$XDG_RUNTIME_DIR/jarvis/jarvis.sock`) that the bar panel, the overlay and `jarvis ctl` use
   is readable and writable by you only.
+- **On a Mac (being built, testers only):** the Jarvis app in `~/Applications` holds the permissions you give
+  (microphone, Accessibility, Screen Recording). It is signed with a certificate made on your own Mac ("Jarvis Local
+  Signing", trusted for code signing only; macOS asks for your password once). Its key never leaves your keychain
+  and is not in the repository; it only lets macOS recognise the same app after an update.
 - **Phone access is off by default.** When on, it listens only on your home Wi-Fi and Tailscale addresses, never the
   open internet; a phone must be paired (a QR code valid for 2 minutes and the same 6 digits on both screens); and
   a yes to a risky action, or an owner-only change, from the phone needs your fingerprint.

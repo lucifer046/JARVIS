@@ -5,6 +5,10 @@
     shortcuts.check("reader", "Super+Shift+R")   the same, plus "is it free?" (not another Jarvis key, not Omarchy's)
     shortcuts.apply()                       write ~/.jarvis/config/keys.lua from the settings and load it in Hyprland
 
+On a Mac (D305) the Jarvis app registers them as hotkeys instead: `apply()` writes keys.json in the runtime folder
+(each key as a Mac key code and its modifiers, with the command it sends over jarvis.sock) and the app reads it
+within a second. Super is Control+Option there: Cmd shortcuts belong to the apps (Cmd+Z is undo).
+
 The keys are settings (`keys.talk`, `keys.reader` …, changed in the web UI's Settings → Shortcuts). Hyprland reads
 them from keys.lua, which your bindings.lua loads (`python setup.py --desktop` puts that one line there), so they
 are there from login, before Jarvis starts. A change is applied at once: keys.lua is written again and Hyprland
@@ -18,8 +22,8 @@ import re
 import sys
 from pathlib import Path
 
-from jarvis.core import config, paths
-from jarvis.hands import desktop, tools
+from jarvis.core import config, paths, platform
+from jarvis.hands import desktop, macos_input, tools
 
 ROOT = Path(__file__).resolve().parents[2]  # the project folder: run.py is here (the keys run it, like setup.py's)
 
@@ -31,6 +35,9 @@ ACTIONS: dict[str, tuple[str, str, str]] = {
     "web_ui": ("SUPER + SHIFT + J", "Jarvis: open the web UI", "ui"),
     "reader": ("SUPER + SHIFT + R", "Jarvis: open or close the answer reader", "ctl reader toggle"),  # D236
 }
+# D305, a Mac: what each shortcut sends over jarvis.sock (the same as its run.py arguments above)
+SOCKET = {"talk": ("talk", {"action": "toggle"}), "stop": ("stop", {}), "yes": ("yes", {}),
+          "web_ui": ("open_ui", {}), "reader": ("reader", {"toggle": True})}
 MODS = ("SUPER", "CTRL", "ALT", "SHIFT")  # in the order Hyprland is written to; SHIFT alone is not enough
 MASK = {"SHIFT": 1, "CTRL": 4, "ALT": 8, "SUPER": 64}  # Hyprland's modmask bits (`hyprctl binds`)
 ALIASES = {"WIN": "SUPER", "META": "SUPER", "MOD4": "SUPER", "CMD": "SUPER", "CONTROL": "CTRL", "OPTION": "ALT",
@@ -153,9 +160,46 @@ def installed() -> bool:
         return False
 
 
+# ---------- giving them to the Mac's Jarvis app (D305) ----------
+
+MAC_MODS = {"SUPER": ("control", "option"), "CTRL": ("control",), "ALT": ("option",), "SHIFT": ("shift",)}
+# Hyprland's key names -> keymouse's, whose Mac key codes macos_input knows (letters and digits: lower case)
+MAC_NAMES = {"SPACE": "space", "RETURN": "Return", "TAB": "Tab", "BACKSPACE": "BackSpace", "DELETE": "Delete",
+             "HOME": "Home", "END": "End", "ESCAPE": "Escape", "UP": "Up", "DOWN": "Down", "LEFT": "Left",
+             "RIGHT": "Right", "PAGE_UP": "Prior", "PAGE_DOWN": "Next", "COMMA": ",", "PERIOD": ".", "SLASH": "/",
+             "SEMICOLON": ";", "APOSTROPHE": "'", "GRAVE": "`", "MINUS": "-", "EQUAL": "=", "BRACKETLEFT": "[",
+             "BRACKETRIGHT": "]", "BACKSLASH": "\\"}
+
+
+def mac_keys(keys: dict[str, str]) -> list[dict]:
+    """keys.json's entries: each shortcut that is on, as {name, code, mods, cmd, args}. A key a Mac keyboard has no
+    code for here (F13 and up, Insert, Print) is left out."""
+    entries = []
+    for name, keys_set in keys.items():
+        if not keys_set or name not in SOCKET:
+            continue
+        *mods, key = keys_set.split(" + ")
+        code = macos_input.KEY_CODES.get(MAC_NAMES.get(key, key.lower()))
+        if code is None:
+            continue
+        cmd, args = SOCKET[name]
+        entries.append({"name": name, "code": code, "mods": sorted({m for mod in mods for m in MAC_MODS[mod]}),
+                        "cmd": cmd, "args": args})
+    return entries
+
+
+def mac_keys_file() -> Path:
+    """keys.json in the runtime folder, where the Jarvis app looks for it."""
+    return paths.runtime_dir() / "keys.json"
+
+
 def apply() -> str:
     """Write keys.lua from the settings and load it in Hyprland now. Returns "ok", or why Hyprland didn't take it
-    (the file is still written, so the next login has the new keys)."""
+    (the file is still written, so the next login has the new keys). On a Mac: keys.json for the Jarvis app."""
+    if platform.system() == "macos":
+        mac_keys_file().parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        paths.write_text_atomic(mac_keys_file(), json.dumps(mac_keys(current()), indent=1))
+        return "ok"
     paths.write_text_atomic(keys_file(), lua(current()))
     if not installed():
         return "shortcuts saved; run python setup.py --desktop once so Hyprland uses them"
