@@ -119,7 +119,7 @@ class Note extends StatelessWidget {
         Padding(padding: const EdgeInsets.only(top: 5),
             child: Led(colour: error ? look.red : null, off: !light)),
         const SizedBox(width: 10),
-        Expanded(child: Text(text, style: TextStyle(fontSize: 13, height: 1.4,
+        Expanded(child: Text(named(text), style: TextStyle(fontSize: 13, height: 1.4,
             color: error ? look.red : look.amberInk))),
       ]),
     );

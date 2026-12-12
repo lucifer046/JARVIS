@@ -45,7 +45,7 @@ class PcPage extends StatelessWidget {
     final look = Look.of(context);
     if (!online) {
       // the offline banner above the sheet says what to do
-      return Center(child: Text('Nothing to show while the PC is out of reach.', style: TextStyle(color: look.ink3)));
+      return Center(child: Text(named('Nothing to show while the PC is out of reach.'), style: TextStyle(color: look.ink3)));
     }
     return ListView(padding: const EdgeInsets.fromLTRB(16, 18, 16, 18), children: [
       StatusCard(key: const ValueKey('status'), fetch: () => link.post('pc_status'),
@@ -74,7 +74,7 @@ class CardTitle extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: EdgeInsets.fromLTRB(6, first ? 0 : 18, 6, 8),
         // D207: sentence case, never uppercase-spaced
-        child: Text(text, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Look.of(context).ink2)),
+        child: Text(named(text), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Look.of(context).ink2)),
       );
 }
 

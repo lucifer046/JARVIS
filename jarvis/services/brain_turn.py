@@ -152,6 +152,8 @@ async def answer(conv, text: str, hard: bool = False, picture: bytes | None = No
         reply = await speaking.say_stream(conv, stream if hard or only == "sonnet" else with_ack(stream))
     except orchestrator.BrainError as error:
         logger.warning("model brains failed: %s", error)
+        if await _shutting_down(conv):  # F427: quitting mid-answer ends the brain too; that is no failure to say
+            return
         await _fail(conv, "I've reached my Claude usage limit, and no other brain could answer." if error.limited
                     else f"I couldn't answer that: {error}")
         return
@@ -484,6 +486,21 @@ async def _run_step(conv, name: str, given: dict) -> tuple[str, bool]:
     conv.bus.publish("tool", name=name, results=[o.status for o in outcomes])
     logger.info("tool %s (%s) -> %s", name, orchestrator.answering(), [o.status for o in outcomes])
     return orchestrator.tool_result(outcomes)
+
+
+SHUTDOWN_GRACE_S = 0.5  # F427: the brain may end a moment before Jarvis itself marks that it is shutting down
+
+
+async def _shutting_down(conv) -> bool:
+    """Is Jarvis shutting down? F427 (12-12, a Mac): Jarvis was quit while answering and said "the brain process
+    stopped: no details; Groq is paused". Quitting ends the brain's process at the same moment as Jarvis's own, so
+    a failure is checked again after a short wait before it is said."""
+    for wait in (0.0, SHUTDOWN_GRACE_S):
+        await asyncio.sleep(wait)
+        if conv.state.facts.get("stopping"):
+            logger.info("the brain ended while Jarvis shuts down: nothing is said")
+            return True
+    return False
 
 
 async def _fail(conv, message: str) -> None:

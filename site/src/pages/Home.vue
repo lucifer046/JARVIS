@@ -10,7 +10,7 @@ import TechText from "../components/TechText.vue";
 <!-- ---------- hero ---------- -->
 <section class="hero" id="top">
   <div class="hero-text">
-    <p class="eyebrow"><span>Voice assistant for Omarchy ·</span> <span>Arch Linux · Hyprland · macOS beta</span></p>
+    <p class="eyebrow"><span>Voice assistant for Arch Linux ·</span> <span>Omarchy · Hyprland · macOS (beta)</span></p>
     <!-- the wordmark (D286): its letters outline under the mouse and jump when clicked; the h1 stays real text -->
     <TechText class="wordmark" text="JARVIS" />
     <h1>Talk to your Linux PC or Mac.<br><span>It hears you, does the job, and answers out loud.</span></h1>
@@ -38,6 +38,22 @@ import TechText from "../components/TechText.vue";
   <div><span class="combo"><kbd>Super</kbd>+<kbd>Y</kbd></span><span class="what">yes to Jarvis's question</span></div>
   <div><span class="combo"><kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd></span><span class="what">open the web UI</span></div>
   <div><span class="combo"><kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd></span><span class="what">open the answer reader</span></div>
+</section>
+
+<!-- ---------- where it runs: Arch fully, the Mac in beta (the Install page has both guides) ---------- -->
+<section class="block" id="platforms">
+  <p class="eyebrow">Where it runs</p>
+  <h2>Your Arch laptop, or your Mac.</h2>
+  <div class="grid two">
+    <article class="panel"><div class="panel-head"><span>Arch Linux</span><span class="tag">supported</span></div>
+      <p>Omarchy with Hyprland: the talk keys, the bar icon and its quick panel, the hover bot, workspaces, and
+        Jarvis starting at every login. One command installs it.</p>
+      <RouterLink class="link" to="/install#step-1">The Arch steps</RouterLink></article>
+    <article class="panel"><div class="panel-head"><span>macOS</span><span class="tag warn">beta</span></div>
+      <p>macOS 13 or newer: its own menu-bar app, the same hover bot, voice and web UI, Cmd+Option+Z to talk. The
+        same one command installs it with Homebrew; updates come by themselves.</p>
+      <RouterLink class="link" to="/install#macos">The Mac steps</RouterLink></article>
+  </div>
 </section>
 
 <!-- ---------- the demo videos ---------- -->
@@ -134,8 +150,8 @@ import TechText from "../components/TechText.vue";
     <li class="panel"><span class="n">03</span><h3>Answer the wizard</h3>
       <p>Paste two free speech keys, test the mic, then press Super+Z.</p></li>
   </ol>
-  <p class="sub">On a Mac (beta, for testers): the same command sets up Jarvis and its menu-bar app; Super is
-    Cmd+Option there. <RouterLink to="/install#macos-run">The Mac steps</RouterLink>.</p>
+  <p class="sub">On a Mac (beta): install <a href="https://brew.sh">Homebrew</a> first; the same command then sets
+    up Jarvis and its menu-bar app, and Super is Cmd+Option there. <RouterLink to="/install#macos">The Mac steps</RouterLink>.</p>
   <div class="actions"><RouterLink class="btn solid" to="/install">The install guide</RouterLink>
     <RouterLink class="btn" to="/download">Downloads</RouterLink></div>
 </section>

@@ -26,7 +26,7 @@ import os
 import tempfile
 
 from jarvis.core import paths
-from jarvis.hands import macos_input, tools
+from jarvis.hands import macos_apps, macos_input, tools
 from jarvis.hands.desktop import READER_CLASS, Window
 
 # what the Mac lacks of desktop.FEATURES (§2, §3): no Spaces to list or move windows to, no overlays above apps, no
@@ -34,6 +34,9 @@ from jarvis.hands.desktop import READER_CLASS, Window
 CAN: set[str] = set()
 NEAR_PT = 3  # a window's box from the window server and from Accessibility may differ by a point or two
 MIN_SIZE_PT = 20  # smaller windows at the normal level are helpers (a tooltip, a hidden sheet), never targets
+# F431: an off-screen window smaller than this is a helper surface (the full list had 61 entries, most of them those)
+BIG_PT = 100
+SPACE_WAIT_S = 1.5  # F420: after its app is brought forward, a window on another desktop shows within this
 SAVED_BOX: dict = {}  # window address -> its box before maximize, so a second maximize puts it back
 UI_PIDS: dict[int, bool] = {}  # a Chrome process -> is it the web UI's own Chrome? (asked once per process)
 # D306: the hover bot's process (macos/companion/companion.py, started by main.py): its windows are Jarvis's own
@@ -107,6 +110,33 @@ def own_windows() -> list[Window]:
     return [w for w in _all(True) if w.own]
 
 
+def running_apps() -> list[dict]:
+    """F431 (12-12: "how many apps are open?" got "no open windows"): every app that is open (in the Dock, not quit),
+    Jarvis's own left out, with its windows counted: [{"name", "app" (bundle id), "windows", "minimized",
+    "elsewhere" (on another desktop), "hidden" (the app is hidden, Cmd+H)}], in the order macOS lists them.
+    The window server's list alone counts dozens of helper surfaces, so a window counts when Accessibility lists it
+    as a standard window (this desktop and the Dock) or the window server shows it; one on another desktop counts
+    when it is big, titled and not one of those (titles need Screen Recording)."""
+    listed = [info for info in _window_list(everything=True)
+              if info["layer"] == 0 and min(info["box"][2:]) >= MIN_SIZE_PT]
+    trusted = macos_input.ax_trusted()
+    found = []
+    for app in macos_apps.dock_apps():
+        pid, bundle = app["pid"], app["bundle"]
+        if pid in OWN_PIDS or "jarvis" in bundle.lower() or "jarvis" in _own_name(bundle, pid, "").lower():
+            continue  # the Jarvis app, the hover bot, the web UI's own Chrome
+        mine = [info for info in listed if info["pid"] == pid]
+        standard = [e for e in (_ax_windows(pid) if trusted else []) if _ax_get(e, "AXSubrole") == "AXStandardWindow"]
+        titles = {str(_ax_get(e, "AXTitle") or "") for e in standard}
+        elsewhere = sum(1 for info in mine if not info["onscreen"] and info["title"] and info["title"] not in titles
+                        and min(info["box"][2:]) >= BIG_PT)
+        shown = sum(1 for info in mine if info["onscreen"])
+        found.append({"name": app["name"], "app": bundle, "hidden": app["hidden"], "elsewhere": elsewhere,
+                      "windows": max(len(standard), shown) + elsewhere,
+                      "minimized": sum(1 for e in standard if _ax_get(e, "AXMinimized"))})
+    return found
+
+
 def window_at(x: int, y: int) -> str:
     """The address of the topmost window under screen point (x, y), '' when none (re-checks a confirmed click)."""
     for window in _all(False):
@@ -116,19 +146,35 @@ def window_at(x: int, y: int) -> str:
     return ""
 
 
-def _element(window: Window):
-    """The window's Accessibility element: the one with the same box, else the same title. LookupError when the
-    window is gone; Unavailable without the Accessibility permission."""
+def _element(window: Window, retry: bool = True):
+    """The window's Accessibility element: the one with the same box, else the same title, else the app's only
+    window. LookupError when the window is gone; Unavailable without the Accessibility permission.
+    F420 (12-12, "maximize the terminal": "isn't there any more"): Accessibility lists no window of another desktop
+    or of a full-screen app, so with `retry` its app is brought forward first (macOS switches to its desktop) and
+    the window looked for again. Terminal's title changes while a program runs in it, so the title alone can miss."""
     macos_input.need_access()
+    elements = _ax_windows(window.pid)
+    found = _match(elements, window)
+    if found is None and len(elements) == 1 and sum(w.pid == window.pid for w in _all(True)) == 1:
+        found = elements[0]  # the app's only window, whose title changed since the list was read
+    if found is None and retry:
+        _activate(window.pid)
+        if tools.wait_for(lambda: _match(_ax_windows(window.pid), window) is not None, SPACE_WAIT_S, 0.1):
+            return _element(window, retry=False)
+    if found is None:
+        raise LookupError(f"that window of {macos_apps.name_of(window.app)} isn't there any more")
+    return found
+
+
+def _match(elements: list, window: Window):
+    """The element with the window's box (give or take NEAR_PT), else the first with its exact title, else None."""
     titled = None
-    for element in _ax_windows(window.pid):
+    for element in elements:
         position, size = _ax_get(element, "AXPosition"), _ax_get(element, "AXSize")
         if position and size and _near((*position, *size), window.box):
             return element
         if titled is None and window.title and _ax_get(element, "AXTitle") == window.title:
             titled = element
-    if titled is None:
-        raise LookupError(f"that window of {window.app} isn't there any more")
     return titled
 
 
@@ -227,10 +273,23 @@ def go_to_workspace(name: str) -> None:
 
 def move_to_workspace(window: Window, name: str) -> None:
     """Hyprland's hidden "special:" workspaces (how Jarvis minimises there) become a real minimise; moving a window
-    to another Space isn't possible on a Mac."""
+    to another Space isn't possible on a Mac. "" (where a Mac window was before: undo of a minimise, F418) brings
+    it back from the Dock."""
+    if name == "":
+        _ax_set(_element(window), "AXMinimized", False)
+        return
     if not name.startswith("special:"):
         raise tools.Unavailable("moving a window to another workspace isn't possible on a Mac")
     _ax_set(_element(window), "AXMinimized", True)
+
+
+def minimized(window: Window) -> bool:
+    """Is the window in the Dock? (F418: a Mac window has no workspace name, so Hyprland's check could never pass.)
+    Read only: the window's desktop is never switched to for it. False when it can't be found."""
+    try:
+        return bool(_ax_get(_element(window, retry=False), "AXMinimized"))
+    except LookupError:
+        return False
 
 
 def hide_scratchpad() -> bool:

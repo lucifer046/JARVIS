@@ -9,7 +9,7 @@
       <p class="try">"WhatsApp kholo"</p></article>
     <article class="panel feat"><span class="n">02</span><h3>Runs your desktop</h3>
       <p>Apps, windows, workspaces, media, volume, brightness, Wi-Fi, Bluetooth, power, timers, keys and mouse. On
-        Omarchy, and on a Mac in beta, with its own menu-bar app and the same hover bot.</p>
+        Arch Linux (Omarchy, Hyprland), and on a Mac in beta, with its own menu-bar app and the same hover bot.</p>
       <p class="try">"switch to workspace 5 and open Files"</p></article>
     <article class="panel feat"><span class="n">03</span><h3>Uses your real Chrome</h3>
       <p>The right profile every time; acts on any site step by step; quick skills for YouTube, Gmail, Calendar and Meet.</p>

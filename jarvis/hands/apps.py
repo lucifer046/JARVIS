@@ -273,20 +273,32 @@ def _bring_forward(app: App, window: desktop.Window) -> str:
 
 
 MAC_FRONT_WAIT_S = 3  # a Mac's window coming back from the Dock or from another desktop animates for about 1 s
+MAC_FOCUS_WAIT_S = 1.5  # F417: a raise that macOS took shows within this; after it, open -b is tried as well
 
 
 def _mac_forward(app: App, window: desktop.Window) -> str:
     """_bring_forward on a Mac. The window itself is raised (back from the Dock) when Jarvis has the Accessibility
     permission; without it (F394, 12-12: "open Finder" failed for an open Finder), `open -b` brings the app forward
     instead, as a Dock click does: no permission needed, and a minimised window comes back too. Done once a window
-    of the app is in front (on another desktop, macOS switches there)."""
+    of the app is in front (on another desktop, macOS switches there).
+    F417 (12-12): macOS 14 and later may ignore a background app's request to bring another app forward, and
+    `focus` raises nothing then; so when the app is still not in front, `open -b` is tried too, and checked again."""
+    def in_front() -> bool:
+        return (front := desktop.active()) is not None and app.owns(front)
+
     try:
         desktop.focus(window)
+        opened = False
     except (tools.Unavailable, LookupError):
         launch(macos_apps.open_args(app.id))
-    if tools.DRY_RUN is None and not tools.wait_for(
-            lambda: (front := desktop.active()) is not None and app.owns(front), MAC_FRONT_WAIT_S, 0.1):
-        raise RuntimeError(f"{app.name} is open, but I couldn't bring it to the front")
+        opened = True
+    if tools.DRY_RUN is not None:
+        return f"{app.name} is in front."
+    if not tools.wait_for(in_front, MAC_FRONT_WAIT_S if opened else MAC_FOCUS_WAIT_S, 0.1):
+        if not opened:  # F417: the request was ignored: ask the way a Dock click does
+            launch(macos_apps.open_args(app.id))
+        if opened or not tools.wait_for(in_front, MAC_FRONT_WAIT_S, 0.1):
+            raise RuntimeError(f"{app.name} is open, but I couldn't bring it to the front")
     return f"{app.name} is in front."
 
 

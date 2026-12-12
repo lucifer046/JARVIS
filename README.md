@@ -2,19 +2,19 @@
 
 # Jarvis
 
-**Talk to your Linux PC. It hears you, does the job, and answers out loud.**
+**Talk to your Linux PC or Mac. It hears you, does the job, and answers out loud.**
 
-A voice assistant for [Omarchy](https://omarchy.org) (Arch Linux · Hyprland · Wayland), with a desktop character,
-a web UI and an Android app. Every action goes through one safety gate you control.
+A voice assistant for Arch Linux ([Omarchy](https://omarchy.org) · Hyprland · Wayland) and, in beta, **macOS**, with a
+desktop character, a web UI and an Android app. Every action goes through one safety gate you control.
 
 [![Release](https://img.shields.io/github/v/release/lucifer046/JARVIS?label=release)](https://github.com/lucifer046/JARVIS/releases/latest)
 [![License: MIT or GPL-3.0](https://img.shields.io/badge/license-MIT%20or%20GPL--3.0-blue)](#license)
 [![Python 3.13 | 3.14](https://img.shields.io/badge/python-3.13%20%7C%203.14-3776AB)](pyproject.toml)
-[![Platform: Omarchy](https://img.shields.io/badge/platform-Omarchy%20%7C%20Hyprland-1793D1)](https://omarchy.org)
+[![Platform: Arch Linux | macOS beta](https://img.shields.io/badge/platform-Arch%20Linux%20(Omarchy%2C%20Hyprland)%20%7C%20macOS%20beta-1793D1)](#setup-guide)
 [![Android app](https://img.shields.io/badge/Android-download%20APK-3DDC84)](https://github.com/lucifer046/JARVIS/releases/latest/download/jarvis-android-arm64.apk)
 
 **[Website](https://lucifer046.github.io/JARVIS/)** · [What it does](#what-it-does) · [Setup guide](#setup-guide) · [Phone and Tailscale](#step-7-the-phone-app-and-tailscale-optional) ·
-[macOS beta (testers only)](#macos-beta-for-testers-only) · [Starting, updating and uninstalling](#starting-stopping-updating-and-uninstalling) · [Troubleshooting](#troubleshooting) ·
+[macOS beta](#macos-beta) · [Starting, updating and uninstalling](#starting-stopping-updating-and-uninstalling) · [Troubleshooting](#troubleshooting) ·
 [First five minutes](#your-first-five-minutes) · [Privacy](#your-data-and-privacy) · [Developers](#for-developers)
 
 </div>
@@ -55,7 +55,9 @@ a **Check**. More detail on every step: the **[User manual → Getting started](
 | [6](#step-6-whatsapp-optional) | WhatsApp *(optional)* | the WhatsApp assistant |
 | [7](#step-7-the-phone-app-and-tailscale-optional) | The phone app and Tailscale *(optional)* | Jarvis on your phone; Tailscale only to use it away from home |
 
-**You'll need:** an Omarchy laptop with a microphone and internet; a Claude account on a paid plan (Pro or Max);
+**On a Mac?** The [macOS beta](#macos-beta) has its own short guide; steps 2 and 5 to 7 are the same there.
+
+**You'll need:** an Omarchy (Arch Linux, Hyprland) laptop with a microphone and internet; a Claude account on a paid plan (Pro or Max);
 free accounts at AssemblyAI and Groq; Google Chrome (for steps 5 and 6); an Android phone (for step 7).
 
 ### Step 1: Claude Code (the brain)
@@ -165,7 +167,8 @@ The Android app talks to Jarvis, types, browses your PC's files, takes screensho
 your fingerprint. It reaches the PC over your **home Wi-Fi**, or from anywhere through **Tailscale** (a private
 network between your own devices). It never goes over the open internet.
 
-**Do you need Tailscale?** Only if you want to use Jarvis from your phone away from the PC's network.
+**Do you need Tailscale?** No: it is optional, on Arch and on a Mac. Without it the phone works on the same Wi-Fi as
+the PC; Tailscale only adds using it away from the PC's network.
 
 | Where you use the phone | What to install | Steps |
 |---|---|---|
@@ -198,7 +201,10 @@ on mobile data or another Wi-Fi, set up Tailscale (7c and 7d).
 Updates); **Changelog** beside it shows what the new version changes. Tap Update and Android asks you to confirm. Your
 pairing and settings stay.
 
-#### 7c. Tailscale on the PC
+#### 7c. Tailscale on the PC *(optional)*
+
+On a Mac: install **Tailscale** from the Mac App Store (or [tailscale.com/download](https://tailscale.com/download)),
+open it from the menu bar and sign in; Jarvis finds its command inside the app by itself. On Arch:
 
 ```bash
 sudo pacman -S --needed tailscale            # install it
@@ -214,7 +220,7 @@ tailscale ip -4                              # your PC's Tailscale address, 100.
   **Disable key expiry**.
 - **Optional:** `sudo tailscale set --operator=$USER` lets you run `tailscale` commands without `sudo`.
 
-#### 7d. Tailscale on the phone
+#### 7d. Tailscale on the phone *(optional)*
 
 1. Install **Tailscale** from the Google Play Store.
 2. Open it and sign in with the **same account** as the PC; allow the VPN connection when Android asks.
@@ -222,8 +228,8 @@ tailscale ip -4                              # your PC's Tailscale address, 100.
    **Always-on VPN**. The phone then stays on Tailscale after a restart too.
 
 **Check:** on the PC, `tailscale status` lists your phone. Turn off the phone's Wi-Fi and open the app on mobile
-data: it connects. The web UI's Phone page shows the Tailscale address, and warns **Only the home Wi-Fi works**
-while no phone is on this PC's Tailscale.
+data: it connects. The web UI's Phone page shows the Tailscale address (without Tailscale it says **optional, off:
+this Wi-Fi only**, which is fine), and **Only the home Wi-Fi works** while no phone is on this PC's Tailscale.
 
 #### 7e. If a firewall blocks the phone
 
@@ -238,112 +244,54 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale
 *"turn off phone access"* stops it at once; *"forget my phone"* removes every paired phone. Full guide:
 [User manual → The phone app](docs/USER-MANUAL.md#13-the-phone-app).
 
-## macOS beta *(for testers only)*
+## macOS beta
 
-> [!WARNING]
-> **Beta, under testing, not for daily use.** Jarvis on macOS is being built now (step v1.45) and has **not been
-> tested on a real Mac yet**: everything so far was checked only on a fake Mac in the automated tests and on
-> GitHub's Mac. Jarvis can now run on a Mac through its own menu-bar app, but nobody has started it there yet: the
-> first tester's run is the first real one, and failures are expected. Use a Mac you don't mind testing on. There
-> are two tests: **A**, a 20-minute check of the Mac parts that changes nothing it doesn't put back, and **B**,
-> running Jarvis itself.
+> [!NOTE]
+> **Beta.** Jarvis runs on a Mac through its own menu-bar app, with the same hover bot, voice and web UI as on
+> Linux. It is newer there than on Arch, so some things may still be rough: please
+> [report](https://github.com/lucifer046/JARVIS/issues) anything that goes wrong. Updates come by themselves, as on
+> Linux.
 
-### A. Check the Mac parts (about 20 minutes)
+**You'll need:** a Mac with macOS 13 or newer (Apple silicon or Intel), a microphone and internet;
+[Homebrew](https://brew.sh); a Claude account on a paid plan (Pro or Max); the two free keys of
+[step 2](#step-2-the-assemblyai-and-groq-keys); Google Chrome for the browser and WhatsApp; an Android phone for the
+app.
 
-**What is tested now:** the Mac's own folders and tools, windows (focus, move, maximize, minimise), typing in any
-language, the pointer, pictures of the screen, volume, music players, brightness, Wi-Fi, Bluetooth, the screen lock
-and the battery, memory and other numbers; opening and quitting apps, Jarvis's own window in Chrome, and a screenshot
-of an area you drag. About 20 minutes, all from Terminal.
-
-**You'll need:** a Mac with macOS 13 or newer and [Homebrew](https://brew.sh).
-
-1. The tools (four small Homebrew packages):
+1. **Homebrew** (skip if you have it; it asks for your password and installs Apple's Command Line Tools too):
    ```bash
-   brew install uv git blueutil switchaudio-osx
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
    ```
-2. The test code, from its own branch (never the release):
+   **Check:** `brew --version` prints a version.
+2. **Install Jarvis**, with the same one command as on Linux:
    ```bash
-   git clone https://github.com/lucifer046/JARVIS.git jarvis-test && cd jarvis-test && uv sync
+   curl -fsSL https://raw.githubusercontent.com/lucifer046/JARVIS/main/install.sh | bash
    ```
-3. The read-only report (it changes nothing on the Mac; the first run installs the libraries):
-   ```bash
-   uv run python usertests/macos.py --report
-   ```
-4. Give Terminal two permissions: System Settings → Privacy & Security → **Accessibility** and **Screen Recording**:
-   switch **Terminal** on. Quit Terminal, open it again, `cd jarvis-test`, and run the report again.
-5. The live steps: each says what it will do and asks first, checks itself, asks what you saw, and puts everything
-   back. Wi-Fi off, Bluetooth off and the screen lock ask twice; skip any you don't want. When macOS asks whether
-   Terminal may control Calculator or TextEdit, allow it. The last step needs Google Chrome. Type `q` to stop.
-   ```bash
-   uv run python usertests/macos.py --live
-   ```
-6. Send back `macos-report.txt` (in `jarvis-test`) as a [GitHub issue](https://github.com/lucifer046/JARVIS/issues)
-   with the title "macOS test". It holds the macOS version, the chip and each check's result, never a name, window
-   title, network or picture: read it first.
-7. Clean up: `cd .. && rm -rf jarvis-test`; switch Terminal off again under Privacy & Security if you like.
-
-**Check:** the report's lines say PASS, or SKIP for a permission you didn't give. A FAIL is a real finding: its line
-has the error. The full plan and what works where:
-[macOS plan](https://github.com/lucifer046/JARVIS/blob/main/docs/planning/platforms/03-macos.md#88-testing-parts-1-4-now-before-the-installer-2026-12-12).
-
-### B. Run Jarvis itself (about 30 minutes, plus downloads)
-
-This is a real install: Jarvis keeps its data in `~/.jarvis` until you remove it (step 8). You'll also need Google
-Chrome, a microphone (headphones are best), your own [Claude Code](#step-1-claude-code-the-brain) sign-in and the
-two free [hearing keys](#step-2-the-assemblyai-and-groq-keys).
-
-**New, not yet tried on a real Mac: one command** does steps 1 and 3 to 6 (it needs [Homebrew](https://brew.sh) and
-Claude Code first, step 2), puts Jarvis in `~/.local/share/jarvis`, and its first run opens each permission's page:
-```bash
-curl -fsSL https://raw.githubusercontent.com/lucifer046/JARVIS/main/install.sh | bash
-```
-If it stops, the same steps by hand:
-
-1. The tools (the first line is Apple's Command Line Tools, which build the Jarvis app):
-   ```bash
-   xcode-select --install
-   ```
-   ```bash
-   brew install uv git node tesseract blueutil switchaudio-osx
-   ```
-2. Claude Code, signed in (check: `claude -p "say hello"` answers):
-   ```bash
-   curl -fsSL https://claude.ai/install.sh | bash
-   ```
-3. The code (already cloned for A: `cd jarvis-test && git pull` instead):
-   ```bash
-   git clone https://github.com/lucifer046/JARVIS.git jarvis-test && cd jarvis-test
-   ```
-4. Set up: libraries (with Qt for the hover bot, about 250 MB), the web UI, the voice and the **Jarvis app** in
-   `~/Applications`. macOS asks for your login
-   password once (to trust Jarvis's own signing certificate) and may ask whether codesign may use its key: click
-   **Always Allow**.
-   ```bash
-   uv run python setup.py
-   ```
-5. Your keys, your name, the voice and the safety level (keep it at **ask**); the last step opens Jarvis:
-   ```bash
-   uv run python run.py first-run
-   ```
-6. Jarvis is a round icon in the menu bar, and its character (the hover bot) floats at the bottom right: click it
-   to talk, drag it anywhere. It starts at every login (untick "Start at login" in its menu to stop that). The first
-   run (step 5) opens **Accessibility** and **Screen Recording** in System Settings in turn: switch **Jarvis** on in
-   each (add it with **+** if it isn't listed), and it restarts Jarvis for you. `jarvis doctor` (or
-   `uv run python run.py doctor`) shows both later. The microphone is asked the first time you talk.
-7. Try it: the menu's **Open the web UI** → Chat: *"what time is it"*, *"open calculator"*, *"close calculator"*,
-   *"volume 30"*, *"what's on my screen"*, *"remind me in 1 minute to stretch"*. Then talk: **Cmd+Option+Z**,
-   speak, Cmd+Option+Z again (on a Mac, "Super" in Jarvis's shortcuts is Cmd+Option).
-8. Report and clean up: run `uv run python usertests/macos.py --report` and open a
-   [GitHub issue](https://github.com/lucifer046/JARVIS/issues) titled "macOS test" with `macos-report.txt` and
-   which of step 7 worked. Every step, the logs to look at and how to remove everything:
-   [running Jarvis on a Mac](https://github.com/lucifer046/JARVIS/blob/main/docs/planning/platforms/03-macos.md#89-running-jarvis-itself-on-a-mac-beta-testers-from-part-5-2026-12-12).
-
-**Check:** the menu says *Jarvis: idle* once it has started, and a typed *"what time is it"* gets a spoken answer.
+   It installs every tool Jarvis uses with Homebrew (`qrencode` for the phone's pairing code among them), Claude
+   Code with npm when it is missing, Jarvis in `~/.local/share/jarvis` with its voice and web UI, the **Jarvis app**
+   in `~/Applications`, and a `jarvis` command; then it starts the wizard. macOS asks for your login password once
+   (to trust Jarvis's own signing certificate) and may ask whether codesign may use its key: click **Always Allow**.
+   If Apple's Command Line Tools are missing, their installer opens: run the command again when it finishes. To type
+   `jarvis` anywhere: `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`, then open a new Terminal.
+3. **The wizard and two permissions:** it asks for the Claude sign-in (only if needed), your two keys and a
+   microphone test, then opens Jarvis (any time later: `jarvis first-run`). It opens **Accessibility** and **Screen
+   Recording** in System Settings in turn: switch **Jarvis** on in each (add it with **+** if it isn't listed); it
+   restarts Jarvis for you. The microphone is asked the first time you talk. **Check:** `jarvis doctor` shows both
+   with a tick.
+4. **Talk:** Jarvis is a round icon in the menu bar, and its character floats at the bottom right: click it to talk,
+   drag it anywhere. Or press **Cmd+Option+Z**, speak, and press it again (on a Mac, "Super" in Jarvis's shortcuts
+   is Cmd+Option). It starts at every login (untick "Start at login" in its menu to stop that). **Check:** the menu
+   says *Jarvis: idle*, and *"what time is it"* gets a spoken answer.
+5. **The browser, WhatsApp and the phone:** the same as on Linux, steps [5](#step-5-the-browser) to
+   [7](#step-7-the-phone-app-and-tailscale-optional) (Chrome from [google.com/chrome](https://www.google.com/chrome/)).
+   Tailscale is optional; on a Mac it comes from the Mac App Store. When you ask Jarvis to start or type into Claude
+   Code, macOS asks once whether Jarvis may control **Terminal**: allow it.
 
 **If something is off on the Mac:** slow speech with pauses means Low Power Mode is on (turn it off in System
 Settings → Battery); *"Open Browser Use isn't installed there"* means the Chrome profile Jarvis uses has no
-extension (`uv run python run.py doctor` names the profiles that have it: install it there too, or set
-`browser.profile` to one of those).
+extension (`jarvis doctor` names the profiles that have it: install it there too, or set `browser.profile` to one of
+those); *"qrencode isn't installed"* on the Phone page: `brew install qrencode` (an update installs it too). More in
+[Troubleshooting](#troubleshooting). Developers testing the Mac parts by hand: `usertests/macos.py`
+([macOS plan](https://github.com/lucifer046/JARVIS/blob/main/docs/planning/platforms/03-macos.md)).
 
 ## Starting, stopping, updating and uninstalling
 
@@ -401,8 +349,8 @@ password (sudo). Jarvis itself can't run it, not even when asked. `jarvis uninst
 | "Chrome's link to Open Browser Use…" | run `python setup.py` in the Jarvis folder; an open Chrome connects in a moment. |
 | WhatsApp isn't connected | WhatsApp → Setup: reload the WhatsApp tab; check the extension is on in `chrome://extensions`. |
 | **Load unpacked** opens no window | `jarvis doctor`: its file picker line says what is missing. Dragging the folder works too. |
-| The phone can't pair | phone access must be on; scan within 2 minutes; check the firewall (7e). |
-| The phone works only at home | Tailscale on both, same account, both on (`tailscale status` lists the phone). |
+| The phone can't pair | phone access must be on; scan within 2 minutes; check the firewall (7e). "qrencode isn't installed": `sudo pacman -S qrencode` (a Mac: `brew install qrencode`). |
+| The phone works only at home | That is normal without Tailscale (it is optional). For mobile data: Tailscale on both, same account, both on (`tailscale status` lists the phone). |
 
 More: [User manual → Troubleshooting](docs/USER-MANUAL.md#18-troubleshooting).
 

@@ -94,7 +94,7 @@ Future<(Map<String, dynamic>, String)> sendCode(PairCode qr, String name) async 
         lastError = error; // this address didn't answer: try the other one
       }
     }
-    throw StateError('Couldn\'t reach the PC ($lastError). Is phone access on, and is this phone on the same '
+    throw StateError('Couldn\'t reach the computer ($lastError). Is phone access on, and is this phone on the same '
         'Wi-Fi or on Tailscale?');
   } finally {
     client.close(force: true);
@@ -174,7 +174,7 @@ class _PairScreenState extends State<PairScreen> {
         _check = check;
       });
       // 3. you compare the digits and confirm on the PC
-      if (!await waitForConfirm(info)) throw StateError('Not confirmed on the PC in time. Pair again.');
+      if (!await waitForConfirm(info)) throw StateError('Not confirmed on the computer in time. Pair again.');
       await savePc(info);
       widget.onPaired(info);
     } catch (error) {
@@ -206,14 +206,14 @@ class _PairScreenState extends State<PairScreen> {
           Surface(kind: Kind.choc, height: 58, padding: const EdgeInsets.symmetric(horizontal: 12), child: Row(children: [
             Orb(state: _step == 'failed' ? 'error' : _step == 'scan' ? 'idle' : 'thinking', size: 30),
             const SizedBox(width: 12),
-            Text('Pair with your PC', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: look.onChoc)),
+            Text('Pair with your computer', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: look.onChoc)),
           ])),
           const SizedBox(height: 8),
           Expanded(child: Surface(kind: Kind.sheet, dots: true, child: ListView(
             padding: const EdgeInsets.fromLTRB(18, 20, 18, 20),
             children: [
               if (widget.note != null) ...[Note(widget.note!, error: true), const SizedBox(height: 14)],
-              Text('On the PC: Devices page → "Pair a phone" (or python run.py phone pair). Then point the camera '
+              Text('On the computer: the web UI\'s Phone page → "Pair a phone" (or jarvis phone pair). Then point the camera '
                   'at the QR code.', style: text),
               const SizedBox(height: 16),
               if (_step == 'scan' || _step == 'sending')
@@ -232,7 +232,7 @@ class _PairScreenState extends State<PairScreen> {
                 ),
               if (_step == 'check') ...[
                 const SizedBox(height: 8),
-                Text('Does the PC show the same number?', textAlign: TextAlign.center,
+                Text('Does the computer show the same number?', textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: look.ink)),
                 const SizedBox(height: 14),
                 Brackets(child: Surface(kind: Kind.well, padding: const EdgeInsets.symmetric(vertical: 18),
@@ -240,7 +240,7 @@ class _PairScreenState extends State<PairScreen> {
                         letterSpacing: 8, fontWeight: FontWeight.w600, color: look.ink,
                         fontFeatures: const [FontFeature.tabularFigures()])))),
                 const SizedBox(height: 14),
-                Text('If it does, confirm on the PC. If not, refuse it there.', textAlign: TextAlign.center, style: text),
+                Text('If it does, confirm on the computer. If not, refuse it there.', textAlign: TextAlign.center, style: text),
                 const SizedBox(height: 18),
                 const Center(child: Orb(state: 'thinking', size: 56)),
               ],
@@ -250,7 +250,7 @@ class _PairScreenState extends State<PairScreen> {
                 PressButton(label: 'Scan again', icon: AppIcons.qr, strong: true, onTap: _again),
               ],
               const SizedBox(height: 20),
-              Text('Mobile data works only when Tailscale runs on this phone and on the PC.',
+              Text('On the same Wi-Fi nothing more is needed. Tailscale is optional: on this phone and the computer, it adds mobile data.',
                   style: TextStyle(fontSize: 12, color: look.ink3)),
             ],
           ))),

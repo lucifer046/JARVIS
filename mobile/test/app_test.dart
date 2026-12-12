@@ -44,6 +44,15 @@ void main() {
     state.handle({'event': 'setting', 'key': 'assistant.name', 'value': 'Jarvis'});
     expect(named('Ask Jarvis…'), 'Ask Jarvis…');
   });
+  test('the computer is called Mac when Jarvis runs on a Mac, PC otherwise', () {
+    final state = JarvisState();
+    state.handle({'event': 'snapshot', 'rev': 1, 'state': 'idle', 'system': 'macos'});
+    expect(named('The PC is not reachable right now.'), 'The Mac is not reachable right now.');
+    expect(named('Your PC'), 'Your Mac');
+    expect(named('PCM audio'), 'PCM audio'); // only the whole word
+    state.handle({'event': 'snapshot', 'rev': 2, 'state': 'idle', 'system': 'linux'});
+    expect(named('Your PC'), 'Your PC');
+  });
   test('the check number matches the PC', () {
     expect(checkNumber('Xy7_abc123', 'deadbeef'), '711497');
   });

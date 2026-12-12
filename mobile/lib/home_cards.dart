@@ -19,6 +19,7 @@ import 'pc_page.dart' show Polling;
 import 'theme.dart';
 import 'widgets.dart';
 import 'icons.dart';
+import 'state.dart';
 
 // ---------- quick buttons ----------
 
@@ -138,7 +139,7 @@ class _RemoteState extends State<Remote> with WidgetsBindingObserver, Polling {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   for (final MapEntry(key: name, value: tiles) in groups.entries)
                     if (tiles.isNotEmpty) ...[
-                      Padding(padding: const EdgeInsets.fromLTRB(4, 16, 4, 8), child: Text(name,
+                      Padding(padding: const EdgeInsets.fromLTRB(4, 16, 4, 8), child: Text(named(name),
                           style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: look.ink2))),
                       evenGrid(tiles, 3),
                     ],

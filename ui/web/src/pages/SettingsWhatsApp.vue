@@ -158,7 +158,7 @@ async function saveLimits() {
         <form class="add" @submit.prevent="saveCommunity">
           <input class="field grow" v-model="community" autocomplete="off" placeholder="Another community (fancy fonts are fine)" />
           <button class="btn small dark" type="submit" :disabled="!community.trim()">Switch</button></form>
-        <p class="faint small">Kept only on this PC. Switching clears the groups.</p>
+        <p class="faint small">Kept only on this {{ $pc }}. Switching clears the groups.</p>
         <div class="steps">
           <button class="btn small" :disabled="!whatsapp.connected || !whatsapp.community || !!finding" @click="findCommunity">
             {{ finding === "community" ? "Looking through your chats…" : "1. Find my community" }}</button>

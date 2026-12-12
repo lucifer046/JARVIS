@@ -84,7 +84,7 @@ class VoiceSection extends StatelessWidget {
     final male = [for (final v in d.voices) if (!v.startsWith('F')) v];
     return Column(children: [
       Group('Voice', [
-        Text('Tap a voice to use it; the play button plays a sample on the PC.',
+        Text(named('Tap a voice to use it; the play button plays a sample on the PC.'),
             style: TextStyle(fontSize: 12, color: look.ink3)),
         const SizedBox(height: 12),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

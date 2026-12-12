@@ -18,7 +18,7 @@ from jarvis.actions.policy import LEVELS
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.core import config, log, paths, platform, tasks
-from jarvis.hands import media, shortcuts, system
+from jarvis.hands import macos_system, media, shortcuts, system
 from jarvis.ipc import phone_inbox
 from jarvis.ipc.devices import DeviceCommands
 from jarvis.ipc.panel_commands import PanelCommands
@@ -516,8 +516,12 @@ def own_memory_kb(root: int | None = None) -> int:
     Uses PSS (each shared library page split between the processes that share it), so the daemon and
     the overlay are not both charged for the same Qt or Python pages; falls back to RSS when a
     process's smaps_rollup can't be read. A process that ends while being read is skipped.
+    F430 (12-12): a Mac has no /proc ("No such file or directory"); there one `ps` gives every parent and RSS
+    (a Mac shows no PSS, so shared pages count in each process).
     """
     root = os.getpid() if root is None else root
+    if platform.system() == "macos":
+        return _mac_memory_kb(root)
     # 1. who started whom: one pass over /proc/<pid>/stat (field 4 is the parent pid)
     children: dict[int, list[int]] = {}
     for entry in os.scandir("/proc"):
@@ -536,6 +540,21 @@ def own_memory_kb(root: int | None = None) -> int:
         pid = todo.pop()
         todo.extend(children.get(pid, []))
         total += _process_kb(pid)
+    return total
+
+
+def _mac_memory_kb(root: int) -> int:
+    """own_memory_kb on a Mac: the RSS of `root` and everything it started, from one ps."""
+    rows = macos_system.processes()
+    children: dict[int, list[int]] = {}
+    for row in rows:
+        children.setdefault(row["ppid"], []).append(row["pid"])
+    rss = {row["pid"]: row["rss"] for row in rows}
+    total, todo = 0, [root]
+    while todo:
+        pid = todo.pop()
+        todo.extend(children.get(pid, []))
+        total += rss.get(pid, 0)
     return total
 
 

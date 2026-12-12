@@ -229,8 +229,8 @@ class PhoneServer:
             return "I couldn't start phone access: this computer has no network address right now."
         found = await asyncio.get_running_loop().run_in_executor(None, devices.addresses)
         blocked = devices.firewall_note(found["lan"], int(config.get("phone.port")))
-        return "Phone access is on." + ("" if found["tailscale"] else
-                                        " Tailscale isn't running, so the phone works on this Wi-Fi only.") + (
+        # Tailscale is optional (only for the phone away from home): its absence is said as a fact, not a problem
+        return "Phone access is on." + ("" if found["tailscale"] else " It works on this Wi-Fi.") + (
             " But the firewall blocks it: the Devices page shows the two commands that let phones in."
             if blocked else "")
 

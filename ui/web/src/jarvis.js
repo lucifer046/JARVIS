@@ -493,5 +493,7 @@ export function named(text) {
 export function addNames(app) {
   // every template can say {{ $name }} or $n("… Jarvis …") without an import; both follow a rename at once
   Object.defineProperty(app.config.globalProperties, "$name", { get: () => jarvis.name });
+  // the computer in the words shown: "Mac" on a Mac, "PC" elsewhere (it follows the daemon's system, not the browser)
+  Object.defineProperty(app.config.globalProperties, "$pc", { get: () => (jarvis.mac ? "Mac" : "PC") });
   app.config.globalProperties.$n = named;
 }

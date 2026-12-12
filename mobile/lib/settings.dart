@@ -305,9 +305,9 @@ class _SettingsPageState extends State<SettingsPage> {
                     Icon(s.icon, size: 22, color: look.ink2),
                     const SizedBox(width: 14),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(s.title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: look.ink)),
+                      Text(named(s.title), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: look.ink)),
                       const SizedBox(height: 2),
-                      Text(widget.data.loaded ? s.summary(widget.data) : '…', overflow: TextOverflow.ellipsis,
+                      Text(widget.data.loaded ? named(s.summary(widget.data)) : '…', overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 13, color: look.ink3)),
                     ])),
                     Icon(AppIcons.right, color: look.ink3),
@@ -399,7 +399,7 @@ class Group extends StatelessWidget {
         kind: Kind.card,
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(title, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: look.ink)),
+          Text(named(title), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: look.ink)),
           const SizedBox(height: 8),
           ...children,
         ]),
@@ -421,8 +421,9 @@ class Row2 extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final words = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: look.ink)),
-      if (help.isNotEmpty) Text(help, style: TextStyle(fontSize: 12, color: error ? look.red : look.ink3)),
+      // named(): "PC" reads "Mac" when Jarvis runs on a Mac, and Jarvis's own name follows a rename
+      Text(named(label), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: look.ink)),
+      if (help.isNotEmpty) Text(named(help), style: TextStyle(fontSize: 12, color: error ? look.red : look.ink3)),
     ]);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -668,7 +669,7 @@ class ReadOnlyRow extends StatelessWidget {
     final look = Look.of(context);
     return Row2(label: label, help: why, inline: true,
         control: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 150),
-            child: Text(value, overflow: TextOverflow.ellipsis, textAlign: TextAlign.end,
+            child: Text(named(value), overflow: TextOverflow.ellipsis, textAlign: TextAlign.end,
                 style: monoStyle(look, size: 12, colour: look.ink2))));
   }
 }

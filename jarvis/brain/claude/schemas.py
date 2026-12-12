@@ -7,6 +7,8 @@ texts don't push tools.py past the size limit. Every wording here is something C
 so a change to a description changes how Claude behaves: tests lock the important sentences.
 """
 
+from jarvis.core import platform
+
 
 def _tool(name: str, description: str, properties: dict, required: list[str]) -> dict:
     """One MCP tool schema."""
@@ -21,6 +23,7 @@ def _enum(*values: str, about: str = "") -> dict:
 
 
 STR, NUM, BOOL = {"type": "string"}, {"type": "number"}, {"type": "boolean"}
+TAB_KEYS = "cmd+w" if platform.system() == "macos" else "ctrl+w"  # F416: Ctrl+W closes nothing on a Mac
 TOPICS = ("battery", "cpu_temp", "memory", "disk", "uptime", "ip", "cpu", "top_cpu", "top_memory", "wifi",
           "bluetooth", "time", "power_profile", "windows", "timers", "now_playing")
 
@@ -39,7 +42,7 @@ TOOLS = [
           ["op"]),
     _tool("window", "Act on a window: the focused one, or the windows of an app. move_to_workspace needs "
           "workspace (1-10 or 'empty'). all=true acts on every window of the app. close shuts the WHOLE window "
-          "with all its tabs: for one browser tab use the keyboard tool (keys ctrl+w) instead.",
+          f"with all its tabs: for one browser tab use the keyboard tool (keys {TAB_KEYS}) instead.",
           {"op": _enum("close", "maximize", "fullscreen", "float", "pin", "minimize", "move_to_workspace",
                        "focus_title"),
            "app": {**STR, "description": "app name; leave out for the focused window"},

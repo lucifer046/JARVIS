@@ -95,7 +95,10 @@ def command(args: list[str], timeout: float = 15.0) -> dict | list:
     if code != 0 or problem:
         message = (problem.get("message") if isinstance(problem, dict) else problem) or err or out
         text = str(message).strip()[:300]
-        if any(word in text.lower() for word in ("connect", "no active", "socket", "no such file")):
+        # F419 (12-12): "browser: EOF": the extension's connection ended during the call (Chrome restarts its
+        # background worker now and then). That is a lost connection too, so call() reconnects and tries once more
+        if any(word in text.lower() for word in ("connect", "no active", "socket", "no such file")) \
+                or text.upper() == "EOF" or text.lower().endswith(": eof"):
             raise NotConnected(text)
         raise Unavailable(f"browser: {text}")
     return data.get("result", data) if isinstance(data, dict) else data

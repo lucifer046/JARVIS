@@ -7,6 +7,7 @@
 # What it does, in order (safe to run again: every step checks first and skips what is already done):
 #   1. checks: an Arch-based system (pacman), your own user (not root)
 #   2. system packages Jarvis needs, with `sudo pacman -S --needed` (only the missing ones; sudo asks your password)
+#      Tailscale is never installed: it is optional (README step 7), only for the phone away from your Wi-Fi
 #   3. mouse and keyboard control: /dev/uinput for the `input` group (udev rule), the module at boot, you in `input`
 #   4. the code: a git clone of the main branch in ~/.local/share/jarvis (JARVIS_DIR changes it)
 #   5. python setup.py: libraries, the voice for this CPU (D237), models, web UI, the systemd service, and on
@@ -14,7 +15,8 @@
 #   6. a `jarvis` command in ~/.local/bin (jarvis doctor, jarvis first-run, jarvis update …)
 #   7. the first-run wizard (jarvis first-run): the keys and a mic test, then Jarvis starts (D252: few questions)
 # On a Mac (macOS 13 or newer) the same steps, the Mac's way: 1. checks, with Apple's Command Line Tools and
-# Homebrew (Jarvis never installs Homebrew itself); 2. `brew install` of the missing tools; 3. nothing (macOS needs
+# Homebrew (Jarvis never installs Homebrew itself); 2. `brew install` of every missing tool, and Claude Code with npm
+# when it is missing; 3. nothing (macOS needs
 # no device rule); 5. setup.py also builds and signs the Jarvis app in ~/Applications; 7. the wizard opens the app
 # and the permissions it needs. That part runs under macOS's own bash 3.2: no mapfile or associative arrays there.
 # --dry-run prints every command instead of running it; --no-models leaves the speech models for later
@@ -35,9 +37,12 @@ MODULES_FILE=/etc/modules-load.d/jarvis-uinput.conf
 # 2. the system packages (pacman names). python and uv run Jarvis; nodejs and npm build the web UI; git updates it;
 #    the rest are the tools `jarvis doctor` checks (jarvis/core/platform.py TOOLS)
 PACKAGES=(git python uv nodejs npm libsecret pipewire wireplumber glib2 power-profiles-daemon networkmanager
-          bluez-utils brightnessctl wtype wl-clipboard grim slurp tesseract tesseract-data-eng)
-# a Mac's tools, as "brew package:the command it gives" (the command already there from elsewhere is kept)
-MAC_PACKAGES="git:git node:node uv:uv tesseract:tesseract blueutil:blueutil switchaudio-osx:SwitchAudioSource"
+          bluez-utils brightnessctl wtype wl-clipboard grim slurp tesseract tesseract-data-eng qrencode)
+# a Mac's tools, as "brew package:the command it gives" (the command already there from elsewhere is kept). Every
+# tool `jarvis doctor` checks on a Mac that Homebrew has (jarvis/core/platform.py TOOLS_ON_MAC); setup.py installs
+# the same list again on every update, so a Mac set up before a tool was added gets it too (F428: qrencode draws
+# the phone's pairing code)
+MAC_PACKAGES="git:git node:node uv:uv tesseract:tesseract blueutil:blueutil switchaudio-osx:SwitchAudioSource qrencode:qrencode"
 MAC=0
 if [ "$(uname -s)" = Darwin ]; then MAC=1; fi
 
@@ -46,7 +51,7 @@ for arg in "$@"; do
     --dry-run) DRY=1 ;;
     --no-wizard) WIZARD=0 ;;
     --no-models) MODELS=0 ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "unknown option: $arg (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -89,7 +94,9 @@ if [ "$MAC" = 1 ]; then
   fi
   # Homebrew on Apple Silicon lives in /opt/homebrew, which a fresh shell may not have on its PATH yet
   if ! command -v brew >/dev/null && [ -x /opt/homebrew/bin/brew ]; then eval "$(/opt/homebrew/bin/brew shellenv)"; fi
-  command -v brew >/dev/null || die "Jarvis needs Homebrew: install it from https://brew.sh, then run this again"
+  command -v brew >/dev/null || die "Jarvis needs Homebrew. Install it with the command on https://brew.sh:
+  /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\"
+then run this again"
 else
   command -v pacman >/dev/null || die "Jarvis is made for Omarchy and other Arch-based systems (pacman not found)"
 fi
@@ -106,6 +113,11 @@ if [ "$MAC" = 1 ]; then
     run brew install $MAC_MISSING
   else
     echo "  all there"
+  fi
+  # Claude Code is Jarvis's brain: installed with npm (Homebrew's node, so no sudo). A failure is said, not fatal:
+  # the first-run wizard checks it again and says how
+  if ! command -v claude >/dev/null; then
+    run npm install -g @anthropic-ai/claude-code || echo "  (Claude Code didn't install: the first-run wizard says how)"
   fi
 else  # Arch Linux: as before the Mac path
 # pacman -T prints the packages that aren't installed (and exits non-zero when there are some)

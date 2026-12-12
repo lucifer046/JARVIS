@@ -447,7 +447,7 @@ def cmd_phone(what: str, device_id: str) -> int:
         if what == "list":
             found = ipc.request("devices")
             print(f"phone access: {'on' if found['enabled'] else 'off'}  (LAN {found['addresses']['lan']}, "
-                  f"Tailscale {found['addresses']['tailscale'] or 'not running'}, port {found['port']})")
+                  f"Tailscale {found['addresses']['tailscale'] or 'off (optional)'}, port {found['port']})")
             if found.get("firewall"):  # F146: ufw drops the phones' connections
                 print(f"  !! {found['firewall']}")
             if found.get("tailscale"):  # F149: no phone on Tailscale, so only the home Wi-Fi works

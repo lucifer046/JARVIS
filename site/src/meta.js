@@ -4,16 +4,16 @@
    previews. No imports, so the build can read it without the app. */
 
 export const SITE_URL = "https://lucifer046.github.io/JARVIS/";  // where GitHub Pages publishes the site
-export const DEFAULT_TITLE = "Jarvis: talk to your Linux PC";
+export const DEFAULT_TITLE = "Jarvis: talk to your Linux PC or Mac";
 
 // address -> { title for the tab and search results, the description under it }
 export const PAGES = {
   "/": { title: DEFAULT_TITLE,
-    about: "Free, open-source voice assistant for Linux (Omarchy, Hyprland) and, in beta, macOS: it runs your apps, Chrome and phone, answers out loud, and asks before anything risky." },
+    about: "Free, open-source voice assistant for Arch Linux (Omarchy, Hyprland) and, in beta, macOS: it runs your apps, Chrome and phone, answers out loud, and asks before anything risky." },
   "/features": { title: "Features",
     about: "What Jarvis does: your desktop, your Chrome, WhatsApp, hard questions, your day, coding agents and the phone, all behind one safety gate." },
   "/install": { title: "Install guide",
-    about: "Install Jarvis on Omarchy: Claude Code, two speech keys, one command and a short wizard, then the browser, WhatsApp and the phone app; and the macOS beta for testers." },
+    about: "Install Jarvis on Arch Linux (Omarchy, Hyprland) or, in beta, macOS: two speech keys, one command and a short wizard, then the browser, WhatsApp and the phone app." },
   "/download": { title: "Download",
     about: "Download Jarvis: the one-command install, the Android app, the source code, a container image for testing and every release." },
   "/use": { title: "Everyday use",

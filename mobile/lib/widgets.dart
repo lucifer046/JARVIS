@@ -16,6 +16,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
+import 'state.dart';
 
 // ---------- surfaces ----------
 
@@ -412,6 +413,7 @@ OverlayEntry? _bubble; // the note showing now; a newer note replaces it
 /// that stayed on Home). A newer note replaces the one showing; a tap hides it sooner. Works on any page,
 /// including the picture viewer, because it sits on the app's top overlay.
 void showBubble(BuildContext context, String text, {Tone tone = Tone.plain}) {
+  text = named(text); // "PC" reads "Mac" on a Mac, and Jarvis's renamed name
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null || text.trim().isEmpty) return;
   hideBubble();

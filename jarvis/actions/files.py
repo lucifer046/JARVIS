@@ -1,7 +1,7 @@
 """File tools, part 1 (v1.26, family H): find, open, recent work, disk space, duplicates, organize Downloads.
 
     files.find        {name?, type?, days?, where?}  newest matches first; "open the first file" uses them
-    files.open        {path | n | name}              opens with your default app (xdg-open); several = "which one?"
+    files.open        {path | n | name}              opens with your default app (open on a Mac); several = "which one?"
     files.recent      {days?}                        "what did I work on today?": files changed, by folder
     files.space       {where?}                       "what's taking up space?": the biggest folders, disk free
     files.duplicates  {where?}                       same content (size, then SHA-256); NOTHING is deleted
@@ -22,6 +22,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from jarvis.actions.registry import Spec, register
+from jarvis.core import platform
 from jarvis.hands import apps
 
 WALK_ENTRIES = 300_000  # files and folders looked at per walk at most
@@ -188,9 +189,9 @@ def _target(args: dict) -> Path:
 
 
 def _open(args: dict) -> str:
-    """Open the file (or folder) with your default app, detached from Jarvis."""
+    """Open the file (or folder) with your default app, detached from Jarvis (F424: a Mac's command is `open`)."""
     path = _target(args)
-    apps.launch(["xdg-open", str(path)])
+    apps.launch(["open" if platform.system() == "macos" else "xdg-open", str(path)])
     return f"Opened {path.name}."
 
 

@@ -70,7 +70,7 @@ const studyGoal = computed(() => panel.value.study ? `of ${hm(panel.value.study.
         <span class="faint" v-if="panel.held">{{ panel.held }} held for you</span></section>
       <section class="card tile"><span class="label">Next deadline</span>
         <b class="mid">{{ panel.next?.text || "Nothing in the next 7 days" }}</b></section>
-      <section class="card tile"><span class="label">This PC</span>
+      <section class="card tile"><span class="label">This {{ $pc }}</span>
         <div class="meters">
           <span v-if="pc.battery != null">Battery <b>{{ pc.battery }}%</b>{{ pc.charging ? " ⚡" : "" }}</span>
           <span>CPU <b>{{ pc.cpu ?? "–" }}%</b></span><span>Memory <b>{{ pc.memory ?? "–" }}%</b></span>

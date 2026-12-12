@@ -1,15 +1,22 @@
-<!-- The Install page (/install): the whole install guide, step by step, the macOS beta for testers (v1.45), and running Jarvis from a clone. The words follow README.md: when its setup changes, change this page in the same commit (tests/test_site.py checks the install command). -->
+<!-- The Install page (/install): the whole install guide for Arch Linux (Omarchy, Hyprland), step by step, the macOS beta guide (v1.45), and running Jarvis from a clone. The words follow README.md: when its setup changes, change this page in the same commit (tests/test_site.py checks the install command). -->
 <template>
 <!-- ---------- install guide ---------- -->
 <section class="block page-top" id="install">
   <p class="eyebrow">Install guide</p>
   <h1>About 30 minutes for everything.</h1>
   <p class="sub">Steps 1 to 4 (about 15 minutes) are enough to talk to Jarvis. Each step ends with a check.</p>
+  <!-- the two systems Jarvis runs on: Arch first (the steps right below), the Mac beta further down -->
+  <div class="grid two platforms">
+    <a class="panel platform" href="#step-1"><span class="tag">supported</span><h3>Arch Linux</h3>
+      <p>Omarchy with Hyprland. The steps right below.</p></a>
+    <a class="panel platform" href="#macos"><span class="tag warn">beta</span><h3>macOS</h3>
+      <p>macOS 13 or newer, with its own menu-bar app. <span class="link">The Mac steps</span></p></a>
+  </div>
 
   <div class="panel needs">
     <div class="panel-head"><span>You'll need</span><span class="tag">before you start</span></div>
     <ul class="cols">
-      <li>An <a href="https://omarchy.org">Omarchy</a> laptop with a microphone and internet</li>
+      <li>An <a href="https://omarchy.org">Omarchy</a> (Arch Linux, Hyprland) laptop with a microphone and internet; on a Mac, <a href="#macos">the Mac steps</a></li>
       <li>A Claude account on a paid plan (Pro or Max)</li>
       <li>Free accounts at AssemblyAI and Groq</li>
       <li>Google Chrome, for steps 5 and 6</li>
@@ -97,7 +104,8 @@ claude                                           # your browser opens: sign in a
       <span class="n">7</span>
       <div><h3>The phone app and Tailscale <em>optional</em></h3>
         <p>The Android app reaches the PC over your home Wi-Fi, or from anywhere through Tailscale (a private network
-          between your own devices). It never goes over the open internet. On the same Wi-Fi you need only the app.</p>
+          between your own devices). It never goes over the open internet. On the same Wi-Fi you need only the app:
+          Tailscale is optional, on Arch and on a Mac.</p>
         <div class="grid two tight">
           <div class="mini"><h4>7a · Install the app</h4>
             <p>On the phone, download the APK and open it. Android asks to allow installs from your browser once.</p>
@@ -110,14 +118,15 @@ jarvis phone pair</code></pre><button class="copy" type="button">Copy</button></
         </div>
         <details class="more-steps" id="step-7e">
           <summary>7c to 7e · Use the phone away from home (Tailscale, firewall)</summary>
-          <h4>7c · Tailscale on the PC</h4>
+          <h4>7c · Tailscale on the PC (optional)</h4>
+          <p>On a Mac: Tailscale from the Mac App Store, signed in; Jarvis finds it by itself. On Arch:</p>
           <div class="cmd"><pre><code>sudo pacman -S --needed tailscale            # install it
 sudo systemctl enable --now tailscaled       # start it now and at every boot
 sudo tailscale up                            # prints a link: open it and sign in
 tailscale ip -4                              # your PC's Tailscale address, 100.x.y.z</code></pre><button class="copy" type="button">Copy</button></div>
           <p class="note">Tailscale signs a device out after about 180 days: in the
             <a href="https://login.tailscale.com/admin/machines">admin console</a>, open your PC's menu and choose Disable key expiry.</p>
-          <h4>7d · Tailscale on the phone</h4>
+          <h4>7d · Tailscale on the phone (optional)</h4>
           <p>Install Tailscale from the Play Store, sign in with the same account as the PC, and turn on Always-on VPN
             (Android Settings → Network &amp; internet → VPN → Tailscale). Open the app once on the same Wi-Fi as the PC
             and it learns the PC's Tailscale address by itself.</p>
@@ -131,115 +140,73 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale</c
   </ol>
 </section>
 
-<!-- ---------- macOS beta: testers only (v1.45; the README's "macOS beta" part, keep the two in step) ---------- -->
+<!-- ---------- macOS beta (v1.45; the README's "macOS beta" part, keep the two in step) ---------- -->
 <section class="block" id="macos">
   <p class="eyebrow">macOS · beta</p>
-  <h2>For testers. Under testing on real Macs now.</h2>
-  <p class="caution"><b>Beta</b> Jarvis on macOS ran on a real Mac for the first time on 12 December 2026, and its
-    first bugs are fixed. It runs through its own menu-bar app, with the same hover bot as on Linux. Some things are
-    still rough, so test on a Mac you don't mind testing on: first the 20-minute check below, which puts back
-    everything it changes, then running Jarvis itself.</p>
+  <h2>Jarvis on a Mac.</h2>
+  <p class="caution"><b>Beta</b> Jarvis runs on a Mac through its own menu-bar app, with the same hover bot, voice
+    and web UI as on Linux. It is newer there than on Arch: some things may still be rough. Updates come by
+    themselves, like on Linux; please <a href="https://github.com/lucifer046/JARVIS/issues">report</a> anything
+    that goes wrong.</p>
   <div class="panel needs">
-    <div class="panel-head"><span>What is tested now</span><span class="tag warn">testing only</span></div>
+    <div class="panel-head"><span>You'll need</span><span class="tag">before you start</span></div>
     <ul class="cols">
-      <li>The Mac's folders, tools and Keychain</li>
-      <li>Windows: focus, move, maximize, minimise</li>
-      <li>Typing in any language, the pointer</li>
-      <li>Pictures of the screen</li>
-      <li>Volume, music players, brightness</li>
-      <li>Wi-Fi, Bluetooth, the lock, battery and memory</li>
-      <li>Opening and quitting apps, Jarvis's window in Chrome</li>
-      <li>A screenshot of an area you drag</li>
+      <li>A Mac with macOS 13 or newer (Apple silicon or Intel), a microphone and internet</li>
+      <li><a href="https://brew.sh">Homebrew</a> (step 1)</li>
+      <li>A Claude account on a paid plan (Pro or Max)</li>
+      <li>Free accounts at AssemblyAI and Groq (<a href="#step-2">step 2 above</a>)</li>
+      <li>Google Chrome, for the browser and WhatsApp</li>
+      <li>An Android phone, for the phone app</li>
     </ul>
   </div>
-  <p class="sub">You'll need a Mac with macOS 13 or newer and <a href="https://brew.sh">Homebrew</a>. About 20 minutes, all in Terminal.</p>
   <ol class="steps">
-    <li class="step"><span class="n">1</span>
-      <div><h3>The tools</h3>
-        <div class="cmd"><pre><code>brew install uv git blueutil switchaudio-osx</code></pre><button class="copy" type="button">Copy</button></div></div>
+    <li class="step" id="macos-1"><span class="n">1</span>
+      <div><h3>Homebrew</h3>
+        <p>Already have it? Skip this. Otherwise, in Terminal (it asks for your password and installs Apple's Command
+          Line Tools too):</p>
+        <div class="cmd"><pre><code>/bin/bash -c "$(curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>Homebrew/<wbr>install/<wbr>HEAD/<wbr>install.sh)"</code></pre><button class="copy" type="button">Copy</button></div>
+        <p class="check"><b>Check</b> <code>brew --version</code> prints a version.</p></div>
     </li>
-    <li class="step"><span class="n">2</span>
-      <div><h3>The test code</h3>
-        <div class="cmd"><pre><code>git clone https://<wbr>github.com/<wbr>lucifer046/<wbr>JARVIS.git jarvis-test && cd jarvis-test && uv sync</code></pre><button class="copy" type="button">Copy</button></div>
-        <p class="note">A copy of its own: installs of Jarvis on Linux update only from releases, never from this.</p></div>
+    <li class="step" id="macos-2"><span class="n">2</span>
+      <div><h3>The AssemblyAI and Groq keys</h3>
+        <p>The same two free keys as on Linux: <a href="#step-2">step 2 above</a>. Keep them at hand for the wizard.</p></div>
     </li>
-    <li class="step"><span class="n">3</span>
-      <div><h3>The read-only report</h3>
-        <div class="cmd"><pre><code>uv run python usertests/macos.py --report</code></pre><button class="copy" type="button">Copy</button></div>
-        <p>It changes nothing on the Mac; the first run installs the libraries.</p></div>
-    </li>
-    <li class="step"><span class="n">4</span>
-      <div><h3>Two permissions for Terminal</h3>
-        <p>System Settings → Privacy &amp; Security → <b>Accessibility</b> and <b>Screen Recording</b>: switch Terminal on.
-          Quit Terminal, open it again, <code>cd jarvis-test</code> and run the report again.</p></div>
-    </li>
-    <li class="step"><span class="n">5</span>
-      <div><h3>The live steps</h3>
-        <div class="cmd"><pre><code>uv run python usertests/macos.py --live</code></pre><button class="copy" type="button">Copy</button></div>
-        <p>Each says what it will do and asks first, checks itself, asks what you saw, and puts everything back.
-          Wi-Fi off, Bluetooth off and the screen lock ask twice; skip any you don't want. When macOS asks whether
-          Terminal may control Calculator or TextEdit, allow it. Type <code>q</code> to stop.</p></div>
-    </li>
-    <li class="step"><span class="n">6</span>
-      <div><h3>Send back the report</h3>
-        <p>Open a <a href="https://github.com/lucifer046/JARVIS/issues">GitHub issue</a> titled "macOS test" with
-          <code>macos-report.txt</code> (in <code>jarvis-test</code>). It holds the macOS version, the chip and each
-          check's result, never a name, window title, network or picture: read it first. Then clean up with
-          <code>cd .. &amp;&amp; rm -rf jarvis-test</code>.</p>
-        <p class="check"><b>Check</b> the lines say PASS, or SKIP for a permission you didn't give. A FAIL is a real finding.</p></div>
-    </li>
-  </ol>
-</section>
-
-<section class="block" id="macos-run">
-  <p class="eyebrow">macOS · beta</p>
-  <h2>Then run Jarvis itself.</h2>
-  <p class="sub">A real install: Jarvis keeps its data in <code>~/.jarvis</code> until you remove it. You'll also need
-    Google Chrome, a microphone (headphones are best), Claude Code signed in, and the two free hearing keys
-    (<a href="#step-2">step 2 above</a>). About 30 minutes, plus downloads.</p>
-  <ol class="steps">
-    <li class="step"><span class="n">1</span>
-      <div><h3>The tools</h3>
-        <div class="cmd"><pre><code>xcode-select --install</code></pre><button class="copy" type="button">Copy</button></div>
-        <div class="cmd"><pre><code>brew install uv git node tesseract blueutil switchaudio-osx</code></pre><button class="copy" type="button">Copy</button></div>
-        <p>The first is Apple's Command Line Tools: they build the Jarvis app.</p></div>
-    </li>
-    <li class="step"><span class="n">2</span>
-      <div><h3>Claude Code, signed in</h3>
-        <div class="cmd"><pre><code>curl -fsSL https://<wbr>claude.ai/<wbr>install.sh | bash</code></pre><button class="copy" type="button">Copy</button></div>
-        <p>Then run <code>claude</code> and sign in. <code>claude -p "say hello"</code> should answer.</p></div>
-    </li>
-    <li class="step"><span class="n">3</span>
-      <div><h3>Set up, with the Jarvis app</h3>
-        <p>New, not yet tried on a real Mac: one command does this step, the next, and the tools above (it needs
-          Homebrew and Claude Code first):</p>
+    <li class="step" id="macos-run"><span class="n">3</span>
+      <div><h3>Install Jarvis</h3>
+        <p>The same one command as on Linux:</p>
         <div class="cmd"><pre><code>curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>lucifer046/<wbr>JARVIS/<wbr>main/<wbr>install.sh | bash</code></pre><button class="copy" type="button">Copy</button></div>
-        <p>Or by hand:</p>
-        <div class="cmd"><pre><code>cd jarvis-test && git pull && uv run python setup.py</code></pre><button class="copy" type="button">Copy</button></div>
-        <p>In the folder of the check above (not done yet: clone it first, as there). macOS asks for your login password once, to trust Jarvis's own signing
-          certificate, and may ask whether codesign may use its key: click <b>Always Allow</b>.</p></div>
+        <p>It installs every tool Jarvis uses with Homebrew, and Claude Code when it is missing, puts Jarvis in
+          <code>~/.local/share/jarvis</code> with its voice and web UI, builds the <b>Jarvis app</b> in
+          <code>~/Applications</code>, adds a <code>jarvis</code> command, and starts the wizard. macOS asks for your
+          login password once (to trust Jarvis's own signing certificate) and may ask whether codesign may use its key:
+          click <b>Always Allow</b>. If Apple's Command Line Tools are missing, their installer opens: run the command
+          again when it finishes. Safe to run again: it only does what is missing.</p>
+        <p class="note">To type <code>jarvis</code> anywhere, add <code>~/.local/bin</code> to your PATH, as the
+          installer shows: <code>echo 'export PATH="$HOME/.local/bin:$PATH"' &gt;&gt; ~/.zshrc</code>, then open a
+          new Terminal.</p></div>
     </li>
-    <li class="step"><span class="n">4</span>
-      <div><h3>Your keys, then open Jarvis</h3>
-        <div class="cmd"><pre><code>uv run python run.py first-run</code></pre><button class="copy" type="button">Copy</button></div>
-        <p>Keep the safety level at <b>ask</b>. Its last step opens Jarvis: a round icon in the menu bar, and its
-          character at the bottom right (click it to talk, drag it anywhere).</p></div>
+    <li class="step" id="macos-4"><span class="n">4</span>
+      <div><h3>The first-run wizard and two permissions</h3>
+        <p>It asks for the Claude sign-in (only if needed), your two keys and a microphone test, then opens Jarvis.
+          Any time later: <code>jarvis first-run</code>. It also opens <b>Accessibility</b> and <b>Screen
+          Recording</b> in System Settings in turn: switch <b>Jarvis</b> on in each (add it with <b>+</b> if it isn't
+          listed); it restarts Jarvis for you. The microphone is asked the first time you talk.</p>
+        <p class="check"><b>Check</b> <code>jarvis doctor</code> shows both permissions with a tick.</p></div>
     </li>
-    <li class="step"><span class="n">5</span>
-      <div><h3>Two permissions for Jarvis</h3>
-        <p>The first run opens <b>Accessibility</b> and <b>Screen Recording</b> in System Settings in turn: switch Jarvis
-          on in each (add it with <b>+</b> if it isn't listed); it restarts Jarvis for you. <code>jarvis doctor</code>
-          shows both later.</p></div>
+    <li class="step" id="macos-5"><span class="n">5</span>
+      <div><h3>Talk to it</h3>
+        <p>Jarvis is a round icon in the menu bar, and its character floats at the bottom right: click it to talk,
+          drag it anywhere. Or press <b>Cmd+Option+Z</b>, speak, and press it again (on a Mac, Super in Jarvis's
+          shortcuts is Cmd+Option). It starts at every login; untick "Start at login" in its menu to stop that.</p>
+        <p class="check"><b>Check</b> the menu says "Jarvis: idle", and "what time is it" gets a spoken answer.</p></div>
     </li>
-    <li class="step"><span class="n">6</span>
-      <div><h3>Try it, then report</h3>
-        <p>Menu → Open the web UI → Chat: "what time is it", "open calculator", "volume 30". Talk with
-          <b>Cmd+Option+Z</b>, again to send. Send <code>macos-report.txt</code> from
-          <code>uv run python usertests/macos.py --report</code> with what worked, in a
-          <a href="https://github.com/lucifer046/JARVIS/issues">GitHub issue</a> titled "macOS test".</p>
-        <p class="check"><b>Check</b> the menu says "Jarvis: idle", and a typed question gets a spoken answer.</p>
-        <p>Slow speech with pauses: turn off Low Power Mode. "Open Browser Use isn't installed there":
-          <code>uv run python run.py doctor</code> names the Chrome profiles that have it.</p></div>
+    <li class="step" id="macos-6"><span class="n">6</span>
+      <div><h3>The browser, WhatsApp and the phone</h3>
+        <p>The same as on Linux: <a href="#step-5">steps 5 to 7 above</a>. Install Chrome from
+          <a href="https://www.google.com/chrome/">google.com/chrome</a>. On the same Wi-Fi the phone needs only the
+          app; Tailscale (from the Mac App Store) is optional, for using it away from home. When you ask Jarvis to
+          start or type into Claude Code, macOS asks once whether Jarvis may control Terminal: allow it.</p>
+        <p>Slow speech with pauses: turn off Low Power Mode. Anything else: <RouterLink to="/help">Help</RouterLink>.</p></div>
     </li>
   </ol>
 </section>
@@ -248,7 +215,7 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale</c
 <section class="block" id="dev">
   <p class="eyebrow">For developers</p>
   <h2>Run it from a clone.</h2>
-  <p class="sub">Python 3.13 or 3.14 on Linux; <code>uv</code> is used when installed.</p>
+  <p class="sub">Python 3.13 or 3.14 on Arch Linux or macOS; <code>uv</code> is used when installed.</p>
   <div class="grid one">
     <div class="cmd"><pre><code>git clone https://github.com/lucifer046/JARVIS.git && cd JARVIS
 python setup.py             # .venv, libraries, models, web UI

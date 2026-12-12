@@ -220,7 +220,7 @@ branch. The Mac path, in the same 7 steps:
 1. Checks: macOS 13+; not root; the Command Line Tools (`xcode-select -p`, else start their installer and stop with
    "run this again when it finishes"); Homebrew (else print its official install line and stop: Jarvis doesn't
    install Homebrew itself).
-2. `brew install git node uv tesseract blueutil switchaudio-osx` (only the missing ones).
+2. `brew install git node uv tesseract blueutil switchaudio-osx qrencode` (only the missing ones; setup.py installs the same list on every update, F428), and Claude Code with npm when it is missing.
 3. No `/dev/uinput` step (Quartz events need no device).
 4. The same git clone.
 5. `python setup.py`: libraries (PyObjC only here), the voice, models, web UI (P1's pre-built download if Node is
@@ -323,7 +323,7 @@ until it is removed (step 10).
    parts use it); about 2 GB free; a microphone (headphones are best: hands-free on a Mac's speakers isn't
    supported yet).
 2. **Tools:** `xcode-select --install` (Apple's Command Line Tools: they compile the Jarvis app; skip if Homebrew
-   already put them there), then `brew install uv git node tesseract blueutil switchaudio-osx`.
+   already put them there), then `brew install uv git node tesseract blueutil switchaudio-osx qrencode`.
 3. **Claude Code, signed in:** `curl -fsSL https://claude.ai/install.sh | bash`, then `claude`: sign in in the
    browser and type `/exit`. Check: `claude -p "say hello"` answers. Get the two hearing keys too (README step 2:
    free accounts at AssemblyAI and Groq).

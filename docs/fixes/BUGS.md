@@ -6,6 +6,161 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE SECOND MAC RUN, 2026-12-12 22:24-22:53 (v1.45; a MacBook, macOS (Darwin 25.6), `main` at 2fea2c3)
+
+Found by the tester's report (the logs, `audit.jsonl`, `turns.jsonl`, `jarvis doctor`, the test suite) and checked
+against the code here. Names and spoken words are made up. Every fix sits behind a Mac check or in the Mac's own
+files, except the six marked "shared", which act only where Linux failed before too (the owner's go-ahead,
+2026-12-12). All fixed 2026-12-12; tests in `tests/test_macos_run2.py`. Still to try on the Mac:
+`usertests/macos.py --live`.
+
+### F416 — The brain was told it is on a Linux laptop · fixed 2026-12-12
+- **Seen:** both system prompts said "Linux laptop (Arch, Omarchy, Hyprland)" on the Mac, and to close a tab with
+  Ctrl+W (nothing on a Mac). The tester's patch wasn't sent, so it was done again here.
+- **What changed:** `prompts._computer()` and `_tab_keys()`: "Mac (macOS)" / "Mac" and cmd+w on a Mac; the tool
+  description says the same (`schemas.TAB_KEYS`). The Linux words are unchanged, letter for letter.
+- **Test:** "the brain is told it is on a mac and to close tabs with cmd w".
+
+### F417 — An open app can't be brought to the front · fixed 2026-12-12
+- **Seen:** 22:25 "open System Settings" with it open: "open, but I couldn't bring it to the front".
+- **Cause:** macOS 14+ may ignore `activateWithOptions_` from a background app; `focus` raises nothing then, so the
+  `open -b` fallback in `apps._mac_forward` never ran.
+- **What changed:** when the app isn't in front 1.5 s after `focus`, `open -b` is run (a Dock click) and checked
+  again. If it still fails on the Mac, look next at `NSWorkspace.frontmostApplication`, which a process without a
+  Cocoa run loop may read stale.
+- **Test:** "a mac app that ignores focus is opened with open b".
+
+### F418 — Minimising is reported as failed · fixed 2026-12-12
+- **Cause:** `window.minimize`'s check wanted the window on Hyprland's `special:minimized`; a Mac window has no
+  workspace name. Its undo also failed (`move_to_workspace(window, "")` refused).
+- **What changed:** `desktop.minimized(window)` (Hyprland: the hidden workspace, as before; a Mac: `AXMinimized`,
+  `macos.minimized`); a Mac's `move_to_workspace(window, "")` brings it back from the Dock (the undo).
+- **Test:** "a mac minimise is checked by the window state and undone".
+
+### F419 — Closing tabs fails with "browser: EOF" · fixed 2026-12-12 (shared)
+- **Seen:** 22:27 "close YouTube and YouTube Music": `browser.close` failed with "browser: EOF".
+- **Cause:** the extension's connection ended during the call (Chrome restarts its background worker now and then).
+- **What changed:** `obu.command` treats "EOF" as a lost connection (`NotConnected`), so `obu.call` reconnects and
+  tries once more, as for a dead socket.
+- **Test:** "a browser eof is a lost connection tried again".
+
+### F420 — "Maximize the terminal": its window "isn't there any more" · fixed 2026-12-12
+- **Cause:** `macos._element` matched by box or exact title; Terminal's title changes while Claude Code runs, and
+  Accessibility lists no window of another desktop or a full-screen app. The message named `com.apple.Terminal`.
+- **What changed:** the app's only window is used when nothing else matches; otherwise its app is brought forward
+  (macOS switches to its desktop) and the window looked for again (up to 1.5 s); the message says the app's name
+  (`macos_apps.name_of`).
+- **Test:** "a mac window whose title changed or on another desktop is still found".
+
+### F421 — Claude Code is running, Jarvis says no agent is running · fixed 2026-12-12
+- **Seen:** 22:28 "what is my agent doing now?": "No coding agent is running", with a Claude Code session busy.
+- **Cause:** `coding_agents.py` read Linux's `/proc` (`processes`, `parent`, `comm`, `cwd`, `started`, `has_tty`);
+  `started()` returned "" on a Mac, so `claude_sessions.sessions()` dropped every session.
+- **What changed:** on a Mac those helpers ask `ps` and `lsof` (`macos_system.processes`, `started` = `TZ=UTC ps -o
+  lstart=`, exactly Claude Code's `procStart`). Terminal draws all its windows from one process, so the window of
+  an agent is the Terminal window whose tab has its tty (`macos_apps.terminal_window`, AppleScript, the window id
+  is the window server's), and that tab is made the front tab before Jarvis types (when Terminal
+  can't be asked, nothing is typed).
+- **Test:** "a mac reads processes from ps and lsof", "a mac claude code session is listed by its procstart", "a
+  mac finds the terminal window of an agent by its tab", "a mac types nothing when terminal won't pick the agent's
+  tab".
+
+### F422 — Jarvis can't start a coding agent on a Mac · fixed 2026-12-12
+- **Cause:** `coding_agents._launch` ran `uwsm-app -- xdg-terminal-exec` (Linux only).
+- **What changed:** a Mac opens a new Terminal window with `cd <folder> && <command>` (`macos_apps.run_in_terminal`;
+  the line is an argument of the script, quoted for the shell). macOS asks once whether Jarvis may control Terminal.
+- **Test:** "a mac starts an agent in a new terminal window".
+
+### F423 — Claude Desktop is never found on a Mac · fixed 2026-12-12
+- **What changed:** `claude_desktop.CLASSES` holds Linux's class and the Mac's `com.anthropic.claudefordesktop`.
+- **Test:** "the mac claude desktop app is found".
+
+### F424 — Opening a file can't work on a Mac · fixed 2026-12-12
+- **What changed:** `files.open` and the WhatsApp extension's folder use `open` on a Mac instead of `xdg-open`.
+- **Test:** "a mac opens files with open".
+
+### F425 — Health check and port list are always empty on a Mac · fixed 2026-12-12
+- **Cause:** `diagnose.py` and `sysadmin.py` read `/proc`, `systemctl`, `ss`, `journalctl`; the port list was empty
+  while the web UI listened. A Mac's `ping -W 2` also waits only 2 ms.
+- **What changed:** on a Mac: the load from `sysctl vm.loadavg`, memory and swap from `vm_stat` and `sysctl
+  vm.swapusage`, the busiest programs from `ps -r`/`-m`, Low Power Mode as a finding, ping with `-t 2`; the ports
+  from `lsof` (`macos_system.listening`, with their programs), the firewall from `socketfilterfw`, FileVault from
+  `fdesetup`, Remote Login by connecting to port 22. I/O wait, failed services and hypridle are named "not checked
+  on a Mac" instead of quietly finding nothing.
+- **Test:** "a mac health check reads sysctl and names what it can't check", "a mac lists its listening ports from
+  lsof".
+
+### F426 — "Playing YouTube Music" instead of the song · fixed 2026-12-12 (shared)
+- **Cause:** `music.title_of` read the tab title before the song's page had set it.
+- **What changed:** a title that is only the site's name is waited out for up to 2 s; still only that: the song as
+  asked is said.
+- **Test:** "the song's title is waited for after the site name".
+
+### F427 — Quitting mid-answer speaks an internal error · fixed 2026-12-12 (shared)
+- **Seen:** 22:24 "the brain process stopped: no details; Groq is paused (brain.groq)" while Jarvis quit.
+- **What changed:** a brain failure is checked against the shutdown flag, again after 0.5 s (the brain ends at the
+  same moment as Jarvis), and nothing is said while Jarvis shuts down (`brain_turn._shutting_down`).
+- **Test:** "a brain that ends while jarvis shuts down says nothing".
+
+### F428 — "Pair a phone" fails: `qrencode` isn't installed · fixed 2026-12-12
+- **Cause:** nothing installed or checked `qrencode`: not in `install.sh` (Mac or Arch), not in the doctor's tools.
+- **What changed:** `qrencode` is in `install.sh` (`MAC_PACKAGES` and Arch's `PACKAGES`), in setup.py's new Homebrew
+  step (`setup.install_mac_tools`, run on every update, so a Mac set up before gets it), and in the doctor's tools on
+  both systems; the pairing error names the install command. The Mac installer also installs Claude Code with npm
+  when it is missing (owner's request: one command installs every tool).
+- **Test:** "the pairing error says how to install qrencode", "install sh and setup install the same mac tools and
+  doctor checks qrencode", "setup installs only the missing mac tools"; `test_macos_install.py`'s dry run.
+
+### F429 — Tailscale installed as a Mac app would not be found · fixed 2026-12-12
+- **What changed:** `devices.tailscale_command()`: the command on the PATH, else on a Mac the one inside
+  `Tailscale.app`. Tailscale stays optional on every system (owner, 2026-12-12): the Phone page says "optional, off:
+  this Wi-Fi only" without a warning, phone access says "It works on this Wi-Fi", and the README and website mark
+  Tailscale optional with the Mac's own steps.
+- **Test:** "tailscale inside the mac app is found", "tailscale is optional phone access says wifi without a warning".
+
+### F430 — Jarvis can't report its own memory use on a Mac · fixed 2026-12-12
+- **What changed:** `own_memory_kb` on a Mac adds up the RSS of Jarvis and what it started, from one `ps`.
+- **Test:** "a mac counts jarvis own memory from ps".
+
+### F431 — "How many apps or windows are open?" gets "none" · fixed 2026-12-12
+- **Seen:** 22:50 from the phone: "no open windows right now"; another question got no count (Claude ran `ps`).
+- **Cause:** `windows.list` listed `desktop.windows()`, on-screen windows only on a Mac; no action listed apps.
+- **What changed:** `macos.running_apps()` (the apps in the Dock from `macos_apps.dock_apps`, asked per app process,
+  never NSWorkspace's list, which a process without a run loop never refreshes) counts each app's windows: standard
+  windows from Accessibility (minimised marked), and big titled off-screen ones as "on another desktop". On a Mac
+  `windows.list` says "8 apps are open, with 6 windows: Google Chrome (3 windows, 1 minimised), …", no "Workspace".
+- **Test:** "a mac counts its open apps and their windows"; Linux unchanged: "linux still lists windows by
+  workspace".
+
+### F432 — Claude Code can't be asked to look into Jarvis · fixed 2026-12-12 (shared)
+- **Cause:** "jarvis" was looked for only in `agents.roots`; the tester's checkout was `~/jarvis-test`.
+- **What changed:** when no root has it, "Jarvis" (or the assistant's own name) is the folder Jarvis runs from
+  (`agent_jobs.CODE_DIR`). A root that has a Jarvis folder still wins. The 4.5 s freeze while listing `~/Documents`
+  stays with F401.
+- **Test:** "jarvis is the folder jarvis runs from when no root has it".
+
+### F433 — "Send me a screenshot" from the phone: "Your screen is empty" · fixed 2026-12-12
+- **Cause:** `screen.peek` returned no picture when no window was listed on the current workspace; a Mac's list
+  leaves out Jarvis's own windows, which were all that showed.
+- **What changed:** on a desktop without workspaces (a Mac) the picture is always taken.
+- **Test:** "a mac screenshot is taken even with no window listed".
+
+### F434 — A long spoken request is cut off at 60 s and acted on as complete · fixed 2026-12-12
+- **What changed:** a recording the mic's limit ended (a Mac only, F392) is kept, Jarvis says "I stopped listening
+  after a minute, at "…". Say the rest.", and the next request within 2 minutes is joined on without an "and"
+  (`controls.join_cut_off`, `LIMIT["cut"]`). A control word drops the kept words.
+- **Test:** "a request cut by the limit waits for the rest", "stop after a cut request drops the kept words".
+
+### F435 — "Turn off the screen share in the Meet" didn't stop the share on a Mac · fixed 2026-12-12 (shared)
+- **Seen:** the owner, 2026-12-12: on the Mac, asking Jarvis to turn off the share in Meet got "browser control
+  isn't implemented", though the profile has the extension. Arch works.
+- **Cause (likely; the Mac's log wasn't sent):** the sentence names the call after it, so the stop rule didn't
+  match and it went to Claude, which was also told it was on Arch with Hyprland (F416). A Mac share is finished in
+  Chrome's dialog by you, so `share.status` never knew one was running.
+- **What changed:** the stop rule accepts "… in the Meet / on this call"; on a Mac "am I sharing?" reads the call
+  page ("You are presenting"). If it still fails on the Mac, the log line of that moment says why.
+- **Test:** "stopping a share may name the call" (four sentences).
+
 ## FROM THE FIRST REAL MAC RUN, 2026-12-12 13:20-14:24 (v1.45; a MacBook Air M4, macOS 26.7.1, `main` at 46b23dc)
 
 Found by the tester's report (the logs, `audit.jsonl`, `turns.jsonl`, `hearing.jsonl`, `jarvis doctor` and

@@ -17,7 +17,7 @@ import os
 import plistlib
 from pathlib import Path
 
-from jarvis.hands import tools
+from jarvis.hands import macos_system, tools
 
 # where apps live: yours first (an app copied into ~/Applications wins over the same one in /Applications)
 FOLDERS = ("~/Applications", "~/Applications/Chrome Apps.localized", "/Applications", "/Applications/Utilities",
@@ -118,6 +118,52 @@ def running(pid: int) -> bool:
     return True
 
 
+def name_of(bundle_id: str) -> str:
+    """An app's name as Finder shows it ("Terminal" for com.apple.Terminal); the id itself when it isn't installed
+    (F420: a message said "that window of com.apple.Terminal")."""
+    found = installed().get(bundle_id.lower())
+    return found[1] if found else bundle_id
+
+
+# ---------- Terminal (F422: coding agents on a Mac) ----------
+
+# A new Terminal window running one shell line. Terminal opens a window of its own when it starts, so a Terminal
+# that wasn't running gets the line in that window (not in a second one). The line is an argument, never part of
+# the script. macOS asks once whether Jarvis may control Terminal.
+RUN_IN_TERMINAL = ("on run argv", 'set wasOpen to application "Terminal" is running',
+                   'tell application "Terminal"', "if wasOpen then", "do script (item 1 of argv)", "else",
+                   "do script (item 1 of argv) in window 1", "end if", "activate", "end tell", "end run")
+# The id of the Terminal window whose tab has this terminal (the window server's own window number, the same as
+# the window list's address); with "select" that tab is made the window's front tab. Terminal is never started.
+TERMINAL_TAB = ("on run argv", 'if application "Terminal" is not running then return ""',
+                'tell application "Terminal"', "repeat with w in windows", "repeat with t in tabs of w",
+                "if tty of t is item 1 of argv then", 'if item 2 of argv is "select" then set selected of t to true',
+                "return id of w as text", "end if", "end repeat", "end repeat", "end tell", 'return ""', "end run")
+
+
+def _script(lines: tuple) -> list[str]:
+    """osascript's arguments for a script given line by line."""
+    return ["osascript", *[part for line in lines for part in ("-e", line)]]
+
+
+def run_in_terminal(folder: str, args: list[str]) -> None:
+    """Open a new Terminal window in `folder` running `args` (both quoted for the shell), as typing it yourself."""
+    import shlex
+
+    tools.change([*_script(RUN_IN_TERMINAL), f"cd {shlex.quote(folder)} && {shlex.join(args)}"], timeout=15)
+
+
+def terminal_window(tty: str, select: bool = False) -> str:
+    """The address of the Terminal window that shows terminal `tty` ("ttys003"), '' when none does. Terminal draws
+    every window from one process, so the process alone can't tell which window an agent runs in."""
+    if not tty:
+        return ""
+    try:
+        return tools.read([*_script(TERMINAL_TAB), f"/dev/{tty}", "select" if select else ""], timeout=5).strip()
+    except (RuntimeError, tools.Unavailable):  # not allowed to control Terminal yet, or it didn't answer
+        return ""
+
+
 # ---------- the Mac's own calls (the tests replace them) ----------
 
 def _default_browser() -> str:
@@ -127,3 +173,22 @@ def _default_browser() -> str:
     url = AppKit.NSWorkspace.sharedWorkspace().URLForApplicationToOpenURL_(AppKit.NSURL.URLWithString_("https:"))
     bundle = AppKit.NSBundle.bundleWithURL_(url) if url is not None else None
     return str(bundle.bundleIdentifier() or "") if bundle is not None else ""
+
+
+def dock_apps() -> list[dict]:
+    """The apps that are open, as the Dock shows them (F431): pid, name, bundle (id, else name), hidden. Asked per
+    process of an app bundle (from ps), never NSWorkspace's runningApplications: without a Cocoa run loop (the daemon
+    has none) that list is read once and never updated."""
+    import AppKit
+
+    found = []
+    for proc in macos_system.processes():
+        if ".app/Contents/MacOS/" not in " ".join(proc["args"]):
+            continue  # not an app's own program: no Dock icon (a wrong guess is dropped by the policy just below)
+        app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(proc["pid"])
+        if app is None or app.activationPolicy() != AppKit.NSApplicationActivationPolicyRegular:
+            continue  # a helper, an agent or a menu-bar extra: not in the Dock
+        name = str(app.localizedName() or "")
+        found.append({"pid": proc["pid"], "name": name, "bundle": str(app.bundleIdentifier() or name),
+                      "hidden": bool(app.isHidden())})
+    return found

@@ -149,8 +149,11 @@ def _skills(t: str):
 def _share(t: str):
     """Rule group 3d (v1.21): screen sharing in the open call ("share my screen", "stop sharing", "am I sharing")."""
     # F102 (11-21 16:34): "turn off screen share" wasn't a rule, so it went to Claude (and was misheard there)
+    # F435 (12-12, a Mac): "turn off the screen share in the meet" matched nothing (the call's name after it), went
+    # to Claude, and was refused there; the call's name may follow now, as for share.start
+    meet = r"(?: (?:on|in|from) (?:this |the |my )?(?:google )?(?:meet|meeting|call|zoom|teams|discord))?"
     if re.fullmatch(r"(?:stop|end|turn off|switch off|close) (?:my |the )?(?:sharing|presenting|screen ?shar(?:e|ing)"
-                    r"|share screen)(?: my screen| the screen)?", t):
+                    rf"|share screen)(?: my screen| the screen)?{meet}", t):
         return "share.stop", {}
     if re.fullmatch(r"(?:set up|setup|install) (?:the )?(?:screen ?shar(?:e|ing)|share picker)(?: helper)?", t):  # F40
         return "share.setup", {}

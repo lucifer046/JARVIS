@@ -28,7 +28,7 @@ from urllib.parse import quote_plus, urlsplit
 from jarvis.actions.registry import Spec, progress, register
 from jarvis.browser import obu, page, profiles
 from jarvis.browser import share as tab_lane  # claiming / releasing a user's tab lives with screen sharing
-from jarvis.core import log
+from jarvis.core import log, platform
 from jarvis.hands import desktop, keymouse
 from jarvis.hands import tools as hand_tools
 
@@ -521,7 +521,8 @@ def _setup(args: dict) -> str:
         # F331: the extension's folder in the file manager, to drag onto chrome://extensions. The code lives in a
         # hidden folder (~/.local/share/jarvis) that Chrome's "Load unpacked" picker doesn't show, and on some
         # desktops that picker doesn't open at all; dragging the folder needs no picker
-        obu.LAUNCH(["xdg-open", str(WHATSAPP_EXTENSION)])
+        # F424: a Mac has no xdg-open; its `open` shows a folder in Finder
+        obu.LAUNCH(["open" if platform.system() == "macos" else "xdg-open", str(WHATSAPP_EXTENSION)])
         return f"Opened {SETUP_WORDS['folder']}. Drag it onto the chrome://extensions page in {found.name}."
     url = SETUP_PAGES.get(str(args.get("page") or "store"))
     if not url:

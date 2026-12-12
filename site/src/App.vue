@@ -102,6 +102,7 @@ watch(() => route.path, () => {
         <RouterLink to="/docs/code-of-conduct">Code of conduct</RouterLink>
         <RouterLink to="/docs/security">Security</RouterLink></div>
     </div>
+    <p class="fine">Runs on Arch Linux (Omarchy, Hyprland) and macOS 13 or newer (beta).</p>
     <p class="fine">Jarvis is dual licensed under the <RouterLink to="/docs/license-mit">MIT License</RouterLink>
       or the <RouterLink to="/docs/license-gpl">GNU GPL v3.0</RouterLink>, whichever you choose.
       Fonts: Saira, Chakra Petch and JetBrains Mono, under the

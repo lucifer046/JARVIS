@@ -9,7 +9,7 @@ from jarvis.brain.claude import tools as claude_tools
 from jarvis.brain.fastpath import agent_rules
 from jarvis.hands import claude_desktop, hyprland, keymouse, screen
 
-CLAUDE = hyprland.Window("0xc", claude_desktop.CLASS, "Claude", "1", False, 0, False, 1, (0, 0, 1000, 800))
+CLAUDE = hyprland.Window("0xc", claude_desktop.CLASSES[0], "Claude", "1", False, 0, False, 1, (0, 0, 1000, 800))
 EDITOR = hyprland.Window("0xe", "code", "main.py", "2", False, 0, False, 0, (0, 0, 1000, 800))
 
 
@@ -71,7 +71,7 @@ def test_reading_gives_the_chat_without_sidebar_box_or_disclaimer_and_gives_your
     text = claude_desktop.read()
     assert text.splitlines() == ["Explain recursion simply", "Recursion is when a function calls itself.",
                                  "Each call works on a smaller piece."]
-    assert desk["did"] == ["focus " + claude_desktop.CLASS, "focus code"]  # up for the picture, then yours back
+    assert desk["did"] == ["focus " + claude_desktop.CLASSES[0], "focus code"]  # up for the picture, then yours back
     assert desk["front"] is EDITOR
 
 

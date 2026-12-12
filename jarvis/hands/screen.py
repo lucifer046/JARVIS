@@ -495,8 +495,10 @@ def peek(workspace: str = "", app: str = "", fmt: str = "jpeg", sharing: bool = 
     caption = app.strip()[:1].upper() + app.strip()[1:] if window else (
         "your screen" if target == here and not workspace else f"workspace {target}")
     on_it = [w for w in desktop.windows() if w.workspace == target]
-    if not on_it and not window:
-        return Peek(b"", caption, [])  # an empty workspace: nothing to switch to or show
+    # an empty workspace: nothing to switch to or show. F433 (12-12): a desktop without workspaces (a Mac) always
+    # has something on screen (the desktop, Jarvis's own windows, which the list leaves out), so it is taken anyway
+    if not on_it and not window and desktop.can("workspaces"):
+        return Peek(b"", caption, [])
     shows = [window] if window else on_it
     titles = [f"{w.app.split('.')[-1]}: {w.title[:60]}" for w in shows]
     private = private_window(shows)

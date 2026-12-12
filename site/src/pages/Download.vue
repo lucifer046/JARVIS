@@ -12,8 +12,9 @@ import { release } from "../release.js";
   <!-- the three cards share their rows (css: subgrid): the text, the action and the footer line up across them -->
   <div class="grid three">
     <article class="panel dl">
-      <div class="panel-head"><span>Install on your PC</span><span class="tag">recommended</span></div>
-      <p>One command does everything: packages, the code, the voice model, shortcuts and a <code>jarvis</code> command.</p>
+      <div class="panel-head"><span>Install on Arch or a Mac</span><span class="tag">recommended</span></div>
+      <p>One command does everything: packages, the code, the voice model, shortcuts and a <code>jarvis</code> command.
+        Arch Linux (Omarchy, Hyprland), or macOS 13+ in beta (with Homebrew).</p>
       <div class="dl-body">
         <div class="cmd"><pre><code>curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>lucifer046/<wbr>JARVIS/<wbr>main/<wbr>install.sh | bash</code></pre><button class="copy" type="button">Copy</button></div>
       </div>

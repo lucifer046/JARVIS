@@ -21,9 +21,10 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from jarvis.hands import apps, desktop, keymouse, tools
+from jarvis.core import platform
+from jarvis.hands import apps, desktop, keymouse, macos_apps, macos_system, tools
 
-START_S = 15.0  # the agent's process shows up in /proc within ~1 s; this only guards a terminal that never opens
+START_S = 15.0  # the agent's process shows up within ~1 s; this only guards a terminal that never opens
 OPEN_S = 8.0  # its terminal window is mapped well within this
 FOCUS_S = 2.0  # how long a terminal may take to come to the front before Jarvis gives up (and types nothing)
 # spoken names -> agent kinds (misheard "cloud code" included, as in Auren)
@@ -115,9 +116,18 @@ def find(target: str, hint: str, live: list[Agent]) -> Agent:
 
 
 # ---------- processes ----------
+# Linux reads /proc. F421 (12-12): a Mac has none, so every helper below asks ps and lsof there instead
+# (hands/macos_system.py); before that, no Claude Code session was ever seen on a Mac.
+
+def _mac() -> bool:
+    """Is this a Mac (no /proc)?"""
+    return platform.system() == "macos"
+
 
 def processes() -> list[dict]:
     """Every process now: {"pid", "comm", "args"}. Tests swap this for a small table."""
+    if _mac():
+        return macos_system.processes()
     found = []
     for proc in Path("/proc").glob("[0-9]*"):
         try:
@@ -131,6 +141,8 @@ def processes() -> list[dict]:
 
 def parent(pid: int) -> int:
     """The parent of a process (0 when it is gone)."""
+    if _mac():
+        return macos_system.parent(pid)
     try:
         status = Path(f"/proc/{pid}/status").read_text()
     except OSError:
@@ -141,6 +153,8 @@ def parent(pid: int) -> int:
 
 def comm(pid: int) -> str:
     """A process's short name ('' when it is gone)."""
+    if _mac():
+        return macos_system.comm(pid)
     try:
         return Path(f"/proc/{pid}/comm").read_text().strip()
     except OSError:
@@ -149,6 +163,8 @@ def comm(pid: int) -> str:
 
 def cwd(pid: int) -> str:
     """The folder a process works in ('' when it is gone or not ours)."""
+    if _mac():
+        return macos_system.cwd(pid)
     try:
         return str(Path(f"/proc/{pid}/cwd").readlink())
     except OSError:
@@ -157,7 +173,9 @@ def cwd(pid: int) -> str:
 
 def started(pid: int) -> str:
     """The process's start time (field 22 of /proc/<pid>/stat), '' when it is gone. A pid and its start time
-    together name one process: a reused pid has another start time."""
+    together name one process: a reused pid has another start time. On a Mac: Claude Code's own procStart text."""
+    if _mac():
+        return macos_system.started(pid)
     try:
         stat = Path(f"/proc/{pid}/stat").read_text()
     except OSError:
@@ -168,6 +186,8 @@ def started(pid: int) -> str:
 def has_tty(pid: int) -> bool:
     """Does the process have a terminal (field 7 of /proc/<pid>/stat)? An agent you talk to always has one; a
     passing `codex --version` from another program has none (live test 2026-11-28)."""
+    if _mac():
+        return bool(macos_system.tty(pid))
     try:
         stat = Path(f"/proc/{pid}/stat").read_text()
     except OSError:
@@ -195,6 +215,12 @@ def window_above(pids: set[int]) -> desktop.Window | None:
     by_pid: dict[int, list[desktop.Window]] = {}
     for window in desktop.windows(hidden=True):  # a terminal on a hidden scratchpad too
         by_pid.setdefault(window.pid, []).append(window)
+    if _mac():  # F421: Terminal draws all its windows from one process; it says itself which one has the agent
+        for pid in pids:
+            address = macos_apps.terminal_window(macos_system.tty(pid))
+            found = next((w for ws in by_pid.values() for w in ws if w.address == address), None) if address else None
+            if found is not None:
+                return found
     for pid in pids:
         for _ in range(6):  # a few generations up is always enough
             pid = parent(pid)
@@ -230,6 +256,12 @@ def _focus(agent: Agent) -> None:
     if multiplexed(agent.pid):
         raise RuntimeError(f"{agent.spoken} runs inside a terminal multiplexer, so I typed nothing: type it there")
     found = _window_of(agent)
+    # a Mac: the agent's tab must be the front tab of its Terminal window, or the keys would go to another tab; when
+    # Terminal can't be asked (not allowed yet), nothing is typed
+    if _mac() and found.app.lower() == macos_apps.TERMINAL \
+            and not macos_apps.terminal_window(macos_system.tty(agent.pid), select=True):
+        raise RuntimeError(f"I couldn't pick {agent.spoken}'s tab in Terminal, so I typed nothing (allow Jarvis to "
+                           "control Terminal in System Settings, Privacy & Security, Automation)")
     bring_up(found)
     if not tools.wait_for(lambda: (desktop.active() or _NONE).address == found.address, FOCUS_S):
         raise RuntimeError(f"{agent.spoken}'s window didn't come to the front, so I typed nothing")
@@ -296,7 +328,10 @@ def command(kind: str, task: str, name: str, session_id: str) -> list[str]:
 def _launch(folder: str, args: list[str]) -> None:
     """Open a new terminal in `folder` running `args`, as Omarchy's own Super+Return does (uwsm-app runs it as an
     app of its own; xdg-terminal-exec picks your terminal). The scratchpad is hidden first, so the window opens on
-    the normal workspace."""
+    the normal workspace. F422 (12-12): a Mac has neither program; there a new Terminal window runs it."""
+    if _mac():
+        macos_apps.run_in_terminal(folder, args)
+        return
     desktop.hide_scratchpad()
     apps.launch(["uwsm-app", "--", "xdg-terminal-exec", f"--dir={folder}", *args])
 

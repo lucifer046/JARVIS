@@ -48,7 +48,7 @@ String? actionLine(Map<String, dynamic> turn) {
   if (!_actionName.hasMatch(text)) return null;
   const words = {'media.control': 'Music control', 'volume.mute': 'Sound muted', 'mic.mute': 'Mic muted',
     'session.lock': 'Locked the PC', 'session.no_lock': 'No-lock'};
-  if (words[text] case final known?) return known;
+  if (words[text] case final known?) return named(known); // "Locked the Mac" on a Mac
   final title = '${turn['title'] ?? ''}'.trim();
   return title.isNotEmpty ? title : 'Done';
 }

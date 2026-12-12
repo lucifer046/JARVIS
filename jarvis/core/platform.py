@@ -30,6 +30,7 @@ TOOLS_ON_ARCH = {
     "grim": ("v1.11", "pacman -S grim"),
     "slurp": ("v1.11", "pacman -S slurp"),
     "tesseract": ("v1.11", "pacman -S tesseract tesseract-data-eng"),
+    "qrencode": ("v1.28", "pacman -S qrencode  (draws the phone's pairing code, F428)"),
 }
 TOOLS = {name: (step, {"pacman": hint}) for name, (step, hint) in TOOLS_ON_ARCH.items()}
 # On a Mac (P3, D303) only what Homebrew or Apple adds: osascript, screencapture, pmset, caffeinate and pbcopy come
@@ -41,6 +42,7 @@ TOOLS_ON_MAC = {
     "blueutil": ("v1.45", "brew install blueutil  (Bluetooth on and off)"),
     "SwitchAudioSource": ("v1.45", "brew install switchaudio-osx  (headphones or speakers)"),
     "swiftc": ("v1.45", "xcode-select --install  (builds the launcher app)"),
+    "qrencode": ("v1.28", "brew install qrencode  (draws the phone's pairing code, F428)"),
 }
 MAC_TOOLS = {name: (step, {"brew": hint}) for name, (step, hint) in TOOLS_ON_MAC.items()}
 MANAGERS = {"arch": "pacman", "debian": "apt", "ubuntu": "apt", "macos": "brew"}  # distro -> its package manager

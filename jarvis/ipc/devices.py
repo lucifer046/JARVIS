@@ -30,7 +30,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
-from jarvis.core import config, log, paths
+from jarvis.core import config, log, paths, platform
 from jarvis.hands import tools
 
 logger = log.get("phone")
@@ -241,11 +241,23 @@ def verify_approval(device: Device, question_token: str, question: str, nonce: s
 
 # ---------- addresses and the QR ----------
 
+# F429 (12-12): the Mac app keeps its command inside the app, not on the PATH (the App Store and the standalone app)
+MAC_TAILSCALE = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+
+
+def tailscale_command() -> str:
+    """The `tailscale` command: from the PATH, else on a Mac the one inside Tailscale.app. Tailscale is optional
+    (only for the phone away from home), so a missing one is fine: tools.read then says it isn't installed."""
+    if tools.have("tailscale") or platform.system() != "macos" or not Path(MAC_TAILSCALE).exists():
+        return "tailscale"
+    return MAC_TAILSCALE
+
+
 def addresses() -> dict[str, str | None]:
     """This PC's Tailscale and LAN IPv4 addresses (None when there is none). Blocking: a program runs."""
     found: dict[str, str | None] = {"tailscale": None, "lan": None}
     with contextlib.suppress(tools.Unavailable, RuntimeError, IndexError):
-        found["tailscale"] = tools.read(["tailscale", "ip", "-4"], timeout=3).splitlines()[0].strip() or None
+        found["tailscale"] = tools.read([tailscale_command(), "ip", "-4"], timeout=3).splitlines()[0].strip() or None
     with contextlib.suppress(OSError), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         probe.connect(("192.0.2.1", 9))  # a documentation address: "connecting" UDP sends nothing, it only routes
         lan = probe.getsockname()[0]
@@ -256,8 +268,13 @@ def addresses() -> dict[str, str | None]:
 
 def qr_rows(text: str) -> list[str]:
     """The QR code for `text` as rows of "1" (dark) and "0" (light), made by qrencode (the text goes on stdin,
-    so the pairing code never shows in the process list)."""
-    drawing = tools.read(["qrencode", "-t", "ASCII", "-m", "0", "-o", "-"], stdin=text)
+    so the pairing code never shows in the process list). Without qrencode: tools.Unavailable naming the command
+    that installs it (F428: the Phone page only said "qrencode isn't installed")."""
+    try:
+        drawing = tools.read(["qrencode", "-t", "ASCII", "-m", "0", "-o", "-"], stdin=text)
+    except tools.Unavailable as error:
+        raise tools.Unavailable(f"qrencode isn't installed: {platform.install_hint('qrencode').split('  ')[0]}") \
+            from error
     # qrencode's ASCII drawing uses two characters per module: "##" dark, "  " light
     rows = ["".join("1" if row[i] == "#" else "0" for i in range(0, len(row), 2)) for row in drawing.splitlines()]
     # tools.read strips the output, which can drop light modules at the end of the last row: a QR code is square
@@ -314,7 +331,7 @@ def tailscale_note(tailscale_ip: str | None) -> str:
     if not tailscale_ip:
         return ""
     try:
-        status = json.loads(tools.read(["tailscale", "status", "--json"], timeout=3))
+        status = json.loads(tools.read([tailscale_command(), "status", "--json"], timeout=3))
     except (tools.Unavailable, RuntimeError, ValueError):  # no tailscale program, a timeout, or odd output
         return ""
     peers = (status.get("Peer") or {}).values()

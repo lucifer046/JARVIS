@@ -13,6 +13,7 @@ import 'settings.dart';
 import 'settings_pages.dart';
 import 'theme.dart';
 import 'icons.dart';
+import 'state.dart';
 
 // ---------- WhatsApp ----------
 
@@ -41,7 +42,7 @@ class WhatsAppSection extends StatelessWidget {
     final groups = [for (final g in d.whatsapp['groups'] as List? ?? []) g as Map<String, dynamic>];
     final minutes = (periodic['minutes'] as num?)?.toInt() ?? 5;
     if (d.whatsapp.isEmpty) {
-      return Group('WhatsApp', [Text('WhatsApp settings are not reachable right now (is WhatsApp set up on the PC?).',
+      return Group('WhatsApp', [Text(named('WhatsApp settings are not reachable right now (is WhatsApp set up on the PC?).'),
           style: TextStyle(fontSize: 13, color: look.ink3))]);
     }
     return Column(children: [
@@ -63,7 +64,7 @@ class WhatsAppSection extends StatelessWidget {
               control: Seg<String>(choices: _modes, value: '${g['mode'] ?? 'off'}',
                   onChanged: (m) => m == g['mode'] ? null
                       : d.signed('whatsapp_mode', {'group': g['name'], 'mode': m}, 'Set ${g['name']} to $m'))),
-        if (groups.isEmpty) Text('No groups yet: pick them on the PC (Settings, WhatsApp).',
+        if (groups.isEmpty) Text(named('No groups yet: pick them on the PC (Settings, WhatsApp).'),
             style: TextStyle(fontSize: 13, color: look.ink3)),
       ]),
       Group('Limits for replies sent by themselves', [
@@ -151,7 +152,7 @@ class AdvancedSection extends StatelessWidget {
       bySection.putIfAbsent(row['section'] as String, () => []).add(row);
     }
     if (bySection.isEmpty) {
-      return Group('Advanced', [Text('Not loaded: the PC is not reachable right now.',
+      return Group('Advanced', [Text(named('Not loaded: the PC is not reachable right now.'),
           style: TextStyle(fontSize: 13, color: look.ink3))]);
     }
     return Column(children: [

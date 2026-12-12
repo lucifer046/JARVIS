@@ -151,12 +151,16 @@ async def run(conv, action: str, origin: str, arg: str = "") -> None:
 # after this long, as if the key were pressed again. Dictation (meant to run long) and a phone's mic have no limit;
 # Linux keeps its behaviour.
 MAC_LISTEN_MAX_S = 60
-LIMIT: dict = {"task": None}
+# F434 (12-12): a long request cut at the limit ("… after analyzing just update the") was acted on as if complete.
+# Now its words are kept, Jarvis says where it stopped, and what you say next (within this long) is joined to them
+LIMIT_JOIN_S = 120.0
+LIMIT: dict = {"task": None, "cut": False}  # cut: the recording that just ended was ended by the limit
 
 
 def limit_listening(conv, origin: str, phone: bool) -> None:
     """Start the limit for a recording that just opened (a Mac only; never for dictation or a phone)."""
     unlimit_listening(conv)
+    LIMIT["cut"] = False
     if platform.system() == "macos" and not conv.dictating and not phone:
         LIMIT["task"] = asyncio.create_task(_end_listening_after(conv, origin, MAC_LISTEN_MAX_S))
 
@@ -173,6 +177,7 @@ async def _end_listening_after(conv, origin: str, seconds: float) -> None:
     await asyncio.sleep(seconds)
     if conv.listener.listening:
         logger.info("the mic was open %d s: the recording ends by itself (F392)", seconds)
+        LIMIT["cut"] = True  # F434: its words are kept for the rest, never acted on alone
         await conv.talk("stop", origin)
 
 
@@ -426,6 +431,7 @@ async def check_words(conv, decision, words: str, origin: str) -> None:
 # ---------- a request cut off after "and" (F154) ----------
 
 CUT_OFF_S = 30.0  # the next request within this long finishes the cut-off one
+LIMITED = "\x00limit"  # marks kept words that the mic's limit cut (F434), so they are joined without "and"
 # "close chrome and" / "… and then" / "… aur" (Hindi): the request stops on a joining word
 _DANGLING = re.compile(r"[\s,]+(?:and then|and|then|after that|aur|phir)[\s.,!?]*$", re.I)
 
@@ -436,12 +442,22 @@ async def join_cut_off(conv, text: str, origin: str) -> str | None:
     open. Now a request that ends on "and" / "then" is kept, Jarvis asks "And then?", and the next request (same
     origin, within CUT_OFF_S) is joined to it: "close chrome and shut down my laptop", which the rules run in
     order. A control word ("stop", "no", "cancel") is never joined: it drops the kept part.
+    F434 (a Mac): a recording the mic's limit ended is kept whole the same way, for LIMIT_JOIN_S, and joined to
+    the next one without an "and" (the sentence simply goes on).
     Returns the text to answer now, or None when the words were only kept."""
     at, start, who = conv.cut_off
     conv.cut_off = (0.0, "", "")
-    if start and who == origin and time.monotonic() - at < CUT_OFF_S \
+    joiner, wait = (" ", LIMIT_JOIN_S) if start.endswith(LIMITED) else (" and ", CUT_OFF_S)
+    if start and who == origin and time.monotonic() - at < wait \
             and orchestrator.decide(text).tier != "control":
-        text = f"{start} and {text}"
+        text = f"{start.removesuffix(LIMITED)}{joiner}{text}"
+    if LIMIT["cut"] and origin == "voice":
+        LIMIT["cut"] = False
+        conv.cut_off = (time.monotonic(), text + LIMITED, origin)
+        last = " ".join(text.split()[-5:])
+        logger.info("a recording ended by the mic's limit: %d words kept for the rest (F434)", len(text.split()))
+        await conv.speak(f"I stopped listening after a minute, at \"{last}\". Say the rest.")
+        return None
     kept = _DANGLING.sub("", text).strip()
     if kept != text.strip() and len(kept.split()) >= 2:  # "and" alone is no request; "close chrome and" is
         conv.cut_off = (time.monotonic(), kept, origin)

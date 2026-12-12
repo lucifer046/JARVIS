@@ -53,7 +53,7 @@ attacker could do with it. You will get an answer as soon as possible, and the f
   and is not in the repository; it only lets macOS recognise the same app after an update. `jarvis doctor` shows
   which permissions the app has (it asks the running Jarvis over its own socket, which only you can reach), and the
   first run opens each permission's page in System Settings: you switch it on, Jarvis never does.
-- **Phone access is off by default.** When on, it listens only on your home Wi-Fi and Tailscale addresses, never the
+- **Phone access is off by default.** When on, it listens only on your home Wi-Fi and (optional) Tailscale addresses, never the
   open internet; a phone must be paired (a QR code valid for 2 minutes and the same 6 digits on both screens); and
   a yes to a risky action, or an owner-only change, from the phone needs your fingerprint.
 - **Browser control is opt-in per Chrome profile** and acts only in tabs Jarvis opened itself. The two exceptions are

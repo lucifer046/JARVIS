@@ -172,6 +172,22 @@ def find(address: str) -> Window | None:
     return backend().find(address)
 
 
+def minimized(window: Window) -> bool:
+    """Is the window minimised? Hyprland: it is on the hidden workspace Jarvis minimises to (as before); a backend
+    with real minimising (a Mac, F418) says it itself."""
+    if window.workspace == "special:minimized":
+        return True
+    check = getattr(backend(), "minimized", None)
+    return bool(check(window)) if check else False
+
+
+def running_apps() -> list[dict] | None:
+    """The apps that are open, each with its windows counted (a Mac, F431), or None where the desktop has no such
+    list (Hyprland: windows are listed by workspace instead)."""
+    found = getattr(backend(), "running_apps", None)
+    return found() if found else None
+
+
 def window_at(x: int, y: int) -> str:
     """The id of the topmost window under screen point (x, y) ('' when none)."""
     return backend().window_at(x, y)

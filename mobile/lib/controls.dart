@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 import 'widgets.dart';
+import 'state.dart';
 
 /// A pill button that dips when pressed: plain (Kind.btn) or the strong one of a group (Kind.strong).
 /// Only its scale changes on a press (F151: the surface itself is never redrawn for it).
@@ -74,7 +75,7 @@ class _PressButtonState extends State<PressButton> {
                       : Icon(widget.icon, size: 20, color: colour),
                   const SizedBox(width: 8),
                 ],
-                Flexible(child: Text(widget.label, overflow: TextOverflow.ellipsis,
+                Flexible(child: Text(named(widget.label), overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: colour))),
               ]),
             ),
@@ -98,7 +99,7 @@ class _PressButtonState extends State<PressButton> {
         child: Column(mainAxisAlignment: widget.icon != null ? MainAxisAlignment.start : MainAxisAlignment.center,
             children: [
           if (widget.icon != null) ...[Icon(widget.icon, size: 22, color: colour), const SizedBox(height: 6)],
-          Text(widget.label, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
+          Text(named(widget.label), maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12.5, height: 1.15, fontWeight: FontWeight.w600, color: colour)),
         ]),
       );
@@ -182,7 +183,7 @@ class ChoicePill extends StatelessWidget {
           kind: chosen ? Kind.strong : Kind.btn,
           height: height,
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Center(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+          child: Center(child: Text(named(label), maxLines: 1, overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: chosen ? look.strongInk : look.ink))),
         )),
       ),

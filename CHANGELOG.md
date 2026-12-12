@@ -5,24 +5,50 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 
 ## [Unreleased]
 
+## [0.1.45] - 2026-12-13
+
+### Fixed
+- **Mac, from the second tester's run:**
+  - Jarvis now sees Claude Code, Codex and Antigravity running on a Mac, can read and answer them, and starts a new
+    one in a Terminal window (macOS asks once whether Jarvis may control Terminal).
+  - *"How many apps are open?"* counts the apps in the Dock and each one's windows, minimised ones too.
+  - *"Send me a screenshot"* from the phone sends the screen instead of "your screen is empty".
+  - *"Open System Settings"* brings an app that is already open to the front; *"minimize"* is no longer reported as
+    failed; *"maximize the terminal"* finds the window even after its title changed or on another desktop.
+  - Opening a file, *"why is my computer slow?"* (it also says when Low Power Mode is on), the list of open ports
+    and Jarvis's own memory use work on a Mac.
+  - The Claude Desktop app is found on a Mac.
+  - *"Turn off the screen share in the Meet"* stops the share (the call's name after it used to go unmatched), and
+    *"am I sharing?"* reads the call page on a Mac.
+  - A request longer than a minute is no longer acted on half-heard: Jarvis says where it stopped and waits for
+    the rest.
+  - The brain knows it runs on a Mac and closes a tab with Cmd+W.
+- **Pairing a phone:** the installer and every update install `qrencode` (it draws the pairing code), and the error
+  says how to install it. The Mac installer installs every tool Jarvis uses with Homebrew, and Claude Code when it is
+  missing, in the one command.
+- **Tailscale is optional** on Arch and on a Mac: without it the phone works on the same Wi-Fi, and the Phone page no
+  longer shows that as a warning. A Mac's Tailscale app is found by itself.
+- *"Ask Claude Code to look at Jarvis"* finds Jarvis's own folder wherever it was installed.
+- *"Play …"* says the song's name instead of "Playing YouTube Music", quitting Jarvis mid-answer no longer speaks an
+  error, and a dropped browser connection during a step is retried once.
+
 ### Changed
 - **Ready for more systems.** Everything Jarvis does with windows, the screen and the keyboard now goes through one
   layer, so Debian, Ubuntu, GNOME and macOS can be added later without changing how it works on Arch. Nothing
   changes for you. `python run.py doctor` now also says which system and desktop Jarvis found.
 
 ### Added
-- **macOS beta, for testers only.** Jarvis on macOS is being built and is not tested on a real Mac yet. Jarvis can
-  now run on a Mac through its own menu-bar app (it starts Jarvis, keeps its permissions, and has Talk, the web UI
-  and the reader in its menu; talk with Cmd+Option+Z), installed by hand from the README for now. Testers can check the macOS parts built so far (windows, typing, the screen, volume, music,
-  brightness, Wi-Fi, Bluetooth, opening and quitting apps, Jarvis's window in Chrome, screenshots of an area and
-  more) with `usertests/macos.py` and send back a report.
-  The steps are in the README and on the website's Install page.
-- **Install Jarvis on a Mac with one command** (new, testers only): it installs the tools with Homebrew, sets up
-  Jarvis and its app, and the first run opens each permission it needs in System Settings. Updates restart the
-  Jarvis app by themselves, and `jarvis uninstall` removes it from a Mac too. `jarvis doctor` now shows the app's
-  Accessibility and Screen Recording.
-- **The web UI speaks your computer's language:** on a Mac it shows Mac keys (⌘ K for search), the commands a Mac
-  runs, and leaves out settings a Mac can't use.
+- **Jarvis on macOS, in beta.** Jarvis now runs on a Mac (macOS 13 or newer) through its own menu-bar app: it
+  starts Jarvis, keeps its permissions, and has Talk, the web UI and the reader in its menu; talk with
+  Cmd+Option+Z. Install it with the same one command as on Arch (after Homebrew): it installs every tool, Claude
+  Code when it is missing, Jarvis and its app, and the first run opens each permission it needs in System Settings.
+  Updates come by themselves and restart the Jarvis app, and `jarvis uninstall` removes it from a Mac too. The
+  README and the website's Install page have the Mac steps.
+- **The web UI and the phone app speak your computer's language:** on a Mac the web UI shows Mac keys (⌘ K for
+  search), the commands a Mac runs, says "Mac" instead of "PC", and leaves out settings a Mac can't use; the phone
+  app says "Mac" too when it is paired with one.
+- **The website shows where Jarvis runs:** Arch Linux (Omarchy, Hyprland), and macOS in beta with its own install
+  guide.
 - **The hover bot on a Mac.** Jarvis's character now floats on a Mac too, the same four characters as on Linux:
   click it to talk, right-click to stop, drag it anywhere. It is hidden from screen shares unless you choose
   otherwise.

@@ -439,6 +439,11 @@ tr:hover { background: color-mix(in srgb, var(--signal) 4%, transparent); }
 
 /* ---------- 8. install steps ---------- */
 .needs { margin: 8px 0 34px; }
+/* the Install page's two systems (Arch, the Mac beta): whole cards are links */
+.platforms { margin: 0 0 22px; }
+.platform { display: block; color: inherit; text-decoration: none; }
+.platform h3 { margin: 10px 0 4px; }
+.platform:hover h3, .platform:focus-visible h3 { color: var(--signal-hi, currentColor); }
 .cols { columns: 2; column-gap: 36px; }
 .cols li { break-inside: avoid; }
 .steps { margin: 0; padding: 0; list-style: none; }

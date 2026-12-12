@@ -37,6 +37,9 @@ PLAY = ("(() => { const v = document.querySelector('video'); if (!v) return null
         "return v.paused ? 'paused' : 'playing'; })()")
 
 
+SITE_TITLES = ("", "YouTube Music", "YouTube")  # a tab title that is only the site's name: no song in it yet
+
+
 def site_of(args: dict) -> str:
     """"music" (YouTube Music, the default) or "youtube" from the action's site argument."""
     return "youtube" if str(args.get("site") or "").strip().lower() in ("youtube", "yt") else "music"
@@ -56,12 +59,22 @@ def _wait_for(profile: str, tab: int, script: str, seconds: float, gesture: bool
     return said
 
 
+TITLE_WAIT_S = 2.0  # F426: the song's page sets its title a moment after the song starts
+
+
 def title_of(profile: str, tab: int) -> str:
-    """The song's name from the tab title, without the site's own suffix."""
-    title = str(obu.evaluate(profile, tab, "document.title", timeout=5) or "")
-    for suffix in (" - YouTube Music", " - YouTube"):
-        title = title.removesuffix(suffix)
-    return title.strip()
+    """The song's name from the tab title, without the site's own suffix. F426 (12-12): "Playing YouTube Music.":
+    right after the song starts the title can still be the site's own name, so that is waited out (up to
+    TITLE_WAIT_S); still only the site's name then: '' (the caller says the song as asked)."""
+    end = time.monotonic() + TITLE_WAIT_S
+    while True:
+        title = str(obu.evaluate(profile, tab, "document.title", timeout=5) or "").strip()
+        for suffix in (" - YouTube Music", " - YouTube"):
+            title = title.removesuffix(suffix)
+        title = title.strip()
+        if title not in SITE_TITLES or time.monotonic() >= end:
+            return "" if title in SITE_TITLES else title
+        time.sleep(0.25)
 
 
 def _play(args: dict) -> str:

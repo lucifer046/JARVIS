@@ -40,7 +40,8 @@ def test_install_sh_on_a_mac_takes_the_homebrew_path(tmp_path):
                           capture_output=True, text=True, timeout=60, check=False)
     assert done.returncode == 0, done.stdout[-500:] + done.stderr[-500:]
     out = done.stdout
-    assert "$ brew install node tesseract blueutil switchaudio-osx" in out
+    assert "$ brew install node tesseract blueutil switchaudio-osx qrencode" in out
+    assert "$ npm install -g @anthropic-ai/claude-code" in out  # Claude Code, the brain, when it is missing
     assert "pacman" not in out and "sudo" not in out and "uinput" not in out
     assert f"$ uv --directory {ROOT} run --python 3.13 python setup.py" in out
     assert "~/.zshrc" in out

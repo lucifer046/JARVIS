@@ -26,8 +26,8 @@ from pathlib import Path
 
 from jarvis.actions import diagnose
 from jarvis.actions.registry import Spec, register
-from jarvis.core import paths
-from jarvis.hands import apps, tools
+from jarvis.core import paths, platform
+from jarvis.hands import apps, macos_system, tools
 
 SLOW_S = 60  # checkupdates and yay ask the mirrors: they can take this long
 PACKAGE = re.compile(r"^[a-z0-9@._+-]{1,100}$")  # a pacman package name (nothing a shell could read as code)
@@ -246,8 +246,18 @@ def _active(unit: str) -> bool:
         return False
 
 
+def _mac() -> bool:
+    """Is this a Mac? (F425: no systemd, ss, /proc, journal or lsblk; macos_system answers there.)"""
+    return platform.system() == "macos"
+
+
 def check_firewall() -> list[tuple]:
     """No firewall service running is a finding."""
+    if _mac():
+        on = macos_system.firewall_on()
+        if on is None:
+            raise tools.Unavailable("the firewall can't be asked")
+        return [] if on else [(50, "The Mac's firewall is off", "turn it on in System Settings, Network, Firewall")]
     if any(_active(unit) for unit in ("ufw", "firewalld", "nftables", "iptables")):
         return []
     return [(70, "No firewall is running", "turn on ufw: sudo ufw enable (Omarchy sets it up)")]
@@ -262,8 +272,10 @@ EPHEMERAL = 32768  # a UDP socket on a port above this is a program's reply sock
 def check_ports() -> list[tuple]:
     """Services listening to the whole network: TCP listeners not bound to this computer only, and UDP sockets on
     every address with a service port (DHCP clients and reply sockets are not services)."""
-    out = tools.read(["ss", "-tulnH"])
     open_ports = set()
+    if _mac():  # TCP only there (lsof shows your own programs' sockets)
+        open_ports = {f"tcp {port}" for port in macos_system.listening()}
+    out = "" if _mac() else tools.read(["ss", "-tulnH"])
     for line in out.splitlines():
         cols = line.split()
         if len(cols) < 5:
@@ -291,7 +303,9 @@ NET_TABLES = (Path("/proc/net/tcp"), Path("/proc/net/tcp6"))  # tests point thes
 
 def listening(include_local: bool = False) -> dict[int, tuple[str, bool]]:
     """port -> (socket inode, open to the network) for every TCP port listening. Ports bound to this computer only
-    (localhost) are left out unless include_local."""
+    (localhost) are left out unless include_local. On a Mac the first part is "pid:<pid>" (F425)."""
+    if _mac():
+        return macos_system.listening(include_local)
     found: dict[int, tuple[str, bool]] = {}
     for table in NET_TABLES:
         try:
@@ -329,7 +343,10 @@ def _loopback(address: str) -> bool:
 
 def owner(inode: str) -> tuple[int, str]:
     """(pid, readable program name) of the process holding a socket inode, or (0, '') when it can't be seen
-    (another user's, root's)."""
+    (another user's, root's). On a Mac listening() already knows the process: "pid:<pid>"."""
+    if inode.startswith("pid:"):
+        pid = int(inode[4:]) if inode[4:].isdigit() else 0
+        return (pid, program(pid)) if pid else (0, "")
     target = f"socket:[{inode}]"
     for proc in Path("/proc").glob("[0-9]*"):
         try:
@@ -343,6 +360,13 @@ def owner(inode: str) -> tuple[int, str]:
 def program(pid: int) -> str:
     """A name a person understands: "node vite in ~/Documents/Jarvis/ui/web", not node's thread name
     "node-MainThread" that /proc/<pid>/comm gives. '' when the process is gone."""
+    if _mac():  # F425: ps and lsof instead of /proc
+        words = macos_system.command_of(pid).split()
+        if not words:
+            return ""
+        name = diagnose.program_name(os.path.basename(words[0]), "\0".join(words))
+        folder = macos_system.cwd(pid).replace(str(Path.home()), "~", 1)
+        return f"{name} in {folder}" if folder and folder != "/" else name
     proc = Path(f"/proc/{pid}")
     try:
         comm = (proc / "comm").read_text().strip()
@@ -385,6 +409,9 @@ def _ports(args: dict) -> str:
 
 def check_ssh() -> list[tuple]:
     """An SSH server that accepts passwords or root logins."""
+    if _mac():  # Remote Login: its settings are an administrator's to read
+        return [(25, "Remote Login (SSH) is on", "turn it off in System Settings, General, Sharing if you don't "
+                 "use it")] if macos_system.remote_login_on() else []
     if not _active("sshd"):
         return []
     try:
@@ -421,6 +448,12 @@ def check_updates() -> list[tuple]:
 
 def check_encryption() -> list[tuple]:
     """A disk without encryption is readable by anyone who takes the laptop."""
+    if _mac():
+        on = macos_system.filevault_on()
+        if on is None:
+            raise tools.Unavailable("FileVault can't be asked")
+        return [] if on else [(35, "FileVault is off: your disk isn't encrypted",
+                               "turn it on in System Settings, Privacy & Security, FileVault")]
     if "crypt" in tools.read(["lsblk", "-n", "-o", "TYPE"]).split():
         return []
     return [(35, "Your disk isn't encrypted", "only a reinstall can change that; keep backups")]
@@ -428,6 +461,8 @@ def check_encryption() -> list[tuple]:
 
 def check_lock() -> list[tuple]:
     """No idle daemon = the screen never locks by itself."""
+    if _mac():  # macOS locks by itself as its own settings say; hypridle is Hyprland's
+        raise tools.Unavailable("not checked on a Mac")
     try:
         tools.read(["pgrep", "-x", "hypridle"])
         return []

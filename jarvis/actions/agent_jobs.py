@@ -164,6 +164,11 @@ def home() -> Path:
     return Path(str(config.get("agents.home") or "~")).expanduser().resolve()
 
 
+# F432 (12-12): "ask Claude Code to check Jarvis's logs" found no project called jarvis: the tester's checkout was
+# ~/jarvis-test, outside agents.roots. The folder Jarvis runs from is code, never user data (as actions/update.py).
+CODE_DIR = Path(__file__).resolve().parents[2]
+
+
 def project(words: str) -> Path:
     """The project folder `words` name: a path, or a folder directly inside one of agents.roots whose name
     matches. "… which is in documents" only picks the root. Tried in order: the whole name, then every spoken
@@ -191,6 +196,8 @@ def project(words: str) -> Path:
     if not found:  # word by word, each close to a word of the name ("northwend email" -> northwind_email_template)
         found = [f for f in folders
                  if all(any(_alike(w, part) for part in re.findall(r"[a-z0-9]+", f.name.lower())) for w in said)]
+    if not found and wanted in {"jarvis", _flat(config.assistant_name())}:
+        return CODE_DIR  # F432: "Jarvis" is Jarvis's own code, wherever it was installed (only when no root has it)
     if len(found) == 1:
         return found[0].resolve()
     if not found:

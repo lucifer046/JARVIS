@@ -24,7 +24,8 @@ from contextlib import contextmanager
 
 from jarvis.hands import desktop, keymouse, screen, tools
 
-CLASS = "com.anthropic.Claude"
+# its window class on Linux, and (F423, 12-12) its bundle id on a Mac: the Mac app was never found with the first alone
+CLASSES = ("com.anthropic.Claude", "com.anthropic.claudefordesktop")
 # what Claude Desktop's message box says while it is empty (a new chat, a reply, older wording), lowercased
 EMPTY_BOX = ("reply to claude", "how can i help you today", "how can i help", "write your prompt", "chat with claude",
              "ctrl+enter to queue", "type a message", "describe a task", "ask claude")
@@ -58,7 +59,7 @@ def screen_shared() -> bool:
 
 def window() -> desktop.Window:
     """Claude Desktop's window; LookupError when it isn't open (its tray icon alone has no window)."""
-    found = [w for w in desktop.windows(hidden=True) if w.app == CLASS]
+    found = [w for w in desktop.windows(hidden=True) if w.app in CLASSES]
     if not found:
         raise LookupError("Claude Desktop isn't open")
     return found[0]  # the one used most recently

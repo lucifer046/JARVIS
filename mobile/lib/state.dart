@@ -42,10 +42,15 @@ class Picture {
 /// whole app, set from the PC's snapshot and its setting events.
 final assistantName = ValueNotifier<String>('Jarvis');
 
-/// "Jarvis" in a sentence said as the assistant's own name ("Friday"). Never the app's own name ("the Jarvis app"),
-/// a folder (Pictures/Jarvis) or a command, which keep the word.
+/// What the paired computer is called in the words shown: "Mac" when Jarvis runs on a Mac, "PC" otherwise. Set from
+/// the PC's snapshot (its `system`), so every screen names the computer you really have.
+final computerName = ValueNotifier<String>('PC');
+
+/// "Jarvis" in a sentence said as the assistant's own name ("Friday"), and "PC" as the computer's ("Mac" on a Mac).
+/// Never the app's own name ("the Jarvis app"), a folder (Pictures/Jarvis) or a command, which keep the word.
 String named(String text) {
-  final name = assistantName.value;
+  final name = assistantName.value, computer = computerName.value;
+  if (computer != 'PC') text = text.replaceAll(RegExp(r'\bPC\b'), computer);
   if (name == 'Jarvis') return text;
   return text.replaceAllMapped(RegExp(r'(^|[^\w./~-])Jarvis(?![\w/]| app\b|\.\w)'), (m) => '${m[1]}$name');
 }
@@ -79,6 +84,7 @@ class JarvisState extends ChangeNotifier {
         state = status.value = (e['state'] as String?) ?? 'idle';
         userName = (e['user_name'] as String?) ?? '';
         assistantName.value = (e['assistant_name'] as String?) ?? 'Jarvis';
+        computerName.value = e['system'] == 'macos' ? 'Mac' : 'PC'; // the words follow the computer it runs on
         safety = (e['safety_level'] as String?) ?? '';
         character = ((e['companion'] as Map?)?['character'] as String?) ?? 'jarvis';
         noLockUntil = ((e['no_lock'] as num?) ?? 0).toDouble();

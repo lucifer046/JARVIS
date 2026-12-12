@@ -36,7 +36,7 @@ onUnmounted(() => clearInterval(timer));
 <template>
   <div class="page">
     <div class="head"><div><h1>Tasks &amp; diagnostics</h1>
-      <p class="muted">What {{ $name }} is doing in the background, and why your PC might be slow.</p></div></div>
+      <p class="muted">What {{ $name }} is doing in the background, and why your {{ $pc }} might be slow.</p></div></div>
     <div class="cols">
       <section class="card panel">
         <h2>Background tasks</h2>
@@ -56,7 +56,7 @@ onUnmounted(() => clearInterval(timer));
         <p class="faint small">Say “what's running” or “cancel the research” too.</p>
       </section>
       <section class="card panel">
-        <div class="between"><h2>Why is my PC slow?</h2>
+        <div class="between"><h2>Why is my {{ $pc }} slow?</h2>
           <button class="btn small" @click="loadReport(true)" :disabled="checking"><Icon name="cpu" :size="14" />
             {{ checking ? "Checking…" : "Check now" }}</button></div>
         <!-- F162: a check older than a day says so (an old "all fine" can mislead) -->
@@ -68,8 +68,8 @@ onUnmounted(() => clearInterval(timer));
             <div class="what"><b>{{ f.problem }}</b><span class="faint small">{{ f.fix }}</span></div>
           </div>
         </div>
-        <p v-else-if="report.at" class="empty">Nothing is slowing the PC down: CPU, memory, disk, heat and network look fine.</p>
-        <p v-else class="faint empty">No check yet. Press Check now, or ask “why is my PC slow?”.</p>
+        <p v-else-if="report.at" class="empty">Nothing is slowing the {{ $pc }} down: CPU, memory, disk, heat and network look fine.</p>
+        <p v-else class="faint empty">No check yet. Press Check now, or ask “why is my {{ $pc }} slow?”.</p>
         <!-- the busiest programs, as bars (D257: they were two lines of text) -->
         <div v-if="report.cpu && report.cpu.length" class="busy">
           <div v-for="[label, list] in [['CPU', report.cpu], ['Memory', report.memory || []]]" :key="label">

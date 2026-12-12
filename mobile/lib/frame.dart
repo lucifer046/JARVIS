@@ -179,7 +179,7 @@ class OfflineBanner extends StatelessWidget {
                       child: Row(children: [
                         Led(colour: look.amber, off: link.state == LinkState.offline, blink: false),
                         const SizedBox(width: 10),
-                        Expanded(child: Text(words, style: TextStyle(fontSize: 12.5, height: 1.35,
+                        Expanded(child: Text(named(words), style: TextStyle(fontSize: 12.5, height: 1.35,
                             color: look.amberInk))),
                         if (link.state == LinkState.offline) ...[
                           const SizedBox(width: 8),
@@ -290,7 +290,7 @@ class _Tab extends StatelessWidget {
           Icon(icon, size: 22, color: open ? look.reactor : look.onChoc2,
               shadows: open ? [Shadow(color: look.reactorGlow, blurRadius: 10)] : null),
           const SizedBox(height: 4),
-          Text(label, maxLines: 1, overflow: TextOverflow.fade, softWrap: false,
+          Text(named(label), maxLines: 1, overflow: TextOverflow.fade, softWrap: false,
               style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: open ? look.onChoc : look.onChoc2)),
           const SizedBox(height: 6), // room for the light under the open tab
         ])),

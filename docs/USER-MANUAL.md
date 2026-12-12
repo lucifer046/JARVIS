@@ -43,6 +43,12 @@ try. Jarvis understands other wordings too: anything the instant rules don't kno
 
 Setting up Jarvis takes about 20 minutes. Do the steps in this order; each one ends with a way to check it worked.
 
+Jarvis runs on **Arch Linux** (Omarchy with Hyprland), the steps below, and in beta on **macOS 13 or newer**: there
+install [Homebrew](https://brew.sh), then the same one command (step 3) installs every tool, Claude Code, Jarvis
+and its menu-bar app; the wizard opens the two permissions it needs (Accessibility, Screen Recording). The talk key
+on a Mac is **Cmd+Option+Z** (Super is Cmd+Option there). The full Mac guide: the README's
+[macOS beta](../README.md#macos-beta).
+
 | Step | What | Needed for |
 |---|---|---|
 | [1](#step-1-install-claude-code-and-sign-in) | Install Claude Code and sign in | everything Jarvis thinks about |
@@ -788,7 +794,11 @@ Tailscale, never the open internet.
    *"turn on phone access"*, or `python run.py phone on`.
 3. **Pair:** **Pair a phone** on the same pages (or `python run.py phone pair`), scan the QR with the app within 2
    minutes, check both screens show the same 6 digits, and confirm on the PC.
-4. **Away from home:** Tailscale on the PC and the phone, signed in to the same account, and kept on:
+4. **Away from home (optional):** on the same Wi-Fi as the PC nothing more is needed. Tailscale is optional, on Arch
+   and on a Mac; to use the phone on mobile data or another Wi-Fi, put Tailscale on the PC and the phone, signed in
+   to the same account, and keep it on:
+   - **Mac:** install Tailscale from the Mac App Store and sign in from its menu-bar icon; Jarvis finds its command
+     inside the app.
    - **PC:** `sudo pacman -S --needed tailscale`, `sudo systemctl enable --now tailscaled` (it then starts at every
      boot), `sudo tailscale up` and sign in at the link it prints. In the Tailscale admin console, **Disable key
      expiry** for the PC so it never signs out.
@@ -1016,7 +1026,11 @@ the safety gate stay on the laptop.
 | Screen sharing gets stuck | `python run.py share trace` shows where; *"set up screen sharing"* once if you haven't. |
 | WhatsApp doesn't answer | `python usertests/whatsapp.py --health`. |
 | Phone: "A call is using your mic" | Android gives the mic to a call. Type instead, or speak to the PC. |
-| Phone can't connect away from home | Tailscale must be on, on both the PC and the phone, with the same account. |
+| Phone can't connect away from home | Normal without Tailscale (it is optional). For away from home, Tailscale must be on, on both the PC and the phone, with the same account. |
+| Phone page: "qrencode isn't installed" | `sudo pacman -S qrencode` (a Mac: `brew install qrencode`, or let the next update install it), then **Pair a phone** again. |
+| Mac: "how many apps are open?" | Jarvis counts the apps in the Dock and their windows (minimised ones, and those on another desktop when Screen Recording is on). |
+| Mac: Jarvis can't start or type into Claude Code | Allow Jarvis to control Terminal when macOS asks (System Settings → Privacy & Security → Automation). Claude Code in iTerm is seen but typed into only when iTerm has one window. |
+| Mac: a long request was cut off | A recording stops after a minute on a Mac; Jarvis says where it stopped and joins what you say next to it. |
 | The update button says "Can't update" | Hover it for the reason. A developer's copy (another branch or local changes) is never updated. |
 | An update went wrong | The old version comes back by itself. To go back by hand: *"undo the Jarvis update"* or `jarvis update --rollback`. |
 | Sound devices wrong after a crash | Start Jarvis once: it puts them back. |

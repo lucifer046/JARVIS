@@ -24,10 +24,10 @@ export const SECTIONS = [
   { value: "whatsapp", title: "WhatsApp", about: "The community Jarvis works in, its groups and the limits on replies." },
   { value: "whatsapp-setup", title: "WhatsApp setup", about: "Connect WhatsApp Web once." },
   { value: "browser", title: "Browser setup", about: "Get Jarvis working in your Chrome once." },
-  { value: "devices", title: "Phone", about: "Control Jarvis from your Android phone, at home and anywhere through Tailscale." },
+  { value: "devices", title: "Phone", about: "Control Jarvis from your Android phone on your Wi-Fi; away from home with Tailscale (optional)." },
   { value: "privacy", title: "Privacy", about: "What Jarvis may show Claude of your screen." },
   { value: "you", title: "Profile & look", about: "Your name, the desktop character and the colours." },
-  { value: "keys", title: "API keys", about: "Saved privately on this PC; this page can set a key, never read one." },
+  { value: "keys", title: "API keys", about: "Saved privately on this computer; this page can set a key, never read one." },
 ];
 </script>
 
@@ -189,7 +189,7 @@ async function handsFree(on) {
           <div v-if="data.settings.voice?.engine !== 'phonon'" class="ctl"><span class="label">Quality</span>
             <Seg :model-value="data.settings.voice?.steps ?? 8" :options="STEPS" @update:model-value="(v) => set('voice.steps', v)" /></div>
           <div v-else class="ctl"><span class="label">Voice model</span>
-            <span class="faint small">Phonon (light voice for this PC)</span></div>
+            <span class="faint small">Phonon (light voice for this {{ $pc }})</span></div>
           <div class="ctl"><span class="label">Speak replies</span>
             <Seg :model-value="jarvis.muted ? 'off' : 'on'" :options="[{ value: 'on', label: 'Out loud' }, { value: 'off', label: 'Text only' }]"
                  @update:model-value="(v) => api('ask', { text: v === 'off' ? 'text only' : 'voice on' })" /></div>

@@ -78,7 +78,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey, true));
     <!-- D293: a key Omarchy already uses is refused when you pick it, with what uses it ("… is already used: Launch
          apps", shown under that row), so this note doesn't warn about it in advance -->
     <p class="faint small">Click Change and press the keys. {{ mac ? "Needs Cmd+Option, Control or Option." : "Needs Super, Ctrl or Alt." }}</p>
-    <p v-if="!installed" class="note small">Run <span class="mono">python setup.py --desktop</span> once so Hyprland
+    <p v-if="!installed && !mac" class="note small">Run <span class="mono">python setup.py --desktop</span> once so Hyprland
       uses these shortcuts; until then your old fixed keys stay as they are.</p>
     <div v-for="row in rows" :key="row.name" class="row">
       <div class="what"><b>{{ row.does[0].toUpperCase() + row.does.slice(1) }}</b>

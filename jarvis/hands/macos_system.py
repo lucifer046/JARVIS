@@ -193,3 +193,119 @@ def top_process(by: str = "cpu") -> str:
         return "I couldn't see any programs."
     share, name = lines[0].strip().split(None, 1)
     return f"{name.strip()} is using the most {'CPU' if by == 'cpu' else 'memory'}: {share} %."
+
+
+# ---------- processes (F421, 12-12: a Mac has no /proc, so coding agents were never seen) ----------
+# hands/coding_agents.py, actions/sysadmin.py and ipc/commands.py ask these on a Mac instead of reading /proc.
+
+def processes() -> list[dict]:
+    """Every process now, from one `ps`: {"pid", "ppid", "tty", "rss" (kB), "comm", "args"}. comm is the program's
+    own name, the last part of its first argument, as Linux's comm (Claude Code names itself "claude" there too);
+    the arguments are split at spaces (a Mac can't give them exactly), enough to tell a session from `claude -p`."""
+    found = []
+    for line in tools.read(["ps", "-axww", "-o", "pid=,ppid=,tty=,rss=,args="], timeout=5).splitlines():
+        parts = line.split(None, 4)
+        if len(parts) < 5 or not parts[0].isdigit():
+            continue  # a process with no arguments to show (a kernel task): nothing to match
+        args = parts[4].split()
+        found.append({"pid": int(parts[0]), "ppid": int(parts[1]) if parts[1].isdigit() else 0, "tty": parts[2],
+                      "rss": int(parts[3]) if parts[3].isdigit() else 0, "comm": os.path.basename(args[0]),
+                      "args": args})
+    return found
+
+
+def _ps(pid: int, field: str, utc: bool = False) -> str:
+    """One field of one process from `ps` ('' when it is gone). utc: in UTC, as Claude Code reads it."""
+    args = ["ps", "-o", f"{field}=", "-p", str(pid)]
+    try:
+        return tools.read(["env", "TZ=UTC", *args] if utc else args, timeout=3).strip()
+    except (RuntimeError, tools.Unavailable):  # ps exits 1 for a process that is gone
+        return ""
+
+
+def parent(pid: int) -> int:
+    """The parent of a process (0 when it is gone)."""
+    found = _ps(pid, "ppid")
+    return int(found) if found.isdigit() else 0
+
+
+def comm(pid: int) -> str:
+    """A process's short name, as processes() gives it ('' when it is gone)."""
+    args = _ps(pid, "args").split()
+    return os.path.basename(args[0]) if args else ""
+
+
+def started(pid: int) -> str:
+    """When the process started ('' when it is gone): exactly what Claude Code writes as procStart in its session
+    file on a Mac (`TZ=UTC ps -o lstart=`, checked on the tester's Mac), so a reused pid never matches."""
+    return _ps(pid, "lstart", utc=True)
+
+
+def tty(pid: int) -> str:
+    """The process's terminal ("ttys003"), '' when it has none ("??") or is gone."""
+    found = _ps(pid, "tty")
+    return "" if found in ("", "??", "?") else found
+
+
+def cwd(pid: int) -> str:
+    """The folder a process works in, from `lsof` ('' when it is gone or not ours)."""
+    try:
+        out = tools.read(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], timeout=3)
+    except (RuntimeError, tools.Unavailable):
+        return ""
+    return next((line[1:] for line in out.splitlines() if line.startswith("n")), "")  # -Fn: "n<path>" lines
+
+
+# ---------- ports and protections (F425: the port list and the security check were always empty on a Mac) ----------
+
+LOOPBACK = ("127.", "[::1]", "localhost")  # lsof's addresses that only this computer can reach
+
+
+def listening(include_local: bool = False) -> dict[int, tuple[str, bool]]:
+    """port -> ("pid:<pid>", open to the network) for every TCP port listening, from lsof, as sysadmin.listening
+    gives them on Linux (there the first part is a socket inode). Only your own programs show: a Mac shows other
+    users' and the system's sockets to an administrator alone."""
+    try:
+        out = tools.read(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"], timeout=5)
+    except (RuntimeError, tools.Unavailable):  # lsof exits 1 when nothing listens
+        return {}
+    found: dict[int, tuple[str, bool]] = {}
+    pid = ""
+    for line in out.splitlines():  # -F: "p<pid>" starts a process, "n<address>:<port>" is one of its sockets
+        if line.startswith("p"):
+            pid = line[1:]
+        elif line.startswith("n") and ":" in line:
+            address, _, port = line[1:].rpartition(":")
+            local = address.startswith(LOOPBACK)
+            if not port.isdigit() or (local and not include_local):
+                continue
+            known = found.get(int(port))  # IPv4 and IPv6 both: open to the network if either one is
+            found[int(port)] = (f"pid:{pid}", not local or bool(known and known[1]))
+    return found
+
+
+def firewall_on() -> bool | None:
+    """Is the Mac's own firewall on? None when it can't be asked."""
+    try:
+        state = tools.read(["/usr/libexec/ApplicationFirewall/socketfilterfw", "--getglobalstate"], timeout=5)
+    except (RuntimeError, tools.Unavailable):
+        return None
+    return "enabled" in state.lower()
+
+
+def filevault_on() -> bool | None:
+    """Is the disk encrypted with FileVault? None when it can't be asked."""
+    try:
+        return "filevault is on" in tools.read(["fdesetup", "status"], timeout=5).lower()
+    except (RuntimeError, tools.Unavailable):
+        return None
+
+
+def remote_login_on() -> bool:
+    """Does something answer on this Mac's SSH port (Remote Login)? Asked by connecting, as only an administrator
+    may read the setting."""
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.3)
+        return probe.connect_ex(("127.0.0.1", 22)) == 0

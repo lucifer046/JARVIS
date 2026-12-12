@@ -128,10 +128,10 @@ async function removeCalendar(slot) {
 const setMuted = (text) => set("calendar.muted", text.split(",").map((t) => t.trim()).filter(Boolean));
 
 // ---------- speaking up ----------
-const KINDS = [{ value: "greeting", label: "Morning greeting", note: "at your first time at the PC, when no briefing time is set" },
+const KINDS = [{ value: "greeting", label: "Morning greeting", note: "at your first time at the computer, when no briefing time is set" },
                { value: "welcome", label: "Welcome back", note: "what came in while you were away" },
                { value: "break", label: "Breaks", note: "after a long stretch without a pause" },
-               { value: "late", label: "Late nights", note: "still at the PC after 1 AM" },
+               { value: "late", label: "Late nights", note: "still at the computer after 1 AM" },
                { value: "failing", label: "Repeated failures", note: "the same action failing three times" },
                { value: "system", label: "Battery, disk, heat", note: "once an hour each" },
                { value: "habit", label: "Habits", note: "an app you usually open about now, once a day each" },
@@ -231,7 +231,7 @@ function toggleKind(kind) {
       <h2>Briefing and wrap-up</h2>
       <div class="fields three">
         <!-- D201: a time (HH:MM) or a word; blank means the default (09:00, 22:30), so the words switch them off -->
-        <label>Morning briefing at (HH:MM, or "first" for your first time at the PC)<input class="field"
+        <label>Morning briefing at (HH:MM, or "first" for your first time at the computer)<input class="field"
                placeholder="09:00" :value="routines.briefing_at" @change="(e) => set('routines.briefing_at', e.target.value.trim())" /></label>
         <label>Evening wrap-up at (HH:MM, or "off" for only when you ask)<input class="field"
                placeholder="22:30" :value="routines.wrapup_at" @change="(e) => set('routines.wrapup_at', e.target.value.trim())" /></label>

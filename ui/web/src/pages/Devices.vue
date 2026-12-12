@@ -94,7 +94,7 @@ onUnmounted(() => { clearInterval(ticker); clearInterval(refresher); });
   <div class="page">
     <!-- inside Settings the page's own heading says this (D257: it showed twice) -->
     <div v-if="!inside" class="head"><div><h1>Devices</h1>
-      <p class="muted">Control {{ $name }} from your Android phone, at home and anywhere through Tailscale.</p></div></div>
+      <p class="muted">Control {{ $name }} from your Android phone on your Wi-Fi; away from home with Tailscale (optional).</p></div></div>
     <p v-if="error" class="chip down err" role="alert">{{ error }}</p>
     <div class="cols">
       <section class="card panel">
@@ -105,8 +105,9 @@ onUnmounted(() => { clearInterval(ticker); clearInterval(refresher); });
           <div class="row two"><span class="faint">Wi-Fi address</span>
             <span class="mono">{{ info.addresses.lan || "none" }}</span></div>
           <div class="row two"><span class="faint">Tailscale</span>
-            <span :class="info.addresses.tailscale ? 'mono' : 'chip warn'">
-              {{ info.addresses.tailscale || "not running: mobile data won't work" }}</span></div>
+            <!-- optional on every system: without it the phone works on this Wi-Fi, so it is no warning -->
+            <span :class="info.addresses.tailscale ? 'mono' : 'faint'">
+              {{ info.addresses.tailscale || "optional, off: this Wi-Fi only" }}</span></div>
         </div>
         <!-- F146: the firewall drops phone connections; the commands are shown, never run (they need your password) -->
         <div v-if="info.enabled && info.firewall" class="firewall" role="alert">
@@ -116,7 +117,7 @@ onUnmounted(() => { clearInterval(ticker); clearInterval(refresher); });
         </div>
         <!-- F149: no phone is on this PC's Tailscale, so phones connect only on the home Wi-Fi -->
         <div v-if="info.enabled && info.tailscale" class="firewall" role="status">
-          <p class="chip warn">Only the home Wi-Fi works</p>
+          <p class="chip">Only the home Wi-Fi works</p>
           <p class="small">{{ info.tailscale }}</p>
         </div>
         <div class="between pairbar">

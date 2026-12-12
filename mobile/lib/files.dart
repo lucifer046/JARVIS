@@ -347,7 +347,7 @@ class _FilesPageState extends State<FilesPage> {
       // offline, nothing could be asked: say that, not "no folders" (the banner above says what to do)
       final words = _folders.isNotEmpty ? 'This folder is empty.'
           : link.state == LinkState.online ? 'The PC shares no folders.' : 'The PC is out of reach.';
-      return Center(child: Text(words,
+      return Center(child: Text(named(words),
           style: TextStyle(color: look.ink3)));
     }
     // the rows in one raised card

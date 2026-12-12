@@ -10,6 +10,14 @@ under `## [Unreleased]`, which becomes the release's version when it is publishe
 
 ## [Unreleased]
 
+## [0.1.45] - 2026-12-13
+
+### Changed
+- **The app names your computer:** paired with a Mac, it says "Mac" everywhere it said "PC" (Your Mac, Send to
+  Mac, Forget this Mac …); with Arch Linux it still says "PC".
+- **Tailscale is optional:** pairing says that on the same Wi-Fi nothing more is needed; Tailscale only adds using
+  the app on mobile data.
+
 ## [0.1.44] - 2026-12-10
 
 ### Added

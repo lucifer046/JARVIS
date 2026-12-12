@@ -40,7 +40,7 @@ from jarvis.actions.share_pick import (
 )
 from jarvis.browser import act, obu, page
 from jarvis.browser import share as web
-from jarvis.core import log, paths
+from jarvis.core import log, paths, platform
 from jarvis.hands import desktop, keymouse, media
 
 logger = log.get("share")
@@ -537,12 +537,24 @@ def _stop_action(_args: dict) -> str:
 
 
 def _status(_args: dict) -> str:
-    """share.status: what Jarvis started sharing, and since when."""
+    """share.status: what Jarvis started sharing, and since when. On a Mac you finish a share in Chrome's dialog
+    yourself, so Jarvis never knows it started: there the call page says it ("You are presenting", F435)."""
     sharing = STATE["sharing"]
+    if not sharing and platform.system() == "macos":
+        return "You're sharing your screen in the call." if _page_presenting() else "You're not sharing your screen."
     if not sharing:
         return "You're not sharing anything that I started."
     minutes = int((time.time() - sharing["since"]) // 60)
     return f"You're sharing {sharing['what']} (for {minutes} minute{'s' if minutes != 1 else ''})."
+
+
+def _page_presenting() -> bool:
+    """Does the open call page say you are presenting? False when there is no call or it can't be read."""
+    try:
+        profile, tab = _call_tab()
+        return bool(web.PRESENTING.search(WORLD.page_text(profile, tab)))
+    except (LookupError, obu.Unavailable):
+        return False
 
 
 def _check(_args: dict) -> str:

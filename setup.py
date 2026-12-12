@@ -167,6 +167,8 @@ def setup(models: bool = True, voice: str | None = None) -> None:
     print("4/5 web UI (Vue, built into ui/web/dist)")
     build_web_ui()
     if jarvis_platform.system() == "macos":  # D305: the Mac's Jarvis app starts Jarvis and holds its permissions
+        print("    the Mac's tools (Homebrew)")
+        print(f"    {install_mac_tools()}")
         print("    the Jarvis app (~/Applications/Jarvis.app)")
         print(f"    {install_launcher()}")
     if models:
@@ -175,6 +177,29 @@ def setup(models: bool = True, voice: str | None = None) -> None:
     else:
         print("5/5 models skipped (--no-models)")
     print("\nDone. Start Jarvis with:  python run.py")
+
+
+# F428 (12-12): a Mac's tools from Homebrew, as "brew package: the command it gives" (install.sh's MAC_PACKAGES has
+# the same list; tests/test_macos_install.py checks they agree). Installed here too because setup.py runs on every
+# update: a Mac set up before a tool joined the list (qrencode, which draws the phone's pairing code) gets it then.
+MAC_BREW = {"git": "git", "node": "node", "uv": "uv", "tesseract": "tesseract", "blueutil": "blueutil",
+            "switchaudio-osx": "SwitchAudioSource", "qrencode": "qrencode"}
+
+
+def install_mac_tools() -> str:
+    """`brew install` the Mac's tools that are missing. Returns what happened; no Homebrew or a failed install is
+    said, never a reason to stop the rest of the setup (`jarvis doctor` names what is still missing)."""
+    brew = shutil.which("brew") or ("/opt/homebrew/bin/brew" if os.access("/opt/homebrew/bin/brew", os.X_OK) else "")
+    missing = [package for package, command in MAC_BREW.items() if not shutil.which(command)]
+    if not missing:
+        return "all there"
+    if not brew:
+        return f"Homebrew isn't installed, so these are missing: {', '.join(missing)} (https://brew.sh)"
+    try:
+        run([brew, "install", *missing])
+    except (subprocess.CalledProcessError, OSError) as error:
+        return f"brew couldn't install {', '.join(missing)}: {error}"
+    return f"installed {', '.join(missing)}"
 
 
 def install_launcher(force: bool = False) -> str:

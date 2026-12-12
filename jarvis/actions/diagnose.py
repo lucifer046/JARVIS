@@ -8,6 +8,9 @@
                               into ~/.jarvis/backups/<date>/, the last 7 days kept; also run daily by the routines loop
     task.list / task.cancel   the background tasks (research, backups): "what's running", "cancel the research"
 Diagnosis only looks; any fix is a separate action through the gate (a power profile, closing an app: they ask).
+F425 (12-12): a Mac has no /proc, systemd or journal; there the CPU, memory, swap, top programs and network are asked
+of sysctl, vm_stat, ps and ping (Mac flags), Low Power Mode is a finding of its own, and what can't be checked there
+(I/O wait, failed services) is named as skipped instead of quietly finding nothing.
 """
 
 import json
@@ -21,8 +24,8 @@ from datetime import datetime
 from jarvis.actions import browser_recipes, memory, routines
 from jarvis.actions.registry import Spec, register
 from jarvis.browser import obu
-from jarvis.core import paths, tasks
-from jarvis.hands import tools
+from jarvis.core import paths, platform, tasks
+from jarvis.hands import macos_system, tools
 
 KEEP_BACKUPS = 7  # days of backups kept
 LOAD_HIGH = 1.5  # load average per core above this = the CPU is the bottleneck
@@ -41,8 +44,15 @@ def _read(path: str) -> str:
         return ""
 
 
+def _mac() -> bool:
+    """Is this a Mac (no /proc, systemd or journal)?"""
+    return platform.system() == "macos"
+
+
 def _top(by: str) -> list[tuple[str, float]]:
     """The three busiest programs by "cpu" or "mem": [(name, percent)]; [] when ps can't be run."""
+    if _mac():
+        return _top_mac(by)
     try:
         out = tools.read(["ps", "-eo", f"pid=,%{by}=,comm=", f"--sort=-%{by}"], timeout=5)
     except (tools.Unavailable, RuntimeError):
@@ -52,6 +62,21 @@ def _top(by: str) -> list[tuple[str, float]]:
         parts = line.split(None, 2)  # pid, percent, then the name (it may have spaces: "Web Content")
         if len(parts) == 3 and parts[1].replace(".", "", 1).isdigit():
             rows.append((program_name(parts[2].strip(), _read(f"/proc/{parts[0]}/cmdline")), float(parts[1])))
+    return rows[:3]
+
+
+def _top_mac(by: str) -> list[tuple[str, float]]:
+    """_top on a Mac: its ps sorts with -r (CPU) or -m (memory) and gives the whole command, not /proc's cmdline."""
+    try:
+        out = tools.read(["ps", "-Aww", "-o", f"%{by}=,args=", "-r" if by == "cpu" else "-m"], timeout=5)
+    except (tools.Unavailable, RuntimeError):
+        return []
+    rows = []
+    for line in out.splitlines()[:8]:
+        parts = line.split(None, 1)
+        if len(parts) == 2 and parts[0].replace(".", "", 1).isdigit():
+            words = parts[1].split()
+            rows.append((program_name(os.path.basename(words[0]), "\0".join(words)), float(parts[0])))
     return rows[:3]
 
 
@@ -81,7 +106,8 @@ def program_name(command: str, cmdline: str) -> str:
 
 def check_cpu() -> list[tuple]:
     """Load average against the number of cores; the programs using the CPU."""
-    load = _read("/proc/loadavg").split()
+    load = _read("/proc/loadavg").split() if not _mac() else \
+        tools.read(["sysctl", "-n", "vm.loadavg"], timeout=3).strip("{} \n").split()  # "{ 1.52 1.40 1.31 }"
     cores = os.cpu_count() or 1
     if not load:
         return []
@@ -95,6 +121,8 @@ def check_cpu() -> list[tuple]:
 
 def check_memory() -> list[tuple]:
     """Available memory and swap."""
+    if _mac():
+        return _memory_mac()
     info = {k: int(v.split()[0]) for k, v in (line.split(":", 1) for line in _read("/proc/meminfo").splitlines()
                                              if ":" in line) if v.split() and v.split()[0].isdigit()}
     found = []
@@ -111,6 +139,23 @@ def check_memory() -> list[tuple]:
     return found
 
 
+def _memory_mac() -> list[tuple]:
+    """check_memory on a Mac: vm_stat's available pages (macos_system) and sysctl's swap ("used = 1024.00M")."""
+    used, total = macos_system._memory()
+    found = []
+    free = (total - used) * 100 // max(1, total)
+    if free < MEM_LOW:
+        top = ", ".join(f"{name} ({pct:.0f} %)" for name, pct in _top("mem"))
+        found.append((90 - free * 3, f"memory is almost full ({free} % left)",
+                      f"biggest: {top or 'unknown'}; close the biggest app or some browser tabs"))
+    swap = dict(re.findall(r"(total|used) = ([\d.]+)M", tools.read(["sysctl", "-n", "vm.swapusage"], timeout=3)))
+    if float(swap.get("total", 0)) > 0:
+        swapped = int(float(swap.get("used", 0)) * 100 // float(swap["total"]))
+        if swapped > SWAP_HIGH:
+            found.append((60, f"{swapped} % of swap is in use (the Mac is paging to disk)", "free some memory"))
+    return found
+
+
 def check_disk() -> list[tuple]:
     """How full your home disk is."""
     usage = shutil.disk_usage(str(paths.home()))
@@ -123,6 +168,9 @@ def check_disk() -> list[tuple]:
 
 def check_iowait(seconds: float = 0.5) -> list[tuple]:
     """Time the CPU spends waiting for the disk, over a short sample."""
+    if _mac():  # macOS doesn't count I/O wait: said as skipped, never as "fine"
+        raise tools.Unavailable("not checked on a Mac")
+
     def sample() -> tuple[int, int]:
         fields = [int(x) for x in _read("/proc/stat").split("\n", 1)[0].split()[1:]]
         return (fields[4] if len(fields) > 4 else 0), sum(fields)
@@ -148,6 +196,10 @@ def check_heat_and_power() -> list[tuple]:
         profile = ""
     if profile == "power-saver":
         found.append((45, "the power profile is power-saver", "say \"performance mode\" to speed it up"))
+    if _mac() and re.search(r"lowpowermode\s+1", tools.read(["pmset", "-g"], timeout=3)):
+        # F425: the first Mac run was slow all morning with Low Power Mode on (F401's freezes)
+        found.append((55, "Low Power Mode is on, which slows the Mac down",
+                      "turn it off in System Settings, Battery"))
     level, draining = routines.battery()
     if level is not None and level < 20 and draining:
         found.append((30, f"the battery is low ({level} %)", "plug in: some laptops slow down on low battery"))
@@ -156,6 +208,8 @@ def check_heat_and_power() -> list[tuple]:
 
 def check_services() -> list[tuple]:
     """Failed system and user services; out-of-memory kills in the last two hours."""
+    if _mac():  # no systemd or journal: said as skipped, never as "fine"
+        raise tools.Unavailable("not checked on a Mac")
     found = []
     for scope in ([], ["--user"]):
         try:
@@ -192,7 +246,9 @@ def check_browser() -> list[tuple]:
 def check_network() -> list[tuple]:
     """Is the internet reachable, and how slowly?"""
     try:
-        out = tools.read(["ping", "-c", "1", "-W", "2", "1.1.1.1"], timeout=4)
+        # a Mac's ping takes -W in milliseconds (2 would be 2 ms: never an answer); -t is its timeout in seconds
+        wait = ["-t", "2"] if _mac() else ["-W", "2"]
+        out = tools.read(["ping", "-c", "1", *wait, "1.1.1.1"], timeout=4)
     except RuntimeError:  # ping ran but got no answer
         return [(35, "the internet isn't reachable (no answer from 1.1.1.1)", "check Wi-Fi")]
     except tools.Unavailable:  # no ping on this machine: can't tell

@@ -351,15 +351,19 @@ register(Spec(
 
 
 register(Spec(
-    kind="windows.list", title="Say which windows are open", risk="read",
+    kind="windows.list", title="Say which apps and windows are open", risk="read",
     run=lambda a: _list_windows(),
-    describe=lambda a: "list the open windows",
+    describe=lambda a: "list the open apps and windows",
     example={},
 ))
 
 
 def _list_windows() -> str:
-    """'Workspace 1: Claude. Workspace 2: Visual Studio Code …' grouped by workspace."""
+    """'Workspace 1: Claude. Workspace 2: Visual Studio Code …' grouped by workspace; on a Mac the open apps and
+    their windows instead (F431)."""
+    apps_now = desktop.running_apps()
+    if apps_now is not None:
+        return _list_apps(apps_now)
     by_workspace: dict[str, list[str]] = {}
     for window in desktop.windows():
         # F26: the title too ("what runs on workspace 5?"), and which windows Jarvis may never close
@@ -369,6 +373,24 @@ def _list_windows() -> str:
         return "No windows are open."
     order = sorted(by_workspace, key=lambda n: (not n.isdigit(), int(n) if n.isdigit() else 0, n))
     return " ".join(f"Workspace {n}: {', '.join(by_workspace[n])}." for n in order)
+
+
+def _list_apps(found: list[dict]) -> str:
+    """F431 (12-12): "8 apps are open, with 6 windows: Google Chrome (3 windows, 1 minimised), Terminal (1 window),
+    Finder (no window) …". A Mac has no workspaces, and an app with no window still counts (it is in the Dock)."""
+    if not found:
+        return "No apps are open."
+    parts = []
+    for app in sorted(found, key=lambda a: -a["windows"]):
+        n = app["windows"]
+        notes = [f"{n} window{'s' if n != 1 else ''}" if n else "no window"]
+        notes += [f"{app['minimized']} minimised"] if app["minimized"] else []
+        notes += [f"{app['elsewhere']} on another desktop"] if app["elsewhere"] else []
+        notes += ["hidden"] if app["hidden"] else []
+        parts.append(f"{app['name']} ({', '.join(notes)})")
+    total = sum(app["windows"] for app in found)
+    return (f"{len(found)} app{'s are' if len(found) != 1 else ' is'} open, with {total} window"
+            f"{'s' if total != 1 else ''}: {', '.join(parts)}.")
 
 
 # ---------- A. workspaces ----------
@@ -446,7 +468,8 @@ def _minimize(args: dict) -> str:
 register(Spec(
     kind="window.minimize", title="Minimize a window", risk="view",
     run=_minimize, describe=lambda a: f"minimize \"{a.get('title') or 'the window'}\"",
-    verify=lambda a, _: _eventually(lambda: (w := desktop.find(a["address"])) is None or w.workspace == MINIMIZED),
+    # F418: desktop.minimized is Hyprland's hidden workspace as before, and a Mac window's real minimised state
+    verify=lambda a, _: _eventually(lambda: (w := desktop.find(a["address"])) is None or desktop.minimized(w)),
     snapshot=_move_snapshot, undo=_move_undo,
     args={"address": "window (optional: the focused one)", "title": "its title, for the question (optional)"},
     example={},

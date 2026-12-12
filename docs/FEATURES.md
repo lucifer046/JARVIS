@@ -1,6 +1,6 @@
 # Jarvis features
 
-Everything Jarvis can do today (version 0.1.29, December 2026), grouped by what you want to get done. Each row says
+Everything Jarvis can do today (version 0.1.45, December 2026; Arch Linux with Omarchy and Hyprland, and macOS in beta), grouped by what you want to get done. Each row says
 what the feature does and gives a sentence to try. How to use each one in detail: the
 [User manual](USER-MANUAL.md). The design behind them: [BLUEPRINT](overview/BLUEPRINT.md).
 
@@ -68,7 +68,7 @@ All of these are instant rules (under 1 ms, no AI). Other wordings usually work 
 | Area | Try |
 |---|---|
 | **Apps** | *"open Chrome"*, *"switch to Files"*, *"close Obsidian"* *(asks)*. Only apps that are really installed, never a guess. |
-| **Windows** | *"close this window"* *(asks)*, *"minimize"*, *"maximize this"*, *"fullscreen"*, *"float"*, *"pin"*, *"what windows are open"* |
+| **Windows** | *"close this window"* *(asks)*, *"minimize"*, *"maximize this"*, *"fullscreen"*, *"float"*, *"pin"*, *"what windows are open"* (on a Mac: *"how many apps are open"*, with each app's windows) |
 | **Close everything** | *"close everything except Spotify and restart"*: one question for the whole plan; never shuts down while an app asks to save. |
 | **Workspaces** | *"workspace 3"*, *"go to an empty workspace"*, *"move this to workspace 2"* |
 | **"It" and "this"** | *"open Spotify"* … *"close it"*: "it" is what Jarvis just acted on; "this" is the window in front. |
@@ -205,8 +205,8 @@ Jarvis only types in and reads out; it never answers an agent's approvals by its
 
 ## 12. The phone app
 
-An Android app that reaches Jarvis over your Wi-Fi or Tailscale, never the open internet. Off until you turn on
-phone access and pair a phone.
+An Android app that reaches Jarvis over your Wi-Fi or (optional) Tailscale, never the open internet. Off until you
+turn on phone access and pair a phone.
 
 | Feature | What it does |
 |---|---|

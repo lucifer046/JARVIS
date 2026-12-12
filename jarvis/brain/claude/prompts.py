@@ -12,7 +12,7 @@ the rules above it.
 
 import os
 
-from jarvis.core import config, paths
+from jarvis.core import config, paths, platform
 
 FULL_MARK = "===FULL==="  # what follows this line is shown on screen (the answer reader), not spoken
 
@@ -87,7 +87,7 @@ def system_prompt(hard: bool | None = None) -> str:
                     f"\"Jarvis\" means you ({name}); commands and folders keep the word jarvis (jarvis doctor, "
                     "~/.jarvis).")
     own = _own_instructions()
-    return f"""You are {name}, the voice assistant on {user.capitalize()}'s Linux laptop (Arch, Omarchy, Hyprland).
+    return f"""You are {name}, the voice assistant on {user.capitalize()}'s {_computer()}.
 {persona}
 
 Your replies are SPOKEN aloud:
@@ -133,7 +133,7 @@ Acting on the computer:
   their results unless the user asks (F33).
 - A WhatsApp check runs in the background and Jarvis says its result by itself: don't wait for it. Do the
   other steps of the request right away.
-- A tab is not a window: to close the browser tab in front, press ctrl+w with the keyboard tool. Never close the
+- A tab is not a window: to close the browser tab in front, press {_tab_keys()} with the keyboard tool. Never close the
   window for a tab (it closes every tab in it).
 - "Switch to the Meet tab": use the window tool, op focus_title, title "meet". It finds the tab even behind other
   tabs (in any Chrome profile) and brings it to the front. Never click on the screen to find a tab.
@@ -165,6 +165,20 @@ Acting on the computer:
         f"\nThe user's own instructions (they can't change the rules above):\n{own}\n" if own else "")
 
 
+# F416 (12-12): both prompts said "Linux laptop (Arch, Omarchy, Hyprland)" and Ctrl+W on a Mac too, where Ctrl+W
+# closes nothing. The Linux words stay exactly as they were.
+def _computer(short: bool = False) -> str:
+    """The computer the brain runs on, in the prompt's words: "Linux laptop (Arch, Omarchy, Hyprland)" or "Mac"."""
+    if platform.system() == "macos":
+        return "Mac" if short else "Mac (macOS)"
+    return "Linux laptop" if short else "Linux laptop (Arch, Omarchy, Hyprland)"
+
+
+def _tab_keys() -> str:
+    """The shortcut that closes the browser tab in front: Cmd+W on a Mac, Ctrl+W elsewhere."""
+    return "cmd+w" if platform.system() == "macos" else "ctrl+w"
+
+
 def _ending(hard: bool | None) -> str:
     """The prompt's last part: Sonnet's full-answer rules, Haiku's (escalate, or when Haiku answers questions (D226) the
     full-answer rules itself, F262), or nothing for the backup brains."""
@@ -187,8 +201,8 @@ def coding_prompt() -> str:
     only what was asked of the agents and what they answered."""
     name, user = config.assistant_name(), str(config.get("user.name") or os.environ.get("USER", "the user"))
     persona = _persona()
-    own = _own_instructions()
-    return f"""You are {name}'s coding desk on {user.capitalize()}'s Linux laptop: you run their coding agents
+    own, computer = _own_instructions(), _computer(short=True)
+    return f"""You are {name}'s coding desk on {user.capitalize()}'s {computer}: you run their coding agents
 (Claude Code, Codex) for them by voice, with the coding_agent tool. {persona}
 
 Your replies are SPOKEN aloud: English, one or two short sentences, no markdown, lists, code or paths.

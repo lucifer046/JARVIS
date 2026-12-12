@@ -227,7 +227,7 @@ onUnmounted(() => { clearTimeout(firstDraw); sizes?.disconnect(); });
         <div class="stack">
           <div class="pair"><div class="kv"><span class="lbl">Turns</span><span class="n22"><Count :value="todays.length" /></span></div>
             <div class="kv"><span class="lbl">Actions done</span><span class="n22"><Count :value="actions" /></span></div></div>
-          <div class="line"><div class="hz"><span class="nm">Heard on this PC</span>
+          <div class="line"><div class="hz"><span class="nm">Heard on this {{ $pc }}</span>
             <span class="m11 push"><Count :value="heard.pct" after="%" /></span><span class="m10">{{ heard.local }} here · {{ heard.cloud }} cloud</span></div>
             <Meter :pct="heard.pct || 0" /></div>
           <div class="line"><span class="lbl">Turns by hour</span>
