@@ -345,7 +345,11 @@ def cmd_first_run(ask=input, secret=getpass.getpass, steps=None, full: bool = Fa
         if finished:
             done[step] = time.time()
             paths.write_text_atomic(done_file(), json.dumps(done, indent=1))
-    print("\nThat's it. Talk with Super+Z (again to send), or type in the web UI:  jarvis ui")
+    if platform.system() == "macos":  # D305: no `jarvis` command and no Super key on a Mac (yet: part 6)
+        print("\nThat's it. Talk with Control+Option+Z (again to send), or type in the web UI: the Jarvis menu's "
+              "Open the web UI (or: uv run python run.py ui)")
+    else:
+        print("\nThat's it. Talk with Super+Z (again to send), or type in the web UI:  jarvis ui")
     return 0
 
 

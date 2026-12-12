@@ -38,6 +38,21 @@ func runtimeDir() -> URL {
     return URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("jarvis")
 }
 
+/// One line in ~/Library/Logs/Jarvis/launcher.log, with the time: what the app did, for finding out why it didn't.
+func note(_ text: String) {
+    let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Jarvis")
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appendingPathComponent("launcher.log")
+    let line = Data("\(ISO8601DateFormatter().string(from: Date())) \(text)\n".utf8)
+    if let handle = try? FileHandle(forWritingTo: file) {
+        handle.seekToEndOfFile()
+        handle.write(line)
+        handle.closeFile()
+    } else {
+        try? line.write(to: file)
+    }
+}
+
 // ---------- the socket ----------
 
 /// A connected socket to jarvis.sock, or nil when Jarvis isn't listening.
@@ -164,9 +179,13 @@ final class Launcher: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     var keysStamp: Date?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        note("the Jarvis app started (pid \(ProcessInfo.processInfo.processIdentifier)), project: \(projectRoot())")
         // 1. the menu-bar icon and its menu
         buildMenu()
         show(state: "starting")
+        statusItem.isVisible = true
+        statusItem.autosaveName = "Jarvis"  // macOS remembers where you drag it in the menu bar
+        note("menu-bar icon made (visible: \(statusItem.isVisible), image: \(statusItem.button?.image != nil))")
         // 2. notifications shown as Jarvis (macOS asks once)
         UNUserNotificationCenter.current().delegate = self
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
@@ -288,7 +307,9 @@ final class Launcher: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
             try process.run()
             child = process
             startedAt = Date()
+            note("Jarvis started (pid \(process.processIdentifier))")
         } catch {
+            note("Jarvis couldn't start: \(error)")
             show(state: "error")
             stateLine.title = "Jarvis couldn't start: run python setup.py again"
         }
@@ -306,6 +327,7 @@ final class Launcher: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     /// Jarvis's process ended: start it again, now or after a pause, or leave it stopped.
     func ended(_ code: Int32, _ reason: Process.TerminationReason) {
         child = nil
+        note("Jarvis ended (\(reason == .exit ? "exit code" : "signal") \(code))")
         if quitting { return }
         if reason == .exit && code == restartCode {  // jarvis restart, the web UI's Restart
             pause = 2

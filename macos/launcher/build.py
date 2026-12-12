@@ -9,8 +9,10 @@ What install() does:
    keychain (only codesign may use its key) and trusted for code signing (macOS asks for your login password once).
    It never leaves the Mac and is never in the repository; its public half is kept in ~/.jarvis/cache;
 2. main.swift compiled with swiftc (Apple's Command Line Tools: `xcode-select --install`);
-3. the app put together in a temporary folder (the program, Info.plist, the project folder it starts, the source's
-   hash), signed, checked, then put in place of ~/Applications/Jarvis.app.
+3. the app put together in a temporary folder (the program, Info.plist, its icon, the project folder it starts, the
+   source's hash), signed, checked, then put in place of ~/Applications/Jarvis.app. The icon is icon.png (the arc
+   reactor of the phone app and the website, on macOS's 824-in-1024 grid) made into AppIcon.icns with macOS's own
+   sips and iconutil.
 Signed with the same certificate every time, the app keeps one identity (its bundle id and the certificate), so the
 permissions you gave it survive every rebuild. Without the certificate it is signed ad hoc and says so: then macOS
 asks for the permissions again after each rebuild.
@@ -56,9 +58,9 @@ def run(args: list[str], timeout: float = 300) -> subprocess.CompletedProcess:
 # ---------- is it built already? ----------
 
 def source_hash() -> str:
-    """The launcher's source (main.swift, Info.plist) as one hash: a change means the app is built again."""
+    """The launcher's source (main.swift, Info.plist, icon.png) as one hash: a change means the app is built again."""
     digest = hashlib.sha256()
-    for name in ("main.swift", "Info.plist"):
+    for name in ("main.swift", "Info.plist", "icon.png"):
         digest.update((HERE / name).read_bytes())
     return digest.hexdigest()
 
@@ -131,11 +133,24 @@ def compile_program(output: Path) -> None:
          "-o", output])
 
 
+def make_icon(png: Path, icns: Path) -> None:
+    """icon.png (1024 px) -> AppIcon.icns: every size macOS asks for, made with sips, joined by iconutil."""
+    with tempfile.TemporaryDirectory(prefix="jarvis-icon-") as folder:
+        iconset = Path(folder) / "AppIcon.iconset"
+        iconset.mkdir()
+        for size in (16, 32, 128, 256, 512):
+            for scale, suffix in ((1, ""), (2, "@2x")):
+                run(["sips", "-z", size * scale, size * scale, png,
+                     "--out", iconset / f"icon_{size}x{size}{suffix}.png"])
+        run(["iconutil", "-c", "icns", iconset, "-o", icns])
+
+
 def assemble(app: Path, root: Path) -> None:
-    """The app's folders: the program, Info.plist, the project folder it starts, and the source's hash."""
+    """The app's folders: the program, Info.plist, its icon, the project folder it starts, and the source's hash."""
     (app / "Contents" / "MacOS").mkdir(parents=True)
     (app / "Contents" / "Resources").mkdir()
     compile_program(app / "Contents" / "MacOS" / "Jarvis")
+    make_icon(HERE / "icon.png", app / "Contents" / "Resources" / "AppIcon.icns")
     shutil.copyfile(HERE / "Info.plist", app / "Contents" / "Info.plist")
     (app / "Contents" / "Resources" / "jarvis-root").write_text(f"{root}\n")
     (app / "Contents" / "Resources" / "source-hash").write_text(f"{source_hash()}\n")

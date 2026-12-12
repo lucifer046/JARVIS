@@ -190,8 +190,8 @@ def cmd_ui(print_only: bool) -> int:
     if print_only:
         print(url)
         return 0
-    subprocess.Popen(web.open_command(url), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     start_new_session=True)  # Chrome keeps running after this command ends
+    subprocess.Popen(web.open_command(url), stdout=subprocess.DEVNULL, stderr=web.ui_errors(),
+                     start_new_session=True)  # Chrome keeps running after this command ends (errors: a Mac's log)
     print(f"Opening {url.split('#')[0]} …")
     return 0
 

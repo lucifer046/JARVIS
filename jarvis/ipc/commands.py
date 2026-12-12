@@ -353,8 +353,10 @@ class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands, 
         from jarvis.ipc import web
 
         url = web.ui_url(str(args.get("page", "")))
-        await asyncio.create_subprocess_exec(*web.open_command(url), stdout=asyncio.subprocess.DEVNULL,
-                                             stderr=asyncio.subprocess.DEVNULL, start_new_session=True)
+        command = web.open_command(url)
+        logger.info("opening the web UI with %s", command[0])
+        await asyncio.create_subprocess_exec(*command, stdout=asyncio.subprocess.DEVNULL, stderr=web.ui_errors(),
+                                             start_new_session=True)
         return "opening"
 
     # ---------- the desktop companion (v1.18) ----------
