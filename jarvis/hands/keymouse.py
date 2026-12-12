@@ -171,6 +171,18 @@ def copy(text: str) -> str:
     return f"Copied {len(text)} characters."
 
 
+def copy_image(file) -> None:
+    """Put a PNG picture (a file) on the clipboard. On a Mac (P3 part 4) AppleScript reads it as PNG data: pbcopy
+    takes text only. The path is an argument there, never written into the script."""
+    if _mac():
+        tools.change(["osascript", "-e", "on run argv", "-e",
+                      "set the clipboard to (read (POSIX file (item 1 of argv)) as «class PNGf»)", "-e", "end run",
+                      str(file)])
+        return
+    with open(file, "rb") as picture:
+        tools.change(["wl-copy", "--type", "image/png"], stdin=picture.read())
+
+
 # ---------- the system's tools (P0, D301) ----------
 # The only lines in this file that start a program: typing, key presses and the clipboard. P2 (GNOME: Jarvis's own
 # keyboard and a paste) and P3 (macOS: Quartz events, pbcopy) put their own way behind these few functions, so

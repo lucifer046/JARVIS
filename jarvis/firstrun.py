@@ -105,12 +105,15 @@ def doctor_checks() -> list[tuple[str, str, str]]:
                     for name in profiles.debugger_extensions(p)})
     add(silenced, "Chrome debugger bar hidden",
         f"on; extensions that can use the debugger: {', '.join(users) or 'none'}" if silenced
+        else "off: quit Chrome, and Jarvis starts it with the switch the next time it opens Chrome (F119)"
+        if platform.system() == "macos"
         else f"off: add {profiles.SILENT_FLAG} to ~/.config/chrome-flags.conf and restart Chrome (F119)", WARN)
     from jarvis.browser import share  # v1.21: the screen-share picker helper
 
-    add(share.picker_status() == "installed", "screen-share picker helper",
-        "set" if share.picker_status() == "installed" else "not set: `python run.py share setup` (you'd pick by hand)",
-        WARN)
+    picker = share.picker_status()  # "you-pick" on a Mac: nothing to set up there (P3 part 4)
+    add(picker in ("installed", "you-pick"), "screen-share picker helper",
+        {"installed": "set", "you-pick": "not needed on a Mac: you choose in Chrome's dialog"}.get(
+            picker, "not set: `python run.py share setup` (you'd pick by hand)"), WARN)
     from jarvis.tts import engine  # D237: Supertonic or Phonon, whichever setup.py installed for this computer
 
     voice = engine.current()

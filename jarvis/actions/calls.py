@@ -189,12 +189,17 @@ def _buttons(snap: page.Snapshot) -> str:
 def _chrome_took_mic(before: str) -> bool:
     """F336 (12-06 15:04): Join worked (Chrome took the mic 20 s later, and Jarvis's call watch said "in a call on
     Meet") but the page's Leave button never showed in time, so the join was said to have failed. Chrome starting to
-    record when it wasn't before is the call's own sign. Muted in the call, there is no such sign: nothing changes."""
-    return not before and "chrome" in media.mic_user().lower()
+    record when it wasn't before is the call's own sign. Muted in the call, there is no such sign: nothing changes.
+    On a Mac (P3 part 4) the recorder is only "an app"; starting right after Join, that is the call too."""
+    user = media.mic_user()
+    return not before and ("chrome" in user.lower() or user == media.UNNAMED)
 
 
 def _chrome_let_go(before: str) -> bool:
-    """F337: Chrome was recording (the call had the mic) and has stopped: the call is over for this computer."""
+    """F337: Chrome was recording (the call had the mic) and has stopped: the call is over for this computer.
+    A Mac says only "an app" (P3): that app stopping during a hang-up counts the same."""
+    if before == media.UNNAMED:
+        return not media.mic_user()
     return "chrome" in before.lower() and "chrome" not in media.mic_user().lower()
 
 

@@ -129,6 +129,8 @@ def call_with() -> str:
         found = ""
     elif any(name in low for name in BROWSERS):
         found = _call_site()
+    elif user == media.UNNAMED:  # P3 part 4, a Mac: the app can't be named, so an open call tab names the call
+        found = _call_site() or user
     else:
         found = user
     if found != CALL["with"]:

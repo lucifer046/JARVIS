@@ -198,6 +198,9 @@ def set_mute(muted: bool, device: str = SPEAKER) -> None:
     tools.change(["wpctl", "set-mute", device, "1" if muted else "0"])
 
 
+UNNAMED = "an app"  # mic_user() on a Mac (macos_media.MIC_USER): something records, but not what (P3)
+
+
 def mic_in_use() -> bool:
     """Is another app recording from a microphone right now (a call, a recorder)? Jarvis's own is ignored.
 

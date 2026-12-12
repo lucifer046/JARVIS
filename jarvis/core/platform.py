@@ -88,6 +88,24 @@ def mac_version() -> str:
     return _platform.mac_ver()[0] if system() == "macos" else ""
 
 
+# a browser's app bundle on a Mac (P3 part 4): its program is <name>.app/Contents/MacOS/<name>
+MAC_BROWSERS = {"chrome": "Google Chrome", "chromium": "Chromium", "brave": "Brave Browser"}
+
+
+def mac_browser(browser: str = "chrome") -> str:
+    """The program inside a browser's Mac app (…/Google Chrome.app/Contents/MacOS/Google Chrome), from your own
+    ~/Applications first, then /Applications; '' when it isn't installed (or this isn't a Mac). Jarvis starts that
+    program itself, the way Linux runs google-chrome-stable: a running Chrome takes the new window over."""
+    name = MAC_BROWSERS.get(browser, "")
+    if system() != "macos" or not name:
+        return ""
+    for folder in (os.path.expanduser("~/Applications"), "/Applications"):
+        program = os.path.join(folder, f"{name}.app", "Contents", "MacOS", name)
+        if os.access(program, os.X_OK):
+            return program
+    return ""
+
+
 def wanted() -> dict:
     """The tools Jarvis uses on this system -> (the build step that first needs it, install hints per manager)."""
     return MAC_TOOLS if system() == "macos" else TOOLS

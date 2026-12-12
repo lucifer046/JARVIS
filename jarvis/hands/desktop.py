@@ -333,3 +333,9 @@ def screenshot_window(ident: str, file, scale: float | None = None, fmt: str = "
 def pick_area() -> tuple:
     """Let you drag a box on the screen: (x, y, width, height). RuntimeError when you cancel."""
     return backend().pick_area()
+
+
+def screenshot_picked(file) -> None:
+    """Let you drag a box and keep its picture in `file` (PNG, the screen's own scale): a screenshot you asked for,
+    so a change. RuntimeError when you cancel. (A Mac's picker gives the picture, never the box: P3 part 4.)"""
+    backend().screenshot_picked(file)

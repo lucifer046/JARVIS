@@ -148,9 +148,11 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale</c
       <li>Pictures of the screen</li>
       <li>Volume, music players, brightness</li>
       <li>Wi-Fi, Bluetooth, the lock, battery and memory</li>
+      <li>Opening and quitting apps, Jarvis's window in Chrome</li>
+      <li>A screenshot of an area you drag</li>
     </ul>
   </div>
-  <p class="sub">You'll need a Mac with macOS 13 or newer and <a href="https://brew.sh">Homebrew</a>. About 15 minutes, all in Terminal.</p>
+  <p class="sub">You'll need a Mac with macOS 13 or newer and <a href="https://brew.sh">Homebrew</a>. About 20 minutes, all in Terminal.</p>
   <ol class="steps">
     <li class="step"><span class="n">1</span>
       <div><h3>The tools</h3>
@@ -175,7 +177,8 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale</c
       <div><h3>The live steps</h3>
         <div class="cmd"><pre><code>uv run python usertests/macos.py --live</code></pre><button class="copy" type="button">Copy</button></div>
         <p>Each says what it will do and asks first, checks itself, asks what you saw, and puts everything back.
-          Wi-Fi off, Bluetooth off and the screen lock ask twice; skip any you don't want. Type <code>q</code> to stop.</p></div>
+          Wi-Fi off, Bluetooth off and the screen lock ask twice; skip any you don't want. When macOS asks whether
+          Terminal may control Calculator or TextEdit, allow it. Type <code>q</code> to stop.</p></div>
     </li>
     <li class="step"><span class="n">6</span>
       <div><h3>Send back the report</h3>

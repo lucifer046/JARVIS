@@ -51,7 +51,9 @@ TOUCHES_FOCUS = {"input.type", "input.keys", "mouse.click", "screen.click", "scr
 # D188: actions that work on what is shown. The screensaver is closed first (pictures close it themselves, in
 # hands/screen.py), so Jarvis can work while you are away and the first key or click isn't lost on it
 USES_SCREEN = ("app.", "window.", "windows.", "workspace.", "input.", "mouse.", "screen.")
-BROWSERS = ("google-chrome", "chromium", "brave", "firefox")
+# Linux classes, then a Mac's bundle ids (P3; com.google.chrome also starts every Chrome web app's id there)
+BROWSERS = ("google-chrome", "chromium", "brave", "firefox", "com.google.chrome", "org.chromium.chromium",
+            "com.brave.browser", "org.mozilla.firefox", "com.apple.safari")
 NO_WHATSAPP = ("WhatsApp is only handled by the WhatsApp assistant (ask me to reply or send a message there), "
                "so I won't click or type in WhatsApp")
 
@@ -354,9 +356,10 @@ class Gate:
 
 def is_whatsapp(app: str, title: str) -> bool:
     """Is this window WhatsApp? Its web app (class chrome-web.whatsapp.com__-<profile>), or a browser
-    window whose open tab is WhatsApp (the tab's title is the window title)."""
+    window whose open tab is WhatsApp (the tab's title is the window title), or WhatsApp's own Mac app."""
     app = app.lower()
-    return app.startswith("chrome-web.whatsapp.com") or (app.startswith(BROWSERS) and "whatsapp" in title.lower())
+    return app.startswith(("chrome-web.whatsapp.com", "net.whatsapp.")) or \
+        (app.startswith(BROWSERS) and "whatsapp" in title.lower())
 
 
 def _whatsapp_in_front(action: Action) -> bool:

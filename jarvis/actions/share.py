@@ -304,6 +304,9 @@ def _run(target: Target, profile: str, tab: int, world: World, instead: bool, tr
         raise RuntimeError(say)
     world.click(*page.resolve(button))
     trace.note("PRESS", f"clicked {snap.labels[button]}")
+    if status == "you-pick":  # P3 part 4, a Mac: Chrome's dialog is yours (the hook already chose its first tab)
+        world.release(profile, tab)
+        return "Choose what to share in Chrome's dialog, then press Share."
     # OBSERVE -> VERIFY, with escalation when nothing happens
     deadline = time.monotonic() + SHARE_BUDGET_S
     last_change, entered, escalated, acked = time.monotonic(), set(), 0, False
@@ -546,7 +549,8 @@ def _check(_args: dict) -> str:
     """share.check: the dry check (screen-share.md §6 `doctor share`)."""
     status = {"installed": "Jarvis's share picker is set", "not-installed":
               "the share picker helper isn't set (you'll pick in the picker; run `python run.py share setup`)",
-              "no-portal": "no Hyprland portal"}[web.picker_status()]
+              "no-portal": "no Hyprland portal", "you-pick": "you choose what to share in Chrome's dialog"
+              }[web.picker_status()]
     problems = web.precheck()
     return "; ".join([status, *problems]) + ("." if not problems else "")
 

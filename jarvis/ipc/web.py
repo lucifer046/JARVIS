@@ -25,7 +25,7 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
-from jarvis.core import log, paths
+from jarvis.core import log, paths, platform
 from jarvis.core.events import Bus
 
 logger = log.get("web")
@@ -88,12 +88,16 @@ def open_command(url: str) -> list[str]:
     D250 (F326): the window used to open in your own Chrome profile. Open Browser Use then counted it as one of that
     profile's windows and could put a new Jarvis tab in it, where Chrome refuses tab groups ("Grouping is not
     supported by tabs in this window"). Its own --user-data-dir makes it a separate Chrome that the extension never
-    sees. The UI keeps no logins, so the basic password store avoids a keyring prompt on its first start."""
-    for name in CHROMES:
-        if shutil.which(name):
-            return outside_jarvis([name, f"--user-data-dir={paths.folder('cache') / 'ui-chrome'}", "--no-first-run",
-                                   "--no-default-browser-check", "--password-store=basic", f"--app={url}"])
-    return outside_jarvis(["xdg-open", url])
+    sees. The UI keeps no logins, so the basic password store avoids a keyring prompt on its first start.
+    On a Mac (P3 part 4) the program inside the browser's app is run the same way (its windows are told apart from
+    your Chrome's by that --user-data-dir: hands/macos.py), and `open` shows the page when there is no Chrome."""
+    mac = platform.system() == "macos"
+    found = next(filter(None, (platform.mac_browser(b) for b in platform.MAC_BROWSERS)), "") if mac else \
+        next((name for name in CHROMES if shutil.which(name)), "")
+    if found:
+        return outside_jarvis([found, f"--user-data-dir={paths.ui_chrome_dir()}", "--no-first-run",
+                               "--no-default-browser-check", "--password-store=basic", f"--app={url}"])
+    return ["open", url] if mac else outside_jarvis(["xdg-open", url])
 
 
 def outside_jarvis(command: list[str]) -> list[str]:

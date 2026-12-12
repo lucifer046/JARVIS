@@ -10,6 +10,10 @@ hyphens and a trailing "app" don't count ("anti-gravity" = "antigravity"), and t
 words of ONE launcher name are enough ("antigravity" -> "Antigravity IDE").
 Kayra lesson: fuzzy matching once turned "open GitHub" into Git GUI, so nothing closer than that
 is tried (no misspellings, no parts of words); anything else goes to a smarter brain instead.
+
+On a Mac (P3 part 4, D303) the apps are the `.app` bundles instead (hands/macos_apps.py): known by their bundle
+id, opened with `open -b`, quit the way Cmd+Q does. A Mac has no workspaces to move a window to, so "out of sight"
+means minimised there, and "on workspace 3" switches to desktop 3 before the app opens.
 """
 
 import os
@@ -19,7 +23,8 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from jarvis.hands import desktop, tools
+from jarvis.core import platform
+from jarvis.hands import desktop, macos_apps, tools
 
 OPEN_WAIT_S = 10  # how long a starting app may take to show its first window
 CLOSE_WAIT_S = 3  # how long closing windows may take before we say it didn't work
@@ -59,6 +64,11 @@ class App:
 
 # ---------- finding apps ----------
 
+def _mac() -> bool:
+    """Is this a Mac (P3)? Its apps are bundles, not desktop entries."""
+    return platform.system() == "macos"
+
+
 def _folders() -> list[Path]:
     """Where desktop entries live, your own first (they override the system ones)."""
     data_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
@@ -84,7 +94,11 @@ _CACHE: dict = {"stamp": None, "apps": {}}  # read the entries again only when a
 
 
 def installed() -> dict[str, App]:
-    """Every launchable app, by id. Entries marked hidden or NoDisplay are left out."""
+    """Every launchable app, by id (on a Mac by its lower-case bundle id). Entries marked hidden or NoDisplay are
+    left out."""
+    if _mac():
+        return {key: App(bundle, name, path, {bundle.lower()})
+                for key, (bundle, name, path) in macos_apps.installed().items()}
     stamp = tuple(folder.stat().st_mtime_ns if folder.is_dir() else 0 for folder in _folders())
     if stamp != _CACHE["stamp"]:  # installing or removing an app changes its folder's time
         _CACHE.update(stamp=stamp, apps=_scan())
@@ -115,6 +129,8 @@ def _scan() -> dict[str, App]:
 
 def _default(kind: str) -> str:
     """The desktop entry id of your default browser or terminal ('' if it can't be found)."""
+    if _mac():
+        return macos_apps.default(kind)
     try:
         if kind == "@browser":
             return tools.read(["omarchy-cmd-default-browser"]).removesuffix(".desktop")
@@ -134,7 +150,8 @@ def find(name: str) -> App | None:
     apps = installed()
     # F206 (log 2026-11-26/27): "the Claude Desktop app", "Anti-Gravity" — "app" is not part of the name
     plain = re.sub(r"\s+(?:app|application)$", "", wanted.removeprefix("the "))
-    alias = ALIASES.get(wanted) or ALIASES.get(plain)
+    aliases = macos_apps.ALIASES if _mac() else ALIASES
+    alias = aliases.get(wanted) or aliases.get(plain)
     if alias:
         app_id = _default(alias) if alias.startswith("@") else alias
         return apps.get(app_id)
@@ -171,16 +188,22 @@ def open_app(app: App, workspace: str = "", quiet: bool = False) -> str:
     """Bring the app forward if it is open; otherwise start it and wait for its first window. A showing scratchpad
     is hidden first (a new window would open inside it). With a workspace, the window is moved there, Jarvis goes
     there too, and the move is checked (from Auren; F44 did this for Chrome only). `quiet` (D204, with a workspace):
-    the window goes there out of sight and you stay where you are; an app already open is left where it is."""
+    the window goes there out of sight and you stay where you are; an app already open is left where it is.
+    A desktop without workspaces (a Mac): out of sight is minimised, and another workspace is switched to first."""
     open_now = windows_of(app)
+    spaces = desktop.can("workspaces") if workspace else True  # only asked when a workspace was named
+    if workspace and not spaces and not quiet and not open_now:
+        desktop.go_to_workspace(workspace)  # a Mac: desktop N first (Ctrl+N), so the new window opens there
     if not open_now:
         desktop.hide_scratchpad()
-        launch(["uwsm-app", "--", f"{app.id}.desktop"])
+        launch(macos_apps.open_args(app.id) if _mac() else ["uwsm-app", "--", f"{app.id}.desktop"])
         if tools.DRY_RUN is not None:
             return f"Opening {app.name}."
         if not tools.wait_for(lambda: windows_of(app), OPEN_WAIT_S, 0.2):  # readiness polling, no fixed sleep
             raise RuntimeError(f"{app.name} didn't open a window in {OPEN_WAIT_S} seconds")
     window = windows_of(app)[0]
+    if workspace and not spaces:
+        return _without_workspaces(app, window, workspace, quiet, bool(open_now))
     if quiet and workspace:
         if open_now:  # never moves a window you already have somewhere (F131's lesson)
             return f"{app.name} is already open, on workspace {window.workspace}."
@@ -199,6 +222,31 @@ def open_app(app: App, workspace: str = "", quiet: bool = False) -> str:
         raise RuntimeError(f"{app.name} opened, but its window didn't move to workspace {workspace}")
     desktop.focus(moved)
     return f"{app.name} is on workspace {workspace}."
+
+
+MINIMIZE_WAIT_S = 2  # a minimised window leaves the screen's window list once its animation ends
+
+
+def _without_workspaces(app: App, window: desktop.Window, workspace: str, quiet: bool, was_open: bool) -> str:
+    """open_app's ending on a desktop that can't move windows between workspaces (a Mac, plan 03-macos.md §3).
+    quiet (WhatsApp at start, D204): the new window is minimised, so it stays out of your way (an open one is left
+    as it is, F131); otherwise the app was opened on the desktop switched to, or is brought forward where it is."""
+    if quiet:
+        if was_open:
+            return f"{app.name} is already open."
+        desktop.move_to_workspace(window, MINIMIZED)  # the Mac backend minimises for a hidden workspace
+
+        def gone() -> bool:
+            """Has the window left the screen (minimised windows aren't listed)?"""
+            return all(w.address != window.address for w in desktop.windows())
+
+        if tools.DRY_RUN is None and not tools.wait_for(gone, MINIMIZE_WAIT_S, 0.1):  # the animation takes ~0.3 s
+            raise RuntimeError(f"{app.name} opened, but its window didn't minimise")
+        return f"{app.name} is open, minimised, out of sight."
+    if was_open:
+        said = _bring_forward(app, window)
+        return f"{said[:-1]} (it can't be moved to another desktop here)."
+    return f"{app.name} is open on desktop {workspace}."
 
 
 FRONT_WAIT_S = 1.5  # F316: a focused window shows as active within a few hundred ms
@@ -225,9 +273,10 @@ def _bring_forward(app: App, window: desktop.Window) -> str:
 # it open. The owner wants it closed like any app; Jarvis's own Claude (the brain) has no window and isn't touched.
 # F133 (owner, 11-23): "close" for the Claude desktop app means taking its window off your screen. Its background
 # process keeps running (quick entry, sessions), so the window is hidden, never closed or quit.
-HIDE_ONLY = ("com.anthropic.claude",)
+HIDE_ONLY = ("com.anthropic.claude", "com.anthropic.claudefordesktop")  # Linux's class, the Mac app's bundle id
 MINIMIZED = "special:minimized"  # Hyprland has no real minimize: a hidden workspace (Kayra's way)
-TERMINALS = ("ghostty", "alacritty", "kitty", "foot", "wezterm", "konsole", "gnome-terminal", "xterm", "terminal")
+TERMINALS = ("ghostty", "alacritty", "kitty", "foot", "wezterm", "konsole", "gnome-terminal", "xterm", "terminal",
+             "iterm")  # Mac bundle ids contain these too: com.apple.Terminal, com.googlecode.iterm2
 PROTECTED_WHY = "it's a terminal running your Claude Code session, so I never close it; close it yourself if you want"
 
 
@@ -252,11 +301,24 @@ def close_app(app: App, workspace: str = "") -> str:
     targets = [w for w in targets if not protected(w)]
     if not targets:
         raise PermissionError(PROTECTED_WHY)
+    if _mac() and not kept and not workspace and not any(hide_only(w) for w in targets):
+        return _quit(app, targets)
     close_windows(targets)
     if all(hide_only(w) for w in targets):  # F133: the Claude app's window is hidden; its process keeps running
         return f"{app.name} is off your screen (it keeps running in the background)."
     said = f"Closed {app.name}{where}." if len(targets) == 1 else f"Closed {len(targets)} {app.name} windows{where}."
     return said + (" I left your Claude Code terminal open." if kept else "")
+
+
+def _quit(app: App, targets: list[desktop.Window]) -> str:
+    """Close an app on a Mac by quitting it (closing its windows leaves it running in the Dock there), then check
+    its windows are gone. An app asking you to save stays open, as on Linux."""
+    macos_apps.quit_app(app.id)
+    if tools.DRY_RUN is None:
+        addresses = {w.address for w in targets}
+        if not tools.wait_for(lambda: not any(w.address in addresses for w in desktop.windows()), CLOSE_WAIT_S, 0.1):
+            raise RuntimeError("it's still open (it may be asking you to save)")
+    return f"Closed {app.name}."
 
 
 def on_workspace(number: str, keep: list[str] | None = None) -> list[desktop.Window]:
@@ -340,6 +402,8 @@ def wait_exited(closed: list[desktop.Window], seconds: float = EXIT_WAIT_S) -> l
 
     def running() -> set[int]:
         """The waited-for processes still alive (a zombie counts as gone: it has quit, only not been reaped)."""
+        if _mac():  # no /proc on a Mac: ask the process itself
+            return {pid for pid in pids if macos_apps.running(pid)}
         alive = set()
         for pid in pids:
             try:

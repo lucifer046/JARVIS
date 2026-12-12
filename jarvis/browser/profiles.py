@@ -3,7 +3,8 @@
     every()                 -> [Profile(browser="chrome", directory="Default", name="Personal", obu=True), …]
     find("work")            -> the Chrome profile named "Work"
     find("study 2")         -> "Study 2" (not "Study": the whole name wins over a part)
-    debugger_silenced()     -> is --silent-debugger-extension-api in ~/.config/chrome-flags.conf? (F119, D155)
+    debugger_silenced()     -> is --silent-debugger-extension-api in ~/.config/chrome-flags.conf? (F119, D155; on a
+                               Mac: was the running Chrome started with it?)
     debugger_extensions(p)  -> ["Open Browser Use", …]: extensions in a profile that may use Chrome's debugger
     default()               -> the browser.profile setting ("Default" = Personal, the owner's choice 2026-11-21)
     holding("DBMS notes")   -> the Chrome profile whose saved session has a tab of that title (F256), or None
@@ -19,11 +20,12 @@ import os
 import re
 import shutil
 import sqlite3
+import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from jarvis.core import config, paths
+from jarvis.core import config, paths, platform
 
 # Chrome, Chromium, Brave: the three browser.md §4 names. Their folders come from core/paths.py browser_dir()
 # (under ~/.config on Linux, under ~/Library/Application Support on a Mac, P3)
@@ -180,10 +182,26 @@ SILENT_FLAG = "--silent-debugger-extension-api"  # Chrome's switch: no "started 
 
 def debugger_silenced() -> bool:
     """Is Chrome told (in ~/.config/chrome-flags.conf, read by the google-chrome launcher) not to show the debugger
-    bar? A commented-out line doesn't count."""
+    bar? A commented-out line doesn't count. On a Mac (P3) there is no such file: Jarvis starts Chrome with the flag
+    (obu.MAC_FLAGS), so the question is whether the Chrome running now was started that way."""
+    if platform.system() == "macos":
+        return SILENT_FLAG in _mac_chrome_command()
     flags = config_home() / "chrome-flags.conf"
     text = flags.read_text(encoding="utf-8") if flags.exists() else ""
     return any(line.strip().split("=")[0] == SILENT_FLAG for line in text.splitlines())
+
+
+def _mac_chrome_command() -> str:
+    """The command line of Chrome's main process on a Mac ('' when Chrome isn't running). Its helpers (renderers,
+    the GPU) run the same program with --type=…, so they are skipped."""
+    program = platform.mac_browser("chrome")
+    try:
+        listing = subprocess.run(["ps", "-ax", "-o", "command="], capture_output=True, text=True, timeout=5,
+                                 check=False).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return next((line for line in listing.splitlines()
+                 if program and line.startswith(program) and "--type=" not in line), "")
 
 
 def debugger_extensions(profile: Profile) -> list[str]:

@@ -249,7 +249,8 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale
 
 **What is tested now:** the Mac's own folders and tools, windows (focus, move, maximize, minimise), typing in any
 language, the pointer, pictures of the screen, volume, music players, brightness, Wi-Fi, Bluetooth, the screen lock
-and the battery, memory and other numbers. About 15 minutes, all from Terminal.
+and the battery, memory and other numbers; opening and quitting apps, Jarvis's own window in Chrome, and a screenshot
+of an area you drag. About 20 minutes, all from Terminal.
 
 **You'll need:** a Mac with macOS 13 or newer and [Homebrew](https://brew.sh).
 
@@ -268,7 +269,8 @@ and the battery, memory and other numbers. About 15 minutes, all from Terminal.
 4. Give Terminal two permissions: System Settings → Privacy & Security → **Accessibility** and **Screen Recording**:
    switch **Terminal** on. Quit Terminal, open it again, `cd jarvis-test`, and run the report again.
 5. The live steps: each says what it will do and asks first, checks itself, asks what you saw, and puts everything
-   back. Wi-Fi off, Bluetooth off and the screen lock ask twice; skip any you don't want. Type `q` to stop.
+   back. Wi-Fi off, Bluetooth off and the screen lock ask twice; skip any you don't want. When macOS asks whether
+   Terminal may control Calculator or TextEdit, allow it. The last step needs Google Chrome. Type `q` to stop.
    ```bash
    uv run python usertests/macos.py --live
    ```
@@ -279,7 +281,7 @@ and the battery, memory and other numbers. About 15 minutes, all from Terminal.
 
 **Check:** the report's lines say PASS, or SKIP for a permission you didn't give. A FAIL is a real finding: its line
 has the error. The full plan and what works where:
-[macOS plan](https://github.com/lucifer046/JARVIS/blob/platforms-macos/docs/planning/platforms/03-macos.md#88-testing-parts-1-3-now-before-the-installer-2026-12-12).
+[macOS plan](https://github.com/lucifer046/JARVIS/blob/platforms-macos/docs/planning/platforms/03-macos.md#88-testing-parts-1-4-now-before-the-installer-2026-12-12).
 
 ## Starting, stopping, updating and uninstalling
 

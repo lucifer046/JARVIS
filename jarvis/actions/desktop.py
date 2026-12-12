@@ -130,8 +130,10 @@ def app_name(window) -> str:
     F335 (12-06 14:09): the old cut said "google, com__ are still quitting" for google-chrome and
     chrome-web.whatsapp.com__-Default."""
     app = window.app
-    if app in ("google-chrome", "google-chrome-stable"):
+    if app in ("google-chrome", "google-chrome-stable", "com.google.Chrome"):  # the last: a Mac's bundle id (P3)
         return "Chrome"
+    if app.lower().startswith("com.google.chrome.app."):  # a Mac's Chrome web app: its id ends in a random id
+        return window.title[:20] or "Chrome app"
     if app.startswith("chrome-") and "__" in app:  # an installed web app: chrome-<site>__-<profile>
         labels = app.removeprefix("chrome-").split("__", 1)[0].split(".")
         site = labels[-2] if len(labels) > 1 else labels[0]  # web.whatsapp.com -> whatsapp

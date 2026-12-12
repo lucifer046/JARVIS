@@ -111,7 +111,8 @@ this desktop" until P2 ([plan](../planning/platforms/README.md)).
   maximize fills the screen without the menu bar and the Dock, and a second maximize puts the window back.
   Workspaces have no names (`current_workspace()` is ''); "workspace N" presses Ctrl+N (Mission Control's "Switch
   to Desktop N", switched on once); a hidden `special:` workspace becomes a real minimise; moving a window to
-  another Space, float, pin, choosing an area and every `can()` feature say "isn't available on a Mac". Keys, text
+  another Space, float, pin, `pick_area()` and every `can()` feature say "isn't available on a Mac" (a screenshot of
+  an area is one step there: `desktop.screenshot_picked`, macOS's own crosshair). Keys, text
   (any language, emoji too), clicks and the wheel are Quartz events; "cmd"/"command" and "option" are key names.
   Pictures come from `screencapture`, scaled and written as PPM, PNG or JPEG with ImageIO. Without the
   Accessibility or Screen Recording permission Jarvis says which one to switch on. Every call into macOS is in the
@@ -127,6 +128,14 @@ this desktop" until P2 ([plan](../planning/platforms/README.md)).
   the top program from `pmset`, `vm_stat`, `sysctl`, `ps`. Hands-free on a Mac's speakers says "plug in
   headphones" (no echo canceller). Night light, do not disturb, clearing notifications, power profiles and the CPU
   temperature say unavailable (`tests/test_macos_system.py`).
+- **Apps on a Mac** (v1.45 part 4, `hands/macos_apps.py`): `apps.py` reads the `.app` bundles (~/Applications
+  first, /Applications, /System/Applications, their Utilities, Chrome's web apps, Finder) instead of desktop
+  entries, known by bundle id (each window's `app` on a Mac) and named by folder; the Mac's own aliases (files =
+  Finder, browser = the default from LaunchServices, terminal = iTerm or Terminal). Open = `open -b`; close = quit
+  through AppleScript (never with a Claude Code terminal among its windows, F26); "out of sight" (D204) = minimised,
+  and "on workspace N" switches to desktop N before the app opens. Jarvis's own windows (the web UI, the reader)
+  are the UI Chrome profile's app windows, found by that profile on their process's command line
+  (`tests/test_macos_apps.py`).
 
 ## 8c. Fixes 2026-11-21 (BUGS.md F26, F35, F36)
 - **Protected windows (F26):** a terminal whose title says "claude" (a Claude Code session) is never closed by Jarvis
