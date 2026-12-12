@@ -44,11 +44,13 @@ def doctor_checks() -> list[tuple[str, str, str]]:
         """Record one check as ok, or as `bad` (FAIL by default, or WARN) when `good` is false."""
         checks.append((OK if good else bad, what, detail))
 
-    add(info["os"] == "Linux", "Linux", f"{info['os']} {info['kernel']}")
+    mac = info["system"] == "macos"  # P3: a Mac has no Wayland, Hyprland, PipeWire, session bus or /dev/uinput
+    add(info["os"] == "Linux" or mac, "system kind", f"{info['os']} {info['kernel']}")
     add(sys.version_info >= (3, 13), "Python 3.13+", info["python"])
     add(sys.prefix != sys.base_prefix, "running inside the project venv", sys.prefix, WARN)
-    add(info["wayland"], "Wayland session", info["desktop"], WARN)
-    add(info["hyprland"], "Hyprland", "running" if info["hyprland"] else "not found", WARN)
+    if not mac:
+        add(info["wayland"], "Wayland session", info["desktop"], WARN)
+        add(info["hyprland"], "Hyprland", "running" if info["hyprland"] else "not found", WARN)
     # P0 (D301): what Jarvis runs on, and which desktop backend it uses for windows and the screen
     add(bool(info["distro"]), "system", f"{info['system']} ({info['distro'] or 'unknown distribution'})"
         + (", Omarchy" if info["omarchy"] else ""), WARN)
@@ -56,7 +58,8 @@ def doctor_checks() -> list[tuple[str, str, str]]:
 
     add(desktop.name() != "none" and desktop.available(), "desktop backend",
         f"{desktop.name()} (session: {info['session']})", WARN)
-    add(info["pipewire"], "PipeWire", "socket found" if info["pipewire"] else "socket not found", WARN)
+    if not mac:
+        add(info["pipewire"], "PipeWire", "socket found" if info["pipewire"] else "socket not found", WARN)
 
     home = paths.home()
     private = home.exists() and (home.stat().st_mode & 0o077) == 0
@@ -74,16 +77,8 @@ def doctor_checks() -> list[tuple[str, str, str]]:
     for name, where in platform.tools().items():
         step, fix = platform.wanted()[name][0], platform.install_hint(name)
         add(where is not None, f"tool {name}", where or f"missing (needed from {step}): {fix}", WARN)
-    import subprocess
-
-    try:  # F29: without a notification service (mako, dunst, swaync …) timers can only be spoken
-        names = subprocess.run(["busctl", "--user", "--no-pager", "--no-legend", "list"], capture_output=True,
-                               text=True, timeout=5, check=False).stdout
-        add("org.freedesktop.Notifications" in names, "desktop notifications",
-            "a notification service is running" if "org.freedesktop.Notifications" in names
-            else "no notification service: timers are only spoken (start mako, dunst or swaync)", WARN)
-    except (OSError, subprocess.TimeoutExpired):
-        add(False, "desktop notifications", "couldn't ask the session bus (busctl missing)", WARN)
+    if not mac:  # D305: on a Mac the Jarvis app shows notifications
+        _notification_check(add)
     from jarvis.browser import obu  # v1.20: browser control needs Open Browser Use (setup.py installs it)
 
     try:
@@ -124,8 +119,8 @@ def doctor_checks() -> list[tuple[str, str, str]]:
         ready = module.model_ready(module.model_dir())
         add(ready, "voice model", f"{voice} (setting voice.engine = {engine.saved()})" if ready
             else f"{voice}: model not downloaded yet (python setup.py)", WARN)
-    mouse = platform.uinput_writable()
-    add(mouse, "mouse control (/dev/uinput)",
+    mouse = platform.uinput_writable() or mac  # a Mac's clicks are Quartz events (the Accessibility permission)
+    add(mouse, "mouse control (/dev/uinput)" if not mac else "mouse control",
         "can write" if mouse else "no permission: clicks and scrolling unavailable (run install.sh, then log out "
         "and in)", WARN)
     ship_checks(add)  # v1.29: the brain, the ears, the mic, the web UI, the service, space, memory, updates
@@ -146,6 +141,18 @@ def cmd_doctor() -> int:
     print(f"  Uninstall:  jarvis uninstall    (you type \"uninstall jarvis\" and your password; keeps {paths.home()})")
     log.get("cli").info("doctor: %d failed, %d warnings", failed, warned)  # the name the log has always had
     return 1 if failed else 0
+
+
+def _notification_check(add) -> None:
+    """F29: without a notification service (mako, dunst, swaync …) timers can only be spoken (Linux)."""
+    try:
+        names = subprocess.run(["busctl", "--user", "--no-pager", "--no-legend", "list"], capture_output=True,
+                               text=True, timeout=5, check=False).stdout
+        add("org.freedesktop.Notifications" in names, "desktop notifications",
+            "a notification service is running" if "org.freedesktop.Notifications" in names
+            else "no notification service: timers are only spoken (start mako, dunst or swaync)", WARN)
+    except (OSError, subprocess.TimeoutExpired):
+        add(False, "desktop notifications", "couldn't ask the session bus (busctl missing)", WARN)
 
 
 def ship_checks(add) -> None:

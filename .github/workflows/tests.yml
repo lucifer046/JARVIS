@@ -81,6 +81,7 @@ jobs:
           export JARVIS_HOME="$RUNNER_TEMP/jarvis-home"
           uv run python main.py doctor || true
           uv run python main.py > "$RUNNER_TEMP/daemon.out" 2>&1 &
+          daemon=$!
           ok=no
           for i in $(seq 1 90); do
             if uv run python main.py ctl ping 2>/dev/null | grep -q pong; then ok=yes; break; fi
@@ -88,9 +89,9 @@ jobs:
           done
           uv run python main.py ctl status || true
           uv run python main.py ctl shutdown || true
-          sleep 10
-          echo "--- what the daemon printed"; cat "$RUNNER_TEMP/daemon.out"
+          code=0; wait $daemon || code=$?  # its one shutdown path must end cleanly (0), or the Jarvis app restarts it
+          echo "--- what the daemon printed (exit code $code)"; cat "$RUNNER_TEMP/daemon.out"
           echo "--- its log"; tail -60 "$JARVIS_HOME/logs/jarvis.log" || true
-          test "$ok" = yes
+          test "$ok" = yes && test "$code" = 0 && ! grep -q Traceback "$RUNNER_TEMP/daemon.out"
       - name: The testers' report on a real Mac (read only; no permissions on a runner, so those checks SKIP)
         run: uv run python usertests/macos.py --report && cat macos-report.txt

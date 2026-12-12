@@ -277,3 +277,28 @@ def test_doctor_and_the_wizard_use_the_jarvis_app_on_a_mac(mac, monkeypatch, tmp
     opened = []
     monkeypatch.setattr(firstrun.subprocess, "run", lambda args, **kwargs: opened.append(args))
     assert firstrun._start(None, None) and opened == [["open", str(tmp_path / "Jarvis.app")]]
+
+
+# ---------- found on GitHub's Mac (the first real start, 2026-12-12) ----------
+
+def test_the_loop_watchers_clock_exists_on_every_system():
+    """CLOCK_BOOTTIME is Linux only: on a Mac the lag watcher crashed, and Jarvis's stop with it, so the Jarvis app
+    would have taken every stop for a crash. BOOT_CLOCK is a clock that counts sleep on both."""
+    import time
+
+    import main
+
+    assert time.clock_gettime(main.BOOT_CLOCK) > 0
+    assert "CLOCK_BOOTTIME)" not in Path(main.__file__).read_text().replace('"CLOCK_BOOTTIME", ', "")
+
+
+def test_doctor_on_a_mac_leaves_out_what_only_linux_has(mac):
+    """No "[FAIL] Linux" on a Mac, and no Wayland, Hyprland, PipeWire, session bus or /dev/uinput lines."""
+    from jarvis import firstrun
+
+    checks = {what: status for status, what, _detail in firstrun.doctor_checks()}
+    assert checks["system kind"] == firstrun.OK
+    for linux_only in ("Linux", "Wayland session", "Hyprland", "PipeWire", "desktop notifications",
+                       "mouse control (/dev/uinput)"):
+        assert linux_only not in checks
+    assert checks["mouse control"] == firstrun.OK
