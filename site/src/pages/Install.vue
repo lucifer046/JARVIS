@@ -134,11 +134,11 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale</c
 <!-- ---------- macOS beta: testers only (v1.45; the README's "macOS beta" part, keep the two in step) ---------- -->
 <section class="block" id="macos">
   <p class="eyebrow">macOS · beta</p>
-  <h2>For testers only. Not tested on a real Mac yet.</h2>
-  <p class="caution"><b>Beta</b> Jarvis on macOS is being built now and is under testing: so far it was checked only on
-    a fake Mac in the automated tests and on GitHub's Mac. Jarvis can now run on a Mac through its own menu-bar app,
-    but nobody has started it there yet, so failures are expected. Test on a Mac you don't mind testing on: first
-    the 20-minute check below, which puts back everything it changes, then running Jarvis itself.</p>
+  <h2>For testers. Under testing on real Macs now.</h2>
+  <p class="caution"><b>Beta</b> Jarvis on macOS ran on a real Mac for the first time on 12 December 2026, and its
+    first bugs are fixed. It runs through its own menu-bar app, with the same hover bot as on Linux. Some things are
+    still rough, so test on a Mac you don't mind testing on: first the 20-minute check below, which puts back
+    everything it changes, then running Jarvis itself.</p>
   <div class="panel needs">
     <div class="panel-head"><span>What is tested now</span><span class="tag warn">testing only</span></div>
     <ul class="cols">
@@ -159,9 +159,9 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale</c
         <div class="cmd"><pre><code>brew install uv git blueutil switchaudio-osx</code></pre><button class="copy" type="button">Copy</button></div></div>
     </li>
     <li class="step"><span class="n">2</span>
-      <div><h3>The test code, from its own branch</h3>
+      <div><h3>The test code</h3>
         <div class="cmd"><pre><code>git clone https://<wbr>github.com/<wbr>lucifer046/<wbr>JARVIS.git jarvis-test && cd jarvis-test && uv sync</code></pre><button class="copy" type="button">Copy</button></div>
-        <p class="note">The branch is never the release: installs of Jarvis on Linux don't get it.</p></div>
+        <p class="note">A copy of its own: installs of Jarvis on Linux update only from releases, never from this.</p></div>
     </li>
     <li class="step"><span class="n">3</span>
       <div><h3>The read-only report</h3>
