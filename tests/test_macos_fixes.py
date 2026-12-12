@@ -230,7 +230,9 @@ def test_the_hover_bot_draws_the_character_and_its_bubble(tmp_path):
     root = Path(__file__).resolve().parents[1]
     done = subprocess.run([sys.executable, "-c", QML_CHECK, str(root)], capture_output=True, text=True, timeout=60,
                           env={**os.environ, "QT_QPA_PLATFORM": "offscreen"}, check=False)
-    seen = json.loads(done.stdout.strip().splitlines()[-1])
+    lines = done.stdout.strip().splitlines()
+    assert lines, f"the hover bot's check ended with {done.returncode}: {done.stderr[-2000:]}"
+    seen = json.loads(lines[-1])
     assert seen == {"mood": "speaking", "bubble": "Hello", "shown": [True, True], "width": 96}, done.stderr
 
 

@@ -136,7 +136,11 @@ def build():
 def mac_window(window, shareable: bool) -> None:
     """The NSWindow behind a Qt window: on all Spaces, beside full-screen apps, kept out of screen shares when
     `shareable` is False (Linux's no-screen-share rule, D102). Nothing to do off a Mac."""
-    if sys.platform != "darwin":
+    from PySide6.QtGui import QGuiApplication
+
+    # only a real Mac window has an NSView behind its id: offscreen (the tests) it is something else, and reading it
+    # as an NSView crashes the process
+    if sys.platform != "darwin" or QGuiApplication.platformName() != "cocoa":
         return
     import AppKit
     import objc
