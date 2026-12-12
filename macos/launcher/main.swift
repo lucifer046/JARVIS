@@ -12,7 +12,8 @@
 //   - Jarvis's shortcuts as global hotkeys (RegisterEventHotKey: no Accessibility permission needed), read from
 //     keys.json, which the daemon writes in its runtime folder;
 //   - sleep and wake, sent to Jarvis (a Mac has no logind);
-//   - Jarvis's notifications, from notify/*.json in the runtime folder, shown as "Jarvis".
+//   - Jarvis's notifications, from notify/*.json in the runtime folder, shown as "Jarvis";
+//   - `--forget-login`: only leave the Login Items, for uninstall.sh.
 // Everything else goes over jarvis.sock, one JSON object per line (jarvis/ipc/socket.py), like `run.py ctl`.
 // Compiled in Swift 5 mode (build.py passes -swift-version 5): the globals below are used from the main thread only.
 
@@ -439,6 +440,13 @@ final class Launcher: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
 }
 
 // ---------- start ----------
+
+// uninstall.sh (v1.45 part 6): `Jarvis --forget-login` takes Jarvis out of the Login Items and ends. Only the app
+// itself can unregister its own SMAppService item, so the uninstaller runs it this way before deleting it.
+if CommandLine.arguments.contains("--forget-login") {
+    try? SMAppService.mainApp.unregister()
+    exit(0)
+}
 
 let app = NSApplication.shared
 let launcher = Launcher()

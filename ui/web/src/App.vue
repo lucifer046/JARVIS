@@ -19,8 +19,8 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import Icon from "./components/Icon.vue";
 import Confirm from "./components/Confirm.vue";
 import CopyCode from "./components/CopyCode.vue";
-import { STATE_WORDS, api, checkUpdate, installUpdate, jarvis, median, setSkin, skin, ui, update, updateReady }
-  from "./jarvis.js";
+import { STATE_WORDS, api, checkUpdate, installUpdate, jarvis, median, pyCommand, setSkin, skin, ui, update,
+  updateReady } from "./jarvis.js";
 import { cardHover, pressFeedback } from "./motion.js";
 import { buildIndex, search } from "./search.js";
 import Chat from "./pages/Chat.vue";
@@ -159,11 +159,13 @@ async function restartJarvis() {
     const said = await api("restart");
     restartWords.value = String(said).startsWith("busy") ? "Busy: try again after this request" : "Restarting…";
   } catch {
-    restartWords.value = "Couldn't restart: run python run.py restart";
+    restartWords.value = `Couldn't restart: run ${pyCommand("run.py restart")}`;
   }
 }
 
 // ---------- search (Ctrl+K, /, or the bar in the top bar; v1.39): pages, settings and switches by any words ----------
+// the key that opens it, as this computer names it (Cmd on a Mac; the key handler takes Ctrl or Cmd everywhere)
+const searchKey = computed(() => (jarvis.mac ? "⌘ K" : "CTRL K"));
 // It used to be "Jump to" at the bottom of the sidebar, matching page names only. search.js holds the index: each
 // page with the words for what is on it, and every setting's help line from the daemon's schema (loaded once).
 const jumpOpen = ref(false);
@@ -280,7 +282,7 @@ onUnmounted(() => {
              (through the gate, so Jarvis asks first at task and ask) -->
         <button class="upd" :class="{ ready: updateReady }" type="button" :title="$n(updateTip)" :disabled="update.checking" @click="updateKey">
           <Icon name="download" :size="14" /><span>{{ updateWords === "Update" ? "Check for updates" : updateWords }}</span></button>
-        <button class="jump" type="button" @click="openJump"><Icon name="search" :size="14" />SEARCH…<kbd>CTRL K</kbd></button>
+        <button class="jump" type="button" @click="openJump"><Icon name="search" :size="14" />SEARCH…<kbd>{{ searchKey }}</kbd></button>
       </div>
     </aside>
     <div v-if="drawer" class="veil" @click="drawer = false"></div>
@@ -292,8 +294,8 @@ onUnmounted(() => {
         <span class="state" :class="jarvis.status" :title="jarvis.reason || ''">
           <span class="led"></span>{{ STATE_WORDS[jarvis.status] || jarvis.status }}<em v-if="live" class="ell">{{ live }}</em></span>
         <!-- v1.39: the search, always in sight: pages, settings and switches by any words -->
-        <button class="tsearch" type="button" aria-label="Search pages and settings (Ctrl+K)" @click="openJump">
-          <Icon name="search" :size="14" /><span class="ph">Search pages, settings…</span><kbd>CTRL K</kbd></button>
+        <button class="tsearch" type="button" :aria-label="`Search pages and settings (${searchKey})`" @click="openJump">
+          <Icon name="search" :size="14" /><span class="ph">Search pages, settings…</span><kbd>{{ searchKey }}</kbd></button>
         <div class="tb-r">
           <button v-if="jarvis.updateWaiting" class="btn go" type="button" :title="$n(`Jarvis's code was updated: restart to use it`)"
                   @click="restartJarvis">{{ restartWords }}</button>
@@ -323,12 +325,12 @@ onUnmounted(() => {
       </header>
 
       <Transition name="list">
-        <div v-if="!jarvis.live && jarvis.loggedIn" class="offline">{{ $name }} isn't running — start it with <CopyCode text="python run.py" inline />. Reconnecting…</div>
+        <div v-if="!jarvis.live && jarvis.loggedIn" class="offline">{{ $name }} isn't running — <template v-if="jarvis.mac">open the Jarvis app from Applications</template><template v-else>start it with <CopyCode text="python run.py" inline /></template>. Reconnecting…</div>
       </Transition>
       <main class="view" @click="modesOpen = false">
         <div v-if="!jarvis.loggedIn" class="card login">
           <h2>Not logged in</h2>
-          <p class="muted">Open this page with <CopyCode text="python run.py ui" inline /> — it logs you in by itself.</p>
+          <p class="muted">Open this page with <CopyCode :text="pyCommand('run.py ui')" inline /> — it logs you in by itself.</p>
         </div>
         <Transition name="turn-on" mode="out-in">
           <component :is="component" :key="viewKey" @go="go" />

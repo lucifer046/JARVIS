@@ -9,7 +9,7 @@ export const DEFAULT_TITLE = "Jarvis: talk to your Linux PC";
 // address -> { title for the tab and search results, the description under it }
 export const PAGES = {
   "/": { title: DEFAULT_TITLE,
-    about: "Free, open-source voice assistant for Linux (Omarchy, Hyprland): it runs your apps, Chrome and phone, answers out loud, and asks before anything risky." },
+    about: "Free, open-source voice assistant for Linux (Omarchy, Hyprland) and, in beta, macOS: it runs your apps, Chrome and phone, answers out loud, and asks before anything risky." },
   "/features": { title: "Features",
     about: "What Jarvis does: your desktop, your Chrome, WhatsApp, hard questions, your day, coding agents and the phone, all behind one safety gate." },
   "/install": { title: "Install guide",

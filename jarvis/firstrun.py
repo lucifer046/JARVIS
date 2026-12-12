@@ -47,20 +47,6 @@ def _default_profile_check(add, profiles) -> None:
     add(chosen.obu, f"Open Browser Use in your default profile ({chosen.name})", detail, WARN)
 
 
-def _low_power_check(add) -> None:
-    """F400 (12-12, a Mac): with Low Power Mode on, speech came 3-8 s late with pauses between sentences, and the
-    event loop froze for up to 14 s. `pmset -g` says "lowpowermode 1" while it is on."""
-    from jarvis.hands import tools
-
-    try:
-        settings = tools.read(["pmset", "-g"], timeout=5)  # through tools: the tests' guard sees it
-    except (tools.Unavailable, RuntimeError, OSError):
-        return
-    on = any(line.split() == ["lowpowermode", "1"] for line in settings.splitlines())
-    add(not on, "Low Power Mode", "on: speech will be slow and pause between sentences; turn it off in System "
-        "Settings > Battery, or set voice steps to 4 in Settings" if on else "off", WARN)
-
-
 def doctor_checks() -> list[tuple[str, str, str]]:
     """Every check as (status, what, detail). Used by `doctor`, the first-run wizard and the usertest."""
     checks = []
@@ -105,8 +91,6 @@ def doctor_checks() -> list[tuple[str, str, str]]:
         add(where is not None, f"tool {name}", where or f"missing (needed from {step}): {fix}", WARN)
     if not mac:  # D305: on a Mac the Jarvis app shows notifications
         _notification_check(add)
-    else:
-        _low_power_check(add)
     from jarvis.browser import obu  # v1.20: browser control needs Open Browser Use (setup.py installs it)
 
     try:
@@ -149,10 +133,14 @@ def doctor_checks() -> list[tuple[str, str, str]]:
         ready = module.model_ready(module.model_dir())
         add(ready, "voice model", f"{voice} (setting voice.engine = {engine.saved()})" if ready
             else f"{voice}: model not downloaded yet (python setup.py)", WARN)
-    mouse = platform.uinput_writable() or mac  # a Mac's clicks are Quartz events (the Accessibility permission)
-    add(mouse, "mouse control (/dev/uinput)" if not mac else "mouse control",
-        "can write" if mouse else "no permission: clicks and scrolling unavailable (run install.sh, then log out "
-        "and in)", WARN)
+    if mac:  # v1.45 part 7: a Mac's clicks need the Accessibility permission, asked of the running Jarvis app
+        from jarvis import firstrun_mac
+
+        firstrun_mac.doctor_lines(add)
+    else:
+        mouse = platform.uinput_writable()
+        add(mouse, "mouse control (/dev/uinput)", "can write" if mouse else "no permission: clicks and scrolling "
+            "unavailable (run install.sh, then log out and in)", WARN)
     ship_checks(add)  # v1.29: the brain, the ears, the mic, the web UI, the service, space, memory, updates
     return checks
 
@@ -579,6 +567,9 @@ def _start(ask, secret) -> bool:
             return False
         OPEN_APP(["open", str(build.APP)], capture_output=True, timeout=30, check=False)
         print("  Jarvis is starting from its menu-bar icon, and starts with every login (switch that in its menu).")
+        from jarvis import firstrun_mac  # v1.45 part 7: Accessibility and Screen Recording, page by page
+
+        firstrun_mac.walk_permissions(ask, OPEN_APP)
         return True
     unit = Path.home() / ".config" / "systemd" / "user" / "jarvis.service"
     if not unit.exists():

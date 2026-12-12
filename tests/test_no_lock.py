@@ -22,6 +22,8 @@ from jarvis.brain.fastpath import rules
 from jarvis.hands import hyprland, system, timers, tools
 from tests.test_hands import FakeHyprland, FakeRunner
 
+pytestmark = pytest.mark.linux_only  # F396: reads Linux's own files; GitHub's Linux runs it
+
 
 @pytest.fixture
 def blocks(monkeypatch):

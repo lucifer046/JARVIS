@@ -10,11 +10,11 @@ import TechText from "../components/TechText.vue";
 <!-- ---------- hero ---------- -->
 <section class="hero" id="top">
   <div class="hero-text">
-    <p class="eyebrow"><span>Voice assistant for Omarchy ·</span> <span>Arch Linux · Hyprland</span></p>
+    <p class="eyebrow"><span>Voice assistant for Omarchy ·</span> <span>Arch Linux · Hyprland · macOS beta</span></p>
     <!-- the wordmark (D286): its letters outline under the mouse and jump when clicked; the h1 stays real text -->
     <TechText class="wordmark" text="JARVIS" />
-    <h1>Talk to your Linux PC.<br><span>It hears you, does the job, and answers out loud.</span></h1>
-    <p class="lead">Press <kbd>Super</kbd>+<kbd>Z</kbd> and speak. Jarvis runs your apps, your browser and your
+    <h1>Talk to your Linux PC or Mac.<br><span>It hears you, does the job, and answers out loud.</span></h1>
+    <p class="lead">Press <kbd>Super</kbd>+<kbd>Z</kbd> (on a Mac <kbd>Cmd</kbd>+<kbd>Option</kbd>+<kbd>Z</kbd>) and speak. Jarvis runs your apps, your browser and your
       phone, answers in about 0.6 s, and asks you before anything risky.</p>
     <div class="cmd hero-cmd">
       <pre><code>curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>lucifer046/<wbr>JARVIS/<wbr>main/<wbr>install.sh | bash</code></pre>
@@ -134,6 +134,8 @@ import TechText from "../components/TechText.vue";
     <li class="panel"><span class="n">03</span><h3>Answer the wizard</h3>
       <p>Paste two free speech keys, test the mic, then press Super+Z.</p></li>
   </ol>
+  <p class="sub">On a Mac (beta, for testers): the same command sets up Jarvis and its menu-bar app; Super is
+    Cmd+Option there. <RouterLink to="/install#macos-run">The Mac steps</RouterLink>.</p>
   <div class="actions"><RouterLink class="btn solid" to="/install">The install guide</RouterLink>
     <RouterLink class="btn" to="/download">Downloads</RouterLink></div>
 </section>

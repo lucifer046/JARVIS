@@ -112,7 +112,7 @@ Accessibility and Screen Recording were off for Jarvis.app at first.
 - **What changed:** `apps._mac_forward`: the window is raised with Accessibility, else `open -b` brings the app forward (no permission); done once a window of the app is in front.
 - **Test:** `test_macos_apps.py` "without accessibility an open app comes forward with open -b".
 
-### F395 — `jarvis doctor` doesn't check the Mac's permissions · deferred (v1.45 part 7, set aside by the owner until the Mac runs well)
+### F395 — `jarvis doctor` doesn't check the Mac's permissions · fixed 2026-12-12 (v1.45 part 7)
 - **Seen (code):** `firstrun.doctor_checks` treats "mouse control" as always fine on a Mac; Accessibility and Screen
   Recording are never checked although `macos_input.ax_trusted()` and `macos._screen_trusted()` exist. Both were
   off on the first run and only showed as failed actions (F394).
@@ -120,7 +120,9 @@ Accessibility and Screen Recording were off for Jarvis.app at first.
   Automation, read from the Jarvis app (the permissions are the app's, not Terminal's), each with the System
   Settings link. Could be pulled forward alone, small.
 
-### F396 — 210 tests fail on a Mac · fixed 2026-12-12 (on Linux; to confirm on a Mac)
+- **What changed:** doctor asks the running Jarvis app for its Accessibility and Screen Recording (`firstrun_mac.doctor_lines`, the `permissions` command); the first run opens each missing one's page and restarts the app.
+- **Test:** `test_macos_install.py` (doctor and wizard).
+### F396 — 210 tests fail on a Mac · fixed 2026-12-12 (to confirm on CI's Mac: 210 → 27 → this push)
 - **Seen:** `uv run pytest` on the Mac: 2023 passed, 210 failed, 30 skipped, the same in two runs (CI's Mac job runs
   only `tests/test_macos*.py`, which pass).
 - **Causes (from each failure's first lines):**
@@ -138,6 +140,8 @@ Accessibility and Screen Recording were off for Jarvis.app at first.
 - **Test:** the whole suite on CI's Mac.
 - **What changed:** `tests/conftest.py _off_the_real_mac`: on a Mac, Linux pinned, a home folder and a short socket folder per test (`real_mac` tests left alone). CI's Mac job runs the whole suite as a report (continue-on-error) until it passes; then it becomes required.
 
+- **Seen after the fix (CI's Mac, 12-12 09:50):** 2221 passed, 27 failed. Left: code that reads `sys.platform` or `/proc` directly (`desktop` backend choice, `keymouse` keys, the no-lock and port-owner checks, the phone's PC status), `sd_notify`'s socket under the long pytest folder, a Chrome found on the runner. Next: route those through `core.platform` or fakes, then make the CI step required.
+- **What changed (second round):** the desktop backend's Mac detection and the app shortcut key (`rules.py` SHORTCUTS, filled in when a rule matches, not at import) go through `core.platform`; a `linux_only` marker skips on a Mac the tests that check Linux behaviour against `/proc`, sysfs or systemd (GitHub's Linux runs them); the tab-group test fakes Chrome's path. Once CI's Mac passes, its whole-suite step becomes required.
 ### F397 — A test can start the real Jarvis app on a Mac · fixed 2026-12-12
 - **Seen (code):** `test_firstrun.py::test_no_service_means_start_it_by_hand` reaches `firstrun._start`'s Mac branch,
   which runs `open Jarvis.app` with a plain `subprocess.run`, outside the test guard (AGENTS.md §4, §6).

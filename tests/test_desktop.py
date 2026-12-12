@@ -3,7 +3,6 @@ forwards, that a desktop without a backend says "unavailable" plainly, and that 
 exactly the ones it ran before the layer (the promise that Arch never breaks)."""
 
 import inspect
-import sys
 
 import pytest
 
@@ -24,7 +23,7 @@ def test_hyprland_s_signature_always_wins(fresh):
     """The promise: with Hyprland running, Hyprland is picked whatever else the session says."""
     fresh.setenv("HYPRLAND_INSTANCE_SIGNATURE", "abc")
     fresh.setenv("XDG_CURRENT_DESKTOP", "GNOME")
-    fresh.setattr(sys, "platform", "darwin")
+    fresh.setattr(platform, "system", lambda: "macos")
     assert desktop.backend() is hyprland and desktop.name() == "hyprland"
 
 
@@ -40,7 +39,7 @@ def test_gnome_and_macos_have_no_backend_yet_and_say_so(fresh):
     assert desktop.locked() is False and desktop.cursor_pos() is None and desktop.wake_screen() is False
     fresh.setattr(desktop, "BACKEND", {"module": None, "name": ""})
     fresh.delenv("XDG_CURRENT_DESKTOP")
-    fresh.setattr(sys, "platform", "darwin")
+    fresh.setattr(platform, "system", lambda: "macos")
     assert desktop.name() == "macos"
 
 

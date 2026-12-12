@@ -14,10 +14,9 @@ signature set, Hyprland is always picked, whatever else is set (the promise that
 """
 
 import os
-import sys
 from dataclasses import dataclass
 
-from jarvis.core import config
+from jarvis.core import config, platform
 from jarvis.hands import tools
 
 OWN_CLASSES = ("jarvis",)  # window classes that belong to Jarvis itself (never closed or moved)
@@ -116,7 +115,7 @@ def choose() -> str:
         return "hyprland"
     if "GNOME" in os.environ.get("XDG_CURRENT_DESKTOP", "").upper():
         return "gnome"
-    if sys.platform == "darwin":
+    if platform.system() == "macos":  # core.platform, the one answer (F396: the tests can pin it)
         return "macos"
     return "hyprland"
 

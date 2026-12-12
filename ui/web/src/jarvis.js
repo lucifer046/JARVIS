@@ -10,9 +10,18 @@
 // 6. Look: the character palette (D253), remembered in this browser.
 import { computed, reactive, ref, unref, watch } from "vue";
 
+// A Jarvis command to type in the project folder, as this computer runs it (v1.45): a Mac's own python3 is too old,
+// so there it goes through uv ("uv run python run.py ui"); on Linux plain "python run.py ui"
+export function pyCommand(args) {
+  return `${jarvis.mac ? "uv run python" : "python"} ${args}`;
+}
+
 export const jarvis = reactive({
   live: false, loggedIn: true,
   status: "off", reason: "", rev: -1, updateWaiting: false, talkKey: "Super+Z",
+  // the daemon runs on a Mac (v1.45): the pages word keys, commands and features the Mac's way. Until the first
+  // snapshot, this browser's own system answers (the web UI is opened on the computer Jarvis runs on)
+  mac: typeof navigator !== "undefined" && /Mac/.test(navigator.platform || ""),
   partial: "", caption: "", level: 0,
   muted: false, standby: false, dictating: false, handsFree: false, handsFreeOutput: "", voiceEnrolled: false,
   camera: false, // the hand-gesture camera is on (v1.27; the rail's Gestures button lights up)
@@ -143,6 +152,7 @@ function handle(e) {
     jarvis.character = (e.companion || {}).character || "jarvis";
     jarvis.updateWaiting = !!e.update_waiting; // F54: newer code on disk: "Restart to update"
     jarvis.talkKey = e.talk_key || ""; // D305: as this computer names it ("Super+Z", or "Cmd+Option+Z" on a Mac)
+    jarvis.mac = e.system === "macos";
     jarvis.partial = ""; jarvis.level = 0;
     api("history", { count: 200 }).then((turns) => {
       jarvis.turns = turns;

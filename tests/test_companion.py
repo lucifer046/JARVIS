@@ -11,6 +11,8 @@ import json
 import time
 from pathlib import Path
 
+import pytest
+
 import main
 import setup
 from jarvis.actions.gate import Gate
@@ -174,6 +176,7 @@ def test_today_counts_only_todays_heard_turns():
     assert numbers["actions"] == 1 and numbers["first_words_ms"] == 900
 
 
+@pytest.mark.linux_only
 def test_ram_counts_the_daemon_and_the_processes_it_started():
     import subprocess
     import sys

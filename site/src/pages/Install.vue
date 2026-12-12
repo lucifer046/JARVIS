@@ -134,11 +134,11 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale</c
 <!-- ---------- macOS beta: testers only (v1.45; the README's "macOS beta" part, keep the two in step) ---------- -->
 <section class="block" id="macos">
   <p class="eyebrow">macOS · beta</p>
-  <h2>For testers only. Not tested on a real Mac yet.</h2>
-  <p class="caution"><b>Beta</b> Jarvis on macOS is being built now and is under testing: so far it was checked only on
-    a fake Mac in the automated tests and on GitHub's Mac. Jarvis can now run on a Mac through its own menu-bar app,
-    but nobody has started it there yet, so failures are expected. Test on a Mac you don't mind testing on: first
-    the 20-minute check below, which puts back everything it changes, then running Jarvis itself.</p>
+  <h2>For testers. Under testing on real Macs now.</h2>
+  <p class="caution"><b>Beta</b> Jarvis on macOS ran on a real Mac for the first time on 12 December 2026, and its
+    first bugs are fixed. It runs through its own menu-bar app, with the same hover bot as on Linux. Some things are
+    still rough, so test on a Mac you don't mind testing on: first the 20-minute check below, which puts back
+    everything it changes, then running Jarvis itself.</p>
   <div class="panel needs">
     <div class="panel-head"><span>What is tested now</span><span class="tag warn">testing only</span></div>
     <ul class="cols">
@@ -159,9 +159,9 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale</c
         <div class="cmd"><pre><code>brew install uv git blueutil switchaudio-osx</code></pre><button class="copy" type="button">Copy</button></div></div>
     </li>
     <li class="step"><span class="n">2</span>
-      <div><h3>The test code, from its own branch</h3>
-        <div class="cmd"><pre><code>git clone -b platforms-macos https://<wbr>github.com/<wbr>lucifer046/<wbr>JARVIS.git jarvis-test && cd jarvis-test && uv sync</code></pre><button class="copy" type="button">Copy</button></div>
-        <p class="note">The branch is never the release: installs of Jarvis on Linux don't get it.</p></div>
+      <div><h3>The test code</h3>
+        <div class="cmd"><pre><code>git clone https://<wbr>github.com/<wbr>lucifer046/<wbr>JARVIS.git jarvis-test && cd jarvis-test && uv sync</code></pre><button class="copy" type="button">Copy</button></div>
+        <p class="note">A copy of its own: installs of Jarvis on Linux update only from releases, never from this.</p></div>
     </li>
     <li class="step"><span class="n">3</span>
       <div><h3>The read-only report</h3>
@@ -211,6 +211,10 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale</c
     </li>
     <li class="step"><span class="n">3</span>
       <div><h3>Set up, with the Jarvis app</h3>
+        <p>New, not yet tried on a real Mac: one command does this step, the next, and the tools above (it needs
+          Homebrew and Claude Code first):</p>
+        <div class="cmd"><pre><code>curl -fsSL https://<wbr>raw.githubusercontent.com/<wbr>lucifer046/<wbr>JARVIS/<wbr>main/<wbr>install.sh | bash</code></pre><button class="copy" type="button">Copy</button></div>
+        <p>Or by hand:</p>
         <div class="cmd"><pre><code>cd jarvis-test && git pull && uv run python setup.py</code></pre><button class="copy" type="button">Copy</button></div>
         <p>In the folder of the check above (not done yet: clone it first, as there). macOS asks for your login password once, to trust Jarvis's own signing
           certificate, and may ask whether codesign may use its key: click <b>Always Allow</b>.</p></div>
@@ -223,8 +227,9 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale</c
     </li>
     <li class="step"><span class="n">5</span>
       <div><h3>Two permissions for Jarvis</h3>
-        <p>System Settings → Privacy &amp; Security → <b>Accessibility</b> and <b>Screen Recording</b>: add Jarvis with
-          <b>+</b> and switch it on. Then Quit Jarvis from its menu and open it again.</p></div>
+        <p>The first run opens <b>Accessibility</b> and <b>Screen Recording</b> in System Settings in turn: switch Jarvis
+          on in each (add it with <b>+</b> if it isn't listed); it restarts Jarvis for you. <code>jarvis doctor</code>
+          shows both later.</p></div>
     </li>
     <li class="step"><span class="n">6</span>
       <div><h3>Try it, then report</h3>

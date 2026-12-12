@@ -395,6 +395,7 @@ def test_jarvis_own_ports_are_never_said(machine, monkeypatch):
     assert conv.said == []
 
 
+@pytest.mark.linux_only
 def test_a_port_owner_is_named_by_its_script_and_folder(tmp_path, monkeypatch):
     """F259: node's thread name "node-MainThread" told the owner nothing; the script and folder do."""
     import os

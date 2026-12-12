@@ -263,7 +263,7 @@ of an area you drag. About 20 minutes, all from Terminal.
    ```
 2. The test code, from its own branch (never the release):
    ```bash
-   git clone -b platforms-macos https://github.com/lucifer046/JARVIS.git jarvis-test && cd jarvis-test && uv sync
+   git clone https://github.com/lucifer046/JARVIS.git jarvis-test && cd jarvis-test && uv sync
    ```
 3. The read-only report (it changes nothing on the Mac; the first run installs the libraries):
    ```bash
@@ -284,14 +284,20 @@ of an area you drag. About 20 minutes, all from Terminal.
 
 **Check:** the report's lines say PASS, or SKIP for a permission you didn't give. A FAIL is a real finding: its line
 has the error. The full plan and what works where:
-[macOS plan](https://github.com/lucifer046/JARVIS/blob/platforms-macos/docs/planning/platforms/03-macos.md#88-testing-parts-1-4-now-before-the-installer-2026-12-12).
+[macOS plan](https://github.com/lucifer046/JARVIS/blob/main/docs/planning/platforms/03-macos.md#88-testing-parts-1-4-now-before-the-installer-2026-12-12).
 
 ### B. Run Jarvis itself (about 30 minutes, plus downloads)
 
-This is a real install: Jarvis keeps its data in `~/.jarvis` until you remove it (step 8). The one-command
-installer for a Mac comes later, so it is done by hand. You'll also need Google Chrome, a microphone (headphones
-are best), your own [Claude Code](#step-1-claude-code-the-brain) sign-in and the two free
-[hearing keys](#step-2-the-assemblyai-and-groq-keys).
+This is a real install: Jarvis keeps its data in `~/.jarvis` until you remove it (step 8). You'll also need Google
+Chrome, a microphone (headphones are best), your own [Claude Code](#step-1-claude-code-the-brain) sign-in and the
+two free [hearing keys](#step-2-the-assemblyai-and-groq-keys).
+
+**New, not yet tried on a real Mac: one command** does steps 1 and 3 to 6 (it needs [Homebrew](https://brew.sh) and
+Claude Code first, step 2), puts Jarvis in `~/.local/share/jarvis`, and its first run opens each permission's page:
+```bash
+curl -fsSL https://raw.githubusercontent.com/lucifer046/JARVIS/main/install.sh | bash
+```
+If it stops, the same steps by hand:
 
 1. The tools (the first line is Apple's Command Line Tools, which build the Jarvis app):
    ```bash
@@ -306,7 +312,7 @@ are best), your own [Claude Code](#step-1-claude-code-the-brain) sign-in and the
    ```
 3. The code (already cloned for A: `cd jarvis-test && git pull` instead):
    ```bash
-   git clone -b platforms-macos https://github.com/lucifer046/JARVIS.git jarvis-test && cd jarvis-test
+   git clone https://github.com/lucifer046/JARVIS.git jarvis-test && cd jarvis-test
    ```
 4. Set up: libraries (with Qt for the hover bot, about 250 MB), the web UI, the voice and the **Jarvis app** in
    `~/Applications`. macOS asks for your login
@@ -320,16 +326,17 @@ are best), your own [Claude Code](#step-1-claude-code-the-brain) sign-in and the
    uv run python run.py first-run
    ```
 6. Jarvis is a round icon in the menu bar, and its character (the hover bot) floats at the bottom right: click it
-   to talk, drag it anywhere. It starts at every login (untick "Start at login" in its menu to stop that). In System Settings → Privacy & Security, add **Jarvis** under **Accessibility** and **Screen Recording**
-   with **+** and switch it on, then **Quit Jarvis** from its menu and open it again from Applications. The
-   microphone is asked the first time you talk.
+   to talk, drag it anywhere. It starts at every login (untick "Start at login" in its menu to stop that). The first
+   run (step 5) opens **Accessibility** and **Screen Recording** in System Settings in turn: switch **Jarvis** on in
+   each (add it with **+** if it isn't listed), and it restarts Jarvis for you. `jarvis doctor` (or
+   `uv run python run.py doctor`) shows both later. The microphone is asked the first time you talk.
 7. Try it: the menu's **Open the web UI** → Chat: *"what time is it"*, *"open calculator"*, *"close calculator"*,
    *"volume 30"*, *"what's on my screen"*, *"remind me in 1 minute to stretch"*. Then talk: **Cmd+Option+Z**,
    speak, Cmd+Option+Z again (on a Mac, "Super" in Jarvis's shortcuts is Cmd+Option).
 8. Report and clean up: run `uv run python usertests/macos.py --report` and open a
    [GitHub issue](https://github.com/lucifer046/JARVIS/issues) titled "macOS test" with `macos-report.txt` and
    which of step 7 worked. Every step, the logs to look at and how to remove everything:
-   [running Jarvis on a Mac](https://github.com/lucifer046/JARVIS/blob/platforms-macos/docs/planning/platforms/03-macos.md#89-running-jarvis-itself-on-a-mac-beta-testers-from-part-5-2026-12-12).
+   [running Jarvis on a Mac](https://github.com/lucifer046/JARVIS/blob/main/docs/planning/platforms/03-macos.md#89-running-jarvis-itself-on-a-mac-beta-testers-from-part-5-2026-12-12).
 
 **Check:** the menu says *Jarvis: idle* once it has started, and a typed *"what time is it"* gets a spoken answer.
 

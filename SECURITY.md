@@ -50,7 +50,9 @@ attacker could do with it. You will get an answer as soon as possible, and the f
 - **On a Mac (being built, testers only):** the Jarvis app in `~/Applications` holds the permissions you give
   (microphone, Accessibility, Screen Recording). It is signed with a certificate made on your own Mac ("Jarvis Local
   Signing", trusted for code signing only; macOS asks for your password once). Its key never leaves your keychain
-  and is not in the repository; it only lets macOS recognise the same app after an update.
+  and is not in the repository; it only lets macOS recognise the same app after an update. `jarvis doctor` shows
+  which permissions the app has (it asks the running Jarvis over its own socket, which only you can reach), and the
+  first run opens each permission's page in System Settings: you switch it on, Jarvis never does.
 - **Phone access is off by default.** When on, it listens only on your home Wi-Fi and Tailscale addresses, never the
   open internet; a phone must be paired (a QR code valid for 2 minutes and the same 6 digits on both screens); and
   a yes to a risky action, or an owner-only change, from the phone needs your fingerprint.
@@ -66,7 +68,8 @@ attacker could do with it. You will get an answer as soon as possible, and the f
 - **The phone app checks every download** against the release's SHA-256 checksum and never installs one that doesn't
   match; Android always asks before installing.
 - **Only you can uninstall.** `jarvis uninstall` runs only in your own terminal, asks you to type `uninstall jarvis`
-  and then for your password; Jarvis can't run it, not even when asked.
+  and then for your password; Jarvis can't run it, not even when asked. On a Mac it needs no password (nothing
+  outside your own folders changes), and Jarvis's signing certificate is removed only if you say yes.
 
 ### The project
 - **Nothing personal in the repository.** A privacy check runs before every commit and push and refuses one that

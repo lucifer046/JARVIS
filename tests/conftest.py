@@ -23,6 +23,8 @@ def temp_jarvis_home(tmp_path, monkeypatch, request):
     home = tmp_path / "jarvis-home"
     monkeypatch.setenv("JARVIS_HOME", str(home))
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "run"))
+    if sys.platform == "darwin" and "linux_only" in request.keywords:
+        pytest.skip("Linux behaviour read from Linux's own files (/proc, sysfs, systemd): GitHub's Linux runs it")
     if sys.platform == "darwin" and "real_mac" not in request.keywords:  # real_mac: the few that read the real Mac
         _off_the_real_mac(tmp_path, monkeypatch, request)
     # installed apps are read from here, so tests see the same (empty) app list on every machine

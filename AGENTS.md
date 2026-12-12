@@ -42,7 +42,7 @@ macos/              the Mac's Jarvis app (Swift launcher, D305): starts Jarvis a
                     only through jarvis.sock and two files in the runtime folder; built by setup.py (macos/launcher/build.py);
                     macos/companion/: the hover bot on a Mac (D306), Linux's characters drawn by Qt (PySide6, Mac only)
 jarvis/
-├─ cli.py           all commands (firstrun.py: doctor and the first-run wizard, v1.29)
+├─ cli.py           all commands (firstrun.py: doctor and the first-run wizard, v1.29; firstrun_mac.py: their Mac part)
 ├─ core/            paths, config, log, events, platform   (used by everything)
 ├─ audio/  stt/  tts/  hands/  browser/  actions/  services/  ipc/
 ├─ whatsapp/       WhatsApp community assistant (v1.19, D94): its own extension, never shares code with browser/

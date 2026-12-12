@@ -417,21 +417,22 @@ def _screen(t: str, original: str):
     return None
 
 
-_P = keymouse.primary()  # the app shortcut key: ctrl here, Cmd on a Mac (P0, D301)
-SHORTCUTS = {"copy": f"{_P}+c", "copy that": f"{_P}+c", "copy this": f"{_P}+c", "paste": f"{_P}+v",
-             "paste it": f"{_P}+v", "select all": f"{_P}+a", "new tab": f"{_P}+t", "close tab": f"{_P}+w",
-             "close this tab": f"{_P}+w", "close the tab": f"{_P}+w", "close that tab": f"{_P}+w",
-             "close the current tab": f"{_P}+w", "close current tab": f"{_P}+w",  # F14: a tab, never the window
-             "reopen tab": f"{_P}+shift+t", "reopen the tab": f"{_P}+shift+t",
+# {P}: the app shortcut key, ctrl here and Cmd on a Mac (P0, D301), filled in when a rule matches, not at import
+# (F396: a value fixed at import is the real machine's, whatever the tests or the setting say later)
+SHORTCUTS = {"copy": "{P}+c", "copy that": "{P}+c", "copy this": "{P}+c", "paste": "{P}+v",
+             "paste it": "{P}+v", "select all": "{P}+a", "new tab": "{P}+t", "close tab": "{P}+w",
+             "close this tab": "{P}+w", "close the tab": "{P}+w", "close that tab": "{P}+w",
+             "close the current tab": "{P}+w", "close current tab": "{P}+w",  # F14: a tab, never the window
+             "reopen tab": "{P}+shift+t", "reopen the tab": "{P}+shift+t",
              "refresh": "f5", "reload": "f5", "refresh the page": "f5", "reload the page": "f5",
-             "go back": "alt+Left", "go forward": "alt+Right", "save": f"{_P}+s", "save it": f"{_P}+s",
-             "find": f"{_P}+f", "press enter": "enter", "hit enter": "enter"}
+             "go back": "alt+Left", "go forward": "alt+Right", "save": "{P}+s", "save it": "{P}+s",
+             "find": "{P}+f", "press enter": "enter", "hit enter": "enter"}
 
 
 def _input(t: str, original: str):
     """Rule group 3d: typing, shortcuts, clicking and scrolling."""
     if t in SHORTCUTS:
-        return "input.keys", {"keys": SHORTCUTS[t]}
+        return "input.keys", {"keys": SHORTCUTS[t].format(P=keymouse.primary())}
     if t.startswith("type ") and (text := re.sub(r"^\W*(?:\w+\W+){0,3}?type\s+", "", original, flags=re.I)):
         return "input.type", {"text": text.strip()}
     if found := re.fullmatch(r"(?:press|hit) (.+)", t):

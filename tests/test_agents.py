@@ -325,6 +325,7 @@ def test_antigravity_words(said, expected, monkeypatch):
     assert rules.match(said) == expected
 
 
+@pytest.mark.linux_only
 def test_antigravity_conversation_is_found_from_the_files_its_process_has_open(tmp_path):
     """D197, live test 2026-11-28: the path of each open file was built twice, so no conversation was ever found.
     This process opens a conversation file itself and must find it."""

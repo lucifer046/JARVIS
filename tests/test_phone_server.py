@@ -125,6 +125,7 @@ def test_revoking_closes_the_live_connection():
     assert after == 401 and live == set()
 
 
+@pytest.mark.linux_only
 def test_the_server_binds_only_lan_and_tailscale_and_only_when_enabled(monkeypatch):
     from jarvis.core.events import Bus
     from jarvis.ipc import phone
