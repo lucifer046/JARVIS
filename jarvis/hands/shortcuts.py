@@ -153,7 +153,10 @@ BINDINGS = Path.home() / ".config" / "hypr" / "bindings.lua"  # tests point it a
 
 def installed() -> bool:
     """Does your bindings.lua load keys.lua (python setup.py --desktop)? Until it does, its old fixed Jarvis lines
-    are still there, and binding the keys again would make each one fire twice (Super+Z: talk on, then off)."""
+    are still there, and binding the keys again would make each one fire twice (Super+Z: talk on, then off).
+    A Mac has nothing to install: the Jarvis app reads keys.json by itself (D305)."""
+    if platform.system() == "macos":
+        return True
     try:
         return keys_file().name in BINDINGS.read_text(encoding="utf-8")
     except OSError:
@@ -186,6 +189,26 @@ def mac_keys(keys: dict[str, str]) -> list[dict]:
         entries.append({"name": name, "code": code, "mods": sorted({m for mod in mods for m in MAC_MODS[mod]}),
                         "cmd": cmd, "args": args})
     return entries
+
+
+def shown(keys: str) -> list[str]:
+    """How these keys are written for people on this computer, one key cap each: "SUPER + SHIFT + R" is
+    ["Super", "Shift", "R"] on Linux and ["Control", "Option", "Shift", "R"] on a Mac (D305: Super is Control+Option
+    there; Ctrl is Control, Alt is Option). [] for no keys."""
+    if not keys:
+        return []
+    *mods, key = keys.split(" + ")
+    if platform.system() == "macos":
+        wanted = {name for mod in mods for name in MAC_MODS[mod]}  # control, option, shift
+        names = [name.title() for name in ("control", "option", "shift") if name in wanted]
+    else:
+        names = [mod.title() for mod in mods]
+    return names + [key if len(key) == 1 else key[0] + key[1:].lower().replace("_", " ")]
+
+
+def talk_key() -> str:
+    """The talk shortcut as people write it on this computer ("Super+Z", "Control+Option+Z"); '' when it is off."""
+    return "+".join(shown(current().get("talk", "")))
 
 
 def mac_keys_file() -> Path:

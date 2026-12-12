@@ -2,7 +2,9 @@
      Click Change, then press the new keys (Escape cancels), or type them ("Super + Shift + R"). Jarvis checks the keys
      (a modifier and one key, not used by another Jarvis shortcut or by Omarchy) and gives them to Hyprland at once,
      so the new key works straight away. Off turns one shortcut off; Reset puts its first key back.
-     A key Hyprland already uses never reaches this page (Hyprland takes it first), which is fine: it isn't free. -->
+     A key Hyprland already uses never reaches this page (Hyprland takes it first), which is fine: it isn't free.
+     On a Mac (D305) the keys are shown with the Mac's names (the daemon's `shown`: Super is Control+Option), pressing
+     Control+Option records Super, and Cmd is refused: Cmd shortcuts belong to the apps. -->
 <script setup>
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api, jarvis } from "../jarvis.js";
@@ -10,13 +12,14 @@ import { api, jarvis } from "../jarvis.js";
 const emit = defineEmits(["saved"]);
 const rows = ref([]);
 const installed = ref(true);
+const mac = ref(false); // D305: the daemon runs on a Mac
 const recording = ref(""); // the shortcut waiting for its new keys
 const typed = ref({}); // name -> what was typed in its box
 const problem = ref({}); // name -> why the last change was refused
 
 async function load() {
   const found = await api("shortcuts").catch(() => null);
-  if (found) { rows.value = found.keys; installed.value = found.installed; }
+  if (found) { rows.value = found.keys; installed.value = found.installed; mac.value = !!found.mac; }
 }
 onMounted(load);
 watch(() => jarvis.settingAt, load);
@@ -52,14 +55,21 @@ function onKey(event) {
   if (event.code === "Escape" && !event.metaKey && !event.ctrlKey && !event.altKey) { recording.value = ""; return; }
   const key = keyName(event.code);
   if (!key) return; // a modifier on its own: wait for the real key
-  const mods = [event.metaKey && "SUPER", event.ctrlKey && "CTRL", event.altKey && "ALT", event.shiftKey && "SHIFT"];
+  let mods = [event.metaKey && "SUPER", event.ctrlKey && "CTRL", event.altKey && "ALT", event.shiftKey && "SHIFT"];
+  if (mac.value) { // a Mac: Control+Option is Super, Cmd isn't allowed (it would take an app's own shortcut)
+    if (event.metaKey) {
+      problem.value = { ...problem.value, [recording.value]: "Cmd shortcuts belong to the apps: use Control or Option" };
+      recording.value = "";
+      return;
+    }
+    const both = event.ctrlKey && event.altKey;
+    mods = [both && "SUPER", !both && event.ctrlKey && "CTRL", !both && event.altKey && "ALT", event.shiftKey && "SHIFT"];
+  }
   save(recording.value, [...mods.filter(Boolean), key].join(" + "));
 }
 onMounted(() => window.addEventListener("keydown", onKey, true));
 onBeforeUnmount(() => window.removeEventListener("keydown", onKey, true));
 
-// "SUPER + SHIFT + R" -> ["Super", "Shift", "R"] for the key caps
-const caps = (keys) => (keys ? keys.split(" + ").map((k) => (k.length === 1 ? k : k[0] + k.slice(1).toLowerCase())) : []);
 </script>
 
 <template>
@@ -67,7 +77,7 @@ const caps = (keys) => (keys ? keys.split(" + ").map((k) => (k.length === 1 ? k 
     <h2>Keyboard shortcuts</h2>
     <!-- D293: a key Omarchy already uses is refused when you pick it, with what uses it ("… is already used: Launch
          apps", shown under that row), so this note doesn't warn about it in advance -->
-    <p class="faint small">Click Change and press the keys. Needs Super, Ctrl or Alt.</p>
+    <p class="faint small">Click Change and press the keys. {{ mac ? "Needs Control or Option." : "Needs Super, Ctrl or Alt." }}</p>
     <p v-if="!installed" class="note small">Run <span class="mono">python setup.py --desktop</span> once so Hyprland
       uses these shortcuts; until then your old fixed keys stay as they are.</p>
     <div v-for="row in rows" :key="row.name" class="row">
@@ -75,14 +85,14 @@ const caps = (keys) => (keys ? keys.split(" + ").map((k) => (k.length === 1 ? k 
         <span v-if="problem[row.name]" class="bad small">{{ problem[row.name] }}</span></div>
       <div class="keys">
         <span v-if="recording === row.name" class="listening small">Press the new keys…</span>
-        <template v-else-if="row.keys"><kbd v-for="k in caps(row.keys)" :key="k">{{ k }}</kbd></template>
+        <template v-else-if="row.keys"><kbd v-for="k in row.shown" :key="k">{{ k }}</kbd></template>
         <span v-else class="faint small">Off</span>
       </div>
       <div class="tools">
         <button class="btn small" @click="recording = recording === row.name ? '' : row.name">
           {{ recording === row.name ? "Cancel" : "Change" }}</button>
         <form class="type" @submit.prevent="typed[row.name] && save(row.name, typed[row.name])">
-          <input class="field" v-model="typed[row.name]" :placeholder="caps(row.default).join(' + ')" :aria-label="`Type the keys for: ${row.does}`" />
+          <input class="field" v-model="typed[row.name]" :placeholder="row.default_shown.join(' + ')" :aria-label="`Type the keys for: ${row.does}`" />
         </form>
         <button class="btn small" :disabled="row.keys === row.default" @click="save(row.name, row.default)">Reset</button>
         <button class="btn small" :disabled="!row.keys" @click="save(row.name, 'off')">Off</button>

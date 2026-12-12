@@ -249,11 +249,12 @@ class Daemon:
         """Everything a UI needs right after it connects: state, revision, version, safety, questions,
         the brain answering right now and the companion's settings (v1.18)."""
         from jarvis.brain import orchestrator  # already loaded by the conversation; imported here to keep `ctl` fast
+        from jarvis.hands import shortcuts
 
         return {**self.state.snapshot(), **self.conversation.info(), "version": __version__, "pid": os.getpid(),
                 "answering": orchestrator.answering(), "companion": config.load()["companion"],
                 "uptime_s": round(time.time() - self.started, 1), "listeners": self.bus.listeners,
-                "update_waiting": self.update_waiting}
+                "update_waiting": self.update_waiting, "talk_key": shortcuts.talk_key()}  # D305: a Mac's own names
 
     async def check_code(self) -> None:
         """F54: Jarvis's code changed on disk since this run started: say so in the UIs once (never restart by

@@ -209,6 +209,15 @@ final class Launcher: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         startJarvis()
     }
 
+    /// Opening Jarvis again while it runs (Spotlight, Finder, the Applications folder): its menu at the pointer.
+    /// The way in when macOS hides the menu-bar icon (no room beside a MacBook's notch, or the Menu Bar settings).
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        note("opened again: the menu at the pointer")
+        NSApp.activate(ignoringOtherApps: true)
+        statusItem.menu?.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        return false
+    }
+
     // ---------- the menu ----------
 
     /// The menu: the state line, the commands, start at login, restart and quit.

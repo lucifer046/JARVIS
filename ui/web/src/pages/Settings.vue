@@ -129,7 +129,8 @@ const EFFORTS = [{ value: "low", label: "Quick" }, { value: "medium", label: "Me
 const GENDERS = [{ value: "", label: "Not set" }, { value: "male", label: "Male (sir)" }, { value: "female", label: "Female (ma'am)" }];
 // v1.42: the manner is shown under the assistant's own name (its value stays "jarvis")
 const PERSONAS = computed(() => [{ value: "jarvis", label: jarvis.name }, { value: "plain", label: "Plain" }]);
-const LISTEN = [{ value: false, label: "Super+Z" }, { value: true, label: "Hands-free" }];
+// the talk key as this computer names it (D305: Control+Option+Z on a Mac)
+const LISTEN = computed(() => [{ value: false, label: jarvis.talkKey || "Talk key" }, { value: true, label: "Hands-free" }]);
 const PICTURES = [{ value: "ask", label: "Ask each time" }, { value: "always", label: "Always" }, { value: "never", label: "Never" }];
 // the screen agent's pictures (v1.30, D141): ask once after each start of Jarvis, or never ask
 const AGENT_LOOKS = [{ value: "ask", label: "Ask after each start" }, { value: "allow", label: "Don't ask" }];
@@ -202,7 +203,7 @@ async function handsFree(on) {
           <p class="faint small">Speech is heard in the cloud (Groq, AssemblyAI).</p>
           <div class="ctl gap"><span class="label">How you start talking</span>
             <Seg :model-value="jarvis.handsFree" :options="LISTEN" @update:model-value="handsFree" /></div>
-          <p class="faint small">Hands-free is paused. Use Super+Z.</p>
+          <p class="faint small">Hands-free is paused. Use {{ jarvis.talkKey || "your talk key" }}.</p>
           <Transition name="list"><p v-if="listenNote" class="small">{{ listenNote }}</p></Transition>
         </section>
         <section class="card panel">

@@ -309,7 +309,7 @@ onUnmounted(() => {
           <button class="btn" type="button" title="Undo the last action" aria-label="Undo" @click="api('undo')"><Icon name="undo" :size="14" /></button>
           <button class="btn" type="button" title="Modes" aria-label="Modes" :aria-expanded="modesOpen" @click.stop="modesOpen = !modesOpen">
             <Icon name="sliders" :size="14" /></button>
-          <button class="btn go talk" :class="{ live: talking }" type="button" title="Talk (Super+Z)" @click="talk">
+          <button class="btn go talk" :class="{ live: talking }" type="button" :title="`Talk (${jarvis.talkKey || 'its key is off'})`" @click="talk">
             <Icon name="mic" :size="14" /><span class="wide">Talk</span></button>
           <div class="clk"><b class="tab">{{ clockTime }}</b><span class="tab">{{ clockDate }}</span></div>
         </div>
