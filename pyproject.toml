@@ -15,6 +15,8 @@ dependencies = [
     "pyobjc-framework-applicationservices>=11 ; sys_platform == 'darwin'",
     "pyobjc-framework-cocoa>=11 ; sys_platform == 'darwin'",
     "pyobjc-framework-quartz>=11 ; sys_platform == 'darwin'",
+    # D306: the hover bot on a Mac (macos/companion/): Qt draws the same character files as Linux's Quickshell
+    "pyside6-essentials>=6.8,<6.12 ; sys_platform == 'darwin'",  # 6.12 needs macOS 14; Jarvis runs on 13
     "sounddevice>=0.5.6",
     "tomlkit>=0.13",
 ]
@@ -59,6 +61,7 @@ packages = ["jarvis"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["real_mac: reads the real macOS, so the test setup leaves the platform and home as they are (F396)"]
 
 [tool.ruff]
 line-length = 120

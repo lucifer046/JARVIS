@@ -254,11 +254,8 @@ class Conversation:
 
     async def talk(self, action: str, origin: str, source=None) -> str:
         """Push-to-talk: start (key down) opens the mic and interrupts Jarvis; stop (key up) runs the turn.
-
-        source: hands-free's Tap for a wake-word command. While hands-free is on, Super+Z also reads
-        its always-open mic (one mic, no second stream). A phone (origin "remote:<id>", v1.28) brings its own
-        Tap fed with its mic; its turn keeps the phone's origin, so the gate treats it as the phone.
-        """
+        source: hands-free's Tap for a wake-word command (while hands-free is on, Super+Z reads its always-open mic).
+        A phone (origin "remote:<id>", v1.28) brings its own Tap; its turn keeps the phone's origin for the gate."""
         phone = origin.startswith("remote:")
         opening = not self.listener.listening if action == "toggle" else action == "start"
         if opening:
@@ -270,11 +267,13 @@ class Conversation:
                 source = self.handsfree.open_tap(ends_itself=False)  # the key ends it, not silence
             await self.listener.start(source)
             self.state.update(mic_open=True)
+            controls.limit_listening(self, origin, phone)  # F392: a Mac's mic never stays open for minutes
             if self.speech:
                 asyncio.create_task(self.speech.earcon("listen"))
             return "listening"
         if not self.listener.listening:
             return "was not listening"
+        controls.unlimit_listening(self)
         from_wake = not phone and self.handsfree.command_open()  # a wake-word / follow-up command (not Super+Z)
         # F24: the turn is saved as "voice" (what you used), not the origin of the key press ("cli" from ctl)
         self.begin(self._voice_turn(origin, from_wake), origin if phone else "voice", "voice")

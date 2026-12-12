@@ -244,6 +244,7 @@ def test_a_device_change_is_noticed_by_polling(mac, monkeypatch):
 
 # ---------- on a real Mac only (GitHub's macos-latest runner) ----------
 
+@pytest.mark.real_mac
 @pytest.mark.skipif(sys.platform != "darwin", reason="reads the real macOS")
 def test_the_real_mac_answers_its_numbers(monkeypatch):
     """Read-only: the real tools answer in the shapes parsed above. Nothing is changed."""

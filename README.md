@@ -308,7 +308,8 @@ are best), your own [Claude Code](#step-1-claude-code-the-brain) sign-in and the
    ```bash
    git clone -b platforms-macos https://github.com/lucifer046/JARVIS.git jarvis-test && cd jarvis-test
    ```
-4. Set up: libraries, the web UI, the voice and the **Jarvis app** in `~/Applications`. macOS asks for your login
+4. Set up: libraries (with Qt for the hover bot, about 250 MB), the web UI, the voice and the **Jarvis app** in
+   `~/Applications`. macOS asks for your login
    password once (to trust Jarvis's own signing certificate) and may ask whether codesign may use its key: click
    **Always Allow**.
    ```bash
@@ -318,8 +319,8 @@ are best), your own [Claude Code](#step-1-claude-code-the-brain) sign-in and the
    ```bash
    uv run python run.py first-run
    ```
-6. Jarvis is a round icon in the menu bar; it starts at every login (untick "Start at login" in its menu to stop
-   that). In System Settings → Privacy & Security, add **Jarvis** under **Accessibility** and **Screen Recording**
+6. Jarvis is a round icon in the menu bar, and its character (the hover bot) floats at the bottom right: click it
+   to talk, drag it anywhere. It starts at every login (untick "Start at login" in its menu to stop that). In System Settings → Privacy & Security, add **Jarvis** under **Accessibility** and **Screen Recording**
    with **+** and switch it on, then **Quit Jarvis** from its menu and open it again from Applications. The
    microphone is asked the first time you talk.
 7. Try it: the menu's **Open the web UI** → Chat: *"what time is it"*, *"open calculator"*, *"close calculator"*,
@@ -331,6 +332,11 @@ are best), your own [Claude Code](#step-1-claude-code-the-brain) sign-in and the
    [running Jarvis on a Mac](https://github.com/lucifer046/JARVIS/blob/platforms-macos/docs/planning/platforms/03-macos.md#89-running-jarvis-itself-on-a-mac-beta-testers-from-part-5-2026-12-12).
 
 **Check:** the menu says *Jarvis: idle* once it has started, and a typed *"what time is it"* gets a spoken answer.
+
+**If something is off on the Mac:** slow speech with pauses means Low Power Mode is on (turn it off in System
+Settings → Battery); *"Open Browser Use isn't installed there"* means the Chrome profile Jarvis uses has no
+extension (`uv run python run.py doctor` names the profiles that have it: install it there too, or set
+`browser.profile` to one of those).
 
 ## Starting, stopping, updating and uninstalling
 

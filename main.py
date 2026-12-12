@@ -183,6 +183,8 @@ class Daemon:
             env = {**os.environ, "JARVIS_COMPANION_PLACE": str(paths.folder("data") / "companion.json")}
             overlay = subprocess.Popen(["qs", "-p", str(paths_root() / "ui" / "quickshell")], env=env,
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif config.get("companion.enabled") and desktop.name() == "macos":
+            overlay = mac_companion(shortcuts)  # D306: the same character, drawn by Qt (no Quickshell on a Mac)
         self.state.update(starting=False)
         sd_notify("READY=1")  # systemd (Type=notify): Jarvis is up
         logger.info("jarvis %s started (pid %d)", __version__, os.getpid())
@@ -370,6 +372,32 @@ def code_stamp() -> float:
     """The newest change time of Jarvis's Python code (main.py and jarvis/), for F54's "restart to update"."""
     root = paths_root()
     return max((file.stat().st_mtime for file in [root / "main.py", *(root / "jarvis").rglob("*.py")]), default=0.0)
+
+
+def mac_companion(shortcuts):
+    """Start the hover bot on a Mac (D306): macos/companion/companion.py, a PySide6 process like Linux's Quickshell
+    one. Its windows are Jarvis's own (never closed, moved or read by Jarvis). None when PySide6 isn't installed
+    (python setup.py installs it on a Mac); its errors go to the Mac's log folder."""
+    import importlib.util
+    from pathlib import Path
+
+    if importlib.util.find_spec("PySide6") is None:
+        logger.warning("the hover bot needs PySide6 on a Mac: run python setup.py")
+        return None
+    from jarvis.hands import macos
+
+    keys = shortcuts.current()
+    env = {**os.environ, "JARVIS_COMPANION_PLACE": str(paths.folder("data") / "companion.json"),
+           "JARVIS_SOCKET": str(ipc.socket_path()), "JARVIS_TALK_KEY": shortcuts.talk_key(),
+           "JARVIS_YES_KEY": "+".join(shortcuts.shown(keys.get("yes", "")))}
+    log_file = Path.home() / "Library" / "Logs" / "Jarvis" / "hover-bot.log"
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    with open(log_file, "a", encoding="utf-8") as errors:
+        process = subprocess.Popen([sys.executable, str(paths_root() / "macos" / "companion" / "companion.py")],
+                                   env=env, stdout=subprocess.DEVNULL, stderr=errors)
+    macos.OWN_PIDS.add(process.pid)
+    logger.info("hover bot started (pid %d)", process.pid)
+    return process
 
 
 def paths_root():

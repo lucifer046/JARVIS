@@ -154,6 +154,63 @@ def test_waiting_for_an_app_to_exit_asks_the_process_on_a_mac(mac, monkeypatch):
     assert apps.wait_exited([gone, left], 0.1) == [gone]
 
 
+
+# ---------- the first real Mac run (12-12): Finder, hidden windows, no Accessibility ----------
+
+FINDER_WINDOW = {"id": 95, "app": "com.apple.finder", "title": "Recents", "pid": 950, "box": (60, 60, 800, 500),
+                 "layer": 0, "onscreen": True}
+
+
+def test_closing_finder_closes_its_windows_and_never_quits_it(mac, monkeypatch):
+    """F388: "close Finder" quit Finder (macOS starts it again, your Finder windows gone). Its windows close; no
+    quit is sent, and close everything then shutdown never waits for Finder or ends it."""
+    mac.listed.insert(0, dict(FINDER_WINDOW))
+    mac.elements[950] = [{"AXPosition": (60, 60), "AXSize": (800, 500), "AXCloseButton": {}}]
+    with pytest.raises(RuntimeError):  # the fake window doesn't go away; what matters is what was asked
+        apps.close_app(apps.find("finder"))
+    assert not [args for args in mac.ran if args[0] == "osascript"]
+    assert mac.elements[950][0]["AXCloseButton"].get("pressed") == ["AXPress"]
+    finder = desktop.Window("95", "com.apple.finder", "", "", True, 0, False, 0, pid=950)
+    ended = []
+    monkeypatch.setattr(apps.os, "kill", lambda pid, sig: ended.append(pid))
+    monkeypatch.setattr(macos_apps, "running", lambda pid: True)
+    mac.listed[:] = []
+    assert apps.wait_exited([finder], 0.1) == []
+    apps.end_gently([finder])
+    assert ended == []
+
+
+def test_a_minimised_app_is_open_and_comes_back_instead_of_starting_again(mac):
+    """F393: TextEdit's only window is minimised (not on screen): it is open; "open TextEdit" brings it back."""
+    textedit = apps.App("com.apple.TextEdit", "TextEdit", "/Applications/TextEdit.app", {"com.apple.textedit"})
+
+    def raised(element, attribute, value):
+        """Un-minimising puts the window back on screen, in front."""
+        element[attribute] = value
+        mac.listed[-1]["onscreen"], mac.front = True, 600
+        return True
+
+    mac.elements[600][0]["AXMinimized"] = True
+    macos._ax_set = raised  # the fixture's monkeypatch puts the real one back after the test
+    assert [w.address for w in apps.windows_of(textedit)] == ["70"]
+    assert apps.open_app(textedit) == "TextEdit is in front."
+    assert not [args for args in mac.ran if args[:2] == ["open", "-b"]]
+
+
+def test_without_accessibility_an_open_app_comes_forward_with_open_b(mac):
+    """F394: "open Finder" failed for an open Finder without the Accessibility permission. `open -b` needs none."""
+    mac.listed.insert(0, dict(FINDER_WINDOW))
+    mac.trusted, mac.front = False, 300
+
+    def change(args, timeout=0, stdin=None):
+        mac.ran.append(args)
+        mac.front = 950  # the app comes forward
+
+    apps.launch = change  # the fixture's monkeypatch puts the real one back after the test
+    assert apps.open_app(apps.find("finder")) == "Finder is in front."
+    assert mac.ran == [["open", "-b", "com.apple.finder"]]
+
+
 # ---------- Jarvis's own windows, pictures, the clipboard ----------
 
 def test_the_web_ui_and_reader_are_jarvis_own_windows_on_a_mac(mac, monkeypatch):

@@ -256,3 +256,19 @@ faded; sleep animation optional (Auren: ~6 %). Nothing animates while the charac
   `tests/test_companion.py`.
 - **Measured** (`usertests/companion.py --measure`, 2026-11-17): awake idle Jarvis 1.2 %, Panda 1.4 %, Owl 1.3 %, Penguin 1.2 %; faded
   0.5–0.7 %; asleep 0.4–0.5 %; speaking 8–9 %; 140–160 MB. Same as v1.18; the 1 % awake-idle aim is still missed (a known v1.18 issue).
+
+## 13. On a Mac (D306, 2026-12-12)
+Quickshell needs Wayland, so on a Mac the hover bot runs in `macos/companion/`: `companion.py` (PySide6, installed
+only on a Mac) runs `Companion.qml`, which loads the character files in `ui/quickshell/mascots/` unchanged.
+- **Started by** the daemon (`main.py mac_companion`) when `companion.enabled` is on; errors go to
+  `~/Library/Logs/Jarvis/hover-bot.log`. It reads jarvis.sock like the Quickshell one (origin `overlay`).
+- **Two windows:** the character (it takes the clicks and the drag) and the bubble (clicks go through except on Yes
+  and No). Both float on every desktop and over full-screen apps, never take the keyboard, and are kept out of
+  screen shares unless `companion.show_in_shares` (the NSWindow's sharing type).
+- **Jarvis's own:** its process id is in `hands/macos.OWN_PIDS`, so its windows are named `jarvis.companion` and are
+  never listed, closed or read as yours.
+- **The same as Linux:** the moods, the bubble's texts (with the Mac's shortcut names), click to talk or stop,
+  right-click to stop, fade and sleep, `companion.size` and `companion.character` live, the place in
+  `companion.json`. `Companion.qml` copies those parts of `shell.qml` and `JarvisLink.qml`: keep them in step.
+- **Not yet on a Mac:** the Quickshell answer reader beside it (the web reader is used) and the bar panel's
+  show/hide/reset. Check: `python usertests/macos.py --live`, step "hover bot".

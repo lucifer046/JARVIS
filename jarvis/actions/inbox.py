@@ -24,7 +24,7 @@ from collections.abc import Iterator
 from jarvis.actions import whatsapp
 from jarvis.actions.registry import Spec, register
 from jarvis.browser import obu, profiles
-from jarvis.core import config, log
+from jarvis.core import config, log, platform
 from jarvis.hands import tools
 
 logger = log.get("inbox")
@@ -94,6 +94,9 @@ def start() -> bool:
     """Start watching desktop notifications (the daemon calls this once). False when dbus-monitor is missing."""
     if _WATCHER["proc"] is not None:
         return True
+    if platform.system() == "macos":  # F405: a Linux feature; macOS lets no app read other apps' notifications
+        logger.info("notification log: not on a Mac (macOS doesn't let apps read other apps' notifications)")
+        return False
     if not tools.have("dbus-monitor"):
         logger.info("notification log unavailable: dbus-monitor isn't installed")
         return False

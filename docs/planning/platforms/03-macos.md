@@ -367,8 +367,8 @@ updates only installs on `main`, and says so).
 |---|---|
 | **Pros** | the biggest group of likely users after Windows; Apple Silicon runs the voices and speech models well; typing any language works better than on Linux; an app-like start (menu-bar icon, Login Item); no paid account needed |
 | **Cons** | needs a real Mac to test; almost every system tool is different, so the most new code; several permissions to switch on by hand once, and Screen Recording re-confirmed about monthly; Apple can close more APIs in future releases |
-| **What is lost vs Arch** | workspaces (only switching, with Mission Control's shortcuts), WhatsApp on a far workspace (minimised instead), the screen peek of a workspace, the companion overlay and Quickshell reader (a menu-bar icon and the web reader instead), night light and DND without the Shortcuts trick, exact brightness, clearing notifications, power profiles, CPU temperature, automatic screen-share picking, echo cancelling on speakers in the first version |
-| **Alternatives** | the Shortcuts app for Night Shift and Focus; Apple's voice processing in the launcher for hands-free on speakers; a floating companion window drawn by the launcher; Mission Control's shortcuts for switching Spaces |
+| **What is lost vs Arch** | workspaces (only switching, with Mission Control's shortcuts), WhatsApp on a far workspace (minimised instead), the screen peek of a workspace, the Quickshell reader (the web reader instead; the hover bot itself runs on a Mac since D306, drawn by Qt), reading other apps' notifications (macOS allows none, F405), night light and DND without the Shortcuts trick, exact brightness, clearing notifications, power profiles, CPU temperature, automatic screen-share picking, echo cancelling on speakers in the first version |
+| **Alternatives** | the Shortcuts app for Night Shift and Focus; Apple's voice processing in the launcher for hands-free on speakers; a floating companion window drawn by the launcher (D306 chose Qt drawing Linux's own characters instead); Mission Control's shortcuts for switching Spaces |
 
 ## 10. Docs to update when built (§7c)
 

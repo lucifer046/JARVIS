@@ -17,6 +17,9 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
   brightness, Wi-Fi, Bluetooth, opening and quitting apps, Jarvis's window in Chrome, screenshots of an area and
   more) from a separate branch with `usertests/macos.py` and send back a report.
   The steps are in the README and on the website's Install page.
+- **The hover bot on a Mac.** Jarvis's character now floats on a Mac too, the same four characters as on Linux:
+  click it to talk, right-click to stop, drag it anywhere. It is hidden from screen shares unless you choose
+  otherwise.
 - **WhatsApp replies sound like you.** Jarvis learns from the messages you type yourself: small or capital letters,
   the dots at the end, which emojis you use, how you spell Hinglish words. Replies come in the language of the
   message they answer (English or Hinglish); say *"in English"* or *"in Hindi"* to choose. Teach it faster from a
@@ -28,6 +31,12 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
   it can't be undone. Without "for good" or "permanently", files still go to the Trash.
 
 ### Fixed
+- **On a Mac (from the first real test):** "close Finder" closes Finder's windows instead of quitting Finder; an app
+  that is minimised or on another desktop counts as open and comes back; opening an app that is already open works
+  without the Accessibility permission; a web request uses the Chrome profile that has browser control when your
+  default profile has none, and `doctor` says which profiles have it; the microphone closes by itself after a minute
+  if the second key press is missed; `doctor` warns when Low Power Mode will make speech slow; running the tests on
+  a Mac no longer touches your Chrome or opens Jarvis.
 - **WhatsApp replies follow the conversation.** Before, a reply by itself saw only the newest few messages, so it
   could thank you for praise meant for someone else or answer a "haha" to your own message with something made up.
   Now Jarvis reads the earlier messages and the thread a message belongs to, keeps summaries of the last 6 hours,

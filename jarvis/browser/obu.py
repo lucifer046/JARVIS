@@ -21,6 +21,7 @@ import contextlib
 import json
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -121,7 +122,17 @@ def link_problem() -> str:
     if not program.is_file():
         # F362: it named a test's folder in /tmp, emptied by the restart
         return "Chrome's link to Open Browser Use names a program that is gone; run python setup.py"
+    if _temporary(program) and not _temporary(file):
+        # F389 (12-12, a Mac): a test run wrote the real link, naming an empty file in its own folder; it existed,
+        # so the doctor said "yes" while no profile could connect. A test's own link (also temporary) is fine
+        return "Chrome's link to Open Browser Use names a program in a temporary folder; run python setup.py"
     return ""
+
+
+def _temporary(path: Path) -> bool:
+    """Is `path` in a temporary folder, emptied at restart (/tmp, or a Mac's /var/folders/…/T)?"""
+    resolved = path.resolve()
+    return any(resolved.is_relative_to(Path(folder).resolve()) for folder in (tempfile.gettempdir(), "/tmp"))
 
 
 # ---------- which profiles are connected ----------

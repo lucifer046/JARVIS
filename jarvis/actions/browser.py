@@ -28,9 +28,11 @@ from urllib.parse import quote_plus, urlsplit
 from jarvis.actions.registry import Spec, progress, register
 from jarvis.browser import obu, page, profiles
 from jarvis.browser import share as tab_lane  # claiming / releasing a user's tab lives with screen sharing
+from jarvis.core import log
 from jarvis.hands import desktop, keymouse
 from jarvis.hands import tools as hand_tools
 
+logger = log.get("browser")
 HISTORY_ROWS = 10  # F289: pages given back by one look in the history
 SPOKEN_TITLE = 60  # characters of a page title said aloud
 CURRENT: dict = {"profile": None, "tab": None}  # the Jarvis tab acted on last ({"profile": "Default", "tab": 123})
@@ -54,10 +56,27 @@ def profile_for(words: str | None, control: bool = True) -> profiles.Profile:
         known = [p for p in profiles.every() if p.browser == "chrome"]
         raise LookupError(f"I don't know a browser profile called {words!r}; you have {profiles.names(known)}"
                           if words else "there is no Chrome profile on this computer")
+    if control and not found.obu and not words and not working:
+        found = _one_that_can(found)
     if control and not found.obu:
+        # F399: no web address in a line that is spoken; the web UI's Browser setup opens the store page
         raise LookupError(f"I can't control {found.label}: Open Browser Use isn't installed there "
-                          f"(add it from {obu.STORE_URL})")
+                          "(add it from the web UI's Settings, Browser setup)")
     return found
+
+
+def _one_that_can(default: profiles.Profile) -> profiles.Profile:
+    """F390 (12-12, a Mac): the default profile lacked Open Browser Use, so every web request failed. With exactly one
+    profile that has it, that one is used (logged); with several, the refusal names them."""
+    able = [p for p in profiles.every() if p.browser == "chrome" and p.obu]
+    if len(able) == 1:
+        logger.info("using %s for this request: the default profile %s has no Open Browser Use",
+                    able[0].name, default.name)
+        return able[0]
+    if able:
+        raise LookupError(f"I can't control {default.label}: Open Browser Use isn't installed there. "
+                          f"Say which profile: {profiles.names(able)}")
+    return default
 
 
 def spoken_terms() -> list[str]:

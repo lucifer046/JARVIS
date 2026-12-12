@@ -180,8 +180,12 @@ def _leading(name: str) -> set[str]:
 # ---------- doing things ----------
 
 def windows_of(app: App) -> list[desktop.Window]:
-    """The app's open windows, most recently used first."""
-    return [w for w in desktop.windows() if app.owns(w)]
+    """The app's open windows, most recently used first. On a Mac, an app with none on screen may still have some
+    minimised or on another desktop (F393): those count as open too (Linux lists every workspace's windows already)."""
+    found = [w for w in desktop.windows() if app.owns(w)]
+    if found or not _mac():
+        return found
+    return [w for w in desktop.windows(hidden=True) if app.owns(w)]
 
 
 def open_app(app: App, workspace: str = "", quiet: bool = False) -> str:
@@ -256,6 +260,8 @@ def _bring_forward(app: App, window: desktop.Window) -> str:
     """Focus an app that is already open and check it is really in front. F316 (12-03 01:44-01:59): "open Chrome"
     was said done four times in a row while Chrome sat on another workspace; done now means the window is active,
     and the answer says which workspace it is on when Jarvis had to go there."""
+    if _mac():
+        return _mac_forward(app, window)
     before = desktop.current_workspace()
     desktop.focus(window)
     if tools.DRY_RUN is None and not tools.wait_for(
@@ -263,6 +269,24 @@ def _bring_forward(app: App, window: desktop.Window) -> str:
         raise RuntimeError(f"{app.name} is open on workspace {window.workspace}, but I couldn't bring it to the front")
     if window.workspace != before:
         return f"{app.name} is in front, on workspace {window.workspace}."
+    return f"{app.name} is in front."
+
+
+MAC_FRONT_WAIT_S = 3  # a Mac's window coming back from the Dock or from another desktop animates for about 1 s
+
+
+def _mac_forward(app: App, window: desktop.Window) -> str:
+    """_bring_forward on a Mac. The window itself is raised (back from the Dock) when Jarvis has the Accessibility
+    permission; without it (F394, 12-12: "open Finder" failed for an open Finder), `open -b` brings the app forward
+    instead, as a Dock click does: no permission needed, and a minimised window comes back too. Done once a window
+    of the app is in front (on another desktop, macOS switches there)."""
+    try:
+        desktop.focus(window)
+    except (tools.Unavailable, LookupError):
+        launch(macos_apps.open_args(app.id))
+    if tools.DRY_RUN is None and not tools.wait_for(
+            lambda: (front := desktop.active()) is not None and app.owns(front), MAC_FRONT_WAIT_S, 0.1):
+        raise RuntimeError(f"{app.name} is open, but I couldn't bring it to the front")
     return f"{app.name} is in front."
 
 
@@ -301,7 +325,7 @@ def close_app(app: App, workspace: str = "") -> str:
     targets = [w for w in targets if not protected(w)]
     if not targets:
         raise PermissionError(PROTECTED_WHY)
-    if _mac() and not kept and not workspace and not any(hide_only(w) for w in targets):
+    if _mac() and not kept and not workspace and not any(hide_only(w) or never_quit(w) for w in targets):
         return _quit(app, targets)
     close_windows(targets)
     if all(hide_only(w) for w in targets):  # F133: the Claude app's window is hidden; its process keeps running
@@ -316,7 +340,9 @@ def _quit(app: App, targets: list[desktop.Window]) -> str:
     macos_apps.quit_app(app.id)
     if tools.DRY_RUN is None:
         addresses = {w.address for w in targets}
-        if not tools.wait_for(lambda: not any(w.address in addresses for w in desktop.windows()), CLOSE_WAIT_S, 0.1):
+        # every window, minimised ones too (F393): a quit app's windows all go
+        if not tools.wait_for(lambda: not any(w.address in addresses for w in desktop.windows(hidden=True)),
+                              CLOSE_WAIT_S, 0.1):
             raise RuntimeError("it's still open (it may be asking you to save)")
     return f"Closed {app.name}."
 
@@ -326,6 +352,16 @@ def on_workspace(number: str, keep: list[str] | None = None) -> list[desktop.Win
     keep_apps = [found for name in keep or [] if (found := find(name)) is not None]
     return [w for w in desktop.windows() if w.workspace == number and not protected(w)
             and not any(app.owns(w) for app in keep_apps)]
+
+
+# F388 (12-12, the first Mac run): "close Finder" quit Finder, which macOS starts again 30 s later with your Finder
+# windows gone. A Mac app listed here is closed by its windows only, and never quit or ended, also by close everything.
+WINDOWS_ONLY = ("com.apple.finder",)
+
+
+def never_quit(window: desktop.Window) -> bool:
+    """Is this the window of a Mac app that is closed by its windows only, never quit (F388: Finder)?"""
+    return _mac() and window.app.lower() in WINDOWS_ONLY
 
 
 def hide_only(window: desktop.Window) -> bool:
@@ -398,7 +434,7 @@ def wait_exited(closed: list[desktop.Window], seconds: float = EXIT_WAIT_S) -> l
         open_now = {w.pid for w in desktop.windows(hidden=True)}
     except (tools.Unavailable, RuntimeError):
         open_now = set()
-    pids = {w.pid for w in closed if w.pid > 1 and w.pid != os.getpid()} - open_now
+    pids = {w.pid for w in closed if w.pid > 1 and w.pid != os.getpid() and not never_quit(w)} - open_now
 
     def running() -> set[int]:
         """The waited-for processes still alive (a zombie counts as gone: it has quit, only not been reaped)."""
@@ -426,7 +462,7 @@ def end_gently(windows: list[desktop.Window]) -> None:
     Only processes Jarvis itself just closed the windows of; never by name (AGENTS.md §5), never Jarvis."""
     if tools.DRY_RUN is not None:
         return
-    for pid in {w.pid for w in windows if w.pid > 1 and w.pid != os.getpid()}:
+    for pid in {w.pid for w in windows if w.pid > 1 and w.pid != os.getpid() and not never_quit(w)}:  # F388
         try:
             os.kill(pid, signal.SIGTERM)
         except OSError:  # it quit in the meantime, or isn't ours
