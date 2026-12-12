@@ -122,7 +122,7 @@ Accessibility and Screen Recording were off for Jarvis.app at first.
 
 - **What changed:** doctor asks the running Jarvis app for its Accessibility and Screen Recording (`firstrun_mac.doctor_lines`, the `permissions` command); the first run opens each missing one's page and restarts the app.
 - **Test:** `test_macos_install.py` (doctor and wizard).
-### F396 — 210 tests fail on a Mac · fixed 2026-12-12 (to confirm on CI's Mac: 210 → 27 → this push)
+### F396 — 210 tests fail on a Mac · fixed 2026-12-12 (CI's Mac: 210 → 27 → 2 → 0 with F415)
 - **Seen:** `uv run pytest` on the Mac: 2023 passed, 210 failed, 30 skipped, the same in two runs (CI's Mac job runs
   only `tests/test_macos*.py`, which pass).
 - **Causes (from each failure's first lines):**
@@ -142,6 +142,7 @@ Accessibility and Screen Recording were off for Jarvis.app at first.
 
 - **Seen after the fix (CI's Mac, 12-12 09:50):** 2221 passed, 27 failed. Left: code that reads `sys.platform` or `/proc` directly (`desktop` backend choice, `keymouse` keys, the no-lock and port-owner checks, the phone's PC status), `sd_notify`'s socket under the long pytest folder, a Chrome found on the runner. Next: route those through `core.platform` or fakes, then make the CI step required.
 - **What changed (second round):** the desktop backend's Mac detection and the app shortcut key (`rules.py` SHORTCUTS, filled in when a rule matches, not at import) go through `core.platform`; a `linux_only` marker skips on a Mac the tests that check Linux behaviour against `/proc`, sysfs or systemd (GitHub's Linux runs them); the tab-group test fakes Chrome's path. Once CI's Mac passes, its whole-suite step becomes required.
+- **Last two (CI's Mac, 12-12 10:58):** the no-Homebrew installer test can't run on a Mac that has Homebrew (now `linux_only`), and F415's timer race. The whole suite is now a required step of CI's Mac job.
 ### F397 — A test can start the real Jarvis app on a Mac · fixed 2026-12-12
 - **Seen (code):** `test_firstrun.py::test_no_service_means_start_it_by_hand` reaches `firstrun._start`'s Mac branch,
   which runs `open Jarvis.app` with a plain `subprocess.run`, outside the test guard (AGENTS.md §4, §6).
@@ -233,6 +234,15 @@ Accessibility and Screen Recording were off for Jarvis.app at first.
 - **Test:** on a fake Mac the notification log isn't started and logs no warning.
 - **What changed:** `inbox.start` on a Mac logs once that reading notifications isn't possible there (macOS allows no app to) and starts nothing; added to the plan's limits.
 - **Test:** `test_macos_fixes.py` "the notification log isnt started on a mac".
+
+### F415 — Two timers whose notifications fail together both log the failure · fixed 2026-12-12
+- **Seen:** CI's Mac, 12-12 10:58: `test_a_failing_notification_is_logged_once_and_the_timer_still_fires` counted 2
+  warnings (the slower runner fired the two timers at the same moment).
+- **Cause:** each timer fires on its own thread (`threading.Timer`); `_fire` read `NOTIFY["ok"]` and set it to
+  False in two steps, so two threads could both read True and both log. Harmless (one log line too many), on Linux too.
+- **What changed:** the read and the set happen together under `timers._NOTIFY_LOCK`; only the first logs.
+- **Test:** `test_hands.py` "two timers failing at once log it once" (holds both threads inside the failing command
+  and slows the flag's read: fails every time without the lock).
 
 ### F414 — The hover bot never showed on a Mac · fixed 2026-12-12
 - **Seen:** the owner, 12-12: no character on the Mac's desktop.

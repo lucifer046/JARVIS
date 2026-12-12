@@ -566,6 +566,39 @@ def test_a_failing_notification_is_logged_once_and_the_timer_still_fires(monkeyp
     assert sum("timer notification failed" in r.getMessage() for r in caplog.records) == 1
 
 
+def test_two_timers_failing_at_once_log_it_once(monkeypatch, caplog):
+    """F415 (12-12, GitHub's Mac): each timer fires on its own thread; two whose notifications failed together both
+    logged the failure. Both are held inside the failing command until the other one is there too."""
+    import threading
+
+    both_in = threading.Barrier(2, timeout=5)
+
+    def broken(args, timeout, stdin):
+        both_in.wait()  # the two threads fail at the same moment
+        raise tools.Unavailable("notify-send failed: The name is not activatable")
+
+    class SlowFlag(dict):
+        """NOTIFY with a slow read: both threads read it before either sets it, unless the read is locked."""
+
+        def __getitem__(self, key):
+            value = super().__getitem__(key)
+            time.sleep(0.05)  # read, then held: the other thread reads the same value meanwhile
+            return value
+
+    monkeypatch.setattr(tools, "EXEC", broken)
+    monkeypatch.setattr(timers, "NOTIFY", SlowFlag(ok=True))
+    fired = []
+    timers.ON_DUE[:] = [fired.append]
+    timers.start()
+    now = time.time()
+    timers.add(now + 0.02, "tea")
+    timers.add(now + 0.02, "coffee")
+    assert tools.wait_for(lambda: len(fired) == 2, 5)
+    timers.stop()
+    timers.ON_DUE.clear()
+    assert sum("timer notification failed" in r.getMessage() for r in caplog.records) == 1
+
+
 def test_a_claude_code_terminal_is_never_closed_but_the_claude_app_is(hypr):
     """F26 (11-20 22:52): "close the app running in workspace 5" offered to close the owner's Claude Code session: a
     terminal running Claude Code is never closed. F133 (11-23 01:57): the Claude desktop app is closed like any app

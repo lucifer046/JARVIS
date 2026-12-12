@@ -46,6 +46,8 @@ def test_install_sh_on_a_mac_takes_the_homebrew_path(tmp_path):
     assert "~/.zshrc" in out
 
 
+# a real Mac has Homebrew in /opt/homebrew, which install.sh finds by itself (F415): the fake one runs on Linux only
+@pytest.mark.linux_only
 @pytest.mark.skipif(not shutil.which("bash"), reason="needs bash")
 def test_install_sh_stops_without_homebrew_or_on_an_old_mac(tmp_path):
     env = fake_mac_bin(tmp_path / "bin", have=())

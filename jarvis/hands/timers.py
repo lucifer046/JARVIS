@@ -41,6 +41,8 @@ class Timer:
 
 ON_DUE: list[Callable[[Timer], None]] = []
 NOTIFY: dict = {"ok": True}  # did the last desktop notification work? (False: no notification service, F29)
+# each timer fires on its own thread: two due together must not both log the same failure (F415)
+_NOTIFY_LOCK = threading.Lock()
 _TIMERS: dict[str, tuple[Timer, threading.Timer | None]] = {}
 _LOCK = threading.Lock()
 _STATE = {"running": False}
@@ -86,9 +88,10 @@ def _fire(timer_id: str) -> None:
                           timer.words()])
         NOTIFY["ok"] = True
     except Exception as error:  # the spoken part still happens, and the overlay shows it (F29)
-        if NOTIFY["ok"]:  # F29: logged once while it keeps failing, not at every timer
+        with _NOTIFY_LOCK:  # F415: read and set together, so only the first of two timers logs it
+            first, NOTIFY["ok"] = NOTIFY["ok"], False
+        if first:  # F29: logged once while it keeps failing, not at every timer
             logger.warning("timer notification failed (no notification service?): %s", error)
-        NOTIFY["ok"] = False
     for callback in ON_DUE:
         callback(timer)
 

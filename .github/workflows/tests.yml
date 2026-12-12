@@ -47,14 +47,9 @@ jobs:
           python-version: "3.13"
       - name: Install the libraries
         run: uv sync --python 3.13
-      - name: The Mac tests
-        run: >-
-          uv run pytest -q tests/test_macos.py tests/test_macos_desktop.py tests/test_macos_system.py
-          tests/test_macos_apps.py tests/test_macos_launcher.py tests/test_macos_fixes.py
-      # F396: the whole suite on a Mac (210 failed before the test setup kept tests off the real Mac). Shown, not yet
-      # required: once it passes, this step loses continue-on-error and the list above goes
-      - name: The whole suite on a Mac (report only, F396)
-        continue-on-error: true
+      # F396: the whole suite on a Mac, required (210 failed on 12-12 before the test setup kept tests off the real
+      # Mac; tests of Linux behaviour against /proc, sysfs or systemd are marked linux_only and run on Linux above)
+      - name: The whole suite on a Mac
         run: uv run pytest -q -p no:cacheprovider
       - name: The Jarvis app's Swift compiles (D305)
         run: swiftc -typecheck -swift-version 5 -target arm64-apple-macos13.0 macos/launcher/main.swift
