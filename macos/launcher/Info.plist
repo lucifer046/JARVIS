@@ -11,6 +11,8 @@
 	<string>Jarvis</string>
 	<key>CFBundleDisplayName</key>
 	<string>Jarvis</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleExecutable</key>
 	<string>Jarvis</string>
 	<key>CFBundlePackageType</key>

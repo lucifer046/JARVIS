@@ -174,6 +174,9 @@ def test_the_app_is_built_signed_and_placed_then_left_alone(builder, tmp_path):
     assert plistlib.loads((contents / "Info.plist").read_bytes())["CFBundleIdentifier"] == build.BUNDLE_ID
     assert (contents / "Resources" / "jarvis-root").read_text().strip() == str(root)
     assert (contents / "MacOS" / "Jarvis").exists()
+    assert plistlib.loads((contents / "Info.plist").read_bytes())["CFBundleIconFile"] == "AppIcon"
+    assert any(args[0] == "iconutil" and args[-1].endswith("Resources/AppIcon.icns") for args in builder.ran)
+    assert sum(args[0] == "sips" for args in builder.ran) == 10  # 5 sizes, each also at 2x
     swiftc = next(args for args in builder.ran if args[0] == "swiftc")
     assert "-swift-version" in swiftc and "5" in swiftc
     assert ["codesign", "--force", "--sign", build.CERT_NAME, "--identifier", build.BUNDLE_ID] == \

@@ -20,6 +20,7 @@ import os
 import secrets
 import shutil
 import socket
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
@@ -98,6 +99,16 @@ def open_command(url: str) -> list[str]:
         return outside_jarvis([found, f"--user-data-dir={paths.ui_chrome_dir()}", "--no-first-run",
                                "--no-default-browser-check", "--password-store=basic", f"--app={url}"])
     return ["open", url] if mac else outside_jarvis(["xdg-open", url])
+
+
+def ui_errors():
+    """Where the web UI window's own error output goes: nowhere on Linux (as always); on a Mac (P3, while it is
+    being tested) appended to ~/Library/Logs/Jarvis/ui-chrome.log, so a window that never opens can be explained."""
+    if platform.system() != "macos":
+        return subprocess.DEVNULL
+    folder = Path.home() / "Library" / "Logs" / "Jarvis"
+    folder.mkdir(parents=True, exist_ok=True)
+    return open(folder / "ui-chrome.log", "ab")  # noqa: SIM115  (handed to the child; it keeps it open)
 
 
 def outside_jarvis(command: list[str]) -> list[str]:
