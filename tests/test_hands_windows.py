@@ -246,6 +246,7 @@ def test_an_app_is_found_without_its_hyphens_app_word_or_last_words(desktop_entr
     assert apps.find("github") is None and apps.find("antigravty") is None and apps.find("viewer") is None
 
 
+@pytest.mark.linux_only
 def test_a_shutdown_waits_until_the_closed_apps_have_really_quit(hypr, runner, monkeypatch):
     """F209 (log 2026-11-26 02:40 and 17:57): "close all the apps and shut down" closed Chrome's window and shut
     down 120 ms later, while Chrome was still saving; Chrome restored every tab at the next start. The shutdown now
@@ -265,6 +266,7 @@ def test_a_shutdown_waits_until_the_closed_apps_have_really_quit(hypr, runner, m
     quick.wait()
 
 
+@pytest.mark.linux_only
 def test_an_app_still_quitting_stops_the_shutdown(hypr, runner, monkeypatch):
     import subprocess
     import sys

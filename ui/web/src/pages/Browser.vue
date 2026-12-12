@@ -6,7 +6,7 @@
 <script setup>
 import { computed, onMounted, ref } from "vue";
 import Icon from "../components/Icon.vue";
-import { api } from "../jarvis.js";
+import { api, pyCommand } from "../jarvis.js";
 
 const emit = defineEmits(["go"]);
 const info = ref(null);
@@ -40,7 +40,7 @@ const counts = computed(() => {
   };
 });
 const pickerText = { installed: "set: Jarvis picks the screen itself", "not-installed": "not set: you pick by hand",
-  "no-portal": "no Hyprland portal" };
+  "no-portal": "no Hyprland portal", "you-pick": "not needed on a Mac: you pick in Chrome's dialog" };
 
 // ---------- setup (D255): finished when Chrome, browser control and the extension in one profile are there ----------
 // (the same three checks as the first four steps of Browser → Setup)
@@ -134,13 +134,13 @@ onMounted(load);
             <span>{{ b.task }}</span><span class="faint small mono">{{ b.seconds }} s</span></div>
         </div>
         <p v-else class="faint empty">No run yet.</p>
-        <p class="faint small">Run <span class="mono">python usertests/browser_bench.py</span> to score your usual tasks again.</p>
+        <p class="faint small">Run <span class="mono">{{ pyCommand("usertests/browser_bench.py") }}</span> to score your usual tasks again.</p>
       </section>
 
       <section class="card panel wide">
         <h2>Screen sharing</h2>
         <p class="small" v-if="info">Picker helper: <b>{{ $n(pickerText[info.picker] || info.picker) }}</b>
-          <span v-if="info.picker !== 'installed'" class="faint"> (run <span class="mono">python run.py share setup</span>)</span></p>
+          <span v-if="info.picker !== 'installed' && info.picker !== 'you-pick'" class="faint"> (run <span class="mono">{{ pyCommand("run.py share setup") }}</span>)</span></p>
         <p class="small" v-if="info && info.sharing">Sharing now: <b>{{ info.sharing.what }}</b></p>
         <template v-if="info && info.trace">
           <p class="faint small">Last attempt {{ info.trace.at }}</p>

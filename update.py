@@ -17,7 +17,10 @@ the old version comes back the same way. A developer's checkout (another branch,
 main) is never updated: it is told why.
 
 Jarvis runs this file in its own short systemd unit (`systemd-run --user`) after your yes, so it survives Jarvis's
-restart. Standard library only (and jarvis/core/paths.py, which is too): it must work while the libraries change.
+restart. On a Mac (v1.45 part 6) it runs in its own session, and the restart is the Jarvis app's: quit, opened again,
+then Jarvis must answer on jarvis.sock. setup.py rebuilds the app only when macos/launcher/ changed, and quitting it
+also makes macOS use a rebuilt one. Standard library only (and jarvis/core/paths.py, which is too): it must work
+while the libraries change.
 Every run is kept in ~/.jarvis/data/updates.json; the new Jarvis reads the last one and says how it went.
 """
 
@@ -27,6 +30,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -48,6 +52,9 @@ SETUP_TIMEOUT_S = 1800  # setup may download a voice model (383 MB) on a slow li
 KEEP_RUNS = 30  # updates.json keeps the last 30 runs
 BAR_PLUGIN = Path.home() / ".config" / "omarchy" / "plugins" / "jarvis.assistant"  # setup.py --desktop's link
 CHANGES_SHOWN = 10
+MAC_APP = Path.home() / "Applications" / "Jarvis.app"  # macos/launcher/build.py's APP (D305)
+MAC_APP_ID = "local.jarvis.launcher"
+MAC_QUIT_WAIT_S = 60  # the app stops Jarvis cleanly before it quits (a few seconds)
 
 
 # ---------- the latest release on GitHub (D280) ----------
@@ -252,12 +259,65 @@ def set_up(say) -> None:
 
 def restart(say) -> bool:
     """Restart the service and wait for it. True when the new Jarvis is up (or there is no service to restart)."""
+    if sys.platform == "darwin":
+        return restart_mac_app(say)
     if not service_running():
         say("Jarvis isn't running as a service: start it again to use the new version (python run.py)")
         return True
     say("restarting Jarvis")
     systemctl("restart", SERVICE)
     return wait_ready()
+
+
+# ---------- a Mac: the Jarvis app instead of a service (v1.45 part 6) ----------
+
+def osascript(script: str) -> str:
+    """One AppleScript line's answer ('' when it fails)."""
+    done = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=30, check=False)
+    return done.stdout.strip()
+
+
+def mac_app_running() -> bool:
+    """Is the Jarvis app open (it runs Jarvis on a Mac)?"""
+    return osascript(f'application id "{MAC_APP_ID}" is running') == "true"
+
+
+def jarvis_answers() -> bool:
+    """Does Jarvis answer a ping on jarvis.sock? (The standard library's socket: the libraries may be changing.)"""
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(5)
+            sock.connect(str(paths.runtime_dir() / "jarvis.sock"))
+            sock.sendall(json.dumps({"v": 1, "id": "update", "origin": "cli", "cmd": "ping"}).encode() + b"\n")
+            reply = sock.makefile("rb").readline()
+        return bool(json.loads(reply or b"{}").get("ok"))
+    except (OSError, ValueError):
+        return False
+
+
+def wait_for(test, limit_s: float) -> bool:
+    """Ask `test` every second until it says True, for at most `limit_s` seconds."""
+    end = time.monotonic() + limit_s
+    while time.monotonic() < end:
+        if test():
+            return True
+        time.sleep(1)
+    return False
+
+
+def restart_mac_app(say) -> bool:
+    """Quit the Jarvis app (it stops Jarvis cleanly), open it again, and wait until the new Jarvis answers. True
+    when it is up, or when the app wasn't open (then you open it)."""
+    if not mac_app_running():
+        say("the Jarvis app isn't open: open it from Applications to use the new version")
+        return True
+    say("restarting the Jarvis app")
+    osascript(f'tell application id "{MAC_APP_ID}" to quit')
+    if not wait_for(lambda: not mac_app_running(), MAC_QUIT_WAIT_S):
+        say("the Jarvis app didn't quit")
+        return False
+    subprocess.run(["open", str(MAC_APP)], capture_output=True, timeout=30, check=False)
+    return wait_for(jarvis_answers, RESTART_WAIT_S)
 
 
 def refresh_bar(before: str, say) -> None:

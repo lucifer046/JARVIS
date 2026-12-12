@@ -14,7 +14,7 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import Icon from "./Icon.vue";
 import Seg from "./Seg.vue";
-import { api, copyText } from "../jarvis.js";
+import { api, copyText, jarvis, pyCommand } from "../jarvis.js";
 
 const props = defineProps({ part: { type: String, default: "browser" } }); // "browser" | "whatsapp"
 const emit = defineEmits(["ready", "go"]);
@@ -22,6 +22,8 @@ const info = ref(null);
 const note = ref("");
 const whatsappOn = ref(false); // the WhatsApp extension is connected right now
 const waProfile = ref("");     // the profile WhatsApp opens in (where its extension is loaded)
+// how Chrome is installed on this computer (v1.45: Homebrew on a Mac, the AUR on Arch)
+const chromeInstall = computed(() => (jarvis.mac ? "brew install --cask google-chrome" : "yay -S google-chrome"));
 const chromeProfiles = computed(() => (info.value?.profiles || []).filter((p) => p.browser === "Chrome"));
 const withExtension = computed(() => chromeProfiles.value.filter((p) => p.obu));
 const asOptions = (list) => list.map((p) => ({ value: p.folder, label: p.name }));
@@ -101,8 +103,8 @@ defineExpose({ load });
         <div class="body">
           <div class="title"><h3>Google Chrome is installed</h3></div>
           <div v-if="!steps.chrome" class="task">
-            <div class="what">Install it in a terminal:<code class="code mono inset">yay -S google-chrome</code></div>
-            <button class="btn small" @click="copy('yay -S google-chrome')"><Icon name="copy" :size="13" />Copy</button>
+            <div class="what">Install it in a terminal:<code class="code mono inset">{{ chromeInstall }}</code></div>
+            <button class="btn small" @click="copy(chromeInstall)"><Icon name="copy" :size="13" />Copy</button>
           </div>
         </div>
       </li>
@@ -114,8 +116,8 @@ defineExpose({ load });
           <div class="title"><h3>Browser control is installed and linked to Chrome</h3></div>
           <div v-if="!steps.control" class="task">
             <div class="what">{{ info.setup.program ? "The program is there; Chrome isn't linked yet." : "The program is missing." }}
-              In the Jarvis folder run:<code class="code mono inset">python setup.py</code></div>
-            <button class="btn small" @click="copy('python setup.py')"><Icon name="copy" :size="13" />Copy</button>
+              In the Jarvis folder run:<code class="code mono inset">{{ pyCommand("setup.py") }}</code></div>
+            <button class="btn small" @click="copy(pyCommand('setup.py'))"><Icon name="copy" :size="13" />Copy</button>
           </div>
         </div>
       </li>
@@ -195,7 +197,7 @@ defineExpose({ load });
             <div class="task">
               <span class="num">{{ info.setup.whatsapp_host ? 3 : 4 }}</span>
               <div class="what">Drag the <b>jarvis-whatsapp</b> folder from the window that opens onto the extensions
-                page. Or click <b>Load unpacked</b>, press <b>Ctrl+L</b>, paste the copied path and press Enter:
+                page. Or click <b>Load unpacked</b>, press <b>{{ jarvis.mac ? "Cmd+Shift+G" : "Ctrl+L" }}</b>, paste the copied path and press Enter:
                 <code class="code mono inset">{{ info.setup.whatsapp_folder }}</code></div>
               <div class="buttons">
                 <button class="btn small" :disabled="!waProfile" @click="openInProfile(waProfile, 'folder')">

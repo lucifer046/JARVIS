@@ -241,12 +241,12 @@ def test_the_hover_bot_draws_the_character_and_its_bubble(tmp_path):
 
 @pytest.mark.parametrize(("pmset", "status"), [(" lowpowermode 1\n", "warn"), (" lowpowermode 0\n", "ok  ")])
 def test_the_doctor_says_when_low_power_mode_slows_speech(monkeypatch, pmset, status):
-    from jarvis import firstrun
+    from jarvis import firstrun_mac
     from jarvis.hands import tools
 
     monkeypatch.setattr(tools, "read", lambda args, timeout=0: pmset)
     seen = []
-    firstrun._low_power_check(lambda good, what, detail, bad: seen.append(("ok  " if good else bad, what)))
+    firstrun_mac.low_power_check(lambda good, what, detail, bad: seen.append(("ok  " if good else bad, what)))
     assert seen == [(status, "Low Power Mode")]
 
 

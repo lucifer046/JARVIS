@@ -870,6 +870,7 @@ def test_a_refused_tab_group_opens_the_tab_through_chrome_and_takes_it(chrome, m
     """F326 (seen on another computer): "Grouping is not supported by tabs in this window." The tab is opened by
     Chrome itself, which always uses a normal window, then claimed into the Jarvis group."""
     real, launched = chrome.__call__, []
+    monkeypatch.setattr(obu.shutil, "which", lambda name: f"/usr/bin/{name}")  # Chrome found on any machine (F396)
 
     def refused(args, timeout):
         if "open-tab" in args:

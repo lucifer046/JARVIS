@@ -304,7 +304,8 @@ def test_doctor_on_a_mac_leaves_out_what_only_linux_has(mac):
     for linux_only in ("Linux", "Wayland session", "Hyprland", "PipeWire", "desktop notifications",
                        "mouse control (/dev/uinput)"):
         assert linux_only not in checks
-    assert checks["mouse control"] == firstrun.OK
+    # v1.45 part 7: the permissions are asked of the running Jarvis app; here it isn't running, so doctor says so
+    assert checks["Mac permissions"] == firstrun.WARN and "mouse control" not in checks
 
 
 def test_shortcuts_are_named_the_way_the_computer_names_them(monkeypatch):

@@ -99,6 +99,7 @@ def test_daemon_control_actions(capsys):
     assert turns[1] == ("control", "repeat") and turns[2] == ("control", "mute_voice")
 
 
+@pytest.mark.linux_only
 def test_sd_notify(tmp_path, monkeypatch):
     path = str(tmp_path / "notify.sock")
     with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as server:

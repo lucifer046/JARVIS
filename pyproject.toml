@@ -61,7 +61,8 @@ packages = ["jarvis"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["real_mac: reads the real macOS, so the test setup leaves the platform and home as they are (F396)"]
+markers = ["real_mac: reads the real macOS, so the test setup leaves the platform and home as they are (F396)",
+           "linux_only: checks Linux behaviour against Linux's own files (/proc, sysfs, systemd); skipped on a Mac (F396)"]
 
 [tool.ruff]
 line-length = 120

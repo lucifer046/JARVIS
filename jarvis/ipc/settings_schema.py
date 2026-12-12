@@ -10,7 +10,7 @@ a row by itself (kind from its default); tests/test_settings_schema.py checks th
 """
 
 from jarvis.actions import policy
-from jarvis.core import config
+from jarvis.core import config, platform
 from jarvis.tts.engine import ENGINES, VOICES
 
 KINDS = ("bool", "int", "float", "choice", "text", "list")
@@ -160,6 +160,16 @@ ROWS: dict[str, dict] = {
 }
 
 
+# A Mac's own words for the rows whose help names Linux's desktop (v1.45); None leaves the row out there, because a
+# Mac has nothing it could change (no workspaces to choose from)
+MAC_HELP = {
+    "whatsapp.open_at_start": "Open WhatsApp minimised when Jarvis starts, and again if you close it; only while "
+                              "Watch my groups is on",
+    "whatsapp.start_workspace_from": None,
+    "agents.default": "Coding agent for new jobs (agy = Antigravity; blank: Claude Code)",
+}
+
+
 def _kind(default, row: dict) -> str:
     """The control a setting needs: from its choices, else its default's type."""
     if "choices" in row:
@@ -176,13 +186,20 @@ def _kind(default, row: dict) -> str:
 
 
 def schema() -> list[dict]:
-    """Every setting in config.DEFAULTS as a row a screen can draw (see the module docstring)."""
+    """Every setting in config.DEFAULTS as a row a screen can draw (see the module docstring), worded for this
+    computer: on a Mac, MAC_HELP's words, and its None rows left out."""
+    mac = platform.system() == "macos"
     rows = []
     for section, values in config.DEFAULTS.items():
         for name, default in values.items():
             key = f"{section}.{name}"
             row = ROWS.get(key, {})
+            help_text = row.get("help", "")
+            if mac and key in MAC_HELP:
+                if MAC_HELP[key] is None:
+                    continue
+                help_text = MAC_HELP[key]
             rows.append({"key": key, "section": section, "kind": _kind(default, row), "default": default,
-                         "help": row.get("help", ""), "protected": policy.protected(key),
+                         "help": help_text, "protected": policy.protected(key),
                          **{k: row[k] for k in ("choices", "min", "max") if k in row}})
     return rows

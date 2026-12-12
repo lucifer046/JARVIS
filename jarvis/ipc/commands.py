@@ -110,6 +110,15 @@ class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands, 
         await (handsfree.sleeping() if args.get("state") == "sleep" else handsfree.woke())
         return "ok"
 
+    async def cmd_permissions(self, args: dict, origin: str) -> dict:
+        """a Mac's permissions as the Jarvis app's process has them ({} elsewhere; v1.45 part 7): doctor and the
+        first run ask here, because the terminal they run in has permissions of its own"""
+        if platform.system() != "macos":
+            return {}
+        from jarvis.hands import macos
+
+        return await asyncio.to_thread(macos.permissions)
+
     # ---------- talking ----------
 
     async def cmd_talk(self, args: dict, origin: str) -> str:

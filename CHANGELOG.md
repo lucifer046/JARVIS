@@ -15,8 +15,14 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
   now run on a Mac through its own menu-bar app (it starts Jarvis, keeps its permissions, and has Talk, the web UI
   and the reader in its menu; talk with Cmd+Option+Z), installed by hand from the README for now. Testers can check the macOS parts built so far (windows, typing, the screen, volume, music,
   brightness, Wi-Fi, Bluetooth, opening and quitting apps, Jarvis's window in Chrome, screenshots of an area and
-  more) from a separate branch with `usertests/macos.py` and send back a report.
+  more) with `usertests/macos.py` and send back a report.
   The steps are in the README and on the website's Install page.
+- **Install Jarvis on a Mac with one command** (new, testers only): it installs the tools with Homebrew, sets up
+  Jarvis and its app, and the first run opens each permission it needs in System Settings. Updates restart the
+  Jarvis app by themselves, and `jarvis uninstall` removes it from a Mac too. `jarvis doctor` now shows the app's
+  Accessibility and Screen Recording.
+- **The web UI speaks your computer's language:** on a Mac it shows Mac keys (⌘ K for search), the commands a Mac
+  runs, and leaves out settings a Mac can't use.
 - **The hover bot on a Mac.** Jarvis's character now floats on a Mac too, the same four characters as on Linux:
   click it to talk, right-click to stop, drag it anywhere. It is hidden from screen shares unless you choose
   otherwise.

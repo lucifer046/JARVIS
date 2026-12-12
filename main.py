@@ -20,7 +20,7 @@ import threading
 import time
 
 from jarvis import __version__, cli
-from jarvis.core import config, log, paths
+from jarvis.core import config, log, paths, platform
 from jarvis.core.events import Bus, VoiceState
 from jarvis.hands import desktop
 from jarvis.ipc import reader
@@ -256,7 +256,8 @@ class Daemon:
         return {**self.state.snapshot(), **self.conversation.info(), "version": __version__, "pid": os.getpid(),
                 "answering": orchestrator.answering(), "companion": config.load()["companion"],
                 "uptime_s": round(time.time() - self.started, 1), "listeners": self.bus.listeners,
-                "update_waiting": self.update_waiting, "talk_key": shortcuts.talk_key()}  # D305: a Mac's own names
+                "update_waiting": self.update_waiting, "talk_key": shortcuts.talk_key(),  # D305: a Mac's own names
+                "system": platform.system()}  # linux or macos: the web UI words each page for this computer
 
     async def check_code(self) -> None:
         """F54: Jarvis's code changed on disk since this run started: say so in the UIs once (never restart by

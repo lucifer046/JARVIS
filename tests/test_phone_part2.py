@@ -19,6 +19,8 @@ from jarvis.ipc.commands import Commands
 from jarvis.ipc.phone import Link, PhoneServer
 from tests.test_conversation import quiet_conversation
 
+pytestmark = pytest.mark.linux_only  # F396: reads Linux's own files; GitHub's Linux runs it
+
 
 @pytest.fixture
 def sysfs(tmp_path, monkeypatch):
