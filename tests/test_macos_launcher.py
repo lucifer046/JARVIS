@@ -211,6 +211,8 @@ def test_a_certificate_made_but_not_trusted_is_only_trusted_again(builder, monke
 
 
 def test_the_app_is_only_for_a_mac_and_needs_swiftc(monkeypatch, tmp_path):
+    # the system is set both ways, so on a real Mac nothing is ever built, signed or put in its keychain here
+    monkeypatch.setattr(build.platform, "system", lambda: "Linux")
     assert build.install(tmp_path) == "Jarvis.app is for a Mac only."
     monkeypatch.setattr(build.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(build.shutil, "which", lambda name: None)

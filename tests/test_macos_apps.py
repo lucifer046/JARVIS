@@ -226,7 +226,8 @@ def test_jarvis_starts_chrome_with_its_flags_on_a_mac(chrome, monkeypatch):
 
 
 def test_chrome_missing_on_a_mac_is_said(mac, monkeypatch, tmp_path):
-    monkeypatch.setenv("HOME", str(tmp_path / "nobody"))
+    # no Chrome anywhere (a real Mac, GitHub's too, may have one in /Applications)
+    monkeypatch.setattr(platform, "mac_browser", lambda browser="chrome": "")
     with pytest.raises(obu.Unavailable, match="isn't installed"):
         obu.launch("Default")
     assert web_ui.open_command("http://jarvis.localhost:8765/") == ["open", "http://jarvis.localhost:8765/"]
