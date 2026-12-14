@@ -327,16 +327,45 @@ def test_the_mail_line_names_important_mail_and_skips_meet_updates():
 
 def test_the_briefing_reads_each_chosen_profile(monkeypatch):
     from jarvis.actions import browser, routines, web_skills
+    from jarvis.browser import skills
 
     config.set_value("routines.mail_profiles", ["Work", "Study"])
     seen = []
-    monkeypatch.setattr(web_skills, "gmail_list", lambda url, profile: seen.append(profile) or
+    urls = set()
+    monkeypatch.setattr(web_skills, "gmail_list", lambda url, profile: urls.add(url) or seen.append(profile) or
                         (ROWS if profile == "Work" else ROWS[:1]))
     monkeypatch.setattr(browser, "_close", lambda args: "closed")
     text = routines.briefing()
     assert seen == ["Work", "Study"]
+    assert urls == {skills.BRIEF_UNREAD} and "-category%3Apromotions" in skills.BRIEF_UNREAD  # F438
     assert "Work mail: 1 important mail: Rekha Verma about Lab report due tomorrow." in text
     assert "Study mail: no important mail." in text
+
+
+# F437: Calendar's day page as it reads (made-up event): the header, the event's label and the hour grid
+DAY_PAGE = ("Monday, December 14, 2026, today, 2 events IST MON 14 1 all day event, Rahul Reading hour | Personal "
+            "All day, Reading hour | Personal, Rahul, Accepted, No location, June 10 – December 31, 2026 1 AM 2 AM "
+            "3 AM 4 AM 5 AM 6 AM 7 AM 8 AM")
+LABEL = "All day, Reading hour | Personal, Rahul, Accepted, No location, June 10 – December 31, 2026"
+
+
+def test_the_briefing_says_each_event_by_its_time_and_title_never_the_hour_grid(monkeypatch):
+    from jarvis.actions import browser, routines, web_skills
+    from jarvis.browser import skills
+
+    assert skills.calendar_event(LABEL) == "all day: Reading hour | Personal"
+    assert skills.calendar_event("10am to 11am, Lab, Rahul, Accepted, Room 4, December 14, 2026") == \
+        "10am to 11am: Lab"
+    head = "Your Personal calendar"
+    assert skills.calendar_line(head, [LABEL], DAY_PAGE) == "Your Personal calendar: all day: Reading hour | Personal."
+    fallback = skills.calendar_line(head, [], DAY_PAGE)  # Calendar changed its page: the text, without the grid
+    assert "1 AM" not in fallback and fallback.endswith("2026")
+    assert skills.calendar_line(head, [], "Monday, December 14, 2026, today, No events") == \
+        "Your Personal calendar: nothing on it today."
+    monkeypatch.setattr(web_skills, "calendar_day", lambda profile: ([LABEL, LABEL.replace("Reading", "Gym")], ""))
+    monkeypatch.setattr(browser, "_close", lambda args: "closed")
+    assert routines._chrome_calendar("Default").endswith(
+        "calendar: all day: Reading hour | Personal; all day: Gym hour | Personal.")
 
 
 # ---------- the old switches ----------

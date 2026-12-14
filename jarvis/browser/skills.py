@@ -49,6 +49,9 @@ PAGES = {  # site -> a page by name (no search words)
     "calendar": {"today": CALENDAR + "day", "week": CALENDAR + "week", "agenda": CALENDAR + "agenda"},
     "drive": {"recent": DRIVE + "recent", "home": DRIVE + "my-drive"},
 }
+# F438: the briefing's unread mail leaves out Gmail's Promotions and Social tabs (an offer Gmail marked important was
+# named in it); "read my unread mail" still reads them all
+BRIEF_UNREAD = GMAIL + "#search/is%3Aunread+-category%3Apromotions+-category%3Asocial"
 
 
 def search_url(site: str, query: str, sort: str = "") -> str:
@@ -237,6 +240,52 @@ def mail_text(mail: dict) -> str:
     cut = " […]" if len(body) > MAIL_LIMIT else ""
     return (f"From: {clean.get('from', '')} <{clean.get('email', '')}>\nDate: {clean.get('when', '')}\n"
             f"Subject: {clean.get('subject', '')}{more}\n\n{body[:MAIL_LIMIT]}{cut}")
+
+
+# ---------- the briefing's calendar line (F437) ----------
+
+# Each event on Calendar's day page once (an all-day event is drawn in two places), by its screen-reader label:
+# "All day, Reading hour, Rahul, Accepted, No location, December 14, 2026" or "10am to 11am, Lab, …".
+CALENDAR_EVENTS = """(() => {
+  const seen = new Set(), found = [];
+  for (const chip of document.querySelectorAll('[data-eventid]')) {
+    const id = chip.getAttribute('data-eventid');
+    const hidden = chip.querySelector('.XuJrye');
+    const label = (chip.getAttribute('aria-label') || (hidden && hidden.textContent) || chip.innerText || '').trim();
+    if (!label || seen.has(id)) continue;
+    seen.add(id);
+    found.push(label.replace(/\\s+/g, ' '));
+  }
+  return found;
+})()"""
+# two hour labels in a row ("1 AM 2 AM", "13:00 14:00"): the grid down the side of the day page, never an event
+_HOUR_GRID = re.compile(r"\b\d{1,2}(?: ?[AP]M|:00)\s+\d{1,2}(?: ?[AP]M|:00)\b", re.I)
+
+
+def calendar_event(label: str) -> str:
+    """An event's label as said in the briefing: its time and its title ("all day: Reading hour"); the rest of the
+    label (who made it, the answer, the place, the date) is left out."""
+    parts = [part.strip() for part in label.split(", ") if part.strip()]
+    if len(parts) >= 2 and (parts[0].lower() == "all day" or re.search(r"\d", parts[0])):
+        return f"{parts[0][:1].lower() + parts[0][1:]}: {parts[1]}"
+    return parts[0] if parts else ""
+
+
+def calendar_line(head: str, labels: list[str], text: str, limit: int = 5) -> str:
+    """'Your Work calendar: all day: Reading hour; 10am to 11am: Lab.' from the day page's events. Without any
+    (Calendar changed its page), its text with the hour grid left out, cut at a word, never mid-word."""
+    said = [event for label in labels if (event := calendar_event(label))]
+    if said:
+        more = f"; and {len(said) - limit} more" if len(said) > limit else ""
+        return f"{head}: " + "; ".join(said[:limit]) + more + "."
+    if re.search(r"\bno events\b", text, re.I):
+        return f"{head}: nothing on it today."
+    words = " ".join(text.split())
+    if grid := _HOUR_GRID.search(words):
+        words = words[:grid.start()].rstrip()
+    if len(words) > 200:
+        words = words[:200].rsplit(" ", 1)[0] + " …"
+    return f"{head}: {words}" if words else f"{head}: nothing on it today."
 
 
 # ---------- Gmail compose (F106) ----------

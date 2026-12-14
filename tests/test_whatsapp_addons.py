@@ -422,6 +422,35 @@ def test_a_realtime_check_uses_the_counts_it_has_and_never_scans_the_list(monkey
     assert "unread" not in Conv.whatsapp.asked and "read" in Conv.whatsapp.asked
 
 
+def test_a_realtime_look_skipped_again_and_again_is_logged_once(monkeypatch, caplog):
+    """F440 (315 lines while WhatsApp was closed): the same reason is logged once, and again after a look worked."""
+    import logging
+
+    from jarvis.whatsapp.channel import Unavailable
+    caplog.set_level(logging.INFO, logger="jarvis")
+    answers = [Unavailable("no page")] * 5 + [{"groups": []}] + [Unavailable("no page")] * 3
+
+    class Link:
+        async def request(self, cmd, args=None, timeout=0, open_if_needed=True):
+            if not answers:
+                raise asyncio.CancelledError  # the end of the test: the daemon's loop is cancelled like this
+            answer = answers.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+    class Conv:
+        whatsapp = Link()
+
+    monkeypatch.setattr(whatsapp, "REALTIME_EVERY_S", 0)
+    monkeypatch.setattr(whatsapp, "realtime_due", lambda conv, settings: True)
+    monkeypatch.setitem(whatsapp.SKIPPED, "why", "")
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(whatsapp.realtime_checks(Conv()))
+    skipped = [r for r in caplog.records if "real-time WhatsApp look skipped" in r.getMessage()]
+    assert len(skipped) == 2
+
+
 # ---------- found in the logs of 2026-11-21 evening (F111, F112) ----------
 
 TEAM_HEADS = "𝒁𝑪𝒔 × 𝑻𝒆𝒂𝒎 𝑯𝒆𝒂𝒅𝒔 • 𝟐𝟎𝟐𝟔–𝟐𝟕"

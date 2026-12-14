@@ -350,6 +350,7 @@ password (sudo). Jarvis itself can't run it, not even when asked. `jarvis uninst
 | WhatsApp isn't connected | WhatsApp → Setup: reload the WhatsApp tab; check the extension is on in `chrome://extensions`. |
 | **Load unpacked** opens no window | `jarvis doctor`: its file picker line says what is missing. Dragging the folder works too. |
 | The phone can't pair | phone access must be on; scan within 2 minutes; check the firewall (7e). "qrencode isn't installed": `sudo pacman -S qrencode` (a Mac: `brew install qrencode`). |
+| The clock is hours off after Windows (dual boot) | Windows keeps the hardware clock in local time; make it keep UTC: [manual → Troubleshooting](docs/USER-MANUAL.md#18-troubleshooting). |
 | The phone works only at home | That is normal without Tailscale (it is optional). For mobile data: Tailscale on both, same account, both on (`tailscale status` lists the phone). |
 
 More: [User manual → Troubleshooting](docs/USER-MANUAL.md#18-troubleshooting).

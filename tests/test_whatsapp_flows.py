@@ -496,6 +496,7 @@ def test_whatsapp_opens_at_start_on_the_first_empty_far_workspace(monkeypatch):
     from jarvis.core import config
     from jarvis.hands import hyprland
     from jarvis.services import whatsapp_window
+    from jarvis.whatsapp.channel import Unavailable
 
     submitted = []
 
@@ -524,8 +525,20 @@ def test_whatsapp_opens_at_start_on_the_first_empty_far_workspace(monkeypatch):
                     "workspace": {"name": "3"}, "mapped": True})
     assert asyncio.run(whatsapp_window.open_at_start(Conv())) == "already open"  # never moved
     clients.pop()
-    Conv.whatsapp = type("Link", (), {"connected": True})()
+    class Link:
+        connected, page = True, True
+
+        async def request(self, cmd, args=None, timeout=10, open_if_needed=True):
+            assert cmd == "fresh" and not open_if_needed  # F440: a read-only look that never opens the app
+            if not self.page:
+                raise Unavailable("WhatsApp isn't open (not opened for background work)")
+            return {"groups": []}
+
+    Conv.whatsapp = Link()
     assert asyncio.run(whatsapp_window.open_at_start(Conv())) == "already connected"
+    Conv.whatsapp.page = False  # F440: the extension connected from Chrome, but no WhatsApp page is open
+    assert asyncio.run(whatsapp_window.open_at_start(Conv())).startswith("WhatsApp is open")
+    submitted.pop()
     assert asyncio.run(whatsapp_window.open_at_start(Conv(), page_missing=True)).startswith("WhatsApp is open")
     submitted.pop()  # F376: connected, but the extension found no WhatsApp page
     Conv.whatsapp = None

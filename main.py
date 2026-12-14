@@ -327,14 +327,23 @@ def stall_report(thread_id: int, since_s: float) -> str:
     return f"event loop stalled for {since_s * 1000:.0f} ms so far; it is in:\n{stack.rstrip()}"
 
 
+def waiting(thread_id: int) -> bool:
+    """Is the loop thread waiting in its selector (idle, not blocked)? F441: around a suspend the heartbeat looks
+    seconds old while the loop only waits in select/poll, and that was logged as a stall."""
+    frame = sys._current_frames().get(thread_id)
+    return frame is not None and frame.f_code.co_filename.endswith("selectors.py")
+
+
 def watch_stalls(thread_id: int, stop) -> None:
-    """Thread body: every 100 ms, compare the heartbeat with the clock; log the stack once per stall."""
+    """Thread body: every 100 ms, compare the heartbeat with the clock; log the stack once per stall (never while
+    the loop only waits for something to do, F441)."""
     dumped = 0.0
     while not stop.wait(0.1):
         beat = BEAT["at"]
         if beat and beat != dumped and time.monotonic() - beat > STALL_DUMP_MS / 1000:
             dumped = beat
-            logger.warning(stall_report(thread_id, time.monotonic() - beat))
+            if not waiting(thread_id):
+                logger.warning(stall_report(thread_id, time.monotonic() - beat))
 
 
 STEP_LIMIT_S = 10.0  # F199: no part may hold up the stop longer than this (systemd kills Jarvis at 90 s)

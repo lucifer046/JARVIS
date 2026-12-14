@@ -628,7 +628,8 @@ When today's study is behind your goal (2 hours by 22:00 by default), Jarvis off
 Off until you turn it on (Your day, or `routines.proactive`). Then Jarvis brings up, in its own voice: a
 morning greeting with the briefing, "welcome back" with what came in, a break after 90 minutes, a note after 1 AM,
 an offer after the same thing fails three times, battery, disk and heat warnings, deadlines, coding agents waiting,
-habits (*"you usually open WhatsApp around this time"*) and a weekly review. Each kind can be turned off on its own.
+habits (*"you usually open WhatsApp around this time"*), your usual morning setup (only when your first time at the
+PC that day begins before 2 PM) and a weekly review. Each kind can be turned off on its own.
 
 - *"Not now"* right after one quiets that kind for the day.
 - During a real call (Meet, Zoom, Teams, Discord, or a call app on the mic) it keeps quiet and tells you afterwards
@@ -638,8 +639,10 @@ habits (*"you usually open WhatsApp around this time"*) and a weekly review. Eac
 
 - *"good morning"* / *"brief me"*: date, today's and tomorrow's saved events, timers, battery; today's calendar
   events and the important unread mail of the Chrome profiles you pick (Settings → Day). Only mail that matters is
-  named; Meet updates, attendance sheets, recordings and newsletters are skipped. It also runs by itself at 09:00
-  (`routines.briefing_at`).
+  named; Meet updates, attendance sheets, recordings, newsletters and Gmail's Promotions and Social tabs are skipped.
+  It also runs by itself at 09:00 (`routines.briefing_at`), within two hours of that time: missed by more (the PC
+  was off), it waits for tomorrow, and a restart never says it twice. The calendar part says each event's time and
+  title.
 - *"wrap up my day"*: today's numbers and how tomorrow starts, by itself at 22:30 (`routines.wrapup_at`; `"off"` =
   only when asked).
 
@@ -1026,6 +1029,7 @@ the safety gate stay on the laptop.
 | Screen sharing gets stuck | `python run.py share trace` shows where; *"set up screen sharing"* once if you haven't. |
 | WhatsApp doesn't answer | `python usertests/whatsapp.py --health`. |
 | Phone: "A call is using your mic" | Android gives the mic to a call. Type instead, or speak to the PC. |
+| The time is hours off after using Windows (dual boot), and the morning briefing came at night | Windows keeps the PC's hardware clock in local time. In Windows, as administrator: `reg add "HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation" /v RealTimeIsUniversal /d 1 /t REG_DWORD /f`, then restart. Jarvis no longer says a briefing more than two hours late either way. |
 | Phone can't connect away from home | Normal without Tailscale (it is optional). For away from home, Tailscale must be on, on both the PC and the phone, with the same account. |
 | Phone page: "qrencode isn't installed" | `sudo pacman -S qrencode` (a Mac: `brew install qrencode`, or let the next update install it), then **Pair a phone** again. |
 | Mac: "how many apps are open?" | Jarvis counts the apps in the Dock and their windows (minimised ones, and those on another desktop when Screen Recording is on). |

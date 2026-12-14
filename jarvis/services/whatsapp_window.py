@@ -18,6 +18,7 @@ from jarvis.core import config
 from jarvis.hands import desktop
 from jarvis.hands import tools as hand_tools
 from jarvis.whatsapp import community
+from jarvis.whatsapp.channel import Unavailable
 
 
 def whatsapp_window_open() -> bool:
@@ -66,7 +67,8 @@ async def open_at_start(conv, page_missing: bool = False) -> str:
     # F244 (owner, 11-30): with "Watch my groups" off nothing checks by itself, so there is no reason to open it
     if not settings["periodic"].get("enabled"):
         return "watch my groups is off"
-    if conv.whatsapp is not None and conv.whatsapp.connected and not page_missing:  # already open (a tab, say)
+    # already open (a tab, say); F440: the extension connects from Chrome with no WhatsApp page too, so it is asked
+    if conv.whatsapp is not None and conv.whatsapp.connected and not page_missing and await has_page(conv.whatsapp):
         return "already connected"
     try:
         if await asyncio.to_thread(whatsapp_window_open):
@@ -77,6 +79,18 @@ async def open_at_start(conv, page_missing: bool = False) -> str:
     outcome = await conv.gate.submit(Action("app.open", {"name": "WhatsApp", "workspace": where, "quiet": True},
                                             "whatsapp"))
     return outcome.message if outcome.status == "done" else f"{outcome.status}: {outcome.message}"
+
+
+async def has_page(link) -> bool:
+    """F440: has the connected extension a WhatsApp page? Asked with the read-only `fresh`, which never opens the app;
+    only "WhatsApp isn't open" (Unavailable) means no page. Still loading or slow still means a page is there."""
+    try:
+        await link.request("fresh", timeout=10, open_if_needed=False)
+    except Unavailable:
+        return False
+    except Exception:  # loading, slow, a changed page: there is a page, so nothing is opened over it
+        return True
+    return True
 
 
 # F376: wait this long after WhatsApp was found gone (F38: reopened seconds after the owner closed it, many times,

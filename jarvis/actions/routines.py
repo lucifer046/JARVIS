@@ -179,16 +179,18 @@ def _calendar_lines() -> list[str]:
 
 
 def _chrome_calendar(profile: str) -> str:
-    """'Your Work calendar: …' from Chrome's Calendar day page in that profile, or why not."""
+    """'Your Work calendar: all day: Reading hour; 10am to 11am: Lab.' from Chrome's Calendar day page in that
+    profile, or why not. F437: the events' time and title only, never the page's header or hour grid."""
     from jarvis.actions import browser, web_skills
+    from jarvis.browser import skills
 
     name = calendar.profile_label(profile) or "default"
     try:
-        text = web_skills._page({"site": "calendar", "name": "today", "profile": profile})
+        labels, text = web_skills.calendar_day(profile)
         browser._close({})
     except Exception as error:  # the browser may be closed: the briefing still goes on
         return f"I couldn't read your {name} calendar ({str(error)[:60]})."
-    return f"Your {name} calendar: " + " ".join(text.split())[:240]
+    return skills.calendar_line(f"Your {name} calendar", labels, text)
 
 
 def _mail_line(profile: str) -> str:
@@ -198,7 +200,7 @@ def _mail_line(profile: str) -> str:
 
     name = calendar.profile_label(profile) or profile
     try:
-        rows = web_skills.gmail_list(skills.page_url("gmail", "unread"), profile)
+        rows = web_skills.gmail_list(skills.BRIEF_UNREAD, profile)  # F438: not the Promotions and Social tabs
         browser._close({})
     except Exception as error:  # the browser may be closed, or the profile has no Open Browser Use
         return f"I couldn't read the {name} mail ({str(error)[:60]})."
