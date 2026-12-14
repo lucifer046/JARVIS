@@ -512,6 +512,9 @@ def realtime_due(conv, settings: dict) -> bool:
     return not (conv.listener.listening or (conv.turn is not None and not conv.turn.done()))
 
 
+SKIPPED = {"why": ""}  # F440: the last reason a real-time look was skipped (logged once per reason)
+
+
 async def realtime_checks(conv) -> None:
     """D131, runs for the daemon's life: every REALTIME_EVERY_S look at the chat list's top rows (no scrolling);
     an auto group with news that has been quiet about a minute is checked like a periodic check (auto replies
@@ -534,9 +537,15 @@ async def realtime_checks(conv) -> None:
                 RUNNING["task"] = asyncio.create_task(_in_background(conv, check(conv, counts=counts), periodic=True))
                 RUNNING["periodic"] = True
         except (Unavailable, RuntimeError, TimeoutError, LookupError) as error:
-            logger.info("real-time WhatsApp look skipped (%s)", type(error).__name__)
+            # F440: said when the reason changes, not every REALTIME_EVERY_S (315 lines while WhatsApp was closed)
+            if SKIPPED["why"] != type(error).__name__:
+                SKIPPED["why"] = type(error).__name__
+                logger.info("real-time WhatsApp look skipped (%s); said again only when that changes", SKIPPED["why"])
+            continue
         except Exception:  # never stop the daemon's loop
             logger.exception("real-time WhatsApp look failed")
+            continue
+        SKIPPED["why"] = ""  # a look went through: the next skip is said again
 
 
 async def say(conv, text: str) -> bool:

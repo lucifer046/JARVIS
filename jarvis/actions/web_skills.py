@@ -102,6 +102,18 @@ def _page(args: dict) -> str:
     return opened
 
 
+def calendar_day(profile: str | None = None) -> tuple[list[str], str]:
+    """F437, for the briefing: (each event's label on Calendar's day page, the page's text), opened in `profile`.
+    The text is only the fallback for when Calendar no longer marks its events the way CALENDAR_EVENTS reads them."""
+    browser._open({"url": skills.page_url("calendar", "today"), **({"profile": profile} if profile else {})})
+    profile_id, tab = browser.CURRENT["profile"], browser.CURRENT["tab"]
+    time.sleep(1.0)  # Calendar draws its events after the load event too
+    labels = obu.evaluate(profile_id, tab, skills.CALENDAR_EVENTS)
+    text = obu.evaluate(profile_id, tab, "(document.querySelector('[role=main]') || document.body).innerText") or ""
+    found = [page.clean_text(str(label)) for label in labels if str(label).strip()] if isinstance(labels, list) else []
+    return found, page.clean_text(str(text))
+
+
 def gmail_list(url: str, profile_words: str | None = None) -> list[dict]:
     """Open a Gmail list (inbox, unread …) in a profile and read its rows once Gmail has drawn them. Used by web.page
     and by the briefing's mail (v1.41: one call per profile)."""

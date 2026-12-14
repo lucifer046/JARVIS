@@ -17,6 +17,7 @@
       <tr><th>Mac: slow speech with pauses</th><td>Turn off Low Power Mode (System Settings → Battery), or set the voice to Fast in Settings.</td></tr>
       <tr><th>Mac: Jarvis can't start or type into Claude Code</th><td>Allow Jarvis to control Terminal when macOS asks (System Settings → Privacy &amp; Security → Automation).</td></tr>
       <tr><th>The phone works only at home</th><td>Normal without Tailscale, which is optional. For mobile data: Tailscale on both, same account, both on: <code>tailscale status</code> lists the phone.</td></tr>
+      <tr><th>The clock is hours off after Windows (dual boot)</th><td>Windows keeps the hardware clock in local time: set it to keep UTC, as the <RouterLink to="/docs/user-manual#18-troubleshooting">user manual</RouterLink> shows.</td></tr>
     </table>
   </div>
   <p class="more">More in the <RouterLink to="/docs/user-manual#18-troubleshooting">user manual</RouterLink>,

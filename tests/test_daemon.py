@@ -160,6 +160,25 @@ def test_a_stall_logs_where_the_event_loop_is_stuck(caplog, monkeypatch):
     assert len(dumps) == 1 and "slow_blocking_part" in dumps[0]
 
 
+def test_a_loop_waiting_in_its_selector_is_not_a_stall(caplog, monkeypatch):
+    """F441 (12-01 12:00:09, 2794 ms, a second before "system woke up"): a loop that only waits in select/poll is
+    idle, not stuck, so nothing is logged."""
+    import selectors
+    import threading
+    import time
+
+    monkeypatch.setattr(main, "BEAT", {"at": 0.0})
+    stop = threading.Event()
+    watcher = threading.Thread(target=main.watch_stalls, args=(threading.get_ident(), stop), daemon=True)
+    watcher.start()
+    with caplog.at_level("WARNING", logger="jarvis.daemon"), selectors.DefaultSelector() as idle:
+        main.BEAT["at"] = time.monotonic()
+        idle.select(timeout=0.8)  # the event loop waiting for its next event
+    stop.set()
+    watcher.join(1)
+    assert not [r for r in caplog.records if "stalled" in r.getMessage()]
+
+
 def test_the_chosen_safety_level_survives_a_restart():
     """D150 (owner's choice 2026-11-21, replaces D128's reset): "free" stays free after a restart, like any level.
     The level is only in config.toml, and nothing at start writes it any more."""

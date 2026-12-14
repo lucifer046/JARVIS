@@ -6,6 +6,96 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER AND THE LOG, 2026-12-14 21:36-21:48 (the briefing at night) and the log of 12-01 to 12-14
+
+The owner opened the laptop in the evening and Jarvis read the morning briefing. Checked against the log, the journal
+and the code. Names, events and mails below are made up. F436-F443 fixed 2026-12-14 (tests named in each); F444
+deferred. Not bugs, from the same read: Claude's sign-in had expired (`claude auth login`), the IDE counted as "other"
+(work is the Work profile, D183), Super+A pressed to silence nudges, and the small-capital letters (fixed by F322).
+
+### F436 — The 09:00 briefing was said at 21:38 after a boot with a wrong clock · fixed 2026-12-14
+- **Seen:** 2026-12-14. The PC came back from Windows (dual boot); Windows keeps the hardware clock in local time, so
+  Linux started at 03:06 on the 15th, 5 h 30 min ahead, and NTP set it back to 21:36 a second after Jarvis started
+  (the log says "the system clock moved by -19800 s"). At 21:38 Jarvis said "Good evening… It's Monday 14 December,
+  21:37…" with the whole morning briefing. The daily backup also ran twice that day (19:54 and 21:38).
+- **Cause:** `services/routines.run` marks a routine whose time has passed as done once, at start, from the clock it
+  reads then ("03:06" is before "09:00", so nothing was marked). Once the clock was right, `due()` saw 21:38 ≥ 09:00
+  and said it. The done dates (and the backup's) live only in memory, so every restart forgets them.
+- **What changed (D310):** a routine is due only within `LATE_S` (2 hours) after its time, judged on every tick by
+  the current clock; the day it was said is kept in `~/.jarvis/data/routines-done.json`, so a restart never repeats
+  it, and the start-time guess is gone. The backup runs when today's backup folder doesn't exist yet. The clock
+  itself is Windows' doing: README and the manual's troubleshooting say how to make Windows keep UTC.
+- **Test:** a briefing at 09:00 is due at 09:01 and 10:59, not at 21:38; a restart after it was said doesn't say it
+  again; the backup runs once a day across a restart.
+
+### F437 — The briefing read the calendar page aloud, hour grid and all · fixed 2026-12-14
+- **Seen:** same briefing: "Your Personal calendar: Monday, December 14, 2026, today, 2 events IST MON 14 1 all day
+  event, Rahul Reading hour | Personal All day, … June 10 – December 31, 2026 1 AM 2 AM 3 AM 4 AM 5 AM 6 AM 7".
+- **Cause:** `actions/routines._chrome_calendar` read the day page's whole text (the header, the event's screen-reader
+  label and the hour labels down the side) and cut it at 240 characters, mid-word.
+- **What changed:** read the events themselves (each `[data-eventid]` chip's label, once per event) and say each as
+  its time and title ("all day: Reading hour"); an empty day is "nothing on it". When no chip is found, the page text
+  is used without the header and the hour grid, cut at a word. The script's selectors are a first guess at Calendar's page: if the next
+  briefing still reads the page text, look at a chip in Chrome's inspector.
+- **Test:** the made-up page text above gives "all day: Reading hour | Personal"; the fallback has no "1 AM 2 AM".
+
+### F438 — A promotional mail was named as important in the briefing · fixed 2026-12-14
+- **Seen:** same briefing: "2 important mails: … ; a link-in-bio service about It's nice to keep more of what you
+  earn".
+- **Cause:** the briefing reads Gmail's `is:unread` list, which has Promotions and Social too; Gmail had marked the
+  offer important, and `mail_rank` trusts that mark.
+- **What changed:** the briefing's mail line reads `is:unread -category:promotions -category:social` (the inbox's
+  Primary and Updates). Asking for unread mail by voice is unchanged. If the offer was in Updates, "never tell me
+  about <sender>" still silences it.
+- **Test:** the briefing asks Gmail for that list.
+
+### F439 — "Your usual morning" setup was offered at 19:54 · fixed 2026-12-14
+- **Seen:** 2026-12-14 19:54, the first look at the PC that day after a night's rest: "Sir, you usually start with
+  … Shall I set that up?" in the evening.
+- **Cause:** `suggest.morning_of` makes any first look after a rest a morning, from 05:00 with no end.
+- **What changed (D310):** a morning starts before `MORNING_UNTIL` (14:00). A first look later than that is not a morning: no
+  steps kept, nothing offered.
+- **Test:** a first look at 19:54 after a rest is not a morning; 08:30 still is.
+
+### F440 — WhatsApp "already connected" at start with no WhatsApp open, then a skip logged every 30 s · fixed 2026-12-14
+- **Seen:** 2026-12-14 21:37 "WhatsApp at start: already connected", then "real-time WhatsApp look skipped
+  (Unavailable)" every 30 s (315 such lines in the log), until F376's reopen opened it at 21:42 ("WhatsApp was
+  closed while watching").
+- **Cause:** the extension connects from Chrome without a WhatsApp page, and `open_at_start` took the connection
+  alone as WhatsApp open. `realtime_checks` logs every skip.
+- **What changed:** at start a connected extension is asked once (the read-only `fresh`, never opening anything)
+  whether it has a page; no page = open WhatsApp as usual. A skip is logged when its reason changes, not every time.
+- **Test:** a connected extension with no page gets WhatsApp opened at start; ten skips in a row log one line.
+
+### F441 — A "stall" was logged right after a wake from sleep, with the loop idle · fixed 2026-12-14
+- **Seen:** 12-01 12:00:09 (2794 ms) and 12-02 22:05:10 (2070 ms), both a second before "system woke up"; the
+  stack ends in `selectors.poll`, which is the loop waiting, not blocked.
+- **Cause:** while the system freezes for sleep, the watcher thread's clock still runs for a moment, so the
+  heartbeat looks late.
+- **What changed:** `watch_stalls` logs nothing when the loop thread is waiting in `selectors` (idle).
+- **Test:** a loop thread waiting in a selector is not reported; a busy one still is.
+
+### F442 — The same USB keyboard was announced as new after every restart · fixed 2026-12-14
+- **Seen:** "A new USB device was plugged in, sir: Gaming Keyboard." on 11-30, 12-11 and 12-14 19:54.
+- **Cause:** the devices seen are kept in memory only, so a device plugged in after a restart of Jarvis is "new"
+  again.
+- **What changed:** the devices seen are kept in `~/.jarvis/data/usb-seen.json` (vendor, product and serial ids
+  only); only a device never seen on this PC is announced.
+- **Test:** a device seen before a restart is not announced after it.
+
+### F443 — "Tailscale is not running" logged again on later binds · fixed 2026-12-14
+- **Seen:** 27 times in the log, also when the phone listener bound the Tailscale address a minute later.
+- **Cause:** `PhoneServer.bind` (every minute) logs it whenever Tailscale is down, not when that changes.
+- **What changed:** said once when Tailscale goes down (or is down at start), with "yet" wording; nothing while
+  it stays down.
+- **Test:** three binds with Tailscale down log one line.
+
+### F444 — Short event-loop blocks (50-390 ms) are logged hundreds of times · deferred
+- **Seen:** 353 "event loop was blocked" lines from 12-01 to 12-14, median 71 ms, at most 387 ms; the lines before
+  them show no one source (held messages, WhatsApp checks, settings changes, the study judge).
+- **Why deferred:** no single cause is in the log; finding it needs a profile of a normal day (py-spy) first. None is
+  near the stall size that was felt (F7, F92).
+
 ## FROM THE SECOND MAC RUN, 2026-12-12 22:24-22:53 (v1.45; a MacBook, macOS (Darwin 25.6), `main` at 2fea2c3)
 
 Found by the tester's report (the logs, `audit.jsonl`, `turns.jsonl`, `jarvis doctor`, the test suite) and checked

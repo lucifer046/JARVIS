@@ -39,8 +39,9 @@ Part 7, Jarvis's own health (kind `health`):
 A part of Jarvis restarting by itself is not said: nothing in Jarvis restarts its parts and counts it yet.
 
 Part 8, the security watch (kind `security`), each read only:
-  usb      a USB device not seen before (by vendor, product and serial, so one that comes back after a suspend is
-           not new): "A new USB device was plugged in, sir: Ultra Fit." Urgent while you are away (phone title).
+  usb      a USB device not seen before (by vendor, product and serial, so one that comes back after a suspend or a
+           restart is not new; the ids seen are kept in ~/.jarvis/data/usb-seen.json, F442): "A new USB device was
+           plugged in, sir: Ultra Fit." Urgent while you are away (phone title).
   unlocks  while you are away, the journal's failed unlocks of the lock screen (pam_unix(hyprlock:auth) failures)
            since you left, every NET_EVERY_S: "Someone tried to unlock the PC twice while you were away, sir."
            (urgent; the phone gets "Jarvis has an alert")
@@ -52,6 +53,7 @@ Security updates are not said: Arch's update list doesn't mark which updates are
 """
 
 import asyncio
+import json
 import os
 import re
 import socket
@@ -62,7 +64,7 @@ from pathlib import Path
 
 from jarvis.actions import agents, files, routines, sysadmin
 from jarvis.brain import orchestrator
-from jarvis.core import config, log
+from jarvis.core import config, log, paths
 from jarvis.hands import codex_sessions, coding_agents, tools
 from jarvis.services import coding, delivery
 
@@ -379,6 +381,25 @@ def usb_devices() -> dict[str, str]:
     return found
 
 
+def _usb_file() -> Path:
+    """~/.jarvis/data/usb-seen.json: the vendor:product:serial ids of the USB devices seen on this PC (no names)."""
+    return paths.folder("data") / "usb-seen.json"
+
+
+def usb_seen() -> set[str]:
+    """The USB devices seen before (F442: a keyboard plugged in after a restart was "new" every time)."""
+    try:
+        found = json.loads(_usb_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    return {str(key) for key in found} if isinstance(found, list) else set()
+
+
+def remember_usb(keys: set[str]) -> None:
+    """Keep the devices seen, so a restart of Jarvis doesn't call them new again."""
+    paths.write_text_atomic(_usb_file(), json.dumps(sorted(keys)))
+
+
 def failed_unlocks(since: float) -> int:
     """Failed unlocks of the lock screen in the journal since `since` (read only; 0 when it can't be read)."""
     try:
@@ -412,9 +433,12 @@ async def security_check(conv, away: bool, now: float | None = None) -> None:
     loop = asyncio.get_running_loop()
     devices = await loop.run_in_executor(None, usb_devices)
     if SECURITY["usb"] is None:
-        SECURITY["usb"] = set(devices)
+        # what is plugged in at the first look, and (F442) every device seen on this PC before a restart
+        SECURITY["usb"] = set(devices) | usb_seen()
+        remember_usb(SECURITY["usb"])
     for key in sorted(set(devices) - SECURITY["usb"]):
         SECURITY["usb"].add(key)  # known from now on, even after it is unplugged
+        remember_usb(SECURITY["usb"])
         await delivery.deliver(conv, delivery.Item(
             "security", f"A new USB device was plugged in, sir: {devices[key]}.", "urgent" if away else "normal",
             brief=f"a new USB device was plugged in ({devices[key]})", phone=delivery.ALERT_TITLE,

@@ -247,3 +247,18 @@ def test_a_new_inbox_item_reaches_an_open_app_live(inbox):
     for link in (mine, other):  # every phone connected gets it
         message = json.loads(link.out.get_nowait())
         assert message["event"] == "inbox" and message["item"]["title"] == "Reminder"
+
+
+def test_tailscale_down_is_logged_once_not_at_every_bind(monkeypatch, caplog):
+    """F443 (27 lines in the log): rebind_loop binds every minute; Tailscale staying down is said once."""
+    import logging
+
+    from jarvis.ipc import devices
+    from jarvis.ipc.phone import PhoneServer
+
+    caplog.set_level(logging.INFO, logger="jarvis")
+    monkeypatch.setattr(devices, "addresses", lambda: {"lan": None, "tailscale": None})
+    server = PhoneServer({}, None, lambda: {}, None)
+    for _ in range(3):
+        asyncio.run(server.bind())
+    assert len([r for r in caplog.records if "Tailscale isn't up" in r.getMessage()]) == 1

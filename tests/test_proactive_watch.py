@@ -352,6 +352,22 @@ def test_a_new_usb_device_is_said_and_a_known_one_coming_back_is_not(machine):
     assert len(conv.said) == 1
 
 
+def test_a_usb_device_seen_before_a_restart_is_not_new_after_it(machine):
+    """F442: the same keyboard was announced after every restart of Jarvis (11-30, 12-11, 12-14)."""
+    import shutil
+    conv = Conv()
+    secure(conv)
+    plug("Gaming Keyboard", vendor="1a2c", product="0e24", serial="")
+    secure(conv)
+    assert conv.said == ["A new USB device was plugged in, sir: Gaming Keyboard."]
+    shutil.rmtree(watch_jobs.USB / "2-1")
+    watch_jobs.SECURITY.update(usb=None)  # Jarvis restarts, then the keyboard is plugged in again
+    secure(conv)
+    plug("Gaming Keyboard", vendor="1a2c", product="0e24", serial="", folder="2-3")
+    secure(conv)
+    assert len(conv.said) == 1
+
+
 def test_a_usb_device_while_you_are_away_is_urgent_and_reaches_the_phone(machine):
     conv = Conv()
     secure(conv, away=True)

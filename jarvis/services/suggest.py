@@ -5,9 +5,9 @@ Part 19 (an error on screen) is its own file, services/screen_errors.py; this fi
     suggest.answered(token)                 # proactive's bus listener: you said yes to a question
     suggest.habit_key(seen), app_words(key) # what an app is called (D186's habits use them too)
 
-Part 17, morning setup (kind `routine`). The first hour at the PC from 05:00 is your morning: what came to the front
-in it (an app, a Chrome profile, WhatsApp) and the coding agents that started, each with its workspace, in order,
-(only after a fresh start: up all night and still at it at five is not a morning),
+Part 17, morning setup (kind `routine`). The first hour at the PC from 05:00 (begun before 14:00, F439) is your
+morning: what came to the front in it (an app, a Chrome profile, WhatsApp) and the coding agents that started, each
+with its workspace, in order (only after a fresh start: up all night and still at it at five is not a morning),
 is kept in ~/.jarvis/data/mornings.json (keys and workspace numbers only, 21 days). A step on at least
 ROUTINE_DAYS of the last 14 mornings (and on half of them) is part of your routine; two or more such steps make a
 group. In the first quarter hour of a morning, after the greeting, when you are free and haven't opened them
@@ -81,6 +81,7 @@ def app_words(key: str) -> str:
 # ---------- part 17: the mornings, kept ----------
 
 MORNING_FROM = 5  # a morning starts at your first look at the PC from 05:00 (the greeting's hour)
+MORNING_UNTIL = 14  # F439 (D310): ... and before 14:00; a first look in the evening is not a morning (no setup offer)
 MORNING_S = 3600  # ... and what comes to the front in its first hour is kept
 OFFER_WITHIN_S = 15 * 60  # the setup is offered only in the first quarter hour (later you've done it yourself)
 KEEP_DAYS, LOOK_DAYS = 21, 14  # mornings kept; mornings learned from
@@ -131,11 +132,12 @@ def _step_key(seen: day.Seen) -> str:
 
 
 def morning_of(now: float) -> dict | None:
-    """This morning's record while its first hour lasts (started at your first look from 05:00); None otherwise."""
+    """This morning's record while its first hour lasts (started at your first look from 05:00 and before 14:00);
+    None otherwise."""
     today = date.fromtimestamp(now).isoformat()
     morning = load()["days"].get(today)
     if morning is None:
-        fresh = datetime.fromtimestamp(now).hour >= MORNING_FROM and _fresh_start()
+        fresh = MORNING_FROM <= datetime.fromtimestamp(now).hour < MORNING_UNTIL and _fresh_start()
         return {"start": round(now), "steps": [], "new": True} if fresh else None
     return morning if now - morning["start"] <= MORNING_S else None
 

@@ -90,6 +90,32 @@ def test_a_routine_is_due_once_a_day_after_its_time():
     assert config.clock("routines.wrapup_at") == "" and not scheduler.due("routines.wrapup_at", later, {})
 
 
+def test_a_routine_missed_by_more_than_two_hours_waits_for_tomorrow():
+    """F436: a 09:00 briefing is due until 11:00; at 21:38 (a boot whose clock was set right afterwards) it isn't."""
+    config.set_value("routines.briefing_at", "09:00")
+
+    def at(clock: str) -> time.struct_time:
+        return time.strptime(f"2026-12-14 {clock}", "%Y-%m-%d %H:%M")
+    assert scheduler.due("routines.briefing_at", at("10:59"), {})
+    assert scheduler.due("routines.briefing_at", at("11:00"), {})
+    assert not scheduler.due("routines.briefing_at", at("11:01"), {})
+    assert not scheduler.due("routines.briefing_at", at("21:38"), {})
+    assert not scheduler.due("routines.briefing_at", at("03:06"), {})  # the wrong clock at the start
+
+
+def test_a_restart_never_says_a_routine_twice_or_backs_up_twice():
+    """F436: the day a routine was said and today's backup outlive a restart of Jarvis."""
+    config.set_value("routines.briefing_at", "09:00")
+    now = time.strptime("2026-12-14 09:01", "%Y-%m-%d %H:%M")
+    done = scheduler.load_done()
+    assert done == {} and scheduler.due("routines.briefing_at", now, done)
+    scheduler.save_done(done)
+    assert not scheduler.due("routines.briefing_at", now, scheduler.load_done())  # after a restart
+    assert not scheduler.backed_up_today(now)
+    (paths.folder("backups") / "2026-12-14").mkdir()
+    assert scheduler.backed_up_today(now)
+
+
 @pytest.mark.parametrize("said, hint", [("ugh it's still not working", "frustrated"),
                                         ("WHY IS THIS SO SLOW", "frustrated"), ("quick, open chrome", "hurry"),
                                         ("open chrome", "")])

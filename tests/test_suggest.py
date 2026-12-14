@@ -98,6 +98,15 @@ def test_before_five_or_after_an_all_nighter_is_not_a_morning():
     assert suggest.morning_of(at(8, 5)) is not None
 
 
+def test_a_first_look_in_the_evening_is_not_a_morning():
+    """F439: up past midnight, a long rest, then the first look at 19:54: no morning, so no setup offer."""
+    day.forget_loaded()
+    day.today()["active_from"] = at(0, 0)
+    day.today()["rests"] = [[at(1, 30), at(19, 54)]]
+    assert suggest.morning_of(at(19, 54)) is None
+    assert suggest.morning_of(at(13, 59)) is not None  # a late morning still is one
+
+
 # ---------- the offers ----------
 
 @pytest.fixture

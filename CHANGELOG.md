@@ -5,6 +5,19 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 
 ## [Unreleased]
 
+### Fixed
+- **The morning briefing at night:** a briefing (or wrap-up) is said only within two hours of its time and never
+  twice after a restart. A PC that came back from Windows with its clock hours off got the 09:00 briefing at 21:38.
+  The daily backup no longer runs twice after a restart.
+- **The briefing's calendar** says each event's time and title (*"all day: Reading hour"*) instead of reading the
+  Calendar page aloud, hour labels and all. Its mail leaves out Gmail's Promotions and Social tabs.
+- **"You usually start with …"** is offered only when your first time at the PC begins before 2 PM, not in the
+  evening.
+- **WhatsApp at start** is opened when Chrome's extension is connected but no WhatsApp page is open (it waited five
+  minutes before). The log no longer repeats the same skipped look every 30 seconds.
+- A USB device seen before a restart of Jarvis is no longer announced as new after it.
+- The log no longer reports a stall while Jarvis waits idle around a sleep, and says "Tailscale isn't up" once.
+
 ## [0.1.45] - 2026-12-13
 
 ### Fixed

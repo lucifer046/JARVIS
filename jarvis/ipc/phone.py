@@ -112,6 +112,7 @@ class PhoneServer:
         self.viewing: dict[str, float] = {}  # device id -> until when it may see the screen (phone_files.py)
         self.claim_n = 0  # counts claims of the voice: a late release from an older turn can't undo a newer one
         self.loop: asyncio.AbstractEventLoop | None = None
+        self.tailscale_down = False  # F443: "Tailscale isn't up" is logged when that starts, not at every bind
 
     # ---------- the app ----------
 
@@ -187,8 +188,10 @@ class PhoneServer:
             await site.start()
             self.sites[ip] = site
             logger.info("phone listener on https://%s:%s", ip, config.get("phone.port"))
-        if not found["tailscale"]:
-            logger.info("Tailscale is not running: phones can reach Jarvis on this Wi-Fi only")
+        if not found["tailscale"] and not self.tailscale_down:
+            # often only "not yet" at login: rebind_loop looks again every minute and logs the address it binds
+            logger.info("Tailscale isn't up (yet): phones can reach Jarvis on this Wi-Fi only until it is")
+        self.tailscale_down = not found["tailscale"]
 
     async def rebind_loop(self) -> None:
         """Every minute: follow address changes (Tailscale up or down, another Wi-Fi)."""
