@@ -110,6 +110,7 @@ usertests/whatsapp.py           hand-run checks;  tests/test_whatsapp.py + a fak
 |---|---|---|
 | `list_communities` | the communities the owner is in | list not empty |
 | `list_groups(community)` | the groups in it the owner has joined (+ which one is announcements) | community open |
+| `list_chats()` | the owner's groups in no community (standalone groups, v1.46, D312), `{chats: [{name, kind: "group"}], scanned}`: WhatsApp's own "Groups" filter is pressed while the list is scanned, rows with a community label and rows named like a community (its announcements group) are left out, and the filter that was on before is put back, also after a failure. People never appear. No Groups filter on the page = refused ("WhatsApp's Groups filter isn't there"), never every row | the earlier filter is on again |
 | `unread()` | unread counts and last message time per allowed group | — |
 | `read(group, count, since)` | the last `count` (50–100) messages, scrolling up as needed | count reached or chat start |
 | `send(group, text, reply_to, dry, tags)` | type into the box (as a quoted reply when given; several lines are handed over as a paste) and send; `dry` = type, check, clear, nothing sent; `tags` (F142, F144) = for each: type "@" and wait for WhatsApp's people list (none = nothing sent), type the name, CLICK its row (none or two matches, or a click that doesn't take = nothing sent); "all" = WhatsApp's @all row, found by its words; only when the list has no @all row do the plain words "@all" stay, reported as `plain_tags` | a NEW message of the owner's with those words (mentions included) appears below the old ones, then its tick; "unconfirmed" (never "failed") if Send was pressed but it can't be seen |
@@ -120,7 +121,7 @@ usertests/whatsapp.py           hand-run checks;  tests/test_whatsapp.py + a fak
 | `probe()`, `probe_send(group)` | the page's structure, and the open chat's sending parts and a message menu's labels (no message text, no names) | — |
 | `probe_kinds()` | how WhatsApp marks a group and a person (v1.46 part 0): per drawn row its icon words (only elements whose whole text is one icon word, so no piece of a name) and whether a community label and a picture are there; for the open chat, its header's subtitle kind (member list, info hint, last seen or online, none), icon words and test ids, and the address kind its messages' ids carry (`g.us` for a group, `c.us` or `lid` for a person; never the number). No names, no message text. Also the chat list's filter buttons by kind (all, unread, favourites, groups, other) and their state attributes. **Found on the real page (2026-12-15):** a chat row shows nothing that tells a group from a person (its icon words come from the last message's preview; only community groups carry a community label), so groups are listed through WhatsApp's own "Groups" filter (`SELECTORS.chatFilter`, `aria-pressed`). In an open group the header's labels say "group" (3 in the run, 0 "contact"), the `chat-subtitle` lists the members, and messages show their sender (`author` outside a quote); a person's header has one "contact" label, no subtitle and no sender outside quotes. Message ids are plain hex: they carry no chat address. (`python usertests/whatsapp.py --probe-kinds`) | — |
 | `clear_box(group)` | empty the message box: **the owner's test chat only** (the daemon refuses any other) | the box is empty |
-| `open_group(group)` | open a community group on screen ("open Creative Core Team", D116) | that group is the open chat |
+| `open_group(group)` | open a confirmed group on screen ("open Creative Core Team", D116) | that group is the open chat, and it is a group (the guard below) |
 | `close_chat()` | close the open chat with Escape ("close this chat", D116); **only when it is a community group**. A leftover menu, select mode or a window with a Cancel button is closed first (F137); a window without Cancel stops it, named by its buttons | the chat panel is gone |
 | `reload()` | the extension reloads itself from its files after an update (nothing on the page) | it reconnects |
 | `poll(group, message)` | read a poll's options and votes | — |
@@ -130,10 +131,20 @@ As built (2026-11-17): WhatsApp's message ids no longer start with `true_`, so a
 bubble carries a tick or clock label ("Sent", "Delivered", "Read", "Pending") or the outgoing tail (`isOwn` in
 `content.js`). Icons are drawn as words ("wds-ic-send-filled"); controls are found by test id, icon word, then
 English/Hindi words. Escape is never pressed inside a command (it closes the open chat); it is pressed on purpose once a command is over, to close the chat it opened (F237, D204). A popup drawn over the open chat stops that close (Escape would close it instead); a small popup that leaves the chat clear, such as a new message's, does not (F239). Files (2026-11-23; closing.js 2026-11-30): `content.js` (reading,
-opening), `closing.js` (closing chats, noticing windows), `sending.js` (send, @mentions), `editing.js` (delete_own, edit_own), `probe.js` (the probes).
+opening), `chats.js` (list_chats and the group-only guard, v1.46), `closing.js` (closing chats, noticing windows), `sending.js` (send, @mentions), `editing.js` (delete_own, edit_own), `probe.js` (the probes).
 A message whose menu doesn't open is found again and tried once more (F136). Any group-naming command is refused by the
 daemon AND the extension unless the group is confirmed (or, for the usertest's test commands only, the owner's test
 chat). `react` and `poll` are not built (the owner's choice).
+
+**The group-only guard (v1.46, D312; `chats.js`).** A person can be called exactly like a confirmed group, and two
+chats can share a name. So `openChat()`, which every group command goes through, (1) refuses before opening anything
+when two drawn chat-list rows carry the name ("two of your chats are called that; rename one in WhatsApp"), and (2)
+after opening checks that the open chat is a group: a header label says "group" and none says "contact", or the
+subtitle lists members, or a message shows its sender outside a quote (labels that hold the chat's own name are
+skipped). Anything else is not a group: a chat it opened is closed again and the command refused ("that chat isn't a
+group, so I won't touch it") before anything is read or sent; a chat the owner had open is left open. The owner's
+test chat is exempt. Opening a person's chat to check marks it read. Only rows drawn at the time are compared, so a
+twin far down the list is caught by the group check, not the name check.
 
 **When WhatsApp isn't open (D126, F17, 2026-11-19).** The owner's WhatsApp is a Chrome web app (`WhatsApp.desktop`,
 `omarchy-launch-webapp`, Chrome Profile 1). If the extension isn't connected (Chrome closed) or answers "WhatsApp isn't
@@ -610,6 +621,11 @@ back before it goes).
 check every 5 minutes and the real-time check soon after new messages in auto groups. Off = no checks and nothing
 said about WhatsApp unless you ask; what a check kept for later (and the hourly round-up, F254) is dropped when you
 switch it off.
+- **As built (v1.46 part 2, D312):** the extension (0.1.50) gets `{community, communities, groups, test}` from
+  `send_allowed`; the channel knows `list_chats` and lets `list_groups` through for any listed community. New
+  `extension/jarvis-whatsapp/chats.js`: `list_chats` through WhatsApp's Groups filter, and the group-only guard in
+  `openChat()` (one row with the name, and the opened chat is a group; §6). The extension's refusal says "that chat
+  isn't one of your chats".
 - **As built (v1.46 part 5):** `whatsapp_direct.direct` takes `groups` (several groups' words) and `broadcast_targets()` finds them: a confirmed name that itself holds "and", "&" or a comma stays whole, otherwise the words split at those. A group that is off, unknown or ambiguous is refused by name and never becomes an action. The rest are one `whatsapp.send` each, submitted together with `Gate.submit_all` (one question or one countdown line at the owner's safety level; the announcements group is no special case). The result names each group: sent, failed (with the reason) or left out. "Stop" in the countdown sends nothing.
 - **As built (v1.46 part 6, D313):** a send with `in_minutes` or `at` is saved after ONE yes (`whatsapp.schedule`, `actions/whatsapp_later.py`; file `~/.jarvis/data/whatsapp-later.json`) and sent by `services/whatsapp_later.py`'s loop (every 20 s) as a `whatsapp.send` with `later_id`, origin `later`: risk `change` only when id, group and words match the saved entry and the group is confirmed, not off, not the announcements group (that one is a fresh floor send). More than 30 minutes late = "missed": not sent, said once, kept for "send it now" or cancel. One group, no @mentions. Claude's op `later` (list, cancel, send_missed).
 - **As built (v1.46 part 9, D313):** `services/whatsapp_track.py`. The sorter also returns `decisions` [{what, who, when}] (`parse_sorting` drops a malformed list whole); after a check `after_check` saves them in `~/.jarvis/data/whatsapp-decisions.jsonl` (0600; the group's exact name, kept 90 days, older lines dropped on write; never logged). Claude's op `decisions` (words) searches that file only. `same_questions` clusters items of different groups whose folded question text has a difflib ratio of at least 0.8; `share_drafts` copies the draft into the other groups' items by each group's mode (off and read: nothing; draft and auto: a draft marked `reused`, which `whatsapp_auto.run` never sends) before the reply loop sees them, so "send all" still covers them in one step.

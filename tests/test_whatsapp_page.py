@@ -18,7 +18,11 @@ import pytest
 
 PAGE = Path(__file__).with_name("whatsapp_page") / "fake.html"
 CHROME = shutil.which("google-chrome-stable") or shutil.which("google-chrome") or shutil.which("chromium")
-ALLOWED = {"community": "Demo Council", "groups": ["Events Team", "Tech Wing"], "test": ""}
+ALLOWED = {"community": "Demo Council", "communities": ["Demo Council"], "groups": ["Events Team", "Tech Wing"],
+           "test": ""}
+# v1.46 (D312): a second community's group and a standalone group are inside too
+MORE = {**ALLOWED, "communities": ["Demo Council", "Core Team"],
+        "groups": ["Events Team", "Tech Wing", "Design Team", "Study Circle"]}
 
 pytestmark = pytest.mark.skipif(CHROME is None, reason="Chrome isn't installed")
 
@@ -43,9 +47,10 @@ class Page:
             raise RuntimeError(result["exceptionDetails"].get("exception", {}).get("description", "error"))
         return result["result"].get("value")
 
-    async def ask(self, cmd: str, **args):
-        """One command as the extension's worker sends it: {"result"} or {"error"}."""
-        call = json.dumps({"cmd": cmd, "args": args, "allowed": ALLOWED})
+    async def ask(self, cmd: str, allowed: dict | None = None, **args):
+        """One command as the extension's worker sends it: {"result"} or {"error"}. `allowed` = the worker's
+        list (ALLOWED when not given)."""
+        call = json.dumps({"cmd": cmd, "args": args, "allowed": allowed or ALLOWED})
         return await self.evaluate(f"handle({call}).then(r => ({{result: r}}))"
                                    ".catch(e => ({error: String(e.message)}))")
 
@@ -180,7 +185,7 @@ def test_the_extension_refuses_a_chat_outside_the_allowed_list(tmp_path):
     async def steps(page):
         for cmd in ("read", "send", "delete_own", "last_own"):
             answer = await page.ask(cmd, group="Family", text="hi", message="C1", count=5)
-            assert "isn't one of your community's groups" in answer["error"]
+            assert "isn't one of your chats" in answer["error"]
         assert await page.evaluate("CHATS['Family'].messages.length") == 1  # nothing was sent there
 
     run_page(tmp_path, steps)
@@ -195,7 +200,7 @@ def test_open_a_group_and_close_it_but_never_a_private_chat(tmp_path):
         assert closed.get("result") == {"closed": True, "group": "Events Team"}, closed
         assert await page.evaluate("openName") == "" and await page.evaluate("window.escapes") == 1
         assert (await page.result("close_chat"))["closed"] is False  # nothing open: nothing pressed
-        assert "isn't one of your community's groups" in (await page.ask("open_group", group="Family"))["error"]
+        assert "isn't one of your chats" in (await page.ask("open_group", group="Family"))["error"]
         await page.evaluate("openName = 'Family'; fakeDraw(); true")  # the owner opened a private chat
         assert "leave it alone" in (await page.ask("close_chat"))["error"]
         assert await page.evaluate("openName") == "Family" and await page.evaluate("window.escapes") == 1
@@ -541,18 +546,130 @@ def test_probe_kinds_returns_no_names(tmp_path):
     async def steps(page):
         await page.result("open_group", group="Events Team")
         kinds = await page.result("probe_kinds")
-        assert isinstance(kinds["rows"], list) and len(kinds["rows"]) == 3
-        # two rows carry the community's label, the private one doesn't
-        assert sorted(row["has_community_label"] for row in kinds["rows"]) == [False, True, True]
+        assert isinstance(kinds["rows"], list) and len(kinds["rows"]) == 6
+        # three rows carry a community's label; the private one, the standalone and the announcements group don't
+        assert sorted(row["has_community_label"] for row in kinds["rows"]) == [False] * 3 + [True] * 3
         assert kinds["header"]["open"] is True and kinds["header_words"] == kinds["header"]["kind"]
         # the open chat's address kind is counted per message; the fake page's ids ("A1") carry none, so their
         # shape is given instead, with every digit and hex letter turned to x
         assert kinds["header"]["servers"] == {"shape xx": 3}
         everything = json.dumps(kinds)
-        for name in ("Events Team", "Tech Wing", "Family", "Demo Council", "Asha", "Ravi", "Mia", "Mum", "venue"):
+        for name in ("Events Team", "Tech Wing", "Family", "Demo Council", "Asha", "Ravi", "Mia", "Mum", "venue",
+                     "Design Team", "Core Team", "Study Circle", "Rekha", "Rahul"):
             assert name not in everything
         # it needs no open chat and no allowed list entry: the closed page answers too
         await page.result("close_chat")
         assert (await page.result("probe_kinds"))["header"]["open"] is False
+
+    run_page(tmp_path, steps)
+
+
+# ---------- more chats, and only groups (v1.46 part 2, D312, R12) ----------
+
+FILTER_ON = """Array.from(document.querySelectorAll("[data-testid='filter-button'] button"))
+  .filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent)"""
+
+
+def test_list_chats_returns_standalone_groups_only(tmp_path):
+    """list_chats lists groups through WhatsApp's own Groups filter: never a person (Family), never a community's
+    group (they carry its label), never a community's announcements group (named like the community). The filter
+    that was on before (All) is put back."""
+    async def steps(page):
+        listed = await page.result("list_chats")
+        assert listed["chats"] == [{"name": "Study Circle", "kind": "group"}], listed
+        assert listed["scanned"] == 5  # only the groups were drawn while it looked
+        assert await page.evaluate(FILTER_ON) == ["All"] and await page.evaluate("fakeFilter") == "All"
+        assert await page.evaluate("openName") == ""  # it opens nothing
+
+    run_page(tmp_path, steps)
+
+
+def test_list_chats_puts_back_the_owners_filter_even_when_it_fails(tmp_path):
+    """The owner's own filter (here Unread) is on again afterwards, also when the scan fails; with no Groups filter
+    on the page it refuses instead of listing every chat (people would be in it)."""
+    async def steps(page):
+        unread = "document.querySelectorAll(\"[data-testid='filter-button'] button\")[1]"
+        await page.evaluate(f"click({unread}); true")
+        assert (await page.result("list_chats"))["chats"] == [{"name": "Study Circle", "kind": "group"}]
+        assert await page.evaluate(FILTER_ON) == ["Unread"]
+        await page.evaluate("window.scanChats = async () => { throw new Error('the list broke'); }; true")
+        assert "the list broke" in (await page.ask("list_chats"))["error"]
+        assert await page.evaluate(FILTER_ON) == ["Unread"]
+        await page.evaluate("document.querySelector('#fake-filters').remove(); true")
+        answer = await page.ask("list_chats")
+        assert answer.get("error") == "WhatsApp's Groups filter isn't there, so I can't list your groups", answer
+
+    run_page(tmp_path, steps)
+
+
+PERSON_EVENTS = """CHATS['Events Team'] = { kind: 'person', community: '', unread: 1, messages: [
+  { id: 'P1', own: false, sender: 'Events Team', text: 'a private note', quote: 'earlier', quoteAuthor: 'You' } ] };
+fakeDraw(); true"""
+
+
+def test_a_person_named_like_a_group_is_never_read(tmp_path):
+    """Review focus 1: a private contact named exactly like a confirmed group. The chat is opened, seen not to be a
+    group, closed again, and nothing is read or sent; a chat the owner had open stays open but is not read."""
+    async def steps(page):
+        await page.evaluate(PERSON_EVENTS)
+        for cmd in ("read", "send", "open_group"):
+            answer = await page.ask(cmd, group="Events Team", text="hi", count=70)
+            assert answer.get("error") == "that chat isn't a group, so I won't touch it", answer
+            assert await page.evaluate("openName") == ""  # closed what it opened
+        assert await page.evaluate("CHATS['Events Team'].messages.length") == 1  # nothing was sent there
+        await page.evaluate("openName = 'Events Team'; fakeDraw(); true")  # the owner has it open
+        answer = await page.ask("read", group="Events Team", count=70)
+        assert answer.get("error") == "that chat isn't a group, so I won't touch it", answer
+        assert await page.evaluate("openName") == "Events Team"
+
+    run_page(tmp_path, steps)
+
+
+def test_two_rows_with_one_confirmed_name_open_nothing(tmp_path):
+    """Review focus 2: two chats in WhatsApp's list carry a confirmed name. Nothing is opened (Tech Wing's unread
+    count stays), and the owner is told how to fix it."""
+    async def steps(page):
+        await page.evaluate("window.fakeTwins = ['Tech Wing']; CHATS['Tech Wing'].unread = 4; fakeDraw(); true")
+        for cmd in ("read", "send", "open_group"):
+            answer = await page.ask(cmd, group="Tech Wing", text="hi", count=70)
+            assert answer.get("error") == "two of your chats are called that; rename one in WhatsApp", answer
+        assert await page.evaluate("openName") == "" and await page.evaluate("CHATS['Tech Wing'].unread") == 4
+        assert await page.evaluate("CHATS['Tech Wing'].messages.length") == 1
+
+    run_page(tmp_path, steps)
+
+
+def test_second_community_group_is_inside(tmp_path):
+    """D312: a group of a second community and a standalone group are read like the first community's."""
+    async def steps(page):
+        design = await page.ask("read", allowed=MORE, group="Design Team", count=70)
+        assert [m["text"] for m in design["result"]["messages"]] == ["Posters are ready"], design
+        study = await page.ask("read", allowed=MORE, group="Study Circle", count=70)
+        assert [m["sender"] for m in study["result"]["messages"]] == ["Rahul"], study
+        assert "isn't one of your chats" in (await page.ask("read", group="Design Team"))["error"]  # not in ALLOWED
+
+    run_page(tmp_path, steps)
+
+
+def test_labels_holding_the_chats_own_name_are_skipped_and_the_test_chat_is_exempt(tmp_path):
+    """R12: a person called "Group Leader Ravi" is not a group because of their name, and a group called "Contact
+    Desk" is not a person because of its name. The owner's test chat (their own number) is not a group and is
+    still opened for the usertest's test commands."""
+    async def steps(page):
+        await page.evaluate("""CHATS['Group Leader Ravi'] = { kind: 'person', community: '', unread: 0, messages: [
+            { id: 'G1', own: false, sender: 'Group Leader Ravi', text: 'hello' } ] };
+          CHATS['Contact Desk'] = { kind: 'group', community: '', unread: 0, messages: [
+            { id: 'H1', own: false, sender: 'Asha', text: 'desk open' } ] }; fakeDraw(); true""")
+        both = {**ALLOWED, "groups": ["Group Leader Ravi", "Contact Desk"]}
+        answer = await page.ask("read", allowed=both, group="Group Leader Ravi", count=70)
+        assert answer.get("error") == "that chat isn't a group, so I won't touch it", answer
+        desk = await page.ask("read", allowed=both, group="Contact Desk", count=70)
+        assert [m["text"] for m in desk["result"]["messages"]] == ["desk open"], desk
+        # a group whose header has no "group" label is still known by its member list, then by a sender's name
+        for header in ("subtitle", "none"):
+            await page.evaluate(f"window.fakeHeader = {json.dumps(header)}; true")
+            assert (await page.result("read", group="Tech Wing", count=70))["messages"], header
+        tested = await page.ask("read", allowed={**ALLOWED, "test": "Family"}, group="Family", count=70)
+        assert [m["text"] for m in tested["result"]["messages"]] == ["Dinner?"], tested
 
     run_page(tmp_path, steps)

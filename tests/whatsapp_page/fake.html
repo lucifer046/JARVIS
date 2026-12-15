@@ -3,7 +3,12 @@
      uses, built the way the real page was seen live (2026-11-16/17): test ids, rows, a contenteditable box,
      own messages marked by their tick label ("Delivered"), icons written as words, the message menu, the
      "select messages" toolbar and the "Delete for everyone" dialog. Made-up names only. No network.
-     tests/test_whatsapp_page.py loads the extension's real files into it (selectors.js, people.js, content.js, sending.js, editing.js, probe.js). -->
+     v1.46 part 2 (R12): the chat list's filter buttons (All, Unread, Favourites, Groups; "Groups" really filters),
+     a group's header ("Group info" label, a member-list subtitle) and a person's ("Contact info" label, no
+     subtitle), the sender part ("author") on a group's incoming messages, a second community, a standalone group,
+     the community's announcements group, and twin rows (window.fakeTwins) for one test.
+     tests/test_whatsapp_page.py loads the extension's real files into it (selectors.js, people.js, content.js,
+     chats.js, closing.js, sending.js, editing.js, probe.js). -->
 <html>
 <head>
 <meta charset="utf-8">
@@ -16,6 +21,7 @@
 <script src="../../extension/jarvis-whatsapp/selectors.js"></script>
 <script src="../../extension/jarvis-whatsapp/people.js"></script>
 <script src="../../extension/jarvis-whatsapp/content.js"></script>
+<script src="../../extension/jarvis-whatsapp/chats.js"></script>
 <script src="../../extension/jarvis-whatsapp/closing.js"></script>
 <script src="../../extension/jarvis-whatsapp/sending.js"></script>
 <script src="../../extension/jarvis-whatsapp/editing.js"></script>
@@ -25,12 +31,18 @@
 <div data-testid="wa-web-main-screen">
   <div id="side">
     <div data-testid="chat-list-search-container"><input type="text" aria-label="Search"></div>
+    <div id="fake-filters"><!-- as on the real page: a div with the test id around a button that says if it is on -->
+      <div data-testid="filter-button"><button aria-pressed="true">All</button></div>
+      <div data-testid="filter-button"><button aria-pressed="false">Unread</button></div>
+      <div data-testid="filter-button"><button aria-pressed="false">Favourites</button></div>
+      <div data-testid="filter-button"><button aria-pressed="false">Groups</button></div>
+    </div>
     <div id="pane-side" style="height:400px; overflow:auto">
       <div data-testid="chat-list" role="grid"></div>
     </div>
   </div>
   <div data-main style="display:none"><!-- id="main" only while a chat is open, as on the real page -->
-    <header><span data-testid="conversation-info-header-chat-title"></span></header>
+    <header><span data-testid="conversation-info-header-chat-title"></span><div id="fake-header-parts"></div></header>
     <div data-testid="conversation-panel-messages" style="height:300px; overflow:auto"></div>
     <footer></footer>
   </div>
@@ -38,15 +50,23 @@
 <script>
 // ---------- the fake WhatsApp's data and behaviour ----------
 // (every function here starts with "fake": the page shares one scope with the extension's scripts)
+// kind: "group" or "person" (a one-to-one chat); community: the label a community's group carries ("" = none)
 const CHATS = {
-  "Events Team": { community: "Demo Council", unread: 2, messages: [
+  "Events Team": { kind: "group", community: "Demo Council", unread: 2, messages: [
     { id: "A1", own: false, sender: "Asha", text: "Can I share the screenshot of the chat?" },
     { id: "A2", own: false, sender: "Ravi", text: "Sure" },
     { id: "A3", own: true, text: "I'll check the venue" } ] },
-  "Tech Wing": { community: "Demo Council", unread: 0, messages: [ { id: "B1", own: false, sender: "Mia", text: "Build done" } ] },
-  "Family": { community: "", unread: 5, messages: [ { id: "C1", own: false, sender: "Mum", text: "Dinner?" } ] },
+  "Tech Wing": { kind: "group", community: "Demo Council", unread: 0, messages: [ { id: "B1", own: false, sender: "Mia", text: "Build done" } ] },
+  "Family": { kind: "person", community: "", unread: 5, messages: [ { id: "C1", own: false, sender: "Mum", text: "Dinner?" } ] },
+  // v1.46 part 2: a group of a second community, a standalone group, and the first community's announcements group
+  // (named like the community, with no community label)
+  "Design Team": { kind: "group", community: "Core Team", unread: 0, messages: [
+    { id: "D1", own: false, sender: "Rekha Verma", text: "Posters are ready" } ] },
+  "Study Circle": { kind: "group", community: "", unread: 0, messages: [ { id: "E1", own: false, sender: "Rahul", text: "Notes shared" } ] },
+  "Demo Council": { kind: "group", community: "", unread: 0, messages: [ { id: "F1", own: false, sender: "Asha", text: "Welcome all" } ] },
 };
-let openName = "", selectMode = false, quoting = null, counter = 100;
+let openName = "", selectMode = false, quoting = null, counter = 100, fakeFilter = "All";
+window.fakeTwins = [];  // names drawn as two rows (two chats with one name)
 const q = (s, r) => (r || document).querySelector(s);  // not "$": the extension's scripts define that
 
 function fakeRow(name) {
@@ -72,10 +92,14 @@ function fakeBubble(m) {
     el.innerHTML = `<div><span data-icon="recalled"></span>You deleted this message</div>`;
     return el;
   }
-  const quote = m.quote ? `<div data-testid="quoted-message"><span data-testid="selectable-text">${m.quote}</span></div>` : "";
+  // a quote shows its author in any chat; quoteAuthor sets one
+  const quoted = m.quoteAuthor ? `<span data-testid="author">${m.quoteAuthor}</span>` : "";
+  const quote = m.quote ? `<div data-testid="quoted-message">${quoted}<span data-testid="selectable-text">${m.quote}</span></div>` : "";
   const header = m.own ? "" : ` data-pre-plain-text="[${m.time || "10:00, 17/11/2026"}] ${m.sender}: "`;
+  // in a group, someone else's message shows its sender's name above the words; never in a person's chat
+  const author = !m.own && CHATS[openName].kind === "group" ? `<span data-testid="author">${m.sender}</span>` : "";
   const tick = m.own ? `<span aria-label="${m.pending ? "Pending" : "Delivered"}"><svg><title>${m.pending ? "wds-ic-pending" : "wds-ic-read"}</title></svg></span>` : "";
-  el.innerHTML = `<div class="msg"${header}>${quote}<span data-testid="selectable-text">${m.text.replace(/\n/g, "<br>")}</span>
+  el.innerHTML = `<div class="msg"${header}>${author}${quote}<span data-testid="selectable-text">${m.text.replace(/\n/g, "<br>")}</span>
       <div data-testid="msg-meta"><span>10:01</span>${tick}</div>
       ${selectMode && m.selected ? `<div role="checkbox" aria-checked="true"></div>` : ""}</div>`;
   el.addEventListener("contextmenu", (e) => {
@@ -91,12 +115,22 @@ function fakeDraw() {
   // The chat list, and the open chat (its messages, then the box or the select-mode toolbar).
   const list = q("[data-testid='chat-list']");
   list.innerHTML = "";
-  Object.keys(CHATS).forEach((name) => list.appendChild(fakeRow(name)));
+  // the "Groups" filter leaves only the groups; the others (in this fake) show every chat
+  const shown = Object.keys(CHATS).filter((name) => fakeFilter !== "Groups" || CHATS[name].kind === "group");
+  shown.concat(window.fakeTwins.filter((name) => shown.includes(name))).forEach((name) => list.appendChild(fakeRow(name)));
   const main = q("[data-main]");
   if (!openName) { main.style.display = "none"; main.removeAttribute("id"); return; }
   main.style.display = "";
   main.id = "main";
-  q("[data-testid='conversation-info-header-chat-title']").textContent = openName;
+  const title = q("[data-testid='conversation-info-header-chat-title']");
+  title.textContent = openName;
+  title.setAttribute("title", openName);  // the real title carries the name as a tooltip too
+  // the header's labels and subtitle as seen on the real page (2026-12-15); window.fakeHeader leaves out a group's
+  // label ("subtitle") or its label and subtitle ("none")
+  const group = CHATS[openName].kind === "group", header = window.fakeHeader || "full";
+  q("#fake-header-parts").innerHTML = !group ? `<div role="button" aria-label="Contact info"><span>ic-info</span></div>`
+    : (header === "full" ? `<div role="button" aria-label="Group info"><span>ic-info</span></div>` : "") +
+      (header !== "none" ? `<span data-testid="chat-subtitle">You, Asha, Mia, Ravi</span>` : "");
   const panel = q("[data-testid='conversation-panel-messages']");
   panel.innerHTML = "";
   CHATS[openName].messages.forEach((m) => panel.appendChild(fakeBubble(m)));
@@ -247,6 +281,13 @@ function fakeDeleteDialog() {
 
 function fakeLeaveSelect() { selectMode = false; CHATS[openName].messages.forEach((m) => { m.selected = false; }); fakeDraw(); }
 
+// the filter buttons: the one pressed is on (aria-pressed), the others off, and the list is drawn again
+document.querySelectorAll("[data-testid='filter-button'] button").forEach((button) => button.addEventListener("click", () => {
+  fakeFilter = button.textContent;
+  document.querySelectorAll("[data-testid='filter-button'] button")
+    .forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+  fakeDraw();
+}));
 // the search box filters the list (rows are found by their title, as on the real page)
 q("input").addEventListener("input", (e) => {
   const q = e.target.value.toLowerCase();

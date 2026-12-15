@@ -4,8 +4,10 @@
 // from selectors.js. It stores nothing, and it never sends anything Jarvis didn't ask for.
 //
 // The boundary, the second time (whatsapp.md §4): any command that names a group is refused here unless
-// that exact name is in the allowed list Jarvis sent (the daemon checked it once already). list_groups and
-// unread only report what is already in the chat list; they open nothing.
+// that exact name is in the allowed list Jarvis sent (the daemon checked it once already). list_groups, list_chats
+// and unread only report what is already in the chat list; they open nothing. v1.46 (D312, R12): the list may hold
+// several communities' groups and standalone groups; openChat() opens a name only when one row carries it and the
+// chat it opened is a group, never a person named like one (chats.js).
 //
 // Built: health, probe, list_communities, list_groups, unread, read (part 3); open_group and close_chat (the
 // owner's "open X group" / "close this chat", community groups only, D116; every other command that opens a
@@ -20,7 +22,7 @@
 
 /* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, MENU_WORDS, send, deleteOwn, editOwn, probeSend, probeKinds, lastOwn,
    clearChatBox, whoAmI, mentionsOf, menuItems, closeMenu, selectModeButton, leaveSelectMode, probe, closeChat,
-   leaveAsFound */
+   leaveAsFound, listChats, setTestChat, refuseTwins, mustBeGroup */
 
 const GROUP_COMMANDS = ["read", "send", "react", "poll", "delete_own", "edit_own", "probe_send", "last_own",
   "clear_box", "open_group"];
@@ -48,9 +50,10 @@ async function handle({ cmd, args, allowed }) {
     // test commands name it (the daemon's check is the strict one)
     const isTest = !!(allowed && allowed.test && group === allowed.test);
     if (!allowed || !((allowed.groups || []).includes(group) || isTest)) {
-      throw new Error("that chat isn't one of your community's groups");
+      throw new Error("that chat isn't one of your chats");
     }
   }
+  setTestChat(allowed); // the test chat is the one chat openChat() doesn't need to be a group (chats.js)
   // 2. the page must be ready for anything but health and the probes (they must also see a page in an odd state,
   // e.g. WhatsApp's "select messages" mode, where the message box is replaced by a toolbar)
   if (!["health", "probe", "probe_send"].includes(cmd)) {
@@ -83,6 +86,7 @@ async function run(cmd, args, allowed) {
     case "probe": return Object.assign(probe(allowed), { frames_per_s: await framesPerSecond() });
     case "list_communities": return listCommunities();
     case "list_groups": return listGroups(String(args.community || ""));
+    case "list_chats": return listChats(allowed);  // groups in no community (chats.js)
     case "unread": return unread(allowed, Array.isArray(args.only) ? args.only.map(String) : []);
     case "fresh": return fresh(allowed);
     case "me": return { names: whoAmI().names };  // D131: the owner's WhatsApp name, read from the account
@@ -337,8 +341,8 @@ function typeInSearch(value) {
 
 async function openChat(name) {
   // Open the group with exactly this name: its row in the list, or found with the search box. Checks
-  // afterwards that the open chat really is that group (target binding, safety.md §2).
-  if (openChatName() === name) return;
+  // afterwards that the open chat really is that group (target binding, safety.md §2), and a group at all (R12).
+  if (openChatName() === name) { refuseTwins(name, false); return mustBeGroup(name, false); }
   let row = findRow(name);
   let searched = false;
   if (!row) {
@@ -357,11 +361,13 @@ async function openChat(name) {
     typeInSearch("");
     throw new Error("I can't find that group in WhatsApp (it may still be loading its chats, or it was renamed)");
   }
+  refuseTwins(name, searched); // two chats with this name: open neither
   click($(SELECTORS.chatRowClick, row) || row);
   const opened = await until(() => openChatName() === name, 5000);
   if (searched) typeInSearch("");
   if (!opened) throw new Error("WhatsApp didn't open that group");
   await until(() => $$(SELECTORS.message).length > 0, 5000); // its messages have drawn
+  await mustBeGroup(name, true); // a person named like the group is closed again and refused
 }
 
 // a tick's label (English, Hindi) and the names of the tick drawings: only the owner's messages have them

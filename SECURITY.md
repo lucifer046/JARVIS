@@ -62,7 +62,9 @@ attacker could do with it. You will get an answer as soon as possible, and the f
   replies are sent only after your yes.
 - **WhatsApp touches only the groups you confirmed.** You may confirm the groups of several communities and some
   standalone groups. A chat is opened only if its exact name is on that list, checked twice (by Jarvis and by the
-  Chrome extension), and the same name is never confirmed twice. A private one-to-one chat is never opened.
+  Chrome extension), and the same name is never confirmed twice. A private one-to-one chat is never read or sent
+  to, even one named exactly like a confirmed group: the extension checks that the chat it opened is a group, and
+  closes it and refuses if not. If two chats in WhatsApp carry a confirmed name, it opens neither.
 - **A WhatsApp message that goes later goes on one earlier yes, to exactly those words.** When you schedule it, Jarvis reads
   back the words, the group and the time and asks; at the time it sends only if the group is still one you confirmed
   and not switched off, the words are unchanged, and it is not an announcements group (that one asks again). If the PC

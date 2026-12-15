@@ -558,6 +558,9 @@ Watch my groups on, it opens WhatsApp out of sight on the first empty workspace 
 If you close WhatsApp while Watch my groups is on, Jarvis opens it there again after about 5 minutes, so the checks
 go on. To keep it closed, switch Watch my groups off.
 After reading or sending, Jarvis closes the chat it opened, so new messages there stay unread for you.
+Jarvis works only in groups: if a person's chat has exactly the name of one of your groups, it opens it, sees it
+isn't a group, closes it again and says *"that chat isn't a group, so I won't touch it"* (that chat then shows as
+read). If two chats in WhatsApp have one of your groups' names, it opens neither: rename one in WhatsApp.
 
 ---
 

@@ -6,8 +6,9 @@
 //
 //   Jarvis daemon <-> host.py (started by Chrome) <-> this worker <-> content.js in web.whatsapp.com
 //
-// The list of allowed groups ("allow") is kept here in memory and given to the content script with every
-// request, so the page side can refuse anything outside the owner's community (the second boundary check).
+// The list of allowed chats ("allow") is kept here in memory and given to the content script with every
+// request, so the page side can refuse anything outside it (the second boundary check). Since v1.46 (D312) it holds
+// the groups of several communities and standalone groups: {community, communities, groups, test}.
 // "scripting" is used for one thing only: putting our own content script into a WhatsApp page that doesn't
 // have it yet (only web.whatsapp.com, the extension's single host permission).
 
@@ -15,7 +16,9 @@ const HOST = "com.jarvis.whatsapp";
 const VERSION = chrome.runtime.getManifest().version;
 
 let port = null;
-let allowed = { community: "", groups: [] }; // from Jarvis; empty until Jarvis says otherwise = nothing allowed
+// from Jarvis; empty until Jarvis says otherwise = nothing allowed. `community` (the newest community) is still
+// read by the probe's row counts; list_chats uses `communities` to leave out announcements groups
+let allowed = { community: "", communities: [], groups: [], test: "" };
 
 // ---------- the link to Jarvis ----------
 
@@ -54,7 +57,9 @@ async function onRequest(message) {
     return;
   }
   if (message.cmd === "allow") {
-    allowed = { community: String(message.args.community || ""), groups: (message.args.groups || []).map(String),
+    allowed = { community: String(message.args.community || ""),
+                communities: (message.args.communities || []).map(String),
+                groups: (message.args.groups || []).map(String),
                 test: String(message.args.test || "") }; // the owner's test chat ("" = none)
     return;
   }

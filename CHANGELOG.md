@@ -25,6 +25,9 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 - **WhatsApp settings** can now hold several communities and standalone groups (a group's name may be confirmed
   only once). An old single-community `whatsapp.toml` loads as it was and is saved in the new form.
 - **WhatsApp** says "None of your chats is called …" (not "your community's groups") when no group fits what you said.
+- **WhatsApp never touches a person named like one of your groups:** Jarvis checks that the chat it opened is a
+  group, and closes it and says *"that chat isn't a group, so I won't touch it"* if not. If two chats in WhatsApp
+  have the same name as one of your groups, it opens neither and asks you to rename one.
 
 ### Fixed
 - **WhatsApp's ready replies ask once:** Jarvis now says what a ready reply answers and what it would send (*"For

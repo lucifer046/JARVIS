@@ -14,7 +14,8 @@ never be able to send Jarvis a command. Here the daemon asks and the extension o
 isn't a reply to an open request (or the extension's hello) is dropped and logged.
 
 The boundary is checked here, before a request leaves (whatsapp.md §4): every command that names a group
-must name a confirmed group of the owner's community, and the extension gets the same list to check again.
+must name a confirmed group (of any of the owner's communities, or a standalone one), and the extension gets the same
+list to check again.
 """
 
 import asyncio
@@ -29,11 +30,12 @@ from jarvis.whatsapp import community
 logger = log.get("whatsapp")
 
 # the extension's whole command list (whatsapp.md §6), and which of them name a group
-COMMANDS = {"health", "probe", "list_communities", "list_groups", "unread", "read", "send", "react", "poll",
-            "delete_own", "edit_own", "allow", "probe_send", "probe_kinds", "reload",
+COMMANDS = {"health", "probe", "list_communities", "list_groups", "list_chats", "unread", "read", "send", "react",
+            "poll", "delete_own", "edit_own", "allow", "probe_send", "probe_kinds", "reload",
             "last_own", "clear_box", "open_group", "close_chat", "fresh", "me"}  # probe / probe_send: structure (no
 # text); fresh: unread among the rows on screen, no scrolling (real-time checks); me: the owner's WhatsApp name; reload:
-# the extension re-reads its files from disk after an update (it only reloads itself; nothing on the page)
+# the extension re-reads its files from disk after an update (it only reloads itself; nothing on the page);
+# list_chats (v1.46, D312): the groups in no community, for the owner to confirm (names no group, opens nothing)
 GROUP_COMMANDS = {"read", "send", "react", "poll", "delete_own", "edit_own", "probe_send", "last_own", "clear_box",
                   "open_group"}
 # close_chat names no group: the extension closes the open chat only when it is one of the allowed groups

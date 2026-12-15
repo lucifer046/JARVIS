@@ -299,3 +299,22 @@ def test_a_page_that_says_it_is_still_loading_is_waited_for_long_after_the_conne
         await link.stop()
 
     asyncio.run(scenario())
+
+
+def test_channel_refuses_list_groups_for_an_unknown_community():
+    """v1.46 part 2 (D312): list_groups is let through for any community on the list (not only the newest one) and
+    refused, before anything leaves, for one that isn't; list_chats is a known command."""
+    from jarvis.whatsapp import channel
+
+    community.confirm("Core Team", [{"name": "Design Team"}])
+
+    async def go():
+        link = channel.Channel()  # never started: a request that passes the boundary stops at "not connected"
+        with pytest.raises(community.Outside, match="isn't your chosen community"):
+            await link.request("list_groups", {"community": "Robotics Club"}, open_if_needed=False)
+        for cmd, args in (("list_groups", {"community": "Demo Council"}), ("list_groups", {"community": "Core Team"}),
+                          ("list_chats", {})):
+            with pytest.raises(channel.Unavailable):
+                await link.request(cmd, args, open_if_needed=False)
+
+    asyncio.run(go())
