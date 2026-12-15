@@ -46,9 +46,10 @@ class FakePc {
     'vocab': ['Vikram'],
     'handsfree': 'off',
     'whatsapp': {
-      'groups': [{'name': 'Core Team', 'mode': 'read', 'announcements': false},
-        {'name': 'Announcements', 'mode': 'off', 'announcements': true},
-        {'name': 'Creative Core Team', 'mode': 'draft', 'announcements': false}],
+      'communities': ['Demo Council'],
+      'groups': [{'name': 'Core Team', 'mode': 'read', 'announcements': false, 'community': 'Demo Council'},
+        {'name': 'Announcements', 'mode': 'off', 'announcements': true, 'community': 'Demo Council'},
+        {'name': 'Creative Core Team', 'mode': 'draft', 'announcements': false, 'community': ''}],
       'periodic': {'enabled': false, 'minutes': 5},
       'limits': {'max_chars': 300, 'always_ask_topics': <String>[]},
       'people': [{'name': 'Asha Rao', 'rule': 'ask'}],
@@ -259,6 +260,17 @@ void main() {
     expect(pc.calls.last.$1, 'vocab');
     expect(pc.calls.last.$2, {'names': ['Vikram', 'Dhairy']});
     await tester.pump(const Duration(seconds: 7)); // the "Saved" note's timer runs out
+  });
+
+  testWidgets('WhatsApp groups sit under a heading per community, then Other groups', (tester) async {
+    final d = await loaded(FakePc());
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppSection(d)]))));
+    expect(find.text('Demo Council'), findsOneWidget);
+    expect(find.text('Other groups'), findsOneWidget);
+    final council = tester.getTopLeft(find.text('Demo Council')).dy;
+    final other = tester.getTopLeft(find.text('Other groups')).dy;
+    expect(tester.getTopLeft(find.text('Core Team')).dy, inInclusiveRange(council, other));
+    expect(tester.getTopLeft(find.text('Creative Core Team')).dy, greaterThan(other));
   });
 
   testWidgets('a WhatsApp group mode is signed, never sent plainly', (tester) async {

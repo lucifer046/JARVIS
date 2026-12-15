@@ -28,7 +28,7 @@ const _personRules = [
   Choice('skip', 'Leave out of summaries', AppIcons.eye), Choice('remove', 'Remove from the list', AppIcons.block),
 ];
 
-/// Watching, the groups' modes, the limits, today's sends and "check now".
+/// Watching, the groups' modes (under a heading per community), the limits, today's sends and "check now".
 class WhatsAppSection extends StatelessWidget {
   const WhatsAppSection(this.d, {super.key});
   final SettingsData d;
@@ -47,6 +47,19 @@ class WhatsAppSection extends StatelessWidget {
   /// Save the whole list of people (the PC takes it whole, like the web UI sends it); signed, like the limits.
   void _savePeople(List<Map<String, dynamic>> people) =>
       d.signed('whatsapp_people', {'people': people}, 'Change the rules for people in WhatsApp');
+
+  /// The groups by community, in the order the PC lists the communities, then those in none ("" = Other groups).
+  Map<String, List<Map<String, dynamic>>> _byCommunity(List<Map<String, dynamic>> groups) {
+    final by = <String, List<Map<String, dynamic>>>{
+      for (final c in d.whatsapp['communities'] as List? ?? []) '$c': [],
+    };
+    for (final g in groups) {
+      by.putIfAbsent('${g['community'] ?? ''}', () => []).add(g);
+    }
+    by.removeWhere((name, list) => list.isEmpty); // a community with no group yet has nothing to show
+    if (by.containsKey('')) by[''] = by.remove('')!; // "Other groups" last
+    return by;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -71,15 +84,18 @@ class WhatsAppSection extends StatelessWidget {
         Row2(label: 'Check now', help: 'The digest of every group with news, spoken where replies play',
             control: PressButton(label: 'Check now', icon: AppIcons.refresh, onTap: () => d.run('whatsapp_check'))),
       ]),
-      Group('Groups', [
-        for (final g in groups)
-          Row2(label: '${g['name']}', help: g['announcements'] == true ? 'Never sends by itself' : '',
-              control: Seg<String>(choices: _modes, value: '${g['mode'] ?? 'off'}',
-                  onChanged: (m) => m == g['mode'] ? null
-                      : d.signed('whatsapp_mode', {'group': g['name'], 'mode': m}, 'Set ${g['name']} to $m'))),
-        if (groups.isEmpty) Text(named('No groups yet: pick them on the PC (Settings, WhatsApp).'),
-            style: TextStyle(fontSize: 13, color: look.ink3)),
-      ]),
+      // D312: one heading per community, then "Other groups" (in no community); the same read-only modes as before
+      for (final entry in _byCommunity(groups).entries)
+        Group(entry.key.isEmpty ? 'Other groups' : entry.key, [
+          for (final g in entry.value)
+            Row2(label: '${g['name']}', help: g['announcements'] == true ? 'Never sends by itself' : '',
+                control: Seg<String>(choices: _modes, value: '${g['mode'] ?? 'off'}',
+                    onChanged: (m) => m == g['mode'] ? null
+                        : d.signed('whatsapp_mode', {'group': g['name'], 'mode': m}, 'Set ${g['name']} to $m'))),
+        ]),
+      if (groups.isEmpty)
+        Group('Groups', [Text(named('No groups yet: pick them on the PC (Settings, WhatsApp).'),
+            style: TextStyle(fontSize: 13, color: look.ink3))]),
       Group('Limits for replies sent by themselves', [
         TextRow(label: 'Longest reply', help: 'Characters', number: true, short: true, check: checkWhole(20, 2000),
             value: '${_limits['max_chars'] ?? ''}', onSave: (v) => _limit('max_chars', int.parse(v))),

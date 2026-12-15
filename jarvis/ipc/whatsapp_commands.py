@@ -19,11 +19,6 @@ logger = log.get("commands")
 SCAN_TIMEOUT_S = 150
 
 
-def _current(settings: dict) -> str:
-    """The community being set up: the last one added ("" when none). Until the UI picks one (v1.46 part 3)."""
-    return settings["communities"][-1] if settings["communities"] else ""
-
-
 def _respell(old: str, new: str) -> None:
     """Replace a community's typed name by WhatsApp's own spelling of it; its groups follow."""
     settings = community.load()
@@ -39,57 +34,86 @@ class WhatsAppCommands:
 
 
     async def cmd_whatsapp(self, args: dict, origin: str) -> dict:
-        """the WhatsApp assistant's community, its groups and their modes (from your private whatsapp.toml)"""
+        """the WhatsApp assistant's communities, its groups (each with its community, "" = other) and modes"""
         settings = community.load()
-        return {"community": _current(settings), "communities": settings["communities"], "groups": settings["groups"],
+        return {"communities": settings["communities"], "groups": settings["groups"],
                 "periodic": settings["periodic"], "limits": settings["limits"],
                 "people": settings["people"], "context_messages": settings["context_messages"],
                 "day_start_hour": settings["day_start_hour"], "summary_hours": settings["summary_hours"],
                 "connected": self.whatsapp.connected, "extension": self.whatsapp.hello.get("version", "")}
 
-    async def cmd_whatsapp_community(self, args: dict, origin: str) -> dict:
+    def _owner_only(self, origin: str, what: str) -> None:
+        """Changing which chats are inside is the owner's alone (here, or signed on the phone)."""
+        if not gate_module.by_owner(origin):
+            raise PermissionError(f"{what} can only be changed on this computer")
+
+    async def _saved(self, settings: dict, origin: str, what: str) -> dict:
+        """After any change to the chats: the extension's own boundary follows at once; answer with the new lists."""
+        await self.whatsapp.send_allowed()
+        logger.info("WhatsApp %s (from %s)", what, origin)  # never a name (whatsapp.md §5)
+        return {"communities": settings["communities"], "groups": settings["groups"]}
+
+    async def cmd_whatsapp_add_community(self, args: dict, origin: str) -> dict:
         """name=… add this community to the WhatsApp assistant (it starts with no groups)"""
-        settings = community.add_community(str(args.get("name", "")))
-        logger.info("WhatsApp community changed (from %s)", origin)  # never the name (whatsapp.md §5)
-        await self.whatsapp.send_allowed()  # the extension's own boundary follows at once
-        return {"community": _current(settings), "communities": settings["communities"], "groups": settings["groups"]}
+        self._owner_only(origin, "WhatsApp's chats")
+        return await self._saved(community.add_community(str(args.get("name", ""))), origin, "community added")
+
+    async def cmd_whatsapp_remove_community(self, args: dict, origin: str) -> dict:
+        """name=… take this community and all its groups out (they are outside at once)"""
+        self._owner_only(origin, "WhatsApp's chats")
+        return await self._saved(community.remove_community(str(args.get("name", ""))), origin, "community removed")
 
     async def cmd_whatsapp_health(self, args: dict, origin: str) -> dict:
         """is WhatsApp open and connected, and does Jarvis still recognise every part of its page?"""
         return await self.whatsapp.request("health")
 
     async def cmd_whatsapp_find_community(self, args: dict, origin: str) -> dict:
-        """look for your typed community in WhatsApp; exactly one match is saved with WhatsApp's own spelling"""
-        typed = _current(community.load())
-        if not typed:
-            raise ValueError("type your community's name in Settings first")
+        """name=… look for one of your typed communities in WhatsApp; one match is saved with WhatsApp's spelling"""
+        typed = str(args.get("name", ""))
+        if typed not in community.load()["communities"]:
+            raise ValueError("add the community in Settings first")
         found = await self.whatsapp.request("list_communities", timeout=SCAN_TIMEOUT_S)
         matches = community.match_community(typed, found["communities"])
         if len(matches) == 1 and matches[0] != typed:
             _respell(typed, matches[0])  # the same community (same key): its groups are kept
+            await self.whatsapp.send_allowed()
         logger.info("WhatsApp community search: %d communities, %d match (from %s)",
                     len(found["communities"]), len(matches), origin)  # never the names
         return {"matches": matches, "communities": found["communities"], "scanned": found["scanned"],
-                "community": _current(community.load())}
+                "community": matches[0] if len(matches) == 1 else typed}
 
     async def cmd_whatsapp_groups(self, args: dict, origin: str) -> dict:
-        """your community's groups as WhatsApp lists them: {groups, scanned} (to confirm in Settings; nothing saved)"""
-        name = _current(community.load())
-        if not name:
-            raise ValueError("choose your community in Settings first")
+        """community=… that community's groups as WhatsApp lists them: {groups, scanned} (to confirm; nothing saved)"""
+        name = str(args.get("community", ""))
+        if name not in community.load()["communities"]:
+            raise ValueError("choose one of your communities first")
         return await self.whatsapp.request("list_groups", {"community": name}, timeout=SCAN_TIMEOUT_S)
 
     async def cmd_whatsapp_confirm(self, args: dict, origin: str) -> dict:
-        """groups=[{name, announcements}] the groups you confirmed: only these are inside (each starts read-only)"""
+        """community=… groups=[{name, announcements}] the groups you confirmed in it: only these are inside"""
+        self._owner_only(origin, "WhatsApp's chats")
         groups = [{"name": str(g["name"]), "announcements": bool(g.get("announcements"))}
                   for g in args.get("groups") or [] if isinstance(g, dict) and str(g.get("name", "")).strip()]
-        name = _current(community.load())
-        if not name:
-            raise ValueError("choose your community in Settings first")
-        settings = community.confirm(name, groups)
-        await self.whatsapp.send_allowed()
-        logger.info("WhatsApp groups confirmed: %d (from %s)", len(groups), origin)  # never their names
-        return {"community": _current(settings), "communities": settings["communities"], "groups": settings["groups"]}
+        settings = community.confirm(str(args.get("community", "")), groups)
+        return await self._saved(settings, origin, f"groups confirmed: {len(groups)}")
+
+    async def cmd_whatsapp_chats(self, args: dict, origin: str) -> dict:
+        """your groups that are in no community and not yet confirmed: {chats, scanned} (nothing saved)"""
+        found = await self.whatsapp.request("list_chats", timeout=SCAN_TIMEOUT_S)  # a refusal is passed on as the error
+        taken = {g["name"] for g in community.load()["groups"]}
+        return {"chats": [c for c in found["chats"] if c["name"] not in taken], "scanned": found["scanned"]}
+
+    async def cmd_whatsapp_add_groups(self, args: dict, origin: str) -> dict:
+        """groups=[{name}] confirm these standalone groups (each starts read-only)"""
+        self._owner_only(origin, "WhatsApp's chats")
+        groups = [{"name": str(g["name"]).strip()} for g in args.get("groups") or []
+                  if isinstance(g, dict) and str(g.get("name", "")).strip()]
+        return await self._saved(community.add_groups(groups), origin, f"other groups added: {len(groups)}")
+
+    async def cmd_whatsapp_remove_group(self, args: dict, origin: str) -> dict:
+        """group=… take one group out of the boundary (its community stays)"""
+        self._owner_only(origin, "WhatsApp's chats")
+        return await self._saved(community.remove_group(str(args.get("group", ""))), origin, "group removed")
 
     async def cmd_whatsapp_unread(self, args: dict, origin: str) -> list:
         """unread messages in each confirmed group: {groups, partial} (partial: WhatsApp was hidden, F130)"""

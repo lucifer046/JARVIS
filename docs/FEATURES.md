@@ -117,7 +117,7 @@ never touched.
 
 ## 6. WhatsApp
 
-A community assistant for the WhatsApp groups you choose. It runs in its own Chrome extension and may stay on
+A community assistant for the WhatsApp groups you choose, in several communities and as standalone groups. It runs in its own Chrome extension and may stay on
 another workspace.
 
 | Feature | What it does | Try |

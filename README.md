@@ -139,7 +139,7 @@ A profile shows **connected** while one of its Chrome windows is open; Jarvis op
 
 ### Step 6: WhatsApp *(optional)*
 
-The WhatsApp assistant reads the groups of **one community** you choose, tells you what needs you, and sends
+The WhatsApp assistant reads the groups of **the communities** (and other groups) you choose, tells you what needs you, and sends
 replies only after your yes. It runs in **WhatsApp Web inside Chrome** with Jarvis's own small extension, so it
 needs step 5. Open the web UI → **WhatsApp → Setup**; it walks you through these steps and lights each one up:
 
@@ -152,14 +152,15 @@ needs step 5. Open the web UI → **WhatsApp → Setup**; it walks you through t
    folder** and drag the `jarvis-whatsapp` folder onto the extensions page. (Or click **Load unpacked**, press
    **Ctrl+L**, paste the path that **Copy** put on the clipboard, and press Enter.)
 5. **Reload the WhatsApp tab.** The checklist shows **connected** within a few seconds.
-6. **Choose your community:** web UI → **WhatsApp → Community & groups**. Type its name and press **Switch**,
-   press **1. Find my community**, then **2. Find all its groups**, tick the groups Jarvis may read and press
-   **Confirm these groups**. Each group starts in **read only** mode: Jarvis reads and suggests, and sends nothing
-   by itself.
+6. **Choose your chats:** web UI → **WhatsApp → Community & groups**. Type a community's name and press **Add**,
+   press **1. Find it**, then **2. Find its groups**, tick the groups Jarvis may read and press
+   **Confirm these groups**. Add as many communities as you like. For groups that are in no community press
+   **Find my groups** under **Other groups**, tick them and press **Add these groups**. Each group starts in
+   **read only** mode: Jarvis reads and suggests, and sends nothing by itself. A chat's name can be used only once.
 
 **Check:** say *"check my WhatsApp"*. **Send to several groups at once:** *"tell Events Team and Tech Wing that we start at 6"* (one yes covers all). **Send later:** *"at 6 tell Events Team we start"* (asked once, now; sent at the time). **Decisions:** *"what did we decide about the fest budget?"*. Later, if you like: **Watch my groups** (Jarvis checks every few minutes and
 speaks only when something needs you), and each group's mode (read only, drafts or auto) with its limits.
-The community's name and your groups stay on this PC, in `~/.jarvis/config/whatsapp.toml`.
+The communities' names and your groups stay on this PC, in `~/.jarvis/config/whatsapp.toml`.
 
 ### Step 7: The phone app and Tailscale *(optional)*
 

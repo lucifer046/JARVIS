@@ -202,7 +202,7 @@ def test_the_confirm_command_needs_a_community():
     async def check(base):
         async with session() as s:
             await login(s, base)
-            async with s.post(f"{base}/api/whatsapp_confirm", json={"groups": [{"name": "Events"}]},
+            async with s.post(f"{base}/api/whatsapp_confirm", json={"community": "", "groups": [{"name": "Events"}]},
                               headers=HEADERS) as r:
                 assert r.status == 400
     run_with_web(check)
@@ -236,12 +236,12 @@ def test_the_web_ui_can_read_and_switch_the_community(capsys):
             await login(s, base)
             async with s.post(f"{base}/api/whatsapp", json={}, headers=HEADERS) as r:
                 result = (await r.json())["result"]
-                assert result["community"] == "Demo Council" and len(result["groups"]) == 3
-            async with s.post(f"{base}/api/whatsapp_community", json={"name": "Other Club"}, headers=HEADERS) as r:
+                assert result["communities"] == ["Demo Council"] and len(result["groups"]) == 3
+            async with s.post(f"{base}/api/whatsapp_add_community", json={"name": "Other Club"}, headers=HEADERS) as r:
                 result = (await r.json())["result"]
-                assert result["community"] == "Other Club" and result["communities"] == ["Demo Council", "Other Club"]
+                assert result["communities"] == ["Demo Council", "Other Club"]
                 assert len(result["groups"]) == 3  # adding a community keeps the others' groups
-            async with s.post(f"{base}/api/whatsapp_community", json={"name": " "}, headers=HEADERS) as r:
+            async with s.post(f"{base}/api/whatsapp_add_community", json={"name": " "}, headers=HEADERS) as r:
                 assert r.status == 400
 
     run_with_web(check)
@@ -588,16 +588,16 @@ def test_find_confirm_and_read_go_through_the_daemon(capsys):
                 async with s.post(f"{base}/api/{name}", json=args, headers=HEADERS) as r:
                     return r.status, await r.json()
 
-            status, searched = await call("whatsapp_find_community", {})
+            status, searched = await call("whatsapp_find_community", {"name": "Demo Council"})
             # the typed name matched WhatsApp's fancy spelling: that spelling is saved, so later checks are exact
             fancy = "𝘋𝘦𝘮𝘰 𝘊𝘰𝘶𝘯𝘤𝘪𝘭"
             assert searched["result"]["matches"] == [fancy] and searched["result"]["community"] == fancy
-            status, found = await call("whatsapp_groups", {})
+            status, found = await call("whatsapp_groups", {"community": fancy})
             assert found["result"] == answers["list_groups"]
             # before confirming, nothing is inside: reading is refused by the daemon itself
             status, _ = await call("whatsapp_read", {"group": "Events"})
             assert status == 400
-            status, saved = await call("whatsapp_confirm", {"groups": groups})
+            status, saved = await call("whatsapp_confirm", {"community": fancy, "groups": groups})
             assert [g["mode"] for g in saved["result"]["groups"]] == ["read", "read"]
             await asyncio.sleep(0.05)
             assert served.allowed == {"community": "𝘋𝘦𝘮𝘰 𝘊𝘰𝘶𝘯𝘤𝘪𝘭", "communities": ["𝘋𝘦𝘮𝘰 𝘊𝘰𝘶𝘯𝘤𝘪𝘭"], "test": "",

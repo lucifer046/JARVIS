@@ -21,7 +21,7 @@ try. Jarvis understands other wordings too: anything the instant rules don't kno
 4. [Your desktop](#4-your-desktop): apps, windows, sound, power, timers, keys
 5. [Your screen](#5-your-screen): read, click, screenshots, the screen agent
 6. [The browser](#6-the-browser): your Chrome, any site, site skills, recipes, screen sharing
-7. [WhatsApp](#7-whatsapp): your community's groups
+7. [WhatsApp](#7-whatsapp): your communities' and other groups
 8. [Questions and the answer reader](#8-questions-and-the-answer-reader): who answers, the reader
 9. [Your day](#9-your-day): work limit, study time, focus, study mode, speaking up
 10. [Memory, notes, files and research](#10-memory-notes-files-and-research)
@@ -192,7 +192,7 @@ Good to know:
 
 ### Step 6: Connect WhatsApp
 
-*(Optional.)* The WhatsApp assistant reads the groups of **one community** you choose, tells you what needs you, and
+*(Optional.)* The WhatsApp assistant reads the groups of the **communities** (and other groups) you choose, tells you what needs you, and
 sends replies only after your yes. It works in **WhatsApp Web inside Google Chrome**, through Jarvis's own extension,
 so it needs the browser from step 5.
 
@@ -215,19 +215,23 @@ so it needs the browser from step 5.
      and how to fix it.
 4. **Check the connection:** the web UI → WhatsApp → **Setup** shows **connected**. Or run
    `python usertests/whatsapp.py --health`.
-5. **Choose your community** in WhatsApp → Community & groups:
-   - type its name (fancy fonts are fine) and press **Switch**;
-   - press **1. Find my community**: Jarvis looks through your chats. If several match, or none, pick yours from the
-     list WhatsApp shows;
-   - press **2. Find all its groups**, tick the groups Jarvis may read, and press **Confirm these groups**. Each group
-     starts in **read** mode: Jarvis reads and suggests, and sends nothing by itself.
+5. **Choose your chats** in WhatsApp → Community & groups:
+   - type a community's name (fancy fonts are fine) and press **Add**; add as many communities as you like;
+   - press **1. Find it** in that community's block: Jarvis looks through your chats. If several match, or none, pick
+     yours from the list WhatsApp shows;
+   - press **2. Find its groups**, tick the groups Jarvis may read, and press **Confirm these groups**. Each group
+     starts in **read** mode: Jarvis reads and suggests, and sends nothing by itself;
+   - for groups that are in no community, press **Find my groups** under **Other groups**, tick them and press
+     **Add these groups**. Only groups are listed, never a private chat;
+   - the **x** beside a community or a group takes it out (Jarvis asks first); a community's groups go with it.
+     A chat's name can be used only once: a second one with the same name is refused.
 6. **Try it:** *"check my WhatsApp"*.
 7. **Then, if you like:** switch on **Watch my groups** (Jarvis checks every few minutes and speaks only when
    something needs you), and set each group's mode (read, draft or auto) and the limits. See [7. WhatsApp](#7-whatsapp).
 
 Good to know:
-- The community's name and your groups are kept in `~/.jarvis/config/whatsapp.toml` only.
-- Jarvis can only touch groups of that community, and only the ones you confirmed.
+- The communities' names and your groups are kept in `~/.jarvis/config/whatsapp.toml` only.
+- Jarvis can only touch the groups you confirmed, in your communities or under Other groups.
 - WhatsApp may stay on another workspace: Jarvis never pulls it to the front.
 - After a Jarvis update, the extension reloads its own files by itself.
 
@@ -911,7 +915,7 @@ Every page is in the sidebar on the left, in three groups. A section with severa
 | | **Work** | **Coding agents** · **Research** · **Tasks & diagnostics** |
 | | **Memory** | what Jarvis remembers, learned shortcuts, corrected names |
 | Connected | **Browser** | **Pages & profiles** (profiles, Jarvis's tabs, screen sharing, recipes) · **Setup** (the checklist) |
-| | **WhatsApp** | **Community & groups** (community, groups and their modes, limits) · **Setup** (connecting WhatsApp Web) |
+| | **WhatsApp** | **Community & groups** (communities, other groups, their modes, limits) · **Setup** (connecting WhatsApp Web) |
 | | **Phone** | phone access, pairing, paired phones |
 | Setup | **Safety** | **Level & audit** (the level, questions waiting, what Jarvis can do, the audit log) · **Privacy** (pictures of your screen) |
 | | **Jarvis** | **Voice** · **Hearing** · **Brain** · **Shortcuts** |

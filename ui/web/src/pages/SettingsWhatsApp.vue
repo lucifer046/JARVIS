@@ -1,9 +1,10 @@
-<!-- Settings → WhatsApp (v1.19, own file since D118 so Settings.vue stays small): which community the assistant
-     works in and how to find it and its groups; "Watch my groups" and what was sent today; the groups as tiles with
+<!-- Settings → WhatsApp (v1.19, own file since D118 so Settings.vue stays small): which communities and other groups the
+     assistant works in (the WhatsAppChats component, D312); "Watch my groups" and what was sent today; the groups as tiles with
      their mode (filtered, in pages); the limits for replies sent by themselves; topics that always ask and a rule per person (D314).
      Loads its own data. Emits "saved" with a short text for the page's "Saved" chip. -->
 <script setup>
 import { computed, onMounted, reactive, ref } from "vue";
+import WhatsAppChats from "../components/WhatsAppChats.vue"; // the communities and other groups you choose (D312)
 import Icon from "../components/Icon.vue";
 import PageSlide from "../components/PageSlide.vue";
 import Pager from "../components/Pager.vue";
@@ -26,58 +27,6 @@ onMounted(load);
 const merge = (answer) => (whatsapp.value = { ...whatsapp.value, ...answer }); // the daemon answers with what changed
 const waNote = ref("");
 function note(text) { waNote.value = text; setTimeout(() => (waNote.value = ""), 8000); }
-
-// ---------- community: switch to another (its groups are confirmed again, starting read-only) ----------
-const community = ref("");
-async function saveCommunity() {
-  try {
-    merge(await api("whatsapp_community", { name: community.value }));
-    community.value = "";
-    communityFound.value = false; // a new name must be found in WhatsApp again
-    search.value = null;
-    found.value = null;
-    emit("saved", "Community saved");
-  } catch (e) { note(e.message); }
-}
-// Two steps (the owner's request): 1. find the typed community in WhatsApp (saved with WhatsApp's own
-// spelling when exactly one matches), which unlocks 2. find all its groups, tick them, confirm.
-const search = ref(null); // the answer of step 1: {matches, communities, scanned}
-const communityFound = ref(false);
-const found = ref(null); // step 2: null = not looked yet; [] = none found
-const scanned = ref(0);
-const ticked = reactive({});
-const finding = ref(""); // "" | "community" | "groups": which search is running
-async function findCommunity() {
-  finding.value = "community";
-  found.value = null;
-  try {
-    search.value = await api("whatsapp_find_community");
-    communityFound.value = search.value.matches.length === 1;
-    if (communityFound.value) merge({ community: search.value.community });
-  } catch (e) { note(e.message || "WhatsApp didn't answer in time"); }
-  finding.value = "";
-}
-async function pickCommunity(name) {
-  // one of the communities WhatsApp shows: switch to it, then look again (it will match exactly)
-  community.value = name;
-  await saveCommunity();
-  await findCommunity();
-}
-async function findGroups() {
-  finding.value = "groups";
-  try {
-    const answer = await api("whatsapp_groups");
-    found.value = answer.groups;
-    scanned.value = answer.scanned;
-    for (const g of found.value) ticked[g.name] = true;
-  } catch (e) { note(e.message || "WhatsApp didn't answer in time"); }
-  finding.value = "";
-}
-async function confirmGroups() {
-  merge(await api("whatsapp_confirm", { groups: found.value.filter((g) => ticked[g.name]) }).catch(() => ({})));
-  found.value = null;
-  emit("saved", "Groups saved");
-}
 
 // ---------- groups: tiles with their mode, a mode filter, 9 per page ----------
 // a group's mode (part 6): what Jarvis may do there. Auto never for the announcements group (your answer, D103)
@@ -105,14 +54,6 @@ async function setPeriodic(value) {
   } catch (e) { note(e.message || "Couldn't change that"); }
 }
 const sentPages = paged(sent, 4);
-// the community at a glance (D257): what the card would otherwise leave empty beside the longer Watch card
-const glance = computed(() => {
-  const by = (m) => groups.value.filter((g) => g.mode === m).length;
-  const l = whatsapp.value.limits || {};
-  return [["Groups", groups.value.length], ["Auto", by("auto")], ["Drafts", by("draft")], ["Read only", by("read")],
-          ["Sent today", sent.value.length], ["Per hour, at most", l.per_hour ?? "—"],
-          ["Quiet hours", l.quiet_from ? `${l.quiet_from}–${l.quiet_to}` : "—"], ["Watching", periodic.value === "on" ? "on" : "off"]];
-});
 
 // ---------- limits (part 6): a working copy you edit, saved in one go (the daemon checks every value) ----------
 const limits = reactive({ topics: [] });
@@ -166,44 +107,8 @@ async function saveLimits() {
     <Transition name="pop"><p v-if="waNote" class="card note">{{ waNote }}</p></Transition>
 
     <div class="row2">
-      <!-- community and the two finding steps -->
-      <section class="card panel">
-        <div class="between"><h2>Community</h2>
-          <span class="chip" :class="whatsapp.connected ? 'up' : ''">{{ whatsapp.connected ? "WhatsApp connected" : "WhatsApp not connected" }}</span></div>
-        <b class="community">{{ whatsapp.community || "Not chosen yet" }}</b>
-        <form class="add" @submit.prevent="saveCommunity">
-          <input class="field grow" v-model="community" autocomplete="off" placeholder="Another community (fancy fonts are fine)" />
-          <button class="btn small dark" type="submit" :disabled="!community.trim()">Switch</button></form>
-        <p class="faint small">Kept only on this {{ $pc }}. Switching clears the groups.</p>
-        <div class="steps">
-          <button class="btn small" :disabled="!whatsapp.connected || !whatsapp.community || !!finding" @click="findCommunity">
-            {{ finding === "community" ? "Looking through your chats…" : "1. Find my community" }}</button>
-          <button class="btn small" :class="{ dark: communityFound }" :disabled="!communityFound || !!finding" @click="findGroups">
-            {{ finding === "groups" ? "Looking through your chats…" : "2. Find all its groups" }}</button>
-        </div>
-        <div v-if="search" class="found">
-          <p v-if="communityFound" class="small"><span class="chip up">found</span> in WhatsApp
-            (looked through {{ search.scanned }} chats). Now find its groups.</p>
-          <template v-else>
-            <p class="small">{{ search.matches.length ? "Several communities match. Pick yours:" :
-              `Not found among ${search.scanned} chats. The communities WhatsApp shows (pick yours):` }}</p>
-            <button v-for="name in (search.matches.length ? search.matches : search.communities)" :key="name"
-                    class="btn small pick" @click="pickCommunity(name)">{{ name }}</button>
-            <p v-if="!search.matches.length && !search.communities.length" class="faint small">WhatsApp shows no communities in your chat list.</p>
-          </template>
-        </div>
-        <div v-if="found" class="found">
-          <p class="faint small">{{ found.length ? `Found ${found.length} groups among ${scanned} chats. Tick the ones ${$name} may read; each starts read-only.`
-                                                   : `No groups of this community among ${scanned} chats.` }}</p>
-          <label v-for="g in found" :key="g.name" class="tick">
-            <input type="checkbox" v-model="ticked[g.name]" /> {{ g.name }}
-            <span v-if="g.announcements" class="faint small">announcements: posts only with your yes</span></label>
-          <button v-if="found.length" class="btn small dark" @click="confirmGroups">Confirm these groups</button>
-        </div>
-        <div v-if="!found" class="glance">
-          <div v-for="[label, value] in glance" :key="label" class="kv"><span class="lbl">{{ label }}</span><span class="m11">{{ value }}</span></div>
-        </div>
-      </section>
+      <!-- the communities and other groups (its own file) -->
+      <WhatsAppChats :whatsapp="whatsapp" @changed="merge" @saved="(text) => emit('saved', text)" />
 
       <!-- watching, and what was sent today -->
       <section class="card panel">
@@ -227,10 +132,11 @@ async function saveLimits() {
     <!-- the groups, as tiles -->
     <section class="card panel">
       <div class="between"><h2>Groups</h2><Seg v-if="groups.length" v-model="mode" :options="MODE_FILTER" /></div>
-      <p v-if="!groups.length" class="faint small">None confirmed yet. Use the two steps above.</p>
+      <p v-if="!groups.length" class="faint small">None confirmed yet. Choose them above.</p>
       <PageSlide :p="groupPages" :k="mode"><div class="tiles">
         <div v-for="g in groupPages.shown" :key="g.name" class="tile inset" :class="{ auto: g.mode === 'auto' }">
           <div class="gname" :title="g.name"><i v-if="g.mode === 'auto'" class="led"></i>{{ g.name }}</div>
+          <span class="faint small">{{ g.community || "Other groups" }}</span>
           <span v-if="g.announcements" class="faint small">announcements: posts only with your yes</span>
           <Seg :model-value="g.mode" :options="g.announcements ? MODES.slice(0, 3) : MODES" @update:model-value="(m) => setMode(g, m)" />
         </div>
@@ -294,19 +200,14 @@ async function saveLimits() {
 .later { display: block; margin-top: 16px; }
 .lead { margin: 0 0 14px; }
 .end { margin-top: auto; padding-top: 10px; } /* sits at the card's bottom, level with its partner */
-.community { font-size: 16px; overflow-wrap: anywhere; }
 .add { display: flex; gap: 8px; margin: 10px 0 8px; }
 .grow { flex: 1; }
 .steps { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
-.found { display: grid; gap: 8px; margin: 12px 0 0; justify-items: start; }
-.pick { overflow-wrap: anywhere; text-align: left; }
-.tick { display: flex; gap: 10px; align-items: center; font-size: 14px; overflow-wrap: anywhere; }
 .sent { display: grid; grid-template-columns: auto auto 1fr; gap: 10px; align-items: start; padding: 8px 0; font-size: 14px;
         overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
 /* the mode switch at the tile's bottom, so tiles of a row line up even when one has a note (D257) */
 .tile { padding: 12px 14px; display: grid; gap: 8px; justify-items: start; align-content: space-between; min-width: 0; }
-.glance { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 12px; margin-top: auto; padding-top: 18px; }
 .tile.auto { box-shadow: var(--shadow-inset), 0 0 0 1px var(--led-glow); } /* auto groups send by themselves: lit */
 .gname { display: flex; align-items: center; gap: 8px; max-width: 100%; font-weight: 600; font-size: 14px;
          overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

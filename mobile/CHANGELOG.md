@@ -11,6 +11,9 @@ under `## [Unreleased]`, which becomes the release's version when it is publishe
 ## [Unreleased]
 
 ### Changed
+- **Groups under their community in WhatsApp:** Settings › WhatsApp now shows each community's groups under its
+  own heading, and groups that are in no community under "Other groups". You choose the communities and groups on the
+  PC.
 - **A rule for each person in WhatsApp:** Settings › WhatsApp now lists each person with what Jarvis does with their
   messages (always ask me, draft but never send, or leave out of summaries). Add a name, change a rule or remove
   one; each change asks for your fingerprint. It replaces the old "always ask about these people" list.

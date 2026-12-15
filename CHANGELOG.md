@@ -22,6 +22,9 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
   "always ask" people becomes *always ask me* rules.
 
 ### Changed
+- **WhatsApp: choose several communities and other groups** in Settings → WhatsApp: add and remove communities, find
+  each one's groups, and add groups that are in no community (listed through WhatsApp's own Groups filter, never a
+  private chat). Removing asks first. The phone lists the groups under a heading per community and "Other groups".
 - **WhatsApp settings** can now hold several communities and standalone groups (a group's name may be confirmed
   only once). An old single-community `whatsapp.toml` loads as it was and is saved in the new form.
 - **WhatsApp** says "None of your chats is called …" (not "your community's groups") when no group fits what you said.
