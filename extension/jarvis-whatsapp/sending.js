@@ -256,13 +256,19 @@ function closeMenu() {
   if (panel) click(panel);
 }
 
-async function openMenu(message, waitMs = 1500) {
-  // Open a message's menu: hover it and click its arrow, or right-click its bubble. True when a MESSAGE menu is
-  // open (a chat menu that opened instead is closed again). waitMs: how long each way waits for the menu.
+function hoverMessage(message) {
+  // Move the mouse over a message's bubble, so its hover-only buttons are drawn; returns the bubble.
   const bubble = $("[data-pre-plain-text]", message) || message.firstElementChild || message;
   for (const type of ["mouseover", "mouseenter", "mousemove"]) {
     bubble.dispatchEvent(new MouseEvent(type, { bubbles: true, view: window }));
   }
+  return bubble;
+}
+
+async function openMenu(message, waitMs = 1500) {
+  // Open a message's menu: hover it and click its arrow, or right-click its bubble. True when a MESSAGE menu is
+  // open (a chat menu that opened instead is closed again). waitMs: how long each way waits for the menu.
+  const bubble = hoverMessage(message);
   const arrow = await until(() => $(SELECTORS.messageMenuButton, message)
     || $$("button, [role='button']", message).find((b) => icons(b).some((i) => /chevron|down-context|menu/.test(i))), waitMs);
   if (arrow) {

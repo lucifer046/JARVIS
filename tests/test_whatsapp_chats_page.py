@@ -234,6 +234,37 @@ def test_react_says_so_when_it_cannot_find_its_parts(tmp_path):
     run_page(tmp_path, steps)
 
 
+def test_a_raised_count_is_a_reaction_that_shows(tmp_path):
+    """Review fix: someone else already reacted 👍 (the message shows "👍"); adding mine makes it "👍 2". That is a
+    change, not a false "can't see it" (the emoji alone reads the same before and after)."""
+    async def steps(page):
+        await page.evaluate("CHATS['Events Team'].messages.find((m) => m.id === 'A2').others = { '👍': 1 }; true")
+        done = await page.result("react", group="Events Team", message="A2", emoji="👍")
+        assert done == {"id": "A2", "emoji": "👍", "reacted": True}, done
+        assert await page.evaluate(SHOWN) == "👍 2"
+        gone = await page.result("react", group="Events Team", message="A2", emoji="👍", remove=True)
+        assert gone["reacted"] is False and await page.evaluate(SHOWN) == "👍"
+
+    run_page(tmp_path, steps)
+
+
+def test_a_picker_that_does_not_mark_the_chosen_emoji_never_removes_one(tmp_path):
+    """Review fix: when the picker shows no state, an add of an emoji that already shows under the message is refused
+    and nothing is clicked (it may be the owner's own, and choosing it again would remove it); a new emoji is added."""
+    async def steps(page):
+        await page.evaluate("window.fakePickerNoState = true; "
+                            "CHATS['Events Team'].messages.find((m) => m.id === 'A2').others = { '👍': 1 }; true")
+        answer = await page.ask("react", group="Events Team", message="A2", emoji="👍")
+        assert "you may already have reacted" in answer.get("error", ""), answer
+        assert await page.evaluate(REACTION_OF) is None and await page.evaluate(SHOWN) == "👍"
+        added = await page.result("react", group="Events Team", message="A2", emoji="🙏")
+        assert added["reacted"] is True and await page.evaluate(REACTION_OF) == "🙏"
+        gone = await page.result("react", group="Events Team", message="A2", emoji="🙏", remove=True)
+        assert gone["reacted"] is False and await page.evaluate(REACTION_OF) is None
+
+    run_page(tmp_path, steps)
+
+
 def test_react_in_a_person_named_like_a_group_does_nothing(tmp_path):
     """The group-only guard of openChat() covers reactions too."""
     async def steps(page):
@@ -252,7 +283,10 @@ def test_probe_send_describes_the_reaction_button_without_picking_anything(tmp_p
         found = await page.result("probe_send", group="Events Team")
         react = found["react"]
         assert react["button"]["testId"] == "msg-react-btn" and react["opened"] is True, react
-        assert react["pickerButtons"] == 6 and "A2" not in json.dumps(react), react
+        assert react["pickerButtons"] == 6 and react["pickerStateMarked"] is True, react
+        text = json.dumps(react, ensure_ascii=False)  # structure only: no label words, no message words, no names
+        assert "A2" not in text and "Asha" not in text and "label" not in text and "words" not in text, react
+        assert {p["glyph"] for p in react["pickerParts"]} >= {"👍", "🙏"}
         assert await page.evaluate("!document.querySelector('#react-picker')")
         assert await page.evaluate(REACTION_OF) is None
 

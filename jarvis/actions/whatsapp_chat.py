@@ -42,15 +42,11 @@ def emoji_named(spoken) -> str:
 
 def auto_refusal(args: dict) -> str:
     """Why a reaction by auto mode may NOT go out without a question ("" = every limit is met). It is the limits of
-    an auto send, with the emoji as the words (so the length rule never refuses), and its own count per hour."""
+    an auto send, with the emoji as the words (so the length rule never refuses). The hourly count is shared with
+    auto sends (R15): reactions and sends together never pass `per_hour` an hour."""
     from jarvis.actions import whatsapp as wa_actions  # here, not at the top: that module imports this one
 
-    if why := wa_actions.auto_refusal({**args, "text": react_emoji(args.get("emoji")) or "?"}):
-        return why
-    per_hour = community.load()["limits"]["per_hour"]
-    if sum(1 for r in REACTED if r["auto"] and r["at"] > time.time() - 3600) >= per_hour:
-        return f"at most {per_hour} reactions by themselves per hour"
-    return ""
+    return wa_actions.auto_refusal({**args, "text": react_emoji(args.get("emoji")) or "?"})
 
 
 def react_risk(args: dict) -> str:

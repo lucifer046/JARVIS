@@ -234,7 +234,9 @@ def auto_refusal(args: dict) -> str:
     if any(found not in known for found in _LINK_OR_CONTACT.findall(text)):
         return "it has a link, number or email that isn't in your facts"
     hour_ago = time.time() - 3600
-    if sum(1 for s in SENT if s.get("auto") and s["at"] > hour_ago) >= limits["per_hour"]:
+    # R15: sends and reactions by themselves share ONE hourly budget
+    done = sum(1 for s in [*SENT, *whatsapp_chat.REACTED] if s.get("auto") and s["at"] > hour_ago)
+    if done >= limits["per_hour"]:
         return f"at most {limits['per_hour']} replies by themselves per hour"
     return ""
 

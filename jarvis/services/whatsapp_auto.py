@@ -62,12 +62,14 @@ async def run(conv, groups: list[dict], say) -> int:
             if len(sent) >= settings["limits"]["per_check"]:
                 break  # the rest are offered as drafts
             # D313: a pure acknowledgement the sorter marked `react` goes out as a reaction, under the same limits
-            reaction = bool(item.get("react")) and not item.get("draft")
+            # (the draft stays: if the reaction may not go out, the draft is offered as usual)
+            reaction = bool(item.get("react"))
             args = react_args(group, item) if reaction else auto_args(group, item)
             why = whatsapp_chat.auto_refusal(args) if reaction else wa_actions.auto_refusal(args)
             if why:  # stays a draft; the limit's own words name no person and quote no text (F261: "a limit"
                 # alone hid which one held the 12-01 reply back)
-                logger.info("whatsapp %s: a reply kept as a draft (%s)", community.label(settings, group["name"]), why)
+                logger.info("whatsapp %s: a %s kept back (%s)", community.label(settings, group["name"]),
+                            "reaction" if reaction else "reply kept as a draft", why)
                 continue
             # through the gate: risk `change` only while every limit is still met (checked again there)
             kind = "whatsapp.react" if reaction else "whatsapp.send"

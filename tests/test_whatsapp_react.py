@@ -140,8 +140,8 @@ def test_auto_acknowledgement_goes_out_as_a_reaction():
     """An item the sorter marked with a reaction (a pure thanks) is sent as a reaction, not a text reply, and the
     report says so; an item whose limit is not met stays untouched."""
     community.set_mode(EVENTS, "auto")
-    thanks = {**sorted_item(1, "can_answer", "Asha", text="Thanks, noted"), "react": "👍"}
-    late = {**sorted_item(2, "can_answer", "Ravi", text="Thanks"), "react": "🙏", "confidence": 0.3}
+    thanks = {**sorted_item(1, "can_answer", "Asha", "Thanks!", text="Thanks, noted"), "react": "👍"}
+    late = {**sorted_item(2, "can_answer", "Ravi", "Welcome!", text="Thanks"), "react": "🙏", "confidence": 0.3}
     groups = [{"name": EVENTS, "items": [thanks, late]}]
 
     async def steps(conv, link):
@@ -190,5 +190,38 @@ def test_react_by_voice_finds_the_message_like_a_reply():
         assert failed and "👍, ✅" in text
         text, failed = await whatsapp_direct.react(conv, {"group": "events", "emoji": "👍"}, groups, "claude")
         assert failed and "Who wrote the message" in text
+
+    go(steps)
+
+
+def test_a_shared_hourly_budget_for_sends_and_reactions():
+    """R15: auto sends and auto reactions together never pass per_hour an hour, in either direction."""
+    community.set_mode(EVENTS, "auto")
+    per_hour = community.load()["limits"]["per_hour"]
+    wa_actions.SENT.extend({"at": time.time(), "auto": True, "deleted": False} for _ in range(per_hour))
+    assert "per hour" in whatsapp_chat.auto_refusal(react_args())
+    wa_actions.SENT.clear()
+    whatsapp_chat.REACTED.extend({"at": time.time(), "auto": True} for _ in range(per_hour))
+    assert "per hour" in wa_actions.auto_refusal({**react_args(), "text": "At 5 pm."})
+
+
+def test_a_reaction_item_in_a_draft_group_is_offered_as_its_draft_and_not_counted_alone():
+    """R16: in a draft group nothing is reacted; the acknowledgement's draft is offered as usual. A reaction with no
+    draft is counted in "I can answer N myself" only in an auto group."""
+    from jarvis.services import whatsapp_reply
+    community.set_mode(EVENTS, "draft")
+    with_draft = {**sorted_item(1, "can_answer", "Asha", "Thanks!", text="Thanks, noted"), "react": "👍"}
+    only = {**sorted_item(2, "can_answer", "Ravi", text="ok"), "react": "🙏"}
+
+    async def steps(conv, link):
+        async def say(line):
+            pass
+
+        groups = [{"name": EVENTS, "label": "group 1", "new": 2, "sorted": True, "items": [with_draft, only]}]
+        assert await whatsapp_auto.run(conv, groups, say) == 0 and not link.asked
+        assert "I can answer 1 myself" in whatsapp_sort.digest(groups)
+        assert '"Thanks!"' in whatsapp_reply.offer(groups)
+        community.set_mode(EVENTS, "auto")
+        assert "I can answer 2 myself" in whatsapp_sort.digest(groups)
 
     go(steps)
