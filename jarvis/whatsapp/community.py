@@ -227,7 +227,7 @@ def find_group(settings: dict, name: str) -> dict:
     for group in settings["groups"]:
         if group["name"] == name:
             return group
-    raise Outside("that chat isn't one of your community's groups")
+    raise Outside("that chat isn't one of your chats")
 
 
 # ---------- picking a group by voice ----------
@@ -307,7 +307,7 @@ def find_groups(settings: dict, spoken: str) -> list[str]:
 
 
 def not_found(settings: dict, spoken: str) -> str:
-    """What to say when no group fits: "None of your community's groups is called X. Did you mean A or B?"
+    """What to say when no group fits: "None of your chats is called X. Did you mean A or B?"
     with the two closest names (by how well each spoken word fits), so the owner hears what was understood."""
     said = name_words(spoken)
     scored = []
@@ -318,7 +318,7 @@ def not_found(settings: dict, spoken: str) -> str:
         score = sum(max(difflib.SequenceMatcher(None, w, n).ratio() for n in words) for w in said) / len(said)
         scored.append((score, spoken_name(group["name"])))
     close = [name for score, name in sorted(scored, reverse=True)[:2] if score >= 0.5]
-    sentence = f"None of your community's groups is called {spoken}."
+    sentence = f"None of your chats is called {spoken}."
     return sentence + (f" Did you mean {' or '.join(close)}?" if close else "")
 
 

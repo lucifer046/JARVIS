@@ -8,6 +8,7 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 ### Changed
 - **WhatsApp settings** can now hold several communities and standalone groups (a group's name may be confirmed
   only once). An old single-community `whatsapp.toml` loads as it was and is saved in the new form.
+- **WhatsApp** says "None of your chats is called …" (not "your community's groups") when no group fits what you said.
 
 ### Fixed
 - **WhatsApp's ready replies ask once:** Jarvis now says what a ready reply answers and what it would send (*"For

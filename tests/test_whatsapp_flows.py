@@ -178,7 +178,7 @@ def test_what_did_i_miss_finds_the_group_by_spoken_words(monkeypatch):
         whatsapp = link
 
     assert asyncio.run(whatsapp.summary(Conv(), "events team")) == "Events Team: Nothing much: a hello."
-    assert asyncio.run(whatsapp.summary(Conv(), "family")) == "None of your community's groups is called family."
+    assert asyncio.run(whatsapp.summary(Conv(), "family")) == "None of your chats is called family."
     assert community.find_groups(community.load(), "tech") == ["Tech Wing"]
 
 
@@ -199,9 +199,9 @@ def test_a_group_is_found_by_its_words_in_any_form():
     assert community.find_groups(settings, "group") == []               # only filler words
     assert community.find_groups(settings, "finance") == []
     said = community.not_found(settings, "press relations and code dream group")
-    assert said.startswith("None of your community's groups is called press relations and code dream group.")
+    assert said.startswith("None of your chats is called press relations and code dream group.")
     assert "Did you mean Press Relations & Alumni Core Team" in said
-    assert community.not_found(settings, "zzz") == "None of your community's groups is called zzz."
+    assert community.not_found(settings, "zzz") == "None of your chats is called zzz."
 
 
 def test_a_check_reads_only_the_day_window_and_every_unread_message():
@@ -619,3 +619,26 @@ def test_the_channel_accepts_probe_kinds_and_it_names_no_group():
     """v1.46 part 0: the probe is a known command and, like probe(), is not tied to one group."""
     from jarvis.whatsapp import channel
     assert "probe_kinds" in channel.COMMANDS and "probe_kinds" not in channel.GROUP_COMMANDS
+
+
+def test_digest_covers_groups_of_two_communities_and_standalone():
+    """The digest counts and names groups by name only: it doesn't matter which community, or none, they belong to."""
+    from jarvis.services import whatsapp
+
+    def item(name):
+        return {"category": "fyi", "question": "", "reason": "", "mentions_you": False, "name": name}
+
+    groups = [{"name": n, "new": 2, "sorted": True, "items": [item(n)]}
+              for n in ("Events Team", "Design Team", "Hobby Club")]  # Demo Council, Demo Guild, standalone
+    said = whatsapp.digest(groups)
+    assert said.startswith("6 new messages in 3 groups.") and "3 are updates" in said
+    assert "community" not in said
+
+
+def test_not_found_wording_for_any_chat():
+    """Several communities and standalone groups: the words say "your chats", never "your community's groups"."""
+    settings = {"groups": [{"name": "Events Team", "mode": "read", "community": "Demo Council"},
+                           {"name": "Hobby Club", "mode": "read", "community": ""}]}
+    assert community.not_found(settings, "zzz") == "None of your chats is called zzz."
+    with pytest.raises(community.Outside, match="isn't one of your chats"):
+        community.find_group(settings, "Nope")

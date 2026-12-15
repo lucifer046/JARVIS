@@ -271,7 +271,7 @@ def test_a_send_outside_the_community_never_leaves(monkeypatch):
         outcome = await conv.gate.submit(Action("whatsapp.send", {"group": "Family", "text": "hi"}, "voice"))
         assert outcome.status == "asked"  # floor: always asked, at every level
         done = await conv.gate.answer(outcome.token, True, "voice")
-        assert done[0].status == "failed" and "isn't one of your community's groups" in done[0].message
+        assert done[0].status == "failed" and "isn't one of your chats" in done[0].message
         assert not link.asked
 
     run(steps)

@@ -75,7 +75,7 @@ def test_send_a_message_to_a_group_by_name_and_reply_to_a_person(monkeypatch):
         text, _ = await whatsapp_direct.direct(conv, {"group": "tech", "to": "ravi", "text": "ok"}, groups, "claude")
         assert "to Tech Wing replying to Ravi" in text
         text, failed = await whatsapp_direct.direct(conv, {"group": "family", "text": "hi"}, groups, "claude")
-        assert failed and "None of your community's groups is called family" in text
+        assert failed and "None of your chats is called family" in text
         assert not link.asked  # nothing left without a yes
 
     run(steps)

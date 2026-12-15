@@ -201,7 +201,7 @@ class WhatsAppCommands:
         if op == "chat":  # set the test chat: never one of the community's groups (those are never for tests)
             name = str(args.get("name", "")).strip()
             if name and any(g["name"] == name for g in settings["groups"]):
-                raise ValueError("the test chat must not be one of your community's groups")
+                raise ValueError("the test chat must not be one of your chats")
             settings["test_chat"] = name
             community.save(settings)
             await self.whatsapp.send_allowed()  # the extension learns it at once

@@ -186,7 +186,7 @@ Each message comes back as data: `id, group, sender (as shown), from_me, time, t
 **Naming a group by voice** (`community.find_groups()`, D112): exact name first; then every spoken word in the
 name in any order, with "and", "&", "the", "group", "chat", the year and a plural "s" ignored ("press relations
 and alumni group"); then the same allowing one close spelling per word ("alumni code team" → "Core Team").
-One match is used; several → "Which one: …?"; none → "None of your groups is called …. Did you mean A or B?".
+One match is used; several → "Which one: …?"; none → "None of your chats is called …. Did you mean A or B?".
 
 **When Claude asks for a check (its `whatsapp` tool), steps 1–4 run in the background.** The tool
 answers at once ("checking now") and Jarvis says the digest itself once Claude's reply has finished.
