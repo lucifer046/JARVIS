@@ -143,14 +143,15 @@ def people_text(settings: dict) -> str:
 
 def apply_person_rules(settings: dict, items: list[dict]) -> list[dict]:
     """The sorted items with the owner's per-person rules applied (D314), whatever the model said: a "skip" person's
-    items are dropped (still read for context, never in the digest, never answered); an "ask" person's items always
-    need the owner and carry no draft."""
+    items are dropped (still read for context, never in the digest, never answered), except one that @mentions the
+    owner (R11): that stays as needs_you with no draft; an "ask" person's items always need the owner and carry no
+    draft."""
     kept = []
     for item in items:
         rule = community.person_rule(settings, item.get("sender", ""))
-        if rule == "skip":
+        if rule == "skip" and not item.get("mentions_you"):
             continue
-        if rule == "ask":
+        if rule in ("ask", "skip"):
             item = {**item, "draft": "", "category": "needs_you" if item["category"] != "ignore" else "ignore"}
         kept.append(item)
     return kept

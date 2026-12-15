@@ -546,7 +546,7 @@ anyone in the group) answered in the meantime is left out, even a reply you type
 **A rule for each person.** Under *Always ask me about*, add a name as WhatsApp shows it and pick what Jarvis does with
 their messages: *Always ask me* (it never answers them and writes no draft), *Draft, never send* (a draft is fine, but you
 send it) or *Leave out of summaries* (Jarvis still reads them for context, but they are not in the digest or in what needs
-you, and get no reply). A part of a name is enough ("Asha" fits "Asha Rao"); if two rules fit, the strictest wins. The
+you, and get no reply; a message from them that tags you still reaches you). A part of a name is enough ("Asha" fits "Asha Rao"); if two rules fit, the strictest wins. The
 phone has the same list (Settings, WhatsApp) and asks for your fingerprint when you change it. An older list of
 "always ask" people becomes *Always ask me* rules by itself.
 

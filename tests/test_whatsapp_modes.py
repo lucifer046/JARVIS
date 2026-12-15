@@ -686,6 +686,17 @@ def test_skip_rule_leaves_the_digest(monkeypatch):
     assert "come" in said and "pay" not in said and "1 needs you" in said
 
 
+def test_skip_rule_still_shows_a_mention_of_you():
+    """R11: a skipped person's message that @mentions the owner is kept as needs_you, with no draft."""
+    settings = community.load()
+    settings["people"] = [{"name": "Asha", "rule": "skip"}]
+    tag = {**sorted_item(1, "can_answer", "Asha", draft="Sure."), "mentions_you": True}
+    plain = sorted_item(2, "needs_you", "Asha")
+    kept = whatsapp_sort.apply_person_rules(settings, [tag, plain])
+    assert [i["message_id"] for i in kept] == ["false_x_1"]
+    assert kept[0]["category"] == "needs_you" and kept[0]["draft"] == ""
+
+
 def test_person_rule_change_needs_fingerprint_from_the_phone():
     """whatsapp_people is owner-only: unsigned from the phone is refused, the command itself refuses a phone origin,
     and a signed one saves the rules."""
