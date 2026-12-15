@@ -168,6 +168,7 @@ Each message comes back as data: `id, group, sender (as shown), from_me, time, t
    the words, its known mishearings of "skip" ("Escape", "Es que", "Esquipa", "It's good") count as skip (D112).
 6. **Can-answer items:** handled by the group's mode (§8): `auto` sends what passes every limit (no countdown;
    what was sent is said afterwards, D114), then `draft` (and auto's leftovers) are offered: "send all, one by one, or later?".
+   Up to two drafts are said in the offer itself, with who asked what (F445, D311: "… I'd say: "…" Send it, or later?").
    "Which reply is ready?" / "read me the draft" is one by one (F266), and Claude's note about the check lists the
    drafts themselves, so it can answer too. A reply Jarvis writes for you is always asked through `op send`, never
    offered in Claude's own words (F267).
@@ -441,7 +442,8 @@ everyone"), and a way to send messages. So:
     chat is never opened or closed (D116). Clicking or typing in WhatsApp stays refused.
   - Claude's `whatsapp` tool op `send`: "reply that …" / "send a message to X saying …" → the daemon finds the
     group and message from the last check → Haiku tidies → the gate reads it back (`whatsapp_reply.direct`).
-  - `draft` groups: ready replies offered after the digest; "send all" = one question, or one by one.
+  - `draft` groups: ready replies offered after the digest; "send all" = one step through `Gate.submit_all()` (at
+    "free" one line that "stop" cancels, at "task" and "ask" one question; F445, D311), or one by one.
   - `auto` groups (`services/whatsapp_auto.py`): every limit in `actions/whatsapp.py auto_refusal` (F385: also none
     while the owner typed in that chat in the last 10 minutes, `OWNER_HERE_MIN`), no countdown,
     one spoken report of what was sent ("undo that" takes the last back), the rest offered as drafts; nothing by itself at safety level `ask`.

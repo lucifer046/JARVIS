@@ -411,7 +411,9 @@ async def _tell(conv, text: str, groups: list[dict], offer: list[dict], quiet: b
     offered = whatsapp_reply.offer(offer).strip() if offer else ""
     if offered:
         said = await say(conv, offered) and said
-        delivery.remember([delivery.Item("whatsapp", f"WhatsApp: {offered}", terms=whatsapp_reply.TERMS)])  # F269
+        # F269: "said lately" keeps Jarvis's words only, so the drafts the offer quoted (F445) are left out
+        delivery.remember([delivery.Item("whatsapp", f"WhatsApp: {whatsapp_reply.plain_offer()}",
+                                         terms=whatsapp_reply.TERMS)])
     if text or offered:
         logger.info("digest %s", "said" if said else "interrupted")
         check_state(f"The WhatsApp check finished at {time.strftime('%H:%M')}. Jarvis said"

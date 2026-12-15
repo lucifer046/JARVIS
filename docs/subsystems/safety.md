@@ -38,6 +38,10 @@ asks `before_leaving` (services/care.py, set in main.py) what is still going on;
 in Jarvis is still working.") goes in front of the question, and a countdown that would have run is **asked**
 instead (only ever stricter); a lock that runs at once says the note with its reply.
 
+**D311 (2026-12-15, F445):** several actions the owner chose together (WhatsApp's "send all") go through
+`Gate.submit_all()`: the policy for each, then one step: one countdown line at "free", one question otherwise, and
+nothing at all when any of them is refused.
+
 **D174 (2026-11-24, F166, owner: "for free mode it shouldn't ask me questions"):** at "free" nothing asks yes or no,
 except deleting or moving your files (`files.trash`, `files.organize`, `files.move`: they ask at every level and from
 every origin, `policy.FILES_ALWAYS_ASK`) and a click that spends money (`policy.money_words`: pay, buy, purchase,

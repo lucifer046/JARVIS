@@ -6,6 +6,9 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 ## [Unreleased]
 
 ### Fixed
+- **WhatsApp's ready replies ask once:** Jarvis now says what a ready reply answers and what it would send (*"For
+  Asha in Events Team, who asked: "Is it at 5?" I'd say: "Yes, at 5." Send it, or later?"*). At the "free" safety
+  level, *"send it"* or *"send all"* sends it after one line you can stop, instead of asking *"Say yes or no"* again.
 - **The morning briefing at night:** a briefing (or wrap-up) is said only within two hours of its time and never
   twice after a restart. A PC that came back from Windows with its clock hours off got the 09:00 briefing at 21:38.
   The daily backup no longer runs twice after a restart.

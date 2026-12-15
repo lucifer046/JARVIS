@@ -319,6 +319,41 @@ def loop_item(group: str, item: dict, kind: str, context: list[str] | None = Non
             "draft": item.get("draft", ""), "text": item.get("text", ""), "context": list(context or [])}
 
 
+def remember_fact(question: str, answer: str) -> None:
+    """D131: add "question -> answer" to the facts file (what Jarvis may answer from by itself; 0600)."""
+    facts = facts_file()
+    known = facts.read_text(encoding="utf-8") if facts.exists() else ""
+    line = f"- {question.strip()} -> {answer.strip()}"
+    paths.write_text_atomic(facts, (known.rstrip() + "\n" if known.strip() else "") + line + "\n")
+
+
+def said_draft(item: dict) -> str:
+    """F445 (the owner, 12-15: "it will just tell the context and reply"): one ready draft as the reply loop's offer
+    says it: who asked what, where, and the reply Jarvis would send."""
+    asked = item["question"] or item["text"] or item["reason"]
+    who = f"For {item['sender'] or 'someone'} in {spoken_name(item['group'])}"
+    return f"{who}, who asked: \"{asked}\" I'd say: \"{item['draft']}\"" if asked else \
+        f"{who}, I'd say: \"{item['draft']}\""
+
+
+def loop_waiting(items: list[dict]) -> str:
+    """F266: the reply loop's items still ahead, for Claude's note about the check: each ready draft (group, who,
+    what it answers, the draft) and each message that needs the owner. '' when nothing waits. Data from the chats:
+    the caller wraps it as untrusted."""
+    lines = []
+    for item in items:
+        about = f"{spoken_name(item['group'])}, {item['sender'] or 'someone'}: {item['question'] or item['reason']}"
+        if item["kind"] == "draft":
+            lines.append(f"Ready reply to {about} -> draft: \"{item['draft']}\"")
+        elif item["kind"] in ("needs", "info"):
+            lines.append(f"Needs the user: {about}" + (f" (suggested reply: \"{item['draft']}\")"
+                                                       if item.get("draft") else ""))
+    if not lines:
+        return ""
+    return (" Waiting in the reply loop (\"one by one\" or \"which reply\" reads them; answer from this when asked "
+            "what is ready): " + " | ".join(lines))
+
+
 REMIND_BEFORE_S = 30 * 60  # a reminder comes half an hour before a deadline (or at it, when that is too soon)
 
 

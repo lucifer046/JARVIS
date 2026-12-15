@@ -523,7 +523,7 @@ anyone in the group) answered in the meantime is left out, even a reply you type
 |---|---|
 | off | nothing |
 | read *(the start)* | read, summarise, say what needs you, suggest replies |
-| draft | also prepare replies to everyday messages and ask *"send all, or one by one?"*; nothing is sent until you approve |
+| draft | also prepare replies to everyday messages and ask *"send all, or one by one?"* (one or two replies are read out first, with what they answer); nothing is sent until you approve. At the "free" safety level, *"send it"* or *"send all"* sends them after one line you can stop with *"stop"*; at "task" and "ask" you get one yes-or-no for all of them |
 | auto | send everyday replies by itself within the limits, the way you write, then tell you what it sent; money, promises, decisions, anything sensitive and a question it can't answer come to you. It reads the conversation first (the earlier messages and the thread a message belongs to), never answers a message meant for someone else, and stays quiet in a chat where you wrote in the last 10 minutes |
 
 *"Undo that"* takes a reply back (within the undo time set under the limits); *"stop WhatsApp"* puts every auto group back to

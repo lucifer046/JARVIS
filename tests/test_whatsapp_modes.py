@@ -105,7 +105,9 @@ def test_ready_drafts_are_offered_and_sent_all_with_one_question(monkeypatch):
 
     async def steps(conv, link):
         assert whatsapp_reply.offer(groups) == \
-            " I have 2 replies ready. And 1 message needs you. Send all, one by one, or later?"
+            ' I have 2 replies ready. For Asha in Events Team, who asked: "When is the meeting?" I\'d say: "At 5 pm."' \
+            ' For Ravi in Events Team, who asked: "When is the meeting?" I\'d say: "In the hall."' \
+            " And 1 message needs you. Send both, one by one, or later?"
         await whatsapp_reply.handle(conv, "send all", "voice")
         assert conv.said[-1].startswith('Send all 2? to Events Team: "At 5 pm."; to Events Team: "In the hall."?')
         assert len(conv.gate.pending) == 1 and not link.asked  # ONE question for both
@@ -114,6 +116,75 @@ def test_ready_drafts_are_offered_and_sent_all_with_one_question(monkeypatch):
         assert conv.said[-1] == "1 message needs you. Shall we go through them?"
         await whatsapp_reply.handle(conv, "yes", "voice")
         assert conv.said[-1].startswith("Tech Wing, Mia:")
+
+    run(steps)
+
+
+def free_with_countdown(conv, stop: bool = False) -> list[str]:
+    """Safety level "free" with a countdown that writes down what it said (and says "stop" when asked to)."""
+    config.set_value("safety.level", "free")
+    said = []
+
+    async def countdown(words, quiet=False, shown=False):
+        said.append(words)
+        return not stop
+
+    conv.gate.countdown = countdown
+    return said
+
+
+def test_at_free_send_all_goes_out_after_one_line_not_a_second_question(monkeypatch):
+    """F445 (log 12-15 15:09): the offer said only "1 reply ready"; "send all" was then asked again as "Send all 1?
+    … Say yes or no." Now the offer says who asked what and the reply, and at "free" "send all" is said once and
+    sent: no second yes or no."""
+    community.set_mode(EVENTS, "draft")
+    groups = [{"name": EVENTS, "items": [sorted_item(1, "can_answer", "Asha", "Ok, thanks."),
+                                         sorted_item(2, "needs_you", "Ravi")]}]
+
+    async def steps(conv, link):
+        counted = free_with_countdown(conv)
+        offer = whatsapp_reply.offer(groups)
+        assert 'For Asha in Events Team, who asked: "When is the meeting?" I\'d say: "Ok, thanks."' in offer
+        assert offer.endswith("And 1 message needs you. Send it, or later?")
+        await whatsapp_reply.handle(conv, "Send all", "voice")
+        assert counted == ["Sending it"] and not conv.gate.pending  # said once; nothing asked
+        assert [a["text"] for _, a in link.asked] == ["Ok, thanks."]
+        assert conv.said[-1] == "1 message needs you. Shall we go through them?"
+
+    run(steps)
+
+
+def test_at_free_a_yes_to_a_quoted_draft_sends_it_and_stop_keeps_it(monkeypatch):
+    """F445: after "… I'd say: "…" Send it, or later?", a plain yes (or "send it") is the owner's choice; a stop
+    during the line sends nothing and offers it again."""
+    community.set_mode(EVENTS, "draft")
+    groups = [{"name": EVENTS, "items": [sorted_item(1, "can_answer", "Asha", "At 5 pm.")]}]
+
+    async def steps(conv, link):
+        counted = free_with_countdown(conv, stop=True)
+        whatsapp_reply.offer(groups)
+        await whatsapp_reply.handle(conv, "send it", "voice")
+        assert counted == ["Sending it"] and not link.asked
+        assert conv.said[-1].startswith("Okay, nothing sent. I have 1 reply ready.")
+        free_with_countdown(conv)
+        await whatsapp_reply.handle(conv, "yes", "voice")
+        assert [a["text"] for _, a in link.asked] == ["At 5 pm."] and conv.said[-1] == "Sent 1."
+
+    run(steps)
+
+
+def test_at_free_many_drafts_are_said_in_the_one_line(monkeypatch):
+    """F445: three drafts are too many for the offer, so the one line at "free" says each before they go."""
+    community.set_mode(EVENTS, "draft")
+    groups = [{"name": EVENTS, "items": [sorted_item(n, "can_answer", "Asha", f"Reply {n}.") for n in (1, 2, 3)]}]
+
+    async def steps(conv, link):
+        counted = free_with_countdown(conv)
+        assert whatsapp_reply.offer(groups) == " I have 3 replies ready. Send all, one by one, or later?"
+        await whatsapp_reply.handle(conv, "send all", "voice")
+        assert counted == ['Sending 3 replies: to Events Team: "Reply 1."; to Events Team: "Reply 2."; '
+                           'to Events Team: "Reply 3."'] and not conv.gate.pending
+        assert len(link.asked) == 3 and conv.said[-1] == "Sent 3."
 
     run(steps)
 
@@ -212,7 +283,7 @@ def test_claude_is_told_the_ready_drafts_and_the_offer_is_remembered(monkeypatch
     assert 'Ready reply to Events Team, Asha: When is the meeting? -> draft: "At 5 pm."' in snapshot
     assert "Needs the user: Events Team, Ravi: When is the meeting?" in snapshot
     lately = delivery.lately()[-1]
-    assert lately["text"] == "WhatsApp: I have 1 reply ready. And 1 message needs you. Send all, one by one, or later?"
+    assert lately["text"] == "WhatsApp: I have 1 reply ready. And 1 message needs you. Send it, or later?"
     assert "ready" in delivery.lately_terms() and "Asha" not in str(lately)  # Jarvis's words only, no chat data
     orchestrator.focus("whatsapp_check", "")
 
@@ -234,7 +305,9 @@ def test_auto_sends_without_asking_says_what_it_sent_and_keeps_the_rest_as_draft
         assert [a["text"] for _, a in link.asked] == ["At 5 pm."] and not conv.gate.pending  # no question
         assert wa_actions.SENT[-1]["auto"]
         # the money one is never sent by itself: it is offered as a draft instead
-        assert whatsapp_reply.offer(groups) == " I have 1 reply ready. Send all, one by one, or later?"
+        assert whatsapp_reply.offer(groups) == \
+            ' I have 1 reply ready. For Ravi in Events Team, who asked: "When is the meeting?" I\'d say:' \
+            ' "Ask the treasurer." Send it, or later?'
         config.set_value("safety.level", "ask")  # at level "ask" nothing goes out by itself
         groups[0]["items"].append(sorted_item(3, "can_answer", "Mia", "Yes."))
         assert await whatsapp_auto.run(conv, groups, say) == 0

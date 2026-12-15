@@ -180,6 +180,49 @@ class Gate:
             logger.info("before leaving: %s", error)
             return ""
 
+    async def submit_all(self, actions: list[Action], question: str, reason: str, said: str = "") -> list[Outcome]:
+        """Several actions the owner chose together (F445: the WhatsApp loop's "send all"), under the policy like
+        submit(), as ONE step: at "free", when every action would count down, `said` (or the question) is said once
+        and they all run unless "stop"; when any would ask, ONE question covers them all. Returns the outcomes of
+        the actions that ran, a single 'asked' or 'denied' Outcome, or [] when the owner said "stop"."""
+        if self.dry_run:  # a preview: each one is described as submit() would
+            return [await self.submit(action) for action in actions]
+        # 1. the policy for each action, exactly as submit() would judge it
+        level, decisions = str(config.get("safety.level")), set()
+        for action in actions:
+            try:
+                spec = registry.get(action.kind)
+            except KeyError as error:
+                return [self._finish(action, "DENY", str(error),
+                                     Outcome("denied", "I don't know how to do that.", kind=action.kind))]
+            verdict = policy.classify(action, spec, level)
+            if verdict.decision == "DENY":
+                return [self._finish(action, "DENY", verdict.reason,
+                                     Outcome("denied", f"I won't do that: {verdict.reason}.", kind=action.kind))]
+            if spec.check and verdict.decision != "ALLOW":
+                try:
+                    await asyncio.get_running_loop().run_in_executor(None, spec.check, action.args)
+                except Exception as error:
+                    return [self._finish(action, "CHECK", str(error),
+                                         Outcome("failed", f"That didn't work: {error}", kind=action.kind))]
+            action.said = spec.describe(action.args)
+            decisions.add(verdict.decision)
+        # 2. anything that asks (or no voice to count down with): one question for all of them
+        if decisions & {"CONFIRM", "FINGERPRINT"} or ("COUNTDOWN" in decisions and self.countdown is None):
+            return [self.ask(actions, question, actions[0].origin, reason, fingerprint="FINGERPRINT" in decisions)]
+        # 3. "free": said once, and "stop" cancels all of them
+        if "COUNTDOWN" in decisions:
+            for action in actions:
+                self._audit(action, "COUNTDOWN", f"{reason}: said once for {len(actions)}", "said")
+            if not await self.countdown(said or question, False, False):
+                for action in actions:
+                    self._audit(action, "CANCELLED", "user said stop during the countdown", "not run")
+                return []  # the owner's own stop: nothing ran, and the caller says so its own way
+        else:
+            for action in actions:
+                self._audit(action, "ALLOW", reason, "running")
+        return [await self._run(action) for action in actions]
+
     def ask(self, actions: list[Action], question: str, origin: str, reason: str = "",
             on_yes: Callable[[], Awaitable[str]] | None = None, fingerprint: bool = False) -> Outcome:
         """Hold actions until the user answers. Returns an 'asked' Outcome carrying the token.

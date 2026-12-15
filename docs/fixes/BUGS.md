@@ -6,6 +6,27 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER AND THE LOG, 2026-12-15 15:08-15:09 (opening the laptop: WhatsApp's ready reply)
+
+### F445 — "Send all" at "free" asked a second yes-or-no, and the offer never said what the reply was · fixed 2026-12-15
+- **Seen:** 2026-12-15 15:09. After the laptop was opened, a check found news; one reply in an `auto` group was kept as
+  a draft (the sorter's confidence was under 0.8). Jarvis said *"I have 1 reply ready. And 2 messages need you. And 2
+  deadlines I can remind you about. Send all, one by one, or later?"* The owner said "send all" and was asked again:
+  *"Send all 1? to Design Team: "Ok, thanks"? Say yes or no."*, then answered Yes on the overlay. The safety level
+  was "free". The owner: why ask several times for one ready reply; it should say what it is about and send it.
+- **Cause:** `whatsapp_reply._send_all` called `gate.ask()` directly, so "send all" was always a yes-or-no question,
+  past the policy, which at "free" counts a send down instead of asking (D174). The offer also said only how many
+  replies were ready, so the read-back question was the first time the owner heard the reply.
+- **What changed (D311):** the offer says up to two drafts itself (*"For Asha in Events Team, who asked: "Is it at
+  5?" I'd say: "Yes, at 5." Send it, or later?"*), and then a plain yes or "send it" sends them too. "Send all" goes
+  through the new `Gate.submit_all()`: the policy for each send, then ONE step: at "free" one line (*"Sending it. Say
+  stop to cancel."*; with three or more drafts the line says each) and they go; at "task" and "ask" one question for
+  all, as before. "Said lately" still keeps only Jarvis's words (`whatsapp_reply.plain_offer`). A draft that a limit
+  held back is still never sent with no word from the owner.
+- **Test:** `test_at_free_send_all_goes_out_after_one_line_not_a_second_question`,
+  `test_at_free_a_yes_to_a_quoted_draft_sends_it_and_stop_keeps_it`, `test_at_free_many_drafts_are_said_in_the_one_line`
+  (test_whatsapp_modes), `test_submit_all_counts_down_once_at_free_and_asks_once_otherwise` (test_actions).
+
 ## FROM THE OWNER AND THE LOG, 2026-12-14 21:36-21:48 (the briefing at night) and the log of 12-01 to 12-14
 
 The owner opened the laptop in the evening and Jarvis read the morning briefing. Checked against the log, the journal
