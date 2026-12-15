@@ -110,7 +110,7 @@ usertests/whatsapp.py           hand-run checks;  tests/test_whatsapp.py + a fak
 |---|---|---|
 | `list_communities` | the communities the owner is in | list not empty |
 | `list_groups(community)` | the groups in it the owner has joined (+ which one is announcements) | community open |
-| `list_chats()` | the owner's groups in no community (standalone groups, v1.46, D312), `{chats: [{name, kind: "group"}], scanned}`: WhatsApp's own "Groups" filter is pressed while the list is scanned, rows with a community label and rows named like a community (its announcements group) are left out, and the filter that was on before is put back, also after a failure. People never appear. No Groups filter on the page = refused ("WhatsApp's Groups filter isn't there"), never every row | the earlier filter is on again |
+| `list_chats()` | the owner's groups in no community (standalone groups, v1.46, D312), `{chats: [{name, kind: "group"}], scanned}`: WhatsApp's own "Groups" filter is pressed while the list is scanned, rows with a community label and rows named like a community (its announcements group) are left out, and the filter that was on before is put back, also after a failure. People never appear. No Groups filter on the page = refused ("WhatsApp's Groups filter isn't there"), never every row; a Groups filter that turns on while the rows don't change, or is off after the scan, is refused too ("didn't apply": the rows may hold people; when every drawn row is already a group this refuses a good list) | the earlier filter is on again |
 | `unread()` | unread counts and last message time per allowed group | — |
 | `read(group, count, since)` | the last `count` (50–100) messages, scrolling up as needed | count reached or chat start |
 | `send(group, text, reply_to, dry, tags)` | type into the box (as a quoted reply when given; several lines are handed over as a paste) and send; `dry` = type, check, clear, nothing sent; `tags` (F142, F144) = for each: type "@" and wait for WhatsApp's people list (none = nothing sent), type the name, CLICK its row (none or two matches, or a click that doesn't take = nothing sent); "all" = WhatsApp's @all row, found by its words; only when the list has no @all row do the plain words "@all" stay, reported as `plain_tags` | a NEW message of the owner's with those words (mentions included) appears below the old ones, then its tick; "unconfirmed" (never "failed") if Send was pressed but it can't be seen |
@@ -141,9 +141,10 @@ chats can share a name. So `openChat()`, which every group command goes through,
 when two drawn chat-list rows carry the name ("two of your chats are called that; rename one in WhatsApp"), and (2)
 after opening checks that the open chat is a group: a header label says "group" and none says "contact", or the
 subtitle lists members, or a message shows its sender outside a quote (labels that hold the chat's own name are
-skipped). Anything else is not a group: a chat it opened is closed again and the command refused ("that chat isn't a
+skipped; the open chat's title must be the name, and message elements already on screen before the click don't
+count, so a previous chat's messages can't make a person a group). Anything else is not a group: a chat it opened is closed again and the command refused ("that chat isn't a
 group, so I won't touch it") before anything is read or sent; a chat the owner had open is left open. The owner's
-test chat is exempt. Opening a person's chat to check marks it read. Only rows drawn at the time are compared, so a
+test chat is exempt; `probe_send` goes through `openChat()` too. Opening a person's chat to check marks it read. Only rows drawn at the time are compared, so a
 twin far down the list is caught by the group check, not the name check.
 
 **When WhatsApp isn't open (D126, F17, 2026-11-19).** The owner's WhatsApp is a Chrome web app (`WhatsApp.desktop`,
@@ -506,7 +507,8 @@ everyone"), and a way to send messages. So:
   `services/whatsapp.py`, the WhatsApp card's switch, off by default). Sending and deleting in your own words
   moved to `services/whatsapp_direct.py` (size).
 - **Part 8** (2026-11-17, D110): the safety tests (`tests/test_whatsapp_safety.py`: injection, boundary, modes and
-  limits, the dry check), the extension on a fake page in headless Chrome (`tests/test_whatsapp_page.py`,
+  limits, the dry check), the extension on a fake page in headless Chrome (`tests/test_whatsapp_page.py`; v1.46's
+  `list_chats` and the group-only guard in `tests/test_whatsapp_chats_page.py`,
   `tests/whatsapp_page/fake.html`), one `untrusted()` wrapper, and the usertest's `--dry-check`, `--eval`,
   `--eval-save`. As built, §12's "fake CLI" is a fake `orchestrator.ask_once` (no Claude process at all), and
   `--list` is `--groups`. In WhatsApp it goes
@@ -621,7 +623,7 @@ back before it goes).
 check every 5 minutes and the real-time check soon after new messages in auto groups. Off = no checks and nothing
 said about WhatsApp unless you ask; what a check kept for later (and the hourly round-up, F254) is dropped when you
 switch it off.
-- **As built (v1.46 part 2, D312):** the extension (0.1.50) gets `{community, communities, groups, test}` from
+- **As built (v1.46 part 2, D312):** the extension (0.1.51) gets `{community, communities, groups, test}` from
   `send_allowed`; the channel knows `list_chats` and lets `list_groups` through for any listed community. New
   `extension/jarvis-whatsapp/chats.js`: `list_chats` through WhatsApp's Groups filter, and the group-only guard in
   `openChat()` (one row with the name, and the opened chat is a group; §6). The extension's refusal says "that chat

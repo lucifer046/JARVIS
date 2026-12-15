@@ -250,7 +250,9 @@ async function probeSend(group) {
   // Open the test chat and describe, without any text or names: how it was found, its messages (the last 4),
   // the footer's buttons, and the menu of the newest OWN message (opened, listed, closed: nothing picked).
   const found = { listedRow: !!$$(SELECTORS.chatRow).find((r) => r.textContent.includes(group)) };
-  if (openChatName() !== group) await openChat(group);  // in select mode the chat is open but the box is hidden
+  // always through openChat: it returns at once when the chat is open (also in select mode, where the box is
+  // hidden), and its group-only guard runs either way
+  await openChat(group);
   found.opened = true;
   const rows = messageRows();
   const last = rows.slice(-4).map((e) => ({

@@ -16,7 +16,7 @@ what the feature does and gives a sentence to try. How to use each one in detail
 | 3 | [Your desktop](#3-your-desktop) | apps, windows, workspaces, sound, display, power, timers |
 | 4 | [Your screen](#4-your-screen) | read, click, screenshots, the screen agent, screen peek |
 | 5 | [The browser](#5-the-browser) | your real Chrome, any site, site skills, recipes, screen sharing |
-| 6 | [WhatsApp](#6-whatsapp) | your community's groups: read, reply, edit, tag |
+| 6 | [WhatsApp](#6-whatsapp) | the groups you chose: read, reply, edit, tag |
 | 7 | [Questions and answers](#7-questions-and-answers) | the brains, Sonnet for hard questions, the answer reader |
 | 8 | [Your day](#8-your-day) | work limit, study time, focus, study mode, speaking up |
 | 9 | [Memory, notes and files](#9-memory-notes-and-files) | remember, deadlines, quizzes, notes, files, research |

@@ -115,8 +115,10 @@ function fakeDraw() {
   // The chat list, and the open chat (its messages, then the box or the select-mode toolbar).
   const list = q("[data-testid='chat-list']");
   list.innerHTML = "";
-  // the "Groups" filter leaves only the groups; the others (in this fake) show every chat
-  const shown = Object.keys(CHATS).filter((name) => fakeFilter !== "Groups" || CHATS[name].kind === "group");
+  // the "Groups" filter leaves only the groups; the others (in this fake) show every chat. window.fakeFilterBroken:
+  // the button turns on but the list is not filtered
+  const groupsOnly = fakeFilter === "Groups" && !window.fakeFilterBroken;
+  const shown = Object.keys(CHATS).filter((name) => !groupsOnly || CHATS[name].kind === "group");
   shown.concat(window.fakeTwins.filter((name) => shown.includes(name))).forEach((name) => list.appendChild(fakeRow(name)));
   const main = q("[data-main]");
   if (!openName) { main.style.display = "none"; main.removeAttribute("id"); return; }
@@ -132,7 +134,9 @@ function fakeDraw() {
     : (header === "full" ? `<div role="button" aria-label="Group info"><span>ic-info</span></div>` : "") +
       (header !== "none" ? `<span data-testid="chat-subtitle">You, Asha, Mia, Ravi</span>` : "");
   const panel = q("[data-testid='conversation-panel-messages']");
-  panel.innerHTML = "";
+  // window.fakeLeftover: the previous chat's bubbles stay drawn above the new chat's (a slow redraw)
+  if (!window.fakeLeftover) panel.innerHTML = "";
+  else CHATS[openName].messages.forEach((m) => { const old = q(`[data-id='${m.id}']`, panel); if (old) old.remove(); });
   CHATS[openName].messages.forEach((m) => panel.appendChild(fakeBubble(m)));
   const footer = q("footer");
   if (selectMode) {

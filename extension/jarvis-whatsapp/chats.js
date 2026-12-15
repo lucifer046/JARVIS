@@ -38,16 +38,17 @@ function filterNamed(kind) {
 
 async function pressFilter(find) {
   // Press the filter find() gives (it is found again each time: WhatsApp may draw the buttons anew) and wait
-  // until it is on and the list has drawn again. Throws when it doesn't turn on.
+  // until it is on and the list has drawn again. Throws when it doesn't turn on. Returns true when the list is
+  // known to show that filter (it was on already, or the rows changed), false when the rows stayed the same.
   const filter = find();
   if (!filter) throw new Error("WhatsApp changed its page: a chat list filter isn't there");
-  if (filterIsOn(filter)) return;
+  if (filterIsOn(filter)) return true;
   const drawn = rowNames();
   click(filterButton(filter));
   if (!(await until(() => { const now = find(); return now && filterIsOn(now); }, FILTER_WAIT_MS))) {
     throw new Error("WhatsApp didn't switch its chat list filter");
   }
-  await until(() => rowNames() !== drawn, 1500); // the list drew its new rows (or they happen to be the same)
+  return !!(await until(() => rowNames() !== drawn, 1500)); // the list drew its new rows
 }
 
 // ---------- list_chats: groups in no community ----------
@@ -56,14 +57,20 @@ async function listChats(allowed) {
   // {chats: [{name, kind: "group"}], scanned}: the groups in WhatsApp's Groups filter that carry no community's
   // label. A community's announcements group carries none either, but is named like its community: it is left out
   // too (it is confirmed with its community, read-only, never as a standalone group). Without a Groups filter this
-  // refuses: listing every row would list people.
+  // refuses: listing every row would list people. So does a Groups filter that says it is on while the rows never
+  // changed, or that is off again after the scan: the rows read may then hold people (fail closed). The cost: when
+  // every drawn row is already a group, pressing Groups changes nothing on screen and the list is refused too.
   if (!filterNamed("groups")) throw new Error("WhatsApp's Groups filter isn't there, so I can't list your groups");
   // 1. remember which filter was on (normally All), by its place: the buttons may be drawn again meanwhile
   const before = $$(SELECTORS.chatFilter).findIndex(filterIsOn);
   try {
     // 2. only groups in the list, then every row of it
-    await pressFilter(() => filterNamed("groups"));
+    // (checked before the scan, when the rows never changed, and after it, in case the filter went off meanwhile)
+    const notApplied = "WhatsApp's Groups filter didn't apply, so I won't list your chats";
+    if (!(await pressFilter(() => filterNamed("groups")))) throw new Error(notApplied);
     const chats = await scanChats();
+    const groups = filterNamed("groups");
+    if (!groups || !filterIsOn(groups)) throw new Error(notApplied);
     // 3. the communities' names: every label seen in the list, and the owner's own communities
     const communities = new Set(((allowed && allowed.communities) || []).map(key));
     for (const chat of chats) for (const label of chat.communities) communities.add(key(label));
@@ -91,11 +98,16 @@ function rowsNamed(name) {
   return $$(SELECTORS.chatRow).filter((row) => rowInfo(row).name === name).length;
 }
 
-function refuseTwins(name, searched) {
-  // Before anything is opened: two chats called `name` could be the wrong one (another group, or a person).
-  if (rowsNamed(name) < 2) return;
-  if (searched) typeInSearch("");
-  throw new Error("two of your chats are called that; rename one in WhatsApp");
+function beforeOpening(name, searched) {
+  // Called by openChat() just before it clicks a row (and when the chat is open already). Two chats called `name`
+  // could be the wrong one (another group, or a person): refused before anything is opened. Returns the message
+  // elements on screen now, so a chat that was open before can't lend its senders to the one being opened.
+  // Elements, not ids: a chat opened again draws its messages anew, with the same ids as nodes left from before.
+  if (rowsNamed(name) >= 2) {
+    if (searched) typeInSearch("");
+    throw new Error("two of your chats are called that; rename one in WhatsApp");
+  }
+  return new Set($$(SELECTORS.message));
 }
 
 function headerLabelKinds() {
@@ -122,27 +134,30 @@ function showsMembers() {
   return /[,،]/.test(line) && !/last seen|online|typing|ऑनलाइन|आखिरी/.test(line);
 }
 
-function showsSenders() {
+function showsSenders(earlier) {
   // Does a message show its sender's name outside a quote? Only a group's do (a quote shows its author anywhere).
-  const panel = $(SELECTORS.messages);
-  return !!panel && $$(SELECTORS.messageAuthor, panel).some((author) => !author.closest(SELECTORS.messageQuote));
+  // Message elements already on screen before the chat was opened (`earlier`) are not counted: they may still be
+  // the previous chat's, drawn a moment longer than its header.
+  return $$(SELECTORS.message).filter((row) => !earlier.has(row))
+    .some((row) => $$(SELECTORS.messageAuthor, row).some((author) => !author.closest(SELECTORS.messageQuote)));
 }
 
-function isGroupChat() {
-  // Is the open chat a group? Yes when its header's labels say "group" and none says "contact", or its subtitle
-  // lists members, or a message shows its sender. Anything else is not a group (fail closed).
-  if (!$(SELECTORS.chat)) return false;
+function isGroupChat(name, earlier) {
+  // Is the open chat `name`, and a group? Yes when its header's labels say "group" and none says "contact", or its
+  // subtitle lists members, or a new message shows its sender. Anything else is not a group (fail closed).
+  if (!$(SELECTORS.chat) || openChatName() !== name) return false;
   const labels = headerLabelKinds();
-  return (labels.group > 0 && labels.contact === 0) || showsMembers() || showsSenders();
+  return (labels.group > 0 && labels.contact === 0) || showsMembers() || showsSenders(earlier);
 }
 
-async function mustBeGroup(name, openedNow) {
-  // After openChat(name): refuse unless the open chat is a group (or the owner's test chat). A chat opened just for
-  // this is closed again first; one the owner had open is left as it was. Waits a moment for the header and first
-  // messages to draw, since a group may show none of its signs at the first look.
+async function mustBeGroup(name, earlier) {
+  // After openChat(name): refuse unless the open chat is a group (or the owner's test chat). earlier = what
+  // beforeOpening() gave when openChat() opened it now; null when the owner had it open already. A chat opened just
+  // for this is closed again first; one the owner had open is left as it was. Waits a moment for the header and
+  // first messages to draw, since a group may show none of its signs at the first look.
   if (testChat && name === testChat) return;
-  if (await until(isGroupChat, GROUP_WAIT_MS)) return;
-  if (openedNow) {
+  if (await until(() => isGroupChat(name, earlier || new Set()), GROUP_WAIT_MS)) return;
+  if (earlier) {
     // the name is on the allowed list (checked before), so closeChat may press Escape on it; a close that fails is
     // left to handle()'s leaveAsFound, the refusal stands either way
     await closeChat({ groups: [name] }).catch(() => {});

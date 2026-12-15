@@ -31,7 +31,7 @@ goes to Claude through your own Claude Code login. Jarvis answers with a voice t
 | **Hears you right** | Two speech engines hear every turn. English, Hindi and Hinglish work, and names you teach it come out right. |
 | **Runs your desktop** | Apps, windows, workspaces, media, volume, brightness, Wi-Fi, Bluetooth, power, timers, keys and mouse. |
 | **Uses your real Chrome** | The right profile every time; acts on any site step by step; quick skills for YouTube, Gmail, Calendar, Meet. |
-| **Minds WhatsApp** | Reads your community's groups, tells you what needs you, sends what you dictate after your yes. |
+| **Minds WhatsApp** | Reads the groups you chose (several communities, other groups too), tells you what needs you, sends what you dictate after your yes. |
 | **Answers hard questions** | Claude works them out; the full answer opens in a reader with formulas, code and tables. |
 | **Looks after your day** | Work limit, study time, focus sessions and gentle reminders. |
 | **Drives coding agents** | Starts and prompts Claude Code, Codex and Antigravity by voice, and tells you when they finish. |

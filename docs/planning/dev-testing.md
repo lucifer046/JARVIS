@@ -105,7 +105,7 @@ Dangerous hands scripts add `probe.dry_or_live(action)`: dry-run prints the exac
 | `--send N TEXT`, `--sent`, `--mode N MODE` | one send to group N (asks y/N); today's sends; a group's mode | yes, after your y / by your choice |
 | `--test-chat NAME`, `--test-probe`, `--test-dry TEXT`, `--test-send TEXT`, `--test-delete`, `--test-last`, `--test-clear`, `--test-reload` | everything on **your own test chat only** (never a community group): structure, a practice run (typed, checked, cleared), a real send and delete (asked), your newest message, empty the box, reload the extension | only in your test chat |
 
-Automated, without WhatsApp: `tests/test_whatsapp*.py` use a fake extension and a fake Haiku; `tests/test_whatsapp_page.py` runs the extension's real files on `tests/whatsapp_page/fake.html` in a headless Chrome with a throwaway profile (skipped without Chrome). The fake page doesn't imitate WhatsApp's editor, so typing several lines and clearing the box are proven on the real page (`--test-dry`).
+Automated, without WhatsApp: `tests/test_whatsapp*.py` use a fake extension and a fake Haiku; `tests/test_whatsapp_page.py` (and `tests/test_whatsapp_chats_page.py`, v1.46) runs the extension's real files on `tests/whatsapp_page/fake.html` in a headless Chrome with a throwaway profile (skipped without Chrome). The fake page doesn't imitate WhatsApp's editor, so typing several lines and clearing the box are proven on the real page (`--test-dry`).
 
 ### Website videos (v1.43, D282, D283): `python usertests/site_videos.py`
 Films the website's three demo videos again from the real app, with made-up data, on a hidden sandbox desktop (a nested

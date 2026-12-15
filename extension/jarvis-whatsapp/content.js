@@ -22,7 +22,7 @@
 
 /* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, MENU_WORDS, send, deleteOwn, editOwn, probeSend, probeKinds, lastOwn,
    clearChatBox, whoAmI, mentionsOf, menuItems, closeMenu, selectModeButton, leaveSelectMode, probe, closeChat,
-   leaveAsFound, listChats, setTestChat, refuseTwins, mustBeGroup */
+   leaveAsFound, listChats, setTestChat, beforeOpening, mustBeGroup */
 
 const GROUP_COMMANDS = ["read", "send", "react", "poll", "delete_own", "edit_own", "probe_send", "last_own",
   "clear_box", "open_group"];
@@ -342,7 +342,7 @@ function typeInSearch(value) {
 async function openChat(name) {
   // Open the group with exactly this name: its row in the list, or found with the search box. Checks
   // afterwards that the open chat really is that group (target binding, safety.md §2), and a group at all (R12).
-  if (openChatName() === name) { refuseTwins(name, false); return mustBeGroup(name, false); }
+  if (openChatName() === name) { beforeOpening(name, false); return mustBeGroup(name, null); }
   let row = findRow(name);
   let searched = false;
   if (!row) {
@@ -361,13 +361,13 @@ async function openChat(name) {
     typeInSearch("");
     throw new Error("I can't find that group in WhatsApp (it may still be loading its chats, or it was renamed)");
   }
-  refuseTwins(name, searched); // two chats with this name: open neither
+  const earlier = beforeOpening(name, searched); // two chats with this name: open neither
   click($(SELECTORS.chatRowClick, row) || row);
   const opened = await until(() => openChatName() === name, 5000);
   if (searched) typeInSearch("");
   if (!opened) throw new Error("WhatsApp didn't open that group");
   await until(() => $$(SELECTORS.message).length > 0, 5000); // its messages have drawn
-  await mustBeGroup(name, true); // a person named like the group is closed again and refused
+  await mustBeGroup(name, earlier); // a person named like the group is closed again and refused
 }
 
 // a tick's label (English, Hindi) and the names of the tick drawings: only the owner's messages have them
