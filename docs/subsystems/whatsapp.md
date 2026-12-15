@@ -85,14 +85,20 @@ usertests/whatsapp.py           hand-run checks;  tests/test_whatsapp.py + a fak
   gate re-checks just before a send. Neither Claude nor a message can widen it.
 - The community's **announcements group** is read-only for Jarvis by default (it reaches everyone).
 - If the community or a group is renamed, Jarvis stops and asks instead of guessing.
+- **Several communities and standalone groups (D312).** The list of confirmed groups may hold the groups of any
+  number of communities and some standalone groups (in no community). The rule is the same for all: exact name,
+  confirmed, not off. A name can be confirmed only once in the whole list (the extension finds a chat by its name),
+  so confirming a name already in another community or standalone is refused. Removing a community removes its
+  groups from the boundary. Private one-to-one chats are never touched.
 
 ## 5. Private settings (never committed)
 - Everything personal lives in **`~/.jarvis/config/whatsapp.toml`** (mode 0600; `JARVIS_HOME` moves
   it). It is outside the project folder, so `git` never sees it; the repo's `.gitignore` also keeps
   `*.env` / secrets out as a second guard. (The owner said "env file"; a TOML file is proposed
   because it holds lists and per-group switches. Confirm at build time, §14.)
-- It holds: the community name (as the owner typed or picked it), the confirmed group names, each group's
-  mode (§8), the limits, quiet hours, and people to always treat as "needs you".
+- It holds: the community names (as the owner typed or picked them; a file with one `community = "X"` from before
+  D312 still loads), the confirmed group names with the community each is in (empty for a standalone group), each
+  group's mode (§8), the limits, quiet hours, and people to always treat as "needs you".
 - **The facts file** `~/.jarvis/config/whatsapp-facts.md` (0600): what Jarvis may answer from
   (dates, venues, deadlines, contacts, decisions already made). Edited in the web UI or by hand.
 - **Nothing personal in code, tests, logs or the repo.** Logs name groups by number ("group 3"),

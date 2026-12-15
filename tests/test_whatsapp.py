@@ -29,7 +29,7 @@ GROUPS = [{"name": "Tech Wing"}, {"name": "Events"}, {"name": "Announcements", "
 
 def test_defaults_are_the_owners_answers_when_nothing_is_saved():
     settings = community.load()
-    assert settings["community"] == "" and settings["groups"] == []
+    assert settings["communities"] == [] and settings["groups"] == []
     assert settings["context_messages"] == 70 and settings["periodic"] == {"enabled": False, "minutes": 5}
     limits = settings["limits"]
     assert (limits["max_chars"], limits["max_age_hours"], limits["per_check"], limits["per_hour"]) == (300, 6, 3, 10)
@@ -142,16 +142,67 @@ def test_spacing_and_dash_styles_do_not_matter_in_the_loose_match():
     assert community.match_community("The Northwind Council | 2026-27", names) == names[:1]
 
 
-def test_switching_community_drops_the_old_groups():
+def test_removing_a_community_takes_its_groups_out():
     community.confirm("Demo Council", GROUPS)
-    same = community.set_community("demo   council")  # the same community, typed differently: groups kept
-    assert len(same["groups"]) == 3 and same["community"] == "demo council"
-    other = community.set_community("Other Club")
-    assert other["groups"] == [] and other["community"] == "Other Club"
+    same = community.add_community("demo   council")  # the same community, typed differently: nothing changes
+    assert len(same["groups"]) == 3 and same["communities"] == ["Demo Council"]
+    other = community.add_community("Other Club")
+    assert other["communities"] == ["Demo Council", "Other Club"] and len(other["groups"]) == 3
+    gone = community.remove_community("Demo Council")
+    assert gone["groups"] == [] and gone["communities"] == ["Other Club"]
     with pytest.raises(community.Outside):
-        community.check_target(other, "Events")  # nothing is inside until the new groups are confirmed
+        community.check_target(gone, "Events")  # nothing is inside until the groups are confirmed again
     with pytest.raises(ValueError):
-        community.set_community("  ✨ ")
+        community.add_community("  ✨ ")
+
+
+def test_old_single_community_file_loads_unchanged():
+    community.settings_file().write_text('community = "Core Team"\n[[groups]]\nname = "Events Team"\nmode = "auto"\n')
+    s = community.load()
+    assert s["communities"] == ["Core Team"]
+    assert s["groups"][0] == {"name": "Events Team", "mode": "auto", "announcements": False, "community": "Core Team"}
+    community.save(s)
+    text = community.settings_file().read_text()
+    assert "communities" in text and "community =" not in text.split("[[groups]]")[0]
+    assert community.load() == s
+
+
+def test_two_communities_keep_their_own_groups():
+    community.confirm("Core Team", [{"name": "Events Team"}])
+    community.add_community("Demo Council")
+    community.confirm("Demo Council", [{"name": "Tech Wing"}])
+    assert [g["community"] for g in community.load()["groups"]] == ["Core Team", "Demo Council"]
+    community.confirm("Core Team", [{"name": "Events Team"}])  # re-confirming the same names is fine
+    assert len(community.load()["groups"]) == 2
+
+
+def test_confirm_refuses_a_name_already_confirmed_elsewhere():
+    community.confirm("Core Team", [{"name": "Events Team"}])
+    with pytest.raises(ValueError, match="already one of your chats"):
+        community.add_groups([{"name": "Events Team"}])
+    with pytest.raises(ValueError, match="already one of your chats"):
+        community.confirm("Demo Council", [{"name": "Events Team"}])
+    community.add_groups([{"name": "Design Team"}])
+    with pytest.raises(ValueError, match="already one of your chats"):
+        community.confirm("Demo Council", [{"name": "Design Team"}])
+    assert [g["name"] for g in community.load()["groups"]] == ["Events Team", "Design Team"]
+
+
+def test_removing_a_community_takes_its_groups_out_of_the_boundary():
+    community.confirm("Core Team", [{"name": "Events Team"}])
+    community.remove_community("Core Team")
+    with pytest.raises(community.Outside):
+        community.check_target(community.load(), "Events Team")
+
+
+def test_a_standalone_group_follows_the_same_modes_and_limits():
+    community.add_groups([{"name": "Design Team"}])
+    assert community.send_rule(community.load(), "Design Team") == "ask"  # starts in read
+    community.set_mode("Design Team", "auto")
+    assert community.send_rule(community.load(), "Design Team") == "auto"
+    community.remove_group("Design Team")
+    with pytest.raises(community.Outside):
+        community.check_target(community.load(), "Design Team")
 
 
 def test_the_web_ui_can_read_and_switch_the_community(capsys):
@@ -166,7 +217,9 @@ def test_the_web_ui_can_read_and_switch_the_community(capsys):
                 result = (await r.json())["result"]
                 assert result["community"] == "Demo Council" and len(result["groups"]) == 3
             async with s.post(f"{base}/api/whatsapp_community", json={"name": "Other Club"}, headers=HEADERS) as r:
-                assert (await r.json())["result"] == {"community": "Other Club", "groups": []}
+                result = (await r.json())["result"]
+                assert result["community"] == "Other Club" and result["communities"] == ["Demo Council", "Other Club"]
+                assert len(result["groups"]) == 3  # adding a community keeps the others' groups
             async with s.post(f"{base}/api/whatsapp_community", json={"name": " "}, headers=HEADERS) as r:
                 assert r.status == 400
 
@@ -219,7 +272,8 @@ def test_a_request_goes_out_and_its_answer_comes_back():
 
     result, allowed, version = asyncio.run(scenario())
     assert result == {"cmd": "read"} and version == "0.1.19"
-    assert allowed == {"community": "Demo Council", "test": "", "groups": ["Tech Wing", "Events", "Announcements"]}
+    assert allowed == {"community": "Demo Council", "communities": ["Demo Council"], "test": "",
+                       "groups": ["Tech Wing", "Events", "Announcements"]}
 
 
 def test_nothing_leaves_for_a_group_outside_or_another_community():
@@ -498,7 +552,7 @@ def test_whatsapp_windows_are_recognised():
 def test_find_confirm_and_read_go_through_the_daemon(capsys):
     from tests.test_web import HEADERS, login, run_with_web, session
 
-    community.set_community("Demo Council")
+    community.add_community("Demo Council")
     groups = [{"name": "Events", "announcements": False}, {"name": "Demo Council", "announcements": True}]
     answers = {"list_groups": {"groups": groups, "scanned": 40},
                "list_communities": {"communities": ["𝘋𝘦𝘮𝘰 𝘊𝘰𝘶𝘯𝘤𝘪𝘭", "Other Club"], "scanned": 40},
@@ -525,7 +579,8 @@ def test_find_confirm_and_read_go_through_the_daemon(capsys):
             status, saved = await call("whatsapp_confirm", {"groups": groups})
             assert [g["mode"] for g in saved["result"]["groups"]] == ["read", "read"]
             await asyncio.sleep(0.05)
-            assert served.allowed == {"community": "𝘋𝘦𝘮𝘰 𝘊𝘰𝘶𝘯𝘤𝘪𝘭", "test": "", "groups": ["Events", "Demo Council"]}
+            assert served.allowed == {"community": "𝘋𝘦𝘮𝘰 𝘊𝘰𝘶𝘯𝘤𝘪𝘭", "communities": ["𝘋𝘦𝘮𝘰 𝘊𝘰𝘶𝘯𝘤𝘪𝘭"], "test": "",
+                                      "groups": ["Events", "Demo Council"]}
             status, read = await call("whatsapp_read", {"group": "Events", "count": 5})
             assert read["result"]["messages"][0]["text"] == "hi"
             status, _ = await call("whatsapp_read", {"group": "Family"})

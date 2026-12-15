@@ -2,8 +2,9 @@
 
     settings = community.load()                          # ~/.jarvis/config/whatsapp.toml + defaults
     community.match_community("𝐂𝐨𝐫𝐞 𝐓𝐞𝐚𝐦 ✨", names)       # exact first, then font/spacing-insensitive
-    community.set_community("Core Team")                 # the owner switches community (web UI)
-    community.confirm(name, groups)                      # saves it, every group starting in `read`
+    community.add_community("Core Team")                 # the owner adds a community (web UI); several are allowed
+    community.confirm(name, groups)                      # saves one community's groups, each starting in `read`
+    community.add_groups([{"name": "Design Team"}])      # standalone groups, in no community (D312)
     community.send_rule(settings, group)                 # "never" | "ask" | "auto"
     community.check_target(settings, group)              # raises Outside for anything not confirmed
     community.find_groups(settings, "press relations and alumni group")   # picking a group by voice
@@ -25,8 +26,9 @@ from jarvis.core import paths
 MODES = ("off", "read", "draft", "auto")  # whatsapp.md §8; every new group starts in "read"
 # the owner's answers (whatsapp.md §15, D103); each one can be changed in the web UI
 DEFAULTS = {
-    "community": "",                # the name as the owner typed or picked it ("" = not set up yet)
-    "groups": [],                   # [{name, mode, announcements}] confirmed by the owner
+    "communities": [],              # the names as the owner typed or picked them (D312: several are allowed)
+    # [{name, mode, announcements, community}] confirmed by the owner; community "" = a standalone group
+    "groups": [],
     "context_messages": 70,         # unread + earlier messages read per group, at most this many
     "day_start_hour": 6,            # F9 (D125): a check before this hour also reads yesterday's messages
     "summary_hours": 6,             # F385 (D304): saved summaries per group are kept this many hours (D125: 3)
@@ -53,7 +55,7 @@ HEADER = """# Jarvis WhatsApp assistant: your private settings (whatsapp.md §5)
 
 
 class Outside(Exception):
-    """A group that isn't one of the confirmed groups of the owner's community: never touched."""
+    """A group that isn't one of the owner's confirmed groups: never touched."""
 
 
 # ---------- the settings file ----------
@@ -64,12 +66,15 @@ def settings_file():
 
 
 def load() -> dict:
-    """The settings: the file over the defaults. A group with an unknown mode is treated as `read`."""
+    """The settings: the file over the defaults. A group with an unknown mode is treated as `read`. An old file
+    with one `community = "X"` loads as communities ["X"], every group in it (D312)."""
     settings = {key: (dict(value) if isinstance(value, dict) else value) for key, value in DEFAULTS.items()}
-    settings["groups"] = []
+    settings["groups"], settings["communities"] = [], []
+    old = ""
     file = settings_file()
     if file.exists():
         saved = tomlkit.parse(file.read_text(encoding="utf-8")).unwrap()
+        old = str(saved.get("community") or "")  # the single-community form (before D312)
         for key, value in saved.items():
             if key not in DEFAULTS:
                 continue
@@ -77,8 +82,12 @@ def load() -> dict:
                 settings[key] = {**DEFAULTS[key], **value}
             else:
                 settings[key] = value
+    if old and old not in settings["communities"]:
+        settings["communities"] = [old, *settings["communities"]]
+    settings["communities"] = [str(c) for c in settings["communities"] if c]
     settings["groups"] = [{"name": str(g.get("name", "")), "mode": g.get("mode") if g.get("mode") in MODES else "read",
-                           "announcements": bool(g.get("announcements", False))}
+                           "announcements": bool(g.get("announcements", False)),
+                           "community": str(g.get("community", old))}  # an old group belongs to the old community
                           for g in settings["groups"] if isinstance(g, dict) and g.get("name")]
     return settings
 
@@ -93,7 +102,8 @@ def save(settings: dict) -> None:
             table = tomlkit.aot()
             for group in value:
                 table.append(tomlkit.item({"name": group["name"], "mode": group["mode"],
-                                           "announcements": bool(group.get("announcements", False))}))
+                                           "announcements": bool(group.get("announcements", False)),
+                                           "community": group.get("community", "")}))
             doc[name] = table
         else:
             doc[name] = value
@@ -130,28 +140,80 @@ def match_community(typed: str, names: list[str]) -> list[str]:
     return [name for name in names if wanted and key(name) == wanted]
 
 
-def set_community(name: str) -> dict:
-    """The owner typed a community name (web UI). The same community (same key) keeps its groups; another
-    one starts with no groups, so nothing is inside until its groups are listed and confirmed."""
+def _clean(name: str) -> str:
+    """A community name with its spaces tidied. ValueError when it has no letters or digits."""
     name = " ".join(str(name).split())
     if not key(name):
         raise ValueError("type the community's name (letters or numbers)")
+    return name
+
+
+def add_community(name: str) -> dict:
+    """The owner typed a community name (web UI). It is added with no groups: nothing in it is inside until its
+    groups are listed and confirmed. The same community (same key) typed again changes nothing."""
+    name = _clean(name)
     settings = load()
-    if key(settings["community"]) != key(name):
-        settings["groups"] = []  # a different community: the old groups are outside now
-    settings["community"] = name
+    if not any(key(c) == key(name) for c in settings["communities"]):
+        settings["communities"].append(name)
+        save(settings)
+    return settings
+
+
+def remove_community(name: str) -> dict:
+    """Take a community out, and its groups with it: they are outside the boundary at once."""
+    settings = load()
+    settings["communities"] = [c for c in settings["communities"] if c != name]
+    settings["groups"] = [g for g in settings["groups"] if g["community"] != name]
     save(settings)
     return settings
 
 
+def _refuse_duplicates(settings: dict, names: list[str], owner: str) -> None:
+    """The extension finds a chat by its exact name, so a name may be confirmed only once in all (D312):
+    ValueError when one of `names` is already confirmed under another community or as a standalone group."""
+    for group in settings["groups"]:
+        if group["community"] != owner and group["name"] in names:
+            where = group["community"] or "your standalone groups"
+            raise ValueError(f"{group['name']} is already one of your chats in {where}")
+
+
 def confirm(name: str, groups: list[dict]) -> dict:
-    """Save the community the owner confirmed and its groups ([{name, announcements}]). A group that was
-    already set up keeps its mode; a new one starts in `read`; one that is gone is dropped."""
+    """Save one community's groups ([{name, announcements}]); the community is added if it is new. A group that
+    was already set up keeps its mode; a new one starts in `read`; one that is gone is dropped. Other
+    communities' groups and the standalone groups are untouched."""
     settings = load()
-    before = {g["name"]: g["mode"] for g in settings["groups"]} if settings["community"] == name else {}
-    settings["community"] = name
-    settings["groups"] = [{"name": g["name"], "mode": before.get(g["name"], "read"),
-                           "announcements": bool(g.get("announcements", False))} for g in groups]
+    names = [g["name"] for g in groups]
+    _refuse_duplicates(settings, names, name)
+    before = {g["name"]: g["mode"] for g in settings["groups"] if g["community"] == name}
+    if name not in settings["communities"]:
+        settings["communities"].append(name)
+    others = [g for g in settings["groups"] if g["community"] != name]
+    settings["groups"] = others + [{"name": g["name"], "mode": before.get(g["name"], "read"),
+                                    "announcements": bool(g.get("announcements", False)),
+                                    "community": name} for g in groups]
+    save(settings)
+    return settings
+
+
+def add_groups(groups: list[dict]) -> dict:
+    """Add standalone groups (in no community), each starting in `read`. A name already confirmed anywhere is
+    refused; one already standalone is kept as it is."""
+    settings = load()
+    names = [g["name"] for g in groups]
+    _refuse_duplicates(settings, names, "")
+    have = {g["name"] for g in settings["groups"]}
+    for group in groups:
+        if group["name"] not in have:
+            settings["groups"].append({"name": group["name"], "mode": "read",
+                                       "announcements": bool(group.get("announcements", False)), "community": ""})
+    save(settings)
+    return settings
+
+
+def remove_group(name: str) -> dict:
+    """Take one confirmed group out of the boundary (its community stays)."""
+    settings = load()
+    settings["groups"] = [g for g in settings["groups"] if g["name"] != name]
     save(settings)
     return settings
 

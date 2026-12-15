@@ -60,6 +60,9 @@ attacker could do with it. You will get an answer as soon as possible, and the f
   closing, when you ask for it: a whole profile ("close my work profile") or one site ("close YouTube" closes its
   tabs). Both go through the safety gate like any change, and WhatsApp Web is never closed this way. WhatsApp
   replies are sent only after your yes.
+- **WhatsApp touches only the groups you confirmed.** You may confirm the groups of several communities and some
+  standalone groups. A chat is opened only if its exact name is on that list, checked twice (by Jarvis and by the
+  Chrome extension), and the same name is never confirmed twice. A private one-to-one chat is never opened.
 
 ### Updates and removal
 - **Updates come only from published releases** on GitHub, never from whatever was pushed last. The PC moves to

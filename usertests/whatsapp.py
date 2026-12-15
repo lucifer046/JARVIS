@@ -104,7 +104,7 @@ def show_settings(report: Report) -> None:
             report.fail(f"{file} should be readable only by you (0600), not {mode}")
     else:
         report.details.append(f"file: {file} (not created yet: set up your community in the web UI)")
-    report.details.append(f"community: {settings['community'] or '(not chosen yet)'}")
+    report.details.append(f"community: {', '.join(settings['communities']) or '(not chosen yet)'}")
     for number, group in enumerate(settings["groups"], 1):
         extra = " (announcements: posts only with your yes)" if group["announcements"] else ""
         report.details.append(f"  group {number}: {group['name']}  mode={group['mode']}{extra}")

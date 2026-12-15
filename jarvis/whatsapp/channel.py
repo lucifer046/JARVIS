@@ -123,7 +123,7 @@ class Channel:
         elif cmd in GROUP_COMMANDS:
             community.check_target(settings, str(args.get("group", "")))
         wanted = community.key(str(args.get("community", "")))
-        if cmd == "list_groups" and wanted != community.key(settings["community"]):
+        if cmd == "list_groups" and wanted not in [community.key(c) for c in settings["communities"]]:
             raise community.Outside("that isn't your chosen community")
         # 2. send it; when WhatsApp isn't open, start the owner's WhatsApp app and try again (F17)
         if self.connected:
@@ -212,7 +212,8 @@ class Channel:
         if self.connected:
             settings = community.load()
             await self._write({"id": "allow", "cmd": "allow",
-                               "args": {"community": settings["community"], "test": settings["test_chat"],
+                               "args": {"community": (settings["communities"] or [""])[-1],
+                                        "communities": settings["communities"], "test": settings["test_chat"],
                                         "groups": [g["name"] for g in settings["groups"] if g["mode"] != "off"]}})
 
     async def _write(self, message: dict) -> None:

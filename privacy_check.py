@@ -77,7 +77,9 @@ def private_words() -> dict[str, str]:
     config = paths.home() / "config"
     # 1. WhatsApp: the community, its groups (without their "• 2026–27" ending) and people
     whatsapp = _toml(config / "whatsapp.toml")
-    for name in [whatsapp.get("community", "")] + [g.get("name", "") for g in whatsapp.get("groups", [])]:
+    # "community" is the old single-community form (before D312); "communities" the new one
+    names = [whatsapp.get("community", ""), *whatsapp.get("communities", [])]
+    for name in names + [g.get("name", "") for g in whatsapp.get("groups", [])]:
         add(GROUP_ENDING.sub("", plain(name)), "a WhatsApp community or group name")
     for person in whatsapp.get("always_ask_people", []):
         add(person, "a person from your WhatsApp settings")

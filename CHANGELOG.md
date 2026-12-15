@@ -5,6 +5,10 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 
 ## [Unreleased]
 
+### Changed
+- **WhatsApp settings** can now hold several communities and standalone groups (a group's name may be confirmed
+  only once). An old single-community `whatsapp.toml` loads as it was and is saved in the new form.
+
 ### Fixed
 - **WhatsApp's ready replies ask once:** Jarvis now says what a ready reply answers and what it would send (*"For
   Asha in Events Team, who asked: "Is it at 5?" I'd say: "Yes, at 5." Send it, or later?"*). At the "free" safety

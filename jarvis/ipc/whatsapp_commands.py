@@ -19,6 +19,21 @@ logger = log.get("commands")
 SCAN_TIMEOUT_S = 150
 
 
+def _current(settings: dict) -> str:
+    """The community being set up: the last one added ("" when none). Until the UI picks one (v1.46 part 3)."""
+    return settings["communities"][-1] if settings["communities"] else ""
+
+
+def _respell(old: str, new: str) -> None:
+    """Replace a community's typed name by WhatsApp's own spelling of it; its groups follow."""
+    settings = community.load()
+    settings["communities"] = [new if c == old else c for c in settings["communities"]]
+    for group in settings["groups"]:
+        if group["community"] == old:
+            group["community"] = new
+    community.save(settings)
+
+
 class WhatsAppCommands:
     """The cmd_whatsapp_* handlers. Needs self.conv (the Conversation) and self.whatsapp (the extension link)."""
 
@@ -26,18 +41,18 @@ class WhatsAppCommands:
     async def cmd_whatsapp(self, args: dict, origin: str) -> dict:
         """the WhatsApp assistant's community, its groups and their modes (from your private whatsapp.toml)"""
         settings = community.load()
-        return {"community": settings["community"], "groups": settings["groups"],
+        return {"community": _current(settings), "communities": settings["communities"], "groups": settings["groups"],
                 "periodic": settings["periodic"], "limits": settings["limits"],
                 "always_ask_people": settings["always_ask_people"], "context_messages": settings["context_messages"],
                 "day_start_hour": settings["day_start_hour"], "summary_hours": settings["summary_hours"],
                 "connected": self.whatsapp.connected, "extension": self.whatsapp.hello.get("version", "")}
 
     async def cmd_whatsapp_community(self, args: dict, origin: str) -> dict:
-        """name=… switch the WhatsApp assistant to this community (another one starts with no groups)"""
-        settings = community.set_community(str(args.get("name", "")))
+        """name=… add this community to the WhatsApp assistant (it starts with no groups)"""
+        settings = community.add_community(str(args.get("name", "")))
         logger.info("WhatsApp community changed (from %s)", origin)  # never the name (whatsapp.md §5)
         await self.whatsapp.send_allowed()  # the extension's own boundary follows at once
-        return {"community": settings["community"], "groups": settings["groups"]}
+        return {"community": _current(settings), "communities": settings["communities"], "groups": settings["groups"]}
 
     async def cmd_whatsapp_health(self, args: dict, origin: str) -> dict:
         """is WhatsApp open and connected, and does Jarvis still recognise every part of its page?"""
@@ -45,21 +60,21 @@ class WhatsAppCommands:
 
     async def cmd_whatsapp_find_community(self, args: dict, origin: str) -> dict:
         """look for your typed community in WhatsApp; exactly one match is saved with WhatsApp's own spelling"""
-        typed = community.load()["community"]
+        typed = _current(community.load())
         if not typed:
             raise ValueError("type your community's name in Settings first")
         found = await self.whatsapp.request("list_communities", timeout=SCAN_TIMEOUT_S)
         matches = community.match_community(typed, found["communities"])
         if len(matches) == 1 and matches[0] != typed:
-            community.set_community(matches[0])  # the same community (same key): its groups are kept
+            _respell(typed, matches[0])  # the same community (same key): its groups are kept
         logger.info("WhatsApp community search: %d communities, %d match (from %s)",
                     len(found["communities"]), len(matches), origin)  # never the names
         return {"matches": matches, "communities": found["communities"], "scanned": found["scanned"],
-                "community": community.load()["community"]}
+                "community": _current(community.load())}
 
     async def cmd_whatsapp_groups(self, args: dict, origin: str) -> dict:
         """your community's groups as WhatsApp lists them: {groups, scanned} (to confirm in Settings; nothing saved)"""
-        name = community.load()["community"]
+        name = _current(community.load())
         if not name:
             raise ValueError("choose your community in Settings first")
         return await self.whatsapp.request("list_groups", {"community": name}, timeout=SCAN_TIMEOUT_S)
@@ -68,10 +83,10 @@ class WhatsAppCommands:
         """groups=[{name, announcements}] the groups you confirmed: only these are inside (each starts read-only)"""
         groups = [{"name": str(g["name"]), "announcements": bool(g.get("announcements"))}
                   for g in args.get("groups") or [] if isinstance(g, dict) and str(g.get("name", "")).strip()]
-        settings = community.confirm(community.load()["community"], groups)
+        settings = community.confirm(_current(community.load()), groups)
         await self.whatsapp.send_allowed()
         logger.info("WhatsApp groups confirmed: %d (from %s)", len(groups), origin)  # never their names
-        return {"community": settings["community"], "groups": settings["groups"]}
+        return {"community": _current(settings), "communities": settings["communities"], "groups": settings["groups"]}
 
     async def cmd_whatsapp_unread(self, args: dict, origin: str) -> list:
         """unread messages in each confirmed group: {groups, partial} (partial: WhatsApp was hidden, F130)"""
