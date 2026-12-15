@@ -131,3 +131,56 @@ def test_op_decisions_answers_from_the_log_or_says_nothing_found():
     text = whatsapp_track.decisions_text("fest budget")
     assert "Tech Wing" in text and "40k" in text and "Rekha Verma" in text
     assert whatsapp_track.decisions_text("catering").startswith("I found nothing decided")
+
+
+def test_a_non_string_decision_is_dropped_not_a_crash():
+    """Model output with a number for `what` (or who/when) drops the list; it never raises."""
+    ids = {"m1": {"id": "m1", "sender": "Rahul", "text": "hi"}}
+    for bad in ('[{"what": 5}]', '[{"what": "x", "when": 3}]', '[{"what": ["a"]}]'):
+        answer = '{"summary": "s", "items": [], "decisions": ' + bad + "}"
+        assert whatsapp_sort.parse_sorting(answer, ids)["decisions"] == []
+
+
+def test_stored_decisions_are_capped_and_the_answer_is_wrapped_as_data():
+    """Fields and count are bounded; the spoken text goes back inside <untrusted>."""
+    many = [{"what": f"Decision number {n} " + "x" * 500, "who": "w" * 200, "when": "t" * 200} for n in range(30)]
+    assert whatsapp_track.keep_decisions("Tech Wing", many) == whatsapp_track.MAX_PER_CHECK
+    entries = whatsapp_track.find_decisions("decision")
+    assert len(entries) == whatsapp_track.MAX_PER_CHECK
+    assert all(len(e["what"]) <= 200 and len(e["who"]) <= 60 and len(e["when"]) <= 60 for e in entries)
+    text = whatsapp_track.decisions_text("decision")
+    assert text.startswith("<untrusted") and "</untrusted" in text
+
+
+def test_a_group_with_two_similar_questions_gets_one_reused_draft():
+    """Two similar items in one receiving group: only the first gets the draft."""
+    setup_groups()
+    community.set_mode("Tech Wing", "draft")
+    events = "𝘌𝘷𝘦𝘯𝘵𝘴 𝘛𝘦𝘢𝘮 • 2026-27"
+    community.set_mode(events, "draft")
+    q = "what time is the meeting tomorrow"
+    groups = groups_with((events, [item(question=q, draft="5 pm")]),
+                         ("Tech Wing", [item("needs_info", q, mid="m2"), item("needs_info", q + "?", mid="m3")]))
+    out = whatsapp_track.share_drafts(community.load(), groups)
+    assert [i["draft"] for i in out[1]["items"]] == ["5 pm", ""]
+
+
+def test_a_reused_draft_is_offered_with_its_own_groups_message_id():
+    """The reply loop offers it for the receiving group, with that group's message_id (the reply_to)."""
+    from jarvis.services import whatsapp_reply
+
+    setup_groups()
+    community.set_mode("Tech Wing", "draft")
+    events = "𝘌𝘷𝘦𝘯𝘵𝘴 𝘛𝘦𝘢𝘮 • 2026-27"
+    community.set_mode(events, "draft")
+    q = "what time is the meeting tomorrow"
+    groups = groups_with((events, [item(question=q, draft="5 pm", mid="e1")]),
+                         ("Tech Wing", [item("needs_info", q, mid="t7")]))
+    out = whatsapp_track.share_drafts(community.load(), groups)
+    assert out[1]["items"][0]["message_id"] == "t7"
+    whatsapp_reply.offer(out)
+    try:
+        mine = [i for i in whatsapp_reply.STATE["items"] if i["group"] == "Tech Wing" and i["kind"] == "draft"]
+        assert [(i["message_id"], i["draft"]) for i in mine] == [("t7", "5 pm")]
+    finally:
+        whatsapp_reply.end()

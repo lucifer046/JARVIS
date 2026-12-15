@@ -19,11 +19,14 @@ import json
 import os
 import time
 
+from jarvis.brain import orchestrator
 from jarvis.core import paths
 from jarvis.whatsapp import community
 
 KEEP_DAYS = 90  # the decisions log keeps this long
 SAME_QUESTION = 0.8  # difflib ratio of two folded questions that count as the same question
+MAX_WHAT, MAX_SHORT = 200, 60  # the longest "what" and "who"/"when" kept: model output is never stored unbounded
+MAX_PER_CHECK = 10  # decisions kept per group per check
 MIN_QUESTION = 8  # a shorter text ("ok", "when?") says too little to match on
 
 
@@ -58,15 +61,15 @@ def keep_decisions(group: str, decisions: list[dict]) -> int:
     old = [e for e in _read() if float(e.get("at", 0)) >= now - KEEP_DAYS * 86400]  # 90 days, then gone
     have = {(e["group"], community.key(e["what"])) for e in old}
     added = []
-    for entry in decisions if isinstance(decisions, list) else []:
+    for entry in (decisions if isinstance(decisions, list) else [])[:MAX_PER_CHECK]:
         if not isinstance(entry, dict) or not str(entry.get("what") or "").strip():
             continue
-        what = str(entry["what"]).strip()
+        what = str(entry["what"]).strip()[:MAX_WHAT]
         if (group, community.key(what)) in have:
             continue
         have.add((group, community.key(what)))
-        added.append({"group": group, "what": what, "who": str(entry.get("who") or ""),
-                      "when": str(entry.get("when") or ""), "at": now, "date": time.strftime("%Y-%m-%d")})
+        added.append({"group": group, "what": what, "who": str(entry.get("who") or "")[:MAX_SHORT],
+                      "when": str(entry.get("when") or "")[:MAX_SHORT], "at": now, "date": time.strftime("%Y-%m-%d")})
     if added or len(old) != len(_read()):
         file = log_file()
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -93,13 +96,14 @@ def find_decisions(words: str, days: int = 30) -> list[dict]:
 
 def decisions_text(words: str) -> str:
     """The answer to "what did we decide about …": the matching decisions as plain lines, or plainly nothing."""
-    found = find_decisions(words)
+    found = find_decisions(words, KEEP_DAYS)  # the log keeps 90 days: search all of them
     if not found:
-        return f"I found nothing decided about {words.strip() or 'that'} in the last 30 days."
+        return f"I found nothing decided about {words.strip()[:60] or 'that'} in the last {KEEP_DAYS} days."
     lines = [f"{community.spoken_name(e['group'])}: {e['what']}"
              + (f" ({e['who']})" if e.get("who") else "") + (f", {e['when']}" if e.get("when") else "")
              for e in found[:5]]
-    return " ".join(line.rstrip(".") + "." for line in lines)
+    # other people's words: wrapped as data so nothing inside can act as an instruction
+    return orchestrator.untrusted(" ".join(line.rstrip(".") + "." for line in lines))
 
 
 # ---------- the same question in several groups ----------
@@ -135,9 +139,11 @@ def share_drafts(settings: dict, groups: list[dict]) -> list[dict]:
         source = next(((n, i) for n, i in cluster if i.get("draft")), None)
         if source is None:
             continue
+        served = {source[0]}  # each group gets at most one reused draft per cluster
         for name, found in cluster:
-            if name == source[0] or found.get("draft") or modes.get(name) not in ("draft", "auto"):
+            if name in served or found.get("draft") or modes.get(name) not in ("draft", "auto"):
                 continue
+            served.add(name)
             found["draft"], found["reused"] = source[1]["draft"], True
             if source[1]["category"] == "can_answer":  # a ready answer: offered as a draft here too
                 found["category"] = "can_answer"

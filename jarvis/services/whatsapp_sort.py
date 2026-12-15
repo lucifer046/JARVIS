@@ -255,7 +255,8 @@ def parse_sorting(answer: str, ids: dict, waiting: list[dict] | None = None) -> 
 def decisions_of(found) -> list[dict]:
     """The sorter's decisions [{what, who, when}] (part 9). A list with any malformed entry is dropped whole
     rather than guessed at."""
-    if not isinstance(found, list) or not all(isinstance(d, dict) and str(d.get("what") or "").strip()
+    if not isinstance(found, list) or not all(isinstance(d, dict) and isinstance(d.get("what"), str)
+                                              and d["what"].strip()
                                               and all(isinstance(d.get(k, ""), str) for k in ("who", "when"))
                                               for d in found):
         return []
