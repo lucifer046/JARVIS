@@ -181,6 +181,7 @@ def confirm(name: str, groups: list[dict]) -> dict:
     """Save one community's groups ([{name, announcements}]); the community is added if it is new. A group that
     was already set up keeps its mode; a new one starts in `read`; one that is gone is dropped. Other
     communities' groups and the standalone groups are untouched."""
+    name = _clean(name)  # "" would make every group standalone without a community: refused
     settings = load()
     names = [g["name"] for g in groups]
     _refuse_duplicates(settings, names, name)

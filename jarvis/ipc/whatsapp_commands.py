@@ -83,7 +83,10 @@ class WhatsAppCommands:
         """groups=[{name, announcements}] the groups you confirmed: only these are inside (each starts read-only)"""
         groups = [{"name": str(g["name"]), "announcements": bool(g.get("announcements"))}
                   for g in args.get("groups") or [] if isinstance(g, dict) and str(g.get("name", "")).strip()]
-        settings = community.confirm(_current(community.load()), groups)
+        name = _current(community.load())
+        if not name:
+            raise ValueError("choose your community in Settings first")
+        settings = community.confirm(name, groups)
         await self.whatsapp.send_allowed()
         logger.info("WhatsApp groups confirmed: %d (from %s)", len(groups), origin)  # never their names
         return {"community": _current(settings), "communities": settings["communities"], "groups": settings["groups"]}

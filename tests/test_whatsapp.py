@@ -188,6 +188,27 @@ def test_confirm_refuses_a_name_already_confirmed_elsewhere():
     assert [g["name"] for g in community.load()["groups"]] == ["Events Team", "Design Team"]
 
 
+def test_confirm_without_a_community_is_refused():
+    with pytest.raises(ValueError):
+        community.confirm("", [{"name": "Events Team"}])
+    with pytest.raises(ValueError):
+        community.confirm("  ✨ ", [{"name": "Events Team"}])
+    assert community.load()["groups"] == [] and community.load()["communities"] == []
+
+
+def test_the_confirm_command_needs_a_community():
+    from tests.test_web import HEADERS, login, run_with_web, session
+
+    async def check(base):
+        async with session() as s:
+            await login(s, base)
+            async with s.post(f"{base}/api/whatsapp_confirm", json={"groups": [{"name": "Events"}]},
+                              headers=HEADERS) as r:
+                assert r.status == 400
+    run_with_web(check)
+    assert community.load()["groups"] == []
+
+
 def test_removing_a_community_takes_its_groups_out_of_the_boundary():
     community.confirm("Core Team", [{"name": "Events Team"}])
     community.remove_community("Core Team")
