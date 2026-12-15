@@ -534,3 +534,22 @@ def test_a_page_with_none_of_its_parts_drawn_is_loading_not_changed(tmp_path):
         assert (await page.ask("unread"))["error"] == "WhatsApp is still loading"
 
     run_page(tmp_path, steps)
+
+
+def test_probe_kinds_returns_no_names(tmp_path):
+    """v1.46 part 0: probe_kinds tells rows and the header apart by kind only, never by a chat's name or words."""
+    async def steps(page):
+        await page.result("open_group", group="Events Team")
+        kinds = await page.result("probe_kinds")
+        assert isinstance(kinds["rows"], list) and len(kinds["rows"]) == 3
+        # two rows carry the community's label, the private one doesn't
+        assert sorted(row["has_community_label"] for row in kinds["rows"]) == [False, True, True]
+        assert kinds["header"]["open"] is True and kinds["header_words"] == kinds["header"]["kind"]
+        everything = json.dumps(kinds)
+        for name in ("Events Team", "Tech Wing", "Family", "Demo Council", "Asha", "Ravi", "Mia", "Mum", "venue"):
+            assert name not in everything
+        # it needs no open chat and no allowed list entry: the closed page answers too
+        await page.result("close_chat")
+        assert (await page.result("probe_kinds"))["header"]["open"] is False
+
+    run_page(tmp_path, steps)

@@ -18,7 +18,7 @@
 // those for a window you can't see; that froze the first group search). Scrolling a list still needs WhatsApp to
 // be drawn (F130): a hidden window gets no frames, so unread() then reads only the rows already drawn.
 
-/* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, MENU_WORDS, send, deleteOwn, editOwn, probeSend, lastOwn,
+/* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, MENU_WORDS, send, deleteOwn, editOwn, probeSend, probeKinds, lastOwn,
    clearChatBox, whoAmI, mentionsOf, menuItems, closeMenu, selectModeButton, leaveSelectMode, probe, closeChat,
    leaveAsFound */
 
@@ -92,6 +92,7 @@ async function run(cmd, args, allowed) {
     case "send": return send(String(args.group), String(args.text || ""), String(args.reply_to || ""), !!args.dry,
       Array.isArray(args.tags) ? args.tags.map(String).slice(0, 10) : []);
     case "probe_send": return probeSend(String(args.group));
+    case "probe_kinds": return probeKinds();
     case "delete_own": return deleteOwn(String(args.group), String(args.message || ""), String(args.text || ""));
     case "edit_own": return editOwn(String(args.group), String(args.message || ""), String(args.text || ""),
       String(args.new || ""));

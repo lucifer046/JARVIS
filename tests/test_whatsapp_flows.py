@@ -613,3 +613,9 @@ def test_switching_watch_my_groups_on_opens_whatsapp_out_of_sight(monkeypatch):
     assert asyncio.run(flip(False)) == {"periodic": {"enabled": False, "minutes": 5}} and opened == []
     asyncio.run(flip(True))
     assert opened == ["the conversation"]
+
+
+def test_the_channel_accepts_probe_kinds_and_it_names_no_group():
+    """v1.46 part 0: the probe is a known command and, like probe(), is not tied to one group."""
+    from jarvis.whatsapp import channel
+    assert "probe_kinds" in channel.COMMANDS and "probe_kinds" not in channel.GROUP_COMMANDS

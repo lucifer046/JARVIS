@@ -8,6 +8,10 @@
   python usertests/whatsapp.py --probe [--out F]   how the WhatsApp page is built (ids, roles, button names;
                                                    never message text or chat names): to fix selectors.js
 
+  python usertests/whatsapp.py --probe-kinds       how WhatsApp marks a group and a person: each chat row's icon words
+                                                   and the open chat's header kind (open a group, run; open a person,
+                                                   run again; paste both; no names, no text)
+
   python usertests/whatsapp.py --groups            the groups Jarvis finds in your community (nothing is saved)
   python usertests/whatsapp.py --read N            group N of your confirmed groups: how many messages, from how
                                                    many people, which kinds (add --show-text to see the messages)
@@ -174,6 +178,28 @@ def show_probe(report: Report, out: str | None) -> None:
     if out:
         Path(out).write_text(json.dumps(probe, indent=2, ensure_ascii=False))
         report.details.append(f"saved: {out}")
+
+
+def show_probe_kinds(report: Report) -> None:
+    """Ask the running Jarvis how groups and people are marked: icon words per row, the open chat's header kind."""
+    import json
+
+    from jarvis.ipc import socket as ipc
+
+    try:
+        with report.timer("probe_kinds"):
+            kinds = ipc.request("whatsapp_probe_kinds", timeout=30)
+    except (ConnectionError, RuntimeError) as error:
+        report.fail(str(error))
+        return
+    # count the rows by their icon words, so the output stays short
+    counts: dict[str, int] = {}
+    for row in kinds["rows"]:
+        label = f"{row['icon'] or '(none)'} | community label: {row['has_community_label']}"
+        counts[label] = counts.get(label, 0) + 1
+    report.details.append(f"{len(kinds['rows'])} chat rows drawn")
+    report.details.extend(f"  {number} x {label}" for label, number in sorted(counts.items()))
+    report.details.append("open chat's header: " + json.dumps(kinds["header"]))
 
 
 def show_groups(report: Report) -> None:
@@ -447,6 +473,7 @@ def main() -> int:
     parser.add_argument("--health", action="store_true", help="check the extension and the WhatsApp page")
     parser.add_argument("--probe", action="store_true", help="the WhatsApp page's structure (no text)")
     parser.add_argument("--out", help="--probe: save the whole answer to this JSON file")
+    parser.add_argument("--probe-kinds", action="store_true", help="how groups and people are marked (no names)")
     parser.add_argument("--groups", action="store_true", help="the groups found in your community (nothing saved)")
     parser.add_argument("--read", type=int, metavar="N", help="read confirmed group N (a summary)")
     parser.add_argument("--show-text", action="store_true", help="--read: also print the messages")
@@ -538,6 +565,11 @@ def main() -> int:
         report = Report("WhatsApp: how its page is built (v1.19)", "Jarvis running, the extension connected",
                         should_see="the page's ids and input boxes; no message text, no chat names")
         show_probe(report, options.out)
+    elif options.probe_kinds:
+        report = Report("WhatsApp: how a group differs from a person (v1.46)",
+                        "Jarvis running, the extension connected",
+                        should_see="icon words per chat row and the open chat's header kind; no names, no text")
+        show_probe_kinds(report)
     elif options.health:
         report = Report("WhatsApp: the extension and the page (v1.19)",
                         "Jarvis running, the host registered, the extension loaded, WhatsApp open in Chrome",

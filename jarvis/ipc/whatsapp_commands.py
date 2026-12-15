@@ -241,6 +241,10 @@ class WhatsAppCommands:
         """how the WhatsApp page is built (ids, roles, control names; never message text): to fix its selectors"""
         return await self.whatsapp.request("probe")
 
+    async def cmd_whatsapp_probe_kinds(self, args: dict, origin: str) -> dict:
+        """how WhatsApp marks groups and people: each row's icon words and the open chat's header kind (no names)"""
+        return await self.whatsapp.request("probe_kinds")
+
 
 # ---------- how much memory Jarvis uses ----------
 

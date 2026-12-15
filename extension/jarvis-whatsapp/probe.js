@@ -95,6 +95,50 @@ function probe(allowed) {
   };
 }
 
+// ---------- probe_kinds: how a group differs from a person (v1.46 part 0) ----------
+
+// a header line that is only an icon word ("ic-info"), not a subtitle
+const ICON_WORDS_ONLY = /^((wds-)?ic-[a-z0-9-]+\s*)+$/;
+
+// The open chat's header subtitle, as a kind and never as words: a group's lists its members ("You, A, B"), a
+// person's says "online" or "last seen ...", and a fresh page may show "click here for group info".
+function subtitleKind(line) {
+  const words = line.toLowerCase();
+  if (!words) return "none";
+  if (/group info|contact info|click here|tap here|ग्रुप|जानकारी/.test(words)) return "info_hint";
+  if (/last seen|online|typing|सक्रिय|ऑनलाइन|आखिरी/.test(words)) return "last_seen_or_online";
+  if (words.includes(",") || words.includes("،")) return "member_list";
+  return "other";
+}
+
+function headerKinds() {
+  // The open chat's header: which kind of subtitle it shows and how many comma-separated parts it has (a count,
+  // not the names). The title line is skipped and no words are returned.
+  const header = $("#main header");
+  if (!header) return { open: false, kind: "none", parts: 0, icons: [] };
+  const title = text($(SELECTORS.chatTitle, header));
+  const lines = (header.innerText || "").split("\n").map((l) => l.trim())
+    .filter((l) => l && l !== title && !ICON_WORDS_ONLY.test(l));
+  const subtitle = lines[0] || "";
+  return { open: true, kind: subtitleKind(subtitle), parts: subtitle ? subtitle.split(/[,،]/).length : 0,
+           icons: Array.from(new Set($$("[data-icon]", header).map((e) => e.getAttribute("data-icon")))) };
+}
+
+function probeKinds() {
+  // Per drawn chat row: the data-icon words of its picture area (default-group, default-user ...) and whether a
+  // community label is there; for the open chat: its header's subtitle kind. No names, no message text: lets the
+  // owner see which signal tells a group from a person (Task 2 needs "is this a group?").
+  const skip = [SELECTORS.chatRowTitle, SELECTORS.chatRowUnread, SELECTORS.chatRowTime].join(",");
+  const rows = $$(SELECTORS.chatRow).map((row) => {
+    const found = $$("[data-icon]", row).filter((e) => !e.closest(skip)).map((e) => e.getAttribute("data-icon"));
+    const kinds = Array.from(new Set(found));
+    return { icon: kinds.find((k) => /^default-/.test(k)) || kinds[0] || "", icons: kinds,
+             has_community_label: !!$(SELECTORS.chatRowCommunity, row) };
+  });
+  const header = headerKinds();
+  return { rows, header, header_words: header.kind };
+}
+
 // ---------- probe_send: how the chat is built (structure only) ----------
 
 function shape(element) {

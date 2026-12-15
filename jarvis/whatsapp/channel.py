@@ -30,7 +30,7 @@ logger = log.get("whatsapp")
 
 # the extension's whole command list (whatsapp.md §6), and which of them name a group
 COMMANDS = {"health", "probe", "list_communities", "list_groups", "unread", "read", "send", "react", "poll",
-            "delete_own", "edit_own", "allow", "probe_send", "reload",
+            "delete_own", "edit_own", "allow", "probe_send", "probe_kinds", "reload",
             "last_own", "clear_box", "open_group", "close_chat", "fresh", "me"}  # probe / probe_send: structure (no
 # text); fresh: unread among the rows on screen, no scrolling (real-time checks); me: the owner's WhatsApp name; reload:
 # the extension re-reads its files from disk after an update (it only reloads itself; nothing on the page)
