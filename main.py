@@ -98,7 +98,7 @@ class Daemon:
         from jarvis.ipc.phone import PhoneServer
         from jarvis.ipc.web import WebUI
         from jarvis.services import browser as browser_service
-        from jarvis.services import care, controls, proactive, screen_agent, screen_peek
+        from jarvis.services import care, controls, proactive, screen_agent, screen_peek, whatsapp_later
         from jarvis.services import routines as routines_service
         from jarvis.services import updates as updates_service
         from jarvis.services import whatsapp as whatsapp_service
@@ -137,6 +137,8 @@ class Daemon:
         watcher = asyncio.create_task(proactive.run(self.conversation))
         # v1.29 (D238): a new version on GitHub is asked about; the last update's result is said once
         updating = asyncio.create_task(updates_service.run(self.conversation))
+        # v1.46 (D313): WhatsApp messages scheduled for a time are sent when it comes
+        later = asyncio.create_task(whatsapp_later.loop(self.conversation))
         # D198 part 16: before a shutdown, a sleep or a lock, the gate asks what is still going on
         self.conversation.gate.before_leaving = care.leaving_note
         inbox.start()  # v1.26 part 4: other apps' message notifications (sender and app only) for "who messaged me"
@@ -222,6 +224,7 @@ class Daemon:
         daily.cancel()
         watcher.cancel()
         updating.cancel()
+        later.cancel()
         if reading:
             reading.cancel()
         whatsapp_start.cancel()  # a stop within its first 20 s opens nothing

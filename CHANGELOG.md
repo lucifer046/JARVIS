@@ -9,6 +9,10 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 - **WhatsApp: one message to several groups** (*"tell Events Team and Tech Wing that we start at 6"*): one question
   (or one line at the "free" level) for all of them. A group that is off, or a name that fits none of your chats, is
   named and left out; Jarvis says which groups it sent to, which failed and which it left out.
+- **WhatsApp: scheduled messages** (*"at 6 tell Events Team we start"*, *"in 30 minutes tell Tech Wing …"*): Jarvis reads
+  back the words, the group and the time and asks once; at the time it sends without asking and tells you what it
+  sent. If the PC was off and the time passed by more than 30 minutes it does not send by itself: it says so once, and
+  you can *"send it now"* or cancel it. *"What is scheduled?"* and *"cancel the next one"* work too.
 
 ### Changed
 - **WhatsApp settings** can now hold several communities and standalone groups (a group's name may be confirmed

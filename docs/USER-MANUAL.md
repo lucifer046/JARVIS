@@ -502,6 +502,13 @@ A community assistant for the WhatsApp groups you choose.
   off, or a name that fits none of your chats, is named and left out; the rest still go out. Jarvis then says which
   groups it sent to, which failed (and why) and which it left out. It sends your words only: it does not write one
   message for several groups.
+- *"at 6 tell Events Team we start"*, *"in 30 minutes tell Tech Wing …"*: a message sent later, to one group. Jarvis
+  reads back the words, the group and the time and asks once, now; at the time it sends without asking and then says
+  what it sent. It is checked again then: the group must still be one of your chats and not switched off, and the
+  words are exactly the ones you said yes to; the announcements group is asked about again at its time. If Jarvis was
+  off and the time passed by more than 30 minutes, it does not send by itself: it tells you once, and you say *"send
+  it now"* (asked like any send) or *"cancel it"*. *"What is scheduled?"*, *"cancel the next one"*, *"cancel all
+  scheduled messages"*.
 - *"what did you reply today?"*: everything Jarvis sent, by itself or with your yes.
 - **In your own style.** Replies Jarvis writes sound like you: it learns from the messages you type yourself (your
   capitals, the dots at the end, your emojis, how you spell Hinglish words). They come in the language of the

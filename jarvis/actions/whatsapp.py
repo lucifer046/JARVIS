@@ -6,13 +6,15 @@
 
 A send may @mention people first (`tags`, F142): the extension picks each one from WhatsApp's own members list.
 
-Importing this module registers them. All three are `floor`: they ask at every safety level, so the gate's
-question IS the read-back ("Send 'Yes, 5 pm works' to Events Team, replying to Asha?"), and the single-use
-yes token is bound to that exact text, group and message (safety.md §3).
+Importing this module registers them (and whatsapp.schedule, from whatsapp_later.py). All three are `floor`: they
+ask at every safety level, so the gate's question IS the read-back ("Send 'Yes, 5 pm works' to Events Team,
+replying to Asha?"), and the single-use yes token is bound to that exact text, group and message (safety.md §3).
 
 The one exception (D94, part 6): a send marked `auto` to a group in `auto` mode that passes EVERY limit of
 whatsapp.md §8 / §15 (`auto_refusal`) is risk `change`, so the gate runs it without a question (it still
 asks at safety level `ask`). The limits are checked when the gate decides AND again just before it runs.
+The other (D313): a scheduled send carries a `later_id` and is `change` only when its id, group and words are
+exactly what the owner said yes to when they scheduled it (actions/whatsapp_later.py).
 
 The gate runs actions in a worker thread; the WhatsApp channel lives on the daemon's event loop, so each
 request is handed to that loop (`use()` is called once by main.py). The boundary is checked by the channel
@@ -27,6 +29,7 @@ import re
 import time
 from datetime import datetime
 
+from jarvis.actions import whatsapp_later
 from jarvis.actions.registry import Spec, register
 from jarvis.core import log, paths
 from jarvis.whatsapp import community
@@ -225,7 +228,11 @@ def auto_refusal(args: dict) -> str:
 
 
 def _send_risk(args: dict) -> str:
-    """`change` (no question) only for an auto send that meets every limit; anything else always asks."""
+    """`change` (no question) only for an auto send that meets every limit, or for a scheduled send whose id, group
+    and words are exactly what the owner said yes to when they scheduled it (D313); anything else always asks."""
+    if args.get("later_id"):
+        return "change" if whatsapp_later.approved(str(args["later_id"]), str(args.get("group", "")),
+                                                   tidy(args.get("text", ""))) else "floor"
     return "change" if args.get("auto") and not auto_refusal(args) else "floor"
 
 
@@ -236,7 +243,8 @@ register(Spec(
           "reply_to": "optional: the id of the message answered",
           "sender": "optional: who wrote it (for the question)",
           "tags": "optional: names to @mention first, or \"all\" (F142)",
-          "auto": "optional: sent by auto mode (then message_time, message_text, confidence are checked)"},
+          "auto": "optional: sent by auto mode (then message_time, message_text, confidence are checked)",
+          "later_id": "optional: a scheduled send's id (no question only when it matches what was approved)"},
     example={"group": "Example group", "text": "Hello"},  # not a confirmed group: refused before anything leaves
 ))
 

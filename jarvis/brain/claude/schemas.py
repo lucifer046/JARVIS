@@ -121,6 +121,7 @@ TOOLS = [
           "language: english or hindi ONLY when the user names the message's language (\"in English\", \"in "
           "Hindi\", \"Hinglish mein\"); never put those words in text; left out = the language of the message "
           "answered (Hindi is written as Hinglish in English letters); "
+          "in_minutes or at (HH:MM, 24-hour, like the timer tool): send LATER, once, to ONE group, no tag; "
           "tag: the people to @mention, comma-separated, as the user named them (\"tag Rahul and say …\" -> "
           "tag Rahul, text = the rest), or all for \"tag everyone\" / \"@all\"; never put the @names in text). "
           "Jarvis finds the message, tidies or writes the text and asks the user first. op edit = change the "
@@ -130,6 +131,10 @@ TOOLS = [
           "possible, tell the user and do a delete + send only after they say yes to that. op delete = delete "
           "the user's own last message there for everyone, typed by them or sent by Jarvis (group: the words for "
           "the group, if said); Jarvis finds it, reads it back and asks. Never anyone else's message. "
+          "op later = scheduled sends (op send with in_minutes or at: Jarvis asks once NOW, with the time, then sends "
+          "at the time without asking): do list (default), cancel (which: its id, next or all) or send_missed "
+          "(which: its id): a scheduled message missed because the PC was off is NOT sent by itself; Jarvis says "
+          "so once, and it goes only on \"send it now\", asked as a fresh send. "
           "op open = open one of the user's community groups on screen (group: the words they used); op close = "
           "close only the CHAT that is open (\"close this chat\"); WhatsApp stays open: to close WhatsApp itself "
           "use apps op close, name whatsapp (if op close fails, say so; never offer to close WhatsApp unless "
@@ -138,13 +143,14 @@ TOOLS = [
           "today (group, or empty for the group in focus), newest first: to open \"that Canva link\", call it, "
           "then the browser tool op open with the url. Only community groups: private chats "
           "can't be opened or closed. Never use screen, keyboard, mouse or run_action for WhatsApp.",
-          {"op": _enum("check", "summary", "refresh", "sent", "send", "delete", "edit", "open", "close", "stop",
-                       "links"),
+          {"op": _enum("check", "summary", "refresh", "sent", "send", "later", "delete", "edit", "open", "close",
+                       "stop", "links"),
            "group": STR, "groups": STR,
            "to": STR,
            "text": STR, "style": _enum("funny", "contextual"), "language": _enum("english", "hindi"),
            "from_clipboard": BOOL,
-           "tag": STR, "old": STR, "new": STR}, ["op"]),
+           "tag": STR, "old": STR, "new": STR, "in_minutes": NUM, "at": STR,
+           "do": _enum("list", "cancel", "send_missed"), "which": STR}, ["op"]),
     _tool("browser", "The user's real Chrome. Pages open in tabs Jarvis opens itself; op result (and the web tool's "
           "search) also work on the tab in front of Chrome, even one the user opened (YouTube results: 'play the "
           "second result' = op result n 2, which starts the video). The user's tabs are closed only by op close all. "

@@ -22,7 +22,7 @@ from jarvis.actions import whatsapp as wa_actions
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.hands import keymouse
-from jarvis.services import whatsapp_compose, whatsapp_reply
+from jarvis.services import whatsapp_compose, whatsapp_later, whatsapp_reply
 from jarvis.whatsapp import community
 from jarvis.whatsapp.community import spoken_name
 
@@ -162,6 +162,13 @@ async def direct(conv, given: dict, groups: list[dict], origin: str) -> tuple[st
         style = whatsapp_compose.style_asked(text)  # "send something funny to X" reached here as words
     if not text and not style:
         return "error: what should the message say?", True
+    # D313: "at 6" / "in 30 minutes": saved after one yes now, sent at the time (services/whatsapp_later.py)
+    try:
+        later = whatsapp_later.due_of(given)
+    except ValueError as error:
+        return f"error: {error}", True
+    if later and (given.get("groups") or given.get("tag")):
+        return "NOT SCHEDULED: tell the user: a scheduled message goes to one group, and without @mentions.", True
     # several groups at once ("tell Events Team and Tech Wing that we start at 6")
     several = str(given.get("groups") or "").strip()
     if several:
@@ -196,6 +203,8 @@ async def direct(conv, given: dict, groups: list[dict], origin: str) -> tuple[st
               else Action("whatsapp.send", {"group": group, "text": polished}, origin))
     if tags := tag_list(str(given.get("tag") or "")):  # F142: @mentions, picked from WhatsApp's own members list
         action.args["tags"] = tags
+    if later:  # the yes now is the only yes; the gate's read-back says the time
+        action = whatsapp_later.schedule_action(action, later)
     await whatsapp_reply.withdraw_sends(conv)
     outcome = await conv.gate.submit(action)
     if outcome.status == "asked":  # F28: a correction by voice changes THIS message instead of starting a new one

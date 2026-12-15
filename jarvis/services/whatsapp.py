@@ -38,7 +38,15 @@ import time
 from jarvis.actions import whatsapp as wa_actions
 from jarvis.brain import orchestrator
 from jarvis.core import log
-from jarvis.services import delivery, whatsapp_auto, whatsapp_direct, whatsapp_notes, whatsapp_reply, whatsapp_sort
+from jarvis.services import (
+    delivery,
+    whatsapp_auto,
+    whatsapp_direct,
+    whatsapp_later,
+    whatsapp_notes,
+    whatsapp_reply,
+    whatsapp_sort,
+)
 from jarvis.services.whatsapp_sort import (  # noqa: F401  (reading, sorting, the digest; reachable as whatsapp.X)
     SPOKEN_ITEMS,
     deadline_of,
@@ -211,7 +219,8 @@ async def tool(conv, given: dict) -> tuple[str, bool]:
     """Claude's `whatsapp` tool: op check | summary (group=…) | sent | send (group, to, text: the user's own
     words; tag: people to @mention, F142; the gate reads it back and asks) | delete (group: Jarvis's own last
     send there, asked first) | edit (group; old -> new, or text: the whole new words; F141, asked first) |
-    open (group=…) | close (the open chat): community groups only (D116).
+    open (group=…) | close (the open chat): community groups only (D116); later (do: list, cancel, send_missed;
+    D313: sends scheduled with op send's in_minutes or at).
     Returns (text for Claude, is_error); check and summary AT ONCE:
     the work runs in the background and Jarvis speaks the result itself when it is ready. (Claude waits at
     most 60 s for a tool, mcp_server.py; the first live check took ~100 s and Claude gave up on it.)
@@ -225,9 +234,11 @@ async def tool(conv, given: dict) -> tuple[str, bool]:
         stopped = await stop()
         whatsapp_reply.end()
         return ("done: stopped the WhatsApp check." if stopped else "No WhatsApp check was running."), False
+    if op == "later":  # D313: what is scheduled, cancel it, or send a missed one now
+        return await whatsapp_later.tool(conv, given, orchestrator.answering() or "claude")
     if op not in ("check", "summary", "refresh", "send", "delete", "edit", "open", "close", "links"):
-        return (f"unknown op {op!r}: use check, summary, refresh, sent, stop, send, delete, edit, open, close or "
-                "links"), True
+        return (f"unknown op {op!r}: use check, summary, refresh, sent, stop, later, send, delete, edit, open, close "
+                "or links"), True
     try:
         _ready(conv)  # say at once what is missing, instead of after a wait
     except (LookupError, Unavailable) as error:

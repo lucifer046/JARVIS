@@ -405,6 +405,12 @@ def tool_result(outcomes: list) -> tuple[str, bool]:
     return claude_tools.result_text(outcomes)
 
 
+def due_time(given: dict) -> int:
+    """Epoch seconds from `in_minutes` or `at` "HH:MM" (the next such time, at most a week ahead), the timer tool's
+    own rule; raises ValueError for a time that can't be. For scheduled WhatsApp sends (D313)."""
+    return claude_tools._due(given)
+
+
 def note(text: str) -> None:
     """Something Claude should hear about on its next request: your yes/no to its question, an undo.
 

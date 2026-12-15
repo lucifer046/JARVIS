@@ -63,6 +63,10 @@ attacker could do with it. You will get an answer as soon as possible, and the f
 - **WhatsApp touches only the groups you confirmed.** You may confirm the groups of several communities and some
   standalone groups. A chat is opened only if its exact name is on that list, checked twice (by Jarvis and by the
   Chrome extension), and the same name is never confirmed twice. A private one-to-one chat is never opened.
+- **A WhatsApp message that goes later goes on one earlier yes, to exactly those words.** When you schedule it, Jarvis reads
+  back the words, the group and the time and asks; at the time it sends only if the group is still one you confirmed
+  and not switched off, the words are unchanged, and it is not an announcements group (that one asks again). If the PC
+  was off past the time, it is never sent by itself.
 
 ### Updates and removal
 - **Updates come only from published releases** on GitHub, never from whatever was pushed last. The PC moves to
