@@ -126,6 +126,7 @@ another workspace.
 | **Reply by voice** | Sends what you dictate, or your clipboard, after reading it back. | *"reply to the design group: done by 6"* |
 | **Writes like you** | Replies use your capitals, dots, emojis and Hinglish spellings, learned from messages you type; in the message's language, or the one you name. | *"reply that we start at 5, in hindi"*, `python run.py style show` |
 | **Several groups at once** | One message to several groups with one question (or one line at "free"); groups that are off or unknown are named and skipped, and each group's result is said. | *"tell Events Team and Tech Wing that we start at 6"* |
+| **Decisions and repeated questions** | What your groups decide is noted (kept 90 days) and answered from the notes; the same question asked in several groups gets one draft offered in each, never sent by itself. | *"what did we decide about the fest budget?"* |
 | **Send later** | A message for a time (one group): one question now with the time, then it goes at the time without asking and Jarvis says it did. Not sent by itself if the PC was off for more than 30 minutes; it is offered, listed and can be cancelled. | *"at 6 tell Events Team we start"*, *"cancel the next one"* |
 | **Edit and tag** | Fixes your last message with WhatsApp's own Edit; makes real @mentions. | *"edit my last message, it's Rahul not Hush"*, *"tag everyone and say …"* |
 | **Groups by initials** | "PR team" finds the Press Relations group; two matches get "which one?". | |

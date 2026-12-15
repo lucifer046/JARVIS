@@ -509,6 +509,11 @@ A community assistant for the WhatsApp groups you choose.
   off and the time passed by more than 30 minutes, it does not send by itself: it tells you once, and you say *"send
   it now"* (asked like any send) or *"cancel it"*. *"What is scheduled?"*, *"cancel the next one"*, *"cancel all
   scheduled messages"*.
+- *"what did we decide about the fest budget?"*: Jarvis keeps a short note of what your groups decided (what, who,
+  when) as it sorts new messages, for 90 days, and answers from those notes without opening WhatsApp. If nothing
+  matches it says it found nothing. The same question asked in several groups ("what time is the meeting?") gets one
+  draft, offered in each of those groups as its own draft (a group that is off or read-only gets none); "send all"
+  still covers them in one step, and such a draft is never sent by itself, even in an auto group.
 - *"what did you reply today?"*: everything Jarvis sent, by itself or with your yes.
 - **In your own style.** Replies Jarvis writes sound like you: it learns from the messages you type yourself (your
   capitals, the dots at the end, your emojis, how you spell Hinglish words). They come in the language of the

@@ -90,6 +90,9 @@ they are read out in Hindi (Karan says "ये तो एकदम मज़े�
 - deadline: when a new message gives {name} (or the whole group) something to do or attend by a time (a meeting, \
 a submission, a call), fill what (a few words, English) and due (YYYY-MM-DD HH:MM, local time; today is {today}). \
 Leave it out when no time is given or you aren't sure of it. Never guess a time.
+- decisions: only when the new messages clearly record something DECIDED or agreed (a budget, a venue, a date, \
+who does what): what (a few words, English), who decided it, when (as said, or empty). Never a guess or a plan \
+still being discussed; leave the list empty when nothing was decided.
 
 Facts {name} gave (with the chat itself, the only things a reply may state):
 {facts}
@@ -97,6 +100,7 @@ Facts {name} gave (with the chat itself, the only things a reply may state):
 {examples}
 Answer with ONLY this JSON, nothing else:
 {{"summary": "1-2 sentences about what is new in this group", "settled": ["w1"],
+  "decisions": [{{"what": "fest budget capped at 40k", "who": "Rekha Verma", "when": "Friday"}}],
   "items": [{{"id": "m12", "category": "needs_you", "mentions_you": false, "question_for_you": "...",
              "draft_reply": "", "language": "en", "reason": "...", "confidence": 0.9,
              "deadline": {{"what": "submit the budget", "due": "2026-11-18 17:00"}}}}]}}"""
@@ -244,7 +248,18 @@ def parse_sorting(answer: str, ids: dict, waiting: list[dict] | None = None) -> 
     waiting = waiting or []
     settled = [waiting[int(w[1:]) - 1] for w in dict.fromkeys(str(w) for w in data.get("settled") or [])
                if re.fullmatch(r"w\d+", w) and 0 < int(w[1:]) <= len(waiting)]
-    return {"summary": str(data.get("summary") or ""), "items": items, "sorted": bool(data), "settled": settled}
+    return {"summary": str(data.get("summary") or ""), "items": items, "sorted": bool(data), "settled": settled,
+            "decisions": decisions_of(data.get("decisions"))}
+
+
+def decisions_of(found) -> list[dict]:
+    """The sorter's decisions [{what, who, when}] (part 9). A list with any malformed entry is dropped whole
+    rather than guessed at."""
+    if not isinstance(found, list) or not all(isinstance(d, dict) and str(d.get("what") or "").strip()
+                                              and all(isinstance(d.get(k, ""), str) for k in ("who", "when"))
+                                              for d in found):
+        return []
+    return [{"what": d["what"].strip(), "who": d.get("who", ""), "when": d.get("when", "")} for d in found]
 
 
 def waiting_text(waiting: list[dict]) -> str:

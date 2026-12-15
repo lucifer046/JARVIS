@@ -46,6 +46,7 @@ from jarvis.services import (
     whatsapp_notes,
     whatsapp_reply,
     whatsapp_sort,
+    whatsapp_track,
 )
 from jarvis.services.whatsapp_sort import (  # noqa: F401  (reading, sorting, the digest; reachable as whatsapp.X)
     SPOKEN_ITEMS,
@@ -130,6 +131,7 @@ async def check(conv, save: bool = True, counts: list[dict] | None = None, held:
             task.cancel()
     for group in groups if save else []:
         settle(group)
+    groups = whatsapp_track.after_check(settings, groups, save)  # part 9: decisions kept, drafts shared
     if held:  # F254: taken only now, so a check that failed leaves the round-up waiting
         await refresh_held(conv, settings, skip={g["name"] for g in groups})
         groups = whatsapp_auto.merge(whatsapp_auto.take_held(), groups)
@@ -234,11 +236,13 @@ async def tool(conv, given: dict) -> tuple[str, bool]:
         stopped = await stop()
         whatsapp_reply.end()
         return ("done: stopped the WhatsApp check." if stopped else "No WhatsApp check was running."), False
+    if op == "decisions":  # part 9: searched in the saved log, never read from WhatsApp again
+        return whatsapp_track.decisions_text(str(given.get("words") or given.get("text") or "")), False
     if op == "later":  # D313: what is scheduled, cancel it, or send a missed one now
         return await whatsapp_later.tool(conv, given, orchestrator.answering() or "claude")
     if op not in ("check", "summary", "refresh", "send", "delete", "edit", "open", "close", "links"):
-        return (f"unknown op {op!r}: use check, summary, refresh, sent, stop, later, send, delete, edit, open, close "
-                "or links"), True
+        return (f"unknown op {op!r}: use check, summary, refresh, sent, stop, later, decisions, send, delete, edit, "
+                "open, close or links"), True
     try:
         _ready(conv)  # say at once what is missing, instead of after a wait
     except (LookupError, Unavailable) as error:

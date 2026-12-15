@@ -48,6 +48,8 @@ async def run(conv, groups: list[dict], say) -> int:
         for item in group["items"]:
             if item["category"] != "can_answer" or not item.get("draft") or item.get("sent"):
                 continue
+            if item.get("reused"):  # a draft written for another group's question is only ever offered (part 9)
+                continue
             if len(sent) >= settings["limits"]["per_check"]:
                 break  # the rest are offered as drafts
             args = auto_args(group, item)
