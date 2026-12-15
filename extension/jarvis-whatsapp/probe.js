@@ -203,7 +203,24 @@ function probeKinds() {
              has_community_label: !!$(SELECTORS.chatRowCommunity, row), has_picture: !!$("img", row) };
   });
   const header = headerKinds();
-  return { rows, header, header_words: header.kind };
+  return { rows, header, header_words: header.kind, filters: filterKinds() };
+}
+
+function filterKinds() {
+  // The chat list's filter buttons (All, Unread, Favourites, Groups, then your own lists) as id, kind and
+  // whether it is on. Your own lists' words are never returned: they are "other".
+  return $$("[data-testid='filter-button']").map((button) => {
+    const words = plain(button).toLowerCase();
+    const kind = /^(all|सभी)$/.test(words) ? "all" : /^(unread|अपठित)/.test(words) ? "unread"
+      : /^(favou?rites|पसंदीदा)/.test(words) ? "favourites" : /^(groups|ग्रुप|समूह)/.test(words) ? "groups" : "other";
+    // the button's state attributes (aria-*, data-*) and its shape, so the "on" mark can be found: structure only
+    const inner = button.matches("button") ? button : $("button", button) || button;
+    const states = {};
+    for (const e of [button, inner]) for (const name of e.getAttributeNames()) {
+      if (/^aria-(selected|pressed|checked|current)$|^data-(state|selected|active)/.test(name)) states[name] = e.getAttribute(name);
+    }
+    return { id: inner.id || button.id || "", kind, states, shape: shape(button) };
+  });
 }
 
 // ---------- probe_send: how the chat is built (structure only) ----------

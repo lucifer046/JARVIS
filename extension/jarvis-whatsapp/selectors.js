@@ -21,6 +21,11 @@ const SELECTORS = {
   chatRowTime: "[data-testid='chat-list-timestamp']",
   chatRowCommunity: "[data-testid='subgroup-identity']",
   chatRowLabel: "[data-testid='cell-frame-label']",   // the small line above a community group's name
+  // v1.46 part 0 (checked on the real page 2026-12-15): a chat row shows nothing that tells a group from a person
+  // (its icon words come from the last message's preview), so groups are listed with WhatsApp's own "Groups"
+  // filter above the list. Each filter is a div with this test id around a button; aria-pressed="true" marks
+  // the one that is on. They are told apart by their words (FILTER_WORDS), since their ids are numbered.
+  chatFilter: "[data-testid='filter-button']",
   // the search box above the chat list (a plain input now, not an editable div)
   search: "[data-testid='chat-list-search-container'] input",
   // logged out: WhatsApp shows a QR code to link this browser (not checked: the owner is logged in)
@@ -28,6 +33,11 @@ const SELECTORS = {
   // the open chat
   chat: "#main",
   chatTitle: "[data-testid='conversation-info-header-chat-title']",
+  // v1.46 part 0: the open chat is a group when its header's labels say "group" (GROUP_HEADER_WORDS) and none
+  // says "contact", or its subtitle lists members, or a message shows its sender (messageAuthor outside a
+  // messageQuote). A person's header has a "contact" label and no subtitle unless "online" or "last seen".
+  groupHeader: "#main header",
+  chatSubtitle: "[data-testid='chat-subtitle']",
   messages: "[data-testid='conversation-panel-messages']",
   composer: "[data-testid='conversation-compose-box-input']",
   // one message (its data-id; whether it is yours is read from the bubble: content.js isOwn) and its parts
@@ -60,6 +70,13 @@ const SELECTORS = {
 const NEEDED_ALWAYS = ["mainScreen", "chatList", "search"];
 // eslint-disable-next-line no-unused-vars
 const NEEDED_IN_CHAT = ["chat", "chatTitle", "messages", "composer"];
+
+// v1.46 part 0: the chat list's filters by their words (English and Hindi), and the words in the open chat's header
+// labels (aria-label, title) that mark a group or a person. Labels holding the chat's own name are skipped.
+// eslint-disable-next-line no-unused-vars
+const FILTER_WORDS = { all: ["all", "सभी"], groups: ["groups", "ग्रुप", "समूह"] };
+// eslint-disable-next-line no-unused-vars
+const GROUP_HEADER_WORDS = { group: /group|community|ग्रुप|समूह|कम्युनिटी/, contact: /contact|profile|business|संपर्क|प्रोफ़ाइल/ };
 
 // the words WhatsApp shows when an item can't be found by its id or icon: English and Hindi, matched exactly
 // eslint-disable-next-line no-unused-vars

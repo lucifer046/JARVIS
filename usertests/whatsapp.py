@@ -201,6 +201,7 @@ def show_probe_kinds(report: Report) -> None:
     report.details.append(f"{len(kinds['rows'])} chat rows drawn")
     report.details.extend(f"  {number} x {label}" for label, number in sorted(counts.items()))
     report.details.append("open chat's header: " + json.dumps(kinds["header"]))
+    report.details.append("chat list filters: " + json.dumps(kinds.get("filters", [])))
 
 
 def show_groups(report: Report) -> None:
