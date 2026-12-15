@@ -545,6 +545,9 @@ def test_probe_kinds_returns_no_names(tmp_path):
         # two rows carry the community's label, the private one doesn't
         assert sorted(row["has_community_label"] for row in kinds["rows"]) == [False, True, True]
         assert kinds["header"]["open"] is True and kinds["header_words"] == kinds["header"]["kind"]
+        # the open chat's address kind is counted per message; the fake page's ids ("A1") carry none, so their
+        # shape is given instead, with every digit and hex letter turned to x
+        assert kinds["header"]["servers"] == {"shape xx": 3}
         everything = json.dumps(kinds)
         for name in ("Events Team", "Tech Wing", "Family", "Demo Council", "Asha", "Ravi", "Mia", "Mum", "venue"):
             assert name not in everything

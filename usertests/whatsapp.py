@@ -195,7 +195,8 @@ def show_probe_kinds(report: Report) -> None:
     # count the rows by their icon words, so the output stays short
     counts: dict[str, int] = {}
     for row in kinds["rows"]:
-        label = f"{row['icon'] or '(none)'} | community label: {row['has_community_label']}"
+        label = (f"{' '.join(row['icons']) or '(no icons)'} | community label: {row['has_community_label']}"
+                 f" | picture: {row.get('has_picture', False)}")
         counts[label] = counts.get(label, 0) + 1
     report.details.append(f"{len(kinds['rows'])} chat rows drawn")
     report.details.extend(f"  {number} x {label}" for label, number in sorted(counts.items()))

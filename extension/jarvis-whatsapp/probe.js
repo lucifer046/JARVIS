@@ -121,19 +121,86 @@ function headerKinds() {
     .filter((l) => l && l !== title && !ICON_WORDS_ONLY.test(l));
   const subtitle = lines[0] || "";
   return { open: true, kind: subtitleKind(subtitle), parts: subtitle ? subtitle.split(/[,،]/).length : 0,
-           icons: Array.from(new Set($$("[data-icon]", header).map((e) => e.getAttribute("data-icon")))) };
+           icons: Array.from(new Set(iconWords(header))),
+           // the header's test ids: structure only (a group's header may carry parts a person's doesn't)
+           testids: Array.from(new Set($$("[data-testid]", header).map((e) => e.getAttribute("data-testid")))),
+           servers: chatServers(), labels: labelKinds(header), message_testids: messageTestIds() };
+}
+
+function labelKinds(header) {
+  // The header's aria-labels and tooltips, as kinds only: whether one says "group" or "contact" (WhatsApp's own
+  // control words, e.g. "Group info"), counted. The words themselves may hold the chat's name: never returned.
+  const seen = { group: 0, contact: 0, other: 0 };
+  for (const e of $$("[aria-label], [title]", header)) {
+    const words = `${e.getAttribute("aria-label") || ""} ${e.getAttribute("title") || ""}`.toLowerCase();
+    if (/group|community|समूह|ग्रुप/.test(words)) seen.group += 1;
+    else if (/contact|profile|business|संपर्क/.test(words)) seen.contact += 1;
+    else seen.other += 1;
+  }
+  return seen;
+}
+
+function messageTestIds() {
+  // The test ids used inside the open chat's messages, counted (structure only): a group's incoming messages
+  // may carry a sender's name part ("author") that a person's chat never has. One outside a quoted message is
+  // counted on its own, since a quote shows its author in any chat. Per-message ids ("conv-msg-<hex>") are
+  // folded into one count.
+  const seen = { "author outside a quote": 0 };
+  for (const e of $$("[data-testid]", $(SELECTORS.chat) || document.createElement("div"))) {
+    if (!e.closest(SELECTORS.message)) continue;
+    const id = e.getAttribute("data-testid").replace(/[0-9A-Fa-f]{8,}/g, "x");
+    seen[id] = (seen[id] || 0) + 1;
+    if (id === "author" && !e.closest("[data-testid='quoted-message']")) seen["author outside a quote"] += 1;
+  }
+  return seen;
+}
+
+// A message's data-id starts with the chat's address: "false_<number>@g.us_<id>..." in a group, "@c.us" or
+// "@lid" with a person. Only the part after "@" is kept (g.us, c.us, lid ...), counted: never the number.
+const CHAT_SERVER = /^(?:true|false)_[^@_]*@([a-z.]+)/;
+
+function chatServers() {
+  // Counted per message; an id that doesn't fit is described by its shape instead: every digit and hex letter
+  // turned to x (so no number survives), cut to 60 characters, at most 3 different shapes.
+  const seen = {};
+  for (const row of messageRows()) {
+    const id = row.getAttribute("data-id") || "";
+    const found = CHAT_SERVER.exec(id);
+    const server = found ? found[1] : "shape " + id.replace(/[0-9A-Fa-f]/g, "x").slice(0, 60);
+    if (found || seen[server] || Object.keys(seen).length < 3) seen[server] = (seen[server] || 0) + 1;
+  }
+  return seen;
+}
+
+// An element whose whole text is one icon word ("default-group", "wds-ic-info"): WhatsApp's icon font. Only
+// whole-element words are taken, so a name or a preview such as "Eric-john" never yields "ic-john".
+const ONLY_ICON_WORD = /^(wds-)?ic-[a-z0-9]+(-[a-z0-9]+)*$|^default-[a-z0-9-]+$/;
+
+function iconWords(element) {
+  // The icon words of an element (icon-font leaves, plus the older data-icon attribute), never other text.
+  const leaves = $$("*", element).filter((e) => e.children.length === 0 && ONLY_ICON_WORD.test(text(e)));
+  return leaves.map(text).concat($$("[data-icon]", element).map((e) => e.getAttribute("data-icon")));
+}
+
+function rowIcons(row, skip) {
+  // A chat row's icon words without those of its title, unread count and time, which say nothing about the
+  // kind of chat.
+  const left = {};
+  for (const word of iconWords(row)) left[word] = (left[word] || 0) + 1;
+  for (const part of $$(skip, row)) for (const word of iconWords(part)) left[word] -= 1;
+  return Object.keys(left).filter((word) => left[word] > 0);
 }
 
 function probeKinds() {
-  // Per drawn chat row: the data-icon words of its picture area (default-group, default-user ...) and whether a
-  // community label is there; for the open chat: its header's subtitle kind. No names, no message text: lets the
-  // owner see which signal tells a group from a person (Task 2 needs "is this a group?").
+  // Per drawn chat row: its icon words (default-group, default-user ...), whether a community label and a picture
+  // are there; for the open chat: its header's subtitle kind, icon words and test ids, and the kind of address its
+  // messages carry (g.us for a group). No names, no numbers, no message text: lets the owner see which signal
+  // tells a group from a person (Task 2 needs "is this a group?").
   const skip = [SELECTORS.chatRowTitle, SELECTORS.chatRowUnread, SELECTORS.chatRowTime].join(",");
   const rows = $$(SELECTORS.chatRow).map((row) => {
-    const found = $$("[data-icon]", row).filter((e) => !e.closest(skip)).map((e) => e.getAttribute("data-icon"));
-    const kinds = Array.from(new Set(found));
-    return { icon: kinds.find((k) => /^default-/.test(k)) || kinds[0] || "", icons: kinds,
-             has_community_label: !!$(SELECTORS.chatRowCommunity, row) };
+    const kinds = rowIcons(row, skip);
+    return { icon: kinds.find((k) => /default-|group|user|person/.test(k)) || "", icons: kinds,
+             has_community_label: !!$(SELECTORS.chatRowCommunity, row), has_picture: !!$("img", row) };
   });
   const header = headerKinds();
   return { rows, header, header_words: header.kind };
