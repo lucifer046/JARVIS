@@ -1,12 +1,13 @@
 <!-- Settings → WhatsApp (v1.19, own file since D118 so Settings.vue stays small): which community the assistant
      works in and how to find it and its groups; "Watch my groups" and what was sent today; the groups as tiles with
-     their mode (filtered, in pages); the limits for replies sent by themselves; topics and people that always ask.
+     their mode (filtered, in pages); the limits for replies sent by themselves; topics that always ask and a rule per person (D314).
      Loads its own data. Emits "saved" with a short text for the page's "Saved" chip. -->
 <script setup>
 import { computed, onMounted, reactive, ref } from "vue";
 import Icon from "../components/Icon.vue";
 import PageSlide from "../components/PageSlide.vue";
 import Pager from "../components/Pager.vue";
+import Dropdown from "../components/Dropdown.vue"; // D275: the deck's own choice list
 import Seg from "../components/Seg.vue";
 import TimeField from "../components/TimeField.vue"; // D260: the deck's own time picker
 import { api, counted, manual, paged } from "../jarvis.js";
@@ -114,31 +115,46 @@ const glance = computed(() => {
 });
 
 // ---------- limits (part 6): a working copy you edit, saved in one go (the daemon checks every value) ----------
-const limits = reactive({ topics: [], people: [] });
+const limits = reactive({ topics: [] });
 const newTopic = ref("");
 const newPerson = ref("");
+const RULES = [{ value: "ask", label: "Always ask me" }, { value: "draft", label: "Draft, never send" },
+               { value: "skip", label: "Leave out of summaries" }];
 function editLimits() {
   // Fill the working copy from what Jarvis has saved.
   const l = whatsapp.value.limits || {};
   Object.assign(limits, { max_chars: l.max_chars, max_age_hours: l.max_age_hours, per_check: l.per_check,
                           per_hour: l.per_hour, quiet_from: l.quiet_from, quiet_to: l.quiet_to, undo_minutes: l.undo_minutes,
                           context_messages: whatsapp.value.context_messages,
-                          topics: [...(l.always_ask_topics || [])], people: [...(whatsapp.value.always_ask_people || [])] });
+                          topics: [...(l.always_ask_topics || [])] });
 }
-function addTo(list, name) {
-  // Add a topic or a person once (any capitals).
-  name = name.trim();
-  if (name && !list.some((x) => x.toLowerCase() === name.toLowerCase())) list.push(name);
+function addTopic() {
+  // Add a topic once (any capitals).
+  const name = newTopic.value.trim();
+  if (name && !limits.topics.some((x) => x.toLowerCase() === name.toLowerCase())) limits.topics.push(name);
+  newTopic.value = "";
 }
-function addTopic() { addTo(limits.topics, newTopic.value); newTopic.value = ""; }
-function addPerson() { addTo(limits.people, newPerson.value); newPerson.value = ""; }
+async function savePeople(people) {
+  // D314: each change to the list of people is saved at once (the daemon checks it); a refusal shows its reason.
+  try { merge(await api("whatsapp_people", { people })); emit("saved", "Saved"); }
+  catch (e) { note(e.message || "Couldn't save the people"); }
+}
+function addPerson() {
+  // A new person starts with "Always ask me", the safest rule; the same name twice is ignored (any capitals).
+  const name = newPerson.value.trim();
+  const people = whatsapp.value.people || [];
+  newPerson.value = "";
+  if (name && !people.some((p) => p.name.toLowerCase() === name.toLowerCase())) savePeople([...people, { name, rule: "ask" }]);
+}
+const setRule = (index, rule) => savePeople((whatsapp.value.people || []).map((p, i) => (i === index ? { ...p, rule } : p)));
+const removePerson = (index) => savePeople((whatsapp.value.people || []).filter((_, i) => i !== index));
 async function saveLimits() {
   try {
     merge(await api("whatsapp_limits", { limits: {
       max_chars: Number(limits.max_chars), max_age_hours: Number(limits.max_age_hours), per_check: Number(limits.per_check),
       per_hour: Number(limits.per_hour), quiet_from: limits.quiet_from, quiet_to: limits.quiet_to,
       undo_minutes: Number(limits.undo_minutes),
-      context_messages: Number(limits.context_messages), always_ask_topics: limits.topics, always_ask_people: limits.people } }));
+      context_messages: Number(limits.context_messages), always_ask_topics: limits.topics } }));
     editLimits();
     emit("saved", "Saved");
   } catch (e) { note(e.message || "Couldn't save the limits"); }
@@ -252,14 +268,16 @@ async function saveLimits() {
         <div class="names"><span v-for="(t, i) in limits.topics" :key="t" class="name chip">{{ t }}
           <button type="button" :aria-label="`Remove ${t}`" @click="limits.topics.splice(i, 1)"><Icon name="x" :size="12" /></button></span></div>
         <p v-if="!limits.topics.length" class="faint small">No topics yet.</p>
-        <span class="label later">Messages from these people</span>
+        <span class="label later">A rule for each person</span>
         <form class="add" @submit.prevent="addPerson">
           <input class="field grow" v-model="newPerson" placeholder="Add a name as WhatsApp shows it" />
           <button class="btn small" type="submit"><Icon name="plus" :size="14" />Add</button></form>
-        <div class="names"><span v-for="(p, i) in limits.people" :key="p" class="name chip">{{ p }}
-          <button type="button" :aria-label="`Remove ${p}`" @click="limits.people.splice(i, 1)"><Icon name="x" :size="12" /></button></span></div>
-        <p v-if="!limits.people.length" class="faint small">Nobody yet.</p>
-        <p class="faint small end">Saved with "Save limits".</p>
+        <div v-for="(p, i) in whatsapp.people || []" :key="p.name" class="person">
+          <span class="pname">{{ p.name }}</span>
+          <Dropdown :modelValue="p.rule" :options="RULES" :label="`Rule for ${p.name}`" @change="(rule) => setRule(i, rule)" />
+          <button type="button" class="drop" :aria-label="`Remove ${p.name}`" @click="removePerson(i)"><Icon name="x" :size="12" /></button></div>
+        <p v-if="!(whatsapp.people || []).length" class="faint small">Nobody yet.</p>
+        <p class="faint small end">Topics are saved with "Save limits"; people at once.</p>
       </section>
     </div>
   </div>
@@ -299,5 +317,10 @@ async function saveLimits() {
 .name { height: 28px; padding: 0 6px 0 12px; font-weight: 500; color: var(--text); background: var(--grid); }
 .name button { border: 0; background: none; cursor: pointer; color: var(--ink-3); display: grid; place-items: center; padding: 2px; }
 .name button:hover { color: var(--red); }
+.person { display: grid; grid-template-columns: 1fr minmax(150px, 190px) auto; gap: 10px; align-items: center; padding: 6px 0;
+          border-bottom: 1px solid var(--line); }
+.pname { font-size: 14px; overflow-wrap: anywhere; }
+.drop { border: 0; background: none; cursor: pointer; color: var(--ink-3); display: grid; place-items: center; padding: 2px; }
+.drop:hover { color: var(--red); }
 @media (max-width: 900px) { .row2 { grid-template-columns: 1fr; } }
 </style>

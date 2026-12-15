@@ -10,6 +10,11 @@ under `## [Unreleased]`, which becomes the release's version when it is publishe
 
 ## [Unreleased]
 
+### Changed
+- **A rule for each person in WhatsApp:** Settings › WhatsApp now lists each person with what Jarvis does with their
+  messages (always ask me, draft but never send, or leave out of summaries). Add a name, change a rule or remove
+  one; each change asks for your fingerprint. It replaces the old "always ask about these people" list.
+
 ## [0.1.45] - 2026-12-13
 
 ### Changed

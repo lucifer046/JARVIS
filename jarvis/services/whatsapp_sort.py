@@ -128,13 +128,41 @@ def tags_owner(message: dict) -> bool:
     return any(f"@{name.lower()}" in body or f"@~{name.lower()}" in body for name in ME["names"])
 
 
+def people_text(settings: dict) -> str:
+    """The owner's per-person rules for the sorting instructions (D314): the "ask" names always need the owner, with no
+    draft; "draft" names are handled the same but a draft is welcome; "skip" names are only context (items from them
+    are dropped after sorting by `apply_person_rules`)."""
+    named = {rule: [p["name"] for p in settings["people"] if p["rule"] == rule] for rule in community.PEOPLE_RULES}
+    parts = [", ".join(named["ask"]) or "(nobody listed)"]
+    if named["draft"]:
+        parts.append(f"(same, but a suggested draft is welcome: {', '.join(named['draft'])})")
+    if named["skip"]:
+        parts.append(f"(never needs {config.user_name()}, only context: {', '.join(named['skip'])})")
+    return " ".join(parts)
+
+
+def apply_person_rules(settings: dict, items: list[dict]) -> list[dict]:
+    """The sorted items with the owner's per-person rules applied (D314), whatever the model said: a "skip" person's
+    items are dropped (still read for context, never in the digest, never answered); an "ask" person's items always
+    need the owner and carry no draft."""
+    kept = []
+    for item in items:
+        rule = community.person_rule(settings, item.get("sender", ""))
+        if rule == "skip":
+            continue
+        if rule == "ask":
+            item = {**item, "draft": "", "category": "needs_you" if item["category"] != "ignore" else "ignore"}
+        kept.append(item)
+    return kept
+
+
 def system_prompt(settings: dict, group: str = "") -> str:
     """The sorting instructions, with the owner's name, WhatsApp names, always-ask topics and people, facts, and how
     the owner writes (D298: the style card and their own messages, the same group's first)."""
     facts = facts_file().read_text(encoding="utf-8").strip() if facts_file().exists() else ""
     return SORT_SYSTEM.format(name=config.user_name(), topics=", ".join(settings["limits"]["always_ask_topics"]),
                               whatsapp_names=", ".join(sorted(ME["names"])) or "(not known yet)",
-                              people=", ".join(settings["always_ask_people"]) or "(nobody listed)",
+                              people=people_text(settings),
                               facts=facts or "(none yet)", today=time.strftime("%A %Y-%m-%d %H:%M"),
                               examples=whatsapp_learn.style_block(group))
 
@@ -511,6 +539,7 @@ async def sort_messages(settings: dict, name: str, unread: int, messages: list[d
         started = time.perf_counter()
         answer = await orchestrator.ask_once(system_prompt(settings, name), text)
     result = parse_sorting(answer, ids, waiting)
+    result["items"] = apply_person_rules(settings, result["items"])  # D314
     # F246 (11-30 13:03): "3 items" said nothing about why no reply went out; the kinds of items say it (counts only)
     kinds = Counter(item["category"] for item in result["items"])
     fresh = [m for m in messages if not m.get("seen")]  # the new ones; the rest was the conversation so far

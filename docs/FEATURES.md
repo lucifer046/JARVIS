@@ -132,6 +132,7 @@ another workspace.
 | **Groups by initials** | "PR team" finds the Press Relations group; two matches get "which one?". | |
 | **Watch my groups** | Checks every few minutes, and opens WhatsApp out of sight again if you close it. Speaks at once only when someone tags you with something only you can answer; the rest comes as one round-up an hour. | WhatsApp → Community & groups |
 | **Modes per group** | **off**, **read** (the start), **draft** (replies wait for you), **auto** (everyday replies sent by itself within limits, then told to you). Replies follow the conversation and the thread they answer, and wait while you're talking in that chat. | WhatsApp → Community & groups |
+| **A rule for each person** | Per name: **always ask me** (never answered, no draft), **draft, never send** (a draft is fine, you send it) or **leave out of summaries** (still read for context, not in the digest). Set on the PC or, with your fingerprint, on the phone. | WhatsApp → Always ask me about; phone: Settings → WhatsApp |
 | **Links from a group** | Opens a link someone shared today. | *"open the Canva link from the design group in Chrome"* |
 
 ## 7. Questions and answers

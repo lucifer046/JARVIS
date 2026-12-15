@@ -1,7 +1,7 @@
 /// The bigger Settings sections (v1.32 part 1, D175): WhatsApp and Advanced.
 ///
 /// WhatsApp: watching your groups, each group's mode, the limits for replies sent by themselves, what was sent
-/// today, and "check now". Modes, watching and limits are the owner's alone, so each change asks for the
+/// today, and "check now". Modes, watching, limits and the rule for each person are the owner's alone, so each change asks for the
 /// fingerprint (SettingsData.signed); the PC refuses them unsigned. Advanced: every other setting, drawn from the
 /// PC's schema (kind, choices, range, help), grouped by section; a protected one is read-only.
 library;
@@ -22,6 +22,12 @@ const _modes = [
   Choice('draft', 'Drafts', AppIcons.edit), Choice('auto', 'Auto', AppIcons.sendPlane),
 ];
 
+/// What the owner can say about one person (D314); "remove" takes them off the list.
+const _personRules = [
+  Choice('ask', 'Always ask me', AppIcons.block), Choice('draft', 'Draft, never send', AppIcons.edit),
+  Choice('skip', 'Leave out of summaries', AppIcons.eye), Choice('remove', 'Remove from the list', AppIcons.block),
+];
+
 /// Watching, the groups' modes, the limits, today's sends and "check now".
 class WhatsAppSection extends StatelessWidget {
   const WhatsAppSection(this.d, {super.key});
@@ -31,9 +37,16 @@ class WhatsAppSection extends StatelessWidget {
 
   /// Save the limits with one field changed (the PC takes the whole set, as the web UI sends it).
   void _limit(String key, Object value) => d.signed('whatsapp_limits', {
-        'limits': {..._limits, 'always_ask_people': d.whatsapp['always_ask_people'] ?? [],
-          'context_messages': d.whatsapp['context_messages'], key: value},
+        'limits': {..._limits, 'context_messages': d.whatsapp['context_messages'], key: value},
       }, 'Change the WhatsApp limits');
+
+  /// The people with their rules (D314), as the PC keeps them: [{name, rule}].
+  List<Map<String, dynamic>> get _people =>
+      [for (final p in d.whatsapp['people'] as List? ?? []) p as Map<String, dynamic>];
+
+  /// Save the whole list of people (the PC takes it whole, like the web UI sends it); signed, like the limits.
+  void _savePeople(List<Map<String, dynamic>> people) =>
+      d.signed('whatsapp_people', {'people': people}, 'Change the rules for people in WhatsApp');
 
   @override
   Widget build(BuildContext context) {
@@ -79,9 +92,17 @@ class WhatsAppSection extends StatelessWidget {
         WordsRow(label: 'Always ask me about these topics',
             words: [for (final t in _limits['always_ask_topics'] as List? ?? []) '$t'],
             onChanged: (topics) => _limit('always_ask_topics', topics)),
-        WordsRow(label: 'Always ask me about these people',
-            words: [for (final p in d.whatsapp['always_ask_people'] as List? ?? []) '$p'],
-            onChanged: (people) => _limit('always_ask_people', people)),
+      ]),
+      Group('A rule for each person', [
+        for (final p in _people)
+          DropdownRow<String>(label: '${p['name']}', choices: _personRules, value: '${p['rule']}',
+              onChanged: (rule) => _savePeople(rule == 'remove'
+                  ? [for (final q in _people) if (q['name'] != p['name']) q]
+                  : [for (final q in _people) q['name'] == p['name'] ? {...q, 'rule': rule} : q])),
+        if (_people.isEmpty) Text('Nobody yet.', style: TextStyle(fontSize: 13, color: look.ink3)),
+        TextRow(label: 'Add a person', help: 'The name as WhatsApp shows it; starts as Always ask me', value: '',
+            onSave: (v) => _people.any((p) => '${p['name']}'.toLowerCase() == v.trim().toLowerCase())
+                ? null : _savePeople([..._people, {'name': v.trim(), 'rule': 'ask'}])),
       ]),
       Group('Sent today', [
         for (final s in d.sent)

@@ -51,7 +51,7 @@ class FakePc {
         {'name': 'Creative Core Team', 'mode': 'draft', 'announcements': false}],
       'periodic': {'enabled': false, 'minutes': 5},
       'limits': {'max_chars': 300, 'always_ask_topics': <String>[]},
-      'always_ask_people': <String>[],
+      'people': [{'name': 'Asha Rao', 'rule': 'ask'}],
     },
     'whatsapp_sent': <Map<String, dynamic>>[],
   };
@@ -272,6 +272,22 @@ void main() {
     expect(jsonDecode(args['payload'] as String),
         {'command': 'whatsapp_mode', 'args': {'group': 'Core Team', 'mode': 'auto'}});
     expect(pc.calls.where((c) => c.$1 == 'whatsapp_mode'), isEmpty);
+    await tester.pump(const Duration(seconds: 7)); // the "Saved" note's timer runs out
+  });
+
+  testWidgets('a rule for a person is signed, and the list goes whole', (tester) async {
+    final pc = FakePc();
+    final d = await loaded(pc);
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppSection(d)]))));
+    await tester.ensureVisible(find.byTooltip('Save Add a person')); // far down the list
+    await tester.enterText(find.byType(TextField).last, 'Rahul');
+    await tester.tap(find.byTooltip('Save Add a person'));
+    await tester.pump();
+    final (command, args) = pc.calls.last;
+    expect(command, 'signed');
+    expect(jsonDecode(args['payload'] as String), {'command': 'whatsapp_people', 'args': {'people': [
+      {'name': 'Asha Rao', 'rule': 'ask'}, {'name': 'Rahul', 'rule': 'ask'}]}});
+    expect(pc.calls.where((c) => c.$1 == 'whatsapp_people'), isEmpty); // never sent plainly
     await tester.pump(const Duration(seconds: 7)); // the "Saved" note's timer runs out
   });
 

@@ -24,6 +24,9 @@ import tomlkit
 from jarvis.core import paths
 
 MODES = ("off", "read", "draft", "auto")  # whatsapp.md §8; every new group starts in "read"
+# D314: what the owner can say about one person: always asks me (no draft) | draft is fine, never sent by itself |
+# leave out of digests. Listed strictest first: when several names match a sender, the first one here wins.
+PEOPLE_RULES = ("ask", "draft", "skip")
 # the owner's answers (whatsapp.md §15, D103); each one can be changed in the web UI
 DEFAULTS = {
     "communities": [],              # the names as the owner typed or picked them (D312: several are allowed)
@@ -46,7 +49,7 @@ DEFAULTS = {
         "always_ask_topics": ["money", "marks", "exams", "complaints", "personal matters", "anything urgent"],
         "undo_minutes": 10,         # "undo that" / "delete my last message" works this long after a send (D106)
     },
-    "always_ask_people": [],        # senders whose messages always go to the owner (added in the web UI)
+    "people": [],                   # D314: [{name, rule}], a rule per person (was always_ask_people)
     "test_chat": "",                # the owner's own chat for trying sends (usertest only; never a check or a reply)
 }
 HEADER = """# Jarvis WhatsApp assistant: your private settings (whatsapp.md §5). Never commit this file.
@@ -70,11 +73,12 @@ def load() -> dict:
     with one `community = "X"` loads as communities ["X"], every group in it (D312)."""
     settings = {key: (dict(value) if isinstance(value, dict) else value) for key, value in DEFAULTS.items()}
     settings["groups"], settings["communities"] = [], []
-    old = ""
+    old, saved_old = "", []
     file = settings_file()
     if file.exists():
         saved = tomlkit.parse(file.read_text(encoding="utf-8")).unwrap()
         old = str(saved.get("community") or "")  # the single-community form (before D312)
+        saved_old = saved.get("always_ask_people") or []  # the list before D314
         for key, value in saved.items():
             if key not in DEFAULTS:
                 continue
@@ -89,7 +93,32 @@ def load() -> dict:
                            "announcements": bool(g.get("announcements", False)),
                            "community": str(g.get("community", old))}  # an old group belongs to the old community
                           for g in settings["groups"] if isinstance(g, dict) and g.get("name")]
+    # D314: the old `always_ask_people = [names]` becomes rule "ask" (and is never written again)
+    settings["people"] = _people_of(settings["people"], saved_old if file.exists() else [])
     return settings
+
+
+def _people_of(people, old_names) -> list[dict]:
+    """The saved `people` as clean [{name, rule}] (a broken entry or an unknown rule is dropped), then the old
+    always-ask names that aren't listed yet, as rule "ask"."""
+    found: list[dict] = []
+    for entry in people if isinstance(people, list) else []:
+        name = " ".join(str(entry.get("name", "")).split()) if isinstance(entry, dict) else ""
+        if name and entry.get("rule") in PEOPLE_RULES and name.lower() not in (p["name"].lower() for p in found):
+            found.append({"name": name, "rule": entry["rule"]})
+    for item in old_names if isinstance(old_names, list) else []:
+        name = " ".join(str(item).split())
+        if name and name.lower() not in (p["name"].lower() for p in found):
+            found.append({"name": name, "rule": "ask"})
+    return found
+
+
+def person_rule(settings: dict, sender: str) -> str:
+    """The owner's rule for this sender ("ask", "draft" or "skip"), or "" for none. A listed name matches when it is
+    contained in the sender, case ignored; with several matches the strictest rule wins."""
+    sender = str(sender).lower()
+    rules = {p["rule"] for p in settings.get("people", []) if p["name"].strip() and p["name"].lower() in sender}
+    return next((rule for rule in PEOPLE_RULES if rule in rules), "")
 
 
 def save(settings: dict) -> None:
@@ -380,8 +409,8 @@ def set_limits(changes: dict) -> dict:
             limits[name] = value
         elif name == "always_ask_topics":
             limits[name] = _names(value, "topics", 20)
-        elif name == "always_ask_people":
-            settings[name] = _names(value, "people", 50)
+        elif name == "people":
+            settings[name] = people_list(value)
         elif name == "context_messages":
             if isinstance(value, bool) or not isinstance(value, int) or not 50 <= value <= 100:
                 raise ValueError("context_messages must be a number from 50 to 100")
@@ -397,6 +426,28 @@ def set_limits(changes: dict) -> dict:
         else:
             raise ValueError(f"unknown limit {name!r}")
     settings["limits"] = limits
+    save(settings)
+    return settings
+
+
+def people_list(value) -> list[dict]:
+    """Check a list of {name, rule} from the web UI or the phone: a name of 1 to 40 characters, a rule from
+    PEOPLE_RULES, no name twice, at most 50. A wrong list raises ValueError and nothing is saved."""
+    if not isinstance(value, list) or len(value) > 50:
+        raise ValueError("people must be a list of at most 50")
+    for entry in value:
+        if not isinstance(entry, dict) or entry.get("rule") not in PEOPLE_RULES:
+            raise ValueError(f"each person needs a rule: {', '.join(PEOPLE_RULES)}")
+    names = _names([entry.get("name", "") for entry in value], "people", 50)
+    if len(names) != len(value):
+        raise ValueError("a person is listed twice")
+    return [{"name": name, "rule": entry["rule"]} for name, entry in zip(names, value, strict=True)]
+
+
+def set_people(people) -> dict:
+    """Replace the per-person rules (the owner only: web UI, or signed on the phone). Returns the saved settings."""
+    settings = load()
+    settings["people"] = people_list(people)
     save(settings)
     return settings
 

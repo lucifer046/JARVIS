@@ -17,6 +17,9 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
   messages are sorted (kept 90 days on your PC) and answered from there, never re-read from WhatsApp.
 - **WhatsApp: one draft for the same question in several groups**: a reply written for one group is offered in the
   others that asked the same thing, as one draft each (a group's own mode decides), never sent by itself.
+- **WhatsApp: a rule for each person** (on the PC and on the phone): *always ask me* (no draft, never answered),
+  *draft, never send* or *leave out of summaries* (still read for context, not in the digest). Your old list of
+  "always ask" people becomes *always ask me* rules.
 
 ### Changed
 - **WhatsApp settings** can now hold several communities and standalone groups (a group's name may be confirmed

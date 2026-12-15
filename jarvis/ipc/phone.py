@@ -66,7 +66,7 @@ PHONE_OK = {"ping", "status", "ask", "say", "stop", "cancel", "do", "undo", "act
 # D192: no clipboard between the PC and the phone any more (D179's buttons and D180's automatic copy were removed)
 # D175: changes the PC keeps for the owner alone; from a phone only through POST /api/signed, with a fingerprint
 # signature over exactly that command and its arguments (run with origin "signed:<device id>", gate.by_owner)
-SIGNED_OK = {"level", "whatsapp_mode", "whatsapp_periodic", "whatsapp_limits", "worklimit"}
+SIGNED_OK = {"level", "whatsapp_mode", "whatsapp_periodic", "whatsapp_limits", "whatsapp_people", "worklimit"}
 # F199: how long a stop waits for a phone to answer the close (aiohttp: 10 s each; an asleep phone never answers),
 # and for open requests (aiohttp: 60 s). A stop took 36 s with the phone app open
 CLOSE_WAIT_S, SHUTDOWN_WAIT_S = 2.0, 1.0

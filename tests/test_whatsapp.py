@@ -34,7 +34,7 @@ def test_defaults_are_the_owners_answers_when_nothing_is_saved():
     limits = settings["limits"]
     assert (limits["max_chars"], limits["max_age_hours"], limits["per_check"], limits["per_hour"]) == (300, 6, 3, 10)
     assert (limits["quiet_from"], limits["quiet_to"]) == ("23:00", "08:00")
-    assert "money" in limits["always_ask_topics"] and settings["always_ask_people"] == []
+    assert "money" in limits["always_ask_topics"] and settings["people"] == []
 
 
 def test_settings_live_in_a_private_file_in_jarvis_home():
@@ -57,12 +57,12 @@ def test_confirm_starts_every_group_in_read_and_keeps_modes_on_reconfirm():
 def test_a_changed_setting_survives_a_reload_and_unknown_keys_are_ignored():
     settings = community.confirm("Demo Council", GROUPS)
     settings["limits"]["per_hour"] = 4
-    settings["always_ask_people"] = ["Prof. Example"]
+    settings["people"] = [{"name": "Prof. Example", "rule": "draft"}]
     community.save(settings)
     community.settings_file().write_text(community.settings_file().read_text() + 'surprise = "x"\n')
     loaded = community.load()
     assert loaded["limits"]["per_hour"] == 4 and loaded["limits"]["max_chars"] == 300  # the rest keep their defaults
-    assert loaded["always_ask_people"] == ["Prof. Example"] and "surprise" not in loaded
+    assert loaded["people"] == [{"name": "Prof. Example", "rule": "draft"}] and "surprise" not in loaded
 
 
 def test_set_mode_refuses_unknown_modes_and_unknown_groups():

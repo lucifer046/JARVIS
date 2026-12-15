@@ -43,7 +43,7 @@ class WhatsAppCommands:
         settings = community.load()
         return {"community": _current(settings), "communities": settings["communities"], "groups": settings["groups"],
                 "periodic": settings["periodic"], "limits": settings["limits"],
-                "always_ask_people": settings["always_ask_people"], "context_messages": settings["context_messages"],
+                "people": settings["people"], "context_messages": settings["context_messages"],
                 "day_start_hour": settings["day_start_hour"], "summary_hours": settings["summary_hours"],
                 "connected": self.whatsapp.connected, "extension": self.whatsapp.hello.get("version", "")}
 
@@ -185,9 +185,17 @@ class WhatsAppCommands:
             raise PermissionError("WhatsApp limits can only be changed on this computer")
         settings = community.set_limits(dict(args.get("limits") or {}))
         logger.info("WhatsApp limits changed (from %s)", origin)  # never the topics or people themselves
-        return {"limits": settings["limits"], "always_ask_people": settings["always_ask_people"],
+        return {"limits": settings["limits"], "people": settings["people"],
                 "context_messages": settings["context_messages"], "day_start_hour": settings["day_start_hour"],
                 "summary_hours": settings["summary_hours"]}
+
+    async def cmd_whatsapp_people(self, args: dict, origin: str) -> dict:
+        """people=[{name, rule}] a rule per person: ask, draft or skip (yours only)"""
+        if not gate_module.by_owner(origin):  # like the limits: only you (here, or signed on your phone)
+            raise PermissionError("WhatsApp people rules can only be changed on this computer")
+        settings = community.set_people(args.get("people"))
+        logger.info("WhatsApp people rules changed (from %s)", origin)  # never the names themselves
+        return {"people": settings["people"]}
 
     async def cmd_whatsapp_test(self, args: dict, origin: str) -> dict:
         """op=chat|probe|dry|send|edit|delete|last|reload (name=…, text=…, tags=[…]) try sending on YOUR OWN test chat

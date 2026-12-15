@@ -6,6 +6,7 @@ loop's conversation is the small Conv from test_whatsapp_reply.
 """
 
 import asyncio
+import json
 import time
 
 import pytest
@@ -14,7 +15,8 @@ from jarvis.actions import whatsapp as wa_actions
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.core import config
-from jarvis.services import controls, whatsapp, whatsapp_auto, whatsapp_direct, whatsapp_reply
+from jarvis.ipc import phone, whatsapp_commands
+from jarvis.services import controls, whatsapp, whatsapp_auto, whatsapp_direct, whatsapp_reply, whatsapp_sort
 from jarvis.whatsapp import community
 from tests.test_whatsapp_reply import EVENTS, polish_with, run
 
@@ -230,10 +232,10 @@ def test_every_auto_limit_is_checked(monkeypatch):
     for why, args in refused.items():
         assert wa_actions.auto_refusal(args), why
     settings = community.load()
-    settings["always_ask_people"] = ["asha"]
+    settings["people"] = [{"name": "asha", "rule": "ask"}]
     community.save(settings)
     assert "that person" in wa_actions.auto_refusal(auto_send())
-    settings["always_ask_people"] = []
+    settings["people"] = []
     community.save(settings)
     wa_actions.SENT.extend({"at": time.time(), "auto": True, "deleted": False} for _ in range(10))
     assert "per hour" in wa_actions.auto_refusal(auto_send())
@@ -408,12 +410,14 @@ def test_message_times_in_several_formats():
 
 def test_limits_are_checked_before_they_are_saved():
     saved = community.set_limits({"max_chars": 200, "quiet_from": "22:30", "always_ask_topics": ["Budget", "budget"],
-                                  "always_ask_people": ["Asha"], "context_messages": 80, "day_start_hour": 4,
-                                  "summary_hours": 12})
+                                  "people": [{"name": "Asha", "rule": "skip"}], "context_messages": 80,
+                                  "day_start_hour": 4, "summary_hours": 12})
     assert saved["limits"]["max_chars"] == 200 and saved["limits"]["quiet_from"] == "22:30"
-    assert saved["limits"]["always_ask_topics"] == ["Budget"] and saved["always_ask_people"] == ["Asha"]
+    assert saved["limits"]["always_ask_topics"] == ["Budget"] and saved["people"] == [{"name": "Asha", "rule": "skip"}]
     assert community.load()["context_messages"] == 80 and community.load()["day_start_hour"] == 4
-    for wrong in ({"max_chars": 5000}, {"per_hour": True}, {"quiet_to": "25:00"}, {"always_ask_people": "Asha"},
+    for wrong in ({"max_chars": 5000}, {"per_hour": True}, {"quiet_to": "25:00"}, {"people": "Asha"},
+                  {"people": [{"name": "Asha", "rule": "maybe"}]}, {"people": [{"name": "Asha", "rule": "ask"},
+                                                                            {"name": "asha", "rule": "skip"}]},
                   {"always_ask_topics": [""]}, {"surprise": 1}, {"day_start_hour": 13}, {"day_start_hour": True},
                   {"summary_hours": 0}, {"summary_hours": 25}):
         with pytest.raises(ValueError):
@@ -619,3 +623,90 @@ def test_an_all_tag_left_as_plain_words_is_said_never_passed_off_as_done():
         assert wa_actions.SENT[-1]["text"] == "@all join the meet"  # as shown: a later delete finds it
 
     run(steps)
+
+
+# ---------- v1.46 part 12 (D314): a rule per person ----------
+
+def test_old_always_ask_people_become_ask_rules():
+    """An old whatsapp.toml with always_ask_people loads as rule "ask" for each name, and the first save writes
+    the new form without the old key."""
+    file = community.settings_file()
+    file.write_text('always_ask_people = ["Asha", "Rahul"]\n' + file.read_text())  # top-level keys go first
+    settings = community.load()
+    assert settings["people"] == [{"name": "Asha", "rule": "ask"}, {"name": "Rahul", "rule": "ask"}]
+    assert "always_ask_people" not in settings
+    community.save(settings)
+    text = file.read_text()
+    assert "always_ask_people" not in text and "people" in text
+    assert community.load()["people"] == settings["people"]  # the new form reads back the same
+    assert community.person_rule(settings, "Rahul Kumar") == "ask" and community.person_rule(settings, "Meena") == ""
+
+
+def test_the_strictest_matching_rule_wins():
+    settings = {"people": [{"name": "Asha", "rule": "skip"}, {"name": "Asha Rao", "rule": "draft"},
+                           {"name": "rao", "rule": "ask"}, {"name": " ", "rule": "ask"}]}
+    assert community.person_rule(settings, "asha rao") == "ask"
+    assert community.person_rule(settings, "Asha Nair") == "skip"
+    assert community.person_rule({"people": [{"name": "Asha Rao", "rule": "draft"}]}, "ASHA RAO") == "draft"
+
+
+def test_draft_rule_drafts_but_never_auto_sends():
+    community.set_mode(EVENTS, "auto")
+    assert wa_actions.auto_refusal(auto_send()) == ""
+    for rule in ("draft", "ask", "skip"):
+        community.set_people([{"name": "Asha", "rule": rule}])
+        assert "rule for that person" in wa_actions.auto_refusal(auto_send()), rule
+    # the sorter keeps a "draft" person's draft, and drops an "ask" person's
+    settings = community.load()
+    items = [sorted_item(1, "can_answer", "Asha", draft="At 5 pm.")]
+    settings["people"] = [{"name": "Asha", "rule": "draft"}]
+    assert whatsapp_sort.apply_person_rules(settings, items)[0]["draft"] == "At 5 pm."
+    settings["people"] = [{"name": "Asha", "rule": "ask"}]
+    kept = whatsapp_sort.apply_person_rules(settings, items)[0]
+    assert kept["draft"] == "" and kept["category"] == "needs_you"  # always needs you, no draft
+    assert "Asha" in whatsapp_sort.people_text(settings)
+
+
+def test_skip_rule_leaves_the_digest(monkeypatch):
+    """A skipped person's messages are still read, but their items never reach the digest or the "needs you" list."""
+    community.set_people([{"name": "Asha", "rule": "skip"}])
+
+    async def haiku(system, text):
+        assert "Asha" in system  # the instructions say who is only context
+        return json.dumps({"summary": "chat", "items": [
+            {"id": "m1", "category": "needs_you", "question_for_you": "Can you pay?", "confidence": 0.9},
+            {"id": "m2", "category": "needs_you", "question_for_you": "Can you come?", "confidence": 0.9}]})
+
+    monkeypatch.setattr(orchestrator, "ask_once", haiku)
+    messages = [{"id": "false_x_1", "sender": "Asha", "text": "pay please", "time": NOW},
+                {"id": "false_x_2", "sender": "Rahul", "text": "come over", "time": NOW}]
+    group = asyncio.run(whatsapp_sort.sort_messages(community.load(), EVENTS, 2, messages, save=False))
+    assert [i["sender"] for i in group["items"]] == ["Rahul"]
+    said = whatsapp_sort.digest([{**group, "new": 2}])
+    assert "come" in said and "pay" not in said and "1 needs you" in said
+
+
+def test_person_rule_change_needs_fingerprint_from_the_phone():
+    """whatsapp_people is owner-only: unsigned from the phone is refused, the command itself refuses a phone origin,
+    and a signed one saves the rules."""
+    from tests.test_phone_server import auth, pair, run_phone
+
+    assert "whatsapp_people" in phone.SIGNED_OK and "whatsapp_people" not in phone.PHONE_OK
+    commands = whatsapp_commands.WhatsAppCommands()
+    people = [{"name": "Asha", "rule": "ask"}]
+    with pytest.raises(PermissionError):
+        asyncio.run(commands.cmd_whatsapp_people({"people": people}, "remote:abc"))
+    assert community.load()["people"] == []
+    done = asyncio.run(commands.cmd_whatsapp_people({"people": people}, "signed:abc"))
+    assert done == {"people": people} and community.load()["people"] == people
+    with pytest.raises(ValueError):
+        asyncio.run(commands.cmd_whatsapp_people({"people": [{"name": "X", "rule": "never"}]}, "ui"))
+
+    async def handler(args, origin):
+        return "ok"
+
+    async def check(client, server, conv):
+        token = pair()["token"]
+        return (await client.post("/api/whatsapp_people", headers=auth(token), json={"people": []})).status
+
+    assert run_phone(check, {"whatsapp_people": handler}) == 403  # plain phone requests can't change it

@@ -222,8 +222,9 @@ def auto_refusal(args: dict) -> str:
     if talked is not None and talked * 60 < OWNER_HERE_MIN:
         return "you're talking in that chat right now"
     sender = str(args.get("sender", "")).lower()
-    if any(person.lower() in sender for person in settings["always_ask_people"] if person.strip()):
-        return "you asked to always be asked about that person"
+    # D314: a rule for this person ("ask", "draft" or "skip") means nothing is sent by itself to them
+    if community.person_rule(settings, sender):
+        return "you set a rule for that person, so you decide"
     said = f"{args.get('message_text', '')} {text}".lower()
     if any(word in said for word in topic_words(settings)):
         return "it's about a topic you always want to be asked about"

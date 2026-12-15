@@ -81,8 +81,11 @@ def private_words() -> dict[str, str]:
     names = [whatsapp.get("community", ""), *whatsapp.get("communities", [])]
     for name in names + [g.get("name", "") for g in whatsapp.get("groups", [])]:
         add(GROUP_ENDING.sub("", plain(name)), "a WhatsApp community or group name")
+    # "always_ask_people" is the old list (before D314): read both, so a file not saved since is still protected
     for person in whatsapp.get("always_ask_people", []):
         add(person, "a person from your WhatsApp settings")
+    for person in whatsapp.get("people", []):
+        add(person.get("name") if isinstance(person, dict) else "", "a person from your WhatsApp settings")
     # 2. you: your name, your important people, the study words you added yourself
     settings = _toml(paths.config_file())
     add(settings.get("user", {}).get("name"), "your name")
