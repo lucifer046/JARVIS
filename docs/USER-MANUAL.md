@@ -497,6 +497,11 @@ A community assistant for the WhatsApp groups you choose.
 - *"edit my last message, it's Rahul not Hush"*: WhatsApp's own Edit, read back and asked first, within about 15
   minutes of sending.
 - *"tag Rahul and say make the reel today"*, *"tag everyone and say …"*: real @mentions from the members list.
+- *"tell Events Team and Tech Wing that we start at 6"*: one message to several groups, as ONE step: one question
+  that names every group and the words once (at the "free" level, one line you can stop). A group that is switched
+  off, or a name that fits none of your chats, is named and left out; the rest still go out. Jarvis then says which
+  groups it sent to, which failed (and why) and which it left out. It sends your words only: it does not write one
+  message for several groups.
 - *"what did you reply today?"*: everything Jarvis sent, by itself or with your yes.
 - **In your own style.** Replies Jarvis writes sound like you: it learns from the messages you type yourself (your
   capitals, the dots at the end, your emojis, how you spell Hinglish words). They come in the language of the

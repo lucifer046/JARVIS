@@ -5,6 +5,11 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 
 ## [Unreleased]
 
+### Added
+- **WhatsApp: one message to several groups** (*"tell Events Team and Tech Wing that we start at 6"*): one question
+  (or one line at the "free" level) for all of them. A group that is off, or a name that fits none of your chats, is
+  named and left out; Jarvis says which groups it sent to, which failed and which it left out.
+
 ### Changed
 - **WhatsApp settings** can now hold several communities and standalone groups (a group's name may be confirmed
   only once). An old single-community `whatsapp.toml` loads as it was and is saved in the new form.

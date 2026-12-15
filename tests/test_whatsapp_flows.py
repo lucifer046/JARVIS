@@ -642,3 +642,112 @@ def test_not_found_wording_for_any_chat():
     assert community.not_found(settings, "zzz") == "None of your chats is called zzz."
     with pytest.raises(community.Outside, match="isn't one of your chats"):
         community.find_group(settings, "Nope")
+
+
+# ---------- one message to several groups (v1.46 part 5) ----------
+
+class SendLink:
+    """The extension for a broadcast: records each send; a group in `broken` fails like a closed chat."""
+
+    def __init__(self, broken: tuple = ()):
+        self.connected, self.asked, self.broken = True, [], broken
+
+    async def request(self, cmd, args=None, timeout=0, test=False):
+        self.asked.append((cmd, dict(args or {})))
+        if args.get("group") in self.broken:
+            raise RuntimeError("the chat would not open")
+        return {"id": f"true_x_{len(self.asked)}", "status": "sent"}
+
+
+def broadcast(monkeypatch, level, given, broken=(), modes=None, yes=False):
+    """Run direct() with "groups" at a safety level; returns (text, failed, link, said, gate). Haiku is faked."""
+    from jarvis.actions import whatsapp as wa_actions
+    from jarvis.actions.gate import Gate
+    from jarvis.brain import orchestrator
+    from jarvis.core import config
+    from jarvis.services import whatsapp_direct
+
+    async def haiku(system, text):
+        return "We start at 6."
+
+    monkeypatch.setattr(orchestrator, "ask_once", haiku)
+    community.confirm("Demo Council", [{"name": "Events Team"}, {"name": "Tech Wing"}, {"name": "Design Team"},
+                                       {"name": "Demo Council", "announcements": True}])
+    for name, mode in (modes or {}).items():
+        community.set_mode(name, mode)
+    config.set_value("safety.level", level)
+
+    async def go():
+        link, said, gate = SendLink(broken), [], Gate()
+        wa_actions.use(link, asyncio.get_running_loop())
+
+        async def countdown(words, quiet=False, shown=False):
+            said.append(words)
+            return True
+
+        gate.countdown = countdown
+
+        class Conv:
+            pass
+
+        conv = Conv()
+        conv.gate = gate
+        text, failed = await whatsapp_direct.direct(conv, given, [], "claude")
+        if yes:  # the owner's one yes covers every group
+            await gate.answer(None, True, "voice")
+        return text, failed, link, said, gate
+
+    return asyncio.run(go())
+
+
+def test_broadcast_one_question_for_all_groups(monkeypatch):
+    text, failed, link, said, gate = broadcast(monkeypatch, "task", {"groups": "Events Team and Tech Wing",
+                                                                     "text": "we start at 6"})
+    assert "NOT DONE YET" in text and not link.asked and not said
+    assert len(gate.pending) == 1  # one question, never one per group
+    question = next(iter(gate.pending.values())).question
+    assert "Events Team" in question and "Tech Wing" in question and question.count("We start at 6.") == 1
+    # the one yes sends to both
+    text, failed, link, said, gate = broadcast(monkeypatch, "task", {"groups": "Events Team and Tech Wing",
+                                                                     "text": "we start at 6"}, yes=True)
+    assert [a["group"] for _, a in link.asked] == ["Events Team", "Tech Wing"]
+
+
+def test_broadcast_reports_each_group(monkeypatch):
+    text, failed, link, said, gate = broadcast(
+        monkeypatch, "free", {"groups": "Events Team, Tech Wing, Design Team, Hobby Club", "text": "we start at 6"},
+        broken=("Tech Wing",), modes={"Design Team": "off"})
+    assert [a["group"] for _, a in link.asked] == ["Events Team", "Tech Wing"]  # the off group never became an action
+    assert "Sent to Events Team." in text
+    assert "Failed: Tech Wing" in text and "the chat would not open" in text
+    assert "Design Team is switched off" in text and "None of your chats is called Hobby Club" in text
+    assert failed is False  # something went out
+
+
+def test_broadcast_at_free_counts_down_once(monkeypatch):
+    text, failed, link, said, gate = broadcast(monkeypatch, "free", {"groups": "Events Team and Tech Wing",
+                                                                     "text": "we start at 6"})
+    assert len(said) == 1 and "Events Team and Tech Wing" in said[0] and not gate.pending
+    assert len(link.asked) == 2 and "Sent to Events Team, Tech Wing." in text
+
+
+def test_broadcast_with_announcements_group_follows_the_level(monkeypatch):
+    """R6: the announcements group is no special case: at "free" one countdown for the whole batch, no question."""
+    text, failed, link, said, gate = broadcast(monkeypatch, "free", {"groups": "Events Team and Demo Council",
+                                                                     "text": "we start at 6"})
+    assert len(said) == 1 and not gate.pending and len(link.asked) == 2
+
+
+def test_broadcast_with_every_group_refused_submits_nothing(monkeypatch):
+    text, failed, link, said, gate = broadcast(monkeypatch, "free", {"groups": "Design Team and Hobby Club",
+                                                                     "text": "hi"}, modes={"Design Team": "off"})
+    assert failed and text.startswith("NOT SENT") and "Design Team is switched off" in text
+    assert not link.asked and not said and not gate.pending
+
+
+def test_broadcast_targets_names_one_group_once():
+    from jarvis.services import whatsapp_direct
+    community.confirm("Demo Council", [{"name": "Events Team"}, {"name": "Tech Wing"}])
+    found, refused = whatsapp_direct.broadcast_targets({"groups": "events team, Events Team & tech wing"},
+                                                       community.load())
+    assert found == ["Events Team", "Tech Wing"] and refused == []

@@ -61,6 +61,67 @@ def _target(given: dict, groups: list[dict]) -> tuple[str, dict | None] | str:
     return "Which group should it go to, and is it a reply to someone?"
 
 
+def broadcast_targets(given: dict, settings: dict) -> tuple[list[str], list[str]]:
+    """The groups of a send to several: (confirmed names found, one refusal sentence for each part that isn't
+    one). `given["groups"]` is the owner's words ("Events Team and Tech Wing"). A switched-off group, a name that
+    fits no confirmed chat and a name that fits several are refused BY NAME and never become an action, so the
+    rest can still go out. Each name appears once."""
+    parts = re.split(r",|&|\band\b|\baur\b", str(given.get("groups") or ""), flags=re.IGNORECASE)
+    # the same list with nothing off, to tell "switched off" from "not one of your chats"
+    everything = {**settings, "groups": [{**g, "mode": "read"} for g in settings["groups"]]}
+    off = {g["name"] for g in settings["groups"] if g["mode"] == "off"}
+    found: list[str] = []
+    refused: list[str] = []
+    for part in (p.strip() for p in parts):
+        if not part:
+            continue
+        named = community.find_groups(settings, part)
+        if len(named) > 1:  # never a guess between two look-alikes
+            refused.append(f"{part} could be {' or '.join(spoken_name(n) for n in named)}")
+        elif named:
+            if named[0] not in found:
+                found.append(named[0])
+        elif switched_off := [n for n in community.find_groups(everything, part) if n in off]:
+            refused.append(f"{spoken_name(switched_off[0])} is switched off")
+        else:
+            refused.append(community.not_found(settings, part).rstrip("."))
+    return found, refused
+
+
+async def _broadcast(conv, names: list[str], refused: list[str], text: str, given: dict,
+                     origin: str) -> tuple[str, bool]:
+    """One message to several groups as ONE step (Gate.submit_all): at "free" one countdown line, otherwise one
+    question that names every group and the text once. The spoken result names each group: sent, failed (with
+    the reason) or refused. Returns (text for Claude, is_error)."""
+    # 1. one send per group, the same words and @mentions in each
+    tags = tag_list(str(given.get("tag") or ""))
+    actions = [Action("whatsapp.send", {"group": name, "text": text, **({"tags": tags} if tags else {})}, origin)
+               for name in names]
+    where = ", ".join(spoken_name(n) for n in names[:-1]) + f" and {spoken_name(names[-1])}"
+    await whatsapp_reply.withdraw_sends(conv)
+    # 2. through the gate: one group is a plain send, several are one step
+    if len(actions) == 1:
+        outcomes = [await conv.gate.submit(actions[0])]
+    else:
+        outcomes = await conv.gate.submit_all(actions, f"Send \"{text}\" to {where}?", "WhatsApp: one message to "
+                                              f"{len(actions)} groups", f"Sending \"{text}\" to {where}")
+    skipped = f" Not included: {'; '.join(refused)}." if refused else ""
+    if not outcomes:  # the owner said "stop" in the countdown: nothing ran
+        return "NOT SENT: the user said stop." + skipped, False
+    if len(outcomes) != len(actions) or any(o.status not in ("done", "failed") for o in outcomes):
+        result, failed = orchestrator.tool_result(outcomes)  # asked or denied as one: told the usual way
+        if outcomes[0].status == "asked":
+            orchestrator.focus("whatsapp_draft", f"A WhatsApp message waits for the user's yes, to {where}: "
+                               f"{orchestrator.untrusted(text, 'draft')}", 300)
+        return result + skipped, failed
+    # 3. each group: sent, or failed with the reason the gate gave
+    sent = [spoken_name(a.args["group"]) for a, o in zip(actions, outcomes, strict=True) if o.status == "done"]
+    lost = [f"{spoken_name(a.args['group'])} ({o.message})" for a, o in zip(actions, outcomes, strict=True)
+            if o.status != "done"]
+    lines = ([f"Sent to {', '.join(sent)}."] if sent else []) + ([f"Failed: {'; '.join(lost)}."] if lost else [])
+    return " ".join(lines) + skipped, bool(lost) and not sent
+
+
 async def direct(conv, given: dict, groups: list[dict], origin: str) -> tuple[str, bool]:
     """Send in the owner's own words (from Claude's tool): find where it goes, tidy it, and let the gate ask.
     from_clipboard=true sends the text on the owner's clipboard as it is (F121). Returns (text for Claude,
@@ -84,6 +145,19 @@ async def direct(conv, given: dict, groups: list[dict], origin: str) -> tuple[st
         style = whatsapp_compose.style_asked(text)  # "send something funny to X" reached here as words
     if not text and not style:
         return "error: what should the message say?", True
+    # several groups at once ("tell Events Team and Tech Wing that we start at 6")
+    several = str(given.get("groups") or "").strip()
+    if several:
+        names, refused = broadcast_targets(given, community.load())
+        if len(names) <= 1 and len(refused) == 0:  # one group named: exactly today's single send
+            given = {**given, "group": names[0] if names else given.get("group")}
+        elif not names:  # every group refused: nothing is submitted
+            return "NOT SENT: tell the user: " + "; ".join(refused) + ".", True
+        else:
+            if style:
+                return "NOT SENT: tell the user: I can't write one message for several groups; say the words.", True
+            polished = clipped or await whatsapp_compose.polish(None, text, language, "")
+            return await _broadcast(conv, names, refused, polished, given, origin)
     found = _target(given, groups)
     if isinstance(found, str):
         return f"NOT SENT: ask the user: {found}", True

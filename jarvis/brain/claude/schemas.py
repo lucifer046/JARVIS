@@ -106,13 +106,16 @@ TOOLS = [
           {"query": STR}, ["query"]),
     _tool("run_action", "Run an action found with find_action, by its kind and arguments.",
           {"kind": STR, "args": {"type": "object"}}, ["kind"]),
-    _tool("whatsapp", "The user's WhatsApp community groups: op check = what is new in every group, what needs "
+    _tool("whatsapp", "The user's confirmed WhatsApp chats (communities' groups and other groups they chose): "
+          "op check = what is new in every group, what needs "
           "the user, what you could answer; op summary = one group, by the words the user said for it (group); "
           "op refresh = read one group's day again from scratch, forgetting its saved summaries (\"refresh that "
           "group\"; group: the words for it, or empty for the group in focus); op sent = what Jarvis sent today; "
           "op send = send what the USER dictated (text: their words only, or from_clipboard=true when they ask to "
           "send / paste what is on their clipboard: Jarvis reads it and reads it back; "
-          "never yours; group: the words they used for the group, if any; to: the person it replies to, if "
+          "never yours; group: the words they used for the group, if any; groups: for ONE message to several "
+          "groups (\"tell Events Team and Tech Wing …\") the words for each, comma-"
+          "separated; to: the person it replies to, if "
           "any; style: funny or contextual ONLY when the user asks Jarvis to write the reply itself, e.g. "
           "\"reply something funny\", \"send something according to you\"; then text = their wish, if any; "
           "language: english or hindi ONLY when the user names the message's language (\"in English\", \"in "
@@ -137,7 +140,7 @@ TOOLS = [
           "can't be opened or closed. Never use screen, keyboard, mouse or run_action for WhatsApp.",
           {"op": _enum("check", "summary", "refresh", "sent", "send", "delete", "edit", "open", "close", "stop",
                        "links"),
-           "group": STR,
+           "group": STR, "groups": STR,
            "to": STR,
            "text": STR, "style": _enum("funny", "contextual"), "language": _enum("english", "hindi"),
            "from_clipboard": BOOL,
