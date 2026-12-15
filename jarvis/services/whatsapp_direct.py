@@ -66,25 +66,42 @@ def broadcast_targets(given: dict, settings: dict) -> tuple[list[str], list[str]
     one). `given["groups"]` is the owner's words ("Events Team and Tech Wing"). A switched-off group, a name that
     fits no confirmed chat and a name that fits several are refused BY NAME and never become an action, so the
     rest can still go out. Each name appears once."""
-    parts = re.split(r",|&|\band\b|\baur\b", str(given.get("groups") or ""), flags=re.IGNORECASE)
-    # the same list with nothing off, to tell "switched off" from "not one of your chats"
+    # a confirmed name may hold "and", "&" or a comma ("Press & Alumni"): split into words at those, then take the
+    # longest run of adjacent parts that names exactly ONE chat, so such a name stays whole
+    spoken = str(given.get("groups") or "")
+    parts = [p.strip() for p in re.split(r"(,|&|\band\b|\baur\b)", spoken, flags=re.IGNORECASE)]
+    words = [p for p in parts[0::2]]
+    joins = parts[1::2]
+    # everything off-limits is told apart from "not one of your chats" with a copy that has nothing off
     everything = {**settings, "groups": [{**g, "mode": "read"} for g in settings["groups"]]}
     off = {g["name"] for g in settings["groups"] if g["mode"] == "off"}
     found: list[str] = []
     refused: list[str] = []
-    for part in (p.strip() for p in parts):
-        if not part:
+    start = 0
+    while start < len(words):
+        # 1. the longest run words[start:end] that resolves to exactly one confirmed chat by its full name
+        for end in range(len(words), start + 1, -1):
+            run = "".join(f"{words[i]} {joins[i]} " for i in range(start, end - 1)) + words[end - 1]
+            named = community.find_groups(everything, run)
+            if len(named) == 1 and community.key(named[0]) == community.key(run):
+                break
+        else:
+            end = start + 1
+            run = words[start]
+        start = end
+        if not run.strip():
             continue
-        named = community.find_groups(settings, part)
+        # 2. that one part: found, ambiguous, switched off or unknown
+        named = community.find_groups(settings, run)
         if len(named) > 1:  # never a guess between two look-alikes
-            refused.append(f"{part} could be {' or '.join(spoken_name(n) for n in named)}")
+            refused.append(f"{run} could be {' or '.join(spoken_name(n) for n in named)}")
         elif named:
             if named[0] not in found:
                 found.append(named[0])
-        elif switched_off := [n for n in community.find_groups(everything, part) if n in off]:
+        elif switched_off := [n for n in community.find_groups(everything, run) if n in off]:
             refused.append(f"{spoken_name(switched_off[0])} is switched off")
         else:
-            refused.append(community.not_found(settings, part).rstrip("."))
+            refused.append(community.not_found(settings, run).rstrip("."))
     return found, refused
 
 

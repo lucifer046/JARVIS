@@ -610,3 +610,4 @@ back before it goes).
 check every 5 minutes and the real-time check soon after new messages in auto groups. Off = no checks and nothing
 said about WhatsApp unless you ask; what a check kept for later (and the hourly round-up, F254) is dropped when you
 switch it off.
+- **As built (v1.46 part 5):** `whatsapp_direct.direct` takes `groups` (several groups' words) and `broadcast_targets()` finds them: a confirmed name that itself holds "and", "&" or a comma stays whole, otherwise the words split at those. A group that is off, unknown or ambiguous is refused by name and never becomes an action. The rest are one `whatsapp.send` each, submitted together with `Gate.submit_all` (one question or one countdown line at the owner's safety level; the announcements group is no special case). The result names each group: sent, failed (with the reason) or left out. "Stop" in the countdown sends nothing.

@@ -659,7 +659,7 @@ class SendLink:
         return {"id": f"true_x_{len(self.asked)}", "status": "sent"}
 
 
-def broadcast(monkeypatch, level, given, broken=(), modes=None, yes=False):
+def broadcast(monkeypatch, level, given, broken=(), modes=None, yes=False, more=()):
     """Run direct() with "groups" at a safety level; returns (text, failed, link, said, gate). Haiku is faked."""
     from jarvis.actions import whatsapp as wa_actions
     from jarvis.actions.gate import Gate
@@ -672,7 +672,8 @@ def broadcast(monkeypatch, level, given, broken=(), modes=None, yes=False):
 
     monkeypatch.setattr(orchestrator, "ask_once", haiku)
     community.confirm("Demo Council", [{"name": "Events Team"}, {"name": "Tech Wing"}, {"name": "Design Team"},
-                                       {"name": "Demo Council", "announcements": True}])
+                                       {"name": "Demo Council", "announcements": True},
+                                       *({"name": n} for n in more)])
     for name, mode in (modes or {}).items():
         community.set_mode(name, mode)
     config.set_value("safety.level", level)
@@ -751,3 +752,54 @@ def test_broadcast_targets_names_one_group_once():
     found, refused = whatsapp_direct.broadcast_targets({"groups": "events team, Events Team & tech wing"},
                                                        community.load())
     assert found == ["Events Team", "Tech Wing"] and refused == []
+
+
+def test_a_group_name_with_and_or_ampersand_stays_whole():
+    from jarvis.services import whatsapp_direct
+    community.confirm("Demo Council", [{"name": "Press & Alumni Core Team"}, {"name": "Tech Wing"},
+                                       {"name": "Events Team"}, {"name": "Press"}])
+    settings = community.load()
+    one = whatsapp_direct.broadcast_targets({"groups": "Press & Alumni Core Team"}, settings)
+    assert one == (["Press & Alumni Core Team"], [])
+    two = whatsapp_direct.broadcast_targets({"groups": "Press & Alumni Core Team and Tech Wing"}, settings)
+    assert two == (["Press & Alumni Core Team", "Tech Wing"], [])
+    split = whatsapp_direct.broadcast_targets({"groups": "Events Team and Tech Wing"}, settings)
+    assert split == (["Events Team", "Tech Wing"], [])
+
+
+def test_broadcast_stop_at_free_sends_nothing(monkeypatch):
+    from jarvis.actions.gate import Gate
+
+    async def stop(self, words, quiet=False, shown=False):
+        return False
+
+    # the countdown the helper installs says yes; make every countdown a "stop"
+    orig = Gate.submit_all
+
+    async def stopped(self, actions, question, reason, said=""):
+        self.countdown = lambda *a, **k: stop(self, *a)
+        return await orig(self, actions, question, reason, said)
+
+    monkeypatch.setattr(Gate, "submit_all", stopped)
+    text, failed, link, said, gate = broadcast(monkeypatch, "free", {"groups": "Events Team and Tech Wing",
+                                                                     "text": "we start at 6"})
+    assert text.startswith("NOT SENT") and "stop" in text and not link.asked and failed is False
+
+
+def test_broadcast_denied_outcome_is_told_not_claimed_sent(monkeypatch):
+    from jarvis.actions.gate import Gate, Outcome
+
+    async def denied(self, actions, question, reason, said=""):
+        return [Outcome("denied", "I won't do that: test.", kind="whatsapp.send")]
+
+    monkeypatch.setattr(Gate, "submit_all", denied)
+    text, failed, link, said, gate = broadcast(monkeypatch, "free", {"groups": "Events Team and Tech Wing",
+                                                                     "text": "hi"})
+    assert text.startswith("denied") and "Sent to" not in text and failed and not link.asked
+
+
+def test_broadcast_ambiguous_name_is_refused_by_name_and_the_rest_go(monkeypatch):
+    text, failed, link, said, gate = broadcast(monkeypatch, "free", {"groups": "design and Tech Wing",
+                                                                     "text": "we start at 6"}, more=("Design Crew",))
+    assert "design could be Design Team or Design Crew" in text and "Sent to Tech Wing." in text
+    assert [a["group"] for _, a in link.asked] == ["Tech Wing"]

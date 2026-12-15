@@ -157,7 +157,7 @@ needs step 5. Open the web UI → **WhatsApp → Setup**; it walks you through t
    **Confirm these groups**. Each group starts in **read only** mode: Jarvis reads and suggests, and sends nothing
    by itself.
 
-**Check:** say *"check my WhatsApp"*. Later, if you like: **Watch my groups** (Jarvis checks every few minutes and
+**Check:** say *"check my WhatsApp"*. **Send to several groups at once:** *"tell Events Team and Tech Wing that we start at 6"* (one yes covers all). Later, if you like: **Watch my groups** (Jarvis checks every few minutes and
 speaks only when something needs you), and each group's mode (read only, drafts or auto) with its limits.
 The community's name and your groups stay on this PC, in `~/.jarvis/config/whatsapp.toml`.
 
