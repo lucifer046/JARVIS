@@ -127,7 +127,17 @@ def _send(args: dict) -> str:
     if args.get("auto") and (why := auto_refusal(args)):  # checked again just before it runs
         raise PermissionError(f"not sent by itself: {why}")
     # 2. send through the extension and check its postcondition
-    reply = deliver(group, text, str(args.get("reply_to") or ""), tags=_tags(args))
+    later_id = str(args.get("later_id") or "")
+    if later_id:  # a scheduled send: its loop must not call it missed while it is running
+        whatsapp_later.set_state(later_id, "sending")
+    try:
+        reply = deliver(group, text, str(args.get("reply_to") or ""), tags=_tags(args))
+    except Exception:
+        if later_id:
+            whatsapp_later.mark_missed(later_id)  # kept, so the words aren't lost: send it now or cancel
+        raise
+    if later_id:  # a scheduled entry is used up exactly when it is sent, whichever path sent it
+        whatsapp_later.remove(later_id)
     # "described" is what the gate remembers as the newest change that can't be undone: "undo that" compares it.
     # A send that may have gone out is listed too (as "unconfirmed"), so you can see it in "Sent today".
     # the text as shown (with its @mentions), so a later delete or edit finds the message by its words

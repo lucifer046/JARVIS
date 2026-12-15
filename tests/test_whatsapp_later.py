@@ -10,6 +10,7 @@ from jarvis.actions import registry
 from jarvis.actions import whatsapp as wa_actions
 from jarvis.actions import whatsapp_later as later
 from jarvis.actions.gate import Gate
+from jarvis.actions.registry import Action
 from jarvis.core import config
 from jarvis.services import whatsapp_direct
 from jarvis.services import whatsapp_later as later_service
@@ -38,6 +39,10 @@ class Conv:
             return True
 
         self.gate.countdown = countdown
+
+    async def report(self, outcome):
+        """How the real conversation speaks a question: recorded here."""
+        self.said.append("report: " + outcome.message)
 
 
 def setup(level="task", modes=None):
@@ -102,15 +107,83 @@ async def due(conv):
     return said
 
 
-def test_at_level_ask_a_due_send_still_asks():
+def test_at_level_ask_a_due_send_still_asks_and_the_question_is_spoken():
     async def go():
         conv, link = setup("ask")
-        later.add("Events Team", "we start at 6", time.time() - 5)
+        entry = later.add("Events Team", "we start at 6", time.time() - 5)
         await due(conv)
         assert not link.asked and len(conv.gate.pending) == 1  # the level's own rule
-        assert later.pending() == []  # the question is the notice; it is not asked again every 20 s
+        assert any(s.startswith("report: ") and "we start at 6" in s for s in conv.said)  # spoken
+        assert [(e["id"], e["state"]) for e in later.pending()] == [(entry["id"], "asked")]  # not lost
         await due(conv)
-        assert len(conv.gate.pending) == 1
+        assert len(conv.gate.pending) == 1  # not asked again every tick
+        await conv.gate.answer(None, True, "voice")  # a yes sends it and uses the entry up
+        assert len(link.asked) == 1 and later.pending() == []
+
+    asyncio.run(go())
+
+
+def test_a_no_or_an_expired_question_leaves_the_entry_listed_as_missed():
+    async def go():
+        conv, link = setup("ask")
+        entry = later.add("Events Team", "we start at 6", time.time() - 5)
+        await due(conv)
+        await conv.gate.answer(None, False, "voice")
+        said = await due(conv)
+        assert not link.asked and len(said) == 1 and "we start at 6" in said[0]
+        assert [(e["id"], e["state"]) for e in later.pending()] == [(entry["id"], "missed")]
+        assert await due(conv) == []  # said once
+        # expiry: the question simply disappears
+        later.cancel("all")
+        later.add("Tech Wing", "see you", time.time() - 5)
+        await due(conv)
+        conv.gate.pending.clear()
+        assert len(await due(conv)) == 1 and later.pending()[0]["state"] == "missed"
+
+    asyncio.run(go())
+
+
+def test_no_scheduled_question_while_another_send_question_is_open():
+    async def go():
+        conv, link = setup("ask")
+        conv.gate.ask([Action("whatsapp.send", {"group": "Tech Wing", "text": "hi"}, "claude")], "Send hi?", "claude")
+        later.add("Events Team", "we start at 6", time.time() - 5)
+        await due(conv)
+        assert len(conv.gate.pending) == 1 and later.pending()[0]["state"] == "pending"  # waits for a later tick
+        conv.gate.pending.clear()
+        await due(conv)
+        assert len(conv.gate.pending) == 1 and later.pending()[0]["state"] == "asked"
+
+    asyncio.run(go())
+
+
+def test_a_successful_send_with_a_later_id_removes_the_entry():
+    async def go():
+        conv, link = setup("task")
+        entry = later.add("Events Team", "we start at 6", time.time() + 600)
+        outcome = await conv.gate.submit(Action("whatsapp.send", {"group": "Events Team", "text": "we start at 6",
+                                                                   "later_id": entry["id"]}, "later"))
+        assert outcome.status == "done" and later.pending() == []
+
+    asyncio.run(go())
+
+
+def test_correcting_a_scheduled_draft_withdraws_the_old_schedule_question(monkeypatch):
+    from jarvis.brain import orchestrator
+
+    async def haiku(system, text):
+        return text
+
+    monkeypatch.setattr(orchestrator, "ask_once", haiku)
+
+    async def go():
+        conv, link = setup("task")
+        given = {"group": "Events Team", "in_minutes": 30}
+        await whatsapp_direct.direct(conv, {**given, "text": "we start at 6"}, [], "claude")
+        await whatsapp_direct.direct(conv, {**given, "text": "we start at 7"}, [], "claude")
+        assert len(conv.gate.pending) == 1 and "7" in next(iter(conv.gate.pending.values())).question
+        await conv.gate.answer(None, True, "voice")
+        assert [e["text"] for e in later.pending()] == ["we start at 7"]
 
     asyncio.run(go())
 

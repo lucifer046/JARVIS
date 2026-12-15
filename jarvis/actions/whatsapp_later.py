@@ -82,14 +82,20 @@ def remove(entry_id: str) -> bool:
         return len(kept) != len(entries)
 
 
-def mark_missed(entry_id: str) -> None:
-    """Keep an entry but never send it by itself: its time passed while Jarvis couldn't send it."""
+def set_state(entry_id: str, state: str, **extra) -> None:
+    """Change an entry's state: "pending" (waiting), "asked" (its question is open; `token` says which), "sending"
+    (the send is running) or "missed" (kept, never sent by itself)."""
     with _LOCK:
         entries = _load()
         for entry in entries:
             if entry["id"] == entry_id:
-                entry["state"] = "missed"
+                entry.update(extra, state=state)
         _save(entries)
+
+
+def mark_missed(entry_id: str) -> None:
+    """Keep an entry but never send it by itself: its time passed, or its question got no yes."""
+    set_state(entry_id, "missed")
 
 
 def cancel(which: str) -> int:

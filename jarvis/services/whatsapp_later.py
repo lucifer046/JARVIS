@@ -23,6 +23,7 @@ from jarvis.actions import whatsapp_later as saved
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.core import log
+from jarvis.services import whatsapp_reply
 from jarvis.whatsapp import community
 from jarvis.whatsapp.community import spoken_name
 
@@ -87,22 +88,42 @@ async def _one(conv, entry: dict, say) -> None:
         await say(f"I dropped your scheduled message {_words(entry)}: {spoken_name(entry['group'])} is switched off "
                   "or no longer one of your chats.")
         return
+    if _question_open(conv):  # only ONE WhatsApp send question at a time: wait for a later tick
+        return
     outcome = await conv.gate.submit(_send_action(entry))
     if outcome.status == "done":
         saved.remove(entry["id"])
         line = f"Sent your scheduled message \"{entry['text']}\" to {spoken_name(entry['group'])}."
         await say(line if outcome.message.startswith("Sent to") else f"{outcome.message} It was your scheduled "
                   f"message \"{entry['text']}\".")
-    elif outcome.status == "asked":  # a question now stands in the gate: it names the words; never asked twice
-        saved.remove(entry["id"])
+    elif outcome.status == "asked":  # the question is spoken; the entry stays until it is answered (see _answered)
+        saved.set_state(entry["id"], "asked", token=outcome.token)
+        await conv.report(outcome)
     else:  # WhatsApp refused, or "stop" in the countdown: kept, so it can still be sent now or cancelled
         saved.mark_missed(entry["id"])
         logger.info("whatsapp %s: a scheduled send did not go out", where)
         await say(f"Your scheduled message {_words(entry)} didn't go: {outcome.message} Say send it now, or cancel it.")
 
 
+def _question_open(conv) -> bool:
+    """Is a WhatsApp send or schedule question open? A new one would be withdrawn by it, or a yes could land on it."""
+    return any(a.kind in ("whatsapp.send", "whatsapp.schedule")
+               for pending in conv.gate.pending.values() for a in pending.actions)
+
+
+async def _answered(conv, say) -> None:
+    """An entry whose question is no longer open and which still exists was not sent: the owner said no, or it
+    expired (a yes removes the entry when it sends). It is kept as missed and said once, so the words aren't lost."""
+    for entry in saved.pending():
+        if entry.get("state") == "asked" and entry.get("token") not in conv.gate.pending:
+            saved.mark_missed(entry["id"])
+            await say(f"I didn't send your scheduled message {_words(entry)}: no yes came. Say send it now, or "
+                      "cancel it.")
+
+
 async def due_now(conv, say) -> None:
-    """One pass: every waiting entry whose time has come. say(text) speaks a line."""
+    """One pass: questions that ended, then every waiting entry whose time has come. say(text) speaks a line."""
+    await _answered(conv, say)
     for entry in saved.pending():
         if entry.get("state") == "pending" and entry["due"] <= time.time():
             try:
@@ -158,8 +179,9 @@ async def tool(conv, given: dict, origin: str) -> tuple[str, bool]:
         if why := _fit(entry):
             saved.remove(entry["id"])
             return f"NOT SENT: {why}; the scheduled message was dropped.", True
+        await whatsapp_reply.withdraw_sends(conv)  # one WhatsApp question at a time
         outcome = await conv.gate.submit(_send_action(entry, origin))
-        if outcome.status in ("done", "asked"):  # sent, or the question now holds the words
-            saved.remove(entry["id"])
+        if outcome.status == "asked":  # kept until answered: a no leaves it listed as missed again
+            saved.set_state(entry["id"], "asked", token=outcome.token)
         return orchestrator.tool_result([outcome])
     return f"unknown do {do!r}: use list, cancel or send_missed", True

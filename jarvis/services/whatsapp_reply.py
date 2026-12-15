@@ -465,7 +465,7 @@ async def withdraw_sends(conv) -> None:
     yes can only ever send what was just read back (two were open at once in the first live try, 2026-11-16,
     and a yes on the screen sent the older one)."""
     for token, pending in list(conv.gate.pending.items()):
-        if any(action.kind == "whatsapp.send" for action in pending.actions):
+        if any(action.kind in ("whatsapp.send", "whatsapp.schedule") for action in pending.actions):
             await conv.gate.answer(token, False, "cli")
 
 
