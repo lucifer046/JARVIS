@@ -8,7 +8,10 @@
      subtitle), the sender part ("author") on a group's incoming messages, a second community, a standalone group,
      the community's announcements group, and twin rows (window.fakeTwins) for one test.
      tests/test_whatsapp_page.py loads the extension's real files into it (selectors.js, people.js, content.js,
-     chats.js, closing.js, sending.js, editing.js, probe.js). -->
+     chats.js, closing.js, sending.js, editing.js, extras.js, probe.js).
+     v1.46 part 7 (D313): a message has a "React" button; it opens a small picker of emojis (the one already chosen is
+     aria-pressed, and choosing it again removes the reaction, as WhatsApp does); the chosen emoji shows under the
+     message (window.fakeNoReact: no button at all). Its shapes are a guess: the real page is not checked yet (R14). -->
 <html>
 <head>
 <meta charset="utf-8">
@@ -25,6 +28,7 @@
 <script src="../../extension/jarvis-whatsapp/closing.js"></script>
 <script src="../../extension/jarvis-whatsapp/sending.js"></script>
 <script src="../../extension/jarvis-whatsapp/editing.js"></script>
+<script src="../../extension/jarvis-whatsapp/extras.js"></script>
 <script src="../../extension/jarvis-whatsapp/probe.js"></script>
 </head>
 <body>
@@ -99,9 +103,13 @@ function fakeBubble(m) {
   // in a group, someone else's message shows its sender's name above the words; never in a person's chat
   const author = !m.own && CHATS[openName].kind === "group" ? `<span data-testid="author">${m.sender}</span>` : "";
   const tick = m.own ? `<span aria-label="${m.pending ? "Pending" : "Delivered"}"><svg><title>${m.pending ? "wds-ic-pending" : "wds-ic-read"}</title></svg></span>` : "";
+  const react = window.fakeNoReact ? "" : `<button aria-label="React" data-testid="msg-react-btn"><span>ic-react</span></button>`;
+  const shown = m.reaction ? `<div data-testid="msg-reactions"><span>${m.reaction}</span></div>` : "";
   el.innerHTML = `<div class="msg"${header}>${author}${quote}<span data-testid="selectable-text">${m.text.replace(/\n/g, "<br>")}</span>
-      <div data-testid="msg-meta"><span>10:01</span>${tick}</div>
+      <div data-testid="msg-meta"><span>10:01</span>${tick}</div>${shown}${react}
       ${selectMode && m.selected ? `<div role="checkbox" aria-checked="true"></div>` : ""}</div>`;
+  const reactButton = q("[data-testid='msg-react-btn']", el);
+  if (reactButton) reactButton.addEventListener("click", () => fakeReactPicker(m));
   el.addEventListener("contextmenu", (e) => {
     e.preventDefault();
     // F136: a just-sent bubble is drawn again by WhatsApp; the element right-clicked is then gone, no menu opens
@@ -186,6 +194,23 @@ function fakeMenu(m) {
     if (li.textContent === "Reply") { quoting = m; fakeDraw(); }
     if (li.textContent === "Edit") fakeEditDialog(m);
     if (li.textContent === "Delete") { selectMode = true; m.selected = true; fakeDraw(); }
+  }));
+  document.body.appendChild(el);
+}
+
+function fakeReactPicker(m) {
+  // The emoji picker a message's React button opens (drawn at the page's top level, like WhatsApp's popups). The
+  // emoji already chosen is aria-pressed; choosing it again takes the reaction back.
+  const el = document.createElement("div");
+  el.id = "react-picker";
+  el.setAttribute("data-testid", "reaction-picker");
+  el.innerHTML = ["👍", "❤️", "😂", "😮", "😢", "🙏"].map((e) =>
+    `<button aria-label="${e}" aria-pressed="${m.reaction === e}">${e}</button>`).join("");
+  el.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    if (window.fakeReactBroken) { el.remove(); return; }  // a click WhatsApp doesn't take
+    m.reaction = m.reaction === b.getAttribute("aria-label") ? null : b.getAttribute("aria-label");
+    el.remove();
+    fakeDraw();
   }));
   document.body.appendChild(el);
 }
@@ -300,6 +325,10 @@ q("input").addEventListener("input", (e) => {
   });
 });
 document.addEventListener("click", (e) => { if (!e.target.closest("#menu")) fakeCloseMenu(); }, true);
+document.addEventListener("click", (e) => {  // a click anywhere else closes the reaction picker
+  const picker = q("#react-picker");
+  if (picker && !picker.contains(e.target) && !e.target.closest("[data-testid='msg-react-btn']")) picker.remove();
+}, true);
 document.addEventListener("input", (e) => {
   if (e.target.closest && e.target.closest("footer")) fakeMentionList();
 });

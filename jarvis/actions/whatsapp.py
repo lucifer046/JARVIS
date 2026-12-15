@@ -3,6 +3,7 @@
     whatsapp.send        send a text to a confirmed group, as a quoted reply when reply_to is given
     whatsapp.delete_own  "delete for everyone" on Jarvis's last send, only within 2 minutes (D103 §15 #7)
     whatsapp.edit        WhatsApp's own Edit on the owner's last message, within 15 minutes (F141)
+    (whatsapp.react, a reaction with an emoji, is in whatsapp_chat.py, v1.46 part 7)
 
 A send may @mention people first (`tags`, F142): the extension picks each one from WhatsApp's own members list.
 
@@ -29,7 +30,7 @@ import re
 import time
 from datetime import datetime
 
-from jarvis.actions import whatsapp_later
+from jarvis.actions import whatsapp_chat, whatsapp_later  # noqa: F401  (whatsapp_chat registers whatsapp.react)
 from jarvis.actions.registry import Spec, register
 from jarvis.core import log, paths
 from jarvis.whatsapp import community

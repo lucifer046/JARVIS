@@ -4,7 +4,7 @@
 // editing.js, into the same page context, so it uses the other files' helpers. Split out of content.js and
 // sending.js (2026-11-23, the 600-line limit).
 
-/* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, $, $$, text, plain, icons, key, until, openChat, openChatName,
+/* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, reactProbe, $, $$, text, plain, icons, key, until, openChat, openChatName,
    scanChats, communityTexts, chatName, health, framesPerSecond, isOwn, tickMarks, messageRows, shownText, letters, ticked, editor,
    sendButton, openMenu, closeMenu, menuItems, dialogs, dialogWords, cancelDialog, selectModeButton,
    leaveSelectMode */
@@ -279,6 +279,8 @@ async function probeSend(group) {
     closeMenu();
     await until(() => menuItems().length === 0, 1500);
   }
+  // v1.46 part 7: the newest message's reaction button and picker (structure only, nothing picked; extras.js)
+  const reaction = await reactProbe(rows[rows.length - 1]);
   const box = editor();
   // a dialog left open (e.g. by a delete that stopped): describe it, then close it with its Cancel
   const dialog = dialogs().length ? { words: dialogWords(), roles: dialogs().map(shape) } : null;
@@ -287,5 +289,5 @@ async function probeSend(group) {
   if (selectMode) leaveSelectMode();  // left over from a delete that stopped: leave it (nothing is deleted)
   return { found, messages: rows.length, last, footerButtons: buttons, sendButtonNow: !!sendButton(), dialog, selectMode,
            box: { editable: !!(box && box.isContentEditable), lexical: !!(box && box.closest("[data-lexical-editor]")),
-                  empty: !(box && text(box)) }, ownMenu: menu, chatStillOpen: !!$(SELECTORS.chat) };
+                  empty: !(box && text(box)) }, ownMenu: menu, chatStillOpen: !!$(SELECTORS.chat), react: reaction };
 }

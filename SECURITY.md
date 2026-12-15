@@ -65,6 +65,9 @@ attacker could do with it. You will get an answer as soon as possible, and the f
   Chrome extension), and the same name is never confirmed twice. A private one-to-one chat is never read or sent
   to, even one named exactly like a confirmed group: the extension checks that the chat it opened is a group, and
   closes it and refuses if not. If two chats in WhatsApp carry a confirmed name, it opens neither.
+- **A reaction is asked like a message.** Jarvis reacts to a WhatsApp message only with one of six fixed emoji, only in a
+  group you confirmed, and asks first, like a send. Auto mode reacts by itself only for a pure thanks, under every limit
+  an auto reply has.
 - **A WhatsApp message that goes later goes on one earlier yes, to exactly those words.** When you schedule it, Jarvis reads
   back the words, the group and the time and asks; at the time it sends only if the group is still one you confirmed
   and not switched off, the words are unchanged, and it is not an announcements group (that one asks again). If the PC

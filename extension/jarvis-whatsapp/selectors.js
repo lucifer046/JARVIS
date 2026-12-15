@@ -63,6 +63,15 @@ const SELECTORS = {
   messageSent: "[data-icon='msg-check'], [data-icon='msg-dblcheck'], [data-icon='msg-dblcheck-ack']",
   messagePending: "[data-icon='msg-time']",
   messageDeleted: "[data-icon='recalled']",
+  // v1.46 part 7 (reactions, D313). NOT yet checked on the real page: nobody has seen how WhatsApp Web draws the
+  // reaction button and its emoji picker, so these are a first guess with fallbacks (test ids first, then icon
+  // words and labels, English and Hindi: REACT_WORDS). Confirm with `python usertests/whatsapp.py --test-probe`,
+  // which describes the newest message's reaction button and picker (structure only), then fix them here.
+  reactButton: "[data-testid='msg-react-btn'], [data-testid='react-button'], [data-testid='msg-reaction-btn'], " +
+    "[data-icon='react'], [data-icon='react-refreshed'], [data-icon='emoji-react'], [data-icon='reaction']",
+  reactPicker: "[data-testid='reaction-picker'], [data-testid='emoji-reaction-picker'], [data-testid='reactions-picker']",
+  // what a message shows once it has reactions (a row of the emoji, with counts)
+  messageReactions: "[data-testid='msg-reactions'], [data-testid='reactions'], [data-testid='message-reactions']",
 };
 
 // what health() must find while logged in (the open-chat parts only once a chat is open)
@@ -77,6 +86,13 @@ const NEEDED_IN_CHAT = ["chat", "chatTitle", "messages", "composer"];
 const FILTER_WORDS = { all: ["all", "सभी"], groups: ["groups", "ग्रुप", "समूह"] };
 // eslint-disable-next-line no-unused-vars
 const GROUP_HEADER_WORDS = { group: /group|community|ग्रुप|समूह|कम्युनिटी/, contact: /contact|profile|business|संपर्क|प्रोफ़ाइल/ };
+
+// v1.46 part 7: the words of a message's reaction button (its aria-label or icon word), when no test id fits; and the
+// only emoji the extension reacts with (the daemon's list, checked here a second time). NOT yet checked on the real page.
+// eslint-disable-next-line no-unused-vars
+const REACT_WORDS = ["react", "reaction", "add reaction", "प्रतिक्रिया", "रिएक्ट", "इमोजी"];
+// eslint-disable-next-line no-unused-vars
+const REACTIONS = ["👍", "✅", "❤", "😂", "🙏", "🎉"];  // compared without the variation selector (U+FE0F)
 
 // the words WhatsApp shows when an item can't be found by its id or icon: English and Hindi, matched exactly
 // eslint-disable-next-line no-unused-vars

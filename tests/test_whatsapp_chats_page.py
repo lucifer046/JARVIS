@@ -162,3 +162,98 @@ def test_probe_send_never_works_in_a_person_chat_named_like_a_group(tmp_path):
         assert await page.evaluate("openName") == "Events Team"  # the owner's open chat is left as it was
 
     run_page(tmp_path, steps)
+
+
+# ---------- reactions (v1.46 part 7, D313) ----------
+
+REACTION_OF = "CHATS['Events Team'].messages.find((m) => m.id === 'A2').reaction || null"
+SHOWN = "(document.querySelector(\"[data-id='A2'] [data-testid='msg-reactions']\") || {}).textContent || ''"
+
+
+def test_react_adds_the_reaction(tmp_path):
+    """The postcondition: after the click the emoji shows under the message (the message was drawn again by the
+    page, so it is found again by its id). The chat the command opened is closed again."""
+    async def steps(page):
+        done = await page.result("react", group="Events Team", message="A2", emoji="👍")
+        assert done == {"id": "A2", "emoji": "👍", "reacted": True}, done
+        assert await page.evaluate(REACTION_OF) == "👍" and await page.evaluate(SHOWN) == "👍"
+        assert await page.evaluate("openName") == ""  # left as found (F237)
+        # a heart is written with or without its variation selector: the same emoji
+        again = await page.result("react", group="Events Team", message="A2", emoji="❤")
+        assert again["reacted"] and await page.evaluate(REACTION_OF) == "❤️"
+
+    run_page(tmp_path, steps)
+
+
+def test_react_refuses_an_emoji_not_in_the_list(tmp_path):
+    """Only the short list: a fire, an empty emoji and a word are refused here, the second boundary, before any
+    chat is opened."""
+    async def steps(page):
+        for emoji in ("🔥", "", "thumbs up"):
+            answer = await page.ask("react", group="Events Team", message="A2", emoji=emoji)
+            assert answer.get("error") == "that emoji isn't one I react with", answer
+        assert await page.evaluate(REACTION_OF) is None and await page.evaluate("openName") == ""
+
+    run_page(tmp_path, steps)
+
+
+def test_undo_removes_the_reaction(tmp_path):
+    """remove=true takes the reaction back; reacting twice never toggles it off by accident, and removing one that
+    isn't there says so."""
+    async def steps(page):
+        await page.result("react", group="Events Team", message="A2", emoji="🙏")
+        twice = await page.result("react", group="Events Team", message="A2", emoji="🙏")
+        assert twice == {"id": "A2", "emoji": "🙏", "reacted": True, "already": True}, twice
+        assert await page.evaluate(REACTION_OF) == "🙏"  # still there: the second try did not toggle it
+        gone = await page.result("react", group="Events Team", message="A2", emoji="🙏", remove=True)
+        assert gone == {"id": "A2", "emoji": "🙏", "reacted": False}, gone
+        assert await page.evaluate(REACTION_OF) is None and await page.evaluate(SHOWN) == ""
+        nothing = await page.ask("react", group="Events Team", message="A2", emoji="🙏", remove=True)
+        assert nothing.get("error") == "I haven't reacted to that message with that emoji", nothing
+
+    run_page(tmp_path, steps)
+
+
+def test_react_says_so_when_it_cannot_find_its_parts(tmp_path):
+    """R14: the real page's reaction parts are a guess. With no button, no emoji in the picker, or a click the page
+    doesn't take, it says what it could not find, and nothing else is clicked."""
+    async def steps(page):
+        await page.evaluate("window.fakeNoReact = true; true")  # read when the chat is drawn
+        answer = await page.ask("react", group="Events Team", message="A2", emoji="👍")
+        assert answer.get("error") == "I couldn't find WhatsApp's reaction button", answer
+        await page.evaluate("window.fakeNoReact = false; true")
+        missing = await page.ask("react", group="Events Team", message="A2", emoji="✅")  # not in the fake picker
+        assert missing.get("error") == "I couldn't find that emoji in WhatsApp's reaction picker", missing
+        await page.evaluate("window.fakeReactBroken = true; true")
+        broken = await page.ask("react", group="Events Team", message="A2", emoji="👍")
+        assert broken.get("error") == "I clicked the reaction but can't see it on the message", broken
+        assert await page.evaluate(REACTION_OF) is None
+        gone = await page.ask("react", group="Events Team", message="Z9", emoji="👍")
+        assert gone.get("error") == "I can't find the message to react to in that chat", gone
+
+    run_page(tmp_path, steps)
+
+
+def test_react_in_a_person_named_like_a_group_does_nothing(tmp_path):
+    """The group-only guard of openChat() covers reactions too."""
+    async def steps(page):
+        await page.evaluate(PERSON_EVENTS)
+        answer = await page.ask("react", group="Events Team", message="P1", emoji="👍")
+        assert answer.get("error") == "that chat isn't a group, so I won't touch it", answer
+        assert await page.evaluate("CHATS['Events Team'].messages[0].reaction || null") is None
+
+    run_page(tmp_path, steps)
+
+
+def test_probe_send_describes_the_reaction_button_without_picking_anything(tmp_path):
+    """So the owner can confirm the guess on the real page: structure only (test id, icon words, label words,
+    counts), never message text; the picker is closed again and no reaction is made."""
+    async def steps(page):
+        found = await page.result("probe_send", group="Events Team")
+        react = found["react"]
+        assert react["button"]["testId"] == "msg-react-btn" and react["opened"] is True, react
+        assert react["pickerButtons"] == 6 and "A2" not in json.dumps(react), react
+        assert await page.evaluate("!document.querySelector('#react-picker')")
+        assert await page.evaluate(REACTION_OF) is None
+
+    run_page(tmp_path, steps)

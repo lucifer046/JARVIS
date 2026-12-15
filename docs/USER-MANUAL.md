@@ -513,6 +513,11 @@ A community assistant for the WhatsApp groups you choose.
   off and the time passed by more than 30 minutes, it does not send by itself: it tells you once, and you say *"send
   it now"* (asked like any send) or *"cancel it"*. *"What is scheduled?"*, *"cancel the next one"*, *"cancel all
   scheduled messages"*.
+- *"react with a thumbs up to Asha's message"*: Jarvis reacts to Asha's newest message from the last check with one
+  of 👍 ✅ ❤️ 😂 🙏 🎉 (nothing else), after reading it back and asking, like a message. *"Undo that"* takes the
+  reaction back. In an auto group a pure thanks or "noted" gets such a reaction instead of a reply, within the same
+  limits as an auto reply (it still says afterwards what it did). If WhatsApp's reaction button can't be found,
+  Jarvis says so and clicks nothing else.
 - *"what did we decide about the fest budget?"*: Jarvis keeps a short note of what your groups decided (what, who,
   when) as it sorts new messages, for 90 days, and answers from those notes without opening WhatsApp. If nothing
   matches it says it found nothing. The same question asked in several groups ("what time is the meeting?") gets one

@@ -19,6 +19,7 @@ import re
 import time
 
 from jarvis.actions import whatsapp as wa_actions
+from jarvis.actions import whatsapp_chat
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.hands import keymouse
@@ -228,6 +229,31 @@ def tag_list(spoken: str) -> list[str]:
         if name and name.lower() not in (f.lower() for f in found):
             found.append(name)
     return found[:10]
+
+
+# ---------- a reaction (Claude's op react, D313) ----------
+
+async def react(conv, given: dict, groups: list[dict], origin: str) -> tuple[str, bool]:
+    """Claude's op react ("react with a thumbs up to Asha's message"): the emoji must be one of the short list; the
+    message is found like a reply's (who wrote it, in which group, from the last check); the ONE gate reads it back
+    and asks. Returns (text for Claude, is_error)."""
+    # 1. the emoji, from the owner's words: only the short list
+    emoji = whatsapp_chat.emoji_named(given.get("emoji"))
+    if not emoji:
+        return f"NOT DONE: tell the user: I only react with {', '.join(whatsapp_chat.REACTIONS)}.", True
+    # 2. the message: the same search a reply uses; a reaction needs a message, not just a group
+    found = _target(given, groups)
+    if isinstance(found, str):
+        return f"NOT DONE: ask the user: {found}", True
+    group, item = found
+    if item is None:
+        return "NOT DONE: ask the user: Who wrote the message to react to?", True
+    # 3. through the gate, one WhatsApp question at a time
+    whatsapp_reply.set_focus(group)
+    await whatsapp_reply.withdraw_sends(conv)
+    action = Action("whatsapp.react", {"group": group, "message": item["message_id"], "emoji": emoji,
+                                       "sender": item["sender"]}, origin)
+    return orchestrator.tool_result([await conv.gate.submit(action)])
 
 
 # ---------- "undo that" ----------

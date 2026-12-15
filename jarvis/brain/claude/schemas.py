@@ -124,7 +124,9 @@ TOOLS = [
           "in_minutes or at (HH:MM, 24-hour, like the timer tool): send LATER, once, to ONE group, no tag; "
           "tag: the people to @mention, comma-separated, as the user named them (\"tag Rahul and say …\" -> "
           "tag Rahul, text = the rest), or all for \"tag everyone\" / \"@all\"; never put the @names in text). "
-          "Jarvis finds the message, tidies or writes the text and asks the user first. op edit = change the "
+          "Jarvis finds the message, tidies or writes the text and asks the user first. "
+          "op react = react to one message with an emoji (emoji: one of 👍 ✅ ❤️ 😂 🙏 🎉 ONLY; to: who wrote it; "
+          "group if said): Jarvis finds the message and asks first. op edit = change the "
           "user's own last message there IN PLACE (\"edit the last message\", \"correct it\", \"it's Rahul not "
           "Hush\"): old = the wrong words, new = the right ones, or text = the whole new message; group if said. "
           "Jarvis reads back old -> new and asks. An edit is NEVER done as delete + send: if editing isn't "
@@ -145,12 +147,12 @@ TOOLS = [
           "today (group, or empty for the group in focus), newest first: to open \"that Canva link\", call it, "
           "then the browser tool op open with the url. Only community groups: private chats "
           "can't be opened or closed. Never use screen, keyboard, mouse or run_action for WhatsApp.",
-          {"op": _enum("check", "summary", "refresh", "sent", "send", "later", "decisions", "delete", "edit", "open",
-                       "close", "stop", "links"),
+          {"op": _enum("check", "summary", "refresh", "sent", "send", "react", "later", "decisions", "delete", "edit",
+                       "open", "close", "stop", "links"),
            "group": STR, "groups": STR,
            "to": STR,
            "text": STR, "style": _enum("funny", "contextual"), "language": _enum("english", "hindi"),
-           "from_clipboard": BOOL,
+           "from_clipboard": BOOL, "emoji": STR,
            "tag": STR, "old": STR, "new": STR, "in_minutes": NUM, "at": STR,
            "do": _enum("list", "cancel", "send_missed"), "which": STR, "words": STR}, ["op"]),
     _tool("browser", "The user's real Chrome. Pages open in tabs Jarvis opens itself; op result (and the web tool's "

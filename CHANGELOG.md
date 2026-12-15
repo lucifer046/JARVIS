@@ -13,6 +13,10 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
   back the words, the group and the time and asks once; at the time it sends without asking and tells you what it
   sent. If the PC was off and the time passed by more than 30 minutes it does not send by itself: it says so once, and
   you can *"send it now"* or cancel it. *"What is scheduled?"* and *"cancel the next one"* work too.
+- **WhatsApp: reactions** (*"react with a thumbs up to Asha's message"*): one of 👍 ✅ ❤️ 😂 🙏 🎉, read back and asked
+  like a message, and *"undo that"* takes it back. In an auto group a pure thanks or "noted" is answered with a
+  reaction instead of a reply, within the same limits. The reaction button on WhatsApp's page has not been checked
+  yet: if it can't be found, Jarvis says so and does nothing.
 - **WhatsApp: a decisions log** (*"what did we decide about the fest budget?"*): what your groups decide is noted as new
   messages are sorted (kept 90 days on your PC) and answered from there, never re-read from WhatsApp.
 - **WhatsApp: one draft for the same question in several groups**: a reply written for one group is offered in the
