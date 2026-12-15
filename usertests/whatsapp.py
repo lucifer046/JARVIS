@@ -205,21 +205,28 @@ def show_probe_kinds(report: Report) -> None:
 
 
 def show_groups(report: Report) -> None:
-    """The groups of your community that the extension finds in your chat list."""
+    """The groups of each of your communities that the extension finds in your chat list (nothing is saved)."""
     from jarvis.ipc import socket as ipc
+    from jarvis.whatsapp import community
 
-    try:
-        with report.timer("list_groups"):
-            found = ipc.request("whatsapp_groups", timeout=180)
-    except (ConnectionError, RuntimeError) as error:
-        report.fail(str(error) or "no answer in time")
+    communities = community.load()["communities"]
+    if not communities:  # the command needs a community name (v1.46 part 3)
+        report.fail("no community chosen yet: add one in the web UI (Settings, WhatsApp)")
         return
-    groups = found["groups"]
-    report.details.append(f"{len(groups)} groups found among {found['scanned']} chats")
-    for number, group in enumerate(groups, 1):
-        report.details.append(f"  {number}. {group['name']}" + ("  (announcements)" if group["announcements"] else ""))
-    if not groups:
-        report.fail("no groups of your community were found in the chat list")
+    for number, name in enumerate(communities, 1):
+        try:
+            with report.timer(f"list_groups {number}"):
+                found = ipc.request("whatsapp_groups", {"community": name}, timeout=180)
+        except (ConnectionError, RuntimeError) as error:
+            report.fail(str(error) or "no answer in time")
+            return
+        groups = found["groups"]
+        report.details.append(f"community {number}: {len(groups)} groups found among {found['scanned']} chats")
+        for count, group in enumerate(groups, 1):
+            note = "  (announcements)" if group["announcements"] else ""
+            report.details.append(f"  {count}. {group['name']}{note}")
+        if not groups:
+            report.fail(f"no groups of community {number} were found in the chat list")
 
 
 def show_read(report: Report, number: int, show_text: bool) -> None:
