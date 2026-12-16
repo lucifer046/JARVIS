@@ -349,7 +349,7 @@ async function infoProbe() {
 
 // ---------- housekeeping: mute, pin, archive, mark read (v1.46 part 10, D313) ----------
 // NOT yet checked on the real page (R17): the row's menu button, its items (found by their words, English only) and the
-// marks a row shows are a first guess (selectors.js). The owner's own view only: nothing others can see changes. The
+// marks a row shows are a first guess (selectors.js). The action itself only rearranges the owner's list, but opening the chat for the guard marks it read, which others can see. The
 // chat is opened first (the group-only guard of openChat), closed again, and its row is the one acted on; a missing
 // menu or item is a clear error and nothing is clicked. Every action is checked on the row afterwards.
 
@@ -391,16 +391,19 @@ async function closeRowMenu() {
   await until(() => menuItems().length === 0, 1500);
 }
 
-function rowShows(name, doing) {
-  // Does the row now show the result of `doing`? (the postcondition; the row is found again, WhatsApp redraws it)
-  const row = listRow(name);
+function rowShows(name, doing, listedBefore, searched) {
+  // Does the row now show the result of `doing`? true, false, or null when it cannot be told (the postcondition; the
+  // row is found again, WhatsApp redraws it). A row not drawn in the list is looked for in the search results the
+  // action was done from; "gone from the list" proves an archive only when the row WAS in the list before the click,
+  // and a chat that comes back to the list may be below the drawn part: then it is unknown, never a guess.
+  const row = listRow(name) || (searched ? findRow(name) : null);
   const mark = { mute: [SELECTORS.rowMuted, true], unmute: [SELECTORS.rowMuted, false],
     pin: [SELECTORS.rowPinned, true], unpin: [SELECTORS.rowPinned, false] }[doing];
   if (mark) return !!row && !!$(mark[0], row) === mark[1];
   if (doing === "read") return !!row && rowInfo(row).unread === 0;
   if (doing === "unread") return !!row && rowInfo(row).unread > 0;
-  if (doing === "archive") return !row;  // an archived chat leaves the list
-  return !!row;  // unarchive: it is in the list again
+  if (doing === "archive") return listedBefore ? !listRow(name) : (listRow(name) ? false : null);
+  return listRow(name) ? true : (searched ? null : false);  // unarchive: it is in the list again
 }
 
 async function chooseMute(hours) {
@@ -435,7 +438,8 @@ async function tidyChat(group, doing, hours) {
     searched = true;
     row = await until(() => findRow(group), 4000);
   }
-  let already = false;
+  let already = false, confirmed = true;
+  const listedBefore = !!listRow(group);  // was the row drawn in the list itself (not only in the search results)?
   try {
     if (!row) throw new Error("I can't find that chat's row in WhatsApp's list");
     if (!(await openRowMenu(row))) throw new Error("I couldn't open the chat's menu in WhatsApp");
@@ -450,15 +454,18 @@ async function tidyChat(group, doing, hours) {
       click(item);
       if (doing === "mute") await chooseMute(hours);
     }
+    // 4. the postcondition, on the row as drawn now (the search stays up until it has been looked at)
+    const shows = () => rowShows(group, doing, listedBefore, searched);
+    if (!(await until(() => shows() === true, 5000))) {
+      if (shows() === false) throw new Error("I clicked it but can't see the change on the chat's row");
+      confirmed = false;  // not drawn in the list: done as far as the click goes, but not seen
+    }
   } finally {
     if (searched) typeInSearch("");
     await closeRowMenu();
   }
-  // 4. the postcondition, on the row as drawn now
-  if (!(await until(() => rowShows(group, doing), 5000))) {
-    throw new Error("I clicked it but can't see the change on the chat's row");
-  }
-  return already ? { group, do: doing, done: true, already: true } : { group, do: doing, done: true };
+  const answer = { group, do: doing, done: true, confirmed };
+  return already ? { ...answer, already: true } : answer;
 }
 
 async function rowMenuProbe(group) {

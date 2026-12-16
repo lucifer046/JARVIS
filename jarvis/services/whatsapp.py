@@ -252,7 +252,7 @@ async def tool(conv, given: dict) -> tuple[str, bool]:
         return await whatsapp_direct.direct(conv, given, LAST.get("groups") or [], orchestrator.answering() or "claude")
     if op == "react":  # D313: an emoji on one message, asked first like a send
         return await whatsapp_direct.react(conv, given, LAST.get("groups") or [], orchestrator.answering() or "claude")
-    if op == "chat":  # D313: mute, pin, archive or mark read one group's chat row (the owner's own view)
+    if op == "chat":  # D313: mute, pin, archive or mark read one group's row; the group is opened first (marks it read)
         return await whatsapp_direct.housekeeping(conv, given, orchestrator.answering() or "claude")
     if op == "delete":  # Jarvis's own last send (in that group): the daemon finds it, the gate asks
         return await whatsapp_direct.delete_last(conv, given, orchestrator.answering() or "claude")

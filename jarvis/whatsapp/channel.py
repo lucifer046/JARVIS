@@ -40,8 +40,9 @@ COMMANDS = {"health", "probe", "list_communities", "list_groups", "list_chats", 
 GROUP_COMMANDS = {"read", "send", "react", "poll", "members", "delete_own", "edit_own", "probe_send", "last_own",
                   "clear_box", "open_group"}
 # chat (v1.46 part 10, D313): mute, pin, archive or mark read through the chat row's menu. It touches only the owner's
-# own view and reads nothing, so a confirmed group counts whatever its mode: a switched-off group is how an archived
-# group is brought back. It is checked against the whole confirmed list (find_group), not the groups that are on.
+# own list and reads nothing (opening the chat to check it is a group does mark it read), so a confirmed group
+# counts whatever its mode: a switched-off group is how an archived group is brought back. It is checked against the
+# whole confirmed list (find_group), not the groups that are on.
 LISTED_COMMANDS = {"chat"}
 # close_chat names no group: the extension closes the open chat only when it is one of the allowed groups
 TEST_ONLY = {"clear_box"}  # never for a community group: only the owner's test chat (the usertest)

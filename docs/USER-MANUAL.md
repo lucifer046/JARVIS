@@ -520,11 +520,11 @@ A community assistant for the WhatsApp groups you choose.
   Jarvis says so and clicks nothing else.
 - *"mute Events Team for a week"*, *"unmute it"*, *"pin Tech Wing"*, *"archive Study Circle"*, *"mark Events Team as
   unread"*: Jarvis does it through the chat's own menu in WhatsApp and checks that the chat's row shows the change.
-  Mute lasts 8 hours, a week or always (8 hours if you say nothing). This changes only how WhatsApp looks for you, so
+  Mute lasts 8 hours, a week or always (8 hours if you say nothing). This rearranges only your own list, so
   it follows your safety level like any other change and *"undo that"* reverses it (unmute, unpin, unarchive, mark
   unread). A group Jarvis checks (read, draft or auto) is never archived, because Jarvis can't see an archived chat:
-  it says *"Switch Events Team off first: I can't check an archived group"*. Opening a group to do this marks it read
-  first. If the menu or its item can't be found on WhatsApp's page (it has not been checked yet), Jarvis says so and
+  it says *"Switch Events Team off first: I can't check an archived group"*. Jarvis opens the group first to check it is a group, which marks its messages read, and the people in
+  the group can see that. If the menu or its item can't be found on WhatsApp's page (it has not been checked yet), Jarvis says so and
   clicks nothing.
 - *"what are the poll results in Tech Wing?"*, *"who hasn't voted?"*, *"who hasn't answered my question?"*: Jarvis
   reads the group's newest poll (each option and its votes) and, to say who is silent, the group's member list from

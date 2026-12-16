@@ -60,7 +60,8 @@ async function onRequest(message) {
     allowed = { community: String(message.args.community || ""),
                 communities: (message.args.communities || []).map(String),
                 groups: (message.args.groups || []).map(String),
-                test: String(message.args.test || "") }; // the owner's test chat ("" = none)
+                test: String(message.args.test || ""), // the owner's test chat ("" = none)
+                listed: (message.args.listed || []).map(String) }; // every confirmed group, any mode (chat command)
     return;
   }
   let reply;

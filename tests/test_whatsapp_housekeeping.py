@@ -130,3 +130,54 @@ def test_claudes_op_chat_finds_the_group_and_says_a_refusal():
         assert len(link.asked) == 2
 
     go(steps)
+
+
+def test_undoing_an_unmute_mutes_again_with_a_length():
+    """Undo of `on=False` is a mute, and WhatsApp needs a length for it (8 hours): never a request without one."""
+    async def steps(conv, link):
+        outcome = await conv.gate.submit(Action("whatsapp.mute", {"group": EVENTS, "on": False}, "voice"))
+        assert outcome.status == "done", outcome
+        assert await conv.gate.undo()
+        assert link.asked[-1] == ("chat", {"group": EVENTS, "do": "mute", "hours": 8})
+
+    go(steps)
+
+
+def test_an_unconfirmed_change_is_said_so():
+    """When the extension did it but could not see it on the list, the words say that, never a plain "done"."""
+    async def steps(conv, link):
+        async def unseen(cmd, args=None, timeout=0, test=False):
+            link.asked.append((cmd, dict(args or {})))
+            return {"done": True, "confirmed": False}
+        link.request = unseen
+        outcome = await conv.gate.submit(Action("whatsapp.pin", {"group": EVENTS, "on": True}, "voice"))
+        assert outcome.status == "done" and "couldn't confirm it on WhatsApp's list" in outcome.message, outcome
+
+    go(steps)
+
+
+def test_the_worker_forwards_every_field_the_daemon_allows():
+    """The extension's worker rebuilds `allowed` from the daemon's "allow" message: a field it drops (`listed`) is
+    refused by the page, so every key the channel sends must be named in worker.js."""
+    import json
+    from pathlib import Path
+
+    sent = []
+
+    class Writer:
+        def write(self, data):
+            sent.append(json.loads(data))
+
+        async def drain(self):
+            pass
+
+    async def body():
+        link = channel.Channel()
+        link.writer = Writer()
+        Writer.is_closing = lambda self: False
+        await link.send_allowed()
+
+    asyncio.run(body())
+    worker = (Path(__file__).parent.parent / "extension" / "jarvis-whatsapp" / "worker.js").read_text()
+    for key in sent[0]["args"]:
+        assert f"message.args.{key}" in worker, f"worker.js drops allowed.{key}"

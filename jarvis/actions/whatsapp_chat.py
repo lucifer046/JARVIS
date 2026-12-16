@@ -10,7 +10,8 @@ and housekeeping on a chat row.
 
     whatsapp.mute / pin / archive / mark_read   (part 10) `{group, on, hours?}`: mute (8 hours, a week or always), pin,
                      archive or mark read a confirmed group (on=False: unmute, unpin, unarchive, mark unread). `change`
-                     for all four: they change only the owner's own view, never what others see, so they follow the
+                     for all four: they rearrange only the owner's own list, but the extension opens the group first to
+                     check it is a group, which marks its messages read (others can see that), so they follow the
                      safety level like any other `change` action. Each has an undo (the opposite). A group that is in
                      read, draft or auto mode is never archived (the list scan doesn't see archived chats, so the
                      checks would stop silently): "Switch Events Team off first: I can't check an archived group".
@@ -179,9 +180,11 @@ def _run_chat(kind: str, args: dict) -> str:
     _check_chat(kind, args)
     word, group = _do_of(kind, args), str(args["group"])
     request = {"group": group, "do": word, **({"hours": _hours_of(args)} if word == "mute" else {})}
-    wa_actions._ask("chat", request, CHAT_TIMEOUT_S)
+    reply = wa_actions._ask("chat", request, CHAT_TIMEOUT_S) or {}
     logger.info("whatsapp %s: %s", community.label(community.load(), group), DONE_WORDS[word])
-    return f"{community.spoken_name(group)} {DONE_WORDS[word]}."
+    said = f"{community.spoken_name(group)} {DONE_WORDS[word]}."
+    # the row wasn't drawn in WhatsApp's list, so the change could not be seen: said, never a confident "done"
+    return said if reply.get("confirmed", True) else said[:-1] + ", but I couldn't confirm it on WhatsApp's list."
 
 
 def _undo_chat(kind: str, args: dict, _saved) -> None:
@@ -193,7 +196,10 @@ def _undo_chat(kind: str, args: dict, _saved) -> None:
     word = _do_of(kind, opposite)
     if word == "archive":
         _may_archive(str(args["group"]))
-    wa_actions._ask("chat", {"group": str(args["group"]), "do": word}, CHAT_TIMEOUT_S)
+    request = {"group": str(args["group"]), "do": word}
+    if word == "mute":  # undoing an unmute: muted again for the usual 8 hours (the earlier length isn't known)
+        request["hours"] = 8
+    wa_actions._ask("chat", request, CHAT_TIMEOUT_S)
 
 
 def _register_chat(kind: str, title: str) -> None:

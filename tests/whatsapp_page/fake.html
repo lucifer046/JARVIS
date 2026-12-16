@@ -22,7 +22,7 @@
      long in a small window), Pin / Unpin chat, Archive / Unarchive chat and Mark as read / Mark as unread, by the
      chat's state (muted, pinned, archived, markedUnread). An archived chat is not in the list, only in the search
      results. window.fakeNoRowMenu: no menu button; window.fakeMenuBroken: the items do nothing;
-     window.fakeMissingItem: the menu lacks the item with these words. Their shapes are a guess (R17). -->
+     window.fakeMissingItem: the menu lacks the item with these words; window.fakeHidden: names not drawn in the list, only in the search results. Their shapes are a guess (R17). -->
 <html>
 <head>
 <meta charset="utf-8">
@@ -52,6 +52,7 @@
       <div data-testid="filter-button"><button aria-pressed="false">Favourites</button></div>
       <div data-testid="filter-button"><button aria-pressed="false">Groups</button></div>
     </div>
+    <div id="search-results"><!-- search hits are drawn here, outside the chat list, as on the real page --></div>
     <div id="pane-side" style="height:400px; overflow:auto">
       <div data-testid="chat-list" role="grid"></div>
     </div>
@@ -150,8 +151,14 @@ function fakeDraw() {
   // the button turns on but the list is not filtered
   const groupsOnly = fakeFilter === "Groups" && !window.fakeFilterBroken;
   // an archived chat is left out of the list; a search finds it too
-  const found = (name) => !CHATS[name].archived || (window.fakeQuery && name.toLowerCase().includes(window.fakeQuery));
+  const hidden = (name) => (window.fakeHidden || []).includes(name);  // not drawn in the list (far down it): search finds it
+  const found = (name) => !CHATS[name].archived && !hidden(name);
   const shown = Object.keys(CHATS).filter((name) => found(name) && (!groupsOnly || CHATS[name].kind === "group"));
+  const hits = q("#search-results");
+  hits.innerHTML = "";
+  if (window.fakeQuery) {
+    Object.keys(CHATS).filter((name) => name.toLowerCase().includes(window.fakeQuery)).forEach((name) => hits.appendChild(fakeRow(name)));
+  }
   shown.concat(window.fakeTwins.filter((name) => shown.includes(name))).forEach((name) => list.appendChild(fakeRow(name)));
   const main = q("[data-main]");
   if (!openName) { main.style.display = "none"; main.removeAttribute("id"); fakeCloseInfo(); return; }

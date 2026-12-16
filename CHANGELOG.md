@@ -18,8 +18,8 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
   reaction instead of a reply, within the same limits. The reaction button on WhatsApp's page has not been checked
   yet: if it can't be found, Jarvis says so and does nothing.
 - **WhatsApp: mute, pin, archive and mark read** (*"mute Events Team for a week"*, *"pin Tech Wing"*, *"archive Study
-  Circle"*, *"mark Events Team as unread"*): done through the chat's own menu and checked on its row; only your own view
-  changes, so it follows your safety level, and *"undo that"* reverses it. A group Jarvis checks is never archived
+  Circle"*, *"mark Events Team as unread"*): done through the chat's own menu and checked on its row; your own list
+  changes (Jarvis opens the group first to check it is a group, which marks its messages read, and others can see that), so it follows your safety level, and *"undo that"* reverses it. A group Jarvis checks is never archived
   (*"Switch it off first: I can't check an archived group"*). WhatsApp's chat menu has not been checked yet: if a part
   can't be found Jarvis says so and does nothing.
 - **WhatsApp: poll results and who hasn't answered** (*"what are the poll results in Tech Wing?"*, *"who hasn't

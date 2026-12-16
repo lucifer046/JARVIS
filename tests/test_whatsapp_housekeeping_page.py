@@ -106,3 +106,25 @@ def test_probe_send_describes_the_row_menu_without_names(tmp_path):
         assert await page.evaluate(f"!{EVENTS}.muted && !{EVENTS}.archived && !{EVENTS}.pinned")
 
     run_page(tmp_path, steps)
+
+
+def test_a_row_not_drawn_in_the_list_is_never_confidently_done(tmp_path):
+    """A group far down the list is found by search. Mute is checked on the search result's row; an archive cannot be
+    seen (the row was never in the list), so it says done but unconfirmed; a click that changes nothing is an error."""
+    async def steps(page):
+        await page.evaluate("window.fakeHidden = ['Events Team']; fakeDraw(); true")
+        muted = await chat(page, "mute", hours=8)
+        assert muted["result"]["confirmed"] is True and await page.evaluate(f"{EVENTS}.muted") == "8 hours", muted
+        archived = await chat(page, "archive")
+        assert "result" in archived, archived
+        assert archived["result"]["done"] is True and archived["result"]["confirmed"] is False, archived
+        assert await page.evaluate(f"{EVENTS}.archived") is True
+        back = await chat(page, "unarchive")
+        assert back["result"]["done"] is True and back["result"]["confirmed"] is False, back  # still below the list
+        await page.evaluate("window.fakeMenuBroken = true; true")
+        assert "can't see" in (await chat(page, "pin"))["error"]
+        await page.evaluate("window.fakeMenuBroken = false; window.fakeHidden = []; fakeQuery = ''; fakeDraw(); true")
+        listed = await chat(page, "archive")  # drawn in the list: its going is evidence
+        assert listed["result"]["confirmed"] is True, listed
+
+    run_page(tmp_path, steps)
