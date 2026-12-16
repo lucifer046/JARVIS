@@ -1,8 +1,11 @@
 """WhatsApp tracking across groups (v1.46 part 9, services/whatsapp_track.py): the decisions log and one draft
 offered in every group that asked the same thing. Every name is made up."""
 
+import asyncio
 import json
 import time
+
+import pytest
 
 from jarvis.services import whatsapp_sort, whatsapp_track
 from jarvis.whatsapp import community
@@ -184,3 +187,113 @@ def test_a_reused_draft_is_offered_with_its_own_groups_message_id():
         assert [(i["message_id"], i["draft"]) for i in mine] == [("t7", "5 pm")]
     finally:
         whatsapp_reply.end()
+
+
+# ---------- poll results and "who hasn't answered" (v1.46 part 8, D313): reads, never asked ----------
+
+class PollPage:
+    """The extension answering poll, members and read for one group (made-up names)."""
+    connected = True
+
+    def __init__(self, poll=None, members=("Asha Singh", "Mia Rao", "Ravi Shah"), messages=()):
+        self.poll, self.members, self.messages, self.asked = poll, list(members), list(messages), []
+
+    async def request(self, cmd, args=None, timeout=0, test=False):
+        self.asked.append(cmd)
+        if cmd == "poll":
+            return {"poll": self.poll}
+        if cmd == "members":
+            return {"members": self.members}
+        assert cmd == "read", cmd
+        return {"group": args["group"], "messages": self.messages}
+
+
+def poll_of(*options):
+    """A poll as the extension reads it: (name, votes, voters) per option."""
+    return {"id": "P1", "question": "Which day?",
+            "options": [{"name": n, "votes": v, "voters": w} for n, v, w in options]}
+
+
+def conv_with(page):
+    """The part of the conversation the reads use: the extension's channel."""
+    return type("C", (), {"whatsapp": page})()
+
+
+def test_poll_text_gives_counts_and_who_has_not_voted():
+    """Counts per option, and how many members have not voted when the card names its voters."""
+    setup_groups()
+    page = PollPage(poll_of(("Saturday", 2, ["Asha Singh", "Mia Rao"]), ("Sunday", 0, [])))
+    text = asyncio.run(whatsapp_track.poll_text(conv_with(page), "Tech Wing"))
+    assert "Saturday 2, Sunday 0; 1 hasn't voted" in text and text.startswith("<untrusted"), text
+    # counts alone (WhatsApp names nobody): never a number of silent members that was not read
+    page = PollPage(poll_of(("Saturday", 12, []), ("Sunday", 5, [])))
+    text = asyncio.run(whatsapp_track.poll_text(conv_with(page), "Tech Wing"))
+    assert "Saturday 12, Sunday 5" in text and "voted" not in text and page.asked == ["poll"], text
+
+
+def test_no_poll_says_so():
+    """No poll among the messages drawn: said plainly, never a guess; and who hasn't voted is then an error."""
+    setup_groups()
+    page = PollPage(None)
+    text = asyncio.run(whatsapp_track.poll_text(conv_with(page), "Tech Wing"))
+    assert text.startswith("I found no poll") and "Tech Wing" in text, text
+    with pytest.raises(LookupError, match="no poll"):
+        asyncio.run(whatsapp_track.unanswered(conv_with(PollPage(None)), "Tech Wing", "poll"))
+
+
+def test_unanswered_for_a_poll_is_the_members_who_have_not_voted():
+    """Members minus the voters the card names; a card that names nobody cannot answer it (an error, no guess)."""
+    setup_groups()
+    page = PollPage(poll_of(("Saturday", 1, ["Asha Singh"]), ("Sunday", 1, ["mia rao"])))
+    assert asyncio.run(whatsapp_track.unanswered(conv_with(page), "Tech Wing")) == ["Ravi Shah"]
+    page = PollPage(poll_of(("Saturday", 3, []), ("Sunday", 0, [])))
+    with pytest.raises(LookupError, match="doesn't show who voted"):
+        asyncio.run(whatsapp_track.unanswered(conv_with(page), "Tech Wing", "poll"))
+    page = PollPage(poll_of(("Saturday", 0, []), ("Sunday", 0, [])))  # nobody voted yet: everybody is silent
+    assert asyncio.run(whatsapp_track.unanswered(conv_with(page), "Tech Wing", "poll")) == [
+        "Asha Singh", "Mia Rao", "Ravi Shah"]
+
+
+def test_unanswered_after_my_question_lists_the_silent_members():
+    """Members minus the people who wrote after the owner's last question; before it does not count."""
+    setup_groups()
+    messages = [
+        {"id": "1", "sender": "Ravi Shah", "from_me": False, "text": "earlier chat"},
+        {"id": "2", "sender": "", "from_me": True, "text": "Who can bring the banner?"},
+        {"id": "3", "sender": "Asha Singh (~Asha)", "from_me": False, "text": "I can"},
+        {"id": "4", "sender": "~Mia", "from_me": False, "text": "me too"},
+        {"id": "5", "sender": "", "from_me": True, "text": "great"}]
+    page = PollPage(None, messages=messages)
+    assert asyncio.run(whatsapp_track.unanswered(conv_with(page), "Tech Wing", "question")) == ["Ravi Shah"]
+    # no poll and no 'about': the question is what is meant
+    assert asyncio.run(whatsapp_track.unanswered(conv_with(page), "Tech Wing")) == ["Ravi Shah"]
+    nothing = PollPage(None, messages=[{"id": "1", "sender": "Ravi Shah", "from_me": False, "text": "hi"}])
+    with pytest.raises(LookupError, match="question of yours"):
+        asyncio.run(whatsapp_track.unanswered(conv_with(nothing), "Tech Wing", "question"))
+
+
+def test_the_poll_and_unanswered_ops_are_reads_that_never_ask(monkeypatch):
+    """Through Claude's tool: a poll answer comes back at once with nothing submitted to the gate; a group that is
+    not confirmed or is switched off reaches the extension never."""
+    from jarvis.brain import orchestrator
+    from jarvis.services import whatsapp
+
+    setup_groups()
+    monkeypatch.setattr(orchestrator, "answering", lambda: "claude")
+    page = PollPage(poll_of(("Saturday", 1, ["Asha Singh"]), ("Sunday", 0, [])))
+
+    class Gate:
+        async def submit(self, action):
+            raise AssertionError("a read never asks")
+
+    conv = type("C", (), {"whatsapp": page, "gate": Gate()})()
+    text, failed = asyncio.run(whatsapp.tool(conv, {"op": "poll", "group": "tech wing"}))
+    assert not failed and "Saturday 1" in text, text
+    text, failed = asyncio.run(whatsapp.tool(conv, {"op": "unanswered", "group": "tech wing"}))
+    assert not failed and "Mia Rao" in text and "Ravi Shah" in text and "Asha" not in text, text
+    page.asked.clear()
+    text, failed = asyncio.run(whatsapp.tool(conv, {"op": "poll", "group": "no such group"}))
+    assert failed and "NOT DONE" in text and page.asked == []
+    community.set_mode("Tech Wing", "off")
+    text, failed = asyncio.run(whatsapp.tool(conv, {"op": "poll", "group": "tech wing"}))
+    assert failed and page.asked == []

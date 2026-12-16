@@ -17,6 +17,11 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
   like a message, and *"undo that"* takes it back. In an auto group a pure thanks or "noted" is answered with a
   reaction instead of a reply, within the same limits. The reaction button on WhatsApp's page has not been checked
   yet: if it can't be found, Jarvis says so and does nothing.
+- **WhatsApp: poll results and who hasn't answered** (*"what are the poll results in Tech Wing?"*, *"who hasn't
+  voted?"*, *"who hasn't answered my question?"*): Jarvis reads the group's newest poll (options and vote counts) and
+  its member list, and says who hasn't voted, or who wrote nothing since your last question today. Nothing is asked
+  or sent. WhatsApp's poll card and member list have not been checked yet: if a part can't be found Jarvis says so
+  and guesses nothing; if WhatsApp doesn't name the voters it says it can't tell who hasn't voted.
 - **WhatsApp: a decisions log** (*"what did we decide about the fest budget?"*): what your groups decide is noted as new
   messages are sorted (kept 90 days on your PC) and answered from there, never re-read from WhatsApp.
 - **WhatsApp: one draft for the same question in several groups**: a reply written for one group is offered in the

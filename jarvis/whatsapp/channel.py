@@ -31,13 +31,13 @@ logger = log.get("whatsapp")
 
 # the extension's whole command list (whatsapp.md §6), and which of them name a group
 COMMANDS = {"health", "probe", "list_communities", "list_groups", "list_chats", "unread", "read", "send", "react",
-            "poll", "delete_own", "edit_own", "allow", "probe_send", "probe_kinds", "reload",
+            "poll", "members", "delete_own", "edit_own", "allow", "probe_send", "probe_kinds", "reload",
             "last_own", "clear_box", "open_group", "close_chat", "fresh", "me"}  # probe / probe_send: structure (no
 # text); fresh: unread among the rows on screen, no scrolling (real-time checks); me: the owner's WhatsApp name; reload:
 # the extension re-reads its files from disk after an update (it only reloads itself; nothing on the page);
 # list_chats (v1.46, D312): the groups in no community, for the owner to confirm (names no group, opens nothing)
-GROUP_COMMANDS = {"read", "send", "react", "poll", "delete_own", "edit_own", "probe_send", "last_own", "clear_box",
-                  "open_group"}
+GROUP_COMMANDS = {"read", "send", "react", "poll", "members", "delete_own", "edit_own", "probe_send", "last_own",
+                  "clear_box", "open_group"}
 # close_chat names no group: the extension closes the open chat only when it is one of the allowed groups
 TEST_ONLY = {"clear_box"}  # never for a community group: only the owner's test chat (the usertest)
 TIMEOUT_S = 20  # a read scrolls back through up to 100 messages: give the page time

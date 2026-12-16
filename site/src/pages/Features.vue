@@ -15,7 +15,7 @@
       <p>The right profile every time; acts on any site step by step; quick skills for YouTube, Gmail, Calendar and Meet.</p>
       <p class="try">"open github.com in work profile"</p></article>
     <article class="panel feat"><span class="n">04</span><h3>Minds WhatsApp</h3>
-      <p>Reads the groups of your communities and the other groups you choose, tells you what needs you, and writes replies the way you text, sent only after your yes, to one group, several at once, or later at a time you set. It can react with an emoji too.</p>
+      <p>Reads the groups of your communities and the other groups you choose, tells you what needs you, and writes replies the way you text, sent only after your yes, to one group, several at once, or later at a time you set. It can react with an emoji and tell you who hasn't answered a poll.</p>
       <p class="try">"check my WhatsApp"</p></article>
     <article class="panel feat"><span class="n">05</span><h3>Answers hard questions</h3>
       <p>Claude works them out; the full answer opens in a reader with formulas, code and tables, and you can ask on.</p>

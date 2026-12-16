@@ -139,6 +139,10 @@ TOOLS = [
           "so once, and it goes only on \"send it now\", asked as a fresh send. "
           "op decisions = what the groups decided (words: the topic, e.g. fest budget): searched in what Jarvis "
           "saved from past checks, never read from WhatsApp again; say plainly when nothing is found. "
+          "op poll = the newest poll in a group: its options and vote counts (group; a read, nothing is asked; say "
+          "plainly when there is no poll). op unanswered = who has not answered: the members who have not voted in "
+          "the group's newest poll, or who wrote nothing after the user's last question (group; about: poll or "
+          "question, left out = the poll if there is one); a read, nothing is asked; say so if it cannot tell. "
           "op open = open one of the user's community groups on screen (group: the words they used); op close = "
           "close only the CHAT that is open (\"close this chat\"); WhatsApp stays open: to close WhatsApp itself "
           "use apps op close, name whatsapp (if op close fails, say so; never offer to close WhatsApp unless "
@@ -147,14 +151,15 @@ TOOLS = [
           "today (group, or empty for the group in focus), newest first: to open \"that Canva link\", call it, "
           "then the browser tool op open with the url. Only community groups: private chats "
           "can't be opened or closed. Never use screen, keyboard, mouse or run_action for WhatsApp.",
-          {"op": _enum("check", "summary", "refresh", "sent", "send", "react", "later", "decisions", "delete", "edit",
-                       "open", "close", "stop", "links"),
+          {"op": _enum("check", "summary", "refresh", "sent", "send", "react", "later", "decisions",
+                       "poll", "unanswered", "delete", "edit", "open", "close", "stop", "links"),
            "group": STR, "groups": STR,
            "to": STR,
            "text": STR, "style": _enum("funny", "contextual"), "language": _enum("english", "hindi"),
            "from_clipboard": BOOL, "emoji": STR,
            "tag": STR, "old": STR, "new": STR, "in_minutes": NUM, "at": STR,
-           "do": _enum("list", "cancel", "send_missed"), "which": STR, "words": STR}, ["op"]),
+           "do": _enum("list", "cancel", "send_missed"), "which": STR, "words": STR,
+           "about": _enum("poll", "question")}, ["op"]),
     _tool("browser", "The user's real Chrome. Pages open in tabs Jarvis opens itself; op result (and the web tool's "
           "search) also work on the tab in front of Chrome, even one the user opened (YouTube results: 'play the "
           "second result' = op result n 2, which starts the video). The user's tabs are closed only by op close all. "

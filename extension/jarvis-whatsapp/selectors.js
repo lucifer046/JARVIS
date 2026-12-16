@@ -72,6 +72,22 @@ const SELECTORS = {
   reactPicker: "[data-testid='reaction-picker'], [data-testid='emoji-reaction-picker'], [data-testid='reactions-picker']",
   // what a message shows once it has reactions (a row of the emoji, with counts)
   messageReactions: "[data-testid='msg-reactions'], [data-testid='reactions'], [data-testid='message-reactions']",
+  // v1.46 part 8 (polls and members, D313). NOT yet checked on the real page: nobody has probed how WhatsApp Web
+  // draws a poll card or the group info panel, so these are a first guess with fallbacks (test ids first, then
+  // roles, icon words and labels in English and Hindi: POLL_WORDS, INFO_WORDS, VIEW_ALL_WORDS). Confirm with
+  // `python usertests/whatsapp.py --test-probe`, which describes the newest poll and the group info panel (structure
+  // only), then fix them here.
+  pollCard: "[data-testid='poll-message'], [data-testid='msg-poll'], [data-testid='poll-card'], [data-testid='poll']",
+  pollQuestion: "[data-testid='poll-title'], [data-testid='poll-question']",
+  pollOption: "[data-testid='poll-option'], [data-testid='poll-option-row']",
+  pollOptionName: "[data-testid='poll-option-name'], [data-testid='poll-option-text']",
+  pollOptionCount: "[data-testid='poll-option-count'], [data-testid='poll-vote-count']",
+  pollOptionVoters: "[data-testid='poll-option-voters'], [data-testid='poll-voters']",
+  // the group info panel opened from the header, its member rows and a member's name, and its close button
+  infoPanel: "[data-testid='group-info-drawer'], [data-testid='chat-info-drawer'], [data-testid='drawer-right']",
+  infoClose: "[data-testid='btn-closer-drawer'], [data-testid='drawer-close'], [data-icon='x'], [data-icon='close']",
+  memberRow: "[data-testid='group-info-participant'], [data-testid='participant-row'], [data-testid='list-item-participant']",
+  memberName: "[data-testid='participant-name'], [data-testid='cell-frame-title']",
 };
 
 // what health() must find while logged in (the open-chat parts only once a chat is open)
@@ -93,6 +109,17 @@ const GROUP_HEADER_WORDS = { group: /group|community|ग्रुप|समू�
 const REACT_WORDS = ["react", "reaction", "add reaction", "प्रतिक्रिया", "रिएक्ट", "इमोजी"];
 // eslint-disable-next-line no-unused-vars
 const REACTIONS = ["👍", "✅", "❤", "😂", "🙏", "🎉"];  // compared without the variation selector (U+FE0F)
+
+// v1.46 part 8: words (English, Hindi) that mark a poll's card, the header's button for the group info, the panel's
+// "view all members" row and a "You" row. NOT yet checked on the real page.
+// eslint-disable-next-line no-unused-vars
+const POLL_WORDS = /poll|पोल|मतदान/i;
+// eslint-disable-next-line no-unused-vars
+const INFO_WORDS = ["group info", "ग्रुप की जानकारी", "ग्रुप जानकारी"];
+// eslint-disable-next-line no-unused-vars
+const VIEW_ALL_WORDS = /view all|see all|सभी देखें/i;
+// eslint-disable-next-line no-unused-vars
+const YOU_WORDS = ["you", "आप"];
 
 // the words WhatsApp shows when an item can't be found by its id or icon: English and Hindi, matched exactly
 // eslint-disable-next-line no-unused-vars

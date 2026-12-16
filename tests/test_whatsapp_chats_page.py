@@ -291,3 +291,112 @@ def test_probe_send_describes_the_reaction_button_without_picking_anything(tmp_p
         assert await page.evaluate(REACTION_OF) is None
 
     run_page(tmp_path, steps)
+
+
+# ---------- polls and members (v1.46 part 8, D313): reads only; the page's parts are a guess (R17) ----------
+
+POLL = {"question": "Which day for the trip?", "options": [{"name": "Saturday", "votes": 12},
+                                                          {"name": "Sunday", "votes": 5}]}
+
+
+def add_poll(poll=POLL, chat="Tech Wing"):
+    """JS that adds a poll message (made-up question) at the end of a chat and draws the page again."""
+    message = {"id": "P9", "own": False, "sender": "Rekha Verma", "text": poll["question"], "poll": poll}
+    return f"CHATS[{chat!r}].messages.push({json.dumps(message)}); fakeDraw(); true"
+
+
+def test_poll_reads_options_and_counts(tmp_path):
+    """The newest poll's question and options with their vote counts; voters' names when the card shows them. The
+    chat the command opened is closed again, and nothing was clicked."""
+    async def steps(page):
+        await page.evaluate(add_poll())
+        found = (await page.result("poll", group="Tech Wing"))["poll"]
+        assert found["question"] == "Which day for the trip?" and found["id"] == "P9", found
+        counted = [(o["name"], o["votes"], o["voters"]) for o in found["options"]]
+        assert counted == [("Saturday", 12, []), ("Sunday", 5, [])]
+        # an older poll is never taken when a newer one is there; voters' names come along when shown
+        newer = {"question": "Lunch?", "options": [{"name": "Pizza", "votes": 2, "voters": ["Asha", "Mia"]},
+                                                  {"name": "Rice", "votes": 0}]}
+        await page.evaluate(add_poll(newer))
+        again = (await page.result("poll", group="Tech Wing"))["poll"]
+        assert again["question"] == "Lunch?" and again["options"][0]["voters"] == ["Asha", "Mia"], again
+        assert await page.evaluate("openName") == ""  # the chat is left as found
+
+    run_page(tmp_path, steps)
+
+
+def test_no_poll_says_so(tmp_path):
+    """A group with no poll among its messages answers poll: null (never a guess), and a poll card whose options
+    can't be read is an error, not an empty poll."""
+    async def steps(page):
+        assert (await page.result("poll", group="Events Team")) == {"poll": None}
+        await page.evaluate(add_poll({"question": "Empty?", "options": []}))
+        answer = await page.ask("poll", group="Tech Wing")
+        assert answer.get("error") == "I found a poll but couldn't read its options", answer
+
+    run_page(tmp_path, steps)
+
+
+def test_poll_and_members_refuse_a_chat_outside_the_list_and_a_person_named_like_a_group(tmp_path):
+    """The boundary: a group not on the list is refused before anything opens; a person named like a group is never
+    read, and no info panel is opened in it."""
+    async def steps(page):
+        for cmd in ("poll", "members"):
+            answer = await page.ask(cmd, group="Family")
+            assert answer.get("error") == "that chat isn't one of your chats", answer
+        await page.evaluate(PERSON_EVENTS)
+        for cmd in ("poll", "members"):
+            answer = await page.ask(cmd, group="Events Team")
+            assert answer.get("error") == "that chat isn't a group, so I won't touch it", answer
+        assert await page.evaluate("!document.querySelector('#info-panel')")
+
+    run_page(tmp_path, steps)
+
+
+def test_members_closes_the_panel(tmp_path):
+    """The member names come from the group info panel (the owner's own row left out); the panel the command opened
+    is closed again and the chat is left as found."""
+    async def steps(page):
+        found = await page.result("members", group="Events Team")
+        assert found["members"] == ["Rahul Kumar", "Rahulika Rao", "Asha Singh", "Ravi Mehta", "Ravi Shah"], found
+        assert "panel_left_open" not in found
+        assert await page.evaluate("!document.querySelector('#info-panel')") and await page.evaluate("openName") == ""
+
+    run_page(tmp_path, steps)
+
+
+def test_members_closes_the_panel_when_it_fails_and_says_when_it_cannot(tmp_path):
+    """An empty panel is an error naming the problem, and its panel is closed all the same; a close button that does
+    nothing is reported; no group info button is a clear error."""
+    async def steps(page):
+        await page.evaluate("window.fakeNoMembers = true; true")
+        answer = await page.ask("members", group="Events Team")
+        assert answer.get("error") == "I couldn't read the group's members", answer
+        assert await page.evaluate("!document.querySelector('#info-panel')")
+        await page.evaluate("window.fakeNoMembers = false; window.fakeNoInfo = true; true")
+        assert (await page.ask("members", group="Events Team")).get("error") == "I couldn't read the group's members"
+        await page.evaluate("window.fakeNoInfo = false; window.fakeStuckPanel = true; true")
+        stuck = await page.result("members", group="Events Team")
+        assert stuck["panel_left_open"] is True and "Asha Singh" in stuck["members"], stuck
+
+    run_page(tmp_path, steps)
+
+
+def test_probe_send_describes_the_newest_poll_and_the_info_panel_without_names(tmp_path):
+    """Structure only (test ids, counts, icon words), never a question, an option or a member's name; the panel the
+    probe opened is closed again."""
+    async def steps(page):
+        await page.evaluate(add_poll(chat="Events Team"))
+        found = await page.result("probe_send", group="Events Team")
+        poll, info = found["poll"], found["groupInfo"]
+        assert poll["found"] is True and poll["byTestId"] is True and poll["options"] == 2, poll
+        assert poll["optionParts"][0]["countPart"] is True and poll["optionParts"][0]["parsedVotes"] is True
+        assert info["opened"] is True and info["memberRows"] == 6 and info["byTestId"] is True, info  # 5 and "You"
+        text = json.dumps([poll, info], ensure_ascii=False)
+        for secret in ("Saturday", "Which day", "Asha", "Rahul", "Ravi", "Rekha"):
+            assert secret not in text, secret
+        assert await page.evaluate("!document.querySelector('#info-panel')")
+        no_poll = (await page.result("probe_send", group="Tech Wing"))["poll"]
+        assert no_poll == {"found": False}
+
+    run_page(tmp_path, steps)

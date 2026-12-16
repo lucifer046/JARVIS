@@ -9,7 +9,15 @@ in several groups.
 The decisions log is personal data: ~/.jarvis/data/whatsapp-decisions.jsonl (0600), one JSON line per decision with
 the group's exact name (needed to say where it was decided and to search), what, who, when and the time it was kept.
 It is never logged, and lines older than 90 days are dropped whenever one is written. Searching never reads
-WhatsApp: only this file. Task 8 adds the poll and unanswered-question functions to this file.
+WhatsApp: only this file.
+Poll results and "who hasn't answered" (part 8, D313) are reads of one confirmed group, never asked:
+
+    text = await whatsapp_track.poll_text(conv, group)         # "Saturday 12, Sunday 5; 8 haven't voted"
+    names = await whatsapp_track.unanswered(conv, group)       # members minus voters, or minus those who wrote
+    text, failed = await whatsapp_track.poll_op(conv, given, busy)   # Claude's ops poll and unanswered
+
+The member names come from the group's info panel (extension `members`) and go only into the answer for Claude, as
+untrusted data; they are never logged and never saved.
 A reused draft is offered through the normal reply loop, one draft per group, each group's own mode deciding
 (off: nothing, read: nothing offered, draft and auto: a draft). It carries `reused`, so auto mode never sends it.
 """
@@ -20,9 +28,12 @@ import os
 import time
 
 from jarvis.brain import orchestrator
-from jarvis.core import paths
+from jarvis.core import log, paths
+from jarvis.services import whatsapp_reply, whatsapp_sort
 from jarvis.whatsapp import community
+from jarvis.whatsapp.channel import Unavailable
 
+logger = log.get("whatsapp")
 KEEP_DAYS = 90  # the decisions log keeps this long
 SAME_QUESTION = 0.8  # difflib ratio of two folded questions that count as the same question
 MAX_WHAT, MAX_SHORT = 200, 60  # the longest "what" and "who"/"when" kept: model output is never stored unbounded
@@ -155,3 +166,130 @@ def after_check(settings: dict, groups: list[dict], save: bool = True) -> list[d
     for group in groups if save else []:
         keep_decisions(group["name"], group.get("decisions") or [])
     return share_drafts(settings, groups)
+
+
+# ---------- poll results and who hasn't answered (part 8, D313) ----------
+
+SHOWN_NAMES = 40  # at most this many silent members are spoken; the rest is a count
+READ_ERRORS = (LookupError, Unavailable, RuntimeError, TimeoutError, community.Outside)
+
+
+def _plain_name(sender: str) -> str:
+    """A sender as the member list writes it: "Asha Singh (~Asha)" -> "Asha Singh", "~Mia" -> "Mia"."""
+    return community.key(sender.split("(")[0].lstrip("~ "))
+
+
+def _matching(names: list[str], who: set[str]) -> set[str]:
+    """The members among `names` that a set of senders or voters stands for. A name matches by its letters and
+    digits (font, case and spacing never matter), or when it is the only member that holds a shorter name ("~Mia"
+    for "Mia Rao"). A short name that fits two members (two Ravis) counts for neither: never a guess."""
+    keys = {n: _plain_name(n) for n in names}
+    found = set()
+    for one in {_plain_name(w) for w in who if _plain_name(w)}:
+        exact = [n for n, k in keys.items() if k == one]
+        loose = [n for n, k in keys.items() if len(one) >= 3 and (one in k or (len(k) >= 3 and k in one))]
+        hit = exact or loose
+        if len(hit) == 1:
+            found.add(hit[0])
+    return found
+
+
+async def _poll(conv, group: str) -> dict | None:
+    """The newest poll of a group as the extension reads it, or None when its messages hold no poll."""
+    return (await conv.whatsapp.request("poll", {"group": group}, timeout=90) or {}).get("poll")
+
+
+async def _members(conv, group: str) -> list[str]:
+    """The group's member names (the owner left out) from its info panel; an empty list is an error, not 'nobody'."""
+    found = (await conv.whatsapp.request("members", {"group": group}, timeout=90) or {}).get("members") or []
+    names = [str(n).strip() for n in found if str(n).strip()]
+    if not names:
+        raise LookupError("I couldn't read the group's members")
+    return names
+
+
+def _voters(poll: dict, members: list[str]) -> set[str]:
+    """The members the poll names as voters. When votes were cast but no names are shown, nobody can say who has
+    not voted: a LookupError, never a count taken for an answer."""
+    named = {v for o in poll["options"] for v in o.get("voters") or []}
+    if not named and any(o.get("votes") != 0 for o in poll["options"]):
+        raise LookupError("WhatsApp doesn't show who voted in this poll, so I can't tell who hasn't")
+    return _matching(members, named)
+
+
+def _no_poll(group: str) -> str:
+    """The plain answer when a group's messages hold no poll."""
+    return f"I found no poll in {community.spoken_name(group)} among its latest messages."
+
+
+async def poll_text(conv, group: str) -> str:
+    """The newest poll in a group as one line ("Saturday 12, Sunday 5; 8 haven't voted"), wrapped as data (the
+    question and names are other people's words). "haven't voted" is added only when the card names its voters;
+    otherwise only the counts WhatsApp shows."""
+    poll = await _poll(conv, group)
+    if not poll:
+        return _no_poll(group)
+    counts = ", ".join(f"{o['name']} {o['votes']}" if o.get("votes") is not None else o["name"]
+                       for o in poll["options"])
+    line = f"{community.spoken_name(group)}: {poll.get('question') or 'a poll'} {counts}"
+    if any(o.get("voters") for o in poll["options"]):
+        try:
+            members = await _members(conv, group)
+            silent = len(members) - len(_voters(poll, members))
+            line += f"; {silent} {'hasn' if silent == 1 else 'haven'}'t voted"
+        except READ_ERRORS:  # the counts above are still true; only the rest is unknown
+            line += "; I couldn't read the member list, so I can't say who hasn't voted"
+    return orchestrator.untrusted(line + ".", "whatsapp")
+
+
+async def unanswered(conv, group: str, about: str = "") -> list[str]:
+    """The members who haven't answered, in the member list's order: about "poll" = those the poll's voters leave
+    out; about "question" = those who wrote nothing after the owner's last question (a message of theirs with a
+    "?") in today's messages; about "" = the poll when the group has one, else the question. Raises LookupError
+    with a plain reason when it can't be told (no poll, voters not shown, no question of the owner's)."""
+    poll = await _poll(conv, group) if about != "question" else None
+    if about == "poll" and not poll:
+        raise LookupError(_no_poll(group))
+    if poll:
+        members = await _members(conv, group)
+        voted = _voters(poll, members)
+        return [m for m in members if m not in voted]
+    # the owner's last question: the newest of their own messages that asks something
+    settings = community.load()
+    messages = (await whatsapp_sort.read_group(conv, settings, group, 0)).get("messages") or []
+    asked = [i for i, m in enumerate(messages) if m.get("from_me") and "?" in str(m.get("text") or "")]
+    if not asked:
+        raise LookupError("I can't see a question of yours in today's messages of that group")
+    members = await _members(conv, group)
+    wrote = _matching(members, {str(m.get("sender") or "") for m in messages[asked[-1] + 1:]
+                                if not m.get("from_me") and m.get("sender")})
+    return [m for m in members if m not in wrote]
+
+
+async def poll_op(conv, given: dict, busy: bool) -> tuple[str, bool]:
+    """Claude's op poll (the newest poll's counts) and op unanswered (who hasn't voted or replied; about: poll or
+    question, left out = whichever fits): reads, so nothing is asked. `busy`: a WhatsApp check is running and
+    owns the page. Returns (text for Claude, is_error). The logs name the group only as "group 3"."""
+    settings = community.load()
+    spoken = str(given.get("group") or "")
+    matches = community.find_groups(settings, spoken) if spoken else [g for g in [whatsapp_reply.focus_group()] if g]
+    if len(matches) != 1:
+        return ("NOT DONE: ask the user which group: " + ", ".join(community.spoken_name(n) for n in matches)
+                if matches else f"NOT DONE: tell the user: {community.not_found(settings, spoken or 'that')}"), True
+    if busy:
+        return "A WhatsApp check is running; tell the user to ask again in a moment.", True
+    group = matches[0]
+    whatsapp_reply.set_focus(group)
+    try:
+        community.check_target(settings, group)
+        if given.get("op") == "poll":
+            return await poll_text(conv, group), False
+        names = await unanswered(conv, group, str(given.get("about") or ""))
+    except READ_ERRORS as error:
+        logger.info("whatsapp %s: poll read failed (%s)", community.label(settings, group), type(error).__name__)
+        return f"error: {error}", True
+    if not names:
+        return f"Everybody in {community.spoken_name(group)} has answered.", False
+    more = f" and {len(names) - SHOWN_NAMES} more" if len(names) > SHOWN_NAMES else ""
+    return orchestrator.untrusted(f"{len(names)} haven't answered in {community.spoken_name(group)}: "
+                                  + ", ".join(names[:SHOWN_NAMES]) + more + ".", "whatsapp"), False

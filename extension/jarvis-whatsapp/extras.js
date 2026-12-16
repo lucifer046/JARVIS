@@ -5,6 +5,10 @@
 //   react(group, message, emoji, remove)  react to one message with an emoji from the short list REACTIONS, or take
 //                                  that reaction back (remove). Answers {id, emoji, reacted, already?}.
 //   reactProbe(message)            for probe_send: describes the reaction button and picker (structure only)
+//   poll(group)                    the newest poll in the chat's drawn messages: {poll: {id, question, options:
+//                                  [{name, votes, voters}]}}, or {poll: null} when there is none (v1.46 part 8)
+//   members(group)                 the member names from the group info panel, then the panel closed: {members}
+//   pollProbe(rows), infoProbe()   for probe_send: the newest poll's parts and the info panel's member list
 //
 // Rules: the chat is opened through openChat() (the group-only guard); the message is found by its id, and nothing
 // is clicked unless the reaction button, the picker and the emoji in it were all found (R14: the real page's parts
@@ -13,8 +17,8 @@
 // that is already there is never clicked again. A window Jarvis opened is closed by clicking an empty part of the
 // message panel, never with Escape (in WhatsApp Escape also closes the chat). Nothing is picked by the probe.
 
-/* global SELECTORS, REACT_WORDS, REACTIONS, openChat, findMessage, messageRows, until, click, hoverMessage, closeMenu,
-   inPrivate, $, $$, text, icons, shape */
+/* global SELECTORS, REACT_WORDS, REACTIONS, POLL_WORDS, INFO_WORDS, VIEW_ALL_WORDS, YOU_WORDS, openChat, findMessage,
+   messageRows, until, click, hoverMessage, closeMenu, inPrivate, $, $$, text, plain, icons, shape, insideOf, key */
 
 const PICKER_WAIT_MS = 3000;  // the picker draws within this after the button is clicked
 
@@ -165,4 +169,172 @@ async function reactProbe(message) {
   closeMenu();
   await until(() => !newButtons(known).length, 1500);
   return found;
+}
+
+// ---------- poll: the newest poll's options and votes (v1.46 part 8, D313) ----------
+// NOT yet checked on the real page (R17): the card, its options and their counts are a first guess (selectors.js).
+// A read: it clicks nothing but the chat's row.
+
+function pollCardOf(row) {
+  // The poll card inside a message: by its test id, else the message has a control labelled "poll" AND at least two
+  // checkbox/radio options (one sign alone is not enough: never a text message taken for a poll).
+  const byId = $(SELECTORS.pollCard, row);
+  if (byId) return byId;
+  const marked = $$("[aria-label], [data-icon]", row).some((e) => POLL_WORDS.test(e.getAttribute("aria-label") || "")
+    || /poll/.test(e.getAttribute("data-icon") || ""));
+  return marked && $$("[role='checkbox'], [role='radio']", row).length >= 2 ? row : null;
+}
+
+function optionElements(card) {
+  // The poll's option elements: by test id, else its checkbox / radio controls.
+  const byId = $$(SELECTORS.pollOption, card);
+  return byId.length ? byId : $$("[role='checkbox'], [role='radio']", card);
+}
+
+function optionOf(element) {
+  // One option as {name, votes, voters}: the name and count parts when found by test id; else the option's words
+  // with a trailing number as its count. votes is null when WhatsApp shows none; voters is [] unless names are shown.
+  const namePart = $(SELECTORS.pollOptionName, element), countPart = $(SELECTORS.pollOptionCount, element);
+  const whole = plain(element);
+  const trailing = /^(.*?)\s+(\d{1,4})$/.exec(whole);
+  const name = namePart ? plain(namePart) : (trailing ? trailing[1] : whole);
+  const counted = countPart ? /\d+/.exec(text(countPart)) : (namePart ? null : trailing && [trailing[2]]);
+  const votersPart = $(SELECTORS.pollOptionVoters, element);
+  return { name: name.slice(0, 120), votes: counted ? Number(counted[0]) : null,
+           voters: votersPart ? plain(votersPart).split(/\s*,\s*/).filter(Boolean).slice(0, 200) : [] };
+}
+
+async function poll(group) {
+  // The newest poll among the messages drawn in this group: its question and options with their vote counts.
+  // {poll: null} when there is none (never a guess); an error when a poll is there but its options aren't read.
+  await openChat(group);
+  const row = messageRows().reverse().find((r) => pollCardOf(r));
+  if (!row) return { poll: null };
+  const card = pollCardOf(row);
+  const options = optionElements(card).map(optionOf).filter((o) => o.name);
+  if (!options.length) throw new Error("I found a poll but couldn't read its options");
+  const asked = $(SELECTORS.pollQuestion, card);
+  return { poll: { id: row.getAttribute("data-id") || "", question: asked ? plain(asked).slice(0, 200) : "", options } };
+}
+
+// ---------- members: the group info panel's member list (v1.46 part 8) ----------
+// NOT yet checked on the real page (R17). The panel is opened from the header and ALWAYS closed again by its own
+// close button (never Escape: in WhatsApp it closes the chat too). Names are returned only to the daemon, which
+// asked for a confirmed group; they are never written to a log.
+
+function infoButton() {
+  // The header's way to the group info: a button labelled "Group info" (English, Hindi), else the chat's title,
+  // which WhatsApp also opens the info from.
+  const header = $(SELECTORS.groupHeader);
+  if (!header) return null;
+  const labelled = $$("[role='button'], button", header).find((b) => {
+    const label = (b.getAttribute("aria-label") || b.getAttribute("title") || "").toLowerCase();
+    return INFO_WORDS.some((w) => label.includes(w));
+  });
+  return labelled || $(SELECTORS.chatTitle, header);
+}
+
+function closeButton(panel) {
+  // The panel's close button: by its test id or icon, else a button labelled "Close" / "बंद करें".
+  const byId = $(SELECTORS.infoClose, panel);
+  if (byId) return byId.closest("button, [role='button']") || byId;
+  return $$("button, [role='button']", panel).find((b) => ["close", "बंद करें"].includes(
+    (b.getAttribute("aria-label") || "").toLowerCase())) || null;
+}
+
+async function closeInfo() {
+  // Close the group info panel with its own button (a "view all" sub-view may need a second click). true when gone.
+  for (let i = 0; i < 3 && $(SELECTORS.infoPanel); i++) {
+    const button = closeButton($(SELECTORS.infoPanel));
+    if (!button) break;
+    click(button);
+    await until(() => !$(SELECTORS.infoPanel), 1500);
+  }
+  return !$(SELECTORS.infoPanel);
+}
+
+function memberRows(panel) {
+  // The member rows: by test id, else the panel's list items.
+  const byId = $$(SELECTORS.memberRow, panel);
+  return byId.length ? byId : $$("[role='listitem'], [role='row']", panel);
+}
+
+function memberName(row) {
+  // A member's name as shown: the name part when found by test id, else the row's first line.
+  const part = $(SELECTORS.memberName, row);
+  const first = text(row).replace(/(wds-)?ic-[a-z0-9-]+/g, " ").split("\n").map((l) => l.trim()).find(Boolean) || "";
+  return (part ? plain(part) : first).replace(/\s+/g, " ").trim().slice(0, 100);
+}
+
+async function openInfo() {
+  // Open the info panel unless it is already open; {panel, opened} (panel null when it never drew).
+  const already = $(SELECTORS.infoPanel);
+  if (already) return { panel: already, opened: false };
+  const button = infoButton();
+  if (!button) return { panel: null, opened: false };
+  click(button);
+  return { panel: await until(() => $(SELECTORS.infoPanel), 3000), opened: true };
+}
+
+async function members(group) {
+  // The group's member names (the owner's own row left out), then the panel closed again in every case.
+  await openChat(group);
+  let opened = false, result;
+  try {
+    const info = await openInfo();
+    opened = info.opened || !!info.panel;
+    if (!info.panel) throw new Error("I couldn't read the group's members");
+    // a long list ends with a "view all" row: opened once so the whole list is drawn
+    const more = $$("button, [role='button'], [role='listitem']", info.panel).find((e) =>
+      plain(e).length < 40 && VIEW_ALL_WORDS.test(plain(e)));
+    const first = memberRows(info.panel).length;
+    if (more) {
+      click(more);
+      await until(() => memberRows($(SELECTORS.infoPanel) || info.panel).length > first, 2000);
+    }
+    const rows = await until(() => memberRows($(SELECTORS.infoPanel) || info.panel).length, 3000);
+    if (!rows) throw new Error("I couldn't read the group's members");
+    const names = memberRows($(SELECTORS.infoPanel) || info.panel).map(memberName)
+      .filter((n) => n && !YOU_WORDS.includes(n.toLowerCase()));
+    const unique = [...new Map(names.map((n) => [key(n), n])).values()].slice(0, 1024);
+    result = { members: unique };
+    return result;
+  } finally {
+    // a panel that won't close is reported (the chat is closed after by handle()), never left silently
+    if (opened && !(await closeInfo()) && result) result.panel_left_open = true;
+  }
+}
+
+// ---------- the probe's part: structure only (probe.js calls them) ----------
+
+function pollProbe(rows) {
+  // Describe the newest poll's parts as structure (test ids, roles, icon words, counts; never its question, an option
+  // or a name) so the guesses in selectors.js can be checked on the real page.
+  const row = rows.slice().reverse().find((r) => pollCardOf(r));
+  if (!row) return { found: false };
+  const card = pollCardOf(row), options = optionElements(card);
+  return { found: true, card: shape(card), inside: insideOf(card), icons: icons(card),
+    byTestId: !!$(SELECTORS.pollCard, row), question: $(SELECTORS.pollQuestion, card) ? "by test id" : "none",
+    options: options.length, optionParts: options.slice(0, 4).map((o) => ({ shape: shape(o), icons: icons(o),
+      namePart: !!$(SELECTORS.pollOptionName, o), countPart: !!$(SELECTORS.pollOptionCount, o),
+      votersPart: !!$(SELECTORS.pollOptionVoters, o), parsedVotes: optionOf(o).votes !== null })) };
+}
+
+async function infoProbe() {
+  // Describe the group info panel and its member list as structure only (no names), opened and closed again.
+  const button = infoButton();
+  if (!button) return { button: null };
+  let opened = false;
+  try {
+    const info = await openInfo();
+    opened = info.opened;
+    if (!info.panel) return { button: shape(button), opened: false };
+    const rows = memberRows(info.panel), close = closeButton(info.panel);
+    return { button: shape(button), opened: true, panel: shape(info.panel), memberRows: rows.length,
+      byTestId: !!$(SELECTORS.memberRow, info.panel), rowParts: rows.slice(0, 3).map((r) => ({ shape: shape(r),
+        icons: icons(r), namePart: !!$(SELECTORS.memberName, r) })), viewAll: !!$$("button, [role='button'], [role='listitem']",
+        info.panel).find((e) => plain(e).length < 40 && VIEW_ALL_WORDS.test(plain(e))), close: close ? shape(close) : "" };
+  } finally {
+    if (opened) await closeInfo();
+  }
 }

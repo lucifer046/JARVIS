@@ -518,6 +518,12 @@ A community assistant for the WhatsApp groups you choose.
   reaction back. In an auto group a pure thanks or "noted" gets such a reaction instead of a reply, within the same
   limits as an auto reply (it still says afterwards what it did). If WhatsApp's reaction button can't be found,
   Jarvis says so and clicks nothing else.
+- *"what are the poll results in Tech Wing?"*, *"who hasn't voted?"*, *"who hasn't answered my question?"*: Jarvis
+  reads the group's newest poll (each option and its votes) and, to say who is silent, the group's member list from
+  its info panel, which it opens and closes again. *Who hasn't voted* needs WhatsApp to show who voted; if it doesn't,
+  Jarvis says so. *Who hasn't answered* looks at today's messages after your last message with a question mark. Nothing
+  is sent and nothing is asked. If the poll card or the member list can't be found on WhatsApp's page, Jarvis says
+  so and guesses nothing.
 - *"what did we decide about the fest budget?"*: Jarvis keeps a short note of what your groups decided (what, who,
   when) as it sorts new messages, for 90 days, and answers from those notes without opening WhatsApp. If nothing
   matches it says it found nothing. The same question asked in several groups ("what time is the meeting?") gets one

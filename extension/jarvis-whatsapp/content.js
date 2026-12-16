@@ -12,24 +12,23 @@
 // Built: health, probe, list_communities, list_groups, unread, read (part 3); open_group and close_chat (the
 // owner's "open X group" / "close this chat", community groups only, D116; every other command that opens a
 // chat closes it again afterwards, F237; closing a chat lives in closing.js); send lives in sending.js (part 5),
-// delete_own and edit_own in editing.js and react in extras.js, all loaded after this file into the same page
-// context. poll answers "not built yet". No fixed sleeps: every wait is for the page to show the expected state, with a time limit (Kayra L8).
+// delete_own and edit_own in editing.js and react, poll and members in extras.js, all loaded after this file into
+// the same page context. No fixed sleeps: every wait is for the page to show the expected state, with a time limit (Kayra L8).
 //
 // Works while WhatsApp is in the background: waits are re-checked whenever the page changes (a
 // MutationObserver, which Chrome keeps running for hidden windows), not on animation frames (Chrome pauses
 // those for a window you can't see; that froze the first group search). Scrolling a list still needs WhatsApp to
 // be drawn (F130): a hidden window gets no frames, so unread() then reads only the rows already drawn.
 
-/* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, MENU_WORDS, send, deleteOwn, editOwn, probeSend, probeKinds, lastOwn, react,
+/* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, MENU_WORDS, send, deleteOwn, editOwn, probeSend, probeKinds, lastOwn, react, poll, members,
    clearChatBox, whoAmI, mentionsOf, menuItems, closeMenu, selectModeButton, leaveSelectMode, probe, closeChat,
    leaveAsFound, listChats, setTestChat, beforeOpening, mustBeGroup */
 
-const GROUP_COMMANDS = ["read", "send", "react", "poll", "delete_own", "edit_own", "probe_send", "last_own",
+const GROUP_COMMANDS = ["read", "send", "react", "poll", "members", "delete_own", "edit_own", "probe_send", "last_own",
   "clear_box", "open_group"];
-const LATER = ["poll"];
 // F237: commands that open a chat only to do their work close it again, so a later message isn't marked read while
 // nobody looks and the group's unread badge (what real-time checks count) comes back. "open_group" stays open
-const LEAVE_AS_FOUND = ["read", "send", "react", "poll", "delete_own", "edit_own", "probe_send", "last_own", "clear_box"];
+const LEAVE_AS_FOUND = ["read", "send", "react", "poll", "members", "delete_own", "edit_own", "probe_send", "last_own", "clear_box"];
 const MAX_CHATS = 600;      // how many chats the list scan goes through at most
 const MAX_MESSAGES = 100;   // a read never returns more (whatsapp.md §6: 50-100)
 
@@ -96,6 +95,8 @@ async function run(cmd, args, allowed) {
     case "send": return send(String(args.group), String(args.text || ""), String(args.reply_to || ""), !!args.dry,
       Array.isArray(args.tags) ? args.tags.map(String).slice(0, 10) : []);
     case "react": return react(String(args.group), String(args.message || ""), String(args.emoji || ""), !!args.remove);
+    case "poll": return poll(String(args.group));
+    case "members": return members(String(args.group));
     case "probe_send": return probeSend(String(args.group));
     case "probe_kinds": return probeKinds();
     case "delete_own": return deleteOwn(String(args.group), String(args.message || ""), String(args.text || ""));
@@ -106,7 +107,6 @@ async function run(cmd, args, allowed) {
     case "open_group": await openChat(String(args.group)); return { open: String(args.group) };
     case "close_chat": return closeChat(allowed);
   }
-  if (LATER.includes(cmd)) throw new Error(`${cmd} isn't built yet (v1.19 part 5)`);
   throw new Error(`unknown command ${cmd}`);
 }
 
