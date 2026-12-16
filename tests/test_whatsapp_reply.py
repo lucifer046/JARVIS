@@ -14,7 +14,7 @@ from jarvis.actions import whatsapp as wa_actions
 from jarvis.actions.gate import Gate
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
-from jarvis.services import whatsapp, whatsapp_compose, whatsapp_direct, whatsapp_reply
+from jarvis.services import whatsapp, whatsapp_compose, whatsapp_direct, whatsapp_due, whatsapp_reply
 from jarvis.whatsapp import community
 
 EVENTS = "𝘌𝘷𝘦𝘯𝘵𝘴 𝘛𝘦𝘢𝘮 • 2026-27"
@@ -562,9 +562,9 @@ def test_watch_my_groups_switches_the_real_time_checks_too():
     # between 23:00 and 08:00); equal times = never quiet
     settings["limits"] = {**settings["limits"], "quiet_from": "00:00", "quiet_to": "00:00"}
     settings["periodic"] = {"enabled": False, "minutes": 5}
-    assert not whatsapp.realtime_due(conv, settings)  # the switch is off: no real-time look
+    assert not whatsapp_due.realtime_due(conv, settings)  # the switch is off: no real-time look
     settings["periodic"] = {"enabled": True, "minutes": 5}
-    assert whatsapp.realtime_due(conv, settings)
+    assert whatsapp_due.realtime_due(conv, settings)
 
     async def off():
         whatsapp_auto.AWAY["lines"] = ["Two messages need you."]

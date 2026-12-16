@@ -67,6 +67,7 @@ from jarvis.services import (
     screen_peek,
     speaking,
     whatsapp,
+    whatsapp_due,
     whatsapp_readback,
     whatsapp_reply,
 )
@@ -140,8 +141,8 @@ class Conversation:
                 logger.error("audio output did not start: %s", error)
                 self.speaker = None
         # WhatsApp checks by themselves (if on), auto groups watched as messages arrive (D131), a read-back (D299)
-        jobs = (speaking.publish_levels(self), self._housekeeping(), whatsapp.periodic_checks(self),
-                whatsapp.realtime_checks(self), whatsapp_readback.read_back_loop(self))
+        jobs = (speaking.publish_levels(self), self._housekeeping(), whatsapp_due.periodic_checks(self),
+                whatsapp_due.realtime_checks(self), whatsapp_readback.read_back_loop(self))
         self.tasks = [asyncio.create_task(job) for job in jobs]
         self.loop.run_in_executor(None, hands_desktop.apply_share_setting)  # the share rule follows your setting
         if config.get("voice.enabled"):  # real sound devices (tests run without): follow changes and sleep (D57)

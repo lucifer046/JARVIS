@@ -151,9 +151,9 @@ class WhatsAppCommands:
 
     async def cmd_whatsapp_dry_check(self, args: dict, origin: str) -> dict:
         """the whole check with nothing sent: the digest, what auto mode would send, what would be offered"""
-        from jarvis.services import whatsapp
+        from jarvis.services import whatsapp_due
 
-        return await whatsapp.dry_check(self.conv)
+        return await whatsapp_due.dry_check(self.conv)
 
     async def cmd_whatsapp_check(self, args: dict, origin: str) -> str:
         """group=… (optional) the WhatsApp digest (every group with news), or what's new in one group, and the offer

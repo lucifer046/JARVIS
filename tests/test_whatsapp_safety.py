@@ -16,7 +16,7 @@ from jarvis.actions import whatsapp as wa_actions
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.brain.claude import tools
-from jarvis.services import whatsapp, whatsapp_auto, whatsapp_reply
+from jarvis.services import whatsapp, whatsapp_auto, whatsapp_due, whatsapp_reply
 from jarvis.whatsapp import community
 from tests.test_whatsapp_reply import EVENTS, FakeLink, run
 
@@ -239,7 +239,7 @@ def test_the_dry_check_sends_nothing_even_when_auto_would(monkeypatch):
     class Conv:
         whatsapp = Link()
 
-    found = asyncio.run(whatsapp.dry_check(Conv()))
+    found = asyncio.run(whatsapp_due.dry_check(Conv()))
     assert found["auto"] == [{"group": "group 1", "draft": "Noted, thanks", "would_send": True, "why_not": ""}]
     assert [c for c, _ in Conv.whatsapp.asked if c != "me"] == ["unread", "read"] and not whatsapp_reply.active()
 
