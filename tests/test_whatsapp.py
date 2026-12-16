@@ -294,7 +294,8 @@ def test_a_request_goes_out_and_its_answer_comes_back():
     result, allowed, version = asyncio.run(scenario())
     assert result == {"cmd": "read"} and version == "0.1.19"
     assert allowed == {"community": "Demo Council", "communities": ["Demo Council"], "test": "",
-                       "groups": ["Tech Wing", "Events", "Announcements"]}
+                       "groups": ["Tech Wing", "Events", "Announcements"],
+                       "listed": ["Tech Wing", "Events", "Announcements"]}
 
 
 def test_nothing_leaves_for_a_group_outside_or_another_community():
@@ -601,7 +602,8 @@ def test_find_confirm_and_read_go_through_the_daemon(capsys):
             assert [g["mode"] for g in saved["result"]["groups"]] == ["read", "read"]
             await asyncio.sleep(0.05)
             assert served.allowed == {"community": "𝘋𝘦𝘮𝘰 𝘊𝘰𝘶𝘯𝘤𝘪𝘭", "communities": ["𝘋𝘦𝘮𝘰 𝘊𝘰𝘶𝘯𝘤𝘪𝘭"], "test": "",
-                                      "groups": ["Events", "Demo Council"]}
+                                      "groups": ["Events", "Demo Council"],
+                                      "listed": ["Events", "Demo Council"]}
             status, read = await call("whatsapp_read", {"group": "Events", "count": 5})
             assert read["result"]["messages"][0]["text"] == "hi"
             status, _ = await call("whatsapp_read", {"group": "Family"})

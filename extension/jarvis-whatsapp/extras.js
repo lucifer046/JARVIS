@@ -10,6 +10,11 @@
 //   members(group)                 the member names from the group info panel, then the panel closed: {members}
 //   pollProbe(rows), infoProbe()   for probe_send: the newest poll's parts and the info panel's member list
 //
+//   tidyChat(group, do, hours)     housekeeping on the chat's row through its menu (v1.46 part 10): do = mute | unmute |
+//                                  pin | unpin | archive | unarchive | read | unread; hours for mute (8, 168 or 0 =
+//                                  always). Answers {group, do, done}.
+//   rowMenuProbe(group)            for probe_send: describes the row's menu (structure only)
+//
 // Rules: the chat is opened through openChat() (the group-only guard); the message is found by its id, and nothing
 // is clicked unless the reaction button, the picker and the emoji in it were all found (R14: the real page's parts
 // are a guess, selectors.js says so). The picker is found as the buttons that are NEW after the reaction button is
@@ -17,7 +22,8 @@
 // that is already there is never clicked again. A window Jarvis opened is closed by clicking an empty part of the
 // message panel, never with Escape (in WhatsApp Escape also closes the chat). Nothing is picked by the probe.
 
-/* global SELECTORS, REACT_WORDS, REACTIONS, POLL_WORDS, INFO_WORDS, VIEW_ALL_WORDS, YOU_WORDS, openChat, findMessage,
+/* global menuItems, dialogs, cancelDialog, ROW_MENU_WORDS, MUTE_CHOICES, MUTE_CONFIRM, closeChat, findRow, typeInSearch,
+   rowInfo, SELECTORS, REACT_WORDS, REACTIONS, POLL_WORDS, INFO_WORDS, VIEW_ALL_WORDS, YOU_WORDS, openChat, findMessage,
    messageRows, until, click, hoverMessage, closeMenu, inPrivate, $, $$, text, plain, icons, shape, insideOf, key */
 
 const PICKER_WAIT_MS = 3000;  // the picker draws within this after the button is clicked
@@ -339,4 +345,134 @@ async function infoProbe() {
   } finally {
     if (opened) await closeInfo();
   }
+}
+
+// ---------- housekeeping: mute, pin, archive, mark read (v1.46 part 10, D313) ----------
+// NOT yet checked on the real page (R17): the row's menu button, its items (found by their words, English only) and the
+// marks a row shows are a first guess (selectors.js). The owner's own view only: nothing others can see changes. The
+// chat is opened first (the group-only guard of openChat), closed again, and its row is the one acted on; a missing
+// menu or item is a clear error and nothing is clicked. Every action is checked on the row afterwards.
+
+const OPPOSITE = { mute: "unmute", unmute: "mute", pin: "unpin", unpin: "pin", archive: "unarchive",
+  unarchive: "archive", read: "unread", unread: "read" };
+const ALREADY = { mute: "muted", unmute: "not muted", pin: "pinned", unpin: "not pinned", archive: "archived",
+  unarchive: "not archived", unread: "marked unread" };  // what the chat already is when the menu offers the opposite
+
+function listRow(name) {
+  // The chat-list row with exactly this name (not a search result), or null.
+  return $$(SELECTORS.chatRow).find((r) => rowInfo(r).name === name) || null;
+}
+
+function rowMenuItem(doing) {
+  // One item of the open row menu, by its exact words (icon words taken out), or null.
+  return menuItems().find((item) => ROW_MENU_WORDS[doing].includes(plain(item).toLowerCase())) || null;
+}
+
+function rowMenuOpen() {
+  // Is the open menu a chat row's (it holds one of the eight items)? Never a message's or the chat's own menu.
+  return menuItems().length > 0 && Object.keys(ROW_MENU_WORDS).some((d) => rowMenuItem(d));
+}
+
+async function openRowMenu(row) {
+  // Open the row's menu: hover the row, then click its menu button (drawn on hover). True when a row menu is open.
+  for (const type of ["mouseover", "mouseenter", "mousemove"]) {
+    row.dispatchEvent(new MouseEvent(type, { bubbles: true, view: window }));
+  }
+  const button = await until(() => $(SELECTORS.rowMenuButton, row), 1500);
+  if (!button) return false;
+  click(button.closest("button, [role='button']") || button);
+  return !!(await until(rowMenuOpen, 2000));
+}
+
+async function closeRowMenu() {
+  // Close an open row menu by clicking the empty chat list (never Escape, and never a row).
+  const scroller = $(SELECTORS.chatListScroller);
+  if (scroller && menuItems().length) click(scroller);
+  await until(() => menuItems().length === 0, 1500);
+}
+
+function rowShows(name, doing) {
+  // Does the row now show the result of `doing`? (the postcondition; the row is found again, WhatsApp redraws it)
+  const row = listRow(name);
+  const mark = { mute: [SELECTORS.rowMuted, true], unmute: [SELECTORS.rowMuted, false],
+    pin: [SELECTORS.rowPinned, true], unpin: [SELECTORS.rowPinned, false] }[doing];
+  if (mark) return !!row && !!$(mark[0], row) === mark[1];
+  if (doing === "read") return !!row && rowInfo(row).unread === 0;
+  if (doing === "unread") return !!row && rowInfo(row).unread > 0;
+  if (doing === "archive") return !row;  // an archived chat leaves the list
+  return !!row;  // unarchive: it is in the list again
+}
+
+async function chooseMute(hours) {
+  // The mute window: choose how long, then press its Mute button. Throws, with the window closed by its Cancel,
+  // when a part isn't found.
+  const words = MUTE_CHOICES[hours];
+  const window_ = await until(() => dialogs()[0], 3000);
+  const choice = window_ && $$("[role='radio'], [role='button'], button, label", window_)
+    .find((e) => words.includes(plain(e).toLowerCase()));
+  const confirm = window_ && $$("button, [role='button']", window_)
+    .find((b) => MUTE_CONFIRM.includes(plain(b).toLowerCase()));
+  if (!choice || !confirm) {
+    if (window_) cancelDialog();
+    throw new Error("I couldn't find WhatsApp's mute window or its choices");
+  }
+  click(choice);
+  click(confirm);
+}
+
+async function tidyChat(group, doing, hours) {
+  // Do one housekeeping action on this group's chat row and check the row shows it. Throws, having changed nothing,
+  // when the row, its menu or the item isn't found, or the chat is already as asked.
+  if (!ROW_MENU_WORDS[doing]) throw new Error("I don't know that chat action");
+  if (doing === "mute" && !(hours in MUTE_CHOICES)) throw new Error("WhatsApp mutes for 8 hours, 1 week or always");
+  // 1. the guard: the chat is opened (exactly one row of that name, and a group), then closed so its row can be used
+  await openChat(group);
+  await closeChat({ groups: [group] });
+  // 2. its row: in the list, or (an archived chat) among the search results
+  let row = listRow(group), searched = false;
+  if (!row) {
+    typeInSearch(group);
+    searched = true;
+    row = await until(() => findRow(group), 4000);
+  }
+  let already = false;
+  try {
+    if (!row) throw new Error("I can't find that chat's row in WhatsApp's list");
+    if (!(await openRowMenu(row))) throw new Error("I couldn't open the chat's menu in WhatsApp");
+    // 3. the item; its opposite shown instead means the chat is already as asked (read: opening it just did that)
+    const item = rowMenuItem(doing);
+    if (!item) {
+      const opposite = !!rowMenuItem(OPPOSITE[doing]);
+      if (!opposite) throw new Error("I couldn't find that item in the chat's menu");
+      if (doing !== "read") throw new Error("that chat is already " + ALREADY[doing]);
+      already = true;
+    } else {
+      click(item);
+      if (doing === "mute") await chooseMute(hours);
+    }
+  } finally {
+    if (searched) typeInSearch("");
+    await closeRowMenu();
+  }
+  // 4. the postcondition, on the row as drawn now
+  if (!(await until(() => rowShows(group, doing), 5000))) {
+    throw new Error("I clicked it but can't see the change on the chat's row");
+  }
+  return already ? { group, do: doing, done: true, already: true } : { group, do: doing, done: true };
+}
+
+async function rowMenuProbe(group) {
+  // Describe the chat row's menu as structure only (the button's shape, how many items, which of the eight actions
+  // were found, each item's icon words; never a chat's name or words): opened, listed and closed, nothing picked.
+  const row = listRow(group);
+  if (!row) return { row: false };
+  const opened = await openRowMenu(row);
+  const found = {};
+  for (const doing of Object.keys(ROW_MENU_WORDS)) found[doing] = !!rowMenuItem(doing);
+  const button = $(SELECTORS.rowMenuButton, row);
+  const result = { row: true, button: button ? shape(button) : "", opened, items: menuItems().length, found,
+    itemParts: menuItems().slice(0, 10).map((i) => ({ shape: shape(i), icons: icons(i) })),
+    marks: { muted: !!$(SELECTORS.rowMuted, row), pinned: !!$(SELECTORS.rowPinned, row) } };
+  await closeRowMenu();
+  return result;
 }

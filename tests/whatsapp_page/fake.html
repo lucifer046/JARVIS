@@ -17,7 +17,12 @@
      the clicks on the panel's close button). Their shapes are a guess: not checked yet (R17).
      v1.46 part 7 (D313): a message has a "React" button; it opens a small picker of emojis (the one already chosen is
      aria-pressed, and choosing it again removes the reaction, as WhatsApp does); the chosen emoji shows under the
-     message (window.fakeNoReact: no button at all; window.fakePickerNoState: the picker doesn't mark the chosen emoji; m.others: other people's reactions, shown with counts). Its shapes are a guess: the real page is not checked yet (R14). -->
+     message (window.fakeNoReact: no button at all; window.fakePickerNoState: the picker doesn't mark the chosen emoji; m.others: other people's reactions, shown with counts). Its shapes are a guess: the real page is not checked yet (R14).
+     v1.46 part 10 (D313): every chat row has a menu button; its menu offers Mute / Unmute notifications (mute asks how
+     long in a small window), Pin / Unpin chat, Archive / Unarchive chat and Mark as read / Mark as unread, by the
+     chat's state (muted, pinned, archived, markedUnread). An archived chat is not in the list, only in the search
+     results. window.fakeNoRowMenu: no menu button; window.fakeMenuBroken: the items do nothing;
+     window.fakeMissingItem: the menu lacks the item with these words. Their shapes are a guess (R17). -->
 <html>
 <head>
 <meta charset="utf-8">
@@ -87,9 +92,13 @@ function fakeRow(name) {
   el.innerHTML = `<div data-testid="cell-frame-container">
       ${chat.community ? `<span data-testid="subgroup-identity" title="${chat.community}">${chat.community}</span>` : ""}
       <div data-testid="cell-frame-title"><span title="${name}" dir="auto">${name}</span></div>
-      ${chat.unread ? `<span data-testid="icon-unread-count">${chat.unread}</span>` : ""}
-      <span data-testid="chat-list-timestamp">10:00</span></div>`;
+      ${chat.unread || chat.markedUnread ? `<span data-testid="icon-unread-count">${chat.unread || ""}</span>` : ""}
+      ${chat.muted ? `<span data-icon="muted"></span>` : ""}${chat.pinned ? `<span data-icon="pinned"></span>` : ""}
+      <span data-testid="chat-list-timestamp">10:00</span>
+      ${window.fakeNoRowMenu ? "" : `<button data-testid="chat-row-menu" aria-label="Menu"><span>ic-chevron-down-menu</span></button>`}</div>`;
   el.addEventListener("click", () => fakeOpen(name));
+  const menuButton = q("[data-testid='chat-row-menu']", el);
+  if (menuButton) menuButton.addEventListener("click", (e) => { e.stopPropagation(); fakeRowMenu(name); });
   return el;
 }
 
@@ -140,7 +149,9 @@ function fakeDraw() {
   // the "Groups" filter leaves only the groups; the others (in this fake) show every chat. window.fakeFilterBroken:
   // the button turns on but the list is not filtered
   const groupsOnly = fakeFilter === "Groups" && !window.fakeFilterBroken;
-  const shown = Object.keys(CHATS).filter((name) => !groupsOnly || CHATS[name].kind === "group");
+  // an archived chat is left out of the list; a search finds it too
+  const found = (name) => !CHATS[name].archived || (window.fakeQuery && name.toLowerCase().includes(window.fakeQuery));
+  const shown = Object.keys(CHATS).filter((name) => found(name) && (!groupsOnly || CHATS[name].kind === "group"));
   shown.concat(window.fakeTwins.filter((name) => shown.includes(name))).forEach((name) => list.appendChild(fakeRow(name)));
   const main = q("[data-main]");
   if (!openName) { main.style.display = "none"; main.removeAttribute("id"); fakeCloseInfo(); return; }
@@ -228,6 +239,51 @@ function fakeReactPicker(m) {
     el.remove();
     fakeDraw();
   }));
+  document.body.appendChild(el);
+}
+
+function fakeRowMenu(name) {
+  // A chat row's menu (drawn at the page's top level): its items follow the chat's state.
+  fakeCloseMenu();
+  const chat = CHATS[name];
+  const items = [chat.archived ? "Unarchive chat" : "Archive chat", chat.muted ? "Unmute notifications" : "Mute notifications",
+    chat.pinned ? "Unpin chat" : "Pin chat", chat.unread || chat.markedUnread ? "Mark as read" : "Mark as unread", "Delete chat"]
+    .filter((w) => w !== window.fakeMissingItem);
+  const el = document.createElement("div");
+  el.setAttribute("role", "application");
+  el.id = "menu";
+  el.innerHTML = items.map((w) => `<li role="menuitem">${w}</li>`).join("");
+  el.querySelectorAll("li").forEach((li) => li.addEventListener("click", () => {
+    fakeCloseMenu();
+    const word = li.textContent;
+    if (window.fakeMenuBroken || word === "Delete chat") return;
+    if (word === "Mute notifications") return fakeMuteDialog(name);
+    if (word === "Unmute notifications") chat.muted = "";
+    if (word === "Pin chat") chat.pinned = true;
+    if (word === "Unpin chat") chat.pinned = false;
+    if (word === "Archive chat") { chat.archived = true; if (openName === name) openName = ""; }
+    if (word === "Unarchive chat") chat.archived = false;
+    if (word === "Mark as read") { chat.unread = 0; chat.markedUnread = false; }
+    if (word === "Mark as unread") chat.markedUnread = true;
+    fakeDraw();
+  }));
+  document.body.appendChild(el);
+}
+
+function fakeMuteDialog(name) {
+  // "Mute notifications": how long (a choice), then the Mute button; Cancel changes nothing.
+  const el = document.createElement("div");
+  el.setAttribute("role", "dialog");
+  el.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,.4)";
+  el.innerHTML = ["8 hours", "1 week", "Always"].map((w, i) => `<div role="radio" aria-checked="${i === 0}">${w}</div>`).join("") +
+    `<button id="mute-ok">Mute</button><button>Cancel</button>`;
+  el.querySelectorAll("[role='radio']").forEach((r) => r.addEventListener("click", () =>
+    el.querySelectorAll("[role='radio']").forEach((o) => o.setAttribute("aria-checked", String(o === r)))));
+  q("#mute-ok", el).onclick = () => {
+    CHATS[name].muted = q("[aria-checked='true']", el).textContent;
+    el.remove(); fakeDraw();
+  };
+  el.querySelectorAll("button")[1].onclick = () => el.remove();
   document.body.appendChild(el);
 }
 
@@ -356,6 +412,8 @@ document.querySelectorAll("[data-testid='filter-button'] button").forEach((butto
 // the search box filters the list (rows are found by their title, as on the real page)
 q("input").addEventListener("input", (e) => {
   const q = e.target.value.toLowerCase();
+  window.fakeQuery = q;
+  fakeDraw();
   document.querySelectorAll("[role='row']").forEach((r) => {
     r.style.display = !q || r.textContent.toLowerCase().includes(q) ? "" : "none";
   });

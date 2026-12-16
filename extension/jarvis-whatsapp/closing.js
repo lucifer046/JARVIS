@@ -97,7 +97,7 @@ async function leaveAsFound(before, allowed) {
   // after a search the cursor is still in the search box, where Escape only clears the search
   const active = document.activeElement;
   if (active && active.matches && active.matches(SELECTORS.search)) active.blur();
-  const inside = { ...allowed, groups: ((allowed && allowed.groups) || []).concat(allowed && allowed.test || []) };
+  const inside = { ...allowed, groups: ((allowed && allowed.groups) || []).concat(allowed && allowed.test || [], allowed && allowed.listed || []) };
   try {
     const closed = await closeChat(inside);
     return closed.closed ? "" : closed.why;

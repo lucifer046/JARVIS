@@ -304,9 +304,9 @@ def _unjoin(said: list[str], words: list[str]) -> list[str]:
     return out
 
 
-def find_groups(settings: dict, spoken: str) -> list[str]:
-    """Confirmed groups (not off) that the spoken words name. Used to pick a group by voice; the boundary itself
-    is check_target(). In order, the first that finds anything wins:
+def find_groups(settings: dict, spoken: str, include_off: bool = False) -> list[str]:
+    """Confirmed groups (not off, unless include_off) that the spoken words name. Used to pick a group by voice;
+    the boundary itself is check_target(). In order, the first that finds anything wins:
       1. exact (same key: font, spacing and punctuation don't matter)
       2. every spoken word is in the name, any order, filler ignored ("press relations and alumni group"
          -> "Press Relations & Alumni Core Team • 2026-27"); or the old way, the key inside the name's key;
@@ -316,7 +316,7 @@ def find_groups(settings: dict, spoken: str) -> list[str]:
          personal coordinators" -> "All Zonal Coordinators"; the speech engine swapped a whole word)
     The caller takes exactly one match and asks "which one?" for several: never a guess between two."""
     wanted = key(spoken)
-    names = [g["name"] for g in settings["groups"] if g["mode"] != "off"]
+    names = [g["name"] for g in settings["groups"] if include_off or g["mode"] != "off"]
     if not wanted:
         return []
     exact = [n for n in names if key(n) == wanted]

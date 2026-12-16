@@ -20,7 +20,7 @@
 // those for a window you can't see; that froze the first group search). Scrolling a list still needs WhatsApp to
 // be drawn (F130): a hidden window gets no frames, so unread() then reads only the rows already drawn.
 
-/* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, MENU_WORDS, send, deleteOwn, editOwn, probeSend, probeKinds, lastOwn, react, poll, members,
+/* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, MENU_WORDS, send, deleteOwn, editOwn, probeSend, probeKinds, lastOwn, react, tidyChat, poll, members,
    clearChatBox, whoAmI, mentionsOf, menuItems, closeMenu, selectModeButton, leaveSelectMode, probe, closeChat,
    leaveAsFound, listChats, setTestChat, beforeOpening, mustBeGroup */
 
@@ -28,7 +28,10 @@ const GROUP_COMMANDS = ["read", "send", "react", "poll", "members", "delete_own"
   "clear_box", "open_group"];
 // F237: commands that open a chat only to do their work close it again, so a later message isn't marked read while
 // nobody looks and the group's unread badge (what real-time checks count) comes back. "open_group" stays open
-const LEAVE_AS_FOUND = ["read", "send", "react", "poll", "members", "delete_own", "edit_own", "probe_send", "last_own", "clear_box"];
+const LEAVE_AS_FOUND = ["read", "send", "react", "chat", "poll", "members", "delete_own", "edit_own", "probe_send", "last_own", "clear_box"];
+// v1.46 part 10: commands that name a confirmed group of any mode (a switched-off one too: it is how an archived group
+// is brought back); the daemon sends `allowed.listed`, the whole confirmed list
+const LISTED_COMMANDS = ["chat"];
 const MAX_CHATS = 600;      // how many chats the list scan goes through at most
 const MAX_MESSAGES = 100;   // a read never returns more (whatsapp.md §6: 50-100)
 
@@ -51,6 +54,9 @@ async function handle({ cmd, args, allowed }) {
     if (!allowed || !((allowed.groups || []).includes(group) || isTest)) {
       throw new Error("that chat isn't one of your chats");
     }
+  }
+  if (LISTED_COMMANDS.includes(cmd) && !((allowed && allowed.listed) || []).includes(String(args.group || ""))) {
+    throw new Error("that chat isn't one of your chats");
   }
   setTestChat(allowed); // the test chat is the one chat openChat() doesn't need to be a group (chats.js)
   // 2. the page must be ready for anything but health and the probes (they must also see a page in an odd state,
@@ -95,6 +101,7 @@ async function run(cmd, args, allowed) {
     case "send": return send(String(args.group), String(args.text || ""), String(args.reply_to || ""), !!args.dry,
       Array.isArray(args.tags) ? args.tags.map(String).slice(0, 10) : []);
     case "react": return react(String(args.group), String(args.message || ""), String(args.emoji || ""), !!args.remove);
+    case "chat": return tidyChat(String(args.group), String(args.do || ""), Number(args.hours));
     case "poll": return poll(String(args.group));
     case "members": return members(String(args.group));
     case "probe_send": return probeSend(String(args.group));

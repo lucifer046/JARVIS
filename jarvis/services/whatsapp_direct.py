@@ -256,6 +256,29 @@ async def react(conv, given: dict, groups: list[dict], origin: str) -> tuple[str
     return orchestrator.tool_result([await conv.gate.submit(action)])
 
 
+# ---------- housekeeping on a chat row (Claude's op chat, D313) ----------
+
+async def housekeeping(conv, given: dict, origin: str) -> tuple[str, bool]:
+    """Claude's op chat ("mute Events Team for a week", "pin it", "archive it", "mark it unread"): one confirmed
+    group, any mode (a switched-off group is how an archived one is brought back), one of the eight `do` words. The
+    gate runs it (a `change`: no question at the usual levels) and its refusal, such as the archive rule, comes back
+    in words. Returns (text for Claude, is_error)."""
+    do = str(given.get("do") or "").lower()
+    kind = next((k for k, (on, off) in whatsapp_chat.HOUSEKEEPING.items() if do in (on, off)), "")
+    if not kind:
+        return "NOT DONE: do must be one of mute, unmute, pin, unpin, archive, unarchive, read or unread.", True
+    settings = community.load()
+    spoken = str(given.get("group") or "")
+    named = community.find_groups(settings, spoken, include_off=True) if spoken else []
+    if len(named) != 1:
+        found = ", ".join(spoken_name(n) for n in named)
+        return ("NOT DONE: ask the user: " + (f"Which group: {found}?" if named else "Which group?")), True
+    args = {"group": named[0], "on": do == whatsapp_chat.HOUSEKEEPING[kind][0]}
+    if do == "mute" and given.get("hours") not in (None, ""):
+        args["hours"] = int(given["hours"]) if str(given["hours"]).lstrip("-").isdigit() else given["hours"]
+    return orchestrator.tool_result([await conv.gate.submit(Action(f"whatsapp.{kind}", args, origin))])
+
+
 # ---------- "undo that" ----------
 
 async def undo_send(conv, origin: str) -> bool:

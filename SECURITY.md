@@ -72,6 +72,10 @@ attacker could do with it. You will get an answer as soon as possible, and the f
 - **A reaction is asked like a message.** Jarvis reacts to a WhatsApp message only with one of six fixed emoji, only in a
   group you confirmed, and asks first, like a send. Auto mode reacts by itself only for a pure thanks, under every limit
   an auto reply has.
+- **Mute, pin, archive and mark read touch only your own view.** They work on a group you confirmed (switched off or
+  not: that is how an archived group is brought back), checked by Jarvis and again by the extension, which also checks
+  the chat it opens is a group. They never read or send anything, they follow the safety level like any change, and a
+  group Jarvis checks is refused for archiving, because the list scan would stop seeing it.
 - **A WhatsApp message that goes later goes on one earlier yes, to exactly those words.** When you schedule it, Jarvis reads
   back the words, the group and the time and asks; at the time it sends only if the group is still one you confirmed
   and not switched off, the words are unchanged, and it is not an announcements group (that one asks again). If the PC

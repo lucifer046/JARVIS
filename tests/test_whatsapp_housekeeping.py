@@ -1,0 +1,132 @@
+"""Housekeeping on a WhatsApp chat (v1.46 part 10, D313): mute, pin, archive and mark read through the gate, each with
+an undo, the archive rule (a checked group is never archived) and the boundary.
+
+Every name is made up. The extension is replaced by ChatLink; nothing touches WhatsApp or the real ~/.jarvis.
+"""
+
+import asyncio
+
+import pytest
+
+from jarvis.actions import registry
+from jarvis.actions import whatsapp as wa_actions
+from jarvis.actions.registry import Action
+from jarvis.core import config
+from jarvis.whatsapp import channel, community
+from tests.test_whatsapp_reply import EVENTS, Conv, FakeLink
+
+
+class ChatLink(FakeLink):
+    """The extension: answers `chat` like the real one (and records it)."""
+
+    async def request(self, cmd, args=None, timeout=0, test=False):
+        if cmd == "chat":
+            self.asked.append((cmd, dict(args or {})))
+            return {"group": args["group"], "do": args["do"], "done": True}
+        return await super().request(cmd, args, timeout, test)
+
+
+@pytest.fixture(autouse=True)
+def fresh_state():
+    """Demo community with two groups in `read`; the safety level at free (a `change` action runs at once)."""
+    community.confirm("Demo Council", [{"name": EVENTS}, {"name": "Tech Wing"}])
+    config.set_value("safety.level", "free")
+
+
+def go(steps):
+    """Run an async test body with a ChatLink wired into the WhatsApp actions."""
+    async def body():
+        conv, link = Conv(), ChatLink()
+        wa_actions.use(link, asyncio.get_running_loop())
+        await steps(conv, link)
+    return asyncio.run(body())
+
+
+def test_the_four_specs_are_change_with_an_undo():
+    for kind in ("whatsapp.mute", "whatsapp.pin", "whatsapp.archive", "whatsapp.mark_read"):
+        spec = registry.get(kind)
+        assert spec.risk == "change" and spec.undo is not None, kind
+
+
+def test_archive_refused_while_the_group_is_checked():
+    """A group in read, draft or auto mode is never archived (the chat list scan doesn't see archived chats, so the
+    checks would stop silently); switched off, it is."""
+    async def steps(conv, link):
+        for mode in ("read", "draft", "auto"):
+            community.set_mode(EVENTS, mode)
+            outcome = await conv.gate.submit(Action("whatsapp.archive", {"group": EVENTS, "on": True}, "voice"))
+            assert outcome.status == "failed", outcome
+            assert "Switch Events Team off first: I can't check an archived group" in outcome.message, outcome
+        assert not link.asked
+        community.set_mode(EVENTS, "off")
+        outcome = await conv.gate.submit(Action("whatsapp.archive", {"group": EVENTS, "on": True}, "voice"))
+        assert outcome.status == "done", outcome
+        assert link.asked == [("chat", {"group": EVENTS, "do": "archive"})]
+        # bringing it back is never refused, whatever its mode
+        community.set_mode(EVENTS, "read")
+        outcome = await conv.gate.submit(Action("whatsapp.archive", {"group": EVENTS, "on": False}, "voice"))
+        assert outcome.status == "done" and link.asked[-1][1]["do"] == "unarchive", outcome
+
+    go(steps)
+
+
+def test_undo_after_mute_unmutes():
+    """"Undo that" after a mute asks the extension to unmute; each of the four undoes its own kind."""
+    async def steps(conv, link):
+        outcome = await conv.gate.submit(Action("whatsapp.mute", {"group": EVENTS, "on": True, "hours": 8}, "voice"))
+        assert outcome.status == "done" and not conv.gate.pending, outcome
+        assert link.asked[-1] == ("chat", {"group": EVENTS, "do": "mute", "hours": 8})
+        assert await conv.gate.undo()
+        assert link.asked[-1] == ("chat", {"group": EVENTS, "do": "unmute"})
+        for kind, on, then in (("pin", True, "unpin"), ("mark_read", False, "read")):
+            await conv.gate.submit(Action(f"whatsapp.{kind}", {"group": EVENTS, "on": on}, "voice"))
+            assert await conv.gate.undo()
+            assert link.asked[-1][1]["do"] == then, kind
+        community.set_mode(EVENTS, "off")
+        await conv.gate.submit(Action("whatsapp.archive", {"group": EVENTS, "on": True}, "voice"))
+        assert await conv.gate.undo()
+        assert link.asked[-1][1]["do"] == "unarchive"
+
+    go(steps)
+
+
+def test_housekeeping_outside_the_boundary_is_refused():
+    """A chat that is not confirmed never reaches the extension (the gate's check, and the channel's own), and a
+    confirmed group that is switched off still counts as inside (that is how it is archived and brought back)."""
+    async def steps(conv, link):
+        for kind in ("mute", "pin", "archive", "mark_read"):
+            outcome = await conv.gate.submit(Action(f"whatsapp.{kind}", {"group": "Family", "on": True}, "voice"))
+            assert outcome.status == "failed" and "isn't one of your chats" in outcome.message, (kind, outcome)
+        assert not link.asked
+        wrong = await conv.gate.submit(Action("whatsapp.mute", {"group": EVENTS, "on": True, "hours": 3}, "voice"))
+        assert wrong.status == "failed" and "8 hours, 1 week or always" in wrong.message, wrong
+        community.set_mode("Tech Wing", "off")
+        outcome = await conv.gate.submit(Action("whatsapp.pin", {"group": "Tech Wing", "on": True}, "voice"))
+        assert outcome.status == "done", outcome
+        with pytest.raises(community.Outside):
+            await channel.Channel().request("chat", {"group": "Family", "do": "pin"})
+        with pytest.raises(community.Outside):  # a group name that is only a look-alike
+            await channel.Channel().request("chat", {"group": EVENTS + " ", "do": "pin"})
+
+    go(steps)
+
+
+def test_claudes_op_chat_finds_the_group_and_says_a_refusal():
+    """Claude's op chat names a group by words (a switched-off one too), maps `do` to the right action, and the
+    archive rule's words come back for Claude to say; an unknown `do` or an unknown group does nothing."""
+    from jarvis.services import whatsapp_direct
+
+    async def steps(conv, link):
+        text, failed = await whatsapp_direct.housekeeping(conv, {"group": "events team", "do": "archive"}, "claude")
+        assert failed and "Switch Events Team off first" in text, text
+        community.set_mode(EVENTS, "off")
+        text, failed = await whatsapp_direct.housekeeping(conv, {"group": "events team", "do": "archive"}, "claude")
+        assert not failed and link.asked == [("chat", {"group": EVENTS, "do": "archive"})], (text, link.asked)
+        text, failed = await whatsapp_direct.housekeeping(conv, {"group": "events team", "do": "unmute"}, "claude")
+        assert not failed and link.asked[-1][1]["do"] == "unmute", text
+        for bad in ({"group": "events team", "do": "delete"}, {"group": "nobody", "do": "pin"}):
+            _, failed = await whatsapp_direct.housekeeping(conv, bad, "claude")
+            assert failed
+        assert len(link.asked) == 2
+
+    go(steps)

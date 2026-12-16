@@ -239,9 +239,9 @@ async def tool(conv, given: dict) -> tuple[str, bool]:
     if op == "later":  # D313: what is scheduled, cancel it, or send a missed one now
         return await whatsapp_later.tool(conv, given, orchestrator.answering() or "claude")
     if op not in ("check", "summary", "refresh", "send", "react", "delete", "edit", "open", "close", "links",
-                  "poll", "unanswered"):
+                  "poll", "unanswered", "chat"):
         return (f"unknown op {op!r}: use check, summary, refresh, sent, stop, later, decisions, poll, unanswered, "
-                "send, react, delete, edit, open, close or links"), True
+                "send, react, chat, delete, edit, open, close or links"), True
     try:
         _ready(conv)  # say at once what is missing, instead of after a wait
     except (LookupError, Unavailable) as error:
@@ -252,6 +252,8 @@ async def tool(conv, given: dict) -> tuple[str, bool]:
         return await whatsapp_direct.direct(conv, given, LAST.get("groups") or [], orchestrator.answering() or "claude")
     if op == "react":  # D313: an emoji on one message, asked first like a send
         return await whatsapp_direct.react(conv, given, LAST.get("groups") or [], orchestrator.answering() or "claude")
+    if op == "chat":  # D313: mute, pin, archive or mark read one group's chat row (the owner's own view)
+        return await whatsapp_direct.housekeeping(conv, given, orchestrator.answering() or "claude")
     if op == "delete":  # Jarvis's own last send (in that group): the daemon finds it, the gate asks
         return await whatsapp_direct.delete_last(conv, given, orchestrator.answering() or "claude")
     if op == "edit":  # F141: the owner's newest message there, changed in place with WhatsApp's Edit (asked first)

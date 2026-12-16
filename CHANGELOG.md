@@ -17,6 +17,11 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
   like a message, and *"undo that"* takes it back. In an auto group a pure thanks or "noted" is answered with a
   reaction instead of a reply, within the same limits. The reaction button on WhatsApp's page has not been checked
   yet: if it can't be found, Jarvis says so and does nothing.
+- **WhatsApp: mute, pin, archive and mark read** (*"mute Events Team for a week"*, *"pin Tech Wing"*, *"archive Study
+  Circle"*, *"mark Events Team as unread"*): done through the chat's own menu and checked on its row; only your own view
+  changes, so it follows your safety level, and *"undo that"* reverses it. A group Jarvis checks is never archived
+  (*"Switch it off first: I can't check an archived group"*). WhatsApp's chat menu has not been checked yet: if a part
+  can't be found Jarvis says so and does nothing.
 - **WhatsApp: poll results and who hasn't answered** (*"what are the poll results in Tech Wing?"*, *"who hasn't
   voted?"*, *"who hasn't answered my question?"*): Jarvis reads the group's newest poll (options and vote counts) and
   its member list, and says who hasn't voted, or who wrote nothing since your last question today. Nothing is asked

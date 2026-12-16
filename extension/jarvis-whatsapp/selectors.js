@@ -88,6 +88,13 @@ const SELECTORS = {
   infoClose: "[data-testid='btn-closer-drawer'], [data-testid='drawer-close'], [data-icon='x'], [data-icon='close']",
   memberRow: "[data-testid='group-info-participant'], [data-testid='participant-row'], [data-testid='list-item-participant']",
   memberName: "[data-testid='participant-name'], [data-testid='cell-frame-title']",
+  // v1.46 part 10 (housekeeping, D313). NOT yet checked on the real page: nobody has probed a chat row's menu, so these
+  // are a first guess (test ids, then icon words). The menu's items are found by their words (ROW_MENU_WORDS). Confirm
+  // with `python usertests/whatsapp.py --test-probe`, which describes the row's menu (structure only), then fix them.
+  rowMenuButton: "[data-testid='chat-row-menu'], [data-testid='icon-chevron-down-menu'], [data-icon='chevron-down-menu'], " +
+    "[data-icon='down']",
+  rowMuted: "[data-icon='muted'], [data-testid='icon-muted'], [data-icon='muted-refreshed']",
+  rowPinned: "[data-icon='pinned'], [data-icon='pinned2'], [data-testid='icon-pinned'], [data-icon='pinned-refreshed']",
 };
 
 // what health() must find while logged in (the open-chat parts only once a chat is open)
@@ -120,6 +127,17 @@ const INFO_WORDS = ["group info", "ग्रुप की जानकारी"
 const VIEW_ALL_WORDS = /view all|see all|सभी देखें/i;
 // eslint-disable-next-line no-unused-vars
 const YOU_WORDS = ["you", "आप"];
+
+// v1.46 part 10: the words of a chat row's menu items (English only until the real menu is probed: a missing item is
+// a clear error, never a guess), how long a mute lasts (hours -> the choice's words; 0 = always) and its confirm button.
+// eslint-disable-next-line no-unused-vars
+const ROW_MENU_WORDS = { mute: ["mute notifications"], unmute: ["unmute notifications"], pin: ["pin chat"],
+  unpin: ["unpin chat"], archive: ["archive chat"], unarchive: ["unarchive chat"], read: ["mark as read"],
+  unread: ["mark as unread"] };
+// eslint-disable-next-line no-unused-vars
+const MUTE_CHOICES = { 8: ["8 hours"], 168: ["1 week"], 0: ["always"] };
+// eslint-disable-next-line no-unused-vars
+const MUTE_CONFIRM = ["mute"];
 
 // the words WhatsApp shows when an item can't be found by its id or icon: English and Hindi, matched exactly
 // eslint-disable-next-line no-unused-vars
