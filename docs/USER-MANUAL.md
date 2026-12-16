@@ -532,6 +532,15 @@ A community assistant for the WhatsApp groups you choose.
   Jarvis says so. *Who hasn't answered* looks at today's messages after your last message with a question mark. Nothing
   is sent and nothing is asked. If the poll card or the member list can't be found on WhatsApp's page, Jarvis says
   so and guesses nothing.
+- **Voice notes, pictures and documents** (WhatsApp settings → *Read voice notes and pictures*, on the web page or on
+  the phone; off at first). On, a check writes out the voice notes of your groups, describes their pictures and
+  summarises PDFs under 20 pages, and sorts the message with those words: *"Asha sent a voice note: 'the hall is
+  booked from 4'"*. A voice note's sound goes to Groq (the service that hears your voice) and a picture or PDF goes to
+  Claude, only from groups Jarvis reads, at most 5 files a group and check, and nothing over 8 MB. A Word file or a
+  long PDF is only named. Off, with no Groq key, or when a file can't be read, the message says so (*"a voice note (not
+  transcribed)"*) and nothing is guessed. To get a voice note's file Jarvis presses its play button once and stops it
+  again, which can show the sender it was played. WhatsApp's pages for these files have not been checked yet: if a
+  part can't be found Jarvis says the file couldn't be read.
 - *"what did we decide about the fest budget?"*: Jarvis keeps a short note of what your groups decided (what, who,
   when) as it sorts new messages, for 90 days, and answers from those notes without opening WhatsApp. If nothing
   matches it says it found nothing. The same question asked in several groups ("what time is the meeting?") gets one
@@ -1059,7 +1068,8 @@ Everything Jarvis keeps is in **`~/.jarvis/`**, private to you. Deleting or re-c
 | `backups/`, `models/`, `cache/` | daily backups, speech and voice models, rebuildable cache |
 
 **What leaves your laptop:** your voice while you talk (to AssemblyAI and Groq), requests the rules can't answer (to
-Claude), and a picture of your window only when you allow it. The rules, the voice, screen reading, your memories and
+Claude), and a picture of your window only when you allow it. If you switch on WhatsApp's *Read voice notes and
+pictures*: voice notes of your groups (to Groq) and their pictures and small PDFs (to Claude). The rules, the voice, screen reading, your memories and
 the safety gate stay on the laptop.
 
 ---

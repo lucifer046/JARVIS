@@ -4,7 +4,7 @@
 // editing.js, into the same page context, so it uses the other files' helpers. Split out of content.js and
 // sending.js (2026-11-23, the 600-line limit).
 
-/* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, reactProbe, pollProbe, infoProbe, rowMenuProbe, $, $$, text, plain, icons, key, until, openChat, openChatName,
+/* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, reactProbe, pollProbe, infoProbe, mediaProbe, rowMenuProbe, $, $$, text, plain, icons, key, until, openChat, openChatName,
    scanChats, communityTexts, chatName, health, framesPerSecond, isOwn, tickMarks, messageRows, shownText, letters, ticked, editor,
    sendButton, openMenu, closeMenu, menuItems, dialogs, dialogWords, cancelDialog, selectModeButton,
    leaveSelectMode */
@@ -285,6 +285,8 @@ async function probeSend(group) {
   const pollParts = pollProbe(rows), infoParts = await infoProbe();
   // v1.46 part 10: the chat row's menu (structure only, nothing picked; extras.js)
   const rowMenu = await rowMenuProbe(group);
+  // v1.46 part 11: the parts voice notes, pictures and documents have (structure only, nothing played or read; media.js)
+  const mediaParts = mediaProbe(rows);
   const box = editor();
   // a dialog left open (e.g. by a delete that stopped): describe it, then close it with its Cancel
   const dialog = dialogs().length ? { words: dialogWords(), roles: dialogs().map(shape) } : null;
@@ -294,5 +296,5 @@ async function probeSend(group) {
   return { found, messages: rows.length, last, footerButtons: buttons, sendButtonNow: !!sendButton(), dialog, selectMode,
            box: { editable: !!(box && box.isContentEditable), lexical: !!(box && box.closest("[data-lexical-editor]")),
                   empty: !(box && text(box)) }, ownMenu: menu, chatStillOpen: !!$(SELECTORS.chat), react: reaction,
-           poll: pollParts, groupInfo: infoParts, rowMenu };
+           poll: pollParts, groupInfo: infoParts, rowMenu, media: mediaParts };
 }

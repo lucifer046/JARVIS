@@ -40,6 +40,7 @@ class WhatsAppCommands:
                 "periodic": settings["periodic"], "limits": settings["limits"],
                 "people": settings["people"], "context_messages": settings["context_messages"],
                 "day_start_hour": settings["day_start_hour"], "summary_hours": settings["summary_hours"],
+                "read_media": settings["read_media"],
                 "connected": self.whatsapp.connected, "extension": self.whatsapp.hello.get("version", "")}
 
     def _owner_only(self, origin: str, what: str) -> None:
@@ -204,14 +205,15 @@ class WhatsAppCommands:
             logger.exception("WhatsApp for watching failed")
 
     async def cmd_whatsapp_limits(self, args: dict, origin: str) -> dict:
-        """limits={…} change auto mode's limits, always-ask topics and people, messages read per group (yours only)"""
+        """limits={…} change auto mode's limits, always-ask topics and people, messages read per group, and whether
+        voice notes and pictures are read (read_media) (yours only)"""
         if not gate_module.by_owner(origin):  # like the modes: only you (here, or signed on your phone)
             raise PermissionError("WhatsApp limits can only be changed on this computer")
         settings = community.set_limits(dict(args.get("limits") or {}))
         logger.info("WhatsApp limits changed (from %s)", origin)  # never the topics or people themselves
         return {"limits": settings["limits"], "people": settings["people"],
                 "context_messages": settings["context_messages"], "day_start_hour": settings["day_start_hour"],
-                "summary_hours": settings["summary_hours"]}
+                "summary_hours": settings["summary_hours"], "read_media": settings["read_media"]}
 
     async def cmd_whatsapp_people(self, args: dict, origin: str) -> dict:
         """people=[{name, rule}] a rule per person: ask, draft or skip (yours only)"""

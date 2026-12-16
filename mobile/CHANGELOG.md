@@ -10,6 +10,11 @@ under `## [Unreleased]`, which becomes the release's version when it is publishe
 
 ## [Unreleased]
 
+### Added
+- **Read voice notes and pictures in WhatsApp:** Settings › WhatsApp has a new switch under the limits. Off, nothing
+  leaves your computer and a voice note is only named. On, voice notes go to Groq to be written out, and pictures and
+  small PDFs go to Claude to be described, only from groups Jarvis already reads. It asks for your fingerprint.
+
 ### Changed
 - **Groups under their community in WhatsApp:** Settings › WhatsApp now shows each community's groups under its
   own heading, and groups that are in no community under "Other groups". You choose the communities and groups on the

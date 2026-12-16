@@ -6,6 +6,13 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 ## [Unreleased]
 
 ### Added
+- **WhatsApp: voice notes, pictures and PDFs in a check** (a new switch, off until you turn it on: Settings ›
+  WhatsApp › *Read voice notes and pictures*, on the web page and on the phone): a voice note in a group Jarvis reads
+  is written out by Groq (its sound file is sent there), and a picture or a PDF under 20 pages is described by Claude
+  (the file is sent there); what they say is added to the message, as other people's words, before the check sorts it.
+  At most 5 files a group and check, nothing over 8 MB. Off, with no Groq key, or in a group that is off, nothing
+  leaves your PC and Jarvis only says *"a voice note (not transcribed)"*. WhatsApp's pages for these files have not
+  been checked yet: if a part can't be found, Jarvis says the file couldn't be read.
 - **WhatsApp: one message to several groups** (*"tell Events Team and Tech Wing that we start at 6"*): one question
   (or one line at the "free" level) for all of them. A group that is off, or a name that fits none of your chats, is
   named and left out; Jarvis says which groups it sent to, which failed and which it left out.

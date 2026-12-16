@@ -287,6 +287,25 @@ void main() {
     await tester.pump(const Duration(seconds: 7)); // the "Saved" note's timer runs out
   });
 
+  testWidgets('reading voice notes and pictures is a signed switch, off until you turn it on', (tester) async {
+    final pc = FakePc();
+    final d = await loaded(pc);
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppSection(d)]))));
+    final row = find.ancestor(of: find.text('Read voice notes and pictures'), matching: find.byType(SwitchRow));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(find.descendant(of: row, matching: find.byType(Switch))).value, isFalse);
+    await tester.tap(find.descendant(of: row, matching: find.byType(Switch)));
+    await tester.pump();
+    final (command, args) = pc.calls.last;
+    expect(command, 'signed');
+    final sent = jsonDecode(args['payload'] as String) as Map<String, dynamic>;
+    expect(sent['command'], 'whatsapp_limits');
+    expect((sent['args'] as Map)['limits']['read_media'], true);
+    expect(pc.calls.where((c) => c.$1 == 'whatsapp_limits'), isEmpty); // never sent plainly
+    await tester.pump(const Duration(seconds: 7)); // the "Saved" note's timer runs out
+  });
+
   testWidgets('a rule for a person is signed, and the list goes whole', (tester) async {
     final pc = FakePc();
     final d = await loaded(pc);

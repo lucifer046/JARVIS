@@ -66,7 +66,7 @@ function editLimits() {
   const l = whatsapp.value.limits || {};
   Object.assign(limits, { max_chars: l.max_chars, max_age_hours: l.max_age_hours, per_check: l.per_check,
                           per_hour: l.per_hour, quiet_from: l.quiet_from, quiet_to: l.quiet_to, undo_minutes: l.undo_minutes,
-                          context_messages: whatsapp.value.context_messages,
+                          context_messages: whatsapp.value.context_messages, read_media: !!whatsapp.value.read_media,
                           topics: [...(l.always_ask_topics || [])] });
 }
 function addTopic() {
@@ -95,7 +95,7 @@ async function saveLimits() {
       max_chars: Number(limits.max_chars), max_age_hours: Number(limits.max_age_hours), per_check: Number(limits.per_check),
       per_hour: Number(limits.per_hour), quiet_from: limits.quiet_from, quiet_to: limits.quiet_to,
       undo_minutes: Number(limits.undo_minutes),
-      context_messages: Number(limits.context_messages), always_ask_topics: limits.topics } }));
+      context_messages: Number(limits.context_messages), read_media: !!limits.read_media, always_ask_topics: limits.topics } }));
     editLimits();
     emit("saved", "Saved");
   } catch (e) { note(e.message || "Couldn't save the limits"); }
@@ -160,6 +160,9 @@ async function saveLimits() {
           <label>Messages read per group<input class="field" type="number" min="50" max="100" v-model="limits.context_messages" /></label>
           <label>Delete my sent message within (minutes)<input class="field" type="number" min="1" max="60" v-model="limits.undo_minutes" /></label>
         </div>
+        <div class="between"><span>Read voice notes and pictures</span>
+          <Seg :model-value="limits.read_media ? 'on' : 'off'" :options="PERIODIC" @update:model-value="(v) => (limits.read_media = v === 'on')" /></div>
+        <p class="faint small">On: voice notes go to Groq, pictures and PDFs to Claude.</p>
         <div class="steps end"><button class="btn small dark" @click="saveLimits">Save limits</button>
           <button class="btn small" @click="editLimits">Undo changes</button></div>
       </section>

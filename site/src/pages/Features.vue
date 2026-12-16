@@ -15,7 +15,7 @@
       <p>The right profile every time; acts on any site step by step; quick skills for YouTube, Gmail, Calendar and Meet.</p>
       <p class="try">"open github.com in work profile"</p></article>
     <article class="panel feat"><span class="n">04</span><h3>Minds WhatsApp</h3>
-      <p>Reads the groups of your communities and the other groups you choose, tells you what needs you, and writes replies the way you text, sent only after your yes, to one group, several at once, or later at a time you set. It can react with an emoji, mute, pin or archive a group, and tell you who hasn't answered a poll.</p>
+      <p>Reads the groups of your communities and the other groups you choose, tells you what needs you, and writes replies the way you text, sent only after your yes, to one group, several at once, or later at a time you set. It can react with an emoji, mute, pin or archive a group, tell you who hasn't answered a poll, and, if you switch it on, read voice notes and pictures.</p>
       <p class="try">"check my WhatsApp"</p></article>
     <article class="panel feat"><span class="n">05</span><h3>Answers hard questions</h3>
       <p>Claude works them out; the full answer opens in a reader with formulas, code and tables, and you can ask on.</p>
@@ -69,7 +69,8 @@
     <div class="panel"><div class="panel-head"><span>Leaves your PC</span><span class="tag warn">only this</span></div>
       <ul><li>Your voice while you talk, to AssemblyAI and Groq</li>
         <li>Requests the instant rules can't handle, to Claude</li>
-        <li>A picture of your screen, only when you allow it</li></ul></div>
+        <li>A picture of your screen, only when you allow it</li>
+        <li>Voice notes and pictures of your WhatsApp groups, only if you switch that on</li></ul></div>
     <div class="panel"><div class="panel-head"><span>Stays local</span><span class="tag">on your PC</span></div>
       <ul><li>The instant rules, the voice and reading the screen</li>
         <li>Your memories, history, settings and logs</li>

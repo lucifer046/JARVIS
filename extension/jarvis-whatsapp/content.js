@@ -12,8 +12,8 @@
 // Built: health, probe, list_communities, list_groups, unread, read (part 3); open_group and close_chat (the
 // owner's "open X group" / "close this chat", community groups only, D116; every other command that opens a
 // chat closes it again afterwards, F237; closing a chat lives in closing.js); send lives in sending.js (part 5),
-// delete_own and edit_own in editing.js and react, poll and members in extras.js, all loaded after this file into
-// the same page context. No fixed sleeps: every wait is for the page to show the expected state, with a time limit (Kayra L8).
+// delete_own and edit_own in editing.js, react, poll and members in extras.js and media in media.js, all loaded after
+// this file into the same page context. No fixed sleeps: every wait is for the page to show the expected state, with a time limit (Kayra L8).
 //
 // Works while WhatsApp is in the background: waits are re-checked whenever the page changes (a
 // MutationObserver, which Chrome keeps running for hidden windows), not on animation frames (Chrome pauses
@@ -24,11 +24,11 @@
    clearChatBox, whoAmI, mentionsOf, menuItems, closeMenu, selectModeButton, leaveSelectMode, probe, closeChat,
    leaveAsFound, listChats, setTestChat, beforeOpening, mustBeGroup */
 
-const GROUP_COMMANDS = ["read", "send", "react", "poll", "members", "delete_own", "edit_own", "probe_send", "last_own",
+const GROUP_COMMANDS = ["read", "send", "react", "poll", "members", "media", "delete_own", "edit_own", "probe_send", "last_own",
   "clear_box", "open_group"];
 // F237: commands that open a chat only to do their work close it again, so a later message isn't marked read while
 // nobody looks and the group's unread badge (what real-time checks count) comes back. "open_group" stays open
-const LEAVE_AS_FOUND = ["read", "send", "react", "chat", "poll", "members", "delete_own", "edit_own", "probe_send", "last_own", "clear_box"];
+const LEAVE_AS_FOUND = ["read", "send", "react", "chat", "poll", "members", "media", "delete_own", "edit_own", "probe_send", "last_own", "clear_box"];
 // v1.46 part 10: commands that name a confirmed group of any mode (a switched-off one too: it is how an archived group
 // is brought back); the daemon sends `allowed.listed`, the whole confirmed list
 const LISTED_COMMANDS = ["chat"];
@@ -104,6 +104,7 @@ async function run(cmd, args, allowed) {
     case "chat": return tidyChat(String(args.group), String(args.do || ""), Number(args.hours));
     case "poll": return poll(String(args.group));
     case "members": return members(String(args.group));
+    case "media": return media(String(args.group), String(args.message || ""));
     case "probe_send": return probeSend(String(args.group));
     case "probe_kinds": return probeKinds();
     case "delete_own": return deleteOwn(String(args.group), String(args.message || ""), String(args.text || ""));
@@ -418,7 +419,6 @@ function parseMessage(element, me) {
   // the message's own text: a text part that isn't inside the quoted message
   const textEl = $$(SELECTORS.messageText, element).find((e) => !(quoteEl && quoteEl.contains(e)));
   const body = text(textEl);
-  const hasImage = !!$(SELECTORS.messageImage, element);
   const tags = mentionsOf(textEl, me || { names: [], number: "" });
   return {
     id,
@@ -428,7 +428,8 @@ function parseMessage(element, me) {
     text: body,
     // the quoted message: its author's name on the first line, then its words (F385: enough to find it again)
     quoted: quoteEl ? text(quoteEl).slice(0, 300) : "",
-    type: hasImage ? "image" : body || header ? "text" : "other",
+    // "voice", "image" or "document" when the message holds a file (media.js), else text or other
+    type: mediaKind(element) || (body || header ? "text" : "other"),
     mentions: tags.mentions,
     mentions_me: tags.mentions_me,
     // F112: the addresses of the links in the message's own text (a Canva or Drive link the owner wants opened);

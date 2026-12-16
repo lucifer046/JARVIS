@@ -50,6 +50,7 @@ DEFAULTS = {
         "undo_minutes": 10,         # "undo that" / "delete my last message" works this long after a send (D106)
     },
     "people": [],                   # D314: [{name, rule}], a rule per person (was always_ask_people)
+    "read_media": False,            # D313: voice notes (Groq), pictures, PDFs (Claude) are read; off: none
     "test_chat": "",                # the owner's own chat for trying sends (usertest only; never a check or a reply)
 }
 HEADER = """# Jarvis WhatsApp assistant: your private settings (whatsapp.md §5). Never commit this file.
@@ -414,6 +415,10 @@ def set_limits(changes: dict) -> dict:
         elif name == "context_messages":
             if isinstance(value, bool) or not isinstance(value, int) or not 50 <= value <= 100:
                 raise ValueError("context_messages must be a number from 50 to 100")
+            settings[name] = value
+        elif name == "read_media":
+            if not isinstance(value, bool):
+                raise ValueError("read_media must be true or false")
             settings[name] = value
         elif name == "day_start_hour":
             if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 12:

@@ -8,7 +8,7 @@
      subtitle), the sender part ("author") on a group's incoming messages, a second community, a standalone group,
      the community's announcements group, and twin rows (window.fakeTwins) for one test.
      tests/test_whatsapp_page.py loads the extension's real files into it (selectors.js, people.js, content.js,
-     chats.js, closing.js, sending.js, editing.js, extras.js, probe.js).
+     chats.js, closing.js, sending.js, editing.js, extras.js, media.js, probe.js).
      v1.46 part 8 (D313): a message with m.poll draws a poll card (question, options with counts, voters' names when
      o.voters is set); a group's "Group info" button opens a side panel listing its members (the owner's own row says
      "You") with a close button (window.fakeNoInfo: the button opens nothing; window.fakeStuckPanel: the close button
@@ -22,7 +22,11 @@
      long in a small window), Pin / Unpin chat, Archive / Unarchive chat and Mark as read / Mark as unread, by the
      chat's state (muted, pinned, archived, markedUnread). An archived chat is not in the list, only in the search
      results. window.fakeNoRowMenu: no menu button; window.fakeMenuBroken: the items do nothing;
-     window.fakeMissingItem: the menu lacks the item with these words; window.fakeHidden: names not drawn in the list, only in the search results. Their shapes are a guess (R17). -->
+     window.fakeMissingItem: the menu lacks the item with these words; window.fakeHidden: names not drawn in the list, only in the search results. Their shapes are a guess (R17).
+     v1.46 part 11 (D313): a message with m.media = {kind: voice | image | document, size, type, name} holds a file: a voice
+     note has a play button that adds an <audio> with a blob: address (window.fakePlays counts the clicks), a picture an
+     <img> with one, a document a card with its name and a link with one (m.media.noBlob: no address at all). The file's
+     bytes are zeros of that size. Their shapes are a guess: not checked yet (R17). -->
 <html>
 <head>
 <meta charset="utf-8">
@@ -40,6 +44,7 @@
 <script src="../../extension/jarvis-whatsapp/sending.js"></script>
 <script src="../../extension/jarvis-whatsapp/editing.js"></script>
 <script src="../../extension/jarvis-whatsapp/extras.js"></script>
+<script src="../../extension/jarvis-whatsapp/media.js"></script>
 <script src="../../extension/jarvis-whatsapp/probe.js"></script>
 </head>
 <body>
@@ -103,6 +108,19 @@ function fakeRow(name) {
   return el;
 }
 
+function fakeBlobUrl(media) {
+  // A blob: address for a made-up file of this size (zeros): what the real page keeps for a file it has loaded.
+  return URL.createObjectURL(new Blob([new Uint8Array(media.size || 10)], { type: media.type || "application/octet-stream" }));
+}
+
+function fakeFile(m) {
+  // The parts a message with a file shows (a guess, like the real page's: not checked yet).
+  const url = m.media.noBlob ? "" : fakeBlobUrl(m.media);
+  if (m.media.kind === "voice") return `<div><button data-testid="audio-play" aria-label="Play voice message"><span>ic-audio-play</span></button></div>`;
+  if (m.media.kind === "image") return `<img data-testid="image-thumb" ${url ? `src="${url}"` : ""} alt="">`;
+  return `<div data-testid="document-thumb"><span data-testid="document-name">${m.media.name || ""}</span>${url ? `<a href="${url}" download>file</a>` : ""}</div>`;
+}
+
 function fakeBubble(m) {
   // One message: own ones carry the tick label (only your own messages have it), received ones a sender header.
   const el = document.createElement("div");
@@ -126,12 +144,18 @@ function fakeBubble(m) {
   if (m.reaction) counts[m.reaction] = (counts[m.reaction] || 0) + 1;
   const shown = Object.keys(counts).length ? `<div data-testid="msg-reactions">${Object.entries(counts)
     .map(([e, n]) => `<span>${e}${n > 1 ? " " + n : ""}</span>`).join("")}</div>` : "";
+  const file = m.media ? fakeFile(m) : "";
   const poll = m.poll ? `<div data-testid="poll-message"><span data-testid="poll-title">${m.poll.question}</span>${m.poll.options
     .map((o) => `<div data-testid="poll-option" role="checkbox"><span data-testid="poll-option-name">${o.name}</span><span data-testid="poll-option-count">${o.votes}</span>${
       o.voters ? `<span data-testid="poll-option-voters">${o.voters.join(", ")}</span>` : ""}</div>`).join("")}</div>` : "";
-  el.innerHTML = `<div class="msg"${header}>${author}${quote}${poll}<span data-testid="selectable-text">${m.text.replace(/\n/g, "<br>")}</span>
+  el.innerHTML = `<div class="msg"${header}>${author}${quote}${poll}${file}<span data-testid="selectable-text">${m.text.replace(/\n/g, "<br>")}</span>
       <div data-testid="msg-meta"><span>10:01</span>${tick}</div>${shown}${react}
       ${selectMode && m.selected ? `<div role="checkbox" aria-checked="true"></div>` : ""}</div>`;
+  const play = q("button[data-testid='audio-play']", el);
+  if (play) play.addEventListener("click", () => {  // the first click makes the player; another one pauses it
+    window.fakePlays = (window.fakePlays || 0) + 1;
+    if (!q("audio", el) && !m.media.noBlob) play.after(Object.assign(document.createElement("audio"), { src: fakeBlobUrl(m.media) }));
+  });
   const reactButton = q("[data-testid='msg-react-btn']", el);
   if (reactButton) reactButton.addEventListener("click", () => fakeReactPicker(m));
   el.addEventListener("contextmenu", (e) => {

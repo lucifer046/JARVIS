@@ -40,7 +40,8 @@ attacker could do with it. You will get an answer as soon as possible, and the f
   never written to a log.
 - **What leaves it:** your voice while you talk (to AssemblyAI and Groq), requests the instant rules can't handle (to
   Claude, through your own Claude Code login), and a picture of your screen only when you allow it. Pictures of the
-  screen are kept in memory and never written to the audit log.
+  screen are kept in memory and never written to the audit log. Only when you switch on *Read voice notes and
+  pictures* for WhatsApp, more leaves: the voice notes, pictures and PDFs of the groups Jarvis reads (see below).
 
 ### Connections
 - **The web UI is local only.** It listens on `127.0.0.1` and `::1`, accepts only its own host names (which blocks
@@ -69,6 +70,16 @@ attacker could do with it. You will get an answer as soon as possible, and the f
   panel to read its member names, then closes it. The names go to your Claude brain as data for that one answer (inside
   an untrusted block), never to a log and never saved. A person named like a group is never opened. Reading a poll or
   the members sends nothing and asks nothing.
+- **Voice notes, pictures and documents leave your PC only when you switch it on, and only from a group Jarvis reads.**
+  The setting *Read voice notes and pictures* is off by default and only you change it (here, or signed on your
+  phone). Off, with no Groq key, or for a group that is switched off, nothing is fetched from WhatsApp and nothing is
+  sent: the message just says "a voice note (not transcribed)". On, a voice note's sound file goes to Groq (the same
+  service that hears your voice), and a picture or a PDF under 20 pages goes to Claude; nothing over 8 MB (the
+  extension refuses it first), at most 5 files a group and check. The file is taken from the page's own data and never
+  saved to disk, and a document's download button is never clicked. What comes back is added to the message as other
+  people's words, inside an untrusted block like every message (a picture can hold written instructions: they are
+  data); it is kept in memory only so the same file is not sent twice, and never logged. A one-to-one chat is never
+  asked for a file, and a person named like a group is closed again unread.
 - **A reaction is asked like a message.** Jarvis reacts to a WhatsApp message only with one of six fixed emoji, only in a
   group you confirmed, and asks first, like a send. Auto mode reacts by itself only for a pure thanks, under every limit
   an auto reply has.

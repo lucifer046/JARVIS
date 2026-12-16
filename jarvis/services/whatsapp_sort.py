@@ -20,7 +20,7 @@ from jarvis.actions import whatsapp as wa_actions
 from jarvis.actions import whatsapp_chat
 from jarvis.brain import orchestrator
 from jarvis.core import config, log, paths
-from jarvis.services import whatsapp_learn, whatsapp_notes
+from jarvis.services import whatsapp_learn, whatsapp_media, whatsapp_notes
 from jarvis.services.whatsapp_learn import keep_mine  # D298: the owner's own lines teach their style
 from jarvis.whatsapp import community
 from jarvis.whatsapp.channel import Unavailable
@@ -189,6 +189,9 @@ def messages_text(messages: list[dict], unread: int) -> tuple[str, dict]:
         ids[short] = message
         who = "ME" if message.get("from_me") else (message.get("sender") or "?")
         body = message.get("text") or f"[{message.get('type', 'other')}]"
+        if message.get("media_text"):  # D313: what a voice note, picture or document says (or that it wasn't read)
+            said = f"[{message['media_text']}]"
+            body = f"{message['text']} {said}" if message.get("text") else said
         tag = " (tags the owner)" if not message.get("from_me") and tags_owner(message) else ""  # D131
         lines.append(f"[{short}] {message.get('time', '')} | {who}: {body}{_reply_note(message, short, parents)}{tag}")
     if messages and seen == len(messages):  # F381: read again only to see what is settled (or all seen, F383)
@@ -472,6 +475,7 @@ async def read_new(conv, settings: dict, name: str, unread: int) -> tuple[list[d
     read = await read_group(conv, settings, name, unread, after=whatsapp_notes.last_id(notes), context=CONTEXT_BEFORE)
     messages = read["messages"]
     learn_names(messages)  # D131: the name on the owner's own messages
+    await whatsapp_media.enrich(conv, name, messages)  # D313: voice notes, pictures, PDFs (only when switched on)
     if not notes:
         return messages, notes
     at = summarised_at(messages, notes)

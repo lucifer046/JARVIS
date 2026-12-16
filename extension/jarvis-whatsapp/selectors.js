@@ -95,6 +95,20 @@ const SELECTORS = {
     "[data-icon='down']",
   rowMuted: "[data-icon='muted'], [data-testid='icon-muted'], [data-icon='muted-refreshed']",
   rowPinned: "[data-icon='pinned'], [data-icon='pinned2'], [data-testid='icon-pinned'], [data-icon='pinned-refreshed']",
+  // v1.46 part 11 (voice notes, pictures and documents, D313). NOT yet checked on the real page: nobody has probed how
+  // WhatsApp Web draws a voice note's player, a picture's full file or a document's link, so these are a first guess
+  // (test ids, icon words, blob: addresses). A missing part is a clear error, never a guess. Confirm with
+  // `python usertests/whatsapp.py --test-probe`, which describes the parts the newest messages of each kind have
+  // (structure only: no names, no words, no file content), then fix them here.
+  messageVoice: "[data-testid='audio-play'], [data-testid='ptt-play'], [data-icon='audio-play'], [data-icon='ptt-status'], " +
+    "[data-testid='msg-audio'], audio",
+  voicePlay: "[data-testid='audio-play'], [data-testid='ptt-play'], [data-icon='audio-play'], button[aria-label*='play' i]",
+  messageDocument: "[data-testid='document-thumb'], [data-testid='msg-document'], [data-testid='document-name'], " +
+    "[data-icon^='document']",
+  documentName: "[data-testid='document-name'], [data-testid='document-title']",
+  blobAudio: "audio[src^='blob:']",
+  blobImage: "img[src^='blob:']",
+  blobLink: "a[href^='blob:']",
 };
 
 // what health() must find while logged in (the open-chat parts only once a chat is open)

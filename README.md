@@ -158,7 +158,7 @@ needs step 5. Open the web UI → **WhatsApp → Setup**; it walks you through t
    **Find my groups** under **Other groups**, tick them and press **Add these groups**. Each group starts in
    **read only** mode: Jarvis reads and suggests, and sends nothing by itself. A chat's name can be used only once.
 
-**Check:** say *"check my WhatsApp"*. **Send to several groups at once:** *"tell Events Team and Tech Wing that we start at 6"* (one yes covers all). **Send later:** *"at 6 tell Events Team we start"* (asked once, now; sent at the time). **React:** *"react with a thumbs up to Asha's message"* (one of 👍 ✅ ❤️ 😂 🙏 🎉, asked first like a message). **Mute, pin, archive, mark read:** *"mute Events Team for a week"*, *"pin Tech Wing"*, *"mark Events Team unread"*, *"archive Study Circle"* (it rearranges only your own list, but Jarvis opens the group first, which marks its messages read, and others can see that; *"undo that"* reverses it; a group Jarvis checks is never archived: switch it off first). **Decisions:** *"what did we decide about the fest budget?"*. **Polls:** *"what are the poll results in Tech Wing?"*, *"who hasn't voted?"* (a read: nothing is sent). Later, if you like: **Watch my groups** (Jarvis checks every few minutes and
+**Check:** say *"check my WhatsApp"*. **Send to several groups at once:** *"tell Events Team and Tech Wing that we start at 6"* (one yes covers all). **Send later:** *"at 6 tell Events Team we start"* (asked once, now; sent at the time). **React:** *"react with a thumbs up to Asha's message"* (one of 👍 ✅ ❤️ 😂 🙏 🎉, asked first like a message). **Mute, pin, archive, mark read:** *"mute Events Team for a week"*, *"pin Tech Wing"*, *"mark Events Team unread"*, *"archive Study Circle"* (it rearranges only your own list, but Jarvis opens the group first, which marks its messages read, and others can see that; *"undo that"* reverses it; a group Jarvis checks is never archived: switch it off first). **Decisions:** *"what did we decide about the fest budget?"*. **Polls:** *"what are the poll results in Tech Wing?"*, *"who hasn't voted?"* (a read: nothing is sent). **Voice notes and pictures:** off until you switch on *Read voice notes and pictures* in WhatsApp settings; then a check writes out voice notes (sent to Groq) and describes pictures and small PDFs (sent to Claude), only in groups Jarvis reads. Later, if you like: **Watch my groups** (Jarvis checks every few minutes and
 speaks only when something needs you), and each group's mode (read only, drafts or auto) with its limits.
 The communities' names and your groups stay on this PC, in `~/.jarvis/config/whatsapp.toml`.
 
@@ -380,7 +380,8 @@ Change any of them in the web UI → **Jarvis → Shortcuts**. Everything else, 
 - **Everything Jarvis keeps is in `~/.jarvis/`**: settings, keys, history, memories, logs and models. The code
   folder holds only code, so reinstalling never loses anything.
 - **What leaves your PC:** your voice while you talk (to AssemblyAI and Groq), requests the instant rules can't
-  handle (to Claude), and a picture of your screen only when you allow it (Safety → Privacy).
+  handle (to Claude), and a picture of your screen only when you allow it (Safety → Privacy). Only if you switch on
+  *Read voice notes and pictures* for WhatsApp: voice notes of your groups (to Groq), pictures and small PDFs (to Claude).
 - **What stays local:** the instant rules, the voice, reading the screen, your memories and the safety gate.
 - **The phone** talks only to your own PC, over your Wi-Fi or your own Tailscale network, after you paired it.
 
