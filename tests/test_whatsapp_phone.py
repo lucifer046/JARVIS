@@ -64,9 +64,10 @@ def test_phone_lists_waiting_drafts():
         assert await commands.cmd_whatsapp_waiting({}, "remote:abc") == []  # no loop yet
         whatsapp_reply.offer(GROUPS)
         listed = await commands.cmd_whatsapp_waiting({}, "remote:abc")
-        assert listed == [{"index": 0, "group": EVENTS, "sender": "Asha", "question": "When do we start?",
-                           "reply": "At 5."},
-                          {"index": 1, "group": "Tech Wing", "sender": "Ravi", "question": "Is the poster done?",
+        assert listed == [{"index": 0, "message_id": "false_x_1", "group": EVENTS, "sender": "Asha",
+                           "question": "When do we start?", "reply": "At 5."},
+                          {"index": 1, "message_id": "false_x_2", "group": "Tech Wing", "sender": "Ravi",
+                           "question": "Is the poster done?",
                            "reply": "Done by tonight."}]
         waiting = await commands.cmd_whatsapp_later({}, "remote:abc")
         assert [(e["id"], e["group"], e["text"], e["state"]) for e in waiting] == \
@@ -81,7 +82,7 @@ def test_phone_send_draft_goes_through_the_gate():
     the fingerprint too. Either way it is a normal whatsapp.send, and an unsigned or changed call sends nothing."""
     async def steps(conv, link, commands):
         whatsapp_reply.offer(GROUPS)
-        draft = {"index": 1, "group": "Tech Wing", "reply": "Done by tonight."}
+        draft = {"index": 1, "message_id": "false_x_2", "group": "Tech Wing", "reply": "Done by tonight."}
         with pytest.raises(PermissionError):  # a plain phone request is never enough
             await commands.cmd_whatsapp_send_draft(draft, "remote:abc")
         with pytest.raises(ValueError, match="changed"):  # the list moved on since the phone fetched it
@@ -103,9 +104,10 @@ def test_phone_send_draft_goes_through_the_gate():
         whatsapp_reply.offer(GROUPS)
         events = []
         conv.gate.publish = lambda event, **data: events.append((event, data))
-        await commands.cmd_whatsapp_send_draft({"index": 0, "group": EVENTS, "reply": "At 5."}, "signed:abc")
-        confirm = [data for event, data in events if event == "confirm"]
-        assert confirm and confirm[0]["fingerprint"] is True  # the countdown became the fingerprint
+        draft = {"index": 0, "message_id": "false_x_1", "group": EVENTS, "reply": "At 5."}
+        await commands.cmd_whatsapp_send_draft(draft, "signed:abc")
+        # the countdown became the fingerprint, which the signed command already gave: the phone gets no second prompt
+        assert not [data for event, data in events if event == "confirm"]
         assert link.asked[0][1]["text"] == "At 5."
 
     run(free, level="free")
@@ -135,7 +137,8 @@ def test_send_one_moves_the_reply_loop_on():
     async def steps(conv, link, commands):
         said = whatsapp_reply.offer(GROUPS)
         assert "2 replies" in said
-        out = await whatsapp_reply.send_one(conv, 0, "remote:abc", signed=True, group=EVENTS, reply="At 5.")
+        out = await whatsapp_reply.send_one(conv, 0, "remote:abc", signed=True, group=EVENTS, reply="At 5.",
+                                            message_id="false_x_1")
         assert out == "Sent to Events Team." and whatsapp_reply.STATE["sent"] == 1
         assert "1 reply ready" in whatsapp_reply.plain_offer() and "At 5." not in whatsapp_reply.plain_offer()
         assert await whatsapp_reply.handle(conv, "yes", "voice")  # the spoken yes is for the one left
@@ -148,7 +151,79 @@ def test_send_one_moves_the_reply_loop_on():
     async def skipping(conv, link, commands):
         wa_actions.SENT.clear()  # (the first run's send is today's, and its message counts as answered)
         whatsapp_reply.offer(GROUPS[:1])
-        assert whatsapp_reply.skip_one(0, EVENTS, "At 5.") == "Skipped."
+        assert whatsapp_reply.skip_one(0, EVENTS, "At 5.", "false_x_1") == "Skipped."
         assert not whatsapp_reply.STATE and not link.asked  # nothing left: the loop is over, nothing sent
 
     run(skipping)
+
+
+def test_a_draft_is_named_by_its_message_not_only_its_words():
+    """Two drafts in one group with the same words: after one is answered by voice the list shifts, and the old place
+    now holds the other draft. The message id differs, so nothing is sent; id, group and reply are all required."""
+    same = {"name": EVENTS, "items": [drafted(1, EVENTS, "Asha", "Ready?", "Noted.")["items"][0],
+                                      drafted(2, EVENTS, "Ravi", "Ready too?", "Noted.")["items"][0]]}
+
+    async def steps(conv, link, commands):
+        whatsapp_reply.offer([same])
+        stale = {"index": 1, "message_id": "false_x_2", "group": EVENTS, "reply": "Noted."}
+        whatsapp_reply.skip_one(0, EVENTS, "Noted.", "false_x_1")  # answered by voice: Ravi's draft is now place 0
+        with pytest.raises(ValueError, match="isn't waiting"):
+            await commands.cmd_whatsapp_send_draft(stale, "signed:abc")
+        with pytest.raises(ValueError, match="changed"):  # the old place 0 meant Asha's message
+            await commands.cmd_whatsapp_send_draft({**stale, "index": 0, "message_id": "false_x_1"}, "signed:abc")
+        for missing in ("message_id", "group", "reply"):  # an index alone is never enough
+            partial = {"index": 0, "message_id": "false_x_2", "group": EVENTS, "reply": "Noted."}
+            del partial[missing]
+            with pytest.raises(ValueError):
+                await commands.cmd_whatsapp_send_draft(partial, "signed:abc")
+        assert not link.asked
+
+    run(steps)
+
+
+def test_a_draft_being_sent_cannot_be_sent_twice_or_in_send_all():
+    """A second tap while the first send is still in the gate is refused, and a spoken "send all" leaves it out."""
+    async def steps(conv, link, commands):
+        whatsapp_reply.offer(GROUPS)
+        release, started = asyncio.Event(), asyncio.Event()
+        first_run = conv.gate.submit
+
+        async def slow(action, signed=False):
+            started.set()
+            await release.wait()
+            return await first_run(action, signed=signed)
+
+        conv.gate.submit = slow
+        call = {"index": 0, "message_id": "false_x_1", "group": EVENTS, "reply": "At 5."}
+        first = asyncio.create_task(commands.cmd_whatsapp_send_draft(call, "signed:abc"))
+        await started.wait()
+        with pytest.raises(ValueError, match="Open the list again"):  # the same draft again
+            await commands.cmd_whatsapp_send_draft(call, "signed:abc")
+        assert [d["reply"] for d in whatsapp_reply.waiting_drafts()] == ["Done by tonight."]
+        assert "1 reply" in whatsapp_reply.plain_offer()
+        await whatsapp_reply.handle(conv, "send all", "voice")  # while the first is in flight
+        assert [a.args["text"] for p in conv.gate.pending.values() for a in p.actions] == ["Done by tonight."]
+        release.set()
+        await first
+        assert [ask[1]["text"] for ask in link.asked] == ["At 5."]  # sent once
+
+    run(steps)
+
+
+def test_a_web_send_answered_later_is_never_offered_or_sent_again_by_voice():
+    """From the web page at "ask" the gate's question is answered on the deck: the spoken loop must then neither
+    read that draft nor send it again with "send all"."""
+    async def steps(conv, link, commands):
+        whatsapp_reply.offer(GROUPS)
+        asked = await commands.cmd_whatsapp_send_draft(
+            {"index": 0, "message_id": "false_x_1", "group": EVENTS, "reply": "At 5."}, "ui")
+        assert "Events Team" in asked["message"] and not link.asked  # a question, nothing sent yet
+        assert (await conv.answer(True, "ui"))[0].status == "done"
+        assert [ask[1]["text"] for ask in link.asked] == ["At 5."]
+        assert "1 reply ready" in whatsapp_reply.plain_offer()
+        await whatsapp_reply.handle(conv, "send all", "voice")
+        assert [a.args["text"] for p in conv.gate.pending.values() for a in p.actions] == ["Done by tonight."]
+        await conv.answer(True, "ui")
+        assert [ask[1]["text"] for ask in link.asked] == ["At 5.", "Done by tonight."]  # the first only once
+
+    run(steps, level="ask")

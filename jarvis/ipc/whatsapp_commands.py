@@ -241,34 +241,35 @@ class WhatsAppCommands:
 
     def _own_draft_call(self, args: dict, origin: str) -> tuple:
         """Who may send or skip a waiting draft (yours only: here, or signed on your phone) and which draft:
-        (index, group, reply, the origin the gate sees, signed). A signed phone call goes to the gate as the phone
-        ("remote:<id>": its rules for the level), and its signature is the yes."""
+        (index, group, reply, message_id, the origin the gate sees, signed). A signed phone call goes to the gate as the
+        phone ("remote:<id>": its rules for the level), and its signature is the yes."""
         if not gate_module.by_owner(origin):
             raise PermissionError("Waiting replies can only be sent or skipped here or signed on your phone")
         signed = origin.startswith(gate_module.SIGNED)
         gate_origin = f"remote:{origin[len(gate_module.SIGNED):]}" if signed else origin
-        return args.get("index"), str(args.get("group", "")), str(args.get("reply", "")), gate_origin, signed
+        return (args.get("index"), str(args.get("group", "")), str(args.get("reply", "")),
+                str(args.get("message_id", "")), gate_origin, signed)
 
     async def cmd_whatsapp_send_draft(self, args: dict, origin: str) -> dict:
-        """index=… group=… reply=… send one waiting reply through the safety gate (yours only; the group and reply
-        words must still match the list you saw, or nothing is sent)"""
+        """index=… message_id=… group=… reply=… send one waiting reply through the safety gate (yours
+        only; the message, group and reply words must still match the list you saw, or nothing is sent)"""
         from jarvis.services import whatsapp_reply
 
-        index, group, reply, gate_origin, signed = self._own_draft_call(args, origin)
+        index, group, reply, message_id, gate_origin, signed = self._own_draft_call(args, origin)
         try:
-            message = await whatsapp_reply.send_one(self.conv, index, gate_origin, signed, group, reply)
+            message = await whatsapp_reply.send_one(self.conv, index, gate_origin, signed, group, reply, message_id)
         except LookupError as error:
             raise ValueError(str(error)) from error
         logger.info("a waiting WhatsApp reply was sent from %s", origin.split(":")[0])  # never its words or group
         return {"message": message}
 
     async def cmd_whatsapp_skip_draft(self, args: dict, origin: str) -> dict:
-        """index=… group=… reply=… skip one waiting reply: nothing is sent (yours only)"""
+        """index=… message_id=… group=… reply=… skip one waiting reply: nothing is sent (yours only)"""
         from jarvis.services import whatsapp_reply
 
-        index, group, reply, _, _ = self._own_draft_call(args, origin)
+        index, group, reply, message_id, _, _ = self._own_draft_call(args, origin)
         try:
-            return {"message": whatsapp_reply.skip_one(index, group, reply)}
+            return {"message": whatsapp_reply.skip_one(index, group, reply, message_id)}
         except LookupError as error:
             raise ValueError(str(error)) from error
 

@@ -16,8 +16,8 @@ import 'settings_test.dart' show FakePc, inApp, loaded;
 /// A fake PC that also has a reply waiting and a send scheduled.
 FakePc withLists() => FakePc()
   ..replies['whatsapp_waiting'] = [
-    {'index': 0, 'group': 'Core Team', 'sender': 'Asha', 'question': 'When do we start?', 'reply': 'At 5.'},
-    {'index': 1, 'group': 'Creative Core Team', 'sender': 'Ravi', 'question': 'Is the poster done?', 'reply': 'Tonight.'},
+    {'index': 0, 'message_id': 'm1', 'group': 'Core Team', 'sender': 'Asha', 'question': 'When do we start?', 'reply': 'At 5.'},
+    {'index': 1, 'message_id': 'm2', 'group': 'Creative Core Team', 'sender': 'Ravi', 'question': 'Is the poster done?', 'reply': 'Tonight.'},
   ]
   ..replies['whatsapp_later'] = [
     {'id': 'ab12cd', 'group': 'Core Team', 'text': 'We start at 6', 'due': 4000000000.0, 'when': '9:00 tomorrow', 'state': 'pending'},
@@ -48,14 +48,14 @@ void main() {
     var sent = pc.calls.firstWhere((c) => c.$1 == 'signed');
     expect(jsonDecode(sent.$2['payload'] as String), {
       'command': 'whatsapp_send_draft',
-      'args': {'index': 1, 'group': 'Creative Core Team', 'reply': 'Tonight.'},
+      'args': {'index': 1, 'message_id': 'm2', 'group': 'Creative Core Team', 'reply': 'Tonight.'},
     });
     await tester.tap(find.text('Skip').first);
     await tester.pumpAndSettle();
     sent = pc.calls.where((c) => c.$1 == 'signed').last;
     expect(jsonDecode(sent.$2['payload'] as String), {
       'command': 'whatsapp_skip_draft',
-      'args': {'index': 0, 'group': 'Core Team', 'reply': 'At 5.'},
+      'args': {'index': 0, 'message_id': 'm1', 'group': 'Core Team', 'reply': 'At 5.'},
     });
     expect(pc.calls.where((c) => c.$1 == 'whatsapp_send_draft' || c.$1 == 'whatsapp_skip_draft'), isEmpty);
     expect(pc.calls.where((c) => c.$1 == 'whatsapp_waiting').length, 3); // the list is read again after each change

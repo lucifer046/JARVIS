@@ -68,6 +68,7 @@ class WaitingAndLater extends StatefulWidget {
 
 class _WaitingAndLaterState extends State<WaitingAndLater> {
   List<Map<String, dynamic>> _waiting = [], _later = [];
+  bool _busy = false; // a change is running: its buttons wait (a second tap must not send twice)
 
   @override
   void initState() {
@@ -95,12 +96,16 @@ class _WaitingAndLaterState extends State<WaitingAndLater> {
 
   /// One signed change, then the lists again (what changed, or why it was refused, is in the note bubble).
   Future<void> _change(String command, Map<String, dynamic> args, String title) async {
+    if (_busy) return;
+    setState(() => _busy = true);
     await widget.d.signed(command, args, title);
     await _load();
+    if (mounted) setState(() => _busy = false);
   }
 
-  /// A waiting reply is named by its place and its words (the PC refuses a list that moved on).
-  Map<String, dynamic> _draft(Map<String, dynamic> w) => {'index': w['index'], 'group': w['group'], 'reply': w['reply']};
+  /// A waiting reply is named by its place, its message and its words (the PC refuses a list that moved on).
+  Map<String, dynamic> _draft(Map<String, dynamic> w) =>
+      {'index': w['index'], 'message_id': w['message_id'], 'group': w['group'], 'reply': w['reply']};
 
   @override
   Widget build(BuildContext context) {
@@ -117,10 +122,10 @@ class _WaitingAndLaterState extends State<WaitingAndLater> {
               Padding(padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Text('${w['reply']}', style: TextStyle(fontSize: 14, color: look.ink))),
               Row(children: [
-                PressButton(label: 'Send', icon: AppIcons.sendPlane, own: true, height: 38,
+                PressButton(label: 'Send', icon: AppIcons.sendPlane, own: true, height: 38, busy: _busy,
                     onTap: () => _change('whatsapp_send_draft', _draft(w), 'Send this reply to ${w['group']}')),
                 const SizedBox(width: 10),
-                PressButton(label: 'Skip', icon: AppIcons.close, height: 38,
+                PressButton(label: 'Skip', icon: AppIcons.close, height: 38, busy: _busy,
                     onTap: () => _change('whatsapp_skip_draft', _draft(w), 'Skip this reply to ${w['group']}')),
               ]),
             ]),
@@ -137,7 +142,7 @@ class _WaitingAndLaterState extends State<WaitingAndLater> {
               Padding(padding: const EdgeInsets.symmetric(vertical: 6),
                   child: Text('${e['text']}', style: TextStyle(fontSize: 14, color: look.ink))),
               Row(children: [
-                PressButton(label: 'Cancel', icon: AppIcons.close, height: 38,
+                PressButton(label: 'Cancel', icon: AppIcons.close, height: 38, busy: _busy,
                     onTap: () => _change('whatsapp_cancel_later', {'id': e['id']}, 'Cancel the scheduled send to ${e['group']}')),
               ]),
             ]),

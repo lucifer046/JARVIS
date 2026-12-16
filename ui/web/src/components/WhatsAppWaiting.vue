@@ -5,7 +5,7 @@
 
      Waiting: each ready reply shows the group, who asked and the reply; Send goes through the safety gate like any
      send (at "ask" or "task" a question appears on the deck to answer), Skip drops it. Later: each scheduled send,
-     with Cancel. The draft is named by its place AND its words, so a list that changed since it was drawn is
+     with Cancel. The draft is named by its place AND its message id and words, so a list that changed since it was drawn is
      refused with a reason, never guessed (the daemon checks it). Refreshes itself every 20 seconds. -->
 <script setup>
 import { onBeforeUnmount, onMounted, ref } from "vue";
@@ -15,6 +15,7 @@ const emit = defineEmits(["saved"]);
 const waiting = ref([]);
 const later = ref([]);
 const note = ref("");
+const busy = ref(false); // a change is running: Send, Skip and Cancel wait (a second click must not send twice)
 let timer = 0;
 
 function say(text) { note.value = text; setTimeout(() => (note.value = ""), 8000); }
@@ -27,14 +28,17 @@ async function load() {
 }
 async function act(cmd, args, saved) {
   // Run a change; the reason of a refusal (a list that moved on, a gate "no") is shown as the note.
+  if (busy.value) return;
+  busy.value = true;
   try {
     const answer = await api(cmd, args);
     if (answer.message && answer.message !== saved) say(answer.message);
     else if (saved) emit("saved", saved);
   } catch (e) { say(e.message || "Couldn't do that"); }
+  busy.value = false;
   await load();
 }
-const mine = (d) => ({ index: d.index, group: d.group, reply: d.reply });
+const mine = (d) => ({ index: d.index, message_id: d.message_id, group: d.group, reply: d.reply });
 const send = (d) => act("whatsapp_send_draft", mine(d));
 const skip = (d) => act("whatsapp_skip_draft", mine(d), "Skipped.");
 const cancel = (e) => act("whatsapp_cancel_later", { id: e.id }, "Cancelled.");
@@ -52,8 +56,8 @@ onBeforeUnmount(() => clearInterval(timer));
         <b class="gname">{{ d.group }}</b>
         <span class="faint small">{{ d.sender || "Someone" }} asked: {{ d.question }}</span>
         <span class="reply">{{ d.reply }}</span>
-        <div class="steps"><button class="btn small dark" @click="send(d)">Send</button>
-          <button class="btn small" @click="skip(d)">Skip</button></div>
+        <div class="steps"><button class="btn small dark" :disabled="busy" @click="send(d)">Send</button>
+          <button class="btn small" :disabled="busy" @click="skip(d)">Skip</button></div>
       </div>
       <p v-if="!waiting.length" class="faint small">No replies waiting.</p>
       <p class="faint small">Send asks like any send. <a class="more" :href="manual('7-whatsapp')" target="_blank" rel="noopener noreferrer">More</a></p>
@@ -65,7 +69,7 @@ onBeforeUnmount(() => clearInterval(timer));
         <b class="gname">{{ e.group }}</b>
         <span class="faint small">{{ e.when }}{{ e.state === "missed" ? " (missed: asks again when you are back)" : "" }}</span>
         <span class="reply">{{ e.text }}</span>
-        <div class="steps"><button class="btn small" @click="cancel(e)">Cancel</button></div>
+        <div class="steps"><button class="btn small" :disabled="busy" @click="cancel(e)">Cancel</button></div>
       </div>
       <p v-if="!later.length" class="faint small">Nothing scheduled.</p>
     </section>

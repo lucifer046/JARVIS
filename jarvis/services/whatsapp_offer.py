@@ -10,7 +10,7 @@ It imports nothing from whatsapp_reply (the reply loop imports it), so the loop'
 
 
 from jarvis.actions.registry import Action
-from jarvis.services import whatsapp_sort
+from jarvis.services import whatsapp_auto, whatsapp_sort
 
 STALE_S = 1800  # "reply to them" works on the last check's items for 30 minutes
 FINISHED: dict = {"at": 0.0}  # when the loop last ended: a "skip" just after it isn't "skip this song"
@@ -44,9 +44,20 @@ async def withdraw_sends(conv) -> None:
             await conv.gate.answer(token, False, "cli")
 
 
+def gone(item: dict) -> bool:
+    """Is this item no longer to be offered or sent: its send is in flight right now (the phone's or the web page's
+    Send), or a reply already went to its message (sent from a screen and answered there, F382)?"""
+    return bool(item.get("sending")) or item.get("message_id", "") in whatsapp_auto.answered()
+
+
+def ahead(kind: str) -> list[dict]:
+    """The items of this kind still to be offered: ahead of the loop, and not `gone`."""
+    return [item for item in STATE["items"][STATE["index"]:] if item["kind"] == kind and not gone(item)]
+
+
 def left(kind: str) -> int:
     """How many items of this kind are still ahead."""
-    return sum(1 for item in STATE["items"][STATE["index"]:] if item["kind"] == kind)
+    return len(ahead(kind))
 
 
 def plural(count: int, one: str, many: str) -> str:
@@ -72,8 +83,7 @@ def offer_text(after_batch: bool = False, plain: bool = False) -> str:
         more.append(f"{plural(remind, 'deadline', 'deadlines')} I can remind you about.")
     if drafts:
         also = "".join(f" And {part}" for part in more)
-        ahead = [item for item in STATE["items"][STATE["index"]:] if item["kind"] == "draft"]
-        said = "" if plain or not quoted() else "".join(f" {whatsapp_sort.said_draft(item)}" for item in ahead)
+        said = "" if plain or not quoted() else "".join(f" {whatsapp_sort.said_draft(item)}" for item in ahead("draft"))
         ask = {1: "Send it, or later?", 2: "Send both, one by one, or later?"}.get(drafts) if quoted() else None
         return f"I have {plural(drafts, 'reply', 'replies')} ready.{said}{also} " \
                f"{ask or 'Send all, one by one, or later?'}"
@@ -88,7 +98,8 @@ async def batch_done(conv, finish, yes: bool, outcomes: list) -> None:
         await conv.speak("Okay, nothing sent. " + offer_text())
         return
     STATE["sent"] += sum(1 for o in outcomes if o.status == "done")
-    STATE["index"] += left("draft")  # the drafts come first in the list
+    # the drafts come first in the list (a draft in flight is skipped too: it is being sent)
+    STATE["index"] += sum(1 for item in STATE["items"][STATE["index"]:] if item["kind"] == "draft")
     if STATE["index"] >= len(STATE["items"]):
         await finish(conv)
     else:

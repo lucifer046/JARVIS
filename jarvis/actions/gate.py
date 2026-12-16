@@ -112,8 +112,12 @@ class Gate:
 
     # ---------- submit ----------
 
-    async def submit(self, action: Action) -> Outcome:
-        """Check one action and, if allowed, run it. A CONFIRM returns 'asked' with a token instead."""
+    async def submit(self, action: Action, signed: bool = False) -> Outcome:
+        """Check one action and, if allowed, run it. A CONFIRM returns 'asked' with a token instead.
+
+        signed: the caller already holds the owner's fingerprint signature for exactly this action (a phone's signed
+        command, ipc/phone.py) and answers the question at once: it is asked and audited as usual, but not announced
+        to the screens (no "confirm" event), so the phone opens no second fingerprint prompt for it."""
         turn = self.turn_origin()
         if turn.startswith("remote:") and action.origin in BRAIN_ORIGINS:
             # F147 (2026-11-24): a phone asked, a brain made the action: it is the phone's (no "free" level, no
@@ -159,9 +163,9 @@ class Gate:
             return await self._run(action)
         question = f"{note} " * bool(note) + f"{words[:1].upper()}{words[1:]}?"  # part 16: the note goes first
         if verdict.decision == "FINGERPRINT":  # D174: a phone at "free": its fingerprint is the go-ahead
-            return self.ask([action], question, action.origin, verdict.reason, fingerprint=True)
+            return self.ask([action], question, action.origin, verdict.reason, fingerprint=True, quiet=signed)
         if verdict.decision in ("CONFIRM", "COUNTDOWN"):
-            return self.ask([action], question, action.origin, verdict.reason)
+            return self.ask([action], question, action.origin, verdict.reason, quiet=signed)
         self._audit(action, "ALLOW", verdict.reason, "running")
         outcome = await self._run(action)
         if note and outcome.status == "done":  # a lock runs at once: the note is said with it
@@ -224,7 +228,8 @@ class Gate:
         return [await self._run(action) for action in actions]
 
     def ask(self, actions: list[Action], question: str, origin: str, reason: str = "",
-            on_yes: Callable[[], Awaitable[str]] | None = None, fingerprint: bool = False) -> Outcome:
+            on_yes: Callable[[], Awaitable[str]] | None = None, fingerprint: bool = False,
+            quiet: bool = False) -> Outcome:
         """Hold actions until the user answers. Returns an 'asked' Outcome carrying the token.
 
         on_yes: instead of running `actions`, call this on "yes" (used for the safety level, which is
@@ -237,8 +242,9 @@ class Gate:
         self.pending[token] = pending
         for action in actions:
             self._audit(action, "CONFIRM", reason, f"asked {token}")
-        self.publish("confirm", token=token, question=question, origin=origin, expires_in=TOKEN_TTL_S,
-                     fingerprint=fingerprint)
+        if not quiet:  # a signed send answers at once: the phone must not open a second prompt for it
+            self.publish("confirm", token=token, question=question, origin=origin, expires_in=TOKEN_TTL_S,
+                         fingerprint=fingerprint)
         return Outcome("asked", question, token, actions[0].kind, key_only=origin == "guest", fingerprint=fingerprint)
 
     # ---------- the user's answer ----------

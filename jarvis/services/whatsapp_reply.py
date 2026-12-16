@@ -283,7 +283,7 @@ async def _drop_reminders(conv, origin: str) -> None:
 async def _send_all(conv, origin: str) -> None:
     """All ready drafts as ONE step through the gate's policy (F445: at "free" "send all" was asked again as a yes
     or no). "free": one line (the drafts too, if the offer didn't say them), "stop" cancels; else one question."""
-    drafts = [item for item in STATE["items"][STATE["index"]:] if item["kind"] == "draft"]
+    drafts = whatsapp_offer.ahead("draft")  # not one in flight or already answered from a screen
     actions = [action(item, item["draft"], origin) for item in drafts]
     listed = "; ".join(f"to {spoken_name(item['group'])}: \"{item['draft']}\"" for item in drafts)
     sending = ("Sending it" if len(drafts) == 1 else "Sending both") if whatsapp_offer.quoted() else \
@@ -453,6 +453,10 @@ async def _drop_question(conv) -> None:
 
 async def _next(conv, origin: str) -> None:
     """Say the next item (a draft is read back at once), or finish when there are none left."""
+    items = STATE["items"]  # a draft sent from a screen meanwhile (or being sent) is not offered
+    while STATE["index"] < len(items) and items[STATE["index"]]["kind"] == "draft" \
+            and whatsapp_offer.gone(items[STATE["index"]]):
+        STATE["index"] += 1
     if STATE["index"] >= len(STATE["items"]):
         await _finish(conv)
         return
