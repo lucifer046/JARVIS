@@ -12,7 +12,7 @@
 // page's own blob: address, read where it already is: nothing is downloaded to disk (a document's download button is
 // never clicked) and no request leaves the page. The parts WhatsApp draws for a file have never been seen on the real
 // page (selectors.js says so): a part that isn't found is a clear error, never a guess. Playing a voice note to get
-// its file is the one click here; it is paused again at once.
+// its file is the one click here; everything playing is stopped again at once, even when the file wasn't found.
 
 /* global SELECTORS, openChat, findMessage, until, click, $, $$, text */
 
@@ -36,10 +36,20 @@ async function voiceUrl(message) {
   if (!play) return "";
   const button = play.closest("button, [role='button']") || play;
   click(button);
-  const url = await until(has, MEDIA_WAIT_MS);
-  const player = $(SELECTORS.blobAudio, message);
-  if (player && !player.paused) click(button);  // pause it: the file is what was wanted
-  return url || "";
+  try {
+    return (await until(has, MEDIA_WAIT_MS)) || "";
+  } finally {
+    stopPlaying(button);  // whatever happened, nothing is left playing
+  }
+}
+
+function stopPlaying(button) {
+  // Silence the note: click its button again if it now offers to pause, and pause every audio or video element on the
+  // page (WhatsApp may play from an element outside the message, and keeps playing after the chat is closed).
+  const label = ((button.getAttribute("aria-label") || "") + " " + (button.getAttribute("data-icon") || "")
+    + " " + $$("[data-icon]", button).map((i) => i.getAttribute("data-icon")).join(" ")).toLowerCase();
+  if (/pause/.test(label)) click(button);
+  for (const player of $$("audio, video", document)) { if (!player.paused) player.pause(); }
 }
 
 async function mediaUrl(message, kind) {

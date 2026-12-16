@@ -72,14 +72,19 @@ attacker could do with it. You will get an answer as soon as possible, and the f
   the members sends nothing and asks nothing.
 - **Voice notes, pictures and documents leave your PC only when you switch it on, and only from a group Jarvis reads.**
   The setting *Read voice notes and pictures* is off by default and only you change it (here, or signed on your
-  phone). Off, with no Groq key, or for a group that is switched off, nothing is fetched from WhatsApp and nothing is
-  sent: the message just says "a voice note (not transcribed)". On, a voice note's sound file goes to Groq (the same
+  phone). Off, or for a group that is switched off, nothing is fetched from WhatsApp and nothing is sent: the message
+  just says "a voice note (not transcribed)". With no Groq key only voice notes stay on the PC (they are named, not
+  transcribed); pictures and PDFs still go to Claude while the switch is on. On, a voice note's sound file goes to Groq (the same
   service that hears your voice), and a picture or a PDF under 20 pages goes to Claude; nothing over 8 MB (the
   extension refuses it first), at most 5 files a group and check. The file is taken from the page's own data and never
   saved to disk, and a document's download button is never clicked. What comes back is added to the message as other
   people's words, inside an untrusted block like every message (a picture can hold written instructions: they are
   data); it is kept in memory only so the same file is not sent twice, and never logged. A one-to-one chat is never
-  asked for a file, and a person named like a group is closed again unread.
+  asked for a file, and a person named like a group is closed again unread. **Getting a voice note's file means playing
+  it:** like opening a group, this is seen by others (the sender sees their voice note marked played, the same kind of
+  read receipt) and may make sound on the PC. It happens by itself at every check, once the switch is on, for new voice
+  notes only (a note read once is not played again, nor one whose file can't be found). Jarvis stops playback at once,
+  even when it fails.
 - **A reaction is asked like a message.** Jarvis reacts to a WhatsApp message only with one of six fixed emoji, only in a
   group you confirmed, and asks first, like a send. Auto mode reacts by itself only for a pure thanks, under every limit
   an auto reply has.

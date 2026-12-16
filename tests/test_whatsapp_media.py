@@ -176,6 +176,43 @@ def test_a_picture_is_described_by_claude_and_a_page_error_is_said(monkeypatch):
     assert seen == [(b"JPEG", "image/jpeg"), "closed"]
 
 
+def test_two_pictures_use_two_sessions(monkeypatch):
+    """Each picture gets its own Claude session, closed after it: no shared conversation to pile files up."""
+    switch_on()
+    events = []
+
+    class Seeing:
+        def __init__(self):
+            self.n = len(events)
+            events.append("open")
+
+        async def close(self):
+            events.append("close")
+
+    async def look(seeing, text, image, media, hard=False, timeout=40):
+        events.append(f"look{id(seeing)}")
+        return "A poster."
+    monkeypatch.setattr(orchestrator, "look", look)
+    monkeypatch.setattr(orchestrator, "vision", lambda system: Seeing())
+    page = MediaPage({f"i{n}": blob("image", b"J", "image/jpeg") for n in (1, 2)})
+    enrich(page, [{"id": f"i{n}", "type": "image", "text": ""} for n in (1, 2)])
+    assert [e for e in events if e in ("open", "close")] == ["open", "close", "open", "close"]
+    assert events[1] != events[4] and events[0] == "open"
+
+
+def test_a_file_not_found_on_the_page_is_not_tried_again(monkeypatch):
+    """A voice note is played to be fetched: a part missing on the page stays missing, so the next check does not play
+    it again. Any other failure is tried again."""
+    switch_on()
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_test")
+    page = MediaPage({"v1": RuntimeError("I couldn't find the voice note's file on the page (not checked yet)"),
+                      "v2": TimeoutError()})
+    for _ in range(2):
+        found = enrich(page, [voice(1), voice(2)])
+    assert [a["message"] for _, a in page.asked] == ["v2", "v1", "v2"]
+    assert found[1]["media_text"] == "a voice note (couldn't be read)"
+
+
 def pdf(pages):
     """A tiny made-up PDF body with this many page objects (only what the page count looks at)."""
     return b"%PDF-1.4\n" + b"".join(b"%d 0 obj << /Type /Page >> endobj\n" % n for n in range(pages)) + b"%%EOF"

@@ -25,7 +25,7 @@
      window.fakeMissingItem: the menu lacks the item with these words; window.fakeHidden: names not drawn in the list, only in the search results. Their shapes are a guess (R17).
      v1.46 part 11 (D313): a message with m.media = {kind: voice | image | document, size, type, name} holds a file: a voice
      note has a play button that adds an <audio> with a blob: address (window.fakePlays counts the clicks), a picture an
-     <img> with one, a document a card with its name and a link with one (m.media.noBlob: no address at all). The file's
+     <img> with one, a document a card with its name and a link with one (m.media.noBlob: no address at all; m.media.playOutside: the play button starts an audio outside the message that plays until paused, window.fakePlayer). The file's
      bytes are zeros of that size. Their shapes are a guess: not checked yet (R17). -->
 <html>
 <head>
@@ -154,6 +154,15 @@ function fakeBubble(m) {
   const play = q("button[data-testid='audio-play']", el);
   if (play) play.addEventListener("click", () => {  // the first click makes the player; another one pauses it
     window.fakePlays = (window.fakePlays || 0) + 1;
+    if (m.media.playOutside) {  // WhatsApp playing from an element outside the message: it plays on until paused
+      const player = Object.assign(document.createElement("audio"), { src: fakeBlobUrl(m.media) });
+      let paused = false;
+      Object.defineProperty(player, "paused", { get: () => paused });
+      player.pause = () => { paused = true; };
+      document.body.appendChild(player);
+      window.fakePlayer = player;
+      return;
+    }
     if (!q("audio", el) && !m.media.noBlob) play.after(Object.assign(document.createElement("audio"), { src: fakeBlobUrl(m.media) }));
   });
   const reactButton = q("[data-testid='msg-react-btn']", el);

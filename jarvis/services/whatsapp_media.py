@@ -65,26 +65,19 @@ async def enrich(conv, group: str, messages: list[dict]) -> list[dict]:
         return messages
     # 2. the newest first, at most MEDIA_PER_CHECK fetched; a file read before comes from memory
     key = config.secret("GROQ_API_KEY")
-    seeing = None
     fetched = 0
-    try:
-        for message in reversed(media):
-            remembered = CACHE.get(_cache_key(group, message))
-            if remembered:
-                message["media_text"] = remembered
-                continue
-            if fetched >= MEDIA_PER_CHECK or not message.get("id") or (message["type"] == "voice" and not key):
-                continue
-            fetched += 1
-            if message["type"] != "voice" and seeing is None:
-                seeing = orchestrator.vision(SYSTEM)
-            said, final = await _read_one(conv, settings, group, message, key, seeing)
-            message["media_text"] = said
-            if final:  # a failure is tried again at the next check; an answer (even "too big") is kept
-                _remember(_cache_key(group, message), said)
-    finally:
-        if seeing is not None:
-            await seeing.close()
+    for message in reversed(media):
+        remembered = CACHE.get(_cache_key(group, message))
+        if remembered:
+            message["media_text"] = remembered
+            continue
+        if fetched >= MEDIA_PER_CHECK or not message.get("id") or (message["type"] == "voice" and not key):
+            continue
+        fetched += 1
+        said, final = await _read_one(conv, settings, group, message, key)
+        message["media_text"] = said
+        if final:  # a failure is tried again at the next check; an answer (even "too big") is kept
+            _remember(_cache_key(group, message), said)
     return messages
 
 
@@ -100,7 +93,7 @@ def _remember(key: str, said: str) -> None:
         CACHE.pop(next(iter(CACHE)))
 
 
-async def _read_one(conv, settings: dict, group: str, message: dict, key: str | None, seeing) -> tuple[str, bool]:
+async def _read_one(conv, settings: dict, group: str, message: dict, key: str | None) -> tuple[str, bool]:
     """One message's file: fetched from the page, then read. Returns (the words to add, whether that is an answer
     worth keeping). A failure is a plain sentence that says the file could not be read (not kept, so a later check
     tries again); its reason goes to the log without a name."""
@@ -111,7 +104,8 @@ async def _read_one(conv, settings: dict, group: str, message: dict, key: str | 
     except (Unavailable, RuntimeError, TimeoutError, LookupError, community.Outside) as error:
         logger.info("whatsapp %s: a %s couldn't be fetched (%s)", community.label(settings, group), kind,
                     type(error).__name__)
-        return f"{noun} (couldn't be read)", False
+        # a part missing on the page stays missing: kept, so a voice note is not played again at every check
+        return f"{noun} (couldn't be read)", "file on the page" in str(error)
     got = got or {}
     data64 = str(got.get("data") or "")
     # 1. the size, from the base64 text before it is decoded (a third more than the file)
@@ -125,9 +119,12 @@ async def _read_one(conv, settings: dict, group: str, message: dict, key: str | 
         return f"{noun} (couldn't be read)", False
     # 2. read it: Groq for a voice note, Claude for a picture or a document
     mime, name = str(got.get("type") or ""), _plain(str(got.get("name") or ""), 80)
+    seeing = None
     try:
         if kind == "voice":
             return await _voice(data, key), True
+        # a fresh session for every file: one shared conversation would pile files up and mix their descriptions
+        seeing = orchestrator.vision(SYSTEM)
         if kind == "image":
             return await _picture(seeing, data, mime), True
         return await _document(seeing, data, mime, name), True
@@ -135,6 +132,9 @@ async def _read_one(conv, settings: dict, group: str, message: dict, key: str | 
         logger.info("whatsapp %s: a %s wasn't read (%s)", community.label(settings, group), kind,
                     type(error).__name__)
         return f"{noun} (couldn't be {'transcribed' if kind == 'voice' else 'described'})", False
+    finally:
+        if seeing is not None:
+            await seeing.close()
 
 
 async def _voice(data: bytes, key: str) -> str:

@@ -66,6 +66,18 @@ def test_media_gives_each_kind_with_its_type_and_name(tmp_path):
     run_page(tmp_path, steps)
 
 
+def test_a_voice_note_that_plays_elsewhere_is_paused_when_its_file_is_not_found(tmp_path):
+    """The audio that starts is outside the message (the guessed selector misses it): the command fails, and nothing
+    is left playing."""
+    async def steps(page):
+        await add(page, "voice", playOutside=True)
+        answer = await page.ask("media", group="Events Team", message="Mvoice")
+        assert "couldn't find the voice note's file" in answer["error"], answer
+        assert await page.evaluate("window.fakePlays") == 1 and await page.evaluate("window.fakePlayer.paused") is True
+
+    run_page(tmp_path, steps)
+
+
 def test_a_missing_part_or_message_is_a_clear_error(tmp_path):
     """No file address on the page, a message that isn't there, a text message and an empty id each say so; nothing
     is guessed."""

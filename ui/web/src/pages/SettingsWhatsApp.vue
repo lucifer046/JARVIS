@@ -162,7 +162,7 @@ async function saveLimits() {
         </div>
         <div class="between"><span>Read voice notes and pictures</span>
           <Seg :model-value="limits.read_media ? 'on' : 'off'" :options="PERIODIC" @update:model-value="(v) => (limits.read_media = v === 'on')" /></div>
-        <p class="faint small">On: voice notes go to Groq, pictures and PDFs to Claude.</p>
+        <p class="faint small">On: voice notes (played once, the sender sees it) go to Groq, pictures and PDFs to Claude.</p>
         <div class="steps end"><button class="btn small dark" @click="saveLimits">Save limits</button>
           <button class="btn small" @click="editLimits">Undo changes</button></div>
       </section>

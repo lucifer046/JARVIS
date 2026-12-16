@@ -105,7 +105,7 @@ class WhatsAppSection extends StatelessWidget {
             value: '${_limits['quiet_from'] ?? ''}', onSave: (v) => _limit('quiet_from', v)),
         TextRow(label: 'Quiet until', check: checkTime, short: true,
             value: '${_limits['quiet_to'] ?? ''}', onSave: (v) => _limit('quiet_to', v)),
-        SwitchRow(label: 'Read voice notes and pictures', help: 'Voice notes go to Groq, pictures and PDFs to Claude',
+        SwitchRow(label: 'Read voice notes and pictures', help: 'Voice notes (played once) go to Groq, pictures and PDFs to Claude',
             value: d.whatsapp['read_media'] == true,
             onChanged: (v) => _limit('read_media', v)),
         WordsRow(label: 'Always ask me about these topics',

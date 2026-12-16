@@ -70,7 +70,7 @@
       <ul><li>Your voice while you talk, to AssemblyAI and Groq</li>
         <li>Requests the instant rules can't handle, to Claude</li>
         <li>A picture of your screen, only when you allow it</li>
-        <li>Voice notes and pictures of your WhatsApp groups, only if you switch that on</li></ul></div>
+        <li>Voice notes and pictures of your WhatsApp groups, only if you switch that on (a voice note is played to fetch it, which its sender sees)</li></ul></div>
     <div class="panel"><div class="panel-head"><span>Stays local</span><span class="tag">on your PC</span></div>
       <ul><li>The instant rules, the voice and reading the screen</li>
         <li>Your memories, history, settings and logs</li>

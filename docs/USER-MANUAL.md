@@ -537,9 +537,10 @@ A community assistant for the WhatsApp groups you choose.
   summarises PDFs under 20 pages, and sorts the message with those words: *"Asha sent a voice note: 'the hall is
   booked from 4'"*. A voice note's sound goes to Groq (the service that hears your voice) and a picture or PDF goes to
   Claude, only from groups Jarvis reads, at most 5 files a group and check, and nothing over 8 MB. A Word file or a
-  long PDF is only named. Off, with no Groq key, or when a file can't be read, the message says so (*"a voice note (not
-  transcribed)"*) and nothing is guessed. To get a voice note's file Jarvis presses its play button once and stops it
-  again, which can show the sender it was played. WhatsApp's pages for these files have not been checked yet: if a
+  long PDF is only named. Off, or when a file can't be read, the message says so (*"a voice note (not transcribed)"*)
+  and nothing is guessed; with no Groq key voice notes are only named (they stay on the PC) but pictures and PDFs still
+  go to Claude. To get a voice note's file Jarvis presses its play button and stops it at once, at every check for
+  new voice notes: its sender sees it marked played and you may hear it for a moment. WhatsApp's pages for these files have not been checked yet: if a
   part can't be found Jarvis says the file couldn't be read.
 - *"what did we decide about the fest budget?"*: Jarvis keeps a short note of what your groups decided (what, who,
   when) as it sorts new messages, for 90 days, and answers from those notes without opening WhatsApp. If nothing
