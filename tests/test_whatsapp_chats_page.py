@@ -382,6 +382,31 @@ def test_members_closes_the_panel_when_it_fails_and_says_when_it_cannot(tmp_path
     run_page(tmp_path, steps)
 
 
+def test_members_never_takes_a_drawer_or_unmarked_rows_for_the_member_list(tmp_path):
+    """R17: a drawer that isn't the group info, or a panel whose rows carry no member marker ("Media, links and docs",
+    "Exit group"), is an error, never a list of members; the panel the command opened is closed again."""
+    async def steps(page):
+        for flag in ("fakeOtherDrawer", "fakeGenericRows"):
+            await page.evaluate(f"window.{flag} = true; true")
+            answer = await page.ask("members", group="Events Team")
+            assert answer.get("error") == "I couldn't read the group's members", (flag, answer)
+            assert await page.evaluate("!document.querySelector('#info-panel')"), flag
+            await page.evaluate(f"window.{flag} = false; true")
+
+    run_page(tmp_path, steps)
+
+
+def test_members_leaves_a_panel_the_owner_opened_open(tmp_path):
+    """A group info panel that was already open is read but its close button is never clicked."""
+    async def steps(page):
+        await page.evaluate("openName = 'Events Team'; fakeDraw(); fakeInfoPanel(); window.fakeCloses = 0; true")
+        found = await page.result("members", group="Events Team")
+        assert "Asha Singh" in found["members"] and "panel_left_open" not in found, found
+        assert await page.evaluate("window.fakeCloses") == 0
+
+    run_page(tmp_path, steps)
+
+
 def test_probe_send_describes_the_newest_poll_and_the_info_panel_without_names(tmp_path):
     """Structure only (test ids, counts, icon words), never a question, an option or a member's name; the panel the
     probe opened is closed again."""

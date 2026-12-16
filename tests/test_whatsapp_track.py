@@ -297,3 +297,40 @@ def test_the_poll_and_unanswered_ops_are_reads_that_never_ask(monkeypatch):
     community.set_mode("Tech Wing", "off")
     text, failed = asyncio.run(whatsapp.tool(conv, {"op": "poll", "group": "tech wing"}))
     assert failed and page.asked == []
+
+
+def test_a_short_name_never_matches_inside_another_name():
+    """~Asha is Asha Singh, not Natasha Rao; ~Ali is Ali Khan, not Natalie Dsouza (whole words, not letters)."""
+    members = ["Asha Singh", "Natasha Rao", "Ali Khan", "Natalie Dsouza"]
+    assert whatsapp_track._matching(members, {"~Asha"}) == ({"Asha Singh"}, set(), 0)
+    assert whatsapp_track._matching(members, {"~Ali"}) == ({"Ali Khan"}, set(), 0)
+
+
+def test_an_ambiguous_or_unmatched_name_is_never_called_silent():
+    """Two Ravis who wrote as '~Ravi': neither is listed as silent; a number matches nobody and is counted, and the
+    answer says so instead of claiming everyone else is silent."""
+    setup_groups()
+    members = ("Asha Singh", "Ravi Mehta", "Ravi Shah", "Mia Rao")
+    messages = [{"id": "1", "sender": "", "from_me": True, "text": "Who can come?"},
+                {"id": "2", "sender": "~Ravi", "from_me": False, "text": "me"},
+                {"id": "3", "sender": "+91 98765 43210", "from_me": False, "text": "me too"}]
+    page = PollPage(None, members=members, messages=messages)
+    names, unsure = asyncio.run(whatsapp_track._silent(conv_with(page), "Tech Wing", "question"))
+    assert names == ["Asha Singh", "Mia Rao"] and unsure == 1
+    # the same through the tool text: the caveat is spoken
+    text, failed = asyncio.run(whatsapp_track.poll_op(conv_with(page), {"op": "unanswered", "group": "tech wing",
+                                                                         "about": "question"}, False))
+    assert not failed and "1 name couldn't be matched" in text and "Ravi" not in text.split("</untrusted>")[0], text
+
+
+def test_a_poll_count_of_silent_members_checks_the_vote_total():
+    """Votes with no names beside them (3 votes, 1 name) and a voter nobody matches are named as uncertain, and a
+    member two voters might be is not counted as silent."""
+    setup_groups()
+    members = ("Asha Singh", "Ravi Mehta", "Ravi Shah", "Mia Rao")
+    page = PollPage(poll_of(("Saturday", 3, ["Asha Singh"]), ("Sunday", 1, ["~Ravi"])), members=members)
+    text = asyncio.run(whatsapp_track.poll_text(conv_with(page), "Tech Wing"))
+    assert "1 hasn't voted" in text and "2 names couldn't be matched" in text, text  # only Mia is certainly silent
+    page = PollPage(poll_of(("Saturday", 1, ["+91 98765 43210"]), ("Sunday", 0, [])), members=members)
+    names, unsure = asyncio.run(whatsapp_track._silent(conv_with(page), "Tech Wing", "poll"))
+    assert names == list(members) and unsure == 1

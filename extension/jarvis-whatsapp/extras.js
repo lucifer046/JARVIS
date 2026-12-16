@@ -254,9 +254,9 @@ async function closeInfo() {
 }
 
 function memberRows(panel) {
-  // The member rows: by test id, else the panel's list items.
-  const byId = $$(SELECTORS.memberRow, panel);
-  return byId.length ? byId : $$("[role='listitem'], [role='row']", panel);
+  // The member rows, by their own test id ONLY. A guess from generic list items would also take "Media, links and
+  // docs", "Starred messages" or "Exit group" for members, so no marked row = no members (a clear error, R17).
+  return $$(SELECTORS.memberRow, panel);
 }
 
 function memberName(row) {
@@ -267,7 +267,9 @@ function memberName(row) {
 }
 
 async function openInfo() {
-  // Open the info panel unless it is already open; {panel, opened} (panel null when it never drew).
+  // Open the info panel unless it is already open; {panel, opened} (panel null when it never drew). A panel the
+  // owner had open is read but never closed (opened: false). Whether it IS the group info (and not a search or
+  // starred-messages drawer) is checked by the caller through its marked member rows.
   const already = $(SELECTORS.infoPanel);
   if (already) return { panel: already, opened: false };
   const button = infoButton();
@@ -282,18 +284,18 @@ async function members(group) {
   let opened = false, result;
   try {
     const info = await openInfo();
-    opened = info.opened || !!info.panel;
+    opened = info.opened;  // only a panel this command opened is closed again
     if (!info.panel) throw new Error("I couldn't read the group's members");
+    // marked member rows must be drawn: a drawer without them is not the group info (search, starred messages ...)
+    const first = await until(() => memberRows($(SELECTORS.infoPanel) || info.panel).length, 3000);
+    if (!first) throw new Error("I couldn't read the group's members");
     // a long list ends with a "view all" row: opened once so the whole list is drawn
     const more = $$("button, [role='button'], [role='listitem']", info.panel).find((e) =>
       plain(e).length < 40 && VIEW_ALL_WORDS.test(plain(e)));
-    const first = memberRows(info.panel).length;
     if (more) {
       click(more);
       await until(() => memberRows($(SELECTORS.infoPanel) || info.panel).length > first, 2000);
     }
-    const rows = await until(() => memberRows($(SELECTORS.infoPanel) || info.panel).length, 3000);
-    if (!rows) throw new Error("I couldn't read the group's members");
     const names = memberRows($(SELECTORS.infoPanel) || info.panel).map(memberName)
       .filter((n) => n && !YOU_WORDS.includes(n.toLowerCase()));
     const unique = [...new Map(names.map((n) => [key(n), n])).values()].slice(0, 1024);

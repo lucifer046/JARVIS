@@ -12,7 +12,9 @@
      v1.46 part 8 (D313): a message with m.poll draws a poll card (question, options with counts, voters' names when
      o.voters is set); a group's "Group info" button opens a side panel listing its members (the owner's own row says
      "You") with a close button (window.fakeNoInfo: the button opens nothing; window.fakeStuckPanel: the close button
-     does nothing; window.fakeNoMembers: the panel lists nobody). Their shapes are a guess: not checked yet (R17).
+     does nothing; window.fakeNoMembers: the panel lists nobody; window.fakeGenericRows: the rows carry no member
+     marker; window.fakeOtherDrawer: a drawer of message rows that is not the group info; window.fakeCloses counts
+     the clicks on the panel's close button). Their shapes are a guess: not checked yet (R17).
      v1.46 part 7 (D313): a message has a "React" button; it opens a small picker of emojis (the one already chosen is
      aria-pressed, and choosing it again removes the reaction, as WhatsApp does); the chosen emoji shows under the
      message (window.fakeNoReact: no button at all; window.fakePickerNoState: the picker doesn't mark the chosen emoji; m.others: other people's reactions, shown with counts). Its shapes are a guess: the real page is not checked yet (R14). -->
@@ -238,10 +240,14 @@ function fakeInfoPanel() {
   const names = window.fakeNoMembers ? [] : ["You"].concat((MEMBERS[openName] || []));
   const el = document.createElement("div");
   el.id = "info-panel";
-  el.setAttribute("data-testid", "group-info-drawer");
-  el.innerHTML = `<button aria-label="Close" data-testid="btn-closer-drawer"><span>ic-x</span></button>` + names.map((n) =>
-    `<div data-testid="group-info-participant"><span data-testid="participant-name" dir="auto">${n}</span><span>ic-chevron</span></div>`).join("");
-  q("button", el).onclick = () => { if (!window.fakeStuckPanel) el.remove(); };
+  el.setAttribute("data-testid", window.fakeOtherDrawer ? "drawer-right" : "group-info-drawer");
+  const marked = (n) => `<div data-testid="group-info-participant"><span data-testid="participant-name" dir="auto">${n}</span><span>ic-chevron</span></div>`;
+  const generic = (n) => `<div role="listitem">${n}</div>`;
+  const rows = window.fakeOtherDrawer ? ["Starred message about the trip", "Another starred message"].map(generic)
+    : window.fakeGenericRows ? ["Media, links and docs", "Starred messages", "Exit group"].concat(names).map(generic)
+    : names.map(marked);
+  el.innerHTML = `<button aria-label="Close" data-testid="btn-closer-drawer"><span>ic-x</span></button>` + rows.join("");
+  q("button", el).onclick = () => { window.fakeCloses = (window.fakeCloses || 0) + 1; if (!window.fakeStuckPanel) el.remove(); };
   document.body.appendChild(el);
 }
 

@@ -25,6 +25,7 @@ A reused draft is offered through the normal reply loop, one draft per group, ea
 import difflib
 import json
 import os
+import re
 import time
 
 from jarvis.brain import orchestrator
@@ -175,23 +176,42 @@ READ_ERRORS = (LookupError, Unavailable, RuntimeError, TimeoutError, community.O
 
 
 def _plain_name(sender: str) -> str:
-    """A sender as the member list writes it: "Asha Singh (~Asha)" -> "Asha Singh", "~Mia" -> "Mia"."""
-    return community.key(sender.split("(")[0].lstrip("~ "))
+    """A sender as the member list writes it, folded to words: "Asha Singh (~Asha)" -> "asha singh", "~Mia" -> "mia"."""
+    return community.fold(sender.split("(")[0].lstrip("~ "))
 
 
-def _matching(names: list[str], who: set[str]) -> set[str]:
-    """The members among `names` that a set of senders or voters stands for. A name matches by its letters and
-    digits (font, case and spacing never matter), or when it is the only member that holds a shorter name ("~Mia"
-    for "Mia Rao"). A short name that fits two members (two Ravis) counts for neither: never a guess."""
-    keys = {n: _plain_name(n) for n in names}
-    found = set()
-    for one in {_plain_name(w) for w in who if _plain_name(w)}:
-        exact = [n for n, k in keys.items() if k == one]
-        loose = [n for n, k in keys.items() if len(one) >= 3 and (one in k or (len(k) >= 3 and k in one))]
+def _words(name: str) -> set[str]:
+    """The whole words of a plain name ("asha singh" -> {"asha", "singh"}); "natasha" is never the word "asha"."""
+    return set(re.findall(r"\w+", _plain_name(name)))
+
+
+def _matching(names: list[str], who: set[str]) -> tuple[set[str], set[str], int]:
+    """Which members a set of senders or voters stands for: (sure, maybe, unmatched). A name is SURE for the one
+    member it fits: the same letters and digits, or all its whole words among the member's words ("~Asha" for "Asha
+    Singh", never inside "Natasha Rao"). A name that fits two members (two Ravis) makes both of them MAYBE; a name
+    that fits nobody (a phone number, a name saved differently) is counted in `unmatched`. The callers never call a
+    maybe or an unmatched person silent: a guess about a real person is worse than saying "I can't tell"."""
+    sure: set[str] = set()
+    maybe: set[str] = set()
+    unmatched = 0
+    for one in {_plain_name(w): w for w in who if _plain_name(w)}.values():
+        words = _words(one)
+        exact = [n for n in names if community.key(_plain_name(n)) == community.key(_plain_name(one))]
+        loose = [n for n in names if words and (words <= _words(n) or (len(_words(n)) and _words(n) <= words))]
         hit = exact or loose
-        if len(hit) == 1:
-            found.add(hit[0])
-    return found
+        if not hit:
+            unmatched += 1
+        elif len(hit) == 1:
+            sure.add(hit[0])
+        else:
+            maybe.update(hit)
+    return sure, maybe, unmatched
+
+
+def _note(count: int) -> str:
+    """"" when every name was placed, else how many were not, in plain words for the answer."""
+    return "" if not count else (f"{count} name{'s' if count != 1 else ''} couldn't be matched to a member, so up "
+                                 f"to {count} of those counted as silent may have answered")
 
 
 async def _poll(conv, group: str) -> dict | None:
@@ -208,13 +228,17 @@ async def _members(conv, group: str) -> list[str]:
     return names
 
 
-def _voters(poll: dict, members: list[str]) -> set[str]:
-    """The members the poll names as voters. When votes were cast but no names are shown, nobody can say who has
-    not voted: a LookupError, never a count taken for an answer."""
+def _voters(poll: dict, members: list[str]) -> tuple[set[str], int]:
+    """(members the poll names as voters, how many voters could not be placed). Unplaced = names that match nobody
+    or fit two members, plus votes with no name next to them (an option with more votes than names). When votes were
+    cast but no names are shown at all, nobody can say who has not voted: a LookupError, never a count taken for an
+    answer."""
     named = {v for o in poll["options"] for v in o.get("voters") or []}
     if not named and any(o.get("votes") != 0 for o in poll["options"]):
         raise LookupError("WhatsApp doesn't show who voted in this poll, so I can't tell who hasn't")
-    return _matching(members, named)
+    sure, maybe, unmatched = _matching(members, named)
+    hidden = sum(max(0, (o.get("votes") or 0) - len(o.get("voters") or [])) for o in poll["options"])
+    return sure | maybe, unmatched + hidden  # a 'maybe' member is left out of the silent ones already
 
 
 def _no_poll(group: str) -> str:
@@ -235,25 +259,25 @@ async def poll_text(conv, group: str) -> str:
     if any(o.get("voters") for o in poll["options"]):
         try:
             members = await _members(conv, group)
-            silent = len(members) - len(_voters(poll, members))
+            placed, unsure = _voters(poll, members)
+            silent = len(members) - len(placed)
             line += f"; {silent} {'hasn' if silent == 1 else 'haven'}'t voted"
+            line += f" ({_note(unsure)})" if unsure else ""
         except READ_ERRORS:  # the counts above are still true; only the rest is unknown
             line += "; I couldn't read the member list, so I can't say who hasn't voted"
     return orchestrator.untrusted(line + ".", "whatsapp")
 
 
-async def unanswered(conv, group: str, about: str = "") -> list[str]:
-    """The members who haven't answered, in the member list's order: about "poll" = those the poll's voters leave
-    out; about "question" = those who wrote nothing after the owner's last question (a message of theirs with a
-    "?") in today's messages; about "" = the poll when the group has one, else the question. Raises LookupError
+async def _silent(conv, group: str, about: str) -> tuple[list[str], int]:
+    """(the members who have not answered, how many voters or senders could not be placed). Raises LookupError
     with a plain reason when it can't be told (no poll, voters not shown, no question of the owner's)."""
     poll = await _poll(conv, group) if about != "question" else None
     if about == "poll" and not poll:
         raise LookupError(_no_poll(group))
     if poll:
         members = await _members(conv, group)
-        voted = _voters(poll, members)
-        return [m for m in members if m not in voted]
+        placed, unsure = _voters(poll, members)
+        return [m for m in members if m not in placed], unsure
     # the owner's last question: the newest of their own messages that asks something
     settings = community.load()
     messages = (await whatsapp_sort.read_group(conv, settings, group, 0)).get("messages") or []
@@ -261,9 +285,18 @@ async def unanswered(conv, group: str, about: str = "") -> list[str]:
     if not asked:
         raise LookupError("I can't see a question of yours in today's messages of that group")
     members = await _members(conv, group)
-    wrote = _matching(members, {str(m.get("sender") or "") for m in messages[asked[-1] + 1:]
-                                if not m.get("from_me") and m.get("sender")})
-    return [m for m in members if m not in wrote]
+    sure, maybe, unmatched = _matching(members, {str(m.get("sender") or "") for m in messages[asked[-1] + 1:]
+                                                 if not m.get("from_me") and m.get("sender")})
+    return [m for m in members if m not in sure | maybe], unmatched
+
+
+async def unanswered(conv, group: str, about: str = "") -> list[str]:
+    """The members who haven't answered, in the member list's order: about "poll" = those the poll's voters leave
+    out; about "question" = those who wrote nothing after the owner's last question (a message of theirs, a "?" in
+    the owner's own) in today's messages; about "" = the poll when the group has one, else the question. A member
+    whom a name might stand for (two Ravis) is never listed as silent; poll_op also says how many names could not
+    be placed at all."""
+    return (await _silent(conv, group, about))[0]
 
 
 async def poll_op(conv, given: dict, busy: bool) -> tuple[str, bool]:
@@ -284,12 +317,13 @@ async def poll_op(conv, given: dict, busy: bool) -> tuple[str, bool]:
         community.check_target(settings, group)
         if given.get("op") == "poll":
             return await poll_text(conv, group), False
-        names = await unanswered(conv, group, str(given.get("about") or ""))
+        names, unsure = await _silent(conv, group, str(given.get("about") or ""))
     except READ_ERRORS as error:
         logger.info("whatsapp %s: poll read failed (%s)", community.label(settings, group), type(error).__name__)
         return f"error: {error}", True
+    caveat = f" Careful: {_note(unsure)}." if unsure else ""
     if not names:
-        return f"Everybody in {community.spoken_name(group)} has answered.", False
+        return f"Nobody I can tell is still silent in {community.spoken_name(group)}.{caveat}", False
     more = f" and {len(names) - SHOWN_NAMES} more" if len(names) > SHOWN_NAMES else ""
     return orchestrator.untrusted(f"{len(names)} haven't answered in {community.spoken_name(group)}: "
-                                  + ", ".join(names[:SHOWN_NAMES]) + more + ".", "whatsapp"), False
+                                  + ", ".join(names[:SHOWN_NAMES]) + more + ".", "whatsapp") + caveat, False
