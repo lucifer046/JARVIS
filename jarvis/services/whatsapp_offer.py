@@ -1,0 +1,66 @@
+"""The reply loop's offer: its state and the words it says (moved out of whatsapp_reply.py, which was at the
+600-line limit; behaviour unchanged).
+
+    whatsapp_offer.STATE                      # the loop's one state dict (whatsapp_reply re-exports it)
+    whatsapp_offer.offer_text()               # 'I have 3 replies ready. Send all, one by one, or later?'
+    await whatsapp_offer.batch_done(conv, finish, yes, outcomes)   # after "send all" was answered
+
+It imports nothing from whatsapp_reply (the reply loop imports it), so the loop's own finish step is passed in.
+"""
+
+from jarvis.services import whatsapp_sort
+
+SAID_DRAFTS = 2  # F445: up to this many ready replies are said in the offer (more would be too long to listen to)
+STATE: dict = {}  # {"stage": offer|batch|sending|reply|confirm|idle, "items", "index", "token", "at", "asked_at",
+#   "made", "sent", "skipped"}
+
+
+def left(kind: str) -> int:
+    """How many items of this kind are still ahead."""
+    return sum(1 for item in STATE["items"][STATE["index"]:] if item["kind"] == kind)
+
+
+def plural(count: int, one: str, many: str) -> str:
+    """'1 reply' / '3 replies'."""
+    return f"{count} {one if count == 1 else many}"
+
+
+def quoted() -> bool:
+    """F445: are the drafts few enough to be said in the offer itself (so a "yes" there means send them)?"""
+    return 0 < left("draft") <= SAID_DRAFTS
+
+
+def offer_text(after_batch: bool = False, plain: bool = False) -> str:
+    """'I have 1 reply ready. For Asha in Events Team, who asked: "When?" I'd say: "At 5." Send it, or later?',
+    'I have 3 replies ready. And 1 message needs you. Send all, one by one, or later?', or '1 deadline I can remind
+    you about. Shall we go through them?'. What needs you is repeated only next to drafts or after "send all" (the
+    digest said it). plain=True leaves out the chats' words (for "said lately": Jarvis's words only)."""
+    drafts, needs, remind = left("draft"), left("needs") + left("info"), left("remind")
+    more = []
+    if needs and (drafts or after_batch):
+        more.append(f"{plural(needs, 'message needs', 'messages need')} you.")
+    if remind:
+        more.append(f"{plural(remind, 'deadline', 'deadlines')} I can remind you about.")
+    if drafts:
+        also = "".join(f" And {part}" for part in more)
+        ahead = [item for item in STATE["items"][STATE["index"]:] if item["kind"] == "draft"]
+        said = "" if plain or not quoted() else "".join(f" {whatsapp_sort.said_draft(item)}" for item in ahead)
+        ask = {1: "Send it, or later?", 2: "Send both, one by one, or later?"}.get(drafts) if quoted() else None
+        return f"I have {plural(drafts, 'reply', 'replies')} ready.{said}{also} " \
+               f"{ask or 'Send all, one by one, or later?'}"
+    return " ".join([*more, "Shall we go through them?"])
+
+
+async def batch_done(conv, finish, yes: bool, outcomes: list) -> None:
+    """After "send all" was answered (a yes or no) or counted down at "free": count what went, then offer the rest
+    (what needs the owner, the reminders) or finish (the loop's own `finish(conv)`)."""
+    STATE["stage"] = "offer"
+    if not yes:
+        await conv.speak("Okay, nothing sent. " + offer_text())
+        return
+    STATE["sent"] += sum(1 for o in outcomes if o.status == "done")
+    STATE["index"] += left("draft")  # the drafts come first in the list
+    if STATE["index"] >= len(STATE["items"]):
+        await finish(conv)
+    else:
+        await conv.speak(offer_text(after_batch=True))

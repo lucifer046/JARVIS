@@ -26,6 +26,7 @@ Every send is a `whatsapp.send` action through the ONE gate (actions/whatsapp.py
 owner drives it: a voice that isn't yours (hands-free "guest") is never taken as a reply. The loop forgets
 itself after IDLE_S without an answer; its items are kept STALE_S for "reply to them".
 What the owner's answers mean (word lists and patterns) is in services/whatsapp_words.py, imported as `phrases`.
+The loop's state and the offer's words (and what follows "send all") are in services/whatsapp_offer.py.
 """
 
 import re
@@ -35,7 +36,7 @@ from jarvis.actions import system  # noqa: F401  (registers timer.set: reminders
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.hands import timers
-from jarvis.services import whatsapp_auto, whatsapp_compose, whatsapp_learn, whatsapp_sort
+from jarvis.services import whatsapp_auto, whatsapp_compose, whatsapp_learn, whatsapp_offer, whatsapp_sort
 from jarvis.services import whatsapp_words as phrases  # what the owner's answers mean
 from jarvis.whatsapp import community
 from jarvis.whatsapp.community import spoken_name
@@ -53,11 +54,9 @@ FOCUS, set_focus, focus_group = phrases.FOCUS, phrases.set_focus, phrases.focus_
 # F269: the offer's own words, as speech hints while it is fresh ("which reply you have ready" was heard "which reply
 # to you already", 12-01 17:07). Only Jarvis's words: what the chats say is never kept in "said lately"
 TERMS = ("reply", "replies", "ready", "draft", "one by one", "send all", "send it", "send both")
-SAID_DRAFTS = 2  # F445: up to this many ready replies are said in the offer (more would be too long to listen to)
 FINISHED: dict = {"at": 0.0}  # when the loop last ended: a "skip" just after it isn't "skip this song"
 AFTER_FINISH_S = 60
-STATE: dict = {}  # {"stage": offer|batch|sending|reply|confirm|idle, "items", "index", "token", "at", "asked_at",
-#   "made", "sent", "skipped"}
+STATE = whatsapp_offer.STATE  # the loop's state; it lives in whatsapp_offer, which builds the offer text from it
 
 # ---------- helpers ----------
 
@@ -82,16 +81,6 @@ def active() -> bool:
     return True
 
 
-def _left(kind: str) -> int:
-    """How many items of this kind are still ahead."""
-    return sum(1 for item in STATE["items"][STATE["index"]:] if item["kind"] == kind)
-
-
-def _plural(count: int, one: str, many: str) -> str:
-    """'1 reply' / '3 replies'."""
-    return f"{count} {one if count == 1 else many}"
-
-
 # ---------- starting ----------
 
 def offer(groups: list[dict]) -> str:
@@ -114,38 +103,12 @@ def offer(groups: list[dict]) -> str:
         return ""
     STATE.update(stage="offer", items=drafts + needs + reminders, index=0, token="", at=time.time(), asked_at=0.0,
                  made=time.time(), sent=0, skipped=0, reminded=0, proposal="", asked_text="")
-    return " " + _offer_text()
-
-
-def _offer_text(after_batch: bool = False, plain: bool = False) -> str:
-    """'I have 1 reply ready. For Asha in Events Team, who asked: "When?" I'd say: "At 5." Send it, or later?',
-    'I have 3 replies ready. And 1 message needs you. Send all, one by one, or later?', or '1 deadline I can remind
-    you about. Shall we go through them?'. What needs you is repeated only next to drafts or after "send all" (the
-    digest said it). plain=True leaves out the chats' words (for "said lately": Jarvis's words only)."""
-    drafts, needs, remind = _left("draft"), _left("needs") + _left("info"), _left("remind")
-    more = []
-    if needs and (drafts or after_batch):
-        more.append(f"{_plural(needs, 'message needs', 'messages need')} you.")
-    if remind:
-        more.append(f"{_plural(remind, 'deadline', 'deadlines')} I can remind you about.")
-    if drafts:
-        also = "".join(f" And {part}" for part in more)
-        ahead = [item for item in STATE["items"][STATE["index"]:] if item["kind"] == "draft"]
-        said = "" if plain or not _quoted() else "".join(f" {whatsapp_sort.said_draft(item)}" for item in ahead)
-        ask = {1: "Send it, or later?", 2: "Send both, one by one, or later?"}.get(drafts) if _quoted() else None
-        return f"I have {_plural(drafts, 'reply', 'replies')} ready.{said}{also} " \
-               f"{ask or 'Send all, one by one, or later?'}"
-    return " ".join([*more, "Shall we go through them?"])
-
-
-def _quoted() -> bool:
-    """F445: are the drafts few enough to be said in the offer itself (so a "yes" there means send them)?"""
-    return 0 < _left("draft") <= SAID_DRAFTS
+    return " " + whatsapp_offer.offer_text()
 
 
 def plain_offer() -> str:
     """The offer as it was said, without the chats' words (F269's "said lately" keeps only Jarvis's words)."""
-    return _offer_text(plain=True) if STATE.get("items") else ""
+    return whatsapp_offer.offer_text(plain=True) if STATE.get("items") else ""
 
 
 def waiting() -> str:
@@ -277,10 +240,10 @@ async def _offer_answer(conv, said: str, origin: str, control: str) -> bool:
     # F55: one by one wins over "all"; F266: "which reply is ready?" is answered by reading it, as one by one
     one_by_one = said in phrases.ONE_BY_ONE or bool(phrases.ONE_BY_ONE_ANY.search(said) or phrases.WHICH.search(said))
     # F445: the drafts were said in the offer ("… Send it, or later?"), so a plain yes or "send it" sends them
-    send_said = _quoted() and (control == "yes" or bool(phrases.SEND_IT.match(said))) \
+    send_said = whatsapp_offer.quoted() and (control == "yes" or bool(phrases.SEND_IT.match(said))) \
         and not phrases.YES_REMIND.search(said)
     if not one_by_one and (said in phrases.SEND_ALL or phrases.SEND_ALL_ANY.search(said) or send_said) \
-            and _left("draft"):
+            and whatsapp_offer.left("draft"):
         await _send_all(conv, origin)
     elif one_by_one or control == "yes" or said == "skip" or phrases.WHATS_NEXT.search(said) \
             or phrases.YES_REMIND.search(said):  # F21/F31: "yes tell me the deadline", "what's next"
@@ -322,7 +285,7 @@ async def _send_all(conv, origin: str) -> None:
     drafts = [item for item in STATE["items"][STATE["index"]:] if item["kind"] == "draft"]
     actions = [action(item, item["draft"], origin) for item in drafts]
     listed = "; ".join(f"to {spoken_name(item['group'])}: \"{item['draft']}\"" for item in drafts)
-    sending = ("Sending it" if len(drafts) == 1 else "Sending both") if _quoted() else \
+    sending = ("Sending it" if len(drafts) == 1 else "Sending both") if whatsapp_offer.quoted() else \
         f"Sending {len(drafts)} replies: {listed}"
     await withdraw_sends(conv)
     STATE.update(stage="sending", token="", asked_at=time.time())  # a countdown may run now (see handle)
@@ -336,7 +299,7 @@ async def _send_all(conv, origin: str) -> None:
         return
     for outcome in outcomes:  # said as a yes's outcomes are (conversation.answer); none after a "stop"
         await conv.report(outcome)
-    await _batch_done(conv, any(o.status == "done" for o in outcomes), outcomes)
+    await whatsapp_offer.batch_done(conv, _finish, any(o.status == "done" for o in outcomes), outcomes)
 
 
 async def _batch_answer(conv, origin: str, control: str) -> bool:
@@ -401,7 +364,7 @@ async def after_answer(conv, token: str, yes: bool, outcomes: list, origin: str)
     STATE.update(token="", answering="", at=time.time())
     done = sum(1 for o in outcomes if o.status == "done")
     if STATE["stage"] == "batch":
-        await _batch_done(conv, yes, outcomes)
+        await whatsapp_offer.batch_done(conv, _finish, yes, outcomes)
         return
     if yes and done:
         if current()["kind"] == "remind":  # a reminder the gate asked about (safety level "ask")
@@ -413,21 +376,6 @@ async def after_answer(conv, token: str, yes: bool, outcomes: list, origin: str)
         return
     STATE["stage"] = "reply"
     await conv.speak("What should I send instead? Or say skip.")
-
-
-async def _batch_done(conv, yes: bool, outcomes: list) -> None:
-    """After "send all" was answered (a yes or no) or counted down at "free": count what went, then offer the rest
-    (what needs the owner, the reminders) or finish."""
-    STATE["stage"] = "offer"
-    if not yes:
-        await conv.speak("Okay, nothing sent. " + _offer_text())
-        return
-    STATE["sent"] += sum(1 for o in outcomes if o.status == "done")
-    STATE["index"] += _left("draft")  # the drafts come first in the list
-    if STATE["index"] >= len(STATE["items"]):
-        await _finish(conv)
-    else:
-        await conv.speak(_offer_text(after_batch=True))
 
 
 async def _dictated(conv, text: str, origin: str) -> None:
@@ -589,7 +537,7 @@ async def _finish(conv) -> None:
     left = len(STATE["items"]) - STATE["index"]
     parts = [f"Sent {STATE['sent']}." if STATE["sent"] else "Nothing sent."]
     if STATE.get("reminded"):
-        parts.append(f"Set {_plural(STATE['reminded'], 'reminder', 'reminders')}.")
+        parts.append(f"Set {whatsapp_offer.plural(STATE['reminded'], 'reminder', 'reminders')}.")
     if STATE["skipped"]:
         parts.append(f"Skipped {STATE['skipped']}.")
     if left:
