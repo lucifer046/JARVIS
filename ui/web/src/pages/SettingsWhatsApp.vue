@@ -1,10 +1,11 @@
 <!-- Settings → WhatsApp (v1.19, own file since D118 so Settings.vue stays small): which communities and other groups the
      assistant works in (the WhatsAppChats component, D312); "Watch my groups" and what was sent today; the groups as tiles with
-     their mode (filtered, in pages); the limits for replies sent by themselves; topics that always ask and a rule per person (D314).
+     their mode (filtered, in pages); the Waiting and Later lists (WhatsAppWaiting, D314); the limits for replies sent by themselves; topics that always ask and a rule per person (D314).
      Loads its own data. Emits "saved" with a short text for the page's "Saved" chip. -->
 <script setup>
 import { computed, onMounted, reactive, ref } from "vue";
 import WhatsAppChats from "../components/WhatsAppChats.vue"; // the communities and other groups you choose (D312)
+import WhatsAppWaiting from "../components/WhatsAppWaiting.vue"; // ready replies and scheduled sends (D314)
 import Icon from "../components/Icon.vue";
 import PageSlide from "../components/PageSlide.vue";
 import Pager from "../components/Pager.vue";
@@ -130,6 +131,9 @@ async function saveLimits() {
     </div>
 
     <!-- the groups, as tiles -->
+    <!-- the ready replies and the scheduled sends (its own file) -->
+    <WhatsAppWaiting @saved="(text) => emit('saved', text)" />
+
     <section class="card panel">
       <div class="between"><h2>Groups</h2><Seg v-if="groups.length" v-model="mode" :options="MODE_FILTER" /></div>
       <p v-if="!groups.length" class="faint small">None confirmed yet. Choose them above.</p>

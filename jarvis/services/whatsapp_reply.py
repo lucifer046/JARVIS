@@ -36,7 +36,14 @@ from jarvis.actions import system  # noqa: F401  (registers timer.set: reminders
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.hands import timers
-from jarvis.services import whatsapp_auto, whatsapp_compose, whatsapp_learn, whatsapp_offer, whatsapp_sort
+from jarvis.services import (
+    whatsapp_auto,
+    whatsapp_compose,
+    whatsapp_learn,
+    whatsapp_offer,
+    whatsapp_sort,
+    whatsapp_waiting,
+)
 from jarvis.services import whatsapp_words as phrases  # what the owner's answers mean
 from jarvis.whatsapp import community
 from jarvis.whatsapp.community import spoken_name
@@ -44,7 +51,6 @@ from jarvis.whatsapp.community import spoken_name
 reply_words = phrases.reply_words  # used by whatsapp_direct as whatsapp_reply.reply_words
 SKIP = phrases.SKIP
 IDLE_S = 300  # no answer for 5 minutes: the loop ends (the gate's question expires then too)
-STALE_S = 1800  # "reply to them" works on the last check's items for 30 minutes
 ASIDE_S = 180  # F22: after the loop stepped aside, a "skip" or "what's next" within 3 minutes still goes to it
 # sorted messages as loop items, and the deadlines offered as reminders (whatsapp_sort)
 loop_item, reminder_items, REMIND_BEFORE_S = whatsapp_sort.loop_item, whatsapp_sort.reminder_items, \
@@ -54,20 +60,20 @@ FOCUS, set_focus, focus_group = phrases.FOCUS, phrases.set_focus, phrases.focus_
 # F269: the offer's own words, as speech hints while it is fresh ("which reply you have ready" was heard "which reply
 # to you already", 12-01 17:07). Only Jarvis's words: what the chats say is never kept in "said lately"
 TERMS = ("reply", "replies", "ready", "draft", "one by one", "send all", "send it", "send both")
-FINISHED: dict = {"at": 0.0}  # when the loop last ended: a "skip" just after it isn't "skip this song"
 AFTER_FINISH_S = 60
-STATE = whatsapp_offer.STATE  # the loop's state; it lives in whatsapp_offer, which builds the offer text from it
+# the loop's state and the helpers the phone's list shares with it live in whatsapp_offer (this file's size limit)
+STATE, FINISHED, STALE_S = whatsapp_offer.STATE, whatsapp_offer.FINISHED, whatsapp_offer.STALE_S
+end, _first_open, action, withdraw_sends = whatsapp_offer.end, whatsapp_offer.first_open, whatsapp_offer.action, \
+    whatsapp_offer.withdraw_sends
+# the Waiting list (v1.46 part 13, D314): the phone's and the web page's view of the ready drafts
+waiting_drafts, send_one, skip_one = whatsapp_waiting.waiting_drafts, whatsapp_waiting.send_one, \
+    whatsapp_waiting.skip_one
 
 # ---------- helpers ----------
 
 def current() -> dict:
     """The item being answered."""
     return STATE["items"][STATE["index"]]
-
-
-def end() -> None:
-    """Forget the loop (stop, panic, a new check)."""
-    STATE.clear()
 
 
 def active() -> bool:
@@ -135,11 +141,6 @@ def settle(group: str, ids: set[str]) -> None:
     STATE["items"] = STATE["items"][:start] + ahead
     if not STATE["items"][STATE["index"]:]:
         end()
-
-
-def _first_open() -> int:
-    """The first item nobody is being asked about: the current one once the loop has asked it, else the current."""
-    return STATE.get("index", 0) + (1 if STATE.get("stage") in ("reply", "confirm") else 0)
 
 
 def hold() -> None:
@@ -400,21 +401,6 @@ async def _dictated(conv, text: str, origin: str) -> None:
         await _ask(conv, item, written, origin)
         return
     await _ask(conv, item, await whatsapp_compose.polish(item, reply_words(text), language), origin)
-
-
-def action(item: dict, text: str, origin: str) -> Action:
-    """The send for one item: a quoted reply to its message."""
-    return Action("whatsapp.send", {"group": item["group"], "text": text, "reply_to": item["message_id"],
-                                    "sender": item["sender"]}, origin)
-
-
-async def withdraw_sends(conv) -> None:
-    """Withdraw every WhatsApp send question still open, before a new one is asked: only ONE at a time, so a
-    yes can only ever send what was just read back (two were open at once in the first live try, 2026-11-16,
-    and a yes on the screen sent the older one)."""
-    for token, pending in list(conv.gate.pending.items()):
-        if any(action.kind in ("whatsapp.send", "whatsapp.schedule", "whatsapp.react") for action in pending.actions):
-            await conv.gate.answer(token, False, "cli")
 
 
 async def _ask(conv, item: dict, text: str, origin: str, line: str = "") -> None:

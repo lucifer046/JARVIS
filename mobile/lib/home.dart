@@ -414,7 +414,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         _Shown(page: _page, name: 'chat', child: ChatPage(jarvis: jarvis, onReload: _loadHistory,
                             text: _text, focus: _textFocus, status: jarvis.status, online: online, talking: _talking,
                             onSend: _send, onStop: _stop, onRetry: _ask)), // D207: typing lives here
-                        _Shown(page: _page, name: 'pc', child: PcPage(link: link, jarvis: jarvis, online: online, onAsk: _ask)),
+                        _Shown(page: _page, name: 'pc', child: PcPage(link: link, jarvis: jarvis, online: online, onAsk: _ask,
+                            settings: settings)),
                         _Shown(page: _page, name: 'files', child: FilesPage(link: link, jarvis: jarvis,
                             onAnswer: _answer, page: _page, back: _filesBack)),
                       ],

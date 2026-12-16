@@ -1,5 +1,5 @@
-"""The reply loop's offer: its state and the words it says (moved out of whatsapp_reply.py, which was at the
-600-line limit; behaviour unchanged).
+"""The reply loop's state and the small helpers around it (moved out of whatsapp_reply.py, which was at the
+600-line limit; behaviour unchanged): the offer's words, the send for one item, withdrawing open send questions.
 
     whatsapp_offer.STATE                      # the loop's one state dict (whatsapp_reply re-exports it)
     whatsapp_offer.offer_text()               # 'I have 3 replies ready. Send all, one by one, or later?'
@@ -8,11 +8,40 @@
 It imports nothing from whatsapp_reply (the reply loop imports it), so the loop's own finish step is passed in.
 """
 
+
+from jarvis.actions.registry import Action
 from jarvis.services import whatsapp_sort
 
+STALE_S = 1800  # "reply to them" works on the last check's items for 30 minutes
+FINISHED: dict = {"at": 0.0}  # when the loop last ended: a "skip" just after it isn't "skip this song"
 SAID_DRAFTS = 2  # F445: up to this many ready replies are said in the offer (more would be too long to listen to)
 STATE: dict = {}  # {"stage": offer|batch|sending|reply|confirm|idle, "items", "index", "token", "at", "asked_at",
 #   "made", "sent", "skipped"}
+
+
+def end() -> None:
+    """Forget the loop (stop, panic, a new check)."""
+    STATE.clear()
+
+
+def first_open() -> int:
+    """The first item nobody is being asked about: the current one once the loop has asked it, else the current."""
+    return STATE.get("index", 0) + (1 if STATE.get("stage") in ("reply", "confirm") else 0)
+
+
+def action(item: dict, text: str, origin: str) -> Action:
+    """The send for one item: a quoted reply to its message."""
+    return Action("whatsapp.send", {"group": item["group"], "text": text, "reply_to": item["message_id"],
+                                    "sender": item["sender"]}, origin)
+
+
+async def withdraw_sends(conv) -> None:
+    """Withdraw every WhatsApp send question still open, before a new one is asked: only ONE at a time, so a
+    yes can only ever send what was just read back (two were open at once in the first live try, 2026-11-16,
+    and a yes on the screen sent the older one)."""
+    for token, pending in list(conv.gate.pending.items()):
+        if any(act.kind in ("whatsapp.send", "whatsapp.schedule", "whatsapp.react") for act in pending.actions):
+            await conv.gate.answer(token, False, "cli")
 
 
 def left(kind: str) -> int:

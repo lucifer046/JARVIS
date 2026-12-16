@@ -6,6 +6,13 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 ## [Unreleased]
 
 ### Added
+- **WhatsApp on the phone: Waiting and Later** (also on the WhatsApp page of the web UI): the replies Jarvis has ready
+  (the group, who asked and the reply, with *Send* and *Skip*) and the sends you scheduled (each with *Cancel*). On the
+  phone it is a new WhatsApp page, opened from the PC tab or from Settings › WhatsApp, which now only holds a link to it.
+  *Send* goes through the safety gate like any send: on the phone your fingerprint is the yes (and at the free level the
+  fingerprint stands in for the countdown); *Skip* and *Cancel* need it too. A reply sent or skipped there is not offered
+  again by voice, and if the list changed since you opened it (you sent or skipped that reply by voice) nothing is sent and
+  Jarvis says so.
 - **WhatsApp: voice notes, pictures and PDFs in a check** (a new switch, off until you turn it on: Settings ›
   WhatsApp › *Read voice notes and pictures*, on the web page and on the phone): a voice note in a group Jarvis reads
   is written out by Groq (its sound file is sent there), and a picture or a PDF under 20 pages is described by Claude

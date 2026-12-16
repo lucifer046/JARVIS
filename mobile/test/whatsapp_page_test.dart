@@ -1,0 +1,158 @@
+/// Tests for the phone's WhatsApp page (v1.46 part 13, D314): Waiting and Later, signed Send / Skip / Cancel, the
+/// link from Settings, and the sections that moved here from Settings (groups, limits, rules for people).
+/// A fake PC and a fake fingerprint (the helpers of settings_test.dart); nothing talks to a real PC.
+library;
+
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:jarvis_phone/settings.dart' show SwitchRow;
+import 'package:jarvis_phone/settings_more.dart';
+import 'package:jarvis_phone/whatsapp_page.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'settings_test.dart' show FakePc, inApp, loaded;
+
+/// A fake PC that also has a reply waiting and a send scheduled.
+FakePc withLists() => FakePc()
+  ..replies['whatsapp_waiting'] = [
+    {'index': 0, 'group': 'Core Team', 'sender': 'Asha', 'question': 'When do we start?', 'reply': 'At 5.'},
+    {'index': 1, 'group': 'Creative Core Team', 'sender': 'Ravi', 'question': 'Is the poster done?', 'reply': 'Tonight.'},
+  ]
+  ..replies['whatsapp_later'] = [
+    {'id': 'ab12cd', 'group': 'Core Team', 'text': 'We start at 6', 'due': 4000000000.0, 'when': '9:00 tomorrow', 'state': 'pending'},
+  ];
+
+void main() {
+  testWidgets('Waiting shows each reply with who asked, and Later shows the scheduled sends', (tester) async {
+    final pc = withLists();
+    final d = await loaded(pc);
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WaitingAndLater(d)]))));
+    await tester.pumpAndSettle();
+    expect(find.text('Asha asked: When do we start?'), findsOneWidget);
+    expect(find.text('At 5.'), findsOneWidget);
+    expect(find.text('Tonight.'), findsOneWidget);
+    expect(find.text('Send'), findsNWidgets(2));
+    expect(find.text('9:00 tomorrow'), findsOneWidget);
+    expect(find.text('We start at 6'), findsOneWidget);
+    expect(pc.calls.where((c) => c.$1 == 'whatsapp_waiting' || c.$1 == 'whatsapp_later').length, 2); // plain reads
+  });
+
+  testWidgets('Send and Skip are signed with the place and the words of the reply, never sent plainly', (tester) async {
+    final pc = withLists();
+    final d = await loaded(pc);
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WaitingAndLater(d)]))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Send').last);
+    await tester.pumpAndSettle();
+    var sent = pc.calls.firstWhere((c) => c.$1 == 'signed');
+    expect(jsonDecode(sent.$2['payload'] as String), {
+      'command': 'whatsapp_send_draft',
+      'args': {'index': 1, 'group': 'Creative Core Team', 'reply': 'Tonight.'},
+    });
+    await tester.tap(find.text('Skip').first);
+    await tester.pumpAndSettle();
+    sent = pc.calls.where((c) => c.$1 == 'signed').last;
+    expect(jsonDecode(sent.$2['payload'] as String), {
+      'command': 'whatsapp_skip_draft',
+      'args': {'index': 0, 'group': 'Core Team', 'reply': 'At 5.'},
+    });
+    expect(pc.calls.where((c) => c.$1 == 'whatsapp_send_draft' || c.$1 == 'whatsapp_skip_draft'), isEmpty);
+    expect(pc.calls.where((c) => c.$1 == 'whatsapp_waiting').length, 3); // the list is read again after each change
+    await tester.pump(const Duration(seconds: 7)); // the note's timer runs out
+  });
+
+  testWidgets('Cancel is signed with the id of the scheduled send', (tester) async {
+    final pc = withLists();
+    final d = await loaded(pc);
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WaitingAndLater(d)]))));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Cancel'));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    final sent = pc.calls.firstWhere((c) => c.$1 == 'signed');
+    expect(jsonDecode(sent.$2['payload'] as String), {'command': 'whatsapp_cancel_later', 'args': {'id': 'ab12cd'}});
+    expect(pc.calls.where((c) => c.$1 == 'whatsapp_cancel_later'), isEmpty);
+    await tester.pump(const Duration(seconds: 7));
+  });
+
+  testWidgets('empty lists say so', (tester) async {
+    final pc = FakePc()..replies['whatsapp_waiting'] = [] ..replies['whatsapp_later'] = [];
+    final d = await loaded(pc);
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WaitingAndLater(d)]))));
+    await tester.pumpAndSettle();
+    expect(find.text('No replies waiting.'), findsOneWidget);
+    expect(find.text('Nothing scheduled.'), findsOneWidget);
+  });
+
+  testWidgets("Settings' WhatsApp section is only a link to the page", (tester) async {
+    final d = await loaded(withLists());
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppLink(d)]))));
+    expect(find.text('Auto'), findsNothing); // the groups are not here any more
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Waiting'), findsOneWidget);
+    expect(find.text('Later'), findsOneWidget);
+    expect(find.text('Watch my groups'), findsOneWidget);
+  });
+
+  testWidgets('WhatsApp groups sit under a heading per community, then Other groups', (tester) async {
+    final d = await loaded(FakePc());
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppSection(d)]))));
+    expect(find.text('Demo Council'), findsOneWidget);
+    expect(find.text('Other groups'), findsOneWidget);
+    final council = tester.getTopLeft(find.text('Demo Council')).dy;
+    final other = tester.getTopLeft(find.text('Other groups')).dy;
+    expect(tester.getTopLeft(find.text('Core Team')).dy, inInclusiveRange(council, other));
+    expect(tester.getTopLeft(find.text('Creative Core Team')).dy, greaterThan(other));
+  });
+
+  testWidgets('a WhatsApp group mode is signed, never sent plainly', (tester) async {
+    final pc = FakePc();
+    final d = await loaded(pc);
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppSection(d)]))));
+    await tester.tap(find.text('Auto').first);
+    await tester.pump();
+    final (command, args) = pc.calls.last;
+    expect(command, 'signed');
+    expect(jsonDecode(args['payload'] as String),
+        {'command': 'whatsapp_mode', 'args': {'group': 'Core Team', 'mode': 'auto'}});
+    expect(pc.calls.where((c) => c.$1 == 'whatsapp_mode'), isEmpty);
+    await tester.pump(const Duration(seconds: 7)); // the "Saved" note's timer runs out
+  });
+
+  testWidgets('reading voice notes and pictures is a signed switch, off until you turn it on', (tester) async {
+    final pc = FakePc();
+    final d = await loaded(pc);
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppSection(d)]))));
+    final row = find.ancestor(of: find.text('Read voice notes and pictures'), matching: find.byType(SwitchRow));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(find.descendant(of: row, matching: find.byType(Switch))).value, isFalse);
+    await tester.tap(find.descendant(of: row, matching: find.byType(Switch)));
+    await tester.pump();
+    final (command, args) = pc.calls.last;
+    expect(command, 'signed');
+    final sent = jsonDecode(args['payload'] as String) as Map<String, dynamic>;
+    expect(sent['command'], 'whatsapp_limits');
+    expect((sent['args'] as Map)['limits']['read_media'], true);
+    expect(pc.calls.where((c) => c.$1 == 'whatsapp_limits'), isEmpty); // never sent plainly
+    await tester.pump(const Duration(seconds: 7)); // the "Saved" note's timer runs out
+  });
+
+  testWidgets('a rule for a person is signed, and the list goes whole', (tester) async {
+    final pc = FakePc();
+    final d = await loaded(pc);
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppSection(d)]))));
+    await tester.ensureVisible(find.byTooltip('Save Add a person')); // far down the list
+    await tester.enterText(find.byType(TextField).last, 'Rahul');
+    await tester.tap(find.byTooltip('Save Add a person'));
+    await tester.pump();
+    final (command, args) = pc.calls.last;
+    expect(command, 'signed');
+    expect(jsonDecode(args['payload'] as String), {'command': 'whatsapp_people', 'args': {'people': [
+      {'name': 'Asha Rao', 'rule': 'ask'}, {'name': 'Rahul', 'rule': 'ask'}]}});
+    expect(pc.calls.where((c) => c.$1 == 'whatsapp_people'), isEmpty); // never sent plainly
+    await tester.pump(const Duration(seconds: 7)); // the "Saved" note's timer runs out
+  });
+}

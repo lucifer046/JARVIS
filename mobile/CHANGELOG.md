@@ -11,6 +11,10 @@ under `## [Unreleased]`, which becomes the release's version when it is publishe
 ## [Unreleased]
 
 ### Added
+- **WhatsApp page:** the replies Jarvis has ready (who asked, the reply, *Send* and *Skip*) and the sends you scheduled
+  (*Cancel*), with your groups, limits and rules below them. Open it from the PC tab, or from Settings › WhatsApp, which
+  is now a link to it. Send, Skip and Cancel ask for your fingerprint; if the list changed meanwhile (you answered by
+  voice), nothing is sent and the app says so.
 - **Read voice notes and pictures in WhatsApp:** Settings › WhatsApp has a new switch under the limits. Off, nothing
   leaves your computer and a voice note is only named. On, voice notes go to Groq to be written out, and pictures and
   small PDFs go to Claude to be described, only from groups Jarvis already reads. A voice note is played for a moment to

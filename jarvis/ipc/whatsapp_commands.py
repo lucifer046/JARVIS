@@ -223,6 +223,68 @@ class WhatsAppCommands:
         logger.info("WhatsApp people rules changed (from %s)", origin)  # never the names themselves
         return {"people": settings["people"]}
 
+    # ---------- Waiting and Later (v1.46 part 13, D314): the phone's and the web page's lists ----------
+
+    async def cmd_whatsapp_waiting(self, args: dict, origin: str) -> list:
+        """the replies ready to send (read only): [{index, group, sender, question, reply}]"""
+        from jarvis.services import whatsapp_reply
+
+        return whatsapp_reply.waiting_drafts()
+
+    async def cmd_whatsapp_later(self, args: dict, origin: str) -> list:
+        """the scheduled sends (read only): [{id, group, text, due, when, state}], the soonest first"""
+        from jarvis.actions import whatsapp_later
+
+        return [{"id": e["id"], "group": e["group"], "text": e["text"], "due": e["due"],
+                 "when": whatsapp_later.when_words(e["due"]), "state": e.get("state", "pending")}
+                for e in whatsapp_later.pending()]
+
+    def _own_draft_call(self, args: dict, origin: str) -> tuple:
+        """Who may send or skip a waiting draft (yours only: here, or signed on your phone) and which draft:
+        (index, group, reply, the origin the gate sees, signed). A signed phone call goes to the gate as the phone
+        ("remote:<id>": its rules for the level), and its signature is the yes."""
+        if not gate_module.by_owner(origin):
+            raise PermissionError("Waiting replies can only be sent or skipped here or signed on your phone")
+        signed = origin.startswith(gate_module.SIGNED)
+        gate_origin = f"remote:{origin[len(gate_module.SIGNED):]}" if signed else origin
+        return args.get("index"), str(args.get("group", "")), str(args.get("reply", "")), gate_origin, signed
+
+    async def cmd_whatsapp_send_draft(self, args: dict, origin: str) -> dict:
+        """index=… group=… reply=… send one waiting reply through the safety gate (yours only; the group and reply
+        words must still match the list you saw, or nothing is sent)"""
+        from jarvis.services import whatsapp_reply
+
+        index, group, reply, gate_origin, signed = self._own_draft_call(args, origin)
+        try:
+            message = await whatsapp_reply.send_one(self.conv, index, gate_origin, signed, group, reply)
+        except LookupError as error:
+            raise ValueError(str(error)) from error
+        logger.info("a waiting WhatsApp reply was sent from %s", origin.split(":")[0])  # never its words or group
+        return {"message": message}
+
+    async def cmd_whatsapp_skip_draft(self, args: dict, origin: str) -> dict:
+        """index=… group=… reply=… skip one waiting reply: nothing is sent (yours only)"""
+        from jarvis.services import whatsapp_reply
+
+        index, group, reply, _, _ = self._own_draft_call(args, origin)
+        try:
+            return {"message": whatsapp_reply.skip_one(index, group, reply)}
+        except LookupError as error:
+            raise ValueError(str(error)) from error
+
+    async def cmd_whatsapp_cancel_later(self, args: dict, origin: str) -> dict:
+        """id=… cancel one scheduled send, by the id the list shows (yours only)"""
+        from jarvis.actions import whatsapp_later
+
+        if not gate_module.by_owner(origin):
+            raise PermissionError("Scheduled sends can only be cancelled on this computer or signed on your phone")
+        which = str(args.get("id", "")).strip()
+        if not whatsapp_later.get(which):  # an id only: never "all" or "next" from a screen
+            raise ValueError("That scheduled send isn't there any more. Open the list again")
+        whatsapp_later.cancel(which)
+        logger.info("a scheduled WhatsApp send was cancelled from %s", origin.split(":")[0])
+        return {"message": "Cancelled."}
+
     async def cmd_whatsapp_test(self, args: dict, origin: str) -> dict:
         """op=chat|probe|dry|send|edit|delete|last|reload (name=…, text=…, tags=[…]) try sending on YOUR OWN test chat
         only (usertest); edit = change the last test send's words (F141); dry with tags = type the @mentions too

@@ -124,13 +124,18 @@ class SettingsData extends ChangeNotifier {
         if (command == 'level') values['safety.level'] = args['level'];
         if (command == 'worklimit') values['${args['key']}'] = args['value'];
         if (command.startsWith('whatsapp_') && answer is Map<String, dynamic>) whatsapp = {...whatsapp, ...answer};
+        // the PC's own words for what happened ("Sent to Tech Wing.", "Cancelled.") instead of a bare "Saved"
+        if (answer is Map && answer['message'] is String) _said = answer['message'] as String;
       });
+
+  String? _said; // what the PC said about the change just made (signed() sets it)
 
   /// Run one change and say how it went in the note bubble; true when it worked.
   Future<bool> _change(Future<void> Function() work, {String saved = 'Saved'}) async {
     try {
+      _said = null;
       await work();
-      notice.value = Notice(saved);
+      notice.value = Notice(_said ?? saved);
       notifyListeners();
       return true;
     } catch (e) {
@@ -230,7 +235,7 @@ List<(String, List<Section>)> sections(PcLink? link, Future<void> Function()? on
           final groups = (d.whatsapp['groups'] as List?)?.length ?? 0;
           final watching = (d.whatsapp['periodic'] as Map?)?['enabled'] == true;
           return '${watching ? 'Watching' : 'Not watching'} · $groups ${groups == 1 ? 'group' : 'groups'}';
-        }, (d) => WhatsAppSection(d)),
+        }, (d) => WhatsAppLink(d, link: link)),
         Section(AppIcons.hand, 'Hand gestures',
             (d) => d['gesture.enabled'] == true ? 'On · camera ${d['gesture.camera_index'] ?? 0}' : 'Off',
             (d) => HandGesturesSection(d)),

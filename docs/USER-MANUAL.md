@@ -583,6 +583,14 @@ you, and get no reply; a message from them that tags you still reaches you). A p
 phone has the same list (Settings, WhatsApp) and asks for your fingerprint when you change it. An older list of
 "always ask" people becomes *Always ask me* rules by itself.
 
+**Replies waiting, and sends scheduled for later.** On the WhatsApp page, *Waiting* lists the replies Jarvis has ready (the
+group, who asked and the reply) and *Later* the sends you scheduled. *Send* goes through the safety gate like any send
+(at *ask* and *task* it asks, at *free* it is the usual short countdown); *Skip* drops a reply and *Cancel* a scheduled
+send. A reply you send or skip there is not offered again when you answer by voice. If you answered one by voice since
+you opened the list, Jarvis refuses with *"The waiting replies changed"* and sends nothing: open the list again. The
+phone has the same two lists on its WhatsApp page (PC tab, or Settings, WhatsApp). Reading them needs nothing; *Send*,
+*Skip* and *Cancel* ask for your fingerprint, which is also the yes to the gate's question, so there is no second prompt.
+
 *"Undo that"* takes a reply back (within the undo time set under the limits); *"stop WhatsApp"* puts every auto group back to
 draft.
 
@@ -891,6 +899,8 @@ state, a light/dark switch, Settings and the inbox bell.
 - **Widget and tile:** "Talk to Jarvis" on the home screen, or the Jarvis quick-settings tile, opens Jarvis
   listening.
 - **Inbox (the bell):** what happened while the app was closed, grouped by day; a waiting question is on top.
+- **WhatsApp (PC tab):** the replies waiting and the sends scheduled for later, with Send, Skip and Cancel (your
+  fingerprint each time), then your groups and limits.
 - **Settings (the gear):** Jarvis, Your day, Your PC and This phone. The safety level and WhatsApp modes need your
   fingerprint; API keys and phone access are changed at the PC only.
 - **PC unreachable:** a banner with **Try again**. Nothing you say meanwhile is kept for later.

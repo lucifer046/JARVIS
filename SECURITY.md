@@ -56,7 +56,10 @@ attacker could do with it. You will get an answer as soon as possible, and the f
   first run opens each permission's page in System Settings: you switch it on, Jarvis never does.
 - **Phone access is off by default.** When on, it listens only on your home Wi-Fi and (optional) Tailscale addresses, never the
   open internet; a phone must be paired (a QR code valid for 2 minutes and the same 6 digits on both screens); and
-  a yes to a risky action, or an owner-only change, from the phone needs your fingerprint.
+  a yes to a risky action, or an owner-only change, from the phone needs your fingerprint. WhatsApp on the phone
+  follows the same rule: the lists of waiting replies and scheduled sends are read-only, and sending a waiting reply,
+  skipping it or cancelling a scheduled send is signed with your fingerprint; a send still goes through the safety
+  gate at your level, and one whose list changed since the phone fetched it is refused, not guessed.
 - **Browser control is opt-in per Chrome profile** and acts only in tabs Jarvis opened itself. The two exceptions are
   closing, when you ask for it: a whole profile ("close my work profile") or one site ("close YouTube" closes its
   tabs). Both go through the safety gate like any change, and WhatsApp Web is never closed this way. WhatsApp
