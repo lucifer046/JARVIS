@@ -2,8 +2,9 @@
 
     settings = community.load()                          # ~/.jarvis/config/whatsapp.toml + defaults
     community.match_community("𝐂𝐨𝐫𝐞 𝐓𝐞𝐚𝐦 ✨", names)       # exact first, then font/spacing-insensitive
-    community.set_community("Core Team")                 # the owner switches community (web UI)
-    community.confirm(name, groups)                      # saves it, every group starting in `read`
+    community.add_community("Core Team")                 # the owner adds a community (web UI); several are allowed
+    community.confirm(name, groups)                      # saves one community's groups, each starting in `read`
+    community.add_groups([{"name": "Design Team"}])      # standalone groups, in no community (D312)
     community.send_rule(settings, group)                 # "never" | "ask" | "auto"
     community.check_target(settings, group)              # raises Outside for anything not confirmed
     community.find_groups(settings, "press relations and alumni group")   # picking a group by voice
@@ -23,10 +24,15 @@ import tomlkit
 from jarvis.core import paths
 
 MODES = ("off", "read", "draft", "auto")  # whatsapp.md §8; every new group starts in "read"
+# D314: what the owner can say about one person: always asks me (no draft) | draft is fine, never sent by itself |
+# leave out of digests. Listed strictest first: when several names match a sender, the first one here wins.
+PEOPLE_RULES = ("ask", "draft", "skip")
 # the owner's answers (whatsapp.md §15, D103); each one can be changed in the web UI
 DEFAULTS = {
-    "community": "",                # the name as the owner typed or picked it ("" = not set up yet)
-    "groups": [],                   # [{name, mode, announcements}] confirmed by the owner
+    "communities": [],              # the names as the owner typed or picked them (D312: several are allowed)
+    # [{name, mode, announcements, community, archived}] confirmed by the owner; community "" = a standalone group;
+    # archived (D315): the group sits in WhatsApp's Archived folder (found there, kept there; community groups only)
+    "groups": [],
     "context_messages": 70,         # unread + earlier messages read per group, at most this many
     "day_start_hour": 6,            # F9 (D125): a check before this hour also reads yesterday's messages
     "summary_hours": 6,             # F385 (D304): saved summaries per group are kept this many hours (D125: 3)
@@ -44,7 +50,9 @@ DEFAULTS = {
         "always_ask_topics": ["money", "marks", "exams", "complaints", "personal matters", "anything urgent"],
         "undo_minutes": 10,         # "undo that" / "delete my last message" works this long after a send (D106)
     },
-    "always_ask_people": [],        # senders whose messages always go to the owner (added in the web UI)
+    "people": [],                   # D314: [{name, rule}], a rule per person (was always_ask_people)
+    "read_media": False,            # D313: voice notes (Groq), pictures, PDFs (Claude) are read; off: none
+    "join_send": False,             # D319: a join-in goes out by itself (True) or is only suggested first (False)
     "test_chat": "",                # the owner's own chat for trying sends (usertest only; never a check or a reply)
 }
 HEADER = """# Jarvis WhatsApp assistant: your private settings (whatsapp.md §5). Never commit this file.
@@ -53,7 +61,7 @@ HEADER = """# Jarvis WhatsApp assistant: your private settings (whatsapp.md §5)
 
 
 class Outside(Exception):
-    """A group that isn't one of the confirmed groups of the owner's community: never touched."""
+    """A group that isn't one of the owner's confirmed groups: never touched."""
 
 
 # ---------- the settings file ----------
@@ -64,12 +72,16 @@ def settings_file():
 
 
 def load() -> dict:
-    """The settings: the file over the defaults. A group with an unknown mode is treated as `read`."""
+    """The settings: the file over the defaults. A group with an unknown mode is treated as `read`. An old file
+    with one `community = "X"` loads as communities ["X"], every group in it (D312)."""
     settings = {key: (dict(value) if isinstance(value, dict) else value) for key, value in DEFAULTS.items()}
-    settings["groups"] = []
+    settings["groups"], settings["communities"] = [], []
+    old, saved_old = "", []
     file = settings_file()
     if file.exists():
         saved = tomlkit.parse(file.read_text(encoding="utf-8")).unwrap()
+        old = str(saved.get("community") or "")  # the single-community form (before D312)
+        saved_old = saved.get("always_ask_people") or []  # the list before D314
         for key, value in saved.items():
             if key not in DEFAULTS:
                 continue
@@ -77,10 +89,41 @@ def load() -> dict:
                 settings[key] = {**DEFAULTS[key], **value}
             else:
                 settings[key] = value
+    if old and old not in settings["communities"]:
+        settings["communities"] = [old, *settings["communities"]]
+    settings["communities"] = [str(c) for c in settings["communities"] if c]
     settings["groups"] = [{"name": str(g.get("name", "")), "mode": g.get("mode") if g.get("mode") in MODES else "read",
-                           "announcements": bool(g.get("announcements", False))}
+                           "announcements": bool(g.get("announcements", False)),
+                           "community": str(g.get("community", old)),  # an old group belongs to the old community
+                           "archived": bool(g.get("archived", False)),
+                           "join": bool(g.get("join", False))}  # D319: Jarvis may join its conversations (auto only)
                           for g in settings["groups"] if isinstance(g, dict) and g.get("name")]
+    # D314: the old `always_ask_people = [names]` becomes rule "ask" (and is never written again)
+    settings["people"] = _people_of(settings["people"], saved_old if file.exists() else [])
     return settings
+
+
+def _people_of(people, old_names) -> list[dict]:
+    """The saved `people` as clean [{name, rule}] (a broken entry or an unknown rule is dropped), then the old
+    always-ask names that aren't listed yet, as rule "ask"."""
+    found: list[dict] = []
+    for entry in people if isinstance(people, list) else []:
+        name = " ".join(str(entry.get("name", "")).split()) if isinstance(entry, dict) else ""
+        if name and entry.get("rule") in PEOPLE_RULES and name.lower() not in (p["name"].lower() for p in found):
+            found.append({"name": name, "rule": entry["rule"]})
+    for item in old_names if isinstance(old_names, list) else []:
+        name = " ".join(str(item).split())
+        if name and name.lower() not in (p["name"].lower() for p in found):
+            found.append({"name": name, "rule": "ask"})
+    return found
+
+
+def person_rule(settings: dict, sender: str) -> str:
+    """The owner's rule for this sender ("ask", "draft" or "skip"), or "" for none. A listed name matches when it is
+    contained in the sender, case ignored; with several matches the strictest rule wins."""
+    sender = str(sender).lower()
+    rules = {p["rule"] for p in settings.get("people", []) if p["name"].strip() and p["name"].lower() in sender}
+    return next((rule for rule in PEOPLE_RULES if rule in rules), "")
 
 
 def save(settings: dict) -> None:
@@ -93,7 +136,10 @@ def save(settings: dict) -> None:
             table = tomlkit.aot()
             for group in value:
                 table.append(tomlkit.item({"name": group["name"], "mode": group["mode"],
-                                           "announcements": bool(group.get("announcements", False))}))
+                                           "announcements": bool(group.get("announcements", False)),
+                                           "community": group.get("community", ""),
+                                           "archived": bool(group.get("archived", False)),
+                                           "join": bool(group.get("join", False))}))
             doc[name] = table
         else:
             doc[name] = value
@@ -130,28 +176,109 @@ def match_community(typed: str, names: list[str]) -> list[str]:
     return [name for name in names if wanted and key(name) == wanted]
 
 
-def set_community(name: str) -> dict:
-    """The owner typed a community name (web UI). The same community (same key) keeps its groups; another
-    one starts with no groups, so nothing is inside until its groups are listed and confirmed."""
+def _clean(name: str) -> str:
+    """A community name with its spaces tidied. ValueError when it has no letters or digits."""
     name = " ".join(str(name).split())
     if not key(name):
         raise ValueError("type the community's name (letters or numbers)")
+    return name
+
+
+def add_community(name: str) -> dict:
+    """The owner typed a community name (web UI). It is added with no groups: nothing in it is inside until its
+    groups are listed and confirmed. The same community (same key) typed again changes nothing."""
+    name = _clean(name)
     settings = load()
-    if key(settings["community"]) != key(name):
-        settings["groups"] = []  # a different community: the old groups are outside now
-    settings["community"] = name
+    if not any(key(c) == key(name) for c in settings["communities"]):
+        settings["communities"].append(name)
+        save(settings)
+    return settings
+
+
+def remove_community(name: str) -> dict:
+    """Take a community out, and its groups with it: they are outside the boundary at once."""
+    settings = load()
+    settings["communities"] = [c for c in settings["communities"] if c != name]
+    settings["groups"] = [g for g in settings["groups"] if g["community"] != name]
     save(settings)
     return settings
 
 
+def _refuse_duplicates(settings: dict, names: list[str], owner: str) -> None:
+    """The extension finds a chat by its exact name, so a name may be confirmed only once in all (D312):
+    ValueError when one of `names` is already confirmed under another community or as a standalone group."""
+    for group in settings["groups"]:
+        if group["community"] != owner and group["name"] in names:
+            where = group["community"] or "your standalone groups"
+            raise ValueError(f"{group['name']} is already one of your chats in {where}")
+
+
 def confirm(name: str, groups: list[dict]) -> dict:
-    """Save the community the owner confirmed and its groups ([{name, announcements}]). A group that was
-    already set up keeps its mode; a new one starts in `read`; one that is gone is dropped."""
+    """Save one community's groups ([{name, announcements}]); the community is added if it is new. A group that
+    was already set up keeps its mode; a new one starts in `read`; one that is gone is dropped. Other
+    communities' groups and the standalone groups are untouched."""
+    name = _clean(name)  # "" would make every group standalone without a community: refused
     settings = load()
-    before = {g["name"]: g["mode"] for g in settings["groups"]} if settings["community"] == name else {}
-    settings["community"] = name
-    settings["groups"] = [{"name": g["name"], "mode": before.get(g["name"], "read"),
-                           "announcements": bool(g.get("announcements", False))} for g in groups]
+    names = [g["name"] for g in groups]
+    _refuse_duplicates(settings, names, name)
+    before = {g["name"]: g for g in settings["groups"] if g["community"] == name}
+    if name not in settings["communities"]:
+        settings["communities"].append(name)
+    others = [g for g in settings["groups"] if g["community"] != name]
+    settings["groups"] = others + [{"name": g["name"], "mode": before.get(g["name"], {}).get("mode", "read"),
+                                    "announcements": bool(g.get("announcements", False)), "community": name,
+                                    # D315: what the scan the chooser shows saw; a group not known to be in Archived is
+                                    # not (a stale flag would make Jarvis archive a group the owner took out)
+                                    "archived": bool(g.get("archived", False)),
+                                    "join": bool(before.get(g["name"], {}).get("join", False))}
+                                   for g in groups]
+    save(settings)
+    return settings
+
+
+def add_groups(groups: list[dict]) -> dict:
+    """Add standalone groups (in no community), each starting in `read`. A name already confirmed anywhere is
+    refused; one already standalone is kept as it is."""
+    settings = load()
+    names = [g["name"] for g in groups]
+    _refuse_duplicates(settings, names, "")
+    have = {g["name"] for g in settings["groups"]}
+    for group in groups:
+        if group["name"] not in have:
+            settings["groups"].append({"name": group["name"], "mode": "read",
+                                       "announcements": bool(group.get("announcements", False)), "community": "",
+                                       "archived": False, "join": False})  # never looked for in Archived
+    save(settings)
+    return settings
+
+
+def set_archived(places: dict[str, bool]) -> bool:
+    """D315: note where confirmed community groups were seen in the last full check ({name: in Archived or not}).
+    A group in no community never counts as archived (checks don't look there). Saves only when something changed;
+    returns whether it did (the extension is told then)."""
+    settings = load()
+    changed = False
+    for group in settings["groups"]:
+        now = bool(places.get(group["name"], group["archived"])) and bool(group["community"])
+        if group["name"] in places and now != group["archived"]:
+            group["archived"], changed = now, True
+    if changed:
+        save(settings)
+    return changed
+
+
+def only_community_archived(settings: dict, counts: list[dict]) -> list[dict]:
+    """The one Rule-1 filter for unread results (D315): a result marked archived is kept only when its group is a
+    confirmed community group that is on; nothing in no community is ever read from Archived, whatever the extension
+    said. Used by the channel for every `unread` answer, so every caller gets it."""
+    inside = {g["name"] for g in settings["groups"] if g["community"] and g["mode"] != "off"}
+    return [c for c in counts if not c.get("archived") or c.get("group") in inside]
+
+
+def remove_group(name: str) -> dict:
+    """Take one confirmed group out of the boundary (its community stays)."""
+    settings = load()
+    settings["groups"] = [g for g in settings["groups"] if g["name"] != name]
     save(settings)
     return settings
 
@@ -164,7 +291,7 @@ def find_group(settings: dict, name: str) -> dict:
     for group in settings["groups"]:
         if group["name"] == name:
             return group
-    raise Outside("that chat isn't one of your community's groups")
+    raise Outside("that chat isn't one of your chats")
 
 
 # ---------- picking a group by voice ----------
@@ -212,9 +339,9 @@ def _unjoin(said: list[str], words: list[str]) -> list[str]:
     return out
 
 
-def find_groups(settings: dict, spoken: str) -> list[str]:
-    """Confirmed groups (not off) that the spoken words name. Used to pick a group by voice; the boundary itself
-    is check_target(). In order, the first that finds anything wins:
+def find_groups(settings: dict, spoken: str, include_off: bool = False) -> list[str]:
+    """Confirmed groups (not off, unless include_off) that the spoken words name. Used to pick a group by voice;
+    the boundary itself is check_target(). In order, the first that finds anything wins:
       1. exact (same key: font, spacing and punctuation don't matter)
       2. every spoken word is in the name, any order, filler ignored ("press relations and alumni group"
          -> "Press Relations & Alumni Core Team • 2026-27"); or the old way, the key inside the name's key;
@@ -224,7 +351,7 @@ def find_groups(settings: dict, spoken: str) -> list[str]:
          personal coordinators" -> "All Zonal Coordinators"; the speech engine swapped a whole word)
     The caller takes exactly one match and asks "which one?" for several: never a guess between two."""
     wanted = key(spoken)
-    names = [g["name"] for g in settings["groups"] if g["mode"] != "off"]
+    names = [g["name"] for g in settings["groups"] if include_off or g["mode"] != "off"]
     if not wanted:
         return []
     exact = [n for n in names if key(n) == wanted]
@@ -244,7 +371,7 @@ def find_groups(settings: dict, spoken: str) -> list[str]:
 
 
 def not_found(settings: dict, spoken: str) -> str:
-    """What to say when no group fits: "None of your community's groups is called X. Did you mean A or B?"
+    """What to say when no group fits: "None of your chats is called X. Did you mean A or B?"
     with the two closest names (by how well each spoken word fits), so the owner hears what was understood."""
     said = name_words(spoken)
     scored = []
@@ -255,7 +382,7 @@ def not_found(settings: dict, spoken: str) -> str:
         score = sum(max(difflib.SequenceMatcher(None, w, n).ratio() for n in words) for w in said) / len(said)
         scored.append((score, spoken_name(group["name"])))
     close = [name for score, name in sorted(scored, reverse=True)[:2] if score >= 0.5]
-    sentence = f"None of your community's groups is called {spoken}."
+    sentence = f"None of your chats is called {spoken}."
     return sentence + (f" Did you mean {' or '.join(close)}?" if close else "")
 
 
@@ -289,7 +416,22 @@ def set_mode(name: str, mode: str) -> dict:
     if mode not in MODES:
         raise ValueError(f"mode must be one of {', '.join(MODES)}")
     settings = load()
-    find_group(settings, name)["mode"] = mode
+    group = find_group(settings, name)
+    group["mode"] = mode
+    if mode != "auto":  # D319: joining in is part of Auto; leaving Auto ends it
+        group["join"] = False
+    save(settings)
+    return settings
+
+
+def set_join(name: str, on: bool) -> dict:
+    """D319: let Jarvis join one group's conversations, or not (the owner only). Only an Auto group, never the
+    announcements group: a join-in is an everyday reply sent in the owner's name. Returns the saved settings."""
+    settings = load()
+    group = find_group(settings, name)
+    if on and (group["mode"] != "auto" or group["announcements"]):
+        raise ValueError("Join in works only in a group set to Auto")
+    group["join"] = bool(on)
     save(settings)
     return settings
 
@@ -317,11 +459,15 @@ def set_limits(changes: dict) -> dict:
             limits[name] = value
         elif name == "always_ask_topics":
             limits[name] = _names(value, "topics", 20)
-        elif name == "always_ask_people":
-            settings[name] = _names(value, "people", 50)
+        elif name == "people":
+            settings[name] = people_list(value)
         elif name == "context_messages":
             if isinstance(value, bool) or not isinstance(value, int) or not 50 <= value <= 100:
                 raise ValueError("context_messages must be a number from 50 to 100")
+            settings[name] = value
+        elif name in ("read_media", "join_send"):
+            if not isinstance(value, bool):
+                raise ValueError(f"{name} must be true or false")
             settings[name] = value
         elif name == "day_start_hour":
             if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 12:
@@ -334,6 +480,28 @@ def set_limits(changes: dict) -> dict:
         else:
             raise ValueError(f"unknown limit {name!r}")
     settings["limits"] = limits
+    save(settings)
+    return settings
+
+
+def people_list(value) -> list[dict]:
+    """Check a list of {name, rule} from the web UI or the phone: a name of 1 to 40 characters, a rule from
+    PEOPLE_RULES, no name twice, at most 50. A wrong list raises ValueError and nothing is saved."""
+    if not isinstance(value, list) or len(value) > 50:
+        raise ValueError("people must be a list of at most 50")
+    for entry in value:
+        if not isinstance(entry, dict) or entry.get("rule") not in PEOPLE_RULES:
+            raise ValueError(f"each person needs a rule: {', '.join(PEOPLE_RULES)}")
+    names = _names([entry.get("name", "") for entry in value], "people", 50)
+    if len(names) != len(value):
+        raise ValueError("a person is listed twice")
+    return [{"name": name, "rule": entry["rule"]} for name, entry in zip(names, value, strict=True)]
+
+
+def set_people(people) -> dict:
+    """Replace the per-person rules (the owner only: web UI, or signed on the phone). Returns the saved settings."""
+    settings = load()
+    settings["people"] = people_list(people)
     save(settings)
     return settings
 

@@ -106,27 +106,49 @@ TOOLS = [
           {"query": STR}, ["query"]),
     _tool("run_action", "Run an action found with find_action, by its kind and arguments.",
           {"kind": STR, "args": {"type": "object"}}, ["kind"]),
-    _tool("whatsapp", "The user's WhatsApp community groups: op check = what is new in every group, what needs "
+    _tool("whatsapp", "The user's confirmed WhatsApp chats (communities' groups and other groups they chose): "
+          "op check = what is new in every group, what needs "
           "the user, what you could answer; op summary = one group, by the words the user said for it (group); "
           "op refresh = read one group's day again from scratch, forgetting its saved summaries (\"refresh that "
           "group\"; group: the words for it, or empty for the group in focus); op sent = what Jarvis sent today; "
           "op send = send what the USER dictated (text: their words only, or from_clipboard=true when they ask to "
           "send / paste what is on their clipboard: Jarvis reads it and reads it back; "
-          "never yours; group: the words they used for the group, if any; to: the person it replies to, if "
+          "never yours; group: the words they used for the group, if any; groups: for ONE message to several "
+          "groups (\"tell Events Team and Tech Wing …\") the words for each, comma-"
+          "separated; to: the person it replies to, if "
           "any; style: funny or contextual ONLY when the user asks Jarvis to write the reply itself, e.g. "
           "\"reply something funny\", \"send something according to you\"; then text = their wish, if any; "
           "language: english or hindi ONLY when the user names the message's language (\"in English\", \"in "
           "Hindi\", \"Hinglish mein\"); never put those words in text; left out = the language of the message "
           "answered (Hindi is written as Hinglish in English letters); "
+          "in_minutes or at (HH:MM, 24-hour, like the timer tool): send LATER, once, to ONE group, no tag; "
           "tag: the people to @mention, comma-separated, as the user named them (\"tag Rahul and say …\" -> "
           "tag Rahul, text = the rest), or all for \"tag everyone\" / \"@all\"; never put the @names in text). "
-          "Jarvis finds the message, tidies or writes the text and asks the user first. op edit = change the "
+          "Jarvis finds the message, tidies or writes the text and asks the user first. "
+          "op react = react to one message with an emoji (emoji: one of 👍 ✅ ❤️ 😂 🙏 🎉 ONLY; to: who wrote it; "
+          "group if said): Jarvis finds the message and asks first. op edit = change the "
           "user's own last message there IN PLACE (\"edit the last message\", \"correct it\", \"it's Rahul not "
           "Hush\"): old = the wrong words, new = the right ones, or text = the whole new message; group if said. "
           "Jarvis reads back old -> new and asks. An edit is NEVER done as delete + send: if editing isn't "
           "possible, tell the user and do a delete + send only after they say yes to that. op delete = delete "
           "the user's own last message there for everyone, typed by them or sent by Jarvis (group: the words for "
           "the group, if said); Jarvis finds it, reads it back and asks. Never anyone else's message. "
+          "op later = scheduled sends (op send with in_minutes or at: Jarvis asks once NOW, with the time, then sends "
+          "at the time without asking): do list (default), cancel (which: its id, next or all) or send_missed "
+          "(which: its id): a scheduled message missed because the PC was off is NOT sent by itself; Jarvis says "
+          "so once, and it goes only on \"send it now\", asked as a fresh send. "
+          "op decisions = what the groups decided (words: the topic, e.g. fest budget): searched in what Jarvis "
+          "saved from past checks, never read from WhatsApp again; say plainly when nothing is found. "
+          "op poll = the newest poll in a group: its options and vote counts (group; a read, nothing is asked; say "
+          "plainly when there is no poll). op unanswered = who has not answered: the members who have not voted in "
+          "the group's newest poll, or who wrote nothing after the user's last question (group; about: poll or "
+          "question, left out = the poll if there is one); a read, nothing is asked; say so if it cannot tell. "
+          "op chat = housekeeping on one group's chat row (it rearranges only the user's own list, but Jarvis "
+          "opens the group first, which marks its messages read and others can see that; group; do: mute | "
+          "unmute | pin | unpin | archive | unarchive | read | unread; hours: 8, 168 for a week or 0 for always, "
+          "for mute, left out "
+          "= 8). Archiving a group Jarvis checks is refused with the reason: say it, and offer to switch the group "
+          "off first only if the user wants. Jarvis does it and says what happened; \"undo that\" reverses it. "
           "op open = open one of the user's community groups on screen (group: the words they used); op close = "
           "close only the CHAT that is open (\"close this chat\"); WhatsApp stays open: to close WhatsApp itself "
           "use apps op close, name whatsapp (if op close fails, say so; never offer to close WhatsApp unless "
@@ -135,13 +157,16 @@ TOOLS = [
           "today (group, or empty for the group in focus), newest first: to open \"that Canva link\", call it, "
           "then the browser tool op open with the url. Only community groups: private chats "
           "can't be opened or closed. Never use screen, keyboard, mouse or run_action for WhatsApp.",
-          {"op": _enum("check", "summary", "refresh", "sent", "send", "delete", "edit", "open", "close", "stop",
-                       "links"),
-           "group": STR,
+          {"op": _enum("check", "summary", "refresh", "sent", "send", "react", "later", "decisions",
+                       "poll", "unanswered", "chat", "delete", "edit", "open", "close", "stop", "links"),
+           "group": STR, "groups": STR,
            "to": STR,
            "text": STR, "style": _enum("funny", "contextual"), "language": _enum("english", "hindi"),
-           "from_clipboard": BOOL,
-           "tag": STR, "old": STR, "new": STR}, ["op"]),
+           "from_clipboard": BOOL, "emoji": STR,
+           "tag": STR, "old": STR, "new": STR, "in_minutes": NUM, "at": STR,
+           "do": _enum("list", "cancel", "send_missed", "mute", "unmute", "pin", "unpin", "archive", "unarchive",
+                       "read", "unread"), "hours": NUM, "which": STR, "words": STR,
+           "about": _enum("poll", "question")}, ["op"]),
     _tool("browser", "The user's real Chrome. Pages open in tabs Jarvis opens itself; op result (and the web tool's "
           "search) also work on the tab in front of Chrome, even one the user opened (YouTube results: 'play the "
           "second result' = op result n 2, which starts the video). The user's tabs are closed only by op close all. "

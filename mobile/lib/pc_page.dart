@@ -4,7 +4,7 @@
 ///
 /// D207, top to bottom: Your PC (the meter panel and the mini player, pc_cards.dart), Your day (Today | Week in one
 /// card, day_cards.dart: work and study against the work limit, v1.35, D206), the coding agents while one runs
-/// (v1.34), and Screen and power (the last screenshot, New, Lock, Sleep, No-lock). The cards ask the PC when the tab appears and then now and then, but only while this
+/// (v1.34), WhatsApp (a button to its page, v1.46 part 13) and Screen and power (the last screenshot, New, Lock, Sleep, No-lock). The cards ask the PC when the tab appears and then now and then, but only while this
 /// tab is the one shown (TickerMode, set by home.dart's _Shown) and the app is in front: never in the background
 /// (battery). The agents card asks every 10 s (an agent finishes sooner than a battery drains) and shows only when
 /// an agent runs; tapping one reads what it said last (agent.read through the PC's gate, like saying it).
@@ -14,22 +14,28 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'controls.dart';
+import 'icons.dart';
 import 'pc_cards.dart';
 import 'day_cards.dart';
 import 'pc.dart';
+import 'settings.dart';
 import 'state.dart';
 import 'theme.dart';
+import 'whatsapp_page.dart';
 import 'widgets.dart';
 
 // ---------- the page ----------
 
 /// The PC tab's cards, top to bottom: your PC, your day, agents, screen and power.
 class PcPage extends StatelessWidget {
-  const PcPage({super.key, required this.link, required this.jarvis, required this.online, required this.onAsk});
+  const PcPage({super.key, required this.link, required this.jarvis, required this.online, required this.onAsk,
+      this.settings});
   final PcLink link;
   final JarvisState jarvis; // the last screenshot and the No-lock end time
   final bool online;
   final Future<void> Function(String text) onAsk; // as if typed: "send me a screenshot", "lock the screen"
+  final SettingsData? settings; // the WhatsApp page's data (v1.46 part 13); without it the WhatsApp button is left out
 
   /// One action through the PC's gate (media control, No-lock); its result comes back in the note bubble.
   Future<void> _do(String kind, Map<String, dynamic> args) async {
@@ -53,6 +59,17 @@ class PcPage extends StatelessWidget {
       // only while an agent runs: it takes no room otherwise
       AgentsCard(key: const ValueKey('agents'), fetch: () => link.post('agents'),
           read: (key) => link.post('do', {'kind': 'agent.read', 'args': {'key': key}})),
+      // v1.46 part 13 (D314): the replies waiting, the scheduled sends and the groups, on their own page
+      if (settings != null) ...[
+        const CardTitle('WhatsApp'),
+        Surface(kind: Kind.card, padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Row(children: [
+              Expanded(child: Text(named('Replies waiting, scheduled sends and groups'),
+                  style: TextStyle(fontSize: 14, color: look.ink))),
+              PressButton(label: 'Open', icon: AppIcons.chat, height: 38,
+                  onTap: () => openWhatsAppPage(context, settings!, link)),
+            ])),
+      ],
       const CardTitle('Screen and power'),
       // the same words as saying them (the quick buttons send these too); a screenshot opens full screen (D177)
       ListenableBuilder(listenable: jarvis, builder: (context, _) => ScreenPowerCard(

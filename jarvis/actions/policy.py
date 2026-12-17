@@ -78,6 +78,19 @@ FILES_ALWAYS_ASK = {"files.trash", "files.delete", "files.organize", "files.move
 # D183, the no-cheat rule: these are "always" only while they would loosen a used-up work limit (actions/day.py),
 # and then they ask yes or no at every level: no countdown at "free" that runs by itself
 LIMIT_KINDS = {"jarvis.setting", "worktime.today_off"}
+# F459 (a friend's Mac, 12-17): "close all the apps" was counted down and done during a Meet call. While another app
+# holds the microphone (a call, most likely), closing everything asks yes or no at every level: no countdown.
+CALL_ASKS = {"windows.close_all"}
+
+
+def in_call() -> bool:
+    """Is another app recording from a microphone now (a call)? False when that can't be told."""
+    from jarvis.hands import media  # here, not at the top: only close-all needs it, and only when asked
+
+    try:
+        return bool(media.mic_user())
+    except Exception:  # can't tell: never block the gate on it
+        return False
 # … and a click that spends money: these words in what is clicked (Send, Delete, Post … only count down at "free")
 MONEY_WORDS = {"pay", "buy", "purchase", "order", "checkout", "subscribe", "donate", "payment"}
 
@@ -146,6 +159,8 @@ def _classify(action: Action, spec: Spec, level: str) -> Verdict:
         if level == "free":
             return Verdict("COUNTDOWN", "safety level 'free': shown for 3 s, and 'stop' cancels it")
         return Verdict("CONFIRM", "a prompt to a coding agent is read back first")
+    if spec.kind in CALL_ASKS and "*" not in (action.args.get("keep") or []) and in_call():
+        return Verdict("CONFIRM", "an app is using the microphone (a call?): closing everything asks first")
     if risk == "always" and spec.kind in LIMIT_KINDS:
         return Verdict("CONFIRM", "your work time is used up today: loosening the limit asks first")
     if risk == "always":

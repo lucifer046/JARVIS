@@ -5,7 +5,121 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 
 ## [Unreleased]
 
+### Added
+- **WhatsApp: Join in** (Settings › WhatsApp, a switch on each Auto group, off until you turn it on): now and then
+  Jarvis takes part in a group's live conversation the way you text: a short reply or an emoji on casual talk, banter
+  and general gossip, and kind, calming words when the talk is about exams, marks, health or an argument (never
+  medical advice, never a side). It stays out of politics, religion, money and anything offensive, and tells you such
+  a conversation is going on instead; never gossip about a person; never in a chat you wrote in during the last half
+  hour; at most once per group every 3 hours and 6 a day. Join-ins are offered to you first; choose *Send by itself*
+  under the limits to let them go out within the auto limits (your always-ask topics still hold them back).
+- **WhatsApp on the phone: Waiting and Later** (also on the WhatsApp page of the web UI): the replies Jarvis has ready
+  (the group, who asked and the reply, with *Send* and *Skip*) and the sends you scheduled (each with *Cancel*). On the
+  phone it is a new WhatsApp page, opened from the PC tab or from Settings › WhatsApp, which now only holds a link to it.
+  *Send* goes through the safety gate like any send: on the phone your fingerprint is the yes (and at the free level the
+  fingerprint stands in for the countdown); *Skip* and *Cancel* need it too. A reply sent or skipped there is not offered
+  again by voice, and if the list changed since you opened it (you sent or skipped that reply by voice) nothing is sent and
+  Jarvis says so.
+- **WhatsApp: voice notes, pictures and PDFs in a check** (a new switch, off until you turn it on: Settings ›
+  WhatsApp › *Read voice notes and pictures*, on the web page and on the phone): a voice note in a group Jarvis reads
+  is written out by Groq (its sound file is sent there), and a picture or a PDF under 20 pages is described by Claude
+  (the file is sent there); what they say is added to the message, as other people's words, before the check sorts it.
+  At most 5 files a group and check, nothing over 8 MB. Off, or in a group that is off, nothing
+  leaves your PC and Jarvis only says *"a voice note (not transcribed)"*; with no Groq key voice notes stay on the PC
+  but pictures and PDFs still go to Claude. To get a voice note's file Jarvis plays it for a moment, so its sender
+  sees it marked played and you may hear it; it stops playback straight away. WhatsApp's pages for these files have not
+  been checked yet: if a part can't be found, Jarvis says the file couldn't be read.
+- **WhatsApp: one message to several groups** (*"tell Events Team and Tech Wing that we start at 6"*): one question
+  (or one line at the "free" level) for all of them. A group that is off, or a name that fits none of your chats, is
+  named and left out; Jarvis says which groups it sent to, which failed and which it left out.
+- **WhatsApp: scheduled messages** (*"at 6 tell Events Team we start"*, *"in 30 minutes tell Tech Wing …"*): Jarvis reads
+  back the words, the group and the time and asks once; at the time it sends without asking and tells you what it
+  sent. If the PC was off and the time passed by more than 30 minutes it does not send by itself: it says so once, and
+  you can *"send it now"* or cancel it. *"What is scheduled?"* and *"cancel the next one"* work too.
+- **WhatsApp: reactions** (*"react with a thumbs up to Asha's message"*): one of 👍 ✅ ❤️ 😂 🙏 🎉, read back and asked
+  like a message, and *"undo that"* takes it back. In an auto group a pure thanks or "noted" is answered with a
+  reaction instead of a reply, within the same limits. The reaction button on WhatsApp's page has not been checked
+  yet: if it can't be found, Jarvis says so and does nothing.
+- **WhatsApp: mute, pin, archive and mark read** (*"mute Events Team for a week"*, *"pin Tech Wing"*, *"archive Study
+  Circle"*, *"mark Events Team as unread"*): done through the chat's own menu and checked on its row; your own list
+  changes (Jarvis opens the group first to check it is a group, which marks its messages read, and others can see that), so it follows your safety level, and *"undo that"* reverses it. A community group may be archived in any
+  mode; a group in no community that Jarvis checks is not (*"Switch it off first: I don't check archived groups outside
+  a community"*). WhatsApp's chat menu has not been checked yet: if a part
+  can't be found Jarvis says so and does nothing.
+- **WhatsApp: community groups kept in Archived** are found, checked and replied to there, and stay archived. Jarvis
+  opens WhatsApp's Archived folder in the WhatsApp tab by itself (and puts the page back): *Find groups* lists such a
+  group marked "archived", a check reads its news, a rising number on the Archived entry starts a check, and a reply
+  leaves the group archived (if WhatsApp moved it out, Jarvis archives it again, or says it couldn't). Groups in no
+  community are never looked for there. WhatsApp's Archived entry has not been checked yet: if it can't be found Jarvis
+  says so and skips it (`python usertests/whatsapp_more.py --probe-archived` describes it).
+- **WhatsApp: poll results and who hasn't answered** (*"what are the poll results in Tech Wing?"*, *"who hasn't
+  voted?"*, *"who hasn't answered my question?"*): Jarvis reads the group's newest poll (options and vote counts) and
+  its member list, and says who hasn't voted, or who wrote nothing since your last question today. Nothing is asked
+  or sent. WhatsApp's poll card and member list have not been checked yet: if a part can't be found Jarvis says so
+  and guesses nothing; if WhatsApp doesn't name the voters it says it can't tell who hasn't voted.
+- **WhatsApp: a decisions log** (*"what did we decide about the fest budget?"*): what your groups decide is noted as new
+  messages are sorted (kept 90 days on your PC) and answered from there, never re-read from WhatsApp.
+- **WhatsApp: one draft for the same question in several groups**: a reply written for one group is offered in the
+  others that asked the same thing, as one draft each (a group's own mode decides), never sent by itself.
+- **WhatsApp: a rule for each person** (on the PC and on the phone): *always ask me* (no draft, never answered),
+  *draft, never send* or *leave out of summaries* (still read for context, not in the digest). Your old list of
+  "always ask" people becomes *always ask me* rules.
+
+### Changed
+- **WhatsApp: choose several communities and other groups** in Settings → WhatsApp: add and remove communities, find
+  each one's groups, and add groups that are in no community (listed through WhatsApp's own Groups filter, never a
+  private chat). Removing asks first. The phone lists the groups under a heading per community and "Other groups".
+  The Chats card lists each community as a row (how many groups, Check name, Find groups) with Other groups last; a
+  search's groups open in the same card as a tick list with pages; the chosen groups are removed from their tiles in
+  the Groups card, so no name is listed twice.
+- **WhatsApp settings** can now hold several communities and standalone groups (a group's name may be confirmed
+  only once). An old single-community `whatsapp.toml` loads as it was and is saved in the new form.
+- **WhatsApp** says "None of your chats is called …" (not "your community's groups") when no group fits what you said.
+- **WhatsApp never touches a person named like one of your groups:** Jarvis checks that the chat it opened is a
+  group, and closes it and says *"that chat isn't a group, so I won't touch it"* if not. If two chats in WhatsApp
+  have the same name as one of your groups, it opens neither and asks you to rename one.
+
 ### Fixed
+- **"Close all the apps" closes minimized windows too**, and *"quit all the apps (on my computer)"* is the same
+  instant command. While you are in a call (another app is using the microphone) it always asks yes or no, even at
+  the "free" level, instead of counting down.
+- **A few misheard words are checked first:** when Jarvis heard a short command unsurely and it matches nothing it
+  knows, it asks *"Did you say …?"* instead of sending it to Claude.
+- **No short freeze on the first voice command:** the memory model loads in the background when Jarvis starts.
+- **WhatsApp never answers a message older than 48 hours:** no draft, no offer, no automatic reply and no "needs you"
+  for it; it still goes into the group's summary.
+- **WhatsApp learns how you text once, for every chat:** Jarvis writes a few lines on how you text (tone, how you
+  agree, ask and decline, your phrases) from your messages in every group it reads, and every reply is written that
+  way. See it, or forget it, under *How you text* in Settings › WhatsApp, or with `python run.py style show`.
+- **"Close all the apps except …"** now understands a workspace (*"except the app in workspace 2"*) and *"this app"*,
+  and an exception it doesn't know stops the whole close (*"I don't know which app … is, so I closed nothing"*). It
+  used to close everything. The question says what stays open.
+- **On a Mac, "close all the apps"** also quits the apps still running in the Dock with no window (closed with their
+  red button); *"close Music"* quits Music even when it has no window. Finder is never quit.
+- **YouTube:** *"close the YouTube tab"* closes YouTube's tabs; *"close YouTube"* no longer closes YouTube Music;
+  *"switch to the YouTube tab"* picks YouTube when YouTube Music is open too.
+- **"What's the temperature in Delhi?"** is answered (*"In Delhi it's 18 degrees and mostly clear."*) instead of
+  opening a search. Only the city's name is sent, to Open-Meteo.
+- **WhatsApp checks stopped at one group:** every check said *"I couldn't make sure there's only one group named
+  …"* about the same group and read nothing. WhatsApp draws its search results inside the chat list, with the
+  messages it found listed under them and titled with their group's name; Jarvis now tells those apart and counts
+  only chats. A group that can't be read no longer stops a check: the others are read and the answer says which one
+  couldn't be; checks by themselves leave it out for 15 minutes. Two WhatsApp tasks at once (a check by itself and one
+  you asked for) now wait for each other instead of typing in the same search box. Your groups' names are no longer
+  written in the log.
+- **"Find groups" said "WhatsApp's Groups filter isn't there":** WhatsApp shows a count on the chip (*Groups 3*); it is
+  found now.
+- **WhatsApp review fixes (final review of this release):** a person you set to *always ask* (or *skip*), and a topic
+  you always answer yourself, never get a draft borrowed from another group, so "send all" cannot send it; cancelling
+  a scheduled message whose question is already open now withdraws the question, and a later "yes" sends nothing; a
+  group with the same name as one of yours is refused even when it is not drawn in WhatsApp's list (Jarvis counts in
+  WhatsApp's search results too); a scheduled message left half-sent by a crash or a timeout is kept and said to be one that
+  "may have gone out", so check WhatsApp before sending it again; a damaged decisions file no longer stops every check;
+  a scheduled send is pre-approved only near its time and for the message it answers; a message to several groups where
+  only one is left names that group alone.
+- **WhatsApp's ready replies ask once:** Jarvis now says what a ready reply answers and what it would send (*"For
+  Asha in Events Team, who asked: "Is it at 5?" I'd say: "Yes, at 5." Send it, or later?"*). At the "free" safety
+  level, *"send it"* or *"send all"* sends it after one line you can stop, instead of asking *"Say yes or no"* again.
 - **The morning briefing at night:** a briefing (or wrap-up) is said only within two hours of its time and never
   twice after a restart. A PC that came back from Windows with its clock hours off got the 09:00 briefing at 21:38.
   The daily backup no longer runs twice after a restart.

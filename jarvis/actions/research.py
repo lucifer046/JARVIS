@@ -203,3 +203,63 @@ register(Spec(kind="research.start", title="Research a question on the web (a re
               args={"question": "what to research"}, example={"question": "what is retrieval augmented generation"}))
 register(Spec(kind="research.list", title="List research reports", risk="read", run=_list,
               describe=lambda a: "list the research reports", example={}))
+
+
+# ---------- the weather now (F455) ----------
+# F455 (12-16 21:12): "what's the temperature right now in Delhi" got "I can't read live weather directly" and a
+# Google search. Open-Meteo answers with no key and no account; only the city's name leaves the PC. The last city
+# asked is remembered (data/weather.json), so "what's the weather" after "… in Delhi" means Delhi again.
+
+GEOCODE = "https://geocoding-api.open-meteo.com/v1/search"
+FORECAST = "https://api.open-meteo.com/v1/forecast"
+# WMO weather codes as words (Open-Meteo's own list, grouped)
+SKY = {0: "clear", 1: "mostly clear", 2: "partly cloudy", 3: "cloudy", 45: "foggy", 48: "foggy", 51: "drizzling",
+       53: "drizzling", 55: "drizzling", 61: "raining lightly", 63: "raining", 65: "raining hard",
+       71: "snowing lightly", 73: "snowing", 75: "snowing hard", 80: "showery", 81: "showery", 82: "pouring",
+       95: "stormy", 96: "stormy", 99: "stormy"}
+
+
+def _get_json(url: str, params: dict) -> dict:
+    """One HTTPS GET with a 10 s limit; the answer as JSON (raises OSError or ValueError)."""
+    import urllib.parse
+    import urllib.request
+
+    with urllib.request.urlopen(f"{url}?{urllib.parse.urlencode(params)}", timeout=10) as reply:  # noqa: S310
+        return json.loads(reply.read().decode("utf-8"))
+
+
+def _weather_file():
+    """~/.jarvis/data/weather.json: {"city": the last city asked}."""
+    return paths.folder("data") / "weather.json"
+
+
+def _weather(args: dict) -> str:
+    """'In Delhi it's 14 degrees and clear; feels like 13.' for the city asked (or the last one)."""
+    city = str(args.get("city") or "").strip()
+    if not city:
+        try:
+            city = str(json.loads(_weather_file().read_text(encoding="utf-8")).get("city") or "")
+        except (OSError, ValueError):
+            city = ""
+    if not city:
+        raise LookupError("which city? Say: what's the weather in Delhi")
+    try:
+        found = (_get_json(GEOCODE, {"name": city, "count": 1}).get("results") or [None])[0]
+        if not found:
+            raise LookupError(f"I couldn't find a place called {city}")
+        now = _get_json(FORECAST, {"latitude": found["latitude"], "longitude": found["longitude"], "timezone": "auto",
+                                   "current": "temperature_2m,apparent_temperature,weather_code"})["current"]
+    except (OSError, ValueError, KeyError) as error:
+        raise RuntimeError(f"the weather service didn't answer ({type(error).__name__})") from error
+    paths.write_text_atomic(_weather_file(), json.dumps({"city": city}))
+    sky = SKY.get(int(now.get("weather_code") or 0), "")
+    said = f"In {found['name']} it's {round(now['temperature_2m'])} degrees" + (f" and {sky}" if sky else "")
+    feels = now.get("apparent_temperature")
+    if feels is not None and abs(feels - now["temperature_2m"]) >= 2:
+        said += f"; it feels like {round(feels)}"
+    return said + "."
+
+
+register(Spec(kind="weather.now", title="The weather now in a city", risk="read", run=_weather,
+              describe=lambda a: f"look up the weather in {a.get('city') or 'your last city'}",
+              args={"city": "the city (optional: the last one asked)"}, example={"city": "Delhi"}))

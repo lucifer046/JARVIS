@@ -147,11 +147,35 @@ async def _ask(pcm: bytes, key: str, said: str, timeout: float, language: str = 
     fields = [("model", MODEL), ("response_format", "verbose_json"), ("temperature", "0"), ("prompt", said)]
     for name, value in fields + ([("language", language)] if language else []):
         form.add_field(name, value)
+    return await _post(form, key, timeout)
+
+
+async def _post(form, key: str, timeout: float) -> dict:
+    """The one upload to Groq: the form and the key in, Groq's JSON out; ConnectionError on a refusal."""
+    import aiohttp
+
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as http, \
             http.post(URL, data=form, headers={"Authorization": f"Bearer {key}"}) as response:
         if response.status != 200:  # bad key, rate limit, file too short …: say which, in one line
             raise ConnectionError(f"Groq Whisper refused ({response.status}: {(await response.text())[:160]})")
         return await response.json()
+
+
+async def transcribe_file(data: bytes, filename: str, key: str, timeout: float = 30) -> dict:
+    """A recorded file (a WhatsApp voice note, .ogg) to Groq Whisper as it is: Groq reads ogg itself, so no
+    conversion. Returns {text, raw, language, junk}: the text cleaned like a spoken turn, no word hints, and
+    nothing remembered for the voice (it is somebody else's recording). Raises on a network or Groq problem."""
+    import aiohttp
+
+    form = aiohttp.FormData()
+    form.add_field("file", data, filename=filename, content_type="audio/ogg" if filename.endswith(".ogg")
+                   else "application/octet-stream")
+    for name, value in [("model", MODEL), ("response_format", "verbose_json"), ("temperature", "0")]:
+        form.add_field(name, value)
+    answer = await _post(form, key, timeout)
+    raw = roman(keep_spoken(answer))  # Hindi may come back in Devanagari; Roman letters like the chat's own words
+    text, junk = clean(raw)
+    return {"text": text, "raw": raw, "language": str(answer.get("language") or ""), "junk": junk}
 
 
 # ---------- Devanagari in Roman letters ----------

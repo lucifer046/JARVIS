@@ -253,6 +253,22 @@ def test_did_you_say_then_yes_runs_the_request():
     assert said[2] == "There's nothing waiting for an answer." and said[4] == "Okay, I won't."
 
 
+def test_a_few_unsure_words_no_rule_knows_are_asked_about_first():
+    """F458 (a friend's Mac, 12-17): "Create all apps." (heard at 0.61, meant "quit all the apps") went to Claude as a
+    request. A few words no rule knows, heard under 0.7 by either engine, get "Did you say …?"; a longer request, or
+    one heard surely, goes on as before."""
+    async def scenario():
+        conv = quiet_conversation()
+        await conv.respond("Create all apps.", "voice", confidence=0.61)
+        await conv.respond("what is the capital of france and why", "voice", confidence=0.61)
+        await conv.respond("Create all apps.", "voice", confidence=0.9)
+        return conv.said_text
+
+    said = asyncio.run(scenario())
+    assert said[0] == "Did you say: Create all apps?"
+    assert said[1].startswith("I can't answer that right now") and said[2].startswith("I can't answer that right now")
+
+
 def test_a_request_cut_off_after_and_is_joined_to_the_next_one(monkeypatch):
     """F154 (11-24 17:08): the phone sent "close chrome and", Claude asked "and what?" and did nothing, and the next
     turn "shut down my laptop" shut down with Chrome open. Now the two turns become one request, run in order."""

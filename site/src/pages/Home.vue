@@ -79,7 +79,7 @@ import TechText from "../components/TechText.vue";
       <p>Claude works them out; long answers open in a reader with formulas, code and tables.</p>
       <p class="try">"explain how a transformer works"</p></article>
     <article class="panel feat"><span class="n">04</span><h3>Minds WhatsApp</h3>
-      <p>Tells you what needs you, and writes replies the way you text, sent only after your yes.</p>
+      <p>Reads the groups you choose, in several communities or on their own, tells you what needs you, and writes replies the way you text, sent only after your yes, to one group, several at once, or later at a time you set. It can react with an emoji, mute, pin or archive a group, tell you who hasn't answered a poll, and, if you switch it on, read voice notes and pictures. From the phone you can send or skip the replies it has ready and cancel a send you scheduled, with your fingerprint.</p>
       <p class="try">"check my WhatsApp"</p></article>
     <article class="panel feat"><span class="n">05</span><h3>Drives coding agents</h3>
       <p>Starts Claude Code, Codex and Antigravity by voice, and tells you when they finish.</p>

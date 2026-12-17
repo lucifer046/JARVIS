@@ -9,7 +9,8 @@ semantic matching.
 The model is all-MiniLM-L6-v2 (int8 ONNX, 23 MB, pinned), run with onnxruntime, with a small WordPiece tokenizer
 written here (its vocab.txt), so no extra library. Until the model is on disk, a built-in fallback is used:
 character 3-gram vectors (hashing), which catch same-subject sentences well enough; `engine()` says which.
-The model loads on first use (~0.3 s) and stays loaded; nothing is downloaded at import or during a voice turn.
+The model loads once and stays loaded: `warm()` loads it in a background thread when Jarvis starts (F460), so the
+first voice turn doesn't stall the main loop loading it (~0.1-0.3 s); nothing is downloaded at import or in a turn.
 """
 
 import hashlib
@@ -111,6 +112,17 @@ def _load() -> None:
         lines = (model_dir() / "vocab.txt").read_text(encoding="utf-8").splitlines()
         _MODEL["vocab"] = {line: i for i, line in enumerate(lines)}
         logger.info("memory model loaded (%s)", REPO)
+
+
+def warm() -> None:
+    """Load the model now, if it is on disk. main.py runs this in a background thread at start (F460: loading it
+    inside the first voice turn blocked the event loop for 100-200 ms). A failure is logged; vector() falls back."""
+    if not model_ready():
+        return
+    try:
+        _load()
+    except Exception as error:  # a broken model file must never stop Jarvis from starting
+        logger.warning("memory model unavailable, using the built-in fallback: %s", error)
 
 
 def _minilm(text: str) -> list[float]:

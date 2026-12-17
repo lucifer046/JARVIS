@@ -14,7 +14,7 @@ from jarvis.actions import focus
 from jarvis.actions import whatsapp as wa_actions
 from jarvis.brain import orchestrator
 from jarvis.hands import timers
-from jarvis.services import delivery, whatsapp, whatsapp_auto, whatsapp_learn, whatsapp_reply
+from jarvis.services import delivery, whatsapp, whatsapp_auto, whatsapp_due, whatsapp_learn, whatsapp_reply
 from jarvis.whatsapp import community
 from tests.test_whatsapp_reply import EVENTS, run
 
@@ -126,20 +126,20 @@ class Free:
 
 def test_checks_by_themselves_are_off_by_default_and_respect_every_condition(monkeypatch):
     monkeypatch.setattr(community, "in_quiet_hours", lambda settings, hour, minute: False)
-    whatsapp.PERIODIC["at"] = 0.0
+    whatsapp_due.PERIODIC["at"] = 0.0
     whatsapp.LAST.clear()
     conv = Free()
-    assert not whatsapp.periodic_due(conv)  # off by default (D103 #9)
+    assert not whatsapp_due.periodic_due(conv)  # off by default (D103 #9)
     community.set_periodic(True, 30)
-    assert whatsapp.periodic_due(conv)
+    assert whatsapp_due.periodic_due(conv)
     whatsapp.LAST["at"] = time.time() - 10 * 60  # checked 10 minutes ago: not yet
-    assert not whatsapp.periodic_due(conv)
+    assert not whatsapp_due.periodic_due(conv)
     whatsapp.LAST["at"] = 0.0
     conv.standby = True
-    assert not whatsapp.periodic_due(conv)  # standby: never on its own
+    assert not whatsapp_due.periodic_due(conv)  # standby: never on its own
     conv.standby = False
     monkeypatch.setattr(community, "in_quiet_hours", lambda settings, hour, minute: True)
-    assert not whatsapp.periodic_due(conv)  # quiet hours
+    assert not whatsapp_due.periodic_due(conv)  # quiet hours
     with pytest.raises(ValueError):
         community.set_periodic(True, 7)
 
@@ -149,13 +149,13 @@ def test_the_watch_switch_starts_at_once_and_stops_its_check(monkeypatch):
     switching it off stops a check it started; "stop WhatsApp" switches it off too."""
     monkeypatch.setattr(community, "in_quiet_hours", lambda settings, hour, minute: False)
     whatsapp.LAST.clear()
-    whatsapp.PERIODIC["at"] = time.time()  # a check just ran
+    whatsapp_due.PERIODIC["at"] = time.time()  # a check just ran
     community.set_periodic(True, 5)
-    assert not whatsapp.periodic_due(Free())
+    assert not whatsapp_due.periodic_due(Free())
 
     async def steps():
         await whatsapp.watch(True)
-        assert whatsapp.periodic_due(Free())  # due now, though one ran a moment ago
+        assert whatsapp_due.periodic_due(Free())  # due now, though one ran a moment ago
         stopped = []
 
         async def stop():
@@ -442,11 +442,11 @@ def test_a_realtime_look_skipped_again_and_again_is_logged_once(monkeypatch, cap
     class Conv:
         whatsapp = Link()
 
-    monkeypatch.setattr(whatsapp, "REALTIME_EVERY_S", 0)
-    monkeypatch.setattr(whatsapp, "realtime_due", lambda conv, settings: True)
-    monkeypatch.setitem(whatsapp.SKIPPED, "why", "")
+    monkeypatch.setattr(whatsapp_due, "REALTIME_EVERY_S", 0)
+    monkeypatch.setattr(whatsapp_due, "realtime_due", lambda conv, settings: True)
+    monkeypatch.setitem(whatsapp_due.SKIPPED, "why", "")
     with pytest.raises(asyncio.CancelledError):
-        asyncio.run(whatsapp.realtime_checks(Conv()))
+        asyncio.run(whatsapp_due.realtime_checks(Conv()))
     skipped = [r for r in caplog.records if "real-time WhatsApp look skipped" in r.getMessage()]
     assert len(skipped) == 2
 

@@ -3,16 +3,19 @@
     whatsapp.send        send a text to a confirmed group, as a quoted reply when reply_to is given
     whatsapp.delete_own  "delete for everyone" on Jarvis's last send, only within 2 minutes (D103 §15 #7)
     whatsapp.edit        WhatsApp's own Edit on the owner's last message, within 15 minutes (F141)
+    (whatsapp.react, a reaction with an emoji, is in whatsapp_chat.py, v1.46 part 7)
 
 A send may @mention people first (`tags`, F142): the extension picks each one from WhatsApp's own members list.
 
-Importing this module registers them. All three are `floor`: they ask at every safety level, so the gate's
-question IS the read-back ("Send 'Yes, 5 pm works' to Events Team, replying to Asha?"), and the single-use
-yes token is bound to that exact text, group and message (safety.md §3).
+Importing this module registers them (and whatsapp.schedule, from whatsapp_later.py). All three are `floor`: they
+ask at every safety level, so the gate's question IS the read-back ("Send 'Yes, 5 pm works' to Events Team,
+replying to Asha?"), and the single-use yes token is bound to that exact text, group and message (safety.md §3).
 
 The one exception (D94, part 6): a send marked `auto` to a group in `auto` mode that passes EVERY limit of
 whatsapp.md §8 / §15 (`auto_refusal`) is risk `change`, so the gate runs it without a question (it still
 asks at safety level `ask`). The limits are checked when the gate decides AND again just before it runs.
+The other (D313): a scheduled send carries a `later_id` and is `change` only when its id, group and words are
+exactly what the owner said yes to when they scheduled it (actions/whatsapp_later.py).
 
 The gate runs actions in a worker thread; the WhatsApp channel lives on the daemon's event loop, so each
 request is handed to that loop (`use()` is called once by main.py). The boundary is checked by the channel
@@ -27,6 +30,7 @@ import re
 import time
 from datetime import datetime
 
+from jarvis.actions import whatsapp_chat, whatsapp_later  # noqa: F401  (whatsapp_chat registers whatsapp.react)
 from jarvis.actions.registry import Spec, register
 from jarvis.core import log, paths
 from jarvis.whatsapp import community
@@ -84,11 +88,22 @@ def deliver(group: str, text: str, reply_to: str = "", test: bool = False, tags:
         status = "unconfirmed"  # no message found after Send: it can't count as sent, and may still have gone out
     return {"id": message_id, "status": status, "text": str(reply.get("text") or text),
             "plain_tags": [str(t) for t in reply.get("plain_tags") or []],
-            "checked": bool(reply.get("checked", True)), "detail": str(reply.get("detail", ""))}
+            "checked": bool(reply.get("checked", True)), "detail": str(reply.get("detail", "")),
+            # D315: an archived group WhatsApp moved out when the message was sent, and the extension couldn't put back
+            "archive_note": str(reply.get("rearchive_failed") or ""),
+            "archive_unchecked": bool(reply.get("archived_unchecked"))}
 
 
 def said_after(reply: dict, where: str) -> str:
     """How a send ended, in words: sent, sent without a tick yet, sent but its text unchecked, or maybe sent."""
+    moved = f" WhatsApp moved {where} out of Archived and I couldn't put it back." if reply.get("archive_note") else ""
+    if reply.get("archive_unchecked"):
+        moved += f" I couldn't check whether {where} is still archived."
+    return _said_after(reply, where) + moved
+
+
+def _said_after(reply: dict, where: str) -> str:
+    """The send's own sentence (said_after adds what happened to an archived group)."""
     if reply["status"] == "unconfirmed":
         return (f"I pressed Send, but I can't see the message in {where}. It may have gone out: "
                 "please check WhatsApp before we try again.")
@@ -124,7 +139,22 @@ def _send(args: dict) -> str:
     if args.get("auto") and (why := auto_refusal(args)):  # checked again just before it runs
         raise PermissionError(f"not sent by itself: {why}")
     # 2. send through the extension and check its postcondition
-    reply = deliver(group, text, str(args.get("reply_to") or ""), tags=_tags(args))
+    later_id = str(args.get("later_id") or "")
+    if later_id:  # a scheduled send: its loop must not call it missed while it is running
+        if whatsapp_later.get(later_id) is None:  # I2: cancelled while its question was open: a late yes sends nothing
+            raise PermissionError("that scheduled message was cancelled")
+        whatsapp_later.set_state(later_id, "sending")
+    try:
+        reply = deliver(group, text, str(args.get("reply_to") or ""), tags=_tags(args))
+    except Exception as error:
+        if later_id:
+            # kept, so the words aren't lost: send it now or cancel. M3: a timeout or a broken channel after Send
+            # may have gone out, so the entry says so; a refusal before Send (not connected, not allowed) did not
+            whatsapp_later.mark_missed(later_id, maybe_sent=not isinstance(error, (Unavailable, community.Outside,
+                                                                                    ValueError, PermissionError)))
+        raise
+    if later_id:  # a scheduled entry is used up exactly when it is sent, whichever path sent it
+        whatsapp_later.remove(later_id)
     # "described" is what the gate remembers as the newest change that can't be undone: "undo that" compares it.
     # A send that may have gone out is listed too (as "unconfirmed"), so you can see it in "Sent today".
     # the text as shown (with its @mentions), so a later delete or edit finds the message by its words
@@ -170,6 +200,19 @@ def message_age_hours(when: str) -> float | None:
     return None
 
 
+# F450 (the owner, 12-17): a message older than this gets no reply of any kind (no draft, no offer, no automatic
+# reply, not even "needs you"): the chat has moved on, and an answer to it would be out of place. It still goes into
+# the group's summary. The automatic-reply limit (max_age_hours, at most 48) is stricter still.
+REPLY_WINDOW_HOURS = 48
+
+
+def in_reply_window(item: dict) -> bool:
+    """May this sorted item still be answered or offered: is its message at most REPLY_WINDOW_HOURS old? A time that
+    can't be read counts as recent here (never dropped by a guess); automatic replies refuse it on their own."""
+    age = message_age_hours(str(item.get("time") or ""))
+    return age is None or age <= REPLY_WINDOW_HOURS
+
+
 def topic_words(settings: dict) -> list[str]:
     """One word per always-ask topic to look for: "money", "mark", "exam", "complaint", "personal", "urgent"
     ("anything urgent" -> "urgent"; a plural loses its s, so "marks" also catches "mark")."""
@@ -209,8 +252,9 @@ def auto_refusal(args: dict) -> str:
     if talked is not None and talked * 60 < OWNER_HERE_MIN:
         return "you're talking in that chat right now"
     sender = str(args.get("sender", "")).lower()
-    if any(person.lower() in sender for person in settings["always_ask_people"] if person.strip()):
-        return "you asked to always be asked about that person"
+    # D314: a rule for this person ("ask", "draft" or "skip") means nothing is sent by itself to them
+    if community.person_rule(settings, sender):
+        return "you set a rule for that person, so you decide"
     said = f"{args.get('message_text', '')} {text}".lower()
     if any(word in said for word in topic_words(settings)):
         return "it's about a topic you always want to be asked about"
@@ -219,13 +263,21 @@ def auto_refusal(args: dict) -> str:
     if any(found not in known for found in _LINK_OR_CONTACT.findall(text)):
         return "it has a link, number or email that isn't in your facts"
     hour_ago = time.time() - 3600
-    if sum(1 for s in SENT if s.get("auto") and s["at"] > hour_ago) >= limits["per_hour"]:
+    # R15: sends and reactions by themselves share ONE hourly budget
+    done = sum(1 for s in [*SENT, *whatsapp_chat.REACTED] if s.get("auto") and s["at"] > hour_ago)
+    if done >= limits["per_hour"]:
         return f"at most {limits['per_hour']} replies by themselves per hour"
     return ""
 
 
 def _send_risk(args: dict) -> str:
-    """`change` (no question) only for an auto send that meets every limit; anything else always asks."""
+    """`change` (no question) only for an auto send that meets every limit, or for a scheduled send that is exactly
+    what the owner said yes to when they scheduled it: id, group, words, the message answered and the time (D313).
+    Anything else always asks."""
+    if args.get("later_id"):
+        return "change" if whatsapp_later.approved(str(args["later_id"]), str(args.get("group", "")),
+                                                   tidy(args.get("text", "")), str(args.get("reply_to") or "")) \
+            else "floor"
     return "change" if args.get("auto") and not auto_refusal(args) else "floor"
 
 
@@ -236,7 +288,8 @@ register(Spec(
           "reply_to": "optional: the id of the message answered",
           "sender": "optional: who wrote it (for the question)",
           "tags": "optional: names to @mention first, or \"all\" (F142)",
-          "auto": "optional: sent by auto mode (then message_time, message_text, confidence are checked)"},
+          "auto": "optional: sent by auto mode (then message_time, message_text, confidence are checked)",
+          "later_id": "optional: a scheduled send's id (no question only when it matches what was approved)"},
     example={"group": "Example group", "text": "Hello"},  # not a confirmed group: refused before anything leaves
 ))
 

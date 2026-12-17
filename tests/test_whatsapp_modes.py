@@ -75,7 +75,7 @@ def test_send_a_message_to_a_group_by_name_and_reply_to_a_person(monkeypatch):
         text, _ = await whatsapp_direct.direct(conv, {"group": "tech", "to": "ravi", "text": "ok"}, groups, "claude")
         assert "to Tech Wing replying to Ravi" in text
         text, failed = await whatsapp_direct.direct(conv, {"group": "family", "text": "hi"}, groups, "claude")
-        assert failed and "None of your community's groups is called family" in text
+        assert failed and "None of your chats is called family" in text
         assert not link.asked  # nothing left without a yes
 
     run(steps)
@@ -105,7 +105,9 @@ def test_ready_drafts_are_offered_and_sent_all_with_one_question(monkeypatch):
 
     async def steps(conv, link):
         assert whatsapp_reply.offer(groups) == \
-            " I have 2 replies ready. And 1 message needs you. Send all, one by one, or later?"
+            ' I have 2 replies ready. For Asha in Events Team, who asked: "When is the meeting?" I\'d say: "At 5 pm."' \
+            ' For Ravi in Events Team, who asked: "When is the meeting?" I\'d say: "In the hall."' \
+            " And 1 message needs you. Send both, one by one, or later?"
         await whatsapp_reply.handle(conv, "send all", "voice")
         assert conv.said[-1].startswith('Send all 2? to Events Team: "At 5 pm."; to Events Team: "In the hall."?')
         assert len(conv.gate.pending) == 1 and not link.asked  # ONE question for both
@@ -114,6 +116,75 @@ def test_ready_drafts_are_offered_and_sent_all_with_one_question(monkeypatch):
         assert conv.said[-1] == "1 message needs you. Shall we go through them?"
         await whatsapp_reply.handle(conv, "yes", "voice")
         assert conv.said[-1].startswith("Tech Wing, Mia:")
+
+    run(steps)
+
+
+def free_with_countdown(conv, stop: bool = False) -> list[str]:
+    """Safety level "free" with a countdown that writes down what it said (and says "stop" when asked to)."""
+    config.set_value("safety.level", "free")
+    said = []
+
+    async def countdown(words, quiet=False, shown=False):
+        said.append(words)
+        return not stop
+
+    conv.gate.countdown = countdown
+    return said
+
+
+def test_at_free_send_all_goes_out_after_one_line_not_a_second_question(monkeypatch):
+    """F445 (log 12-15 15:09): the offer said only "1 reply ready"; "send all" was then asked again as "Send all 1?
+    … Say yes or no." Now the offer says who asked what and the reply, and at "free" "send all" is said once and
+    sent: no second yes or no."""
+    community.set_mode(EVENTS, "draft")
+    groups = [{"name": EVENTS, "items": [sorted_item(1, "can_answer", "Asha", "Ok, thanks."),
+                                         sorted_item(2, "needs_you", "Ravi")]}]
+
+    async def steps(conv, link):
+        counted = free_with_countdown(conv)
+        offer = whatsapp_reply.offer(groups)
+        assert 'For Asha in Events Team, who asked: "When is the meeting?" I\'d say: "Ok, thanks."' in offer
+        assert offer.endswith("And 1 message needs you. Send it, or later?")
+        await whatsapp_reply.handle(conv, "Send all", "voice")
+        assert counted == ["Sending it"] and not conv.gate.pending  # said once; nothing asked
+        assert [a["text"] for _, a in link.asked] == ["Ok, thanks."]
+        assert conv.said[-1] == "1 message needs you. Shall we go through them?"
+
+    run(steps)
+
+
+def test_at_free_a_yes_to_a_quoted_draft_sends_it_and_stop_keeps_it(monkeypatch):
+    """F445: after "… I'd say: "…" Send it, or later?", a plain yes (or "send it") is the owner's choice; a stop
+    during the line sends nothing and offers it again."""
+    community.set_mode(EVENTS, "draft")
+    groups = [{"name": EVENTS, "items": [sorted_item(1, "can_answer", "Asha", "At 5 pm.")]}]
+
+    async def steps(conv, link):
+        counted = free_with_countdown(conv, stop=True)
+        whatsapp_reply.offer(groups)
+        await whatsapp_reply.handle(conv, "send it", "voice")
+        assert counted == ["Sending it"] and not link.asked
+        assert conv.said[-1].startswith("Okay, nothing sent. I have 1 reply ready.")
+        free_with_countdown(conv)
+        await whatsapp_reply.handle(conv, "yes", "voice")
+        assert [a["text"] for _, a in link.asked] == ["At 5 pm."] and conv.said[-1] == "Sent 1."
+
+    run(steps)
+
+
+def test_at_free_many_drafts_are_said_in_the_one_line(monkeypatch):
+    """F445: three drafts are too many for the offer, so the one line at "free" says each before they go."""
+    community.set_mode(EVENTS, "draft")
+    groups = [{"name": EVENTS, "items": [sorted_item(n, "can_answer", "Asha", f"Reply {n}.") for n in (1, 2, 3)]}]
+
+    async def steps(conv, link):
+        counted = free_with_countdown(conv)
+        assert whatsapp_reply.offer(groups) == " I have 3 replies ready. Send all, one by one, or later?"
+        await whatsapp_reply.handle(conv, "send all", "voice")
+        assert counted == ['Sending 3 replies: to Events Team: "Reply 1."; to Events Team: "Reply 2."; '
+                           'to Events Team: "Reply 3."'] and not conv.gate.pending
+        assert len(link.asked) == 3 and conv.said[-1] == "Sent 3."
 
     run(steps)
 
@@ -159,10 +230,10 @@ def test_every_auto_limit_is_checked(monkeypatch):
     for why, args in refused.items():
         assert wa_actions.auto_refusal(args), why
     settings = community.load()
-    settings["always_ask_people"] = ["asha"]
+    settings["people"] = [{"name": "asha", "rule": "ask"}]
     community.save(settings)
     assert "that person" in wa_actions.auto_refusal(auto_send())
-    settings["always_ask_people"] = []
+    settings["people"] = []
     community.save(settings)
     wa_actions.SENT.extend({"at": time.time(), "auto": True, "deleted": False} for _ in range(10))
     assert "per hour" in wa_actions.auto_refusal(auto_send())
@@ -212,7 +283,7 @@ def test_claude_is_told_the_ready_drafts_and_the_offer_is_remembered(monkeypatch
     assert 'Ready reply to Events Team, Asha: When is the meeting? -> draft: "At 5 pm."' in snapshot
     assert "Needs the user: Events Team, Ravi: When is the meeting?" in snapshot
     lately = delivery.lately()[-1]
-    assert lately["text"] == "WhatsApp: I have 1 reply ready. And 1 message needs you. Send all, one by one, or later?"
+    assert lately["text"] == "WhatsApp: I have 1 reply ready. And 1 message needs you. Send it, or later?"
     assert "ready" in delivery.lately_terms() and "Asha" not in str(lately)  # Jarvis's words only, no chat data
     orchestrator.focus("whatsapp_check", "")
 
@@ -234,7 +305,9 @@ def test_auto_sends_without_asking_says_what_it_sent_and_keeps_the_rest_as_draft
         assert [a["text"] for _, a in link.asked] == ["At 5 pm."] and not conv.gate.pending  # no question
         assert wa_actions.SENT[-1]["auto"]
         # the money one is never sent by itself: it is offered as a draft instead
-        assert whatsapp_reply.offer(groups) == " I have 1 reply ready. Send all, one by one, or later?"
+        assert whatsapp_reply.offer(groups) == \
+            ' I have 1 reply ready. For Ravi in Events Team, who asked: "When is the meeting?" I\'d say:' \
+            ' "Ask the treasurer." Send it, or later?'
         config.set_value("safety.level", "ask")  # at level "ask" nothing goes out by itself
         groups[0]["items"].append(sorted_item(3, "can_answer", "Mia", "Yes."))
         assert await whatsapp_auto.run(conv, groups, say) == 0
@@ -335,12 +408,14 @@ def test_message_times_in_several_formats():
 
 def test_limits_are_checked_before_they_are_saved():
     saved = community.set_limits({"max_chars": 200, "quiet_from": "22:30", "always_ask_topics": ["Budget", "budget"],
-                                  "always_ask_people": ["Asha"], "context_messages": 80, "day_start_hour": 4,
-                                  "summary_hours": 12})
+                                  "people": [{"name": "Asha", "rule": "skip"}], "context_messages": 80,
+                                  "day_start_hour": 4, "summary_hours": 12})
     assert saved["limits"]["max_chars"] == 200 and saved["limits"]["quiet_from"] == "22:30"
-    assert saved["limits"]["always_ask_topics"] == ["Budget"] and saved["always_ask_people"] == ["Asha"]
+    assert saved["limits"]["always_ask_topics"] == ["Budget"] and saved["people"] == [{"name": "Asha", "rule": "skip"}]
     assert community.load()["context_messages"] == 80 and community.load()["day_start_hour"] == 4
-    for wrong in ({"max_chars": 5000}, {"per_hour": True}, {"quiet_to": "25:00"}, {"always_ask_people": "Asha"},
+    for wrong in ({"max_chars": 5000}, {"per_hour": True}, {"quiet_to": "25:00"}, {"people": "Asha"},
+                  {"people": [{"name": "Asha", "rule": "maybe"}]}, {"people": [{"name": "Asha", "rule": "ask"},
+                                                                            {"name": "asha", "rule": "skip"}]},
                   {"always_ask_topics": [""]}, {"surprise": 1}, {"day_start_hour": 13}, {"day_start_hour": True},
                   {"summary_hours": 0}, {"summary_hours": 25}):
         with pytest.raises(ValueError):
@@ -376,173 +451,5 @@ def test_test_sends_and_deletes_go_only_to_the_test_chat():
         assert not wa_actions.SENT  # test sends are never in "Sent today" or "undo that"
         assert await loop.run_in_executor(None, wa_actions.test_delete) == "Deleted it for everyone."
         assert link.asked[-1] == ("delete_own", {"group": "Me", "message": "true_x_100", "text": "hello\nthere"})
-
-    run(steps)
-
-
-# ---------- deleting Jarvis's own message (D106) ----------
-
-def sent_now(group: str, text: str, message_id: str, ago: float = 0) -> None:
-    """One of Jarvis's sends, as actions/whatsapp.py records it."""
-    wa_actions.SENT.append({"at": time.time() - ago, "group": group, "text": text, "message_id": message_id,
-                            "status": "sent", "deleted": False, "described": "", "auto": False})
-
-
-def test_a_delete_without_a_message_id_finds_jarvis_s_last_send_in_that_group():
-    # live bug (2026-11-16): Claude asked for a delete without the id; the yes was refused with a wrong reason
-    sent_now(EVENTS, "first", "AAA1")
-    sent_now("Tech Wing", "elsewhere", "BBB2")
-
-    async def steps(conv, link):
-        outcome = await conv.gate.submit(Action("whatsapp.delete_own", {"group": EVENTS, "text": "first"}, "claude"))
-        done = await conv.gate.answer(outcome.token, True, "voice")
-        assert done[0].message == "Deleted it for everyone."
-        assert link.asked[-1] == ("delete_own", {"group": EVENTS, "message": "AAA1", "text": "first"})  # that group's
-
-    run(steps)
-
-
-def test_delete_the_last_message_i_sent_finds_yours_whoever_typed_it(monkeypatch):
-    # D107: "delete the last message I sent" = your newest message there, typed by you or sent by Jarvis
-    monkeypatch.setattr(orchestrator, "answering", lambda: "claude")
-
-    async def steps(conv, link):
-        conv.whatsapp = link
-        link.newest_own = {"found": True, "id": "CCC3", "text": "typed on my phone", "time": NOW}
-        text, failed = await whatsapp.tool(conv, {"op": "delete", "group": "events team"})
-        assert not failed and 'Delete your message "typed on my phone" in Events Team for everyone?' in text
-        assert [c for c, _ in link.asked] == ["last_own"]  # only looked: nothing deleted before the yes
-        await conv.answer(True, "voice")
-        assert link.asked[-1] == ("delete_own", {"group": EVENTS, "message": "CCC3", "text": "typed on my phone"})
-        # too old for your delete time (10 minutes)
-        old = time.strftime("%H:%M, %d/%m/%Y", time.localtime(time.time() - 3600))
-        link.newest_own = {"found": True, "id": "DDD4", "text": "old one", "time": old}
-        text, failed = await whatsapp.tool(conv, {"op": "delete", "group": "events"})
-        assert failed and "more than 10 minutes old" in text and not conv.gate.pending
-        # none of yours there
-        link.newest_own = {"found": False}
-        text, failed = await whatsapp.tool(conv, {"op": "delete", "group": "tech"})
-        assert failed and "can't see a message of yours in Tech Wing" in text
-
-    run(steps)
-
-
-def test_the_delete_time_is_yours_to_set_and_is_checked_again_after_the_yes():
-    sent_now(EVENTS, "old", "AAA1", ago=11 * 60)
-    assert "more than 10 minutes ago" in wa_actions.deletable(EVENTS)[1]
-    community.set_limits({"undo_minutes": 30})
-    assert wa_actions.deletable(EVENTS)[0]["message_id"] == "AAA1"
-    with pytest.raises(ValueError):
-        community.set_limits({"undo_minutes": 0})
-
-    async def steps(conv, link):
-        outcome = await conv.gate.submit(Action("whatsapp.delete_own", {"group": EVENTS, "text": "old"}, "voice"))
-        community.set_limits({"undo_minutes": 5})  # shortened while the question was open
-        done = await conv.gate.answer(outcome.token, True, "voice")
-        assert done[0].status == "failed" and "more than 5 minutes ago" in done[0].message and not link.asked
-
-    run(steps)
-
-
-def test_whatsapp_actions_are_never_reached_through_run_action_or_find_action():
-    from jarvis.brain.claude import tools
-
-    with pytest.raises(ValueError, match="only through the whatsapp tool"):
-        tools.to_actions("run_action", {"kind": "whatsapp.send", "args": {"group": EVENTS, "text": "hi"}})
-    assert "whatsapp." not in tools.to_actions("find_action", {"query": "whatsapp send delete message"})
-
-
-# ---------- editing your own message (F141) and tagging people (F142) ----------
-
-def test_edit_the_last_message_changes_it_in_place_after_a_yes(monkeypatch):
-    """F141 (11-23 15:51): "Edit the last send message. It's Rahul, not Hush" deleted the message and sent a new
-    one. Now op edit reads back old -> new, and on yes WhatsApp's own Edit changes that same message."""
-    monkeypatch.setattr(orchestrator, "answering", lambda: "claude")
-
-    async def steps(conv, link):
-        conv.whatsapp = link
-        link.newest_own = {"found": True, "id": "EEE5", "text": "Hush, make the reel today", "time": NOW}
-        text, failed = await whatsapp.tool(conv, {"op": "edit", "group": "events", "old": "hush", "new": "Rahul"})
-        assert not failed and ('from "Hush, make the reel today" to "Rahul, make the reel today"' in text), text
-        assert [c for c, _ in link.asked] == ["last_own"]  # only looked: nothing changed before the yes
-        await conv.answer(True, "voice")
-        assert link.asked[-1] == ("edit_own", {"group": EVENTS, "message": "EEE5", "text": "Hush, make the reel today",
-                                               "new": "Rahul, make the reel today"})
-        assert not any(c in ("delete_own", "send") for c, _ in link.asked)  # never delete + send
-
-    run(steps)
-
-
-def test_an_edit_that_is_too_old_or_names_no_words_in_the_message_does_nothing(monkeypatch):
-    """F141: WhatsApp edits only for 15 minutes; words that aren't in the message get a question, not a guess."""
-    monkeypatch.setattr(orchestrator, "answering", lambda: "claude")
-
-    async def steps(conv, link):
-        conv.whatsapp = link
-        old = time.strftime("%H:%M, %d/%m/%Y", time.localtime(time.time() - 20 * 60))
-        link.newest_own = {"found": True, "id": "FFF6", "text": "see you at 5", "time": old}
-        text, failed = await whatsapp.tool(conv, {"op": "edit", "group": "events", "old": "5", "new": "6"})
-        assert failed and "more than 15 minutes old" in text and "Don't delete or resend" in text
-        link.newest_own = {"found": True, "id": "GGG7", "text": "see you at 5", "time": NOW}
-        text, failed = await whatsapp.tool(conv, {"op": "edit", "group": "events", "old": "Hush", "new": "Rahul"})
-        assert failed and "which words to change" in text and not conv.gate.pending
-
-    run(steps)
-
-
-def test_the_new_words_of_an_edit():
-    """F141: old -> new replaces whole words, any capitals, every time; text = the whole new message."""
-    assert whatsapp_direct.edited_words("Hush, the reel. Thanks hush!", {"old": "hush", "new": "Rahul"}) \
-        == "Rahul, the reel. Thanks Rahul!"
-    assert whatsapp_direct.edited_words("Hushed tones", {"old": "hush", "new": "Rahul"}) == ""  # not a whole word
-    assert whatsapp_direct.edited_words("anything", {"text": "  the whole  new message "}) == "the whole new message"
-
-
-def test_tags_are_read_from_the_users_words():
-    """F142: "tag Rahul and Riya", "tag everyone": names in order, everyone = WhatsApp's @all, no repeats."""
-    assert whatsapp_direct.tag_list("Rahul, @Riya and rahul") == ["Rahul", "Riya"]
-    assert whatsapp_direct.tag_list("everyone") == ["all"] and whatsapp_direct.tag_list("") == []
-
-
-def test_a_tagged_send_reads_back_who_is_tagged_and_asks_the_extension_to_mention_them(monkeypatch):
-    """F142: "tag Rahul and say make the reel": the read-back names Rahul, and the extension gets the tags."""
-    monkeypatch.setattr(orchestrator, "answering", lambda: "claude")
-    polish_with(monkeypatch, "Make the reel today.")
-
-    async def steps(conv, link):
-        conv.whatsapp = link
-        text, failed = await whatsapp.tool(conv, {"op": "send", "group": "events", "text": "make the reel today",
-                                                  "tag": "Rahul"})
-        assert not failed and "tagging Rahul" in text, text
-        await conv.answer(True, "voice")
-        cmd, args = link.asked[-1]
-        assert cmd == "send" and args["tags"] == ["Rahul"] and args["text"] == "Make the reel today."
-
-    run(steps)
-
-
-def test_people_from_the_last_check_help_speech_hear_their_names(monkeypatch):
-    """F140 (11-23): "Rahul" was heard as "Hush", then "Rahool". The senders of the last check join the speech
-    engine's keyterms after the group names (never phone numbers)."""
-    monkeypatch.setitem(whatsapp.LAST, "groups", [{"name": EVENTS, "items": [
-        {"sender": "Rahul Kumar"}, {"sender": "+91 98765 43210"}, {"sender": "Rahul Kumar"}, {"sender": "Asha"}]}])
-    terms = whatsapp.group_keyterms()
-    assert terms[-2:] == ["Rahul Kumar", "Asha"] and not any("98765" in t for t in terms)
-
-
-def test_an_all_tag_left_as_plain_words_is_said_never_passed_off_as_done():
-    """F144 (11-23 17:28): an "@all" that wasn't a real mention was reported as an all-tag. When the extension says
-    @all stayed as plain words (the group has no @all for you), the result says so."""
-    async def steps(conv, link):
-        async def request(cmd, args=None, timeout=0, test=False):
-            link.asked.append((cmd, dict(args or {})))
-            return {"id": "true_x_200", "status": "sent", "text": "@all join the meet", "plain_tags": ["all"]}
-        link.request = request
-        outcome = await conv.gate.submit(Action("whatsapp.send", {"group": EVENTS, "text": "join the meet",
-                                                                  "tags": ["all"]}, "voice"))
-        done = await conv.gate.answer(outcome.token, True, "voice")
-        assert "Sent to Events Team." in done[0].message and "went as plain words" in done[0].message
-        assert link.asked[-1][1]["tags"] == ["all"]
-        assert wa_actions.SENT[-1]["text"] == "@all join the meet"  # as shown: a later delete finds it
 
     run(steps)

@@ -62,6 +62,36 @@ def run(coro):
     return asyncio.run(coro)
 
 
+def test_submit_all_counts_down_once_at_free_and_asks_once_otherwise(monkeypatch):
+    """F445: several actions the owner chose together are one step: at "free" one line, then they all run (or none,
+    on "stop"); at "task" one question covers all of them; anything denied stops the lot."""
+    ran, said = [], []
+    monkeypatch.setitem(registry._SPECS, "test.batch", Spec(  # only for this test: gone afterwards
+        kind="test.batch", title="test batch", risk="floor", run=lambda a: ran.append(a["n"]),
+        describe=lambda a: f"item {a['n']}"))
+    actions = [Action("test.batch", {"n": n}, "voice") for n in (1, 2)]
+    g = Gate()
+
+    async def countdown(words, quiet=False, shown=False):
+        said.append(words)
+        return len(said) == 1  # the first countdown goes ahead, the second is stopped
+
+    async def scenario():
+        g.countdown = countdown
+        config.set_value("safety.level", "free")
+        done = await g.submit_all(actions, "Do both?", "test", "Doing both")
+        stopped = await g.submit_all(actions, "Do both?", "test", "Doing both")
+        config.set_value("safety.level", "task")
+        asked = await g.submit_all(actions, "Do both?", "test", "Doing both")
+        return done, stopped, asked
+
+    done, stopped, asked = run(scenario())
+    assert [o.status for o in done] == ["done", "done"] and stopped == [] and said == ["Doing both"] * 2
+    assert ran == [1, 2]  # once each, from the first countdown only
+    assert len(asked) == 1 and asked[0].status == "asked" and len(g.pending) == 1
+    assert len(g.pending[asked[0].token].actions) == 2  # ONE question, both actions
+
+
 def test_gate_confirm_yes_runs_exactly_once():
     events = []
     g = Gate(lambda event, **data: events.append(event))

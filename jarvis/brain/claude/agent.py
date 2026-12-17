@@ -412,8 +412,9 @@ class Vision:
         proc = self.procs.get(model)
         if proc is None or proc.returncode is not None:
             proc = await self._start(model)
-        content = [{"type": "image", "source": {"type": "base64", "media_type": media,
-                                                "data": base64.b64encode(image).decode()}},
+        # a PDF goes in as a document block (v1.46 part 11: a WhatsApp document), anything else as a picture
+        content = [{"type": "document" if media == "application/pdf" else "image",
+                    "source": {"type": "base64", "media_type": media, "data": base64.b64encode(image).decode()}},
                    {"type": "text", "text": text}]
         try:
             proc.stdin.write((json.dumps({"type": "user", "message": {"role": "user", "content": content}})

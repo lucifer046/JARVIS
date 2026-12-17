@@ -155,3 +155,13 @@ def test_the_email_of_who_made_a_commit_is_checked_too(mine, repo):
                     "-c", "commit.gpgsign=false", "commit", "-q", "-m", "clean message"], check=True)
     found = privacy_check.check_history(mine, privacy_check.matcher(mine), ["--all"])
     assert len(found) == 1 and "private-words" in found[0]  # the e-mail; the name "Meenal" is not flagged
+
+
+def test_a_persons_name_is_private_in_the_old_and_the_new_whatsapp_list(mine):
+    """D314: the old always_ask_people list and the new people[{name, rule}] are both read, so an owner who has not
+    saved since the update is still protected."""
+    file = paths.home() / "config" / "whatsapp.toml"
+    new = 'people = [{name = "Kavita Menon", rule = "skip"}, {name = "Sunil Das", rule = "draft"}]\n'
+    file.write_text(new + file.read_text(encoding="utf-8"), encoding="utf-8")  # top-level keys go before [[groups]]
+    found = privacy_check.private_words()
+    assert "rohan iyer" in found and "kavita menon" in found and "sunil das" in found

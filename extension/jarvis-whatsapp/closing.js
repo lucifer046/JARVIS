@@ -42,13 +42,13 @@ function coversChat(window_) {
 }
 
 async function closeChat(allowed) {
-  // Close the chat that is open (the owner's "close this chat"), only when it is one of the community's groups:
+  // Close the chat that is open (the owner's "close this chat"), only when it is one of the confirmed groups:
   // a private chat is never touched (the boundary, whatsapp.md §4). WhatsApp closes a chat on Escape, so Escape
   // is pressed as the owner would; never while a menu or window is open (Escape would close that instead).
   const name = $(SELECTORS.chat) ? openChatName() : "";
   if (!name) return { closed: false, why: "no chat is open" };
   if (!((allowed && allowed.groups) || []).includes(name)) {
-    throw new Error("the open chat isn't one of your community's groups, so I leave it alone");
+    throw new Error("the open chat isn't one of your chats, so I leave it alone");
   }
   // F137 (11-23 15:53): a window left by a delete stopped "close the chat". A window with a Cancel button is
   // closed with that button first (nothing is chosen in it); a leftover menu or "select messages" mode too.
@@ -97,7 +97,7 @@ async function leaveAsFound(before, allowed) {
   // after a search the cursor is still in the search box, where Escape only clears the search
   const active = document.activeElement;
   if (active && active.matches && active.matches(SELECTORS.search)) active.blur();
-  const inside = { ...allowed, groups: ((allowed && allowed.groups) || []).concat(allowed && allowed.test || []) };
+  const inside = { ...allowed, groups: ((allowed && allowed.groups) || []).concat(allowed && allowed.test || [], allowed && allowed.listed || []) };
   try {
     const closed = await closeChat(inside);
     return closed.closed ? "" : closed.why;

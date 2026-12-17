@@ -20,7 +20,7 @@ import threading
 import time
 
 from jarvis import __version__, cli
-from jarvis.core import config, log, paths, platform
+from jarvis.core import config, embed, log, paths, platform
 from jarvis.core.events import Bus, VoiceState
 from jarvis.hands import desktop
 from jarvis.ipc import reader
@@ -98,7 +98,7 @@ class Daemon:
         from jarvis.ipc.phone import PhoneServer
         from jarvis.ipc.web import WebUI
         from jarvis.services import browser as browser_service
-        from jarvis.services import care, controls, proactive, screen_agent, screen_peek
+        from jarvis.services import care, controls, proactive, screen_agent, screen_peek, whatsapp_later
         from jarvis.services import routines as routines_service
         from jarvis.services import updates as updates_service
         from jarvis.services import whatsapp as whatsapp_service
@@ -131,12 +131,16 @@ class Daemon:
         stalls_stop = threading.Event()  # F92: the stall watcher, a daemon thread stopped at shutdown
         threading.Thread(target=watch_stalls, args=(threading.get_ident(), stalls_stop), daemon=True,
                          name="stall-watch").start()
+        # F460: the memory model is loaded off the main loop now, not inside the first voice turn
+        threading.Thread(target=embed.warm, daemon=True, name="embed-warm").start()
         beat = asyncio.create_task(browser_service.heartbeat(self.bus))  # v1.20: browser connect/disconnect log
         daily = asyncio.create_task(routines_service.run(self.conversation))  # v1.25: briefing, wrap-up, backup
         # v1.35 (D183): the day watcher, the work limit and everything else Jarvis says by itself
         watcher = asyncio.create_task(proactive.run(self.conversation))
         # v1.29 (D238): a new version on GitHub is asked about; the last update's result is said once
         updating = asyncio.create_task(updates_service.run(self.conversation))
+        # v1.46 (D313): WhatsApp messages scheduled for a time are sent when it comes
+        later = asyncio.create_task(whatsapp_later.loop(self.conversation))
         # D198 part 16: before a shutdown, a sleep or a lock, the gate asks what is still going on
         self.conversation.gate.before_leaving = care.leaving_note
         inbox.start()  # v1.26 part 4: other apps' message notifications (sender and app only) for "who messaged me"
@@ -222,6 +226,7 @@ class Daemon:
         daily.cancel()
         watcher.cancel()
         updating.cancel()
+        later.cancel()
         if reading:
             reading.cancel()
         whatsapp_start.cancel()  # a stop within its first 20 s opens nothing

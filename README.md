@@ -31,7 +31,7 @@ goes to Claude through your own Claude Code login. Jarvis answers with a voice t
 | **Hears you right** | Two speech engines hear every turn. English, Hindi and Hinglish work, and names you teach it come out right. |
 | **Runs your desktop** | Apps, windows, workspaces, media, volume, brightness, Wi-Fi, Bluetooth, power, timers, keys and mouse. |
 | **Uses your real Chrome** | The right profile every time; acts on any site step by step; quick skills for YouTube, Gmail, Calendar, Meet. |
-| **Minds WhatsApp** | Reads your community's groups, tells you what needs you, sends what you dictate after your yes. |
+| **Minds WhatsApp** | Reads the groups you chose (several communities, other groups too), tells you what needs you, sends what you dictate after your yes. |
 | **Answers hard questions** | Claude works them out; the full answer opens in a reader with formulas, code and tables. |
 | **Looks after your day** | Work limit, study time, focus sessions and gentle reminders. |
 | **Drives coding agents** | Starts and prompts Claude Code, Codex and Antigravity by voice, and tells you when they finish. |
@@ -139,7 +139,7 @@ A profile shows **connected** while one of its Chrome windows is open; Jarvis op
 
 ### Step 6: WhatsApp *(optional)*
 
-The WhatsApp assistant reads the groups of **one community** you choose, tells you what needs you, and sends
+The WhatsApp assistant reads the groups of **the communities** (and other groups) you choose, tells you what needs you, and sends
 replies only after your yes. It runs in **WhatsApp Web inside Chrome** with Jarvis's own small extension, so it
 needs step 5. Open the web UI → **WhatsApp → Setup**; it walks you through these steps and lights each one up:
 
@@ -152,14 +152,17 @@ needs step 5. Open the web UI → **WhatsApp → Setup**; it walks you through t
    folder** and drag the `jarvis-whatsapp` folder onto the extensions page. (Or click **Load unpacked**, press
    **Ctrl+L**, paste the path that **Copy** put on the clipboard, and press Enter.)
 5. **Reload the WhatsApp tab.** The checklist shows **connected** within a few seconds.
-6. **Choose your community:** web UI → **WhatsApp → Community & groups**. Type its name and press **Switch**,
-   press **1. Find my community**, then **2. Find all its groups**, tick the groups Jarvis may read and press
-   **Confirm these groups**. Each group starts in **read only** mode: Jarvis reads and suggests, and sends nothing
-   by itself.
+6. **Choose your chats:** web UI → **WhatsApp → Community & groups**. Type a community's name and press **Add**,
+   then press **Find groups** on its row, tick the groups Jarvis may read and press **Confirm**. Add as many
+   communities as you like. For groups that are in no community press **Find groups** on the **Other groups** row,
+   tick them and press **Add**. A community's group that you keep in WhatsApp's **Archived** folder is found there
+   too (marked archived), checked and replied to there, and stays archived: Jarvis opens that folder in the WhatsApp
+   tab itself and puts the page back. Groups in no community are never looked for in Archived. Each group starts in
+   **read only** mode: Jarvis reads and suggests, and sends nothing by itself. A chat's name can be used only once.
 
-**Check:** say *"check my WhatsApp"*. Later, if you like: **Watch my groups** (Jarvis checks every few minutes and
+**Check:** say *"check my WhatsApp"*. **Send to several groups at once:** *"tell Events Team and Tech Wing that we start at 6"* (one yes covers all). **On the phone:** the app's PC tab has a WhatsApp page with the replies waiting (Send, Skip) and the sends scheduled for later (Cancel); each change asks for your fingerprint. **Send later:** *"at 6 tell Events Team we start"* (asked once, now; sent at the time). **React:** *"react with a thumbs up to Asha's message"* (one of 👍 ✅ ❤️ 😂 🙏 🎉, asked first like a message). **Mute, pin, archive, mark read:** *"mute Events Team for a week"*, *"pin Tech Wing"*, *"mark Events Team unread"*, *"archive Study Circle"* (it rearranges only your own list, but Jarvis opens the group first, which marks its messages read, and others can see that; *"undo that"* reverses it; a group Jarvis checks is never archived: switch it off first). **Decisions:** *"what did we decide about the fest budget?"*. **Polls:** *"what are the poll results in Tech Wing?"*, *"who hasn't voted?"* (a read: nothing is sent). **Voice notes and pictures:** off until you switch on *Read voice notes and pictures* in WhatsApp settings; then a check writes out voice notes (sent to Groq; Jarvis plays each for a moment to get it, so its sender sees it played) and describes pictures and small PDFs (sent to Claude), only in groups Jarvis reads. Later, if you like: **Watch my groups** (Jarvis checks every few minutes and
 speaks only when something needs you), and each group's mode (read only, drafts or auto) with its limits.
-The community's name and your groups stay on this PC, in `~/.jarvis/config/whatsapp.toml`.
+The communities' names and your groups stay on this PC, in `~/.jarvis/config/whatsapp.toml`.
 
 ### Step 7: The phone app and Tailscale *(optional)*
 
@@ -348,6 +351,8 @@ password (sudo). Jarvis itself can't run it, not even when asked. `jarvis uninst
 | "I can't control Chrome" | Browser → Setup: add Open Browser Use to that profile. |
 | "Chrome's link to Open Browser Use…" | run `python setup.py` in the Jarvis folder; an open Chrome connects in a moment. |
 | WhatsApp isn't connected | WhatsApp → Setup: reload the WhatsApp tab; check the extension is on in `chrome://extensions`. |
+| A check says it couldn't read one group | The other groups were still read. If it keeps happening for that group, `python usertests/whatsapp.py --probe-search N` (N = its number in `--chats`) shows how WhatsApp's search draws it, as counts only. |
+| WhatsApp says it "couldn't find" a part of the page (a reaction, a poll, the members, a chat's menu, a voice note) | WhatsApp changed its page, or that part has not been checked on your version yet. Nothing was changed; the rest keeps working. `python usertests/whatsapp.py --test-probe` shows which parts the page has. |
 | **Load unpacked** opens no window | `jarvis doctor`: its file picker line says what is missing. Dragging the folder works too. |
 | The phone can't pair | phone access must be on; scan within 2 minutes; check the firewall (7e). "qrencode isn't installed": `sudo pacman -S qrencode` (a Mac: `brew install qrencode`). |
 | The clock is hours off after Windows (dual boot) | Windows keeps the hardware clock in local time; make it keep UTC: [manual → Troubleshooting](docs/USER-MANUAL.md#18-troubleshooting). |
@@ -379,7 +384,8 @@ Change any of them in the web UI → **Jarvis → Shortcuts**. Everything else, 
 - **Everything Jarvis keeps is in `~/.jarvis/`**: settings, keys, history, memories, logs and models. The code
   folder holds only code, so reinstalling never loses anything.
 - **What leaves your PC:** your voice while you talk (to AssemblyAI and Groq), requests the instant rules can't
-  handle (to Claude), and a picture of your screen only when you allow it (Safety → Privacy).
+  handle (to Claude), and a picture of your screen only when you allow it (Safety → Privacy). Only if you switch on
+  *Read voice notes and pictures* for WhatsApp: voice notes of your groups (to Groq), pictures and small PDFs (to Claude).
 - **What stays local:** the instant rules, the voice, reading the screen, your memories and the safety gate.
 - **The phone** talks only to your own PC, over your Wi-Fi or your own Tailscale network, after you paired it.
 

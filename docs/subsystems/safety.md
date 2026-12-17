@@ -38,10 +38,14 @@ asks `before_leaving` (services/care.py, set in main.py) what is still going on;
 in Jarvis is still working.") goes in front of the question, and a countdown that would have run is **asked**
 instead (only ever stricter); a lock that runs at once says the note with its reply.
 
+**D311 (2026-12-15, F445):** several actions the owner chose together (WhatsApp's "send all") go through
+`Gate.submit_all()`: the policy for each, then one step: one countdown line at "free", one question otherwise, and
+nothing at all when any of them is refused.
+
 **D174 (2026-11-24, F166, owner: "for free mode it shouldn't ask me questions"):** at "free" nothing asks yes or no,
 except deleting or moving your files (`files.trash`, `files.organize`, `files.move`: they ask at every level and from
 every origin, `policy.FILES_ALWAYS_ASK`) and a click that spends money (`policy.money_words`: pay, buy, purchase,
-order, checkout, subscribe, donate, payment). A phone may use "free" too: where the PC would count down, the phone
+order, checkout, subscribe, donate, payment). **D320 (F459):** while another app records from the microphone (a call), close everything asks too (`policy.CALL_ASKS`). A phone may use "free" too: where the PC would count down, the phone
 gets **FINGERPRINT**: no spoken countdown and no question; the PC sends `confirm` with `fingerprint: true`, the app
 opens its fingerprint prompt at once (it names the action), and the signed yes runs it. Jarvis only says "Touch the
 fingerprint sensor." At "task" and "ask" a phone's questions are as before. Questions that are not about safety
@@ -114,6 +118,8 @@ An owner-approved exception to D24 for **one community only**: in a group the ow
 
 **As built (v1.19):**
 - `whatsapp.send` and `whatsapp.delete_own` are **floor** actions: asked at ask and task (at free read out first with a 3-second "stop", D129), the question is the read-back, and the single-use token binds the exact text, group and message. The one exception: a send marked `auto` to an `auto` group that meets **every** limit (`auto_refusal`: mode, not announcements, quiet hours, length, message age, confidence ≥ 0.8, always-ask people and topics, no link/number/email missing from the facts file, per hour; per check in the runner) is `change`, checked when the gate decides and again before it runs; at level `ask` nothing is sent by itself. A guest voice is denied.
+- **A send that goes later (D313):** `whatsapp.schedule` is a `floor` action; its read-back says the words, the group and the time, and the yes to it IS the approval (the entry is saved with `approved_at`). At the time the send carries a `later_id` and is `change` only when id, group and words match a saved waiting entry exactly and the group is confirmed, not off and not the announcements group (that one is a fresh `floor` send at its time); at level `ask` the level's own rule still asks. A send more than 30 minutes late is never sent by itself and never asked about: it stays "missed" until the owner sends it now (a fresh floor send) or cancels it. Tests: `tests/test_whatsapp_later.py`.
+- **Housekeeping on a chat (D313):** `whatsapp.mute`, `.pin`, `.archive` and `.mark_read` are `change` (they rearrange only the owner's own list, so they follow the level like any other change; but the group is opened first for the group guard, which marks its messages read, and others can see that) and each has an undo. The group must be on the confirmed list in any mode; archiving a group in no community that is read, drafted or answered is refused ("Switch X off first: I don't check archived groups outside a community"); a community group may be archived in any mode, because checks look in Archived for it (D315: only the rows of confirmed community groups are read there, and a moved group is archived again as part of the same command). Tests: `tests/test_whatsapp_housekeeping.py`, `tests/test_whatsapp_housekeeping_page.py`.
 - **One WhatsApp question at a time:** a new send question withdraws an older one, so a yes only sends what was just read back.
 - **Claude never sees messages and can't act on them:** its `whatsapp` tool returns fixed text (the digest is spoken by Jarvis); sends and deletes go only through that tool (op send / delete), never `run_action`, which refuses `whatsapp.*`; Claude passes the user's words, never writes or answers.
 - **Outside text is always data:** one `untrusted()` wrapper (`brain/claude/tools.py`) disarms a `</untrusted>` written inside messages or screen text, so data can't end its own block (D110).

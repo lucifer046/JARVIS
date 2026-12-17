@@ -29,7 +29,10 @@ ONE_BY_ONE = {"one by one", "one at a time", "go through them", "one by one plea
 # F55 (11-21 10:51): "send all one by one" matched neither list and went to Claude. Matched anywhere in the answer;
 # when both are said, one by one wins (each reply is read back before it goes: the safe reading)
 ONE_BY_ONE_ANY = re.compile(r"\b(one by one|one at a time|each one|go through them)\b")
-SEND_ALL_ANY = re.compile(r"\b(send (them )?all|send (all )?of them|send everything|all of them)\b")
+SEND_ALL_ANY = re.compile(r"\b(send (them )?(all|both)|send (all |both )?of them|send everything|all of them)\b")
+# F445: after an offer that said the drafts ("… Send it, or later?"): "send it", "yes, send", "go ahead" send them
+# (words() has already dropped a trailing "it" or "please" and a leading "okay")
+SEND_IT = re.compile(r"^((yes|yeah|yep|sure|haan),? )?(send( that| the reply| the replies| them)?|go ahead)$")
 START = re.compile(r"^(let'?s )?(reply to them|go through them|reply to those|answer them|start replying)$")
 # F266 (12-01 17:07): "tell me which reply you have ready" went to Claude, which didn't know the draft. Asking
 # which reply, or to hear it, means "one by one": the first draft is read out, then asked

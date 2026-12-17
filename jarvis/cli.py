@@ -405,7 +405,8 @@ def cmd_style(what: str, file: str, me: str) -> int:
     from jarvis.services import whatsapp_learn
 
     if what == "forget":
-        print(f"Forgot {whatsapp_learn.forget_mine()} of your messages and {whatsapp_learn.forget()} corrections.")
+        print(f"Forgot {whatsapp_learn.forget_mine()} of your messages (and the summary written from them) and "
+              f"{whatsapp_learn.forget()} corrections.")
         return 0
     if what == "learn":  # the running Jarvis reads the groups (it knows which messages it sent itself)
         try:
@@ -429,6 +430,8 @@ def cmd_style(what: str, file: str, me: str) -> int:
         print(f"Kept {added} new messages of yours ({whatsapp_learn.count_mine()} in all).")
     found = whatsapp_learn.card()
     kept = whatsapp_learn.count_mine()
+    if written := whatsapp_learn.summary().get("text"):  # F451: the summary Haiku wrote (after a check makes it due)
+        print(f"How you text, in a few words:\n{written}\n")
     print(found or f"Only {kept} of your messages are kept so far; the card needs {whatsapp_learn.CARD_MIN}.")
     return 0
 

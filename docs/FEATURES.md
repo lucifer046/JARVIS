@@ -16,7 +16,7 @@ what the feature does and gives a sentence to try. How to use each one in detail
 | 3 | [Your desktop](#3-your-desktop) | apps, windows, workspaces, sound, display, power, timers |
 | 4 | [Your screen](#4-your-screen) | read, click, screenshots, the screen agent, screen peek |
 | 5 | [The browser](#5-the-browser) | your real Chrome, any site, site skills, recipes, screen sharing |
-| 6 | [WhatsApp](#6-whatsapp) | your community's groups: read, reply, edit, tag |
+| 6 | [WhatsApp](#6-whatsapp) | the groups you chose: read, reply, edit, tag |
 | 7 | [Questions and answers](#7-questions-and-answers) | the brains, Sonnet for hard questions, the answer reader |
 | 8 | [Your day](#8-your-day) | work limit, study time, focus, study mode, speaking up |
 | 9 | [Memory, notes and files](#9-memory-notes-and-files) | remember, deadlines, quizzes, notes, files, research |
@@ -69,7 +69,7 @@ All of these are instant rules (under 1 ms, no AI). Other wordings usually work 
 |---|---|
 | **Apps** | *"open Chrome"*, *"switch to Files"*, *"close Obsidian"* *(asks)*. Only apps that are really installed, never a guess. |
 | **Windows** | *"close this window"* *(asks)*, *"minimize"*, *"maximize this"*, *"fullscreen"*, *"float"*, *"pin"*, *"what windows are open"* (on a Mac: *"how many apps are open"*, with each app's windows) |
-| **Close everything** | *"close everything except Spotify and restart"*: one question for the whole plan; never shuts down while an app asks to save. |
+| **Close everything** | *"close everything except Spotify and restart"*, *"… except the app in workspace 2"*: one question for the whole plan; an unknown exception closes nothing; minimized windows too; *"quit all the apps"* is the same; asks during a call; on a Mac the apps left in the Dock are quit too; never shuts down while an app asks to save. |
 | **Workspaces** | *"workspace 3"*, *"go to an empty workspace"*, *"move this to workspace 2"* |
 | **"It" and "this"** | *"open Spotify"* … *"close it"*: "it" is what Jarvis just acted on; "this" is the window in front. |
 | **Media** | *"play"*, *"pause"*, *"next song"*, *"what's playing"* |
@@ -104,6 +104,7 @@ never touched.
 | Feature | What it does | Try |
 |---|---|---|
 | **Open and search** | A new tab in the right profile (Personal unless you say otherwise). | *"open github.com in work profile"*, *"google weather in Delhi"* |
+| **The weather now** | Said, not searched: temperature and sky from Open-Meteo (only the city's name is sent). | *"what's the temperature in Delhi"* |
 | **Read a page** | Reads the page Jarvis opened, with secrets stripped. | *"what does this page say"* |
 | **Tabs and profiles** | Lists tabs by profile; closes the tabs Jarvis opened, or every tab of a profile you name (WhatsApp Web stays). | *"what tabs are open"*, *"close the tabs you opened"*, *"close my work profile"* |
 | **Any site, step by step** | Claude reads the page, clicks and types one step at a time, and looks at a screenshot when the page doesn't react. Never types passwords, card numbers or codes. | *"sign in with Google"* |
@@ -117,18 +118,29 @@ never touched.
 
 ## 6. WhatsApp
 
-A community assistant for the WhatsApp groups you choose. It runs in its own Chrome extension and may stay on
+A community assistant for the WhatsApp groups you choose, in several communities and as standalone groups. It runs in its own Chrome extension and may stay on
 another workspace.
 
 | Feature | What it does | Try |
 |---|---|---|
 | **What needs you** | Reads your groups and tells you what needs you, each with a suggested reply. | *"check my WhatsApp"*, *"what's new in PR team"* |
 | **Reply by voice** | Sends what you dictate, or your clipboard, after reading it back. | *"reply to the design group: done by 6"* |
-| **Writes like you** | Replies use your capitals, dots, emojis and Hinglish spellings, learned from messages you type; in the message's language, or the one you name. | *"reply that we start at 5, in hindi"*, `python run.py style show` |
+| **Writes like you** | Replies use your capitals, dots, emojis and Hinglish spellings, and a few lines Jarvis writes on how you text (Settings › WhatsApp › How you text), learned from your messages in every group and used in all; in the message's language, or the one you name. Messages older than 48 hours never get a reply. | *"reply that we start at 5, in hindi"*, `python run.py style show` |
+| **Several groups at once** | One message to several groups with one question (or one line at "free"); groups that are off or unknown are named and skipped, and each group's result is said. | *"tell Events Team and Tech Wing that we start at 6"* |
+| **Decisions and repeated questions** | What your groups decide is noted (kept 90 days) and answered from the notes; the same question asked in several groups gets one draft offered in each, never sent by itself. | *"what did we decide about the fest budget?"* |
+| **Send later** | A message for a time (one group): one question now with the time, then it goes at the time without asking and Jarvis says it did. Not sent by itself if the PC was off for more than 30 minutes; it is offered, listed and can be cancelled. | *"at 6 tell Events Team we start"*, *"cancel the next one"* |
+| **Poll results and who hasn't answered** | Reads the newest poll in a group (options and vote counts) and says who hasn't voted, or who hasn't replied since your last question today. A read: nothing is sent or asked. If WhatsApp doesn't show the voters, it says it can't tell. | *"what are the poll results in Tech Wing?"*, *"who hasn't voted?"* |
+| **Voice notes, pictures, PDFs** | Off until you switch on *Read voice notes and pictures* (web and phone). Then a check writes out a group's voice notes (Groq), describes its pictures and PDFs under 20 pages (Claude) and sorts the message with those words, as other people's words. At most 5 files a group and check, nothing over 8 MB, only from a group Jarvis reads. Off: "a voice note (not transcribed)", nothing leaves the PC; with no Groq key voice notes stay on the PC but pictures and PDFs still go to Claude. Getting a voice note's file plays it for a moment: its sender sees it marked played and you may hear it. | switch on, then *"check my WhatsApp"* |
+| **React with an emoji** | Reacts to a message with 👍 ✅ ❤️ 😂 🙏 or 🎉 after reading it back, and *"undo that"* takes it back. In an auto group, a pure thanks or "noted" gets a reaction instead of a reply, within the same limits. | *"react with a thumbs up to Asha's message"* |
+| **Mute, pin, archive, mark read** | Mutes (8 hours, a week or always), pins, archives or marks read/unread one of your confirmed groups through its row's menu in WhatsApp, and checks the row shows it. It rearranges only your own list, so it follows the safety level like any other change, but Jarvis opens the group first to check it is a group, and opening the group to do this marks its messages read, and the people in the group can see that; and *"undo that"* reverses it. A community group may be archived in any mode (Jarvis then looks for it in Archived); a group in no community that Jarvis checks is not ("Switch it off first"). | *"mute Events Team for a week"*, *"pin Tech Wing"*, *"archive Study Circle"* |
+| **Groups kept in Archived** | A community's group you keep in WhatsApp's Archived folder is found, checked, read and replied to there, and stays archived: Jarvis opens the folder in the WhatsApp tab itself and puts the page back, and archives a group again if WhatsApp moved it out when a message was sent. A rising number on the Archived entry starts a check. Groups in no community are never looked for there. | WhatsApp → Community & groups (marked "archived") |
 | **Edit and tag** | Fixes your last message with WhatsApp's own Edit; makes real @mentions. | *"edit my last message, it's Rahul not Hush"*, *"tag everyone and say …"* |
 | **Groups by initials** | "PR team" finds the Press Relations group; two matches get "which one?". | |
 | **Watch my groups** | Checks every few minutes, and opens WhatsApp out of sight again if you close it. Speaks at once only when someone tags you with something only you can answer; the rest comes as one round-up an hour. | WhatsApp → Community & groups |
+| **Join in** | Off until you switch it on for an Auto group: now and then a short reply or an emoji in a live, light conversation (casual talk, general gossip; kind words on exams, marks, health, arguments), in your style. Stays out of politics, religion, money and anything offensive and tells you instead. Offered first, or sent by itself if you choose. | Settings › WhatsApp › a group's *Join in* |
 | **Modes per group** | **off**, **read** (the start), **draft** (replies wait for you), **auto** (everyday replies sent by itself within limits, then told to you). Replies follow the conversation and the thread they answer, and wait while you're talking in that chat. | WhatsApp → Community & groups |
+| **Replies waiting and scheduled sends** | The replies Jarvis has ready (who asked, the reply) with **Send** and **Skip**, and the sends you scheduled with **Cancel**. Send goes through the safety gate like any send; on the phone your fingerprint is the yes. A reply sent or skipped there is not offered again by voice. | WhatsApp → Waiting and Later; phone: the WhatsApp page (PC tab) |
+| **A rule for each person** | Per name: **always ask me** (never answered, no draft), **draft, never send** (a draft is fine, you send it) or **leave out of summaries** (still read for context, not in the digest). Set on the PC or, with your fingerprint, on the phone. | WhatsApp → Always ask me about; phone: Settings → WhatsApp |
 | **Links from a group** | Opens a link someone shared today. | *"open the Canva link from the design group in Chrome"* |
 
 ## 7. Questions and answers

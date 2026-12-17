@@ -14,7 +14,7 @@ from jarvis.actions import whatsapp as wa_actions
 from jarvis.actions.gate import Gate
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
-from jarvis.services import whatsapp, whatsapp_compose, whatsapp_direct, whatsapp_reply
+from jarvis.services import whatsapp, whatsapp_compose, whatsapp_direct, whatsapp_due, whatsapp_reply
 from jarvis.whatsapp import community
 
 EVENTS = "𝘌𝘷𝘦𝘯𝘵𝘴 𝘛𝘦𝘢𝘮 • 2026-27"
@@ -271,7 +271,7 @@ def test_a_send_outside_the_community_never_leaves(monkeypatch):
         outcome = await conv.gate.submit(Action("whatsapp.send", {"group": "Family", "text": "hi"}, "voice"))
         assert outcome.status == "asked"  # floor: always asked, at every level
         done = await conv.gate.answer(outcome.token, True, "voice")
-        assert done[0].status == "failed" and "isn't one of your community's groups" in done[0].message
+        assert done[0].status == "failed" and "isn't one of your chats" in done[0].message
         assert not link.asked
 
     run(steps)
@@ -562,9 +562,9 @@ def test_watch_my_groups_switches_the_real_time_checks_too():
     # between 23:00 and 08:00); equal times = never quiet
     settings["limits"] = {**settings["limits"], "quiet_from": "00:00", "quiet_to": "00:00"}
     settings["periodic"] = {"enabled": False, "minutes": 5}
-    assert not whatsapp.realtime_due(conv, settings)  # the switch is off: no real-time look
+    assert not whatsapp_due.realtime_due(conv, settings)  # the switch is off: no real-time look
     settings["periodic"] = {"enabled": True, "minutes": 5}
-    assert whatsapp.realtime_due(conv, settings)
+    assert whatsapp_due.realtime_due(conv, settings)
 
     async def off():
         whatsapp_auto.AWAY["lines"] = ["Two messages need you."]
@@ -574,34 +574,3 @@ def test_watch_my_groups_switches_the_real_time_checks_too():
 
     asyncio.run(off())
     assert whatsapp_auto.AWAY["lines"] == [] and not whatsapp_reply.STATE
-
-
-def test_the_text_on_the_clipboard_is_sent_as_it_is(monkeypatch):
-    """F121 (11-22 20:10): "paste the text on my clipboard into <group> and send it" opened the group and sent
-    nothing. op send from_clipboard reads the clipboard when the send is built, sends it unchanged (no polish), and
-    the read-back carries exactly that text."""
-    from jarvis.hands import keymouse
-
-    monkeypatch.setattr(keymouse, "clipboard", lambda: "  Meet at 6 in room 204\nBring the posters  ")
-    monkeypatch.setattr(whatsapp_compose, "polish", lambda *a: pytest.fail("clipboard text must not be re-worded"))
-
-    async def steps(conv, link):
-        whatsapp_reply.set_focus(EVENTS)
-        await whatsapp_direct.direct(conv, {"from_clipboard": True, "text": "ignored"}, [], "claude")
-        assert "Meet at 6 in room 204\nBring the posters" in orchestrator.snapshot()
-        orchestrator.focus("whatsapp_draft", "")
-
-    run(steps)
-
-
-def test_an_empty_clipboard_is_said_and_nothing_is_sent(monkeypatch):
-    """F121: an empty clipboard (or one holding an image) is said plainly; nothing reaches the gate."""
-    from jarvis.hands import keymouse
-
-    monkeypatch.setattr(keymouse, "clipboard", lambda: "")
-
-    async def steps(conv, link):
-        text, failed = await whatsapp_direct.direct(conv, {"from_clipboard": True, "group": "events"}, [], "claude")
-        assert failed and "clipboard has no text" in text
-
-    run(steps)

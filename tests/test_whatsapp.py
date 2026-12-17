@@ -29,12 +29,12 @@ GROUPS = [{"name": "Tech Wing"}, {"name": "Events"}, {"name": "Announcements", "
 
 def test_defaults_are_the_owners_answers_when_nothing_is_saved():
     settings = community.load()
-    assert settings["community"] == "" and settings["groups"] == []
+    assert settings["communities"] == [] and settings["groups"] == []
     assert settings["context_messages"] == 70 and settings["periodic"] == {"enabled": False, "minutes": 5}
     limits = settings["limits"]
     assert (limits["max_chars"], limits["max_age_hours"], limits["per_check"], limits["per_hour"]) == (300, 6, 3, 10)
     assert (limits["quiet_from"], limits["quiet_to"]) == ("23:00", "08:00")
-    assert "money" in limits["always_ask_topics"] and settings["always_ask_people"] == []
+    assert "money" in limits["always_ask_topics"] and settings["people"] == []
 
 
 def test_settings_live_in_a_private_file_in_jarvis_home():
@@ -57,12 +57,12 @@ def test_confirm_starts_every_group_in_read_and_keeps_modes_on_reconfirm():
 def test_a_changed_setting_survives_a_reload_and_unknown_keys_are_ignored():
     settings = community.confirm("Demo Council", GROUPS)
     settings["limits"]["per_hour"] = 4
-    settings["always_ask_people"] = ["Prof. Example"]
+    settings["people"] = [{"name": "Prof. Example", "rule": "draft"}]
     community.save(settings)
     community.settings_file().write_text(community.settings_file().read_text() + 'surprise = "x"\n')
     loaded = community.load()
     assert loaded["limits"]["per_hour"] == 4 and loaded["limits"]["max_chars"] == 300  # the rest keep their defaults
-    assert loaded["always_ask_people"] == ["Prof. Example"] and "surprise" not in loaded
+    assert loaded["people"] == [{"name": "Prof. Example", "rule": "draft"}] and "surprise" not in loaded
 
 
 def test_set_mode_refuses_unknown_modes_and_unknown_groups():
@@ -142,38 +142,6 @@ def test_spacing_and_dash_styles_do_not_matter_in_the_loose_match():
     assert community.match_community("The Northwind Council | 2026-27", names) == names[:1]
 
 
-def test_switching_community_drops_the_old_groups():
-    community.confirm("Demo Council", GROUPS)
-    same = community.set_community("demo   council")  # the same community, typed differently: groups kept
-    assert len(same["groups"]) == 3 and same["community"] == "demo council"
-    other = community.set_community("Other Club")
-    assert other["groups"] == [] and other["community"] == "Other Club"
-    with pytest.raises(community.Outside):
-        community.check_target(other, "Events")  # nothing is inside until the new groups are confirmed
-    with pytest.raises(ValueError):
-        community.set_community("  ✨ ")
-
-
-def test_the_web_ui_can_read_and_switch_the_community(capsys):
-    from tests.test_web import HEADERS, login, run_with_web, session
-
-    community.confirm("Demo Council", GROUPS)
-
-    async def check(base):
-        async with session() as s:
-            await login(s, base)
-            async with s.post(f"{base}/api/whatsapp", json={}, headers=HEADERS) as r:
-                result = (await r.json())["result"]
-                assert result["community"] == "Demo Council" and len(result["groups"]) == 3
-            async with s.post(f"{base}/api/whatsapp_community", json={"name": "Other Club"}, headers=HEADERS) as r:
-                assert (await r.json())["result"] == {"community": "Other Club", "groups": []}
-            async with s.post(f"{base}/api/whatsapp_community", json={"name": " "}, headers=HEADERS) as r:
-                assert r.status == 400
-
-    run_with_web(check)
-    assert "Other Club" not in capsys.readouterr().out  # the name never reaches the output or logs
-
-
 # ---------- the link to the extension (part 2) ----------
 
 EXTENSION = Path(__file__).resolve().parents[1] / "extension" / "jarvis-whatsapp"
@@ -219,7 +187,10 @@ def test_a_request_goes_out_and_its_answer_comes_back():
 
     result, allowed, version = asyncio.run(scenario())
     assert result == {"cmd": "read"} and version == "0.1.19"
-    assert allowed == {"community": "Demo Council", "test": "", "groups": ["Tech Wing", "Events", "Announcements"]}
+    assert allowed == {"community": "Demo Council", "communities": ["Demo Council"], "test": "",
+                       "groups": ["Tech Wing", "Events", "Announcements"],
+                       "listed": ["Tech Wing", "Events", "Announcements"],
+                       "communityGroups": ["Tech Wing", "Events", "Announcements"], "archived": []}
 
 
 def test_nothing_leaves_for_a_group_outside_or_another_community():
@@ -498,7 +469,7 @@ def test_whatsapp_windows_are_recognised():
 def test_find_confirm_and_read_go_through_the_daemon(capsys):
     from tests.test_web import HEADERS, login, run_with_web, session
 
-    community.set_community("Demo Council")
+    community.add_community("Demo Council")
     groups = [{"name": "Events", "announcements": False}, {"name": "Demo Council", "announcements": True}]
     answers = {"list_groups": {"groups": groups, "scanned": 40},
                "list_communities": {"communities": ["𝘋𝘦𝘮𝘰 𝘊𝘰𝘶𝘯𝘤𝘪𝘭", "Other Club"], "scanned": 40},
@@ -513,19 +484,22 @@ def test_find_confirm_and_read_go_through_the_daemon(capsys):
                 async with s.post(f"{base}/api/{name}", json=args, headers=HEADERS) as r:
                     return r.status, await r.json()
 
-            status, searched = await call("whatsapp_find_community", {})
+            status, searched = await call("whatsapp_find_community", {"name": "Demo Council"})
             # the typed name matched WhatsApp's fancy spelling: that spelling is saved, so later checks are exact
             fancy = "𝘋𝘦𝘮𝘰 𝘊𝘰𝘶𝘯𝘤𝘪𝘭"
             assert searched["result"]["matches"] == [fancy] and searched["result"]["community"] == fancy
-            status, found = await call("whatsapp_groups", {})
+            status, found = await call("whatsapp_groups", {"community": fancy})
             assert found["result"] == answers["list_groups"]
             # before confirming, nothing is inside: reading is refused by the daemon itself
             status, _ = await call("whatsapp_read", {"group": "Events"})
             assert status == 400
-            status, saved = await call("whatsapp_confirm", {"groups": groups})
+            status, saved = await call("whatsapp_confirm", {"community": fancy, "groups": groups})
             assert [g["mode"] for g in saved["result"]["groups"]] == ["read", "read"]
             await asyncio.sleep(0.05)
-            assert served.allowed == {"community": "𝘋𝘦𝘮𝘰 𝘊𝘰𝘶𝘯𝘤𝘪𝘭", "test": "", "groups": ["Events", "Demo Council"]}
+            assert served.allowed == {"community": "𝘋𝘦𝘮𝘰 𝘊𝘰𝘶𝘯𝘤𝘪𝘭", "communities": ["𝘋𝘦𝘮𝘰 𝘊𝘰𝘶𝘯𝘤𝘪𝘭"], "test": "",
+                                      "groups": ["Events", "Demo Council"],
+                                      "listed": ["Events", "Demo Council"],
+                                      "communityGroups": ["Events", "Demo Council"], "archived": []}
             status, read = await call("whatsapp_read", {"group": "Events", "count": 5})
             assert read["result"]["messages"][0]["text"] == "hi"
             status, _ = await call("whatsapp_read", {"group": "Family"})

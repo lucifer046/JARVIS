@@ -21,6 +21,7 @@ sort of the group drops older drafts and keeps one item per message, and what th
 import time
 
 from jarvis.actions import whatsapp as wa_actions
+from jarvis.actions import whatsapp_chat
 from jarvis.actions.registry import Action
 from jarvis.core import config, log
 from jarvis.whatsapp import community
@@ -37,6 +38,14 @@ def auto_args(group: dict, item: dict) -> dict:
             "confidence": item.get("confidence", 0), "owner_last": group.get("owner_last", "")}
 
 
+def react_args(group: dict, item: dict) -> dict:
+    """The reaction for one item the sorter marked `react`: the same facts the limits look at as a send has, with the
+    message to react to and the emoji instead of the reply's words."""
+    args = {**auto_args(group, item), "message": item["message_id"], "emoji": item["react"]}
+    del args["text"], args["reply_to"]  # a reaction has no words and quotes nothing
+    return args
+
+
 async def run(conv, groups: list[dict], say) -> int:
     """Send the replies that may go out by themselves, then say once what was sent. Marks each sent item
     ("sent": True) so it isn't offered again. Returns how many were sent."""
@@ -46,25 +55,34 @@ async def run(conv, groups: list[dict], say) -> int:
     sent: list[str] = []  # "to Asha in Events Team: "At 5 pm."", for the report
     for group in groups:
         for item in group["items"]:
-            if item["category"] != "can_answer" or not item.get("draft") or item.get("sent"):
+            if item["category"] != "can_answer" or not (item.get("draft") or item.get("react")) or item.get("sent"):
+                continue
+            if item.get("reused"):  # a draft written for another group's question is only ever offered (part 9)
+                continue
+            if item.get("join") and not settings.get("join_send"):  # D319: join-ins are offered first, by default
                 continue
             if len(sent) >= settings["limits"]["per_check"]:
                 break  # the rest are offered as drafts
-            args = auto_args(group, item)
-            why = wa_actions.auto_refusal(args)
+            # D313: a pure acknowledgement the sorter marked `react` goes out as a reaction, under the same limits
+            # (the draft stays: if the reaction may not go out, the draft is offered as usual)
+            reaction = bool(item.get("react"))
+            args = react_args(group, item) if reaction else auto_args(group, item)
+            why = whatsapp_chat.auto_refusal(args) if reaction else wa_actions.auto_refusal(args)
             if why:  # stays a draft; the limit's own words name no person and quote no text (F261: "a limit"
                 # alone hid which one held the 12-01 reply back)
-                logger.info("whatsapp %s: a reply kept as a draft (%s)", community.label(settings, group["name"]), why)
+                logger.info("whatsapp %s: a %s kept back (%s)", community.label(settings, group["name"]),
+                            "reaction" if reaction else "reply kept as a draft", why)
                 continue
             # through the gate: risk `change` only while every limit is still met (checked again there)
-            outcome = await conv.gate.submit(Action("whatsapp.send", args, "whatsapp"))
+            kind = "whatsapp.react" if reaction else "whatsapp.send"
+            outcome = await conv.gate.submit(Action(kind, args, "whatsapp"))
             if outcome.status == "asked":  # a limit changed in the meantime: no question here, it stays a draft
                 await conv.gate.answer(outcome.token, False, "cli")
                 continue
             if outcome.status == "done":
                 item["sent"] = True
-                sent.append(f"to {item['sender'] or 'someone'} in {community.spoken_name(group['name'])}: "
-                            f"\"{item['draft']}\"")
+                where = f"{item['sender'] or 'someone'} in {community.spoken_name(group['name'])}"
+                sent.append(f"with {item['react']} to {where}" if reaction else f"to {where}: \"{item['draft']}\"")
             else:  # not sent (WhatsApp refused, the box was busy …): said plainly
                 await say(outcome.message)
     if sent:
@@ -164,9 +182,12 @@ def roundup_due(now: float | None = None) -> bool:
 
 def take_held() -> list[dict]:
     """Everything held, forgotten here; the hour starts again, since the owner hears it now. A message a reply went
-    to since it was held (F382: through Claude or the reply loop) is left out."""
+    to since it was held (F382: through Claude or the reply loop), or one now older than 48 hours (F450), is left
+    out."""
     done = answered()
-    groups = [{**g, "items": [i for i in g["items"] if i["message_id"] not in done]} for g in HELD["groups"]]
+    # F450: an item held past REPLY_WINDOW_HOURS is dropped too: it is never offered or answered any more
+    groups = [{**g, "items": [i for i in g["items"] if i["message_id"] not in done and wa_actions.in_reply_window(i)]}
+              for g in HELD["groups"]]
     HELD["groups"] = []
     HELD["said_at"] = time.time()
     return groups
@@ -193,7 +214,8 @@ def waiting(group: str) -> list[dict]:
     """F381: what is held for the round-up in one group that still asks something of the owner."""
     done = answered()
     return [entry(i) for g in HELD["groups"] if g["name"] == group for i in g["items"]
-            if i["category"] in ASKS and not i.get("sent") and i["message_id"] not in done]
+            if i["category"] in ASKS and not i.get("sent") and i["message_id"] not in done
+            and wa_actions.in_reply_window(i)]  # F450
 
 
 def settle(group: str, ids: set[str]) -> int:

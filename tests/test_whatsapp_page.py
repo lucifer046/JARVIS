@@ -18,7 +18,8 @@ import pytest
 
 PAGE = Path(__file__).with_name("whatsapp_page") / "fake.html"
 CHROME = shutil.which("google-chrome-stable") or shutil.which("google-chrome") or shutil.which("chromium")
-ALLOWED = {"community": "Demo Council", "groups": ["Events Team", "Tech Wing"], "test": ""}
+ALLOWED = {"community": "Demo Council", "communities": ["Demo Council"], "groups": ["Events Team", "Tech Wing"],
+           "test": ""}
 
 pytestmark = pytest.mark.skipif(CHROME is None, reason="Chrome isn't installed")
 
@@ -43,9 +44,10 @@ class Page:
             raise RuntimeError(result["exceptionDetails"].get("exception", {}).get("description", "error"))
         return result["result"].get("value")
 
-    async def ask(self, cmd: str, **args):
-        """One command as the extension's worker sends it: {"result"} or {"error"}."""
-        call = json.dumps({"cmd": cmd, "args": args, "allowed": ALLOWED})
+    async def ask(self, cmd: str, allowed: dict | None = None, **args):
+        """One command as the extension's worker sends it: {"result"} or {"error"}. `allowed` = the worker's
+        list (ALLOWED when not given)."""
+        call = json.dumps({"cmd": cmd, "args": args, "allowed": allowed or ALLOWED})
         return await self.evaluate(f"handle({call}).then(r => ({{result: r}}))"
                                    ".catch(e => ({error: String(e.message)}))")
 
@@ -169,7 +171,8 @@ def test_a_read_whose_chat_changes_on_screen_is_thrown_away(tmp_path):
     """F387 (12-12 00:09: a private chat's messages came back as a group's): if the chat on screen changes while
     the extension reads (someone using WhatsApp), the read fails instead of mixing two chats."""
     async def steps(page):
-        await page.evaluate("setTimeout(() => { openName = 'Family'; fakeDraw(); }, 800); true")
+        # the open takes 1.5 s (the twin check), so the chat changes later, while it reads
+        await page.evaluate("setTimeout(() => { openName = 'Family'; fakeDraw(); }, 2300); true")
         answer = await page.ask("read", group="Events Team", count=70)  # 3 messages: it waits for more to draw
         assert "WhatsApp is in use" in answer.get("error", ""), answer
 
@@ -180,7 +183,7 @@ def test_the_extension_refuses_a_chat_outside_the_allowed_list(tmp_path):
     async def steps(page):
         for cmd in ("read", "send", "delete_own", "last_own"):
             answer = await page.ask(cmd, group="Family", text="hi", message="C1", count=5)
-            assert "isn't one of your community's groups" in answer["error"]
+            assert "isn't one of your chats" in answer["error"]
         assert await page.evaluate("CHATS['Family'].messages.length") == 1  # nothing was sent there
 
     run_page(tmp_path, steps)
@@ -195,7 +198,7 @@ def test_open_a_group_and_close_it_but_never_a_private_chat(tmp_path):
         assert closed.get("result") == {"closed": True, "group": "Events Team"}, closed
         assert await page.evaluate("openName") == "" and await page.evaluate("window.escapes") == 1
         assert (await page.result("close_chat"))["closed"] is False  # nothing open: nothing pressed
-        assert "isn't one of your community's groups" in (await page.ask("open_group", group="Family"))["error"]
+        assert "isn't one of your chats" in (await page.ask("open_group", group="Family"))["error"]
         await page.evaluate("openName = 'Family'; fakeDraw(); true")  # the owner opened a private chat
         assert "leave it alone" in (await page.ask("close_chat"))["error"]
         assert await page.evaluate("openName") == "Family" and await page.evaluate("window.escapes") == 1
@@ -532,5 +535,28 @@ def test_a_page_with_none_of_its_parts_drawn_is_loading_not_changed(tmp_path):
                             '.forEach((e) => e.remove()); true')
         assert (await page.result("health"))["state"] == "loading"
         assert (await page.ask("unread"))["error"] == "WhatsApp is still loading"
+
+    run_page(tmp_path, steps)
+
+
+def test_probe_kinds_returns_no_names(tmp_path):
+    """v1.46 part 0: probe_kinds tells rows and the header apart by kind only, never by a chat's name or words."""
+    async def steps(page):
+        await page.result("open_group", group="Events Team")
+        kinds = await page.result("probe_kinds")
+        assert isinstance(kinds["rows"], list) and len(kinds["rows"]) == 6
+        # three rows carry a community's label; the private one, the standalone and the announcements group don't
+        assert sorted(row["has_community_label"] for row in kinds["rows"]) == [False] * 3 + [True] * 3
+        assert kinds["header"]["open"] is True and kinds["header_words"] == kinds["header"]["kind"]
+        # the open chat's address kind is counted per message; the fake page's ids ("A1") carry none, so their
+        # shape is given instead, with every digit and hex letter turned to x
+        assert kinds["header"]["servers"] == {"shape xx": 3}
+        everything = json.dumps(kinds)
+        for name in ("Events Team", "Tech Wing", "Family", "Demo Council", "Asha", "Ravi", "Mia", "Mum", "venue",
+                     "Design Team", "Core Team", "Study Circle", "Rekha", "Rahul"):
+            assert name not in everything
+        # it needs no open chat and no allowed list entry: the closed page answers too
+        await page.result("close_chat")
+        assert (await page.result("probe_kinds"))["header"]["open"] is False
 
     run_page(tmp_path, steps)

@@ -4,36 +4,65 @@
 // from selectors.js. It stores nothing, and it never sends anything Jarvis didn't ask for.
 //
 // The boundary, the second time (whatsapp.md §4): any command that names a group is refused here unless
-// that exact name is in the allowed list Jarvis sent (the daemon checked it once already). list_groups and
-// unread only report what is already in the chat list; they open nothing.
+// that exact name is in the allowed list Jarvis sent (the daemon checked it once already). list_groups, list_chats
+// and unread only report what is already in the chat list; they open nothing. v1.46 (D312, R12): the list may hold
+// several communities' groups and standalone groups; openChat() opens a name only when one row carries it and the
+// chat it opened is a group, never a person named like one (chats.js).
+//
+// v1.46 part 15 (D315): community groups kept in the Archived folder are found, checked and worked in there, and left
+// archived (archive.js, loaded before this file); list_communities and list_groups live there now.
 //
 // Built: health, probe, list_communities, list_groups, unread, read (part 3); open_group and close_chat (the
 // owner's "open X group" / "close this chat", community groups only, D116; every other command that opens a
 // chat closes it again afterwards, F237; closing a chat lives in closing.js); send lives in sending.js (part 5),
-// delete_own and edit_own in editing.js, both loaded after this file into the same page context. react and poll
-// answer "not built yet". No fixed sleeps: every wait is for the page to show the expected state, with a time limit (Kayra L8).
+// delete_own and edit_own in editing.js, react, poll and members in extras.js and media in media.js, all loaded after
+// this file into the same page context. No fixed sleeps: every wait is for the page to show the expected state, with a time limit (Kayra L8).
 //
 // Works while WhatsApp is in the background: waits are re-checked whenever the page changes (a
 // MutationObserver, which Chrome keeps running for hidden windows), not on animation frames (Chrome pauses
 // those for a window you can't see; that froze the first group search). Scrolling a list still needs WhatsApp to
 // be drawn (F130): a hidden window gets no frames, so unread() then reads only the rows already drawn.
 
-/* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, MENU_WORDS, send, deleteOwn, editOwn, probeSend, lastOwn,
+/* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, MENU_WORDS, send, deleteOwn, editOwn, probeSend, probeKinds, lastOwn, react, tidyChat, poll, members,
+   archivedProbe, archivedCounts, archivedUnread, onMainList, rowsProblem, inMainList, keepArchived, archivedBefore, mainRows,
    clearChatBox, whoAmI, mentionsOf, menuItems, closeMenu, selectModeButton, leaveSelectMode, probe, closeChat,
-   leaveAsFound */
+   leaveAsFound, listChats, setTestChat, beforeOpening, mustBeGroup, searchProbe, isChatRow */
 
-const GROUP_COMMANDS = ["read", "send", "react", "poll", "delete_own", "edit_own", "probe_send", "last_own",
+const GROUP_COMMANDS = ["read", "send", "react", "poll", "members", "media", "delete_own", "edit_own", "probe_send", "last_own",
   "clear_box", "open_group"];
-const LATER = ["react", "poll"];
 // F237: commands that open a chat only to do their work close it again, so a later message isn't marked read while
 // nobody looks and the group's unread badge (what real-time checks count) comes back. "open_group" stays open
-const LEAVE_AS_FOUND = ["read", "send", "poll", "delete_own", "edit_own", "probe_send", "last_own", "clear_box"];
+const LEAVE_AS_FOUND = ["read", "send", "react", "chat", "poll", "members", "media", "delete_own", "edit_own", "probe_send", "last_own", "clear_box"];
+// v1.46 part 10: commands that name a confirmed group of any mode (a switched-off one too: it is how an archived group
+// is brought back); the daemon sends `allowed.listed`, the whole confirmed list
+const LISTED_COMMANDS = ["chat"];
 const MAX_CHATS = 600;      // how many chats the list scan goes through at most
 const MAX_MESSAGES = 100;   // a read never returns more (whatsapp.md §6: 50-100)
 
+// F447: commands that use the page run one at a time. Two at once (a check by itself and one the owner asked for, or
+// a probe) typed into the same search box and clicked rows the other had just drawn; one gave up with "I couldn't make
+// sure ..." or opened nothing. Only health() (it only looks) runs at once.
+let pageQueue = Promise.resolve();
+const QUEUE_STALE_MS = 10000;  // a command that changes a chat and waited longer than this is refused, never run late
+const CHANGING = ["send", "react", "delete_own", "edit_own", "chat", "clear_box"];
+
+function oneAtATime(request) {
+  // handle(request) once every command sent before it has finished. A command that would change a chat and had to
+  // wait more than QUEUE_STALE_MS is refused: Jarvis may have stopped waiting for it, and it must not happen later.
+  const queued = Date.now();
+  const run = pageQueue.then(() => {
+    if (CHANGING.includes(request.cmd) && Date.now() - queued > QUEUE_STALE_MS) {
+      throw new Error("WhatsApp was busy with another task, so I did nothing; try again");
+    }
+    return handle(request);
+  });
+  pageQueue = run.catch(() => {});  // one command's failure never stops the ones after it
+  return run;
+}
+
 chrome.runtime.onMessage.addListener((request, sender, reply) => {
   // Only the extension's own worker can send here (Chrome guarantees it); answer asynchronously.
-  handle(request)
+  (request && request.cmd === "health" ? handle(request) : oneAtATime(request))
     .then((result) => reply({ result }))
     .catch((error) => reply({ error: String(error && error.message ? error.message : error) }));
   return true; // the reply comes later
@@ -48,9 +77,13 @@ async function handle({ cmd, args, allowed }) {
     // test commands name it (the daemon's check is the strict one)
     const isTest = !!(allowed && allowed.test && group === allowed.test);
     if (!allowed || !((allowed.groups || []).includes(group) || isTest)) {
-      throw new Error("that chat isn't one of your community's groups");
+      throw new Error("that chat isn't one of your chats");
     }
   }
+  if (LISTED_COMMANDS.includes(cmd) && !((allowed && allowed.listed) || []).includes(String(args.group || ""))) {
+    throw new Error("that chat isn't one of your chats");
+  }
+  setTestChat(allowed); // the test chat is the one chat openChat() doesn't need to be a group (chats.js)
   // 2. the page must be ready for anything but health and the probes (they must also see a page in an odd state,
   // e.g. WhatsApp's "select messages" mode, where the message box is replaced by a toolbar)
   if (!["health", "probe", "probe_send"].includes(cmd)) {
@@ -64,15 +97,19 @@ async function handle({ cmd, args, allowed }) {
   // 3. the command; one that opens a chat closes it again (F237), whether it worked or failed
   if (!LEAVE_AS_FOUND.includes(cmd)) return run(cmd, args, allowed);
   const before = openChatName();
+  const was = await archivedBefore(cmd, args, allowed);  // D315: was this group in Archived when the command began?
   let result;
   try {
     result = await run(cmd, args, allowed);
   } catch (error) {
     await leaveAsFound(before, allowed);
+    const moved = was === "yes" ? await keepArchived(cmd, args, allowed, before, was) : {};  // an archived group stays so
+    if (moved.rearchive_failed) error.message += ` (and I couldn't put it back in Archived: ${moved.rearchive_failed})`;
     throw error;
   }
   const leftOpen = await leaveAsFound(before, allowed);  // a chat that won't close is reported, never a failure
-  return leftOpen && result && typeof result === "object" ? Object.assign(result, { chat_left_open: leftOpen })
+  const moved = await keepArchived(cmd, args, allowed, before, was);  // D315: put back in Archived if WhatsApp moved it out
+  return result && typeof result === "object" ? Object.assign(result, moved, leftOpen ? { chat_left_open: leftOpen } : {})
     : result;
 }
 
@@ -80,9 +117,13 @@ async function run(cmd, args, allowed) {
   // One command, after the boundary and page checks of handle().
   switch (cmd) {
     case "health": return health();
-    case "probe": return Object.assign(probe(allowed), { frames_per_s: await framesPerSecond() });
+    case "probe": return Object.assign(probe(allowed), { frames_per_s: await framesPerSecond(),
+      // F447: how the search draws a confirmed group's results (counts only); only when asked (--probe-search)
+      ...(args.search ? { search: await searchProbe(((allowed && allowed.groups) || [])[Number(args.search) - 1] || "") } : {}) });
+    case "probe_archived": return archivedProbe();  // structure only, no names (probe.js)
     case "list_communities": return listCommunities();
     case "list_groups": return listGroups(String(args.community || ""));
+    case "list_chats": return listChats(allowed);  // groups in no community (chats.js)
     case "unread": return unread(allowed, Array.isArray(args.only) ? args.only.map(String) : []);
     case "fresh": return fresh(allowed);
     case "me": return { names: whoAmI().names };  // D131: the owner's WhatsApp name, read from the account
@@ -91,7 +132,13 @@ async function run(cmd, args, allowed) {
       Math.min(MAX_MESSAGES, Number(args.context) || 0));
     case "send": return send(String(args.group), String(args.text || ""), String(args.reply_to || ""), !!args.dry,
       Array.isArray(args.tags) ? args.tags.map(String).slice(0, 10) : []);
+    case "react": return react(String(args.group), String(args.message || ""), String(args.emoji || ""), !!args.remove);
+    case "chat": return tidyChat(String(args.group), String(args.do || ""), Number(args.hours));
+    case "poll": return poll(String(args.group));
+    case "members": return members(String(args.group));
+    case "media": return media(String(args.group), String(args.message || ""));
     case "probe_send": return probeSend(String(args.group));
+    case "probe_kinds": return probeKinds();
     case "delete_own": return deleteOwn(String(args.group), String(args.message || ""), String(args.text || ""));
     case "edit_own": return editOwn(String(args.group), String(args.message || ""), String(args.text || ""),
       String(args.new || ""));
@@ -100,7 +147,6 @@ async function run(cmd, args, allowed) {
     case "open_group": await openChat(String(args.group)); return { open: String(args.group) };
     case "close_chat": return closeChat(allowed);
   }
-  if (LATER.includes(cmd)) throw new Error(`${cmd} isn't built yet (v1.19 part 5)`);
   throw new Error(`unknown command ${cmd}`);
 }
 
@@ -145,7 +191,7 @@ function until(check, timeoutMs) {
 
 function rowNames() {
   // The names of the chat rows drawn now, as one string: changes when the list draws other rows.
-  return $$(SELECTORS.chatRow).map((row) => rowInfo(row).name).join("\n");
+  return mainRows().map((row) => rowInfo(row).name).join("\n");
 }
 
 // ---------- the chat list ----------
@@ -213,8 +259,8 @@ async function scanChats() {
     await until(() => rowNames() !== drawn, 1500); // the top rows have drawn
   }
   for (let step = 0; step < 200 && chats.size < MAX_CHATS; step++) {
-    await until(() => $$(SELECTORS.chatRow).length > 0, 1500);
-    for (const row of $$(SELECTORS.chatRow)) {
+    await until(() => mainRows().length > 0, 1500);
+    for (const row of mainRows()) {
       const info = rowInfo(row);
       if (info.name && !chats.has(info.name)) chats.set(info.name, info);
     }
@@ -227,31 +273,6 @@ async function scanChats() {
   return Array.from(chats.values());
 }
 
-async function listCommunities() {
-  // The communities the owner is in, as WhatsApp spells them: the names on community groups' rows, plus
-  // the announcements groups (which are named like their community). `scanned` = how many chats were seen.
-  const chats = await scanChats();
-  const names = new Map();
-  for (const chat of chats) {
-    for (const label of chat.communities) if (key(label)) names.set(key(label), label);
-  }
-  return { communities: Array.from(names.values()), scanned: chats.length };
-}
-
-async function listGroups(community) {
-  // The groups of one community in the chat list: rows that carry its name, plus its announcements group
-  // (a row named like the community itself). The owner confirms the list before Jarvis uses it.
-  const wanted = key(community);
-  if (!wanted) throw new Error("no community given");
-  const chats = await scanChats();
-  const groups = [];
-  for (const chat of chats) {
-    if (key(chat.name) === wanted) groups.push({ name: chat.name, announcements: true });
-    else if (inCommunity(chat, wanted)) groups.push({ name: chat.name, announcements: false });
-  }
-  return { groups, scanned: chats.length };
-}
-
 async function unread(allowed, only) {
   // Unread counts and last-message times, for the allowed groups only (others are never reported): {groups,
   // partial}. only = [one group]: just that group's row ("what's new in X" needs no scan of every chat).
@@ -259,16 +280,23 @@ async function unread(allowed, only) {
   // draws no new rows: the scan of the whole list ran out its wait 53 times (80 s) and still saw only the 20 rows
   // drawn at the top. So when WhatsApp can't draw, only those rows are read (the most recent chats, where new
   // messages land) and partial = true says so.
+  // v1.46 part 15 (D315): a confirmed COMMUNITY group the main list doesn't show is looked for in the Archived folder
+  // (archive.js) and comes back with archived: true; a group in no community never does.
   const inside = new Set((allowed && allowed.groups) || []);
   const wanted = (only || []).filter((name) => inside.has(name));
   const shape = (chats) => chats.filter((chat) => inside.has(chat.name))
-    .map((chat) => ({ group: chat.name, unread: chat.unread, time: chat.time }));
+    .map((chat) => ({ group: chat.name, unread: chat.unread, time: chat.time, ...(chat.archived ? { archived: true } : {}) }));
   if (wanted.length) {
-    const drawn = $$(SELECTORS.chatRow).map(rowInfo).filter((chat) => wanted.includes(chat.name));
-    return { groups: shape(drawn.length ? drawn : await searchFor(wanted[0])), partial: false };
+    const seen = await inMainList(async () => mainRows().map(rowInfo));
+    const drawn = seen.filter((chat) => wanted.includes(chat.name));
+    return { groups: shape(drawn.length ? drawn : await searchFor(wanted[0])), partial: false,
+             ...(seen.archived_left_closed ? { archived_left_closed: true } : {}) };
   }
-  if ((await framesPerSecond(250)) > 0) return { groups: shape(await scanChats()), partial: false };
-  return { groups: shape($$(SELECTORS.chatRow).map(rowInfo)), partial: true };
+  const draws = (await framesPerSecond(250)) > 0;
+  const main = await inMainList(async () => (draws ? scanChats() : mainRows().map(rowInfo)));
+  const extra = await archivedCounts(allowed, new Set(main.map((chat) => chat.name)), !draws);
+  return { groups: shape(main.concat(extra.rows)), partial: !draws, ...(extra.problem ? { archived_problem: extra.problem } : {}),
+    ...(main.archived_left_closed ? { archived_left_closed: true } : {}) };
 }
 
 async function searchFor(name) {
@@ -287,10 +315,15 @@ function fresh(allowed) {
   // the list (it may be in use). New messages move a chat to the top, so the top rows are where news shows up.
   // When the list is scrolled down, nothing is reported this time (the top rows aren't drawn).
   const scroller = $(SELECTORS.chatListScroller);
-  if (!scroller || scroller.scrollTop > 4) return { groups: [], scrolled: !!scroller };
+  // D315: archived_unread = the number on the Archived entry, read without opening it (null: no entry)
+  // C1: unless the main list is proven (no Archived heading on top, a chip uncovered) and its rows readable, the rows
+  // drawn may not be the main list's: nothing is reported
+  if (!onMainList() || rowsProblem()) return { groups: [], scrolled: false, archived_unread: null, view_unknown: true };
+  const archived_unread = archivedUnread();
+  if (!scroller || scroller.scrollTop > 4) return { groups: [], scrolled: !!scroller, archived_unread };
   const inside = new Set((allowed && allowed.groups) || []);
-  return { groups: $$(SELECTORS.chatRow).map(rowInfo).filter((chat) => inside.has(chat.name) && chat.unread > 0)
-    .map((chat) => ({ group: chat.name, unread: chat.unread, time: chat.time })), scrolled: false };
+  return { groups: mainRows().map(rowInfo).filter((chat) => inside.has(chat.name) && chat.unread > 0)
+    .map((chat) => ({ group: chat.name, unread: chat.unread, time: chat.time })), scrolled: false, archived_unread };
 }
 
 // ---------- opening a group and reading it ----------
@@ -304,17 +337,17 @@ function openChatName() {
 }
 
 function findRow(name) {
-  // The drawn chat row with exactly this name, or null. Search results are drawn outside the chat list, so the
-  // whole side panel is looked through too: an element titled exactly `name`, and the row around it.
-  const row = $$(SELECTORS.chatRow).find((r) => rowInfo(r).name === name);
+  // The drawn chat row with exactly this name, or null. Never a search's section header or a message it found
+  // (F447: those are titled with their chat's name). As a fallback, in case WhatsApp draws its results elsewhere
+  // again, the whole side panel is looked through: an element titled exactly `name`, and the row around it.
+  const row = $$(SELECTORS.chatRow).find((r) => isChatRow(r) && rowInfo(r).name === name);
   if (row) return row;
   const scroller = $(SELECTORS.chatListScroller);
   const side = scroller ? scroller.parentElement : document;
-  const titled = $$("[title]", side).find((e) => e.getAttribute("title") === name)
-    || $$("span[dir='auto']", side).find((e) => text(e) === name);
-  if (!titled) return null;
-  return titled.closest(`[role='row'], [role='listitem'], [role='gridcell'], [role='button'], ${SELECTORS.chatRowClick}`)
-    || titled;
+  const around = (e) => e.closest(`[role='row'], [role='listitem'], [role='gridcell'], [role='button'], ${SELECTORS.chatRowClick}`) || e;
+  const titled = $$("[title]", side).find((e) => e.getAttribute("title") === name && !$(SELECTORS.chatRowMessageHit, around(e)))
+    || $$("span[dir='auto']", side).find((e) => text(e) === name && !$(SELECTORS.chatRowMessageHit, around(e)));
+  return titled ? around(titled) : null;
 }
 
 function click(element) {
@@ -336,8 +369,8 @@ function typeInSearch(value) {
 
 async function openChat(name) {
   // Open the group with exactly this name: its row in the list, or found with the search box. Checks
-  // afterwards that the open chat really is that group (target binding, safety.md §2).
-  if (openChatName() === name) return;
+  // afterwards that the open chat really is that group (target binding, safety.md §2), and a group at all (R12).
+  if (openChatName() === name) { await beforeOpening(name, false); return mustBeGroup(name, null); }
   let row = findRow(name);
   let searched = false;
   if (!row) {
@@ -356,11 +389,20 @@ async function openChat(name) {
     typeInSearch("");
     throw new Error("I can't find that group in WhatsApp (it may still be loading its chats, or it was renamed)");
   }
+  const earlier = await beforeOpening(name, searched); // two chats with this name, drawn or not: open neither
+  // F447: WhatsApp reuses its row elements, so the row found before the count may show another chat now: find it again
+  // as drawn now (in the results still showing, or in the list drawn again once the count's search was emptied)
+  row = searched ? findRow(name) : await until(() => findRow(name), 3000);
+  if (!row) {
+    if (searched) typeInSearch("");
+    throw new Error("I can't find that group in WhatsApp (it may still be loading its chats, or it was renamed)");
+  }
   click($(SELECTORS.chatRowClick, row) || row);
   const opened = await until(() => openChatName() === name, 5000);
   if (searched) typeInSearch("");
   if (!opened) throw new Error("WhatsApp didn't open that group");
   await until(() => $$(SELECTORS.message).length > 0, 5000); // its messages have drawn
+  await mustBeGroup(name, earlier); // a person named like the group is closed again and refused
 }
 
 // a tick's label (English, Hindi) and the names of the tick drawings: only the owner's messages have them
@@ -403,7 +445,6 @@ function parseMessage(element, me) {
   // the message's own text: a text part that isn't inside the quoted message
   const textEl = $$(SELECTORS.messageText, element).find((e) => !(quoteEl && quoteEl.contains(e)));
   const body = text(textEl);
-  const hasImage = !!$(SELECTORS.messageImage, element);
   const tags = mentionsOf(textEl, me || { names: [], number: "" });
   return {
     id,
@@ -413,7 +454,8 @@ function parseMessage(element, me) {
     text: body,
     // the quoted message: its author's name on the first line, then its words (F385: enough to find it again)
     quoted: quoteEl ? text(quoteEl).slice(0, 300) : "",
-    type: hasImage ? "image" : body || header ? "text" : "other",
+    // "voice", "image" or "document" when the message holds a file (media.js), else text or other
+    type: mediaKind(element) || (body || header ? "text" : "other"),
     mentions: tags.mentions,
     mentions_me: tags.mentions_me,
     // F112: the addresses of the links in the message's own text (a Canva or Drive link the owner wants opened);

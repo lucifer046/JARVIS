@@ -10,6 +10,24 @@ under `## [Unreleased]`, which becomes the release's version when it is publishe
 
 ## [Unreleased]
 
+### Added
+- **WhatsApp page:** the replies Jarvis has ready (who asked, the reply, *Send* and *Skip*) and the sends you scheduled
+  (*Cancel*), with your groups, limits and rules below them. Open it from the PC tab, or from Settings › WhatsApp, which
+  is now a link to it. Send, Skip and Cancel ask for your fingerprint; if the list changed meanwhile (you answered by
+  voice), nothing is sent and the app says so.
+- **Read voice notes and pictures in WhatsApp:** Settings › WhatsApp has a new switch under the limits. Off, nothing
+  leaves your computer and a voice note is only named. On, voice notes go to Groq to be written out, and pictures and
+  small PDFs go to Claude to be described, only from groups Jarvis already reads. A voice note is played for a moment to
+  get it, so its sender sees it marked played. It asks for your fingerprint.
+
+### Changed
+- **Groups under their community in WhatsApp:** Settings › WhatsApp now shows each community's groups under its
+  own heading, and groups that are in no community under "Other groups". You choose the communities and groups on the
+  PC.
+- **A rule for each person in WhatsApp:** Settings › WhatsApp now lists each person with what Jarvis does with their
+  messages (always ask me, draft but never send, or leave out of summaries). Add a name, change a rule or remove
+  one; each change asks for your fingerprint. It replaces the old "always ask about these people" list.
+
 ## [0.1.45] - 2026-12-13
 
 ### Changed

@@ -1,100 +1,35 @@
 /// The bigger Settings sections (v1.32 part 1, D175): WhatsApp and Advanced.
 ///
-/// WhatsApp: watching your groups, each group's mode, the limits for replies sent by themselves, what was sent
-/// today, and "check now". Modes, watching and limits are the owner's alone, so each change asks for the
-/// fingerprint (SettingsData.signed); the PC refuses them unsigned. Advanced: every other setting, drawn from the
-/// PC's schema (kind, choices, range, help), grouped by section; a protected one is read-only.
+/// WhatsApp is only a link here (v1.46 part 13, D314): its page (whatsapp_page.dart) holds the replies waiting, the
+/// scheduled sends, the groups and everything else, and is also reached from the PC tab. Advanced: every other
+/// setting, drawn from the PC's schema (kind, choices, range, help), grouped by section; a protected one is read-only.
 library;
 
 import 'package:material_ui/material_ui.dart';
 
 import 'controls.dart';
-import 'settings.dart';
-import 'settings_pages.dart';
-import 'theme.dart';
 import 'icons.dart';
+import 'pc.dart';
+import 'settings.dart';
 import 'state.dart';
+import 'theme.dart';
+import 'whatsapp_page.dart';
 
 // ---------- WhatsApp ----------
 
-const _modes = [
-  Choice('off', 'Off', AppIcons.block), Choice('read', 'Read', AppIcons.eye),
-  Choice('draft', 'Drafts', AppIcons.edit), Choice('auto', 'Auto', AppIcons.sendPlane),
-];
-
-/// Watching, the groups' modes, the limits, today's sends and "check now".
-class WhatsAppSection extends StatelessWidget {
-  const WhatsAppSection(this.d, {super.key});
+/// The WhatsApp section of Settings: one button that opens the WhatsApp page.
+class WhatsAppLink extends StatelessWidget {
+  const WhatsAppLink(this.d, {super.key, this.link});
   final SettingsData d;
-
-  Map<String, dynamic> get _limits => (d.whatsapp['limits'] as Map<String, dynamic>?) ?? {};
-
-  /// Save the limits with one field changed (the PC takes the whole set, as the web UI sends it).
-  void _limit(String key, Object value) => d.signed('whatsapp_limits', {
-        'limits': {..._limits, 'always_ask_people': d.whatsapp['always_ask_people'] ?? [],
-          'context_messages': d.whatsapp['context_messages'], key: value},
-      }, 'Change the WhatsApp limits');
+  final PcLink? link; // the offline banner on the page
 
   @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context);
-    final periodic = (d.whatsapp['periodic'] as Map<String, dynamic>?) ?? {};
-    final groups = [for (final g in d.whatsapp['groups'] as List? ?? []) g as Map<String, dynamic>];
-    final minutes = (periodic['minutes'] as num?)?.toInt() ?? 5;
-    if (d.whatsapp.isEmpty) {
-      return Group('WhatsApp', [Text(named('WhatsApp settings are not reachable right now (is WhatsApp set up on the PC?).'),
-          style: TextStyle(fontSize: 13, color: look.ink3))]);
-    }
-    return Column(children: [
-      Group('Watch my groups', [
-        SwitchRow(label: 'Check and reply by itself', help: 'Needs your fingerprint', value: periodic['enabled'] == true,
-            onChanged: (v) => d.signed('whatsapp_periodic', {'enabled': v, 'minutes': minutes},
-                v ? 'Watch my WhatsApp groups' : 'Stop watching my WhatsApp groups')),
-        ChoiceRow<int>(label: 'How often', choices: const [Choice(5, '5 min', AppIcons.timer),
-          Choice(15, '15 min', AppIcons.timer), Choice(30, '30 min', AppIcons.timer),
-          Choice(60, '1 hour', AppIcons.timer)], value: minutes,
-            onChanged: (v) => d.signed('whatsapp_periodic', {'enabled': periodic['enabled'] == true, 'minutes': v},
-                'Check WhatsApp every $v minutes')),
-        Row2(label: 'Check now', help: 'The digest of every group with news, spoken where replies play',
-            control: PressButton(label: 'Check now', icon: AppIcons.refresh, onTap: () => d.run('whatsapp_check'))),
-      ]),
-      Group('Groups', [
-        for (final g in groups)
-          Row2(label: '${g['name']}', help: g['announcements'] == true ? 'Never sends by itself' : '',
-              control: Seg<String>(choices: _modes, value: '${g['mode'] ?? 'off'}',
-                  onChanged: (m) => m == g['mode'] ? null
-                      : d.signed('whatsapp_mode', {'group': g['name'], 'mode': m}, 'Set ${g['name']} to $m'))),
-        if (groups.isEmpty) Text(named('No groups yet: pick them on the PC (Settings, WhatsApp).'),
-            style: TextStyle(fontSize: 13, color: look.ink3)),
-      ]),
-      Group('Limits for replies sent by themselves', [
-        TextRow(label: 'Longest reply', help: 'Characters', number: true, short: true, check: checkWhole(20, 2000),
-            value: '${_limits['max_chars'] ?? ''}', onSave: (v) => _limit('max_chars', int.parse(v))),
-        TextRow(label: 'Replies an hour at most', number: true, short: true, check: checkWhole(1, 100),
-            value: '${_limits['per_hour'] ?? ''}', onSave: (v) => _limit('per_hour', int.parse(v))),
-        TextRow(label: 'Quiet from', help: 'Nothing is sent by itself from then', check: checkTime, short: true,
-            value: '${_limits['quiet_from'] ?? ''}', onSave: (v) => _limit('quiet_from', v)),
-        TextRow(label: 'Quiet until', check: checkTime, short: true,
-            value: '${_limits['quiet_to'] ?? ''}', onSave: (v) => _limit('quiet_to', v)),
-        WordsRow(label: 'Always ask me about these topics',
-            words: [for (final t in _limits['always_ask_topics'] as List? ?? []) '$t'],
-            onChanged: (topics) => _limit('always_ask_topics', topics)),
-        WordsRow(label: 'Always ask me about these people',
-            words: [for (final p in d.whatsapp['always_ask_people'] as List? ?? []) '$p'],
-            onChanged: (people) => _limit('always_ask_people', people)),
-      ]),
-      Group('Sent today', [
-        for (final s in d.sent)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 5),
-            child: Text('${s['time']}  ${s['group']}: ${s['text']}${s['deleted'] == true ? ' (deleted)' : ''}',
-                style: TextStyle(fontSize: 13, color: look.ink2)),
-          ),
-        if (d.sent.isEmpty) Text('Nothing sent today.', style: TextStyle(fontSize: 13, color: look.ink3)),
-      ]),
-    ]);
-  }
+  Widget build(BuildContext context) => Group('WhatsApp', [
+        Row2(label: 'Replies waiting, scheduled sends, groups and limits', inline: true,
+            control: PressButton(label: 'Open', icon: AppIcons.chat, onTap: () => openWhatsAppPage(context, d, link))),
+      ]);
 }
+
 
 // ---------- Advanced ----------
 

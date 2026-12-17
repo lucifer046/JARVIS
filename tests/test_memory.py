@@ -120,3 +120,31 @@ def test_the_wordpiece_tokenizer_splits_unknown_words():
 ])
 def test_memory_rules(said, expected):
     assert rules.match(said) == expected
+
+
+def test_warm_loads_the_model_once_and_never_raises(monkeypatch):
+    """F460: the model is loaded at start in a background thread (warm), not inside the first voice turn; a broken
+    model file is logged and never stops Jarvis from starting."""
+    loads = []
+    monkeypatch.setattr(embed, "model_ready", lambda: True)
+    monkeypatch.setattr(embed, "_load", lambda: loads.append(1))
+    embed.warm()
+    assert loads == [1]
+
+    def broken():
+        raise RuntimeError("bad model file")
+
+    monkeypatch.setattr(embed, "_load", broken)
+    embed.warm()  # no exception
+    monkeypatch.setattr(embed, "model_ready", lambda: False)
+    monkeypatch.setattr(embed, "_load", lambda: loads.append(2))
+    embed.warm()
+    assert loads == [1]  # no model on disk: nothing to load
+
+
+def test_the_daemon_loads_the_memory_model_off_the_main_loop():
+    """F460: main.py starts embed.warm in its own thread."""
+    import pathlib
+
+    source = (pathlib.Path(__file__).parent.parent / "main.py").read_text()
+    assert 'threading.Thread(target=embed.warm' in source

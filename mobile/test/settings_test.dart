@@ -46,12 +46,13 @@ class FakePc {
     'vocab': ['Vikram'],
     'handsfree': 'off',
     'whatsapp': {
-      'groups': [{'name': 'Core Team', 'mode': 'read', 'announcements': false},
-        {'name': 'Announcements', 'mode': 'off', 'announcements': true},
-        {'name': 'Creative Core Team', 'mode': 'draft', 'announcements': false}],
+      'communities': ['Demo Council'],
+      'groups': [{'name': 'Core Team', 'mode': 'read', 'announcements': false, 'community': 'Demo Council'},
+        {'name': 'Announcements', 'mode': 'off', 'announcements': true, 'community': 'Demo Council'},
+        {'name': 'Creative Core Team', 'mode': 'draft', 'announcements': false, 'community': ''}],
       'periodic': {'enabled': false, 'minutes': 5},
       'limits': {'max_chars': 300, 'always_ask_topics': <String>[]},
-      'always_ask_people': <String>[],
+      'people': [{'name': 'Asha Rao', 'rule': 'ask'}],
     },
     'whatsapp_sent': <Map<String, dynamic>>[],
   };
@@ -258,20 +259,6 @@ void main() {
     await tester.pump();
     expect(pc.calls.last.$1, 'vocab');
     expect(pc.calls.last.$2, {'names': ['Vikram', 'Dhairy']});
-    await tester.pump(const Duration(seconds: 7)); // the "Saved" note's timer runs out
-  });
-
-  testWidgets('a WhatsApp group mode is signed, never sent plainly', (tester) async {
-    final pc = FakePc();
-    final d = await loaded(pc);
-    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppSection(d)]))));
-    await tester.tap(find.text('Auto').first);
-    await tester.pump();
-    final (command, args) = pc.calls.last;
-    expect(command, 'signed');
-    expect(jsonDecode(args['payload'] as String),
-        {'command': 'whatsapp_mode', 'args': {'group': 'Core Team', 'mode': 'auto'}});
-    expect(pc.calls.where((c) => c.$1 == 'whatsapp_mode'), isEmpty);
     await tester.pump(const Duration(seconds: 7)); // the "Saved" note's timer runs out
   });
 

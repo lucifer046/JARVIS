@@ -14,7 +14,8 @@ never be able to send Jarvis a command. Here the daemon asks and the extension o
 isn't a reply to an open request (or the extension's hello) is dropped and logged.
 
 The boundary is checked here, before a request leaves (whatsapp.md §4): every command that names a group
-must name a confirmed group of the owner's community, and the extension gets the same list to check again.
+must name a confirmed group (of any of the owner's communities, or a standalone one), and the extension gets the same
+list to check again.
 """
 
 import asyncio
@@ -29,17 +30,27 @@ from jarvis.whatsapp import community
 logger = log.get("whatsapp")
 
 # the extension's whole command list (whatsapp.md §6), and which of them name a group
-COMMANDS = {"health", "probe", "list_communities", "list_groups", "unread", "read", "send", "react", "poll",
-            "delete_own", "edit_own", "allow", "probe_send", "reload",
-            "last_own", "clear_box", "open_group", "close_chat", "fresh", "me"}  # probe / probe_send: structure (no
-# text); fresh: unread among the rows on screen, no scrolling (real-time checks); me: the owner's WhatsApp name; reload:
-# the extension re-reads its files from disk after an update (it only reloads itself; nothing on the page)
-GROUP_COMMANDS = {"read", "send", "react", "poll", "delete_own", "edit_own", "probe_send", "last_own", "clear_box",
-                  "open_group"}
+COMMANDS = {"health", "probe", "list_communities", "list_groups", "list_chats", "unread", "read", "send", "react",
+            "poll", "members", "media", "delete_own", "edit_own", "allow", "probe_send", "probe_kinds", "reload",
+            "last_own", "clear_box", "open_group", "close_chat", "fresh", "me", "chat", "probe_archived"}
+# probe / probe_send / probe_archived: structure (no text; probe_archived opens the Archived folder and puts the page
+# back); fresh: unread among the rows on screen, no scrolling (real-time
+# checks); me: the owner's WhatsApp name; reload:
+# the extension re-reads its files from disk after an update (it only reloads itself; nothing on the page);
+# list_chats (v1.46, D312): the groups in no community, for the owner to confirm (names no group, opens nothing)
+GROUP_COMMANDS = {"read", "send", "react", "poll", "members", "media", "delete_own", "edit_own", "probe_send",
+                  "last_own", "clear_box", "open_group"}
+# chat (v1.46 part 10, D313): mute, pin, archive or mark read through the chat row's menu. It touches only the owner's
+# own list and reads nothing (opening the chat to check it is a group does mark it read), so a confirmed group
+# counts whatever its mode: a switched-off group is how an archived group is brought back. It is checked against the
+# whole confirmed list (find_group), not the groups that are on.
+LISTED_COMMANDS = {"chat"}
 # close_chat names no group: the extension closes the open chat only when it is one of the allowed groups
 TEST_ONLY = {"clear_box"}  # never for a community group: only the owner's test chat (the usertest)
 TIMEOUT_S = 20  # a read scrolls back through up to 100 messages: give the page time
-MAX_LINE = 4 * 1024 * 1024  # 70-100 messages of text fit easily; a bigger line is refused
+# 70-100 messages of text fit easily; a bigger line is refused. A media reply carries a file of up to 8 MB as base64
+# (a third more, ~10.7 MB): the extension to Chrome's host direction allows it (only host-to-Chrome has the 1 MB cap)
+MAX_LINE = 16 * 1024 * 1024
 OPEN_WAIT_S = 45  # Chrome start + page load + chat list (F17); F131: after a Jarvis restart the extension took 26 s
 # F86 (11-21 12:46): the extension connected at 12:46:05.9, the next step ran 1.8 s later and failed "WhatsApp
 # changed its page": the chat list wasn't drawn yet. For this long after a connect, that answer means "still
@@ -69,11 +80,13 @@ class Channel:
         self.pending: dict[str, asyncio.Future] = {}
         self.hello: dict = {}  # what the extension said about itself (its version)
         self.connected_at = 0.0  # loop time of the latest connect (F86: a young page may still be loading)
+        self.connections = 0  # F449: how many times the extension has connected (a reload counts)
         self.opener = None  # async function the daemon sets: launches the WhatsApp app, returns "" or a reason (F17)
         # F376: the extension answered but found no WhatsApp page (Chrome is open, WhatsApp was closed); the
         # periodic loop opens it again. A command that works clears it
         self.no_page = False
         self._ids = itertools.count(1)
+        self._tasks: set[asyncio.Task] = set()
 
     @staticmethod
     def socket_path():
@@ -122,8 +135,10 @@ class Channel:
             community.check_test(settings, str(args.get("group", "")))
         elif cmd in GROUP_COMMANDS:
             community.check_target(settings, str(args.get("group", "")))
+        elif cmd in LISTED_COMMANDS:
+            community.find_group(settings, str(args.get("group", "")))
         wanted = community.key(str(args.get("community", "")))
-        if cmd == "list_groups" and wanted != community.key(settings["community"]):
+        if cmd == "list_groups" and wanted not in [community.key(c) for c in settings["communities"]]:
             raise community.Outside("that isn't your chosen community")
         # 2. send it; when WhatsApp isn't open, start the owner's WhatsApp app and try again (F17)
         if self.connected:
@@ -205,6 +220,20 @@ class Channel:
         if isinstance(result, dict) and result.get("chat_left_open"):
             # F237: the work was done, but the chat it opened stayed open (later messages there may be seen)
             logger.warning("WhatsApp %s: the chat stayed open: %s", cmd, result["chat_left_open"])
+        if cmd == "unread" and isinstance(result, dict):  # D315: Rule 1 again, for every caller of unread
+            result["groups"] = community.only_community_archived(community.load(), result.get("groups") or [])
+        if isinstance(result, dict) and result.get("archived_now") is False and args.get("group"):
+            # D315: the group was not in Archived when the command started: its flag was stale
+            if community.set_archived({str(args["group"]): False}):
+                task = asyncio.get_running_loop().create_task(self.send_allowed())
+                self._tasks.add(task)  # kept until done: a task nobody holds can be collected half-way
+                task.add_done_callback(self._tasks.discard)
+        if isinstance(result, dict) and result.get("rearchive_failed"):
+            # D315: an archived group was moved out of Archived by the work and could not be put back
+            logger.warning("WhatsApp %s: a group is no longer archived and was not put back: %s", cmd,
+                           result["rearchive_failed"])
+        elif isinstance(result, dict) and result.get("rearchived"):
+            logger.info("WhatsApp %s: an archived group was put back in Archived", cmd)
         return result
 
     async def send_allowed(self) -> None:
@@ -212,8 +241,16 @@ class Channel:
         if self.connected:
             settings = community.load()
             await self._write({"id": "allow", "cmd": "allow",
-                               "args": {"community": settings["community"], "test": settings["test_chat"],
-                                        "groups": [g["name"] for g in settings["groups"] if g["mode"] != "off"]}})
+                               "args": {"community": (settings["communities"] or [""])[-1],
+                                        "communities": settings["communities"], "test": settings["test_chat"],
+                                        "groups": [g["name"] for g in settings["groups"] if g["mode"] != "off"],
+                                        "listed": [g["name"] for g in settings["groups"]],
+                                        # D315: the community groups (the only ones looked for in Archived) and the
+                                        # ones seen there; a group in no community is never in either list
+                                        "communityGroups": [g["name"] for g in settings["groups"]
+                                                            if g["community"] and g["mode"] != "off"],
+                                        "archived": [g["name"] for g in settings["groups"]
+                                                     if g["community"] and g["archived"]]}})
 
     async def _write(self, message: dict) -> None:
         """One JSON line to the host."""
@@ -228,6 +265,7 @@ class Channel:
             self.writer.close()
         self.writer = writer
         self.connected_at = asyncio.get_running_loop().time()
+        self.connections += 1
         logger.info("WhatsApp extension connected")
         try:
             while line := await reader.readline():
