@@ -11,10 +11,16 @@ from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.services import whatsapp, whatsapp_direct
 from jarvis.whatsapp import community
-from tests.test_whatsapp_modes import NOW, fresh_state  # noqa: F401  (the autouse fixture: a demo community)
+from tests.test_whatsapp_modes import fresh_state  # noqa: F401  (the autouse fixture: a demo community)
 from tests.test_whatsapp_reply import EVENTS, polish_with, run
 
 # ---------- deleting Jarvis's own message (D106) ----------
+
+def now() -> str:
+    """The time right now, as WhatsApp writes it. Read when the test runs, not when the file is imported: on CI a
+    test may start more than 10 minutes after import, and the delete window (10 min) then refused the message."""
+    return time.strftime("%H:%M, %d/%m/%Y")
+
 
 def sent_now(group: str, text: str, message_id: str, ago: float = 0) -> None:
     """One of Jarvis's sends, as actions/whatsapp.py records it."""
@@ -42,7 +48,7 @@ def test_delete_the_last_message_i_sent_finds_yours_whoever_typed_it(monkeypatch
 
     async def steps(conv, link):
         conv.whatsapp = link
-        link.newest_own = {"found": True, "id": "CCC3", "text": "typed on my phone", "time": NOW}
+        link.newest_own = {"found": True, "id": "CCC3", "text": "typed on my phone", "time": now()}
         text, failed = await whatsapp.tool(conv, {"op": "delete", "group": "events team"})
         assert not failed and 'Delete your message "typed on my phone" in Events Team for everyone?' in text
         assert [c for c, _ in link.asked] == ["last_own"]  # only looked: nothing deleted before the yes
@@ -95,7 +101,7 @@ def test_edit_the_last_message_changes_it_in_place_after_a_yes(monkeypatch):
 
     async def steps(conv, link):
         conv.whatsapp = link
-        link.newest_own = {"found": True, "id": "EEE5", "text": "Hush, make the reel today", "time": NOW}
+        link.newest_own = {"found": True, "id": "EEE5", "text": "Hush, make the reel today", "time": now()}
         text, failed = await whatsapp.tool(conv, {"op": "edit", "group": "events", "old": "hush", "new": "Rahul"})
         assert not failed and ('from "Hush, make the reel today" to "Rahul, make the reel today"' in text), text
         assert [c for c, _ in link.asked] == ["last_own"]  # only looked: nothing changed before the yes
@@ -117,7 +123,7 @@ def test_an_edit_that_is_too_old_or_names_no_words_in_the_message_does_nothing(m
         link.newest_own = {"found": True, "id": "FFF6", "text": "see you at 5", "time": old}
         text, failed = await whatsapp.tool(conv, {"op": "edit", "group": "events", "old": "5", "new": "6"})
         assert failed and "more than 15 minutes old" in text and "Don't delete or resend" in text
-        link.newest_own = {"found": True, "id": "GGG7", "text": "see you at 5", "time": NOW}
+        link.newest_own = {"found": True, "id": "GGG7", "text": "see you at 5", "time": now()}
         text, failed = await whatsapp.tool(conv, {"op": "edit", "group": "events", "old": "Hush", "new": "Rahul"})
         assert failed and "which words to change" in text and not conv.gate.pending
 

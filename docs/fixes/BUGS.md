@@ -125,6 +125,15 @@ YouTube tab. Read from `jarvis.log` and `turns.jsonl` for 2026-12-16 and 2026-12
 - **Test:** `test_warm_loads_the_model_once_and_never_raises`,
   `test_the_daemon_loads_the_memory_model_off_the_main_loop` (test_memory).
 
+### F461 — GitHub CI: a WhatsApp delete test failed on a slow run · fixed 2026-12-17
+- **Seen:** CI for pull request #31, 12-17, on Python 3.13 and 3.14:
+  `test_delete_the_last_message_i_sent_finds_yours_whoever_typed_it` was refused as "more than 10 minutes old".
+- **Cause:** the test dated the message with `NOW`, read once when the test files were imported. The CI run takes
+  17 minutes, so the test started more than 10 minutes later and the delete window refused it. Locally it passed.
+- **What changed:** the delete and edit tests read the clock when they run (`now()` in test_whatsapp_editing).
+  Jarvis's code was right.
+- **Test:** the same three tests in test_whatsapp_editing, now independent of when they run.
+
 ### Checked, no change needed
 - The rest of the friend's Mac report: "Open Claude Code" failing with "uwsm-app isn't installed" (B3) was fixed by
   F422 and the "Tailscale is not running" line every minute (B8) by F443, both in 0.1.45; that Mac ran 0.1.44 and
