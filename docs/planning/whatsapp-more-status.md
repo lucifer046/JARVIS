@@ -8,8 +8,8 @@ the way that the plan itself does not say.
 
 - **Branch:** `feat/whatsapp-more-chats` (from `main`). 31 commits after the plan (`8d227c0`), last one `6625c8c`.
   Everything is committed and the branch is pushed (2026-12-17), including the Task 14 close-out, the final-review
-  fixes (§4), the 12-17 fixes F447 to F460 and Join in (D319). It is **not merged into main**, so installs and
-  updates (which follow main) don't have it yet.
+  fixes (§4), the 12-17 fixes F447 to F460 and Join in (D319). Merged into main through pull request #31 the same
+  day, after GitHub CI passed (F461 fixed a CI-only test failure).
 - **Earlier fix, on its own branch:** F445 ("send all" asked several times at "free") is commit `bec8db0` on
   `fix/whatsapp-send-all-one-ask`. Also not pushed or merged.
 - **Tests on the working tree:** `uv run pytest` 2488 passed, 5 skipped; `uv run ruff check .` clean; `python privacy_check.py --all`
