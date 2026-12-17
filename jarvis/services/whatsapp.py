@@ -39,9 +39,12 @@ from jarvis.brain import orchestrator
 from jarvis.core import log
 from jarvis.services import (
     delivery,
+    whatsapp_archived,
     whatsapp_auto,
     whatsapp_direct,
+    whatsapp_join,
     whatsapp_later,
+    whatsapp_learn,
     whatsapp_notes,
     whatsapp_reply,
     whatsapp_sort,
@@ -70,6 +73,11 @@ from jarvis.whatsapp.community import spoken_name
 logger = log.get("whatsapp")
 MODEL_BRAINS = ("claude", "sonnet")  # your WhatsApp messages go to Claude only (owner's choice, D103)
 LAST: dict = {}  # the latest check (or summary): {"at", "groups": [...]}, for part 5's reply loop
+# F447: a group whose read failed, {name: (when, why)}, kept in memory only. A check nobody asked for leaves it out for
+# SKIP_AFTER_FAIL_S, so one group that won't open isn't tried again (typed into WhatsApp's search) every minute or two
+# F449: a pause ends when the extension connects again (a reload or an update may have fixed what failed)
+FAILED: dict[str, tuple[float, str, int]] = {}
+SKIP_AFTER_FAIL_S = 15 * 60
 RUNNING: dict = {}  # {"task": the background check started by Claude's tool}
 
 
@@ -92,16 +100,18 @@ async def check(conv, save: bool = True, counts: list[dict] | None = None, held:
     the whole chat list (a real-time check already knows them, D131). held=True (a check the owner asked for):
     what checks by themselves kept for the hourly round-up is in the digest too (F254)."""
     settings = _ready(conv)
-    partial = False
+    partial, archived_note = False, ""
     if counts is None:
         found = await conv.whatsapp.request("unread", timeout=150)
-        counts, partial = found["groups"], bool(found.get("partial"))
+        counts, archived_note = await whatsapp_archived.after_scan(conv, settings, found)  # D315: archived groups
+        partial = bool(found.get("partial"))
     allowed = {g["name"] for g in settings["groups"] if g["mode"] != "off"}
     fresh = [c for c in counts if c["group"] in allowed and c["unread"] > 0]
     if len(fresh) == 1:  # F2: one group with news: "that group" means it now
         whatsapp_reply.set_focus(fresh[0]["group"])
     # F130: WhatsApp on a hidden workspace can't draw more of its chat list, so only the most recent chats were seen
     only_recent = " (WhatsApp is on another workspace, so I only checked your most recent chats.)" if partial else ""
+    only_recent += archived_note
     if not fresh:
         # F254: those messages are summarised already, so without this the answer would be "nothing new"
         if held:
@@ -111,24 +121,39 @@ async def check(conv, save: bool = True, counts: list[dict] | None = None, held:
         return (digest(kept) if kept else "Nothing new in your WhatsApp groups.") + only_recent
     # reading goes one group at a time (one WhatsApp page); each group's sorting starts as soon as it is
     # read, while the next one is being read (the first live check took ~100 s one after another)
-    sorting = []
+    sorting, failed, read_any, joining = [], [], False, {}
     try:
         for c in fresh:
-            messages, notes = await read_new(conv, settings, c["group"], c["unread"])
+            read = await _read_one(conv, settings, c)
+            if isinstance(read, str):  # F447: this group couldn't be read; the others still are
+                failed.append((c["group"], read))
+                continue
+            messages, notes = read
+            read_any = True
             if nothing_new(messages, notes):
                 # F247 (11-30 13:03): read in a hidden window, the chat stays unread, so the same 3 messages came
                 # back (never fewer than the unread count) and were said again; nothing after the summary = no news
                 logger.info("whatsapp %s: nothing after the last summary", community.label(settings, c["group"]))
                 continue
             waiting = open_items(c["group"]) if save else []  # F381: a dry check changes nothing
+            # D319: a group with Join in on: is there a live conversation to take part in (or to warn about)?
+            joining[c["group"]] = asyncio.create_task(whatsapp_join.consider(settings, c["group"], messages))
             sorting.append(asyncio.create_task(sort_messages(settings, c["group"], c["unread"], messages, notes,
                                                              save, waiting)))
         groups = list(await asyncio.gather(*sorting))
+        for group in groups:  # a join-in or heads-up joins the group's sorted items (one at most)
+            if (task := joining.get(group["name"])) is not None and (found := await task):
+                group["items"].append(found)
     finally:
-        for task in sorting:  # stopped (or a read failed): no sorting goes on in the background
+        for task in [*sorting, *joining.values()]:  # stopped (or a read failed): nothing goes on in the background
             task.cancel()
+    if failed and not read_any:  # F447: nothing could be read at all: the check failed (said, or logged if periodic)
+        raise RuntimeError(failed[0][1])
+    only_recent += "".join(f" (I couldn't read {spoken_name(name)}: {why}.)" for name, why in failed)
     for group in groups if save else []:
         settle(group)
+    if save:  # F451: the written summary of how the owner texts, when new messages of theirs make it due
+        _learn_later()
     groups = whatsapp_track.after_check(settings, groups, save)  # part 9: decisions kept, drafts shared
     if held:  # F254: taken only now, so a check that failed leaves the round-up waiting
         await refresh_held(conv, settings, skip={g["name"] for g in groups})
@@ -137,6 +162,45 @@ async def check(conv, save: bool = True, counts: list[dict] | None = None, held:
     if not groups:  # every group with an unread count had been summarised already (F247)
         return "Nothing new in your WhatsApp groups." + only_recent
     return digest(groups) + only_recent
+
+
+def _learn_later() -> None:
+    """Write the style summary in the background (F451): a few seconds of Haiku must not hold up the digest. One at a
+    time; the task is kept so it isn't collected before it ends."""
+    if not whatsapp_learn.summary_due() or (LEARNING.get("task") and not LEARNING["task"].done()):
+        return
+    LEARNING["task"] = asyncio.get_running_loop().create_task(whatsapp_learn.refresh_summary())
+
+
+LEARNING: dict = {}  # {"task": the style summary being written}
+
+
+async def _read_one(conv, settings: dict, count: dict) -> tuple[list[dict], list[dict]] | str:
+    """One group's new messages for check(), or why they couldn't be read (F447). A group that won't open (the
+    extension refused it, or it timed out) no longer stops the whole check: before, the first group in the list
+    failed the same way every minute or two and no other group was ever read. A check nobody asked for leaves out a
+    group that failed in the last SKIP_AFTER_FAIL_S; one the owner asked for always tries again. WhatsApp itself
+    missing (Unavailable) and Claude failing (BrainError) still end the check, as they would for every group."""
+    name = count["group"]
+    label = community.label(settings, name)
+    failed_at, why, connection = FAILED.get(name, (0.0, "", 0))
+    same_link = connection == getattr(conv.whatsapp, "connections", 0)
+    if channel.BACKGROUND.get() and same_link and time.time() - failed_at < SKIP_AFTER_FAIL_S:
+        logger.info("whatsapp %s: left out of this check (its read failed %d min ago)", label,
+                    (time.time() - failed_at) // 60)
+        return why
+    try:
+        read = await read_new(conv, settings, name, count["unread"])
+    except orchestrator.BrainError:
+        raise  # a BrainError is a RuntimeError too: Claude failing fails every group, not just this one
+    except (RuntimeError, TimeoutError) as error:
+        why = str(error) or type(error).__name__
+        FAILED[name] = (time.time(), why, getattr(conv.whatsapp, "connections", 0))
+        # logs name groups by number: the extension's message may hold the group's name
+        logger.info("whatsapp %s: not read (%s)", label, why.replace(name, label))
+        return why
+    FAILED.pop(name, None)
+    return read
 
 
 # ---------- what still waits for the owner (F381) ----------
@@ -374,9 +438,18 @@ async def _in_background(conv, work, periodic: bool = False) -> None:
         return
     check_state("")
     if periodic:
-        logger.info("periodic WhatsApp check: %s", text)  # nobody asked: logged, not said
+        logger.info("periodic WhatsApp check: %s", _no_names(text))  # nobody asked: logged, not said
         return
     await say(conv, text)
+
+
+def _no_names(text: str) -> str:
+    """The text with every confirmed group's name replaced by its number, for the log (F447: an extension's error
+    such as "I couldn't make sure there's only one group named X" put a group's name in the log)."""
+    settings = community.load()
+    for group in sorted(settings["groups"], key=lambda g: -len(g["name"])):  # longest first: a name inside another
+        text = text.replace(group["name"], community.label(settings, group["name"]))
+    return text
 
 
 # ---------- checks by themselves (part 7, D103 #9: the owner's switch, off by default) ----------

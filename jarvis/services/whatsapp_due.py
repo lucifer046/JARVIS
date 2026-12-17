@@ -16,7 +16,7 @@ import time
 
 from jarvis.actions import whatsapp as wa_actions
 from jarvis.core import log
-from jarvis.services import delivery, whatsapp, whatsapp_auto, whatsapp_reply
+from jarvis.services import delivery, whatsapp, whatsapp_archived, whatsapp_auto, whatsapp_reply
 from jarvis.services.whatsapp_window import reopen_if_closed
 from jarvis.whatsapp import community
 from jarvis.whatsapp.channel import Unavailable
@@ -120,8 +120,12 @@ async def realtime_checks(conv) -> None:
                 continue
             fresh = await conv.whatsapp.request("fresh", timeout=10, open_if_needed=False)  # F38: never opens the app
             due = whatsapp_auto.due_groups(fresh.get("groups") or [], settings, time.time())
-            if due:
-                counts = [{"group": name, "unread": count} for name, count in due.items()]
+            # D315: the number on the Archived entry went up (read without opening it), held steady for settle_s, and a
+            # confirmed group is archived, not within 5 minutes of the last such check: a normal check, which looks in
+            # Archived itself, instead of one for the due groups only
+            archived = whatsapp_archived.due(fresh.get("archived_unread"), settings, time.time())
+            if due or archived:
+                counts = None if archived else [{"group": name, "unread": count} for name, count in due.items()]
                 whatsapp.RUNNING["task"] = asyncio.create_task(
                     whatsapp._in_background(conv, whatsapp.check(conv, counts=counts), periodic=True))
                 whatsapp.RUNNING["periodic"] = True

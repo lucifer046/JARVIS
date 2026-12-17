@@ -24,7 +24,8 @@
 
 /* global menuItems, dialogs, cancelDialog, ROW_MENU_WORDS, MUTE_CHOICES, MUTE_CONFIRM, closeChat, findRow, typeInSearch,
    rowInfo, SELECTORS, REACT_WORDS, REACTIONS, POLL_WORDS, INFO_WORDS, VIEW_ALL_WORDS, YOU_WORDS, openChat, findMessage,
-   messageRows, until, click, hoverMessage, closeMenu, inPrivate, $, $$, text, plain, icons, shape, insideOf, key */
+   messageRows, until, click, hoverMessage, closeMenu, inPrivate, $, $$, text, plain, icons, shape, insideOf, key, isChatRow,
+   searchShowing */
 
 const PICKER_WAIT_MS = 3000;  // the picker draws within this after the button is clicked
 
@@ -359,8 +360,10 @@ const ALREADY = { mute: "muted", unmute: "not muted", pin: "pinned", unpin: "not
   unarchive: "not archived", unread: "marked unread" };  // what the chat already is when the menu offers the opposite
 
 function listRow(name) {
-  // The chat-list row with exactly this name (not a search result), or null.
-  return $$(SELECTORS.chatRow).find((r) => rowInfo(r).name === name) || null;
+  // The chat-list row with exactly this name (not a search result), or null. F447: the search's results are drawn in
+  // the chat list itself, so while they show there is no list row to find, and a message row is never a chat's.
+  if (searchShowing()) return null;
+  return mainRows().find((r) => isChatRow(r) && rowInfo(r).name === name) || null;
 }
 
 function rowMenuItem(doing) {
@@ -423,14 +426,15 @@ async function chooseMute(hours) {
   click(confirm);
 }
 
-async function tidyChat(group, doing, hours) {
+async function tidyChat(group, doing, hours, keepOpen) {
   // Do one housekeeping action on this group's chat row and check the row shows it. Throws, having changed nothing,
   // when the row, its menu or the item isn't found, or the chat is already as asked.
   if (!ROW_MENU_WORDS[doing]) throw new Error("I don't know that chat action");
   if (doing === "mute" && !(hours in MUTE_CHOICES)) throw new Error("WhatsApp mutes for 8 hours, 1 week or always");
   // 1. the guard: the chat is opened (exactly one row of that name, and a group), then closed so its row can be used
+  // (keepOpen: the owner has this chat open, as when Jarvis puts an archived group back; it is not closed, D315)
   await openChat(group);
-  await closeChat({ groups: [group] });
+  if (!keepOpen) await closeChat({ groups: [group] });
   // 2. its row: in the list, or (an archived chat) among the search results
   let row = listRow(group), searched = false;
   if (!row) {

@@ -402,3 +402,42 @@ def test_a_detail_not_in_the_chat_is_sent_back_once(monkeypatch):
     item = whatsapp_reply.loop_item(EVENTS, groups()[0]["items"][0], "needs", CONTEXT)
     assert asyncio.run(whatsapp_compose.compose(item, "contextual", "", CONTEXT, EVENTS)) == "check krke batata hu"
     assert "Your last answer said 8" in asked[-1]
+
+
+# ---------- F451: one way of texting for the whole of WhatsApp ----------
+
+def test_examples_come_from_every_group_not_the_same_one_first():
+    """F451 (the owner, 12-17): what Jarvis learns in one chat it uses in all. A reply in Events Team gets the owner's
+    newest message even when it was typed in another group."""
+    whatsapp_learn.keep_mine(EVENTS, [own(1, "See you at 5.")])
+    whatsapp_learn.keep_mine("Tech Wing", [own(2, "Sure, will do.")])
+    assert whatsapp_learn.examples_mine(EVENTS, "", count=1) == "Me: Sure, will do."
+
+
+def test_a_written_summary_of_how_the_owner_texts_goes_with_every_reply(monkeypatch):
+    """F451: once 30 of the owner's messages are kept, Haiku writes a few lines on how they text (from every group,
+    as untrusted data, style only); it goes into every reply's request, is written again after 50 new messages, a
+    failure keeps the old one, and forgetting the messages forgets it too."""
+    sent = []
+
+    async def haiku(system, text):
+        sent.append((system, text))
+        return "Here you go:\n- Short and casual, small letters.\n- Says okk to agree.\nnot a line"
+
+    monkeypatch.setattr(orchestrator, "ask_once", haiku)
+    whatsapp_learn.keep_mine(EVENTS, [own(n, f"okk {n} done bhai") for n in range(1, 30)])
+    assert not whatsapp_learn.summary_due() and asyncio.run(whatsapp_learn.refresh_summary()) == ""  # 29: too few
+    whatsapp_learn.keep_mine("Tech Wing", [own(30, "okk see u")])
+    assert whatsapp_learn.summary_due()
+    assert asyncio.run(whatsapp_learn.refresh_summary()) == "- Short and casual, small letters.\n- Says okk to agree."
+    assert "<untrusted" in sent[0][1] and "okk see u" in sent[0][1] and "never a fact" in sent[0][0]
+    assert "- Says okk to agree." in whatsapp_learn.style_block(EVENTS)
+    assert not whatsapp_learn.summary_due()  # written: not again until 50 more
+
+    async def down(system, text):
+        raise orchestrator.BrainError("Claude is resting")
+
+    monkeypatch.setattr(orchestrator, "ask_once", down)
+    assert asyncio.run(whatsapp_learn.refresh_summary(force=True)).startswith("- Short")  # the old one stays
+    whatsapp_learn.forget_mine()
+    assert whatsapp_learn.summary() == {} and "Says okk" not in whatsapp_learn.style_block(EVENTS)

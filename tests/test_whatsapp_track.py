@@ -334,3 +334,43 @@ def test_a_poll_count_of_silent_members_checks_the_vote_total():
     page = PollPage(poll_of(("Saturday", 1, ["+91 98765 43210"]), ("Sunday", 0, [])), members=members)
     names, unsure = asyncio.run(whatsapp_track._silent(conv_with(page), "Tech Wing", "poll"))
     assert names == list(members) and unsure == 1
+
+
+def test_an_ask_person_or_always_ask_item_never_gets_a_shared_draft():
+    """I1: share_drafts leaves a needs_you item and a person-rule item (ask, skip mention) with no draft and
+    needs_you, so "send all" can never send them."""
+    setup_groups()
+    events = "𝘌𝘷𝘦𝘯𝘵𝘴 𝘛𝘦𝘢𝘮 • 2026-27"
+    for name in ("Tech Wing", "Demo Council", events):
+        community.set_mode(name, "draft")
+    settings = community.load()
+    settings["people"] = [{"name": "Rahul Kumar", "rule": "ask"}, {"name": "Rekha Verma", "rule": "skip"}]
+    q = "what time is the meeting tomorrow"
+    ask = {**item("needs_you", q, mid="m2"), "sender": "Rahul Kumar"}
+    skipped = {**item("needs_you", q, mid="m3"), "sender": "Rekha Verma", "mentions_you": True}
+    topic = item("needs_you", q, mid="m4")  # kept as needs_you for an always-ask topic
+    groups = groups_with((events, [item(question=q, draft="5 pm")]), ("Tech Wing", [ask]),
+                         ("Demo Council", [skipped, topic]))
+    out = whatsapp_track.after_check(settings, groups, save=False)
+    for one in (out[1]["items"][0], out[2]["items"][0], out[2]["items"][1]):
+        assert one["category"] == "needs_you" and one["draft"] == "" and not one.get("reused")
+
+
+def test_a_damaged_decisions_log_never_stops_a_check(monkeypatch):
+    """M2: bad bytes or a non-numeric time in the log read as nothing / skip the line; a write that fails is
+    logged and after_check still returns the groups; the log is written atomically."""
+    whatsapp_track.keep_decisions("Tech Wing", [{"what": "Use the main hall", "who": "", "when": ""}])
+    file = whatsapp_track.log_file()
+    good = file.read_text(encoding="utf-8")
+    file.write_bytes(good.encode() + b'{"group": "Tech Wing", "what": "x y", "at": "soon"}\n\xff\xfe\n')
+    assert [d["what"] for d in whatsapp_track.find_decisions("main hall")] == ["Use the main hall"]
+    file.write_bytes(b"\xff\xfe\xfa")
+    assert whatsapp_track.find_decisions("main hall") == []
+    assert whatsapp_track.keep_decisions("Tech Wing", [{"what": "Use the main hall"}]) == 1
+    assert not file.with_suffix(".tmp").exists() and file.stat().st_mode & 0o777 == 0o600
+    # a failing log write is logged, never raised
+    monkeypatch.setattr(whatsapp_track, "keep_decisions", lambda *a: (_ for _ in ()).throw(OSError("disk")))
+    setup_groups()
+    groups = groups_with(("Tech Wing", [item()]))
+    groups[0]["decisions"] = [{"what": "x"}]
+    assert whatsapp_track.after_check(community.load(), groups) == groups

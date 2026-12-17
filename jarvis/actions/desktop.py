@@ -64,6 +64,8 @@ def _describe_close(args: dict) -> str:
     except (LookupError, tools.Unavailable, RuntimeError):
         found = []
     titles = ", ".join(f"'{w.title[:40]}'" for w in found[:3])
+    if args.get("tabs"):
+        return f"close your {args.get('name')} tabs in Chrome"
     return f"close {args.get('name')}{f' ({titles})' if titles else ''}{where}"
 
 
@@ -72,6 +74,10 @@ def _close_app(args: dict) -> str:
     F370 (12-09 20:03): "close YouTube" said "YouTube isn't open" while the song Jarvis had just played kept going in
     a Chrome tab, because only Omarchy's YouTube web-app window was looked for."""
     app, workspace = _app(args), str(args.get("workspace") or "")
+    if args.get("tabs"):  # F454: "close the YouTube tab": the tabs only, even when the web app's window is open
+        closed = browser_actions.close_site_tabs(app.site) if app.site else 0
+        return f"Closed {closed} {app.name} tab{'s' if closed != 1 else ''} in Chrome." if closed \
+            else f"No {app.name} tab is open in Chrome."
     if app.site and not workspace and not apps.windows_of(app):
         if closed := browser_actions.close_site_tabs(app.site):
             return f"Closed {closed} {app.name} tab{'s' if closed != 1 else ''} in Chrome."
@@ -84,7 +90,8 @@ register(Spec(
     kind="app.close", title="Close an app", risk="loss", risk_of=lambda a: _close_risk(a),
     run=_close_app,
     describe=_describe_close,
-    args={"name": "app name", "workspace": "only its windows on this workspace (optional)"},
+    args={"name": "app name", "workspace": "only its windows on this workspace (optional)",
+          "tabs": "true: only a web app's tabs in Chrome (\"close the YouTube tab\", F454)"},
     example={"name": "calculator"},
 ))
 
@@ -156,14 +163,25 @@ def _describe_close_all(args: dict) -> str:
     the computer; your Claude Code terminal stays open, and shutting down ends it'."""
     try:
         targets, kept = apps.everything(list(args.get("keep") or []))
+    except apps.UnknownKeep as error:  # F452: the run refuses too; the read-back says why
+        return f"close nothing: {error}"
     except (tools.Unavailable, RuntimeError):
         targets, kept = [], []
     spaces = len({w.workspace for w in targets})
     said = (f"close {len(targets)} window{'s' if len(targets) != 1 else ''} on {spaces} workspace"
             f"{'s' if spaces != 1 else ''} ({_app_counts(targets)})") if targets else "close nothing (no windows open)"
+    try:  # F453: on a Mac, the apps left running in the Dock are quit too
+        dock = [a["name"] for a in apps.dock_apps_to_quit(list(args.get("keep") or []))]
+    except (tools.Unavailable, RuntimeError, apps.UnknownKeep):
+        dock = []
+    if dock:
+        apps_word = f"{len(dock)} app{'s' if len(dock) != 1 else ''}"
+        said = (said if targets else "close no windows") + f" and quit {apps_word} in the Dock ({', '.join(dock)})"
     if then := THEN.get(str(args.get("then") or "")):
         said += f" and then {then[1]}"
     protected = [w for w in kept if apps.protected(w)]
+    if staying := [w for w in kept if not apps.protected(w)]:  # F452: what the exceptions keep is said, by name
+        said += f"; {_app_counts(staying)} stay{'s' if len(staying) == 1 else ''} open"
     if protected:
         said += "; your Claude Code terminal stays open" + (", and shutting down ends it" if args.get("then") else "")
     return said
@@ -178,7 +196,11 @@ def _close_all(args: dict) -> str:
         names = _app_counts(left)
         stop = f", so I didn't {then[1].replace(' the computer', '')}" if then else ""
         raise RuntimeError(f"{names} {'is' if len(left) == 1 else 'are'} still open (asking you to save?){stop}")
-    said = f"Closed {len(closed)} window{'s' if len(closed) != 1 else ''}." if closed else "Nothing was open."
+    quit_ = apps.quit_dock_apps(list(args.get("keep") or []))  # F453: a Mac's apps in the Dock (none elsewhere)
+    said = f"Closed {len(closed)} window{'s' if len(closed) != 1 else ''}." if closed else ""
+    if quit_:
+        said += f" Quit {', '.join(quit_)}." if said else f"Quit {', '.join(quit_)}."
+    said = said.strip() or "Nothing was open."
     if then:
         # F209: a window going away is not its app being done (Chrome saves its session after): wait for every
         # closed app to quit, or a shutdown kills it halfway and Chrome brings all the tabs back next time
@@ -271,8 +293,12 @@ def _focus_title(args: dict) -> str:
     if not words:
         raise ValueError("which window? say words from its title")
     found = [w for w in desktop.windows() if all(word in w.title.lower() for word in words)]
-    if not found:
-        title = browser_actions.bring_tab(words)
+    # F454 (12-16 21:15): "switch to YouTube tab" with YouTube Music open too failed "several tabs match": words that
+    # name a web app pick the tabs on its own site (their addresses tell YouTube from YouTube Music)
+    app = apps.find(" ".join(words))
+    site = app.site if app is not None else ""
+    if not found or (len(found) > 1 and site):
+        title = browser_actions.bring_tab(words, site)
         if title:  # the tab is in front of its window now: that window's title starts with the tab's title
             tools.wait_for(lambda: any(w.title.startswith(title[:30]) for w in desktop.windows()), 2.0)
             found = [w for w in desktop.windows() if w.title.startswith(title[:30])][:1]

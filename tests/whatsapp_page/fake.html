@@ -7,7 +7,24 @@
      a group's header ("Group info" label, a member-list subtitle) and a person's ("Contact info" label, no
      subtitle), the sender part ("author") on a group's incoming messages, a second community, a standalone group,
      the community's announcements group, and twin rows (window.fakeTwins) for one test.
-     tests/test_whatsapp_page.py loads the extension's real files into it (selectors.js, people.js, content.js,
+     F447 (probed on the real page 2026-12-17): the search's results are drawn INSIDE the chat list, which never empties:
+     a section header row "Chats" (no title) and the chats found, then a header "Messages" and one row per message found
+     (test id chatlist-message-<id>), each titled with its CHAT's name. window.fakeMessageHits: how many message rows a
+     search shows for each chat it finds (default 2); window.fakeOtherHits: extra chats every search finds (WhatsApp's
+     search matches single words, so a long name finds many chats).
+     v1.46 part 15 (D315): a chat with archived: true is left out of the list and shown by the Archived folder: an
+     "Archived" entry button above the list (with a number; a click opens the folder), and the folder as a DRAWER laid over
+     the whole page, as on the real page (checked 2026-12-16): the main list's header, chips and rows stay drawn underneath;
+     the drawer has its own <header> (a Back button, an <h2> "Archived") and the archived chats. window.fakeNoArchived: no entry at all; window.fakeArchivedBadge: the
+     number on the entry; window.fakeSendUnarchives: sending in a chat moves it out of Archived; window.fakeUnrecognised = "heading", "back" or "both":
+     the folder's heading or Back control is not what the extension looks for; window.fakeBackStuck: neither Back nor Escape
+     leaves the folder; window.fakeDrawerTestId: the drawer's list carries the chat list's test id too; window.fakeNoChips:
+     the filter chips are gone; window.fakeKeepDrawer: the closed drawer keeps its rows (true: in its panel; "loose": in none);
+     window.fakeSlideMs: the drawer slides in this long after the click; window.fakeRowsLate: its rows draw this many ms after
+     it is on top; window.fakeClosedDrawer = "off": the closed drawer is off the screen instead of under the main list;
+     window.fakeRowsElsewhere: the main rows are drawn in a list without the chat list's test id. As on the real page
+     (third probe), the drawer's header and Back button are ALWAYS in the page: under the main list while it is closed.
+     tests/test_whatsapp_page.py loads the extension's real files into it (selectors.js, people.js, archive.js, content.js,
      chats.js, closing.js, sending.js, editing.js, extras.js, media.js, probe.js).
      v1.46 part 8 (D313): a message with m.poll draws a poll card (question, options with counts, voters' names when
      o.voters is set); a group's "Group info" button opens a side panel listing its members (the owner's own row says
@@ -38,6 +55,7 @@
 </script>
 <script src="../../extension/jarvis-whatsapp/selectors.js"></script>
 <script src="../../extension/jarvis-whatsapp/people.js"></script>
+<script src="../../extension/jarvis-whatsapp/archive.js"></script>
 <script src="../../extension/jarvis-whatsapp/content.js"></script>
 <script src="../../extension/jarvis-whatsapp/chats.js"></script>
 <script src="../../extension/jarvis-whatsapp/closing.js"></script>
@@ -49,7 +67,8 @@
 </head>
 <body>
 <div data-testid="wa-web-main-screen">
-  <div id="side">
+  <div id="side" style="position:sticky; top:0; z-index:5; background:#fff"><!-- sticky: the real app never scrolls its list column out of view; hit tests need the chips in the window -->
+    <header data-testid="chatlist-header"><h2>WhatsApp</h2><button aria-label="Menu">ic-menu</button><button aria-label="New chat">ic-new-chat</button></header>
     <div data-testid="chat-list-search-container"><input type="text" aria-label="Search"></div>
     <div id="fake-filters"><!-- as on the real page: a div with the test id around a button that says if it is on -->
       <div data-testid="filter-button"><button aria-pressed="true">All</button></div>
@@ -57,9 +76,10 @@
       <div data-testid="filter-button"><button aria-pressed="false">Favourites</button></div>
       <div data-testid="filter-button"><button aria-pressed="false">Groups</button></div>
     </div>
-    <div id="search-results"><!-- search hits are drawn here, outside the chat list, as on the real page --></div>
+    <div id="fake-archived"><!-- the Archived entry above the list; the folder itself is #fake-drawer, laid over everything --></div>
     <div id="pane-side" style="height:400px; overflow:auto">
       <div data-testid="chat-list" role="grid"></div>
+      <div id="fake-other-list" role="grid"></div>
     </div>
   </div>
   <div data-main style="display:none"><!-- id="main" only while a chat is open, as on the real page -->
@@ -86,8 +106,12 @@ const CHATS = {
   "Study Circle": { kind: "group", community: "", unread: 0, messages: [ { id: "E1", own: false, sender: "Rahul", text: "Notes shared" } ] },
   "Demo Council": { kind: "group", community: "", unread: 0, messages: [ { id: "F1", own: false, sender: "Asha", text: "Welcome all" } ] },
 };
-let openName = "", selectMode = false, quoting = null, counter = 100, fakeFilter = "All";
+let openName = "", selectMode = false, quoting = null, counter = 100, fakeFilter = "All", fakeView = "";  // "archived": the folder shows
+let fakeSliding = false;  // the drawer was asked open but hasn't slid in yet (window.fakeSlideMs)
+window.fakeSearchTwins = [];  // names the search draws twice (a same-named chat the list doesn't draw)
 window.fakeTwins = [];  // names drawn as two rows (two chats with one name)
+window.fakeMessageHits = 2;  // message rows a search shows per chat found (F447)
+window.fakeOtherHits = [];  // chats every search finds as well (F447: the real search matches single words)
 const q = (s, r) => (r || document).querySelector(s);  // not "$": the extension's scripts define that
 
 function fakeRow(name) {
@@ -105,6 +129,23 @@ function fakeRow(name) {
   el.addEventListener("click", () => fakeOpen(name));
   const menuButton = q("[data-testid='chat-row-menu']", el);
   if (menuButton) menuButton.addEventListener("click", (e) => { e.stopPropagation(); fakeRowMenu(name); });
+  return el;
+}
+
+function fakeHeaderRow(words) {
+  // A section header of the search's results ("Chats", "Messages"): a row with no title, as on the real page.
+  const el = document.createElement("div");
+  el.setAttribute("role", "row");
+  el.innerHTML = `<div>${words}</div>`;
+  return el;
+}
+
+function fakeMessageRow(name, n) {
+  // One message the search found: titled with its chat's name (as on the real page), its own test id.
+  const el = fakeRow(name);
+  q("[data-testid='cell-frame-container']", el).insertAdjacentHTML("beforeend",
+    `<span data-testid="chatlist-message-FAKE${n}">a message that matched</span>`);
+  el.addEventListener("click", () => { window.fakeClickedHit = true; });  // a test checks it is never clicked
   return el;
 }
 
@@ -176,23 +217,42 @@ function fakeBubble(m) {
   return el;
 }
 
-function fakeDraw() {
-  // The chat list, and the open chat (its messages, then the box or the select-mode toolbar).
-  const list = q("[data-testid='chat-list']");
-  list.innerHTML = "";
+function fakeDraw(listOnly) {
+  // The chat list, and the open chat (its messages, then the box or the select-mode toolbar). listOnly: the search
+  // box changed, so only the list and the results are drawn; the open chat is left alone (its half-typed text too).
+  // window.fakeRowsElsewhere: the main list's rows are drawn in another list without the chat list's test id (the
+  // test id's own list stays, empty), as if WhatsApp had changed its page.
+  q("#fake-other-list").innerHTML = "";
+  q("#pane-side [data-testid='chat-list']").innerHTML = "";
+  const list = window.fakeRowsElsewhere ? q("#fake-other-list") : q("#pane-side [data-testid='chat-list']");
   // the "Groups" filter leaves only the groups; the others (in this fake) show every chat. window.fakeFilterBroken:
   // the button turns on but the list is not filtered
-  const groupsOnly = fakeFilter === "Groups" && !window.fakeFilterBroken;
+  const groupsOnly = fakeFilter.replace(/[\s\d]+$/, "") === "Groups" && !window.fakeFilterBroken;  // "Groups 3" too (F448)
   // an archived chat is left out of the list; a search finds it too
   const hidden = (name) => (window.fakeHidden || []).includes(name);  // not drawn in the list (far down it): search finds it
-  const found = (name) => !CHATS[name].archived && !hidden(name);
-  const shown = Object.keys(CHATS).filter((name) => found(name) && (!groupsOnly || CHATS[name].kind === "group"));
-  const hits = q("#search-results");
-  hits.innerHTML = "";
-  if (window.fakeQuery) {
-    Object.keys(CHATS).filter((name) => name.toLowerCase().includes(window.fakeQuery)).forEach((name) => hits.appendChild(fakeRow(name)));
+  const found = (name) => !CHATS[name].archived && !hidden(name);  // the main list never holds an archived chat
+  fakeDrawArchived();
+  // while the search box holds a text, the SAME list shows the search's results (F447, as on the real page): a
+  // "Chats" header and the chats found, then a "Messages" header and the messages found, titled with their chat's
+  // name. window.fakeListStays: the results never draw (the list keeps its rows, with no header)
+  if (window.fakeQuery && !window.fakeListStays) {
+    const chats = Object.keys(CHATS).filter((name) => name.toLowerCase().includes(window.fakeQuery)
+      || window.fakeOtherHits.includes(name));
+    list.appendChild(fakeHeaderRow("Chats"));
+    chats.forEach((name) => {
+      list.appendChild(fakeRow(name));
+      if (window.fakeSearchTwins.concat(window.fakeTwins).includes(name)) list.appendChild(fakeRow(name));  // an unseen same-named chat
+    });
+    const messages = chats.filter((name) => CHATS[name].messages.length && name.toLowerCase().includes(window.fakeQuery));
+    if (messages.length && window.fakeMessageHits) {
+      list.appendChild(fakeHeaderRow("Messages"));
+      messages.forEach((name) => { for (let n = 0; n < window.fakeMessageHits; n++) list.appendChild(fakeMessageRow(name, n)); });
+    }
+  } else {
+    const shown = Object.keys(CHATS).filter((name) => found(name) && (!groupsOnly || CHATS[name].kind === "group"));
+    shown.concat(window.fakeTwins.filter((name) => shown.includes(name))).forEach((name) => list.appendChild(fakeRow(name)));
   }
-  shown.concat(window.fakeTwins.filter((name) => shown.includes(name))).forEach((name) => list.appendChild(fakeRow(name)));
+  if (listOnly) return;
   const main = q("[data-main]");
   if (!openName) { main.style.display = "none"; main.removeAttribute("id"); fakeCloseInfo(); return; }
   main.style.display = "";
@@ -227,6 +287,79 @@ function fakeDraw() {
   q("#send").onclick = () => fakeSend();
 }
 
+function fakeDrawArchived() {
+  // The Archived entry above the main list (a button with the real test id; only while a chat is archived) and the
+  // DRAWER, a panel laid over the whole page with its own <header> (a Back button and an <h2> "Archived") and its list
+  // of the archived chats. As on the real page (2026-12-16, three probes) the drawer's header is ALWAYS in the page: while
+  // the folder is closed it lies UNDER the main list (window.fakeClosedDrawer = "off": off the screen instead) and holds
+  // no rows; while open it is drawn on top, and the main list's header, chips and rows stay drawn underneath.
+  // Knobs: window.fakeUnrecognised = "heading" (no <h2>), "back" (no label on Back), "both"; window.fakeDrawerTestId:
+  // the drawer's list carries the chat list's test id too; window.fakeKeepDrawer: the closed drawer keeps its rows (true:
+  // in its panel; "loose": beside the main list, outside any panel of its own); window.fakeSlideMs: after a click on the
+  // entry the drawer slides in this many ms later (until then it is still under the list); window.fakeRowsLate: its rows
+  // draw this many ms after it is on top.
+  const slot = q("#fake-archived");
+  slot.innerHTML = "";
+  q("#fake-filters").style.display = window.fakeNoChips ? "none" : "";
+  const old = q("#fake-drawer");
+  if (old) old.remove();
+  document.querySelectorAll("[data-fake-keep]").forEach((el) => el.remove());
+  const kept = Object.keys(CHATS).filter((name) => CHATS[name].archived);
+  if (!window.fakeNoArchived && kept.length) {
+    const badge = window.fakeArchivedBadge !== undefined ? window.fakeArchivedBadge : kept.filter((name) => CHATS[name].unread).length;
+    slot.innerHTML = `<button data-testid="chatlist-panel-archived-button"><span>ic-archive</span><span>Archived</span>${badge ? `<span>${badge}</span>` : ""}</button>`;
+    q("button", slot).onclick = () => {
+      if (window.fakeNoReopen && window.fakeArchivedOpens) return;
+      window.fakeArchivedOpens = (window.fakeArchivedOpens || 0) + 1;
+      fakeView = "archived";
+      if (window.fakeSlideMs) { fakeSliding = true; setTimeout(() => { fakeSliding = false; fakeDraw(); }, window.fakeSlideMs); }
+      // window.fakeFlickerMs: like the real page's slide (sixth probe, 2026-12-17), the drawer is on top for one instant
+      // (fakeFlickerMs after the click, for 120 ms), then not, until fakeSlideMs ends the slide
+      if (window.fakeFlickerMs) {
+        setTimeout(() => { fakeSliding = false; fakeDraw(); }, window.fakeFlickerMs);
+        setTimeout(() => { if (window.fakeSlideMs) { fakeSliding = true; fakeDraw(); } }, window.fakeFlickerMs + 120);
+      }
+      fakeDraw();
+    };
+  }
+  const open = fakeView === "archived" && !fakeSliding;
+  const drawer = document.createElement("div");
+  drawer.id = "fake-drawer";
+  drawer.setAttribute("data-testid", "archived-drawer");  // the real panel's test id (fifth probe, 2026-12-17)
+  const closed = window.fakeClosedDrawer === "off" ? "left:-100vw; z-index:50" : "left:0; z-index:-1";
+  drawer.style.cssText = `position:fixed; top:0; width:100vw; height:100vh; background:#fff; overflow:auto; ${open ? "left:0; z-index:50" : closed}`;
+  const back = ["back", "both"].includes(window.fakeUnrecognised) ? `<button><span>ic-x</span></button>`
+    : `<button aria-label="Back"><span>ic-arrow-back</span></button>`;
+  const heading = ["heading", "both"].includes(window.fakeUnrecognised) ? `<div>Archived</div>` : `<h2 style="margin:0">Archived</h2>`;
+  // the real drawer's list is archived-chatlist with listitem rows; fakeDrawerTestId draws it like the main list instead
+  const testId = window.fakeDrawerTestId ? "chat-list" : "archived-chatlist";
+  drawer.innerHTML = `<header style="display:flex; align-items:center; gap:8px; height:48px">${back}${heading}</header>` +
+    `<div role="grid" data-testid="${testId}"></div>`;
+  document.body.appendChild(drawer);
+  q("button", drawer).onclick = () => { if (!window.fakeBackStuck) { fakeView = ""; fakeDraw(); } };
+  const drawerRow = (name, i) => {  // a real drawer row: a listitem (test id list-item-N) around the same cell frame
+    const row = fakeRow(name);
+    if (!window.fakeDrawerTestId) { row.setAttribute("role", "listitem"); row.setAttribute("data-testid", `list-item-${i}`); }
+    return row;
+  };
+  const rows = (list) => kept.filter((name) => !(window.fakeHidden || []).includes(name))
+    .forEach((name, i) => list.appendChild(drawerRow(name, i)));
+  if (!open) {
+    if (window.fakeKeepDrawer === "loose") {  // the closed drawer's rows sit beside the main list, in no panel of their own
+      const list = document.createElement("div");
+      list.setAttribute("data-fake-keep", "");
+      list.setAttribute("role", "grid");
+      list.setAttribute("data-testid", window.fakeDrawerTestId ? "chat-list" : "archived-chatlist");
+      list.style.cssText = "position:fixed; left:-5000px; top:50px";
+      rows(list);
+      q("[data-testid='wa-web-main-screen']").appendChild(list);
+    } else if (window.fakeKeepDrawer) rows(q("[role='grid']", drawer));
+    return;
+  }
+  const fill = () => { const list = q("#fake-drawer [role='grid']"); if (list) rows(list); };
+  if (!window.fakeRowsLate) fill(); else setTimeout(fill, window.fakeRowsLate);
+}
+
 function fakeOpen(name) { openName = name; CHATS[name].unread = 0; selectMode = false; quoting = null; fakeDraw(); }
 
 function fakeSend() {
@@ -238,6 +371,7 @@ function fakeSend() {
               // the real mentions (chips made by clicking a row of the list), not "@" words typed as text
               mentions: Array.from(box.querySelectorAll(".mention")).map((e) => e.dataset.mention) };
   CHATS[openName].messages.push(m);
+  if (window.fakeSendUnarchives) CHATS[openName].archived = false;  // WhatsApp moves a chat out of Archived on a send
   quoting = null;
   fakeDraw();
   // like the real page, the tick changes in place (the bubble is not drawn again)
@@ -451,12 +585,23 @@ document.querySelectorAll("[data-testid='filter-button'] button").forEach((butto
 }));
 // the search box filters the list (rows are found by their title, as on the real page)
 q("input").addEventListener("input", (e) => {
-  const q = e.target.value.toLowerCase();
-  window.fakeQuery = q;
-  fakeDraw();
-  document.querySelectorAll("[role='row']").forEach((r) => {
-    r.style.display = !q || r.textContent.toLowerCase().includes(q) ? "" : "none";
-  });
+  const query = e.target.value.toLowerCase();
+  const draw = () => {
+    window.fakeQuery = query;
+    fakeDraw(true);
+    // window.fakeLateTwin = {name, ms}: a second chat with that name draws among the results this long after the rest
+    const late = window.fakeLateTwin;
+    if (query && late && late.name.toLowerCase() === query) {
+      setTimeout(() => {
+        const header = q("[data-testid='chat-list'] [role='row']");  // "Chats": the twin goes right under it
+        if (window.fakeQuery === query && header) header.after(fakeRow(late.name));
+      }, late.ms);
+    }
+  };
+  // window.fakeSearchDelay: the results draw this long after typing (the list shows its old rows meanwhile);
+  // window.fakeSearchNever: they never draw; window.fakeListStays: the list is not replaced by them
+  if (!query || !(window.fakeSearchDelay || window.fakeSearchNever)) return draw();
+  if (!window.fakeSearchNever) setTimeout(() => { if (e.target.value.toLowerCase() === query) draw(); }, window.fakeSearchDelay);
 });
 document.addEventListener("click", (e) => { if (!e.target.closest("#menu")) fakeCloseMenu(); }, true);
 document.addEventListener("click", (e) => {  // a click anywhere else closes the reaction picker
@@ -467,7 +612,12 @@ document.addEventListener("input", (e) => {
   if (e.target.closest && e.target.closest("footer")) fakeMentionList();
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { window.escapes++; openName = ""; fakeDraw(); }  // what the real page does: the chat closes
+  if (e.key === "Escape") {
+    window.escapes++;
+    if (fakeView === "archived" && !openName && !window.fakeBackStuck) fakeView = "";  // Escape leaves the folder
+    openName = "";
+    fakeDraw();
+  }  // what the real page does: the chat closes
 });
 fakeDraw();
 </script>

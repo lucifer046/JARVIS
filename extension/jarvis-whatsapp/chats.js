@@ -12,9 +12,12 @@
 // Opening a person's chat once to check it marks it read in WhatsApp: accepted (the owner named that chat).
 
 /* global SELECTORS, FILTER_WORDS, GROUP_HEADER_WORDS, $, $$, text, plain, key, until, click, rowInfo, rowNames,
-   scanChats, openChatName, typeInSearch, closeChat */
+   findRow, scanChats, openChatName, typeInSearch, closeChat, inMainList */
 
 const FILTER_WAIT_MS = 3000;   // a filter button turns on as soon as WhatsApp takes the click
+const SEARCH_SETTLE_MS = 1500; // the search's results must stay the same this long before they are counted
+const SEARCH_WAIT_MS = 12000;  // and must have settled within this (F139: a slow search took over 8 s)
+const SETTLE_SLACK_MS = SEARCH_SETTLE_MS - 50;  // a timer may fire a few ms early
 const GROUP_WAIT_MS = 2500;    // the header and the first messages of an opened chat draw within this
 
 // ---------- the chat list's filters (All, Unread, Favourites, Groups, then the owner's own lists) ----------
@@ -29,11 +32,17 @@ function filterIsOn(filter) {
   return [filter, filterButton(filter)].some((e) => e.getAttribute("aria-pressed") === "true");
 }
 
+function filterWords(filter) {
+  // A filter's words without the unread count WhatsApp draws after some of them (F448, the real page 2026-12-17: the
+  // chip reads "Groups 3" while 3 groups have unread messages, and "Unread 12").
+  return plain(filter).toLowerCase().replace(/[\s\d,.]+$/, "");
+}
+
 function filterNamed(kind) {
-  // The first filter whose plain words are exactly one of FILTER_WORDS[kind], or null. Exact on purpose: the owner's
-  // own list "Groups of friends" may hold people, so it must never be taken for WhatsApp's "Groups".
+  // The first filter whose words (count taken off) are exactly one of FILTER_WORDS[kind], or null. Exact on purpose:
+  // the owner's own list "Groups of friends" may hold people, so it must never be taken for WhatsApp's "Groups".
   const words = FILTER_WORDS[kind] || [];
-  return $$(SELECTORS.chatFilter).find((filter) => words.includes(plain(filter).toLowerCase())) || null;
+  return $$(SELECTORS.chatFilter).find((filter) => words.includes(filterWords(filter))) || null;
 }
 
 async function pressFilter(find) {
@@ -54,6 +63,11 @@ async function pressFilter(find) {
 // ---------- list_chats: groups in no community ----------
 
 async function listChats(allowed) {
+  // D315: only while the main chat list is showing (an Archived view must never be read as the owner's groups)
+  return inMainList(() => listChatsMain(allowed));
+}
+
+async function listChatsMain(allowed) {
   // {chats: [{name, kind: "group"}], scanned}: the groups in WhatsApp's Groups filter that carry no community's
   // label. A community's announcements group carries none either, but is named like its community: it is left out
   // too (it is confirmed with its community, read-only, never as a standalone group). Without a Groups filter this
@@ -92,21 +106,113 @@ function setTestChat(allowed) {
   testChat = String((allowed && allowed.test) || "");
 }
 
-function rowsNamed(name) {
-  // How many drawn chat-list rows carry exactly this name. Only rows drawn now are seen: the list draws the rows
-  // on screen, and search results (which also hold message hits) are not counted.
-  return $$(SELECTORS.chatRow).filter((row) => rowInfo(row).name === name).length;
+function isChatRow(row) {
+  // Is this chat-list row a chat? Not a section header of the search's results ("Chats", "Messages": no title), and
+  // not a message the search found (titled with its chat's name, F447).
+  return !!$(SELECTORS.chatRowTitle, row) && !$(SELECTORS.chatRowMessageHit, row);
 }
 
-function beforeOpening(name, searched) {
-  // Called by openChat() just before it clicks a row (and when the chat is open already). Two chats called `name`
-  // could be the wrong one (another group, or a person): refused before anything is opened. Returns the message
-  // elements on screen now, so a chat that was open before can't lend its senders to the one being opened.
-  // Elements, not ids: a chat opened again draws its messages anew, with the same ids as nodes left from before.
-  if (rowsNamed(name) >= 2) {
-    if (searched) typeInSearch("");
-    throw new Error("two of your chats are called that; rename one in WhatsApp");
+function searchShowing() {
+  // Is the chat list showing the search's results? On the real page (F447, 2026-12-17) they are drawn in the list
+  // itself, under section headers; the plain list never has one (every row of it has a title).
+  return $$(SELECTORS.chatRow).some((row) => !$(SELECTORS.chatRowTitle, row));
+}
+
+function rowsNamed(name) {
+  // How many CHAT rows drawn in the chat list carry exactly this name: the list's own rows, or the search's results
+  // (drawn in the same list). Section headers and the messages a search found are not chats (F447: a message row is
+  // titled with its chat's name, so each one looked like a second chat with that name).
+  return $$(SELECTORS.chatRow).filter((row) => isChatRow(row) && rowInfo(row).name === name).length;
+}
+
+function resultNames() {
+  // The search's results as one string of names: what has to stop changing before they are counted (F447). Names
+  // only, never the rows' other text: in a busy list a row's preview, "typing…" or time changes every few seconds,
+  // and that must not keep the results from settling.
+  return $$(SELECTORS.chatRow).map((row) => (isChatRow(row) ? rowInfo(row).name : "#")).join("\n");
+}
+
+function resultsSettled(name) {
+  // true once the search's results for `name` are on screen and their names have stayed the same for
+  // SEARCH_SETTLE_MS; else, at SEARCH_WAIT_MS, why not ("no results showed", "the results kept changing"): the caller
+  // refuses, since a count taken from the plain list or from half-drawn results could miss a twin.
+  // F447, from the real page (2026-12-17): the results are drawn INSIDE the chat list (it never empties, and its row
+  // elements are reused), so "the results are showing" = the box holds the name and the list holds a section header
+  // (searchShowing). Driven by page changes, like until(), never by a chain of timers: Chrome slows a hidden
+  // window's chained timers to one a minute, which could run out the wait.
+  // F449: every judgement goes by the clock (`since`), never by a timer having fired on time: Chrome may hold a timer
+  // of a window out of sight until both timers fire together, and the limit used to win (one group, 12-17 15:26).
+  return new Promise((resolve) => {
+    let last = null, quiet = null, done = false, since = Date.now(), seen = false;
+    const box = $(SELECTORS.search);
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      observer.disconnect();
+      clearTimeout(quiet);
+      clearTimeout(limit);
+      resolve(value);
+    };
+    const look = () => {
+      // the names drawn now, or null while the results aren't showing; any change starts the quiet time again
+      const now = searchShowing() && (!box || box.value === name) ? resultNames() : null;
+      if (now === last) return;
+      last = now;
+      since = Date.now();
+      seen = seen || now !== null;
+      clearTimeout(quiet);
+      if (now !== null) quiet = setTimeout(steady, SEARCH_SETTLE_MS);
+    };
+    // the results are counted once they have showed unchanged for SEARCH_SETTLE_MS of real time
+    const steady = () => { look(); if (last !== null && Date.now() - since >= SETTLE_SLACK_MS) finish(true); };
+    const observer = new MutationObserver(look);
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+    const limit = setTimeout(() => {
+      steady();  // a late limit still sees results that have long been steady
+      finish(seen ? "the results kept changing" : "no results showed");
+    }, SEARCH_WAIT_MS);
+    look();
+  });
+}
+
+async function twinsAfterSearch(name) {
+  // I3: how many chats carry exactly this name, counted in WhatsApp's own search's results. The chat list draws only
+  // the rows on screen, so a same-named chat far down it is never seen there; the search brings chats with that name
+  // up. Types the name, waits for the settled results, counts, clears the box. When they never settled: why (a word).
+  typeInSearch(name);
+  try {
+    const settled = await resultsSettled(name);
+    return settled === true ? rowsNamed(name) : settled;
+  } finally {
+    typeInSearch("");
   }
+}
+
+async function beforeOpening(name, searched) {
+  // Called by openChat() just before it clicks a row (and when the chat is open already). Two chats called `name`
+  // could be the wrong one (another group, or a person): refused before anything is opened. Counted in the drawn
+  // list and in the search's settled results (I3); results that never settled refuse too (fail closed).
+  // searched = the search box holds the name already (openChat searched to find the row): the results are counted
+  // and LEFT showing, so openChat can click the row in them; on a refusal the box is emptied here.
+  // Limit (D312): only drawn rows are counted. WhatsApp's search matches single words, so a long name can find more
+  // chats than are drawn; a same-named chat below them isn't seen. The group check after opening still applies.
+  // Returns the message elements on screen now, so a chat that was open before can't lend its senders to the one
+  // being opened. Elements, not ids: a chat opened again draws its messages anew, with the same ids as before.
+  const drawn = searched ? 0 : rowsNamed(name);  // the plain list's rows, before any search
+  let found;
+  if (searched) {
+    const settled = await resultsSettled(name);
+    found = settled === true ? rowsNamed(name) : settled;
+  } else {
+    found = await twinsAfterSearch(name);
+  }
+  const refuse = (message) => {
+    if (searched) typeInSearch("");
+    throw new Error(message);
+  };
+  // never settled: refused, with why (F449: the log said only "couldn't make sure", so a rare failure couldn't be told)
+  if (typeof found === "string") refuse(`I couldn't make sure there's only one group named ${name} (${found})`);
+  if (Math.max(found, drawn) >= 2) refuse("two of your chats are called that; rename one in WhatsApp");
   return new Set($$(SELECTORS.message));
 }
 

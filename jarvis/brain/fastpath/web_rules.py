@@ -11,6 +11,8 @@ normalise() turns "github.com" into "github com".
 
 import re
 
+from jarvis.hands import apps  # F454: "close the YouTube tab" names a web app
+
 _DOMAIN = re.compile(r"\b((?:https?://)?[\w\-]+(?:\.[\w\-]+)*\.[a-z]{2,}(?:/\S*)?)", re.I)
 _PROFILE = r"(?: (?:in|on|with) (?:my |the )?(.+?) (?:profile|chrome))?"
 # endings that are files, not websites, even when they are also country domains (.md = Moldova, .py = Paraguay)
@@ -48,6 +50,10 @@ def _browser(t: str, text: str):
         return "browser.tabs", {}
     if found := re.fullmatch(r"(?:switch|go|take me) to (?:the |my )?(.+?) tab", t):  # F36: even behind other tabs
         return "window.focus_title", {"title": found.group(1)}
+    # F454 (12-16 21:16): "close the YouTube tab" went to Claude; a web app's name + "tab(s)": its tabs in Chrome
+    if found := re.fullmatch(r"close (?:the |my |all (?:the |my )?)?(.+?) tabs?(?: in chrome)?", t):
+        if (app := apps.find(found.group(1))) is not None and app.site:
+            return "app.close", {"name": app.name, "tabs": True}
     if re.fullmatch(r"close (?:the |all )?(?:tabs|browser tabs) you opened|close your (?:browser )?tabs", t):
         return "browser.close", {}
     # F367: "close my work profile", "close chrome in the work profile": every tab of it, so its window closes
@@ -212,6 +218,20 @@ def _music(t: str):
     return None
 
 
+# F455 (12-16 21:12): "what's the temperature right now in delhi" got "I can't read live weather"
+_WHEN = r"(?: (?:right now|now|today|outside|currently))?"
+_WEATHER = re.compile(r"(?:what(?:'s| is) (?:the )?(?:current |live )?(?:temperature|weather)(?: like)?"
+                      rf"|how (?:hot|cold) is it|is it (?:raining|hot|cold)){_WHEN}"
+                      rf"(?: (?:in|at|for) ([a-z][a-z .'-]{{1,40}}?))?{_WHEN}")
+
+
+def _weather(t: str):
+    """'what's the temperature right now in delhi' -> weather.now {city}; no city: the last one asked."""
+    if found := _WEATHER.fullmatch(t):
+        return "weather.now", ({"city": found.group(1).strip()} if found.group(1) else {})
+    return None
+
+
 def match(t: str, text: str):
-    """The first web rule that fits: browser, songs, site skills, then screen sharing."""
-    return _browser(t, text) or _music(t) or _skills(t) or _share(t)
+    """The first web rule that fits: browser, songs, site skills, screen sharing, then the weather (F455)."""
+    return _browser(t, text) or _music(t) or _skills(t) or _share(t) or _weather(t)

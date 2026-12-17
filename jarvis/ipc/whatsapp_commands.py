@@ -40,7 +40,7 @@ class WhatsAppCommands:
                 "periodic": settings["periodic"], "limits": settings["limits"],
                 "people": settings["people"], "context_messages": settings["context_messages"],
                 "day_start_hour": settings["day_start_hour"], "summary_hours": settings["summary_hours"],
-                "read_media": settings["read_media"],
+                "read_media": settings["read_media"], "join_send": settings["join_send"],
                 "connected": self.whatsapp.connected, "extension": self.whatsapp.hello.get("version", "")}
 
     def _owner_only(self, origin: str, what: str) -> None:
@@ -81,7 +81,8 @@ class WhatsAppCommands:
         logger.info("WhatsApp community search: %d communities, %d match (from %s)",
                     len(found["communities"]), len(matches), origin)  # never the names
         return {"matches": matches, "communities": found["communities"], "scanned": found["scanned"],
-                "community": matches[0] if len(matches) == 1 else typed}
+                "community": matches[0] if len(matches) == 1 else typed,
+                **({"archived_left_closed": True} if found.get("archived_left_closed") else {})}  # D315: said by the UI
 
     async def cmd_whatsapp_groups(self, args: dict, origin: str) -> dict:
         """community=… that community's groups as WhatsApp lists them: {groups, scanned} (to confirm; nothing saved)"""
@@ -93,7 +94,8 @@ class WhatsAppCommands:
     async def cmd_whatsapp_confirm(self, args: dict, origin: str) -> dict:
         """community=… groups=[{name, announcements}] the groups you confirmed in it: only these are inside"""
         self._owner_only(origin, "WhatsApp's chats")
-        groups = [{"name": str(g["name"]), "announcements": bool(g.get("announcements"))}
+        groups = [{"name": str(g["name"]), "announcements": bool(g.get("announcements")),
+                   **({"archived": bool(g["archived"])} if "archived" in g else {})}  # D315: found in Archived
                   for g in args.get("groups") or [] if isinstance(g, dict) and str(g.get("name", "")).strip()]
         settings = community.confirm(str(args.get("community", "")), groups)
         return await self._saved(settings, origin, f"groups confirmed: {len(groups)}")
@@ -139,6 +141,21 @@ class WhatsAppCommands:
             raise RuntimeError("WhatsApp isn't open: open it, then try again")
         return await whatsapp_readback.run_read_back(self.conv, again=True)
 
+    async def cmd_whatsapp_style(self, args: dict, origin: str) -> dict:
+        """how Jarvis writes your WhatsApp replies (F451): the written summary of how you text, when it was written,
+        and how many of your messages it learns from (a read; the summary is written after checks)"""
+        from jarvis.services import whatsapp_learn
+
+        written = whatsapp_learn.summary()
+        return {"summary": written.get("text", ""), "made_at": written.get("made_at", 0),
+                "messages": whatsapp_learn.count_mine(), "needs": whatsapp_learn.SUMMARY_MIN}
+
+    async def cmd_whatsapp_style_forget(self, args: dict, origin: str) -> dict:
+        """forget the written summary of how you text (F451); it is written again from your messages later"""
+        from jarvis.services import whatsapp_learn
+
+        return {"forgot": whatsapp_learn.forget_summary()}
+
     async def cmd_whatsapp_forget(self, args: dict, origin: str) -> dict:
         """[group=…] forget the saved WhatsApp summaries of one group, or of every chat (F10)"""
         from jarvis.services import whatsapp_notes
@@ -180,6 +197,15 @@ class WhatsAppCommands:
         await self.whatsapp.send_allowed()  # an "off" group is outside for the extension too, at once
         return {"groups": settings["groups"]}
 
+    async def cmd_whatsapp_join(self, args: dict, origin: str) -> dict:
+        """group=… on=true|false let Jarvis join that Auto group's conversations (D319; yours, never a brain's)"""
+        if not gate_module.by_owner(origin):  # like a group's mode: only you
+            raise PermissionError("Join in can only be changed by you")
+        name, on = str(args.get("group", "")), bool(args.get("on"))
+        settings = community.set_join(name, on)
+        logger.info("WhatsApp %s join in %s (from %s)", community.label(settings, name), "on" if on else "off", origin)
+        return {"groups": settings["groups"]}
+
     async def cmd_whatsapp_periodic(self, args: dict, origin: str) -> dict:
         """enabled=true|false minutes=5|15|30|60 watch my groups: check and reply by itself (yours only; default off)"""
         from jarvis.services import whatsapp
@@ -205,15 +231,16 @@ class WhatsAppCommands:
             logger.exception("WhatsApp for watching failed")
 
     async def cmd_whatsapp_limits(self, args: dict, origin: str) -> dict:
-        """limits={…} change auto mode's limits, always-ask topics and people, messages read per group, and whether
-        voice notes and pictures are read (read_media) (yours only)"""
+        """limits={…} change auto mode's limits, always-ask topics and people, messages read per group, whether
+        voice notes and pictures are read (read_media) and whether join-ins go out by themselves (join_send)"""
         if not gate_module.by_owner(origin):  # like the modes: only you (here, or signed on your phone)
             raise PermissionError("WhatsApp limits can only be changed on this computer")
         settings = community.set_limits(dict(args.get("limits") or {}))
         logger.info("WhatsApp limits changed (from %s)", origin)  # never the topics or people themselves
         return {"limits": settings["limits"], "people": settings["people"],
                 "context_messages": settings["context_messages"], "day_start_hour": settings["day_start_hour"],
-                "summary_hours": settings["summary_hours"], "read_media": settings["read_media"]}
+                "summary_hours": settings["summary_hours"], "read_media": settings["read_media"],
+                "join_send": settings["join_send"]}  # D319
 
     async def cmd_whatsapp_people(self, args: dict, origin: str) -> dict:
         """people=[{name, rule}] a rule per person: ask, draft or skip (yours only)"""
@@ -260,7 +287,8 @@ class WhatsAppCommands:
             message = await whatsapp_reply.send_one(self.conv, index, gate_origin, signed, group, reply, message_id)
         except LookupError as error:
             raise ValueError(str(error)) from error
-        logger.info("a waiting WhatsApp reply was sent from %s", origin.split(":")[0])  # never its words or group
+        # M6: only that it went to the gate (it may have been asked, denied or failed); never its words or group
+        logger.info("a waiting WhatsApp reply was put to the safety gate from %s", origin.split(":")[0])
         return {"message": message}
 
     async def cmd_whatsapp_skip_draft(self, args: dict, origin: str) -> dict:
@@ -276,20 +304,22 @@ class WhatsAppCommands:
     async def cmd_whatsapp_cancel_later(self, args: dict, origin: str) -> dict:
         """id=… cancel one scheduled send, by the id the list shows (yours only)"""
         from jarvis.actions import whatsapp_later
+        from jarvis.services import whatsapp_later as later_loop
 
         if not gate_module.by_owner(origin):
             raise PermissionError("Scheduled sends can only be cancelled on this computer or signed on your phone")
         which = str(args.get("id", "")).strip()
         if not whatsapp_later.get(which):  # an id only: never "all" or "next" from a screen
             raise ValueError("That scheduled send isn't there any more. Open the list again")
-        whatsapp_later.cancel(which)
+        await later_loop.cancel(self.conv, which)  # also withdraws its open question (I2)
         logger.info("a scheduled WhatsApp send was cancelled from %s", origin.split(":")[0])
         return {"message": "Cancelled."}
 
     async def cmd_whatsapp_test(self, args: dict, origin: str) -> dict:
-        """op=chat|probe|dry|send|edit|delete|last|reload (name=…, text=…, tags=[…]) try sending on YOUR OWN test chat
-        only (usertest); edit = change the last test send's words (F141); dry with tags = type the @mentions too
-        (F142); reload = the extension re-reads its files after an update"""
+        """op=chat|probe|dry|send|edit|delete|last|react|reload (name=…, text=…, tags=[…]) try sending on YOUR OWN
+        test chat only (usertest); edit = change the last test send's words (F141); dry with tags = type the
+        @mentions too (F142); react = react to your newest message there and take it back; reload = the extension
+        re-reads its files after an update"""
         from jarvis.actions import whatsapp as whatsapp_actions
 
         if origin not in gate_module.LOCAL_ORIGINS:  # at this computer only (D175: not even signed on the phone)
@@ -310,6 +340,8 @@ class WhatsAppCommands:
             return await self.whatsapp.request("last_own", {"group": group}, timeout=40, test=True)
         if op == "reload":  # the extension answers, then reloads itself (and reconnects within ~30 s)
             return await self.whatsapp.request("reload", timeout=10)
+        if op == "react":  # the usertest's --react-test: react to your newest message there, then take it back
+            return await self._test_react(group, args.get("emoji"), origin)
         if op == "probe":  # structure only: which sending parts are found; a message's menu opened and closed
             return await self.whatsapp.request("probe_send", {"group": group}, timeout=40, test=True)
         if op == "dry":  # typed, checked and cleared again: nothing is sent
@@ -342,8 +374,46 @@ class WhatsAppCommands:
                                          "Delete your last test message for everyone?", origin,
                                          "deleting a test send", on_yes=delete)
         else:
-            raise ValueError("op must be chat, probe, dry, send, edit, delete, last or reload")
+            raise ValueError("op must be chat, probe, dry, send, edit, delete, last, react or reload")
         return {"status": outcome.status, "message": outcome.message, "token": outcome.token}
+
+    async def _test_react(self, group: str, emoji, origin: str) -> dict:
+        """The test chat only (the channel's test=True path): ask first, then react to your newest message there
+        with one emoji from the short list and take the reaction back, so the chat is left as it was."""
+        from jarvis.actions.whatsapp_chat import react_emoji
+
+        wanted = react_emoji(emoji or "👍")
+        if not wanted:
+            raise ValueError("that emoji isn't one Jarvis reacts with")
+
+        async def react() -> str:
+            """Find the newest own message, add the emoji, remove it again (each step checked by the extension)."""
+            last = await self.whatsapp.request("last_own", {"group": group}, timeout=40, test=True)
+            if not last.get("found") or not last.get("id"):
+                return "That didn't work: no message of yours in the test chat."
+            args = {"group": group, "message": last["id"], "emoji": wanted}
+            try:
+                await self.whatsapp.request("react", args, timeout=45, test=True)
+                await self.whatsapp.request("react", {**args, "remove": True}, timeout=45, test=True)
+            except Exception as error:
+                return f"That didn't work: {error}"
+            return f"Reacted with {wanted} and took it back."
+
+        outcome = self.conv.gate.ask([Action("whatsapp.test_react", {"emoji": wanted}, origin)],
+                                     f"React {wanted} to your newest message in your test chat, then take it back?",
+                                     origin, "a test reaction in your own chat", on_yes=react)
+        return {"status": outcome.status, "message": outcome.message, "token": outcome.token}
+
+    async def cmd_whatsapp_poll(self, args: dict, origin: str) -> dict:
+        """group=… the newest poll's counts and who hasn't voted, from a confirmed group (read only; opens it, which
+        marks it read): {poll, silent}. The usertest's --poll"""
+        from jarvis.services import whatsapp, whatsapp_track
+
+        given = {"group": str(args.get("group", "")), "about": "poll"}
+        busy = whatsapp.running()  # M4: a running check owns the page; never open a second chat beside it
+        poll, _ = await whatsapp_track.poll_op(self.conv, {**given, "op": "poll"}, busy)
+        silent, _ = await whatsapp_track.poll_op(self.conv, {**given, "op": "unanswered"}, busy)
+        return {"poll": poll, "silent": silent}
 
     async def cmd_whatsapp_sent(self, args: dict, origin: str) -> list:
         """what Jarvis sent in WhatsApp today (kept in memory only): [{time, group, text, status, deleted}]"""
@@ -353,12 +423,20 @@ class WhatsAppCommands:
                  "status": s["status"], "deleted": s["deleted"]} for s in whatsapp_actions.sent_today()]
 
     async def cmd_whatsapp_probe(self, args: dict, origin: str) -> dict:
-        """how the WhatsApp page is built (ids, roles, control names; never message text): to fix its selectors"""
-        return await self.whatsapp.request("probe")
+        """how the WhatsApp page is built (ids, roles, control names; never message text): to fix its selectors.
+        search=N (F447): also type confirmed group N's name in the search and sample how the results are drawn"""
+        search = int(args.get("search") or 0)
+        if not search:
+            return await self.whatsapp.request("probe")
+        return await self.whatsapp.request("probe", {"search": search}, timeout=40)  # 10 s of samples, then the rest
 
     async def cmd_whatsapp_probe_kinds(self, args: dict, origin: str) -> dict:
         """how WhatsApp marks groups and people: each row's icon words and the open chat's header kind (no names)"""
         return await self.whatsapp.request("probe_kinds")
+
+    async def cmd_whatsapp_probe_archived(self, args: dict, origin: str) -> dict:
+        """how WhatsApp's Archived folder is built (D315): entry, view, Back button, rows as counts (no names)"""
+        return await self.whatsapp.request("probe_archived", timeout=SCAN_TIMEOUT_S)
 
 
 # ---------- how much memory Jarvis uses ----------

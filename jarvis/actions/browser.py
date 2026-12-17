@@ -384,15 +384,17 @@ def front_tab() -> tuple[str, int, str]:
     return hits[0]
 
 
-def bring_tab(words: list[str]) -> str | None:
+def bring_tab(words: list[str], site: str = "") -> str | None:
     """F36: the browser tab (any profile, even behind other tabs) whose title holds all the words, brought to the
-    front of its window. Returns its title, None when no tab fits; LookupError when several fit (never a guess).
-    Your tab is claimed only for the moment of the switch and given back (ungrouped, never closed)."""
+    front; its title, None when none fits, LookupError when several do (never a guess). F454: several, and the words
+    name a web app's `site`: only its tabs (YouTube, not YouTube Music). Your tab is claimed only for the moment."""
     try:
         hits = [(row["directory"], t) for row in obu.connected() for t in obu.user_tabs(row["directory"])
                 if all(word in str(t.get("title") or "").lower() for word in words)]
     except obu.Unavailable:
         return None
+    if len(hits) > 1 and site and (on := [h for h in hits if on_site(str(h[1].get("url") or ""), site)]):
+        hits = on
     if not hits:
         return None
     if len(hits) > 1:
@@ -462,16 +464,14 @@ def _close_profile(directory: str, name: str) -> str:
 
 
 def on_site(url: str, site: str) -> bool:
-    """Is this address on the site or one of its subdomains? ("music.youtube.com" is on "youtube.com")"""
-    host = (urlsplit(url).hostname or "").lower()
-    return bool(site) and (host == site or host.endswith("." + site))
+    """Is this address the site itself (or its www./m. address)? F454: not music.youtube.com for youtube.com."""
+    host = (urlsplit(url).hostname or "").lower().removeprefix("www.").removeprefix("m.")
+    return bool(site) and host == site.lower().removeprefix("www.")
 
 
 def close_site_tabs(site: str) -> int:
-    """F370 (12-09 20:03): close every tab on this site in every connected Chrome profile; how many were closed.
-    "Close YouTube" meant the tab the song played in, but only Omarchy's YouTube web-app window was looked for.
-    WhatsApp Web is never closed here: the WhatsApp assistant reads through it (D204). A profile that doesn't
-    answer is skipped; with no browser link at all, nothing is closed (0)."""
+    """F370: close every tab on this site in every connected Chrome profile ("close YouTube": the song's tab); how
+    many. Never WhatsApp Web (the assistant reads through it, D204); a profile that doesn't answer is skipped."""
     if site == "web.whatsapp.com":
         return 0
     try:

@@ -20,7 +20,7 @@ import threading
 import time
 
 from jarvis import __version__, cli
-from jarvis.core import config, log, paths, platform
+from jarvis.core import config, embed, log, paths, platform
 from jarvis.core.events import Bus, VoiceState
 from jarvis.hands import desktop
 from jarvis.ipc import reader
@@ -131,6 +131,8 @@ class Daemon:
         stalls_stop = threading.Event()  # F92: the stall watcher, a daemon thread stopped at shutdown
         threading.Thread(target=watch_stalls, args=(threading.get_ident(), stalls_stop), daemon=True,
                          name="stall-watch").start()
+        # F460: the memory model is loaded off the main loop now, not inside the first voice turn
+        threading.Thread(target=embed.warm, daemon=True, name="embed-warm").start()
         beat = asyncio.create_task(browser_service.heartbeat(self.bus))  # v1.20: browser connect/disconnect log
         daily = asyncio.create_task(routines_service.run(self.conversation))  # v1.25: briefing, wrap-up, backup
         # v1.35 (D183): the day watcher, the work limit and everything else Jarvis says by itself

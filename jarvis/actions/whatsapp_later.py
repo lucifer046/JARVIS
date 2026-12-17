@@ -8,7 +8,8 @@
                         announcements group (R6: that one is asked about again at its time).
 
 The list is `~/.jarvis/data/whatsapp-later.json`: [{id, group, text, reply_to, due, approved_at, state}], state
-"pending" (waiting for its time) or "missed" (its time passed by more than LATE_S: never sent by itself). It holds
+"pending" (waiting for its time), "asked" (its question is open), "sending" or "missed" (its time passed by more
+than LATE_S, or it did not go: never sent by itself; `maybe_sent` when Send may have been pressed). It holds
 the owner's words, so it stays in ~/.jarvis and never in a log. Only the loop that sends at the time is a service
 (services/whatsapp_later.py): actions may not import services, so the store lives here, below the gate.
 """
@@ -25,6 +26,7 @@ from jarvis.core import log, paths
 from jarvis.whatsapp import community
 
 logger = log.get("whatsapp")
+EARLY_S = 30  # a scheduled send is approved only within this long before its time (the loop ticks every 20 s)
 LATE_S = 1800  # an entry more than 30 minutes past its time (the PC was off or asleep) is not sent by itself
 _LOCK = threading.Lock()  # the gate runs actions in a worker thread; the loop runs on the event loop
 
@@ -93,9 +95,10 @@ def set_state(entry_id: str, state: str, **extra) -> None:
         _save(entries)
 
 
-def mark_missed(entry_id: str) -> None:
-    """Keep an entry but never send it by itself: its time passed, or its question got no yes."""
-    set_state(entry_id, "missed")
+def mark_missed(entry_id: str, maybe_sent: bool = False) -> None:
+    """Keep an entry but never send it by itself: its time passed, or its question got no yes. maybe_sent: Send may
+    have been pressed (a timeout, or Jarvis stopped mid-send), so it is said and listed with a warning (M1, M3)."""
+    set_state(entry_id, "missed", maybe_sent=maybe_sent)
 
 
 def cancel(which: str) -> int:
@@ -117,12 +120,16 @@ def cancel(which: str) -> int:
 
 # ---------- what the gate checks ----------
 
-def approved(later_id: str, group: str, text: str) -> bool:
+def approved(later_id: str, group: str, text: str, reply_to: str | None = None) -> bool:
     """Is this send exactly what the owner said yes to when they scheduled it? The id must be a saved entry still
     waiting for its time; group and text must match it to the letter; the group must still be confirmed and not
     switched off, and must not be the announcements group (asked about again at its time, R6)."""
     entry = get(str(later_id))
     if entry is None or entry.get("state") != "pending" or entry["group"] != group or entry["text"] != text:
+        return False
+    if reply_to is not None and str(entry.get("reply_to") or "") != str(reply_to):  # M5: the same message answered
+        return False
+    if entry["due"] > time.time() + EARLY_S:  # M5: not before its time
         return False
     try:
         found = community.check_target(community.load(), group)  # confirmed, not off

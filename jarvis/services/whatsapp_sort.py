@@ -374,7 +374,8 @@ def loop_item(group: str, item: dict, kind: str, context: list[str] | None = Non
     messages (for a reply Jarvis writes; memory only)."""
     return {"group": group, "kind": kind, "message_id": item["message_id"], "sender": item["sender"],
             "question": item["question"], "reason": item["reason"], "mentions_you": item["mentions_you"],
-            "draft": item.get("draft", ""), "text": item.get("text", ""), "context": list(context or [])}
+            "draft": item.get("draft", ""), "text": item.get("text", ""), "context": list(context or []),
+            "join": item.get("join", "")}  # D319: a join-in, offered as joining the chat, not answering
 
 
 def remember_fact(question: str, answer: str) -> None:
@@ -388,6 +389,8 @@ def remember_fact(question: str, answer: str) -> None:
 def said_draft(item: dict) -> str:
     """F445 (the owner, 12-15: "it will just tell the context and reply"): one ready draft as the reply loop's offer
     says it: who asked what, where, and the reply Jarvis would send."""
+    if item.get("join"):  # D319: joining a conversation, not answering anyone
+        return f"To join the chat in {spoken_name(item['group'])}, I'd say: \"{item['draft']}\""
     asked = item["question"] or item["text"] or item["reason"]
     who = f"For {item['sender'] or 'someone'} in {spoken_name(item['group'])}"
     return f"{who}, who asked: \"{asked}\" I'd say: \"{item['draft']}\"" if asked else \
@@ -555,6 +558,12 @@ async def sort_messages(settings: dict, name: str, unread: int, messages: list[d
         answer = await orchestrator.ask_once(system_prompt(settings, name), text)
     result = parse_sorting(answer, ids, waiting)
     result["items"] = apply_person_rules(settings, result["items"])  # D314
+    # F450: a message older than 48 hours is never answered or offered (it stays in the summary)
+    recent = [item for item in result["items"] if wa_actions.in_reply_window(item)]
+    if len(recent) < len(result["items"]):
+        logger.info("whatsapp %s: %d item(s) older than %d hours left out", community.label(settings, name),
+                    len(result["items"]) - len(recent), wa_actions.REPLY_WINDOW_HOURS)
+    result["items"] = recent
     # F246 (11-30 13:03): "3 items" said nothing about why no reply went out; the kinds of items say it (counts only)
     kinds = Counter(item["category"] for item in result["items"])
     fresh = [m for m in messages if not m.get("seen")]  # the new ones; the rest was the conversation so far

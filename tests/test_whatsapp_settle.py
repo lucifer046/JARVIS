@@ -191,3 +191,26 @@ def test_a_day_read_again_keeps_what_was_summarised_as_background():
         m["seen"] = True
     assert "--- new ---" not in whatsapp_sort.messages_text(messages, 3)[0]
     assert "--- nothing new ---" in whatsapp_sort.messages_text(messages, 3)[0]
+
+
+def test_messages_older_than_48_hours_get_no_reply_of_any_kind(monkeypatch):
+    """F450 (the owner, 12-17): a message older than 48 hours is never answered, drafted, offered or said to need the
+    owner, also when a check reads it as unread or the round-up held it that long. It stays in the summary."""
+    from datetime import datetime, timedelta
+
+    def at(hours: float) -> str:
+        """A WhatsApp time this many hours ago."""
+        return (datetime.now() - timedelta(hours=hours)).strftime("%H:%M, %d/%m/%Y")
+
+    old = {**message(1, "can someone send the venue?"), "time": at(60)}
+    new = {**message(2, "who brings the banner?"), "time": at(3)}
+    haiku_answers(monkeypatch, {"summary": "Venue and banner.", "items": [
+        {"id": "m1", "category": "can_answer", "reply": "It's the main hall"},
+        {"id": "m2", "category": "needs_you", "question_for_you": "Who brings the banner?"}]})
+    sorted_ = asyncio.run(whatsapp_sort.sort_messages(community.load(), EVENTS, 2, [old, new], []))
+    assert [i["message_id"] for i in sorted_["items"]] == ["false_x_2"]
+    assert sorted_["summary"] == "Venue and banner."
+    # held for the round-up for more than 48 hours: no longer offered or waiting
+    whatsapp_auto.hold([group(EVENTS, item(3, "needs_you", time=at(50)), item(4, "needs_you", time=at(1)))])
+    assert [i["message_id"] for i in whatsapp_auto.waiting(EVENTS)] == ["false_x_4"]
+    assert [i["message_id"] for i in whatsapp_auto.take_held()[0]["items"]] == ["false_x_4"]

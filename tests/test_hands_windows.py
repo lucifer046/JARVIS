@@ -220,8 +220,11 @@ def test_close_everything_keeps_the_apps_you_name_and_its_example_closes_nothing
     assert apps.everything(["*"])[0] == []
 
 
-def test_close_everything_and_shut_down_is_an_instant_rule():
-    """F134: the owner's own words (11-23 01:56 and 01:57) are rules: no Claude round trip."""
+def test_close_everything_and_shut_down_is_an_instant_rule(monkeypatch):
+    """F134: the owner's own words (11-23 01:56 and 01:57) are rules: no Claude round trip. (F452: the exceptions must
+    be apps Jarvis knows: here Spotify and Code are.)"""
+    known = ("spotify", "code")
+    monkeypatch.setattr(apps, "find", lambda name: apps.App(name, name, "", {name}) if name in known else None)
     said = "Close all the apps and whatever running on my all the workspaces and then shut down my computer"
     assert rules.match(said) == ("windows.close_all", {"keep": [], "then": "shutdown"})
     assert rules.match("Close all the things which are open on my each and every workspace.") == \

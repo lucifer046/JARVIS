@@ -23,7 +23,8 @@ attacker could do with it. You will get an answer as soon as possible, and the f
 - **One safety gate.** Every action that changes the computer, whether it comes from an instant rule or from any AI,
   is checked, confirmed when risky, run, verified and written to an audit log. You choose how careful it is (ask,
   task or free); only you can change that, never an action.
-- **Always asks:** deleting or moving your files, and clicks that spend money. Several files are one question that
+- **Always asks:** deleting or moving your files, clicks that spend money, and closing everything while you are in
+  a call. Several files are one question that
   names them; files are deleted for good (no Trash, no undo) only when you say "for good" or "permanently", and that
   question says it can't be undone. A spoken yes while music or a video
   plays doesn't count: press Super+Y instead.
@@ -36,10 +37,13 @@ attacker could do with it. You will get an answer as soon as possible, and the f
 - **Stays on your PC.** Settings, history, memories, logs and keys live in `~/.jarvis/`, written readable by you only.
   So do the WhatsApp messages you typed yourself that Jarvis keeps to learn your writing style (from your checks
   and one read-back of your groups; never other people's, and `python run.py style forget` deletes them).
+  So do what your groups decided (a short line each, kept 90 days, for "what did we decide?") and the messages you
+  scheduled for later.
   API keys go in the system keyring (the login Keychain on a Mac) or `~/.jarvis/config/secrets.env` (`0600`) and are
   never written to a log.
 - **What leaves it:** your voice while you talk (to AssemblyAI and Groq), requests the instant rules can't handle (to
-  Claude, through your own Claude Code login), and a picture of your screen only when you allow it. Pictures of the
+  Claude, through your own Claude Code login), a city's name when you ask for its weather (to Open-Meteo, no account),
+  and a picture of your screen only when you allow it. Pictures of the
   screen are kept in memory and never written to the audit log. Only when you switch on *Read voice notes and
   pictures* for WhatsApp, more leaves: the voice notes, pictures and PDFs of the groups Jarvis reads (see below).
 
@@ -68,7 +72,9 @@ attacker could do with it. You will get an answer as soon as possible, and the f
   standalone groups. A chat is opened only if its exact name is on that list, checked twice (by Jarvis and by the
   Chrome extension), and the same name is never confirmed twice. A private one-to-one chat is never read or sent
   to, even one named exactly like a confirmed group: the extension checks that the chat it opened is a group, and
-  closes it and refuses if not. If two chats in WhatsApp carry a confirmed name, it opens neither.
+  closes it and refuses if not. If two chats in WhatsApp carry a confirmed name, it opens neither, also when one of them is not drawn in the chat list (it counts through WhatsApp's search, and refuses when it cannot be sure the results have all drawn). To list your other
+  groups the extension presses WhatsApp's own *Groups* filter, reads only the chat names it shows, and puts the
+  filter back; nothing is opened or read for that.
 - **Member names leave WhatsApp's page only for a group you confirmed.** "Who hasn't voted?" opens that group's info
   panel to read its member names, then closes it. The names go to your Claude brain as data for that one answer (inside
   an untrusted block), never to a log and never saved. A person named like a group is never opened. Reading a poll or
@@ -94,7 +100,11 @@ attacker could do with it. You will get an answer as soon as possible, and the f
 - **Mute, pin, archive and mark read rearrange only your own list, but they open the group.** They work on a group you
   confirmed (switched off or not: that is how an archived group is brought back), checked by Jarvis and again by the
   extension, which opens the chat to check it is a group: opening the group to do this marks its messages read, and the people in the group can see that (a read receipt), even in a switched-off group. They never read its words or send anything, they follow the safety level like any change, and a
-  group Jarvis checks is refused for archiving, because the list scan would stop seeing it.
+  group in no community that Jarvis checks is refused for archiving, because checks do not look in Archived for it.
+- **Archived groups are looked at only if they are a community's, and stay archived.** Jarvis opens WhatsApp's
+  Archived folder in the WhatsApp tab itself, reads only the rows of confirmed community groups (the extension filters
+  them and Jarvis drops any other), never a group in no community, and puts the page back; reading or replying in one
+  leaves it archived, or archives it again and says so if it can't.
 - **A WhatsApp message that goes later goes on one earlier yes, to exactly those words.** When you schedule it, Jarvis reads
   back the words, the group and the time and asks; at the time it sends only if the group is still one you confirmed
   and not switched off, the words are unchanged, and it is not an announcements group (that one asks again). If the PC

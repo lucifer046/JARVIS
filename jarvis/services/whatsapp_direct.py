@@ -115,7 +115,9 @@ async def _broadcast(conv, names: list[str], refused: list[str], text: str, give
     tags = tag_list(str(given.get("tag") or ""))
     actions = [Action("whatsapp.send", {"group": name, "text": text, **({"tags": tags} if tags else {})}, origin)
                for name in names]
-    where = ", ".join(spoken_name(n) for n in names[:-1]) + f" and {spoken_name(names[-1])}"
+    # M9: one group left after the refusals is named alone, never " and Events Team"
+    where = (spoken_name(names[0]) if len(names) == 1
+             else ", ".join(spoken_name(n) for n in names[:-1]) + f" and {spoken_name(names[-1])}")
     await whatsapp_reply.withdraw_sends(conv)
     # 2. through the gate: one group is a plain send, several are one step
     if len(actions) == 1:

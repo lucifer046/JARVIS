@@ -28,6 +28,7 @@ from jarvis.whatsapp import community
 from jarvis.whatsapp.community import spoken_name
 
 logger = log.get("whatsapp")
+ANSWER_GRACE_S = 5  # after any answer, wait this long before calling an unanswered question "no yes came"
 CHECK_EVERY_S = 20  # a send goes out within 20 s of its time
 
 
@@ -100,9 +101,41 @@ async def _one(conv, entry: dict, say) -> None:
         saved.set_state(entry["id"], "asked", token=outcome.token)
         await conv.report(outcome)
     else:  # WhatsApp refused, or "stop" in the countdown: kept, so it can still be sent now or cancelled
-        saved.mark_missed(entry["id"])
+        saved.mark_missed(entry["id"], maybe_sent=_maybe_sent(entry["id"]))  # keeps a "may have gone out" note (M3)
         logger.info("whatsapp %s: a scheduled send did not go out", where)
+        if _maybe_sent(entry["id"]):
+            await say(f"Your scheduled message {_words(entry)} may have gone out: {outcome.message} Check "
+                      "WhatsApp before you say send it now, or cancel it.")
+            return
         await say(f"Your scheduled message {_words(entry)} didn't go: {outcome.message} Say send it now, or cancel it.")
+
+
+def _maybe_sent(entry_id: str) -> bool:
+    """Was Send possibly pressed for this saved entry (its `maybe_sent` note, set when the send broke midway)?"""
+    entry = saved.get(entry_id)
+    return bool(entry and entry.get("maybe_sent"))
+
+
+async def recover(say) -> None:
+    """M1: an entry left "sending" by a crash or a restart is turned into a missed one, with the warning that it may
+    have gone out; said once. Run first when the loop starts (nothing is sending then)."""
+    for entry in saved.pending():
+        if entry.get("state") == "sending":
+            saved.mark_missed(entry["id"], maybe_sent=True)
+            await say(f"I may have sent your scheduled message {_words(entry)} before Jarvis stopped. Check WhatsApp "
+                      "before you say send it now, or cancel it.")
+
+
+async def cancel(conv, which: str) -> int:
+    """I2: cancel scheduled sends (an id, next or all) and withdraw the open question of each cancelled entry, so a
+    later yes can never send it. Returns how many were cancelled."""
+    before = {e["id"]: e for e in saved.pending()}
+    count = saved.cancel(which)
+    gone = [e for i, e in before.items() if saved.get(i) is None]
+    for entry in gone:
+        if entry.get("state") == "asked" and entry.get("token") in conv.gate.pending:
+            await conv.gate.answer(entry["token"], False, "cli")
+    return count
 
 
 def _question_open(conv) -> bool:
@@ -114,6 +147,8 @@ def _question_open(conv) -> bool:
 async def _answered(conv, say) -> None:
     """An entry whose question is no longer open and which still exists was not sent: the owner said no, or it
     expired (a yes removes the entry when it sends). It is kept as missed and said once, so the words aren't lost."""
+    if time.monotonic() - getattr(conv.gate, "answered_at", -1e9) < ANSWER_GRACE_S:
+        return  # M7: a yes just consumed its token; its send is starting (the entry is "sending" in a moment)
     for entry in saved.pending():
         if entry.get("state") == "asked" and entry.get("token") not in conv.gate.pending:
             saved.mark_missed(entry["id"])
@@ -140,6 +175,10 @@ async def loop(conv) -> None:
         """Say a line as a turn of its own."""
         return await whatsapp.say(conv, text)
 
+    try:
+        await recover(say)  # M1: before the first tick
+    except Exception:
+        logger.exception("whatsapp: recovering scheduled sends failed")
     while True:
         await asyncio.sleep(CHECK_EVERY_S)
         try:
@@ -155,8 +194,13 @@ def _listing() -> str:
     entries = saved.pending()
     if not entries:
         return "No WhatsApp messages are scheduled."
-    return "Scheduled WhatsApp messages: " + "; ".join(
-        f"[{e['id']}] {_words(e)}" + (" (missed: not sent)" if e.get("state") == "missed" else "") for e in entries)
+    def note(e: dict) -> str:
+        """What to add after an entry that did not go: it may have gone out, or was only missed."""
+        if e.get("state") != "missed":
+            return ""
+        return " (may have gone out: check WhatsApp)" if e.get("maybe_sent") else " (missed: not sent)"
+
+    return "Scheduled WhatsApp messages: " + "; ".join(f"[{e['id']}] {_words(e)}{note(e)}" for e in entries)
 
 
 async def tool(conv, given: dict, origin: str) -> tuple[str, bool]:
@@ -168,7 +212,7 @@ async def tool(conv, given: dict, origin: str) -> tuple[str, bool]:
     if do == "list":
         return _listing(), False
     if do == "cancel":
-        count = saved.cancel(which or "next")
+        count = await cancel(conv, which or "next")
         return (f"done: cancelled {count} scheduled message{'s' if count != 1 else ''}." if count
                 else "Nothing scheduled matches that."), False
     if do == "send_missed":

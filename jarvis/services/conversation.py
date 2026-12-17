@@ -365,7 +365,7 @@ class Conversation:
             await self.act_in_order(decision.actions, origin)  # D132: "X aur Y" = the parts in order
         elif decision.tier in ("rule", "learned") and (not unsure or registry.get(decision.action).risk == "read"):
             await self._act_rule(decision, origin)  # the gate decides; questions are harmless
-        elif unsure:  # layer L5: low confidence -> ask instead of acting; a yes runs it (F143)
+        elif unsure or controls.short_unsure(decision, text, confidence, origin):  # L5 (F143, F458): ask first
             await self.ask_heard(text)
         elif decision.tier == "agent":  # T2/T3: a model brain answers; its tool calls come back through the gate
             await brain_turn.think(self, text, origin, hard=decision.action == "sonnet")
@@ -407,7 +407,7 @@ class Conversation:
         """Ask "Did you say: …?" about words heard unsurely, and remember them: F143 (11-23 16:49 "open
         anti-gravity ide" was asked about, the owner said "yes", and Jarvis answered "nothing waiting")."""
         self.unsure_heard = (time.monotonic(), text)
-        await self.speak(f"Did you say: {text}?")
+        await self.speak(f"Did you say: {text.rstrip('.!? ')}?")  # F458: never "apps.?"
 
     async def run_tool(self, name: str, given: dict) -> tuple[str, bool]:
         """A tool call from Claude (via the brain's MCP server): through the gate. (text, is_error)."""

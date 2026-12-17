@@ -153,9 +153,11 @@ needs step 5. Open the web UI → **WhatsApp → Setup**; it walks you through t
    **Ctrl+L**, paste the path that **Copy** put on the clipboard, and press Enter.)
 5. **Reload the WhatsApp tab.** The checklist shows **connected** within a few seconds.
 6. **Choose your chats:** web UI → **WhatsApp → Community & groups**. Type a community's name and press **Add**,
-   press **1. Find it**, then **2. Find its groups**, tick the groups Jarvis may read and press
-   **Confirm these groups**. Add as many communities as you like. For groups that are in no community press
-   **Find my groups** under **Other groups**, tick them and press **Add these groups**. Each group starts in
+   then press **Find groups** on its row, tick the groups Jarvis may read and press **Confirm**. Add as many
+   communities as you like. For groups that are in no community press **Find groups** on the **Other groups** row,
+   tick them and press **Add**. A community's group that you keep in WhatsApp's **Archived** folder is found there
+   too (marked archived), checked and replied to there, and stays archived: Jarvis opens that folder in the WhatsApp
+   tab itself and puts the page back. Groups in no community are never looked for in Archived. Each group starts in
    **read only** mode: Jarvis reads and suggests, and sends nothing by itself. A chat's name can be used only once.
 
 **Check:** say *"check my WhatsApp"*. **Send to several groups at once:** *"tell Events Team and Tech Wing that we start at 6"* (one yes covers all). **On the phone:** the app's PC tab has a WhatsApp page with the replies waiting (Send, Skip) and the sends scheduled for later (Cancel); each change asks for your fingerprint. **Send later:** *"at 6 tell Events Team we start"* (asked once, now; sent at the time). **React:** *"react with a thumbs up to Asha's message"* (one of 👍 ✅ ❤️ 😂 🙏 🎉, asked first like a message). **Mute, pin, archive, mark read:** *"mute Events Team for a week"*, *"pin Tech Wing"*, *"mark Events Team unread"*, *"archive Study Circle"* (it rearranges only your own list, but Jarvis opens the group first, which marks its messages read, and others can see that; *"undo that"* reverses it; a group Jarvis checks is never archived: switch it off first). **Decisions:** *"what did we decide about the fest budget?"*. **Polls:** *"what are the poll results in Tech Wing?"*, *"who hasn't voted?"* (a read: nothing is sent). **Voice notes and pictures:** off until you switch on *Read voice notes and pictures* in WhatsApp settings; then a check writes out voice notes (sent to Groq; Jarvis plays each for a moment to get it, so its sender sees it played) and describes pictures and small PDFs (sent to Claude), only in groups Jarvis reads. Later, if you like: **Watch my groups** (Jarvis checks every few minutes and
@@ -349,6 +351,8 @@ password (sudo). Jarvis itself can't run it, not even when asked. `jarvis uninst
 | "I can't control Chrome" | Browser → Setup: add Open Browser Use to that profile. |
 | "Chrome's link to Open Browser Use…" | run `python setup.py` in the Jarvis folder; an open Chrome connects in a moment. |
 | WhatsApp isn't connected | WhatsApp → Setup: reload the WhatsApp tab; check the extension is on in `chrome://extensions`. |
+| A check says it couldn't read one group | The other groups were still read. If it keeps happening for that group, `python usertests/whatsapp.py --probe-search N` (N = its number in `--chats`) shows how WhatsApp's search draws it, as counts only. |
+| WhatsApp says it "couldn't find" a part of the page (a reaction, a poll, the members, a chat's menu, a voice note) | WhatsApp changed its page, or that part has not been checked on your version yet. Nothing was changed; the rest keeps working. `python usertests/whatsapp.py --test-probe` shows which parts the page has. |
 | **Load unpacked** opens no window | `jarvis doctor`: its file picker line says what is missing. Dragging the folder works too. |
 | The phone can't pair | phone access must be on; scan within 2 minutes; check the firewall (7e). "qrencode isn't installed": `sudo pacman -S qrencode` (a Mac: `brew install qrencode`). |
 | The clock is hours off after Windows (dual boot) | Windows keeps the hardware clock in local time; make it keep UTC: [manual → Troubleshooting](docs/USER-MANUAL.md#18-troubleshooting). |

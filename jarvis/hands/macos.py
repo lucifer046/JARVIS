@@ -198,8 +198,12 @@ def bring_forward(window: Window) -> None:
 
 
 def close(window: Window) -> None:
-    """Press the window's close button (the app may still ask to save first)."""
-    button = _ax_get(_element(window), "AXCloseButton")
+    """Press the window's close button (the app may still ask to save first). F456: a minimized window is brought
+    back first (its close button can't be pressed in the Dock)."""
+    element = _element(window)
+    if _ax_get(element, "AXMinimized"):
+        _ax_set(element, "AXMinimized", False)
+    button = _ax_get(element, "AXCloseButton")
     if button is None or not _ax_press(button, "AXPress"):
         raise RuntimeError(f"{window.app} didn't let me close that window")
 

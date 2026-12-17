@@ -8,6 +8,7 @@ extension's channel is replaced by FakeLink.
 import asyncio
 import json
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -37,9 +38,9 @@ class FakeLink:
 
 
 def message(n: int, text: str, sender: str = "Asha", from_me: bool = False, quoted: str = "") -> dict:
-    """A made-up WhatsApp message as the extension returns it."""
-    return {"id": f"false_x_{n}", "from_me": from_me, "sender": sender, "time": f"10:{n:02d}, 16/11/2026",
-            "text": text, "quoted": quoted, "type": "text"}
+    """A made-up WhatsApp message as the extension returns it, sent today (F450: older than 48 hours gets no reply)."""
+    return {"id": f"false_x_{n}", "from_me": from_me, "sender": sender, "text": text, "quoted": quoted,
+            "time": f"00:{n % 60:02d}, {time.strftime('%d/%m/%Y')}", "type": "text"}
 
 
 def setup_groups():
@@ -491,316 +492,109 @@ def test_an_open_whatsapp_window_is_never_brought_forward(monkeypatch):
     assert asyncio.run(whatsapp.open_app(Conv())) == "" and submitted == ["app.open"]
 
 
-def test_whatsapp_opens_at_start_on_the_first_empty_far_workspace(monkeypatch):
-    """D204 (owner, 2026-11-29): at start WhatsApp opens out of sight on the first empty workspace from 5; not when
-    no group is switched on (F327), when it is already open or connected, or when switched off."""
-    from jarvis.core import config
-    from jarvis.hands import hyprland
-    from jarvis.services import whatsapp_window
-    from jarvis.whatsapp.channel import Unavailable
+def test_one_group_that_wont_open_doesnt_stop_the_check_and_is_left_out_for_a_while(monkeypatch, caplog):
+    """F447: the extension refused the first group with news ("I couldn't make sure there's only one group named
+    ..."), which ended the whole check, so every check after it tried that same group and no other was ever read.
+    Now the other groups are read and the digest says which one couldn't be; a check nobody asked for leaves that
+    group out for a while, one the owner asks for tries it again; the log names it by number only."""
+    import logging
 
-    submitted = []
-
-    class Gate:
-        async def submit(self, action):
-            submitted.append((action.kind, action.args, action.origin))
-            said = "WhatsApp is open on workspace 6, out of sight."
-            return type("Outcome", (), {"status": "done", "message": said})()
-
-    class Conv:
-        gate, whatsapp = Gate(), None
-
-    clients = [{"address": f"0x{n}", "class": "kitty", "title": "t", "workspace": {"name": str(n)}, "mapped": True}
-               for n in (1, 2, 5, 7)]
-    monkeypatch.setattr(hyprland, "SEND", lambda command: json.dumps(clients) if command == "j/clients" else "[]")
-    # F327: it says what is missing (no group switched on), never "isn't set up" while the extension works
-    assert asyncio.run(whatsapp_window.open_at_start(Conv())) == \
-        "no WhatsApp groups are switched on yet (Settings → WhatsApp)"
-    setup_groups()
-    assert asyncio.run(whatsapp_window.open_at_start(Conv())) == "watch my groups is off"  # F244: nothing to open for
-    assert submitted == []
-    community.set_periodic(True, 5)
-    assert asyncio.run(whatsapp_window.open_at_start(Conv())).startswith("WhatsApp is open on workspace 6")
-    assert submitted == [("app.open", {"name": "WhatsApp", "workspace": "6", "quiet": True}, "whatsapp")]
-    clients.append({"address": "0xa", "class": "chrome-web.whatsapp.com__-Profile_1", "title": "WhatsApp",
-                    "workspace": {"name": "3"}, "mapped": True})
-    assert asyncio.run(whatsapp_window.open_at_start(Conv())) == "already open"  # never moved
-    clients.pop()
-    class Link:
-        connected, page = True, True
-
-        async def request(self, cmd, args=None, timeout=10, open_if_needed=True):
-            assert cmd == "fresh" and not open_if_needed  # F440: a read-only look that never opens the app
-            if not self.page:
-                raise Unavailable("WhatsApp isn't open (not opened for background work)")
-            return {"groups": []}
-
-    Conv.whatsapp = Link()
-    assert asyncio.run(whatsapp_window.open_at_start(Conv())) == "already connected"
-    Conv.whatsapp.page = False  # F440: the extension connected from Chrome, but no WhatsApp page is open
-    assert asyncio.run(whatsapp_window.open_at_start(Conv())).startswith("WhatsApp is open")
-    submitted.pop()
-    assert asyncio.run(whatsapp_window.open_at_start(Conv(), page_missing=True)).startswith("WhatsApp is open")
-    submitted.pop()  # F376: connected, but the extension found no WhatsApp page
-    Conv.whatsapp = None
-    config.set_value("whatsapp.open_at_start", False)
-    assert asyncio.run(whatsapp_window.open_at_start(Conv())) == "off"
-    assert len(submitted) == 1
-    assert whatsapp_window.far_workspace(5) == "6" and whatsapp_window.far_workspace(11) == "10"
-
-
-def test_whatsapp_closed_while_watching_is_opened_again_after_a_while(monkeypatch):
-    """F376 (owner, 12-11): with "Watch my groups" on, a WhatsApp closed later is opened again out of sight. Not at
-    once (F38), not while it answers from a page (a tab), once in REOPEN_EVERY_S, never while watching is off."""
-    from jarvis.services import whatsapp_window
-
-    opened, clock = [], {"now": 1000.0}
-
-    async def fake_open(conv, page_missing=False):
-        opened.append(page_missing)
-        return "WhatsApp is open on workspace 6, out of sight."
-
-    class Conv:
-        standby, whatsapp = False, type("Link", (), {"connected": True, "no_page": False})()
-
-    monkeypatch.setattr(whatsapp_window, "open_at_start", fake_open)
-    monkeypatch.setattr(whatsapp_window.time, "time", lambda: clock["now"])
-    monkeypatch.setattr(whatsapp_window, "REOPENED", {"at": 0.0, "gone": 0.0})
-    # F384: never quiet hours, whatever the real clock says (the test failed when run after 23:00)
-    monkeypatch.setattr(community, "in_quiet_hours", lambda settings, hour, minute: False)
-    setup_groups()
-    community.set_periodic(True, 5)
-    reopen = lambda: asyncio.run(whatsapp_window.reopen_if_closed(Conv()))  # noqa: E731
-    assert reopen() == ""  # connected and answering from a page (an app or a tab): open
-    Conv.whatsapp.no_page = True  # the last check found no WhatsApp page: closed
-    assert reopen() == "" and opened == []  # found gone just now: not yet (F38)
-    clock["now"] += whatsapp_window.REOPEN_AFTER_S
-    assert reopen().startswith("WhatsApp is open") and opened == [True]
-    assert reopen() == "" and len(opened) == 1  # one try in REOPEN_EVERY_S
-    clock["now"] += whatsapp_window.REOPEN_EVERY_S
-    community.set_periodic(False, 5)
-    assert reopen() == "" and len(opened) == 1  # watching is off: it stays closed
-    community.set_periodic(True, 5)
-    Conv.whatsapp = type("Link", (), {"connected": False, "no_page": False})()  # Chrome closed altogether
-    assert reopen().startswith("WhatsApp is open") and len(opened) == 2
-
-
-def test_switching_watch_my_groups_on_opens_whatsapp_out_of_sight(monkeypatch):
-    """F244: a check by itself never opens WhatsApp, so "Watch my groups" switched on with no window open would
-    never check anything; switching it on opens WhatsApp as at start, and switching it off opens nothing."""
-    from jarvis.ipc import whatsapp_commands
-    from jarvis.services import whatsapp, whatsapp_window
-
-    opened = []
-
-    async def fake_open(conv):
-        opened.append(conv)
-        return "WhatsApp is open on workspace 6, out of sight."
-
-    async def no_watch(enabled):
-        return None
-
-    monkeypatch.setattr(whatsapp_window, "open_at_start", fake_open)
-    monkeypatch.setattr(whatsapp, "watch", no_watch)
-    setup_groups()
-    commands = whatsapp_commands.WhatsAppCommands()
-    commands.conv = "the conversation"
-
-    async def flip(enabled):
-        answer = await commands.cmd_whatsapp_periodic({"enabled": enabled, "minutes": 5}, "cli")
-        await asyncio.sleep(0)  # the open runs in the background
-        return answer
-
-    assert asyncio.run(flip(False)) == {"periodic": {"enabled": False, "minutes": 5}} and opened == []
-    asyncio.run(flip(True))
-    assert opened == ["the conversation"]
-
-
-def test_the_channel_accepts_probe_kinds_and_it_names_no_group():
-    """v1.46 part 0: the probe is a known command and, like probe(), is not tied to one group."""
-    from jarvis.whatsapp import channel
-    assert "probe_kinds" in channel.COMMANDS and "probe_kinds" not in channel.GROUP_COMMANDS
-
-
-def test_digest_covers_groups_of_two_communities_and_standalone():
-    """The digest counts and names groups by name only: it doesn't matter which community, or none, they belong to."""
-    from jarvis.services import whatsapp
-
-    def item(name):
-        return {"category": "fyi", "question": "", "reason": "", "mentions_you": False, "name": name}
-
-    groups = [{"name": n, "new": 2, "sorted": True, "items": [item(n)]}
-              for n in ("Events Team", "Design Team", "Hobby Club")]  # Demo Council, Demo Guild, standalone
-    said = whatsapp.digest(groups)
-    assert said.startswith("6 new messages in 3 groups.") and "3 are updates" in said
-    assert "community" not in said
-
-
-def test_not_found_wording_for_any_chat():
-    """Several communities and standalone groups: the words say "your chats", never "your community's groups"."""
-    settings = {"groups": [{"name": "Events Team", "mode": "read", "community": "Demo Council"},
-                           {"name": "Hobby Club", "mode": "read", "community": ""}]}
-    assert community.not_found(settings, "zzz") == "None of your chats is called zzz."
-    with pytest.raises(community.Outside, match="isn't one of your chats"):
-        community.find_group(settings, "Nope")
-
-
-# ---------- one message to several groups (v1.46 part 5) ----------
-
-class SendLink:
-    """The extension for a broadcast: records each send; a group in `broken` fails like a closed chat."""
-
-    def __init__(self, broken: tuple = ()):
-        self.connected, self.asked, self.broken = True, [], broken
-
-    async def request(self, cmd, args=None, timeout=0, test=False):
-        self.asked.append((cmd, dict(args or {})))
-        if args.get("group") in self.broken:
-            raise RuntimeError("the chat would not open")
-        return {"id": f"true_x_{len(self.asked)}", "status": "sent"}
-
-
-def broadcast(monkeypatch, level, given, broken=(), modes=None, yes=False, more=()):
-    """Run direct() with "groups" at a safety level; returns (text, failed, link, said, gate). Haiku is faked."""
-    from jarvis.actions import whatsapp as wa_actions
-    from jarvis.actions.gate import Gate
     from jarvis.brain import orchestrator
-    from jarvis.core import config
-    from jarvis.services import whatsapp_direct
+    from jarvis.services import whatsapp
+    from jarvis.whatsapp import channel
+
+    setup_groups()
+    events = "𝘌𝘷𝘦𝘯𝘵𝘴 𝘛𝘦𝘢𝘮 • 2026-27"
+    link = FakeLink({events: 2, "Tech Wing": 1}, {"Tech Wing": [message(1, "build done")]})
+    real = link.request
+
+    async def refuse_events(cmd, args=None, timeout=0, test=False):
+        if cmd == "read" and args["group"] == events:
+            link.asked.append((cmd, dict(args)))
+            raise RuntimeError(f"I couldn't make sure there's only one group named {events}")
+        return await real(cmd, args, timeout, test)
 
     async def haiku(system, text):
-        return "We start at 6."
+        return '{"summary": "Build talk.", "items": [{"id": "m1", "category": "fyi"}]}'
+
+    link.request = refuse_events
+    monkeypatch.setattr(orchestrator, "ask_once", haiku)
+    whatsapp.FAILED.clear()
+
+    class Conv:
+        whatsapp = link
+
+    caplog.set_level(logging.INFO, logger="jarvis")
+    said = asyncio.run(whatsapp.check(Conv()))
+    assert ("read", {"group": "Tech Wing", "count": 70}) in [(c, {k: a[k] for k in ("group", "count")})
+                                                            for c, a in link.asked if c == "read"]
+    assert "I couldn't read Events Team" in said
+    assert events in whatsapp.FAILED
+    assert not any(events in r.getMessage() for r in caplog.records)  # logs say "group 1", never the name
+
+    async def in_background():
+        """A check nobody asked for (channel.BACKGROUND, as _in_background sets it)."""
+        channel.BACKGROUND.set(True)
+        return await whatsapp.check(Conv())
+
+    link.asked.clear()
+    asyncio.run(in_background())
+    assert [a["group"] for c, a in link.asked if c == "read"] == ["Tech Wing"]  # the failed group is left out
+    link.asked.clear()
+    asyncio.run(whatsapp.check(Conv()))  # asked by the owner: tried again
+    assert events in [a["group"] for c, a in link.asked if c == "read"]
+
+
+def test_a_check_where_no_group_can_be_read_still_fails(monkeypatch):
+    """F447: when every group with news fails, the check fails with the first reason (said, or logged if periodic)."""
+    from jarvis.services import whatsapp
+
+    setup_groups()
+    link = FakeLink({"Tech Wing": 1}, {})
+    real = link.request
+
+    async def refuse(cmd, args=None, timeout=0, test=False):
+        if cmd == "read":
+            raise RuntimeError("WhatsApp didn't open that group")
+        return await real(cmd, args, timeout, test)
+
+    link.request = refuse
+    whatsapp.FAILED.clear()
+
+    class Conv:
+        whatsapp = link
+
+    with pytest.raises(RuntimeError, match="didn't open that group"):
+        asyncio.run(whatsapp.check(Conv()))
+
+
+def test_a_failed_groups_pause_ends_when_the_extension_connects_again(monkeypatch):
+    """F449 (12-17 14:41): a failed group's 15-minute pause ends when the extension connects again (a reload)."""
+    from jarvis.brain import orchestrator
+    from jarvis.services import whatsapp
+    from jarvis.whatsapp import channel
+
+    setup_groups()
+    link = FakeLink({"Tech Wing": 1}, {"Tech Wing": [message(1, "build done")]})
+    link.connections = 1
+
+    async def haiku(system, text):
+        return '{"summary": "Build talk.", "items": []}'
 
     monkeypatch.setattr(orchestrator, "ask_once", haiku)
-    community.confirm("Demo Council", [{"name": "Events Team"}, {"name": "Tech Wing"}, {"name": "Design Team"},
-                                       {"name": "Demo Council", "announcements": True},
-                                       *({"name": n} for n in more)])
-    for name, mode in (modes or {}).items():
-        community.set_mode(name, mode)
-    config.set_value("safety.level", level)
+    whatsapp.FAILED.clear()
+    whatsapp.FAILED["Tech Wing"] = (time.time(), "it failed", 1)
 
-    async def go():
-        link, said, gate = SendLink(broken), [], Gate()
-        wa_actions.use(link, asyncio.get_running_loop())
+    class Conv:
+        whatsapp = link
 
-        async def countdown(words, quiet=False, shown=False):
-            said.append(words)
-            return True
+    async def in_background():
+        """A check nobody asked for."""
+        channel.BACKGROUND.set(True)
+        return await whatsapp.check(Conv())
 
-        gate.countdown = countdown
-
-        class Conv:
-            pass
-
-        conv = Conv()
-        conv.gate = gate
-        text, failed = await whatsapp_direct.direct(conv, given, [], "claude")
-        if yes:  # the owner's one yes covers every group
-            await gate.answer(None, True, "voice")
-        return text, failed, link, said, gate
-
-    return asyncio.run(go())
-
-
-def test_broadcast_one_question_for_all_groups(monkeypatch):
-    text, failed, link, said, gate = broadcast(monkeypatch, "task", {"groups": "Events Team and Tech Wing",
-                                                                     "text": "we start at 6"})
-    assert "NOT DONE YET" in text and not link.asked and not said
-    assert len(gate.pending) == 1  # one question, never one per group
-    question = next(iter(gate.pending.values())).question
-    assert "Events Team" in question and "Tech Wing" in question and question.count("We start at 6.") == 1
-    # the one yes sends to both
-    text, failed, link, said, gate = broadcast(monkeypatch, "task", {"groups": "Events Team and Tech Wing",
-                                                                     "text": "we start at 6"}, yes=True)
-    assert [a["group"] for _, a in link.asked] == ["Events Team", "Tech Wing"]
-
-
-def test_broadcast_reports_each_group(monkeypatch):
-    text, failed, link, said, gate = broadcast(
-        monkeypatch, "free", {"groups": "Events Team, Tech Wing, Design Team, Hobby Club", "text": "we start at 6"},
-        broken=("Tech Wing",), modes={"Design Team": "off"})
-    assert [a["group"] for _, a in link.asked] == ["Events Team", "Tech Wing"]  # the off group never became an action
-    assert "Sent to Events Team." in text
-    assert "Failed: Tech Wing" in text and "the chat would not open" in text
-    assert "Design Team is switched off" in text and "None of your chats is called Hobby Club" in text
-    assert failed is False  # something went out
-
-
-def test_broadcast_at_free_counts_down_once(monkeypatch):
-    text, failed, link, said, gate = broadcast(monkeypatch, "free", {"groups": "Events Team and Tech Wing",
-                                                                     "text": "we start at 6"})
-    assert len(said) == 1 and "Events Team and Tech Wing" in said[0] and not gate.pending
-    assert len(link.asked) == 2 and "Sent to Events Team, Tech Wing." in text
-
-
-def test_broadcast_with_announcements_group_follows_the_level(monkeypatch):
-    """R6: the announcements group is no special case: at "free" one countdown for the whole batch, no question."""
-    text, failed, link, said, gate = broadcast(monkeypatch, "free", {"groups": "Events Team and Demo Council",
-                                                                     "text": "we start at 6"})
-    assert len(said) == 1 and not gate.pending and len(link.asked) == 2
-
-
-def test_broadcast_with_every_group_refused_submits_nothing(monkeypatch):
-    text, failed, link, said, gate = broadcast(monkeypatch, "free", {"groups": "Design Team and Hobby Club",
-                                                                     "text": "hi"}, modes={"Design Team": "off"})
-    assert failed and text.startswith("NOT SENT") and "Design Team is switched off" in text
-    assert not link.asked and not said and not gate.pending
-
-
-def test_broadcast_targets_names_one_group_once():
-    from jarvis.services import whatsapp_direct
-    community.confirm("Demo Council", [{"name": "Events Team"}, {"name": "Tech Wing"}])
-    found, refused = whatsapp_direct.broadcast_targets({"groups": "events team, Events Team & tech wing"},
-                                                       community.load())
-    assert found == ["Events Team", "Tech Wing"] and refused == []
-
-
-def test_a_group_name_with_and_or_ampersand_stays_whole():
-    from jarvis.services import whatsapp_direct
-    community.confirm("Demo Council", [{"name": "Press & Alumni Core Team"}, {"name": "Tech Wing"},
-                                       {"name": "Events Team"}, {"name": "Press"}])
-    settings = community.load()
-    one = whatsapp_direct.broadcast_targets({"groups": "Press & Alumni Core Team"}, settings)
-    assert one == (["Press & Alumni Core Team"], [])
-    two = whatsapp_direct.broadcast_targets({"groups": "Press & Alumni Core Team and Tech Wing"}, settings)
-    assert two == (["Press & Alumni Core Team", "Tech Wing"], [])
-    split = whatsapp_direct.broadcast_targets({"groups": "Events Team and Tech Wing"}, settings)
-    assert split == (["Events Team", "Tech Wing"], [])
-
-
-def test_broadcast_stop_at_free_sends_nothing(monkeypatch):
-    from jarvis.actions.gate import Gate
-
-    async def stop(self, words, quiet=False, shown=False):
-        return False
-
-    # the countdown the helper installs says yes; make every countdown a "stop"
-    orig = Gate.submit_all
-
-    async def stopped(self, actions, question, reason, said=""):
-        self.countdown = lambda *a, **k: stop(self, *a)
-        return await orig(self, actions, question, reason, said)
-
-    monkeypatch.setattr(Gate, "submit_all", stopped)
-    text, failed, link, said, gate = broadcast(monkeypatch, "free", {"groups": "Events Team and Tech Wing",
-                                                                     "text": "we start at 6"})
-    assert text.startswith("NOT SENT") and "stop" in text and not link.asked and failed is False
-
-
-def test_broadcast_denied_outcome_is_told_not_claimed_sent(monkeypatch):
-    from jarvis.actions.gate import Gate, Outcome
-
-    async def denied(self, actions, question, reason, said=""):
-        return [Outcome("denied", "I won't do that: test.", kind="whatsapp.send")]
-
-    monkeypatch.setattr(Gate, "submit_all", denied)
-    text, failed, link, said, gate = broadcast(monkeypatch, "free", {"groups": "Events Team and Tech Wing",
-                                                                     "text": "hi"})
-    assert text.startswith("denied") and "Sent to" not in text and failed and not link.asked
-
-
-def test_broadcast_ambiguous_name_is_refused_by_name_and_the_rest_go(monkeypatch):
-    text, failed, link, said, gate = broadcast(monkeypatch, "free", {"groups": "design and Tech Wing",
-                                                                     "text": "we start at 6"}, more=("Design Crew",))
-    assert "design could be Design Team or Design Crew" in text and "Sent to Tech Wing." in text
-    assert [a["group"] for _, a in link.asked] == ["Tech Wing"]
+    with pytest.raises(RuntimeError):  # same connection: still paused, nothing else to read
+        asyncio.run(in_background())
+    link.connections = 2  # the extension reconnected
+    asyncio.run(in_background())
+    assert "Tech Wing" not in whatsapp.FAILED and any(c == "read" for c, _ in link.asked)

@@ -6,6 +6,196 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER, A FRIEND'S MAC AND THE LOG, 2026-12-16 TO 2026-12-17 (second round)
+
+The owner, 2026-12-17: replies only to the last 48 hours; one way of texting learned for all of WhatsApp; "close all
+the apps except …" closed everything; on a friend's Mac "close all the apps" found nothing; "close YouTube" and the
+YouTube tab. Read from `jarvis.log` and `turns.jsonl` for 2026-12-16 and 2026-12-17.
+
+### F449 — One group still failed "I couldn't make sure …" now and then after F447 · fixed 2026-12-17
+- **Seen:** 2026-12-17 15:26, one group (WhatsApp out of sight, no screen frames); read fine twice by hand a minute
+  later. Also 14:41 to 14:51: after the fix was loaded, checks by themselves still left 15 groups out for the rest of
+  their 15-minute pause.
+- **Cause:** the wait trusted its timers to fire on time; Chrome can hold the timers of a window you can't see until
+  both the 1.5 s quiet timer and the 12 s limit fire together, and the limit won. The pause outlived a reload.
+- **What changed:** every judgement goes by the clock: when the limit fires it first looks whether the results have
+  been steady long enough. A refusal says why ("no results showed", "the results kept changing"). A pause ends when
+  the extension connects again (`Channel.connections`).
+- **Test:** `test_timers_held_back_by_chrome_still_settle` (test_whatsapp_chats_page),
+  `test_a_failed_groups_pause_ends_when_the_extension_connects_again` (test_whatsapp_flows).
+
+### F450 — Replies were offered for messages days old · fixed 2026-12-17
+- **Seen:** the owner, 12-17: Jarvis should never answer a message older than 48 hours; such a reply is out of place.
+  Only automatic replies had an age limit (6 h); drafts, offers and "needs you" came from any unread message, and an
+  item held for the round-up could be offered days later.
+- **What changed (D317):** `REPLY_WINDOW_HOURS = 48` (`actions/whatsapp.py in_reply_window`): a sorted item whose
+  message is older is dropped (no draft, offer, automatic reply or "needs you"), and so is a held one that grew older;
+  the message stays in the group's summary.
+- **Test:** `test_messages_older_than_48_hours_get_no_reply_of_any_kind` (test_whatsapp_settle). The tests' made-up
+  messages are dated today now (they were 16/11/2026).
+
+### F451 — How the owner texts: a written summary, learned in every chat and used in all · fixed 2026-12-17
+- **Seen:** the owner, 12-17: Jarvis should keep a summary of how they text and use what it learns in one chat in
+  the others. Every group's messages already went into one pool, but a reply's examples came from the same group
+  first, and the style was only measured (capitals, dots, emojis), never described.
+- **What changed (D317):** examples are picked by language only, from every group; Claude Haiku writes 5 to 8 lines on
+  how the owner texts (tone, greetings, how they agree and decline, phrases) from their newest 200 messages once 30
+  are kept, again after every 50 new ones, in the background after a check; style only, never facts (the messages go
+  in as untrusted data). It goes into every reply's request, shows as *How you text* in Settings › WhatsApp with
+  Forget, in `python run.py style show`, and is forgotten with the messages. A failure keeps the old one.
+- **Test:** `test_examples_come_from_every_group_not_the_same_one_first`,
+  `test_a_written_summary_of_how_the_owner_texts_goes_with_every_reply` (test_whatsapp_compose).
+
+### F452 — "Close all the apps except the app in workspace 2" closed that app too · fixed 2026-12-17
+- **Seen:** 2026-12-16 01:11 (rule `windows.close_all`, keep = "the app in workspace 2"): every app closed.
+- **Cause:** each exception was looked up as an app's name; one that wasn't was dropped without a word.
+- **What changed (D318):** an exception may name an app, a workspace ("workspace 2", "the apps on workspace two") or
+  the window in front ("this app"); words that are none of these stop the whole close before anything is asked
+  ("I don't know which app … is, so I closed nothing"). The read-back says what stays open.
+- **Test:** `test_an_exception_can_be_a_workspace_this_app_or_an_app`, `test_an_exception_that_names_nothing_closes_nothing`,
+  `test_the_read_back_says_what_stays_open` (test_close_apps).
+
+### F453 — On a Mac "close all the apps" found nothing to close · fixed 2026-12-17 (checked with a stand-in Mac only)
+- **Seen:** a friend's Mac, 12-17: apps closed with their red button keep running in the Dock with no window, and
+  Jarvis said there was nothing to close. "Close X" for such an app said it isn't open.
+- **Cause:** closing everything looked at windows only; on a Mac a window going is not its app quitting.
+- **What changed (D318):** on a Mac, close everything also quits every app open in the Dock (`apps.quit_dock_apps`,
+  from `desktop.running_apps`), except one that keeps a window (an exception, a Claude Code terminal), one named in the
+  exceptions, Finder (F388) and the Claude app (F133); the read-back names them. "Close X" quits an app that runs
+  with no window. Linux is unchanged.
+- **Test:** `test_close_everything_on_a_mac_quits_the_apps_left_in_the_dock`,
+  `test_except_chrome_on_a_mac_keeps_chrome_running`, `test_close_an_app_with_no_window_on_a_mac_quits_it`,
+  `test_linux_has_no_dock_to_quit` (test_close_apps). To check on a real Mac.
+
+### F454 — YouTube: "switch to YouTube tab" failed, "close YouTube" closed YouTube Music too · fixed 2026-12-17
+- **Seen:** 2026-12-16 21:15 "Switch to YouTube tab": *"several tabs match: 'YouTube Music'; 'Relaxing music …'. Which
+  one?"* (the hover bot's crash animation); 21:16 "Close YouTube" closed every YouTube tab, YouTube Music's too;
+  "close the YouTube tab" matched no rule.
+- **What changed:** a site is the site itself or its www./m. address, never another part of it (`on_site`); words that
+  name a web app pick the tabs on its own site when several match; *"close the YouTube tab(s)"* is a rule that closes
+  that web app's tabs in Chrome (`app.close` with `tabs`), even with its app window open.
+- **Test:** `test_youtube_means_youtube_not_youtube_music`, `test_close_the_youtube_tab_is_a_rule_for_its_tabs`,
+  `test_switch_to_the_youtube_tab_picks_youtube_over_youtube_music` (test_close_apps).
+
+### F455 — "What's the temperature right now in Delhi" opened a search instead of answering · fixed 2026-12-17
+- **Seen:** 2026-12-16 21:12: *"I can't read live weather directly, sir, so I've opened a Google search"*.
+- **What changed:** a rule (`web_rules._weather`) and the action `weather.now` (`actions/research.py`): Open-Meteo, no
+  key, only the city's name is sent; the last city asked is remembered.
+- **Test:** `test_the_temperature_is_said_not_searched` (test_close_apps).
+
+### F456 — "Close all the apps" said ok and left every minimized app open · fixed 2026-12-17 (stand-in Mac only)
+- **Seen:** a friend's Mac report, 12-17 (B1, B2): after close-all the minimized apps were still in the Dock.
+- **Cause:** close everything listed only the windows on screen; a minimized window was never closed or counted.
+- **What changed:** close everything also takes minimized windows: on Linux the windows on Jarvis's own minimized
+  workspace (Omarchy's scratchpad and a Claude app window hidden on purpose, F133, are left alone); on a Mac Finder's
+  minimized windows too (every other app is quit, F453). A minimized Mac window is brought back before its close
+  button is pressed. The spoken plan counts them.
+- **Test:** `test_close_everything_counts_minimized_windows_but_not_the_scratchpad`,
+  `test_on_a_mac_finders_minimized_windows_are_closed_too`,
+  `test_a_minimized_mac_window_is_brought_back_before_its_close_button` (test_close_apps).
+
+### F457 — "Quit all the apps on my computer" went to Claude · fixed 2026-12-17
+- **Seen:** a friend's Mac report, 12-17: slower, and not the same plan as "close all the apps".
+- **What changed:** the close-everything rule also takes "quit" and "exit", and the words may end in "computer",
+  "laptop", "mac", "pc", "system" or "desktop".
+- **Test:** `test_quit_all_the_apps_is_the_same_instant_rule` (test_close_apps).
+
+### F458 — A few misheard words ran as a request ("Create all apps.") · fixed 2026-12-17
+- **Seen:** a friend's Mac report, 12-17 (B4): "Create all apps." heard at 0.61 (meant "quit all the apps") and
+  "greet our labs" at 0.69 went to Claude as requests.
+- **Cause:** the "Did you say …?" check covered rule words only (F43, F143); words no rule knew went to the brain
+  however unsure the hearing was.
+- **What changed:** spoken, at most 5 words, no rule knows them, heard under 0.70: Jarvis asks *"Did you say: …?"*
+  first and a yes runs them (`controls.short_unsure`). The question drops the end dot ("apps?", not "apps.?").
+  Forcing the transcription to English (the report's idea) was not done: the owner speaks Hindi and Hinglish too.
+- **Test:** `test_a_few_unsure_words_no_rule_knows_are_asked_about_first` (test_conversation_live).
+
+### F459 — Close everything ran during a Meet call · fixed 2026-12-17 (D320)
+- **Seen:** a friend's Mac report, 12-17 (B6): at "free" the countdown ran out during a call and the call's window
+  closed.
+- **What changed (D320):** while another app records from the microphone (a call, most likely), close everything
+  asks yes or no at every safety level instead of counting down (`policy.CALL_ASKS`, `policy.in_call`). When that
+  can't be told, nothing changes.
+- **Test:** `test_close_everything_during_a_call_asks_instead_of_counting_down` (test_close_apps).
+
+### F460 — The first voice turn blocked the event loop for 100 to 200 ms · fixed 2026-12-17
+- **Seen:** a friend's Mac report, 12-17 (B7, 54 to 126 ms) and the owner's log (214 ms at 15:15).
+- **Cause:** the memory model (MiniLM) loaded on first use, inside the first voice turn, on the main loop.
+- **What changed:** `embed.warm()` loads it in a background thread when Jarvis starts (main.py).
+- **Test:** `test_warm_loads_the_model_once_and_never_raises`,
+  `test_the_daemon_loads_the_memory_model_off_the_main_loop` (test_memory).
+
+### Checked, no change needed
+- The rest of the friend's Mac report: "Open Claude Code" failing with "uwsm-app isn't installed" (B3) was fixed by
+  F422 and the "Tailscale is not running" line every minute (B8) by F443, both in 0.1.45; that Mac ran 0.1.44 and
+  needs to update. Closing one app (B5) is checked on a Mac, minimized windows included.
+- A friend's Mac showed the owner's community name on the WhatsApp page: it is in no file of the repository or its
+  history (binary files too), and the defaults have no community; that Mac's own settings file held it (its limits were
+  the defaults, so it was set there).
+
+## FROM THE OWNER AND THE LOG, 2026-12-14 TO 2026-12-17 (WhatsApp checks stuck on one group)
+
+The owner, 2026-12-17: WhatsApp is not checked by itself, and it only ever searches one group. Read from
+`jarvis.log` for 2026-12-14 19:00 to 2026-12-17 14:26 and checked on the real WhatsApp page with the new
+`--probe-search` (counts only).
+
+### F447 — Every WhatsApp check stopped at one group with "I couldn't make sure there's only one group named …" · fixed 2026-12-17
+- **Seen:** 2026-12-17 14:16 to 14:26, every check by itself (about every 90 s): *"I couldn't check WhatsApp: I
+  couldn't make sure there's only one group named Tech Wing • 2026-27."*; from 14:23 the same for Design Team • 2026-27.
+  No group was read. The owner saw WhatsApp's search box holding the same group's name again and again. The log line
+  held the group's name (logs name groups by number).
+- **Cause (three parts):** (1) the twin check (I3, v1.46 part 2) typed the name in WhatsApp's search and waited until
+  the results had "taken over", meaning no row of the chat list was left. The probe showed that on the real page the
+  results are drawn IN the chat list (it never empties, and its row elements are reused), under section headers
+  ("Chats", "Messages"); the messages the search finds are rows titled with their CHAT's name (test id
+  `chatlist-message-<id>`), so even a settled count would have seen 6 "twins". The wait never ended and every open
+  was refused. The fake test page drew the results outside the list, as had been guessed. (2) `check()` read the
+  groups with news one after another and one refusal ended the whole check, so the group at the top of the list
+  (the newest news) failed every time and no other group was read. (3) The extension ran commands at the same time:
+  the probe and a check by itself typed in the same search box (seen during the probe).
+- **What changed (D316):** the search's results are recognised by their section header; message rows and headers are
+  never counted or clicked (`isChatRow`, `SELECTORS.chatRowMessageHit`); the count waits until the results' NAMES have
+  stayed the same for 1.5 s (a busy list's previews and times may change), driven by page changes like `until()` and
+  not by a chain of timers (Chrome slows a hidden window's chained timers to one a minute), up to 12 s. After the
+  count the row is found again before the click (reused elements). Mute, pin and archive's "is it in the list"
+  check (`listRow`) finds nothing while the search shows, since its rows are results. A group whose read fails no longer stops a check:
+  the others are read, the answer says which one couldn't be, and checks by itself leave it out for 15 minutes
+  (`whatsapp.FAILED`, memory only); a check where no group could be read still fails with the first reason. The
+  extension runs page commands one at a time; a command that would change a chat and waited over 10 s is refused,
+  never run late. The periodic failure line names groups by number. New `usertests/whatsapp.py --probe-search N`.
+  Checked on the real page after the change: the three groups that failed open and are read in about 4.3 s.
+- **Test:** `test_results_in_the_list_with_message_rows_open_the_group_and_never_a_message`,
+  `test_a_busy_list_still_settles`, `test_two_commands_sent_at_once_run_one_after_the_other`,
+  `test_results_that_never_draw_refuse_on_both_paths` (test_whatsapp_chats_page; the fake page now draws the results
+  as the real one does), `test_one_group_that_wont_open_doesnt_stop_the_check_and_is_left_out_for_a_while`,
+  `test_a_check_where_no_group_can_be_read_still_fails` (test_whatsapp_flows);
+  `test_a_row_not_drawn_in_the_list_is_never_confidently_done` (test_whatsapp_housekeeping_page) failed with the
+  real page's results until `listRow` changed.
+
+### F448 — "Find groups" said "WhatsApp's Groups filter isn't there" · fixed 2026-12-17
+- **Seen:** 2026-12-16 13:18 (`whatsapp_chats` from the CLI) and again live 2026-12-17: the standalone groups were
+  never listed.
+- **Cause:** the filter was matched by its exact words, and WhatsApp's chip reads "Groups 3" while three groups have
+  unread messages (the probe's new `filters` part: "unread+n", "groups+n", "communities+n").
+- **What changed:** a count after the word is taken off before the exact match (`filterWords`); the owner's own list
+  "Groups of friends" is still never taken for it. Checked live: `--chats` lists the groups again.
+- **Test:** `test_the_groups_filter_is_found_with_its_unread_count_but_never_an_own_list` (test_whatsapp_chats_page).
+
+### Checked, no change needed
+- Watch my groups was switched off from the web UI on 2026-12-15 at 18:40, 23 s after a digest was said, and stayed
+  off until 2026-12-17 14:13: the switch changes only when it is clicked (no code path turns it off). That is why
+  nothing was checked by itself for two days.
+- `command whatsapp_probe_kinds from cli failed: unknown command probe_kinds` (12-15 23:36): the extension in Chrome
+  was older than the CLI; after its reload a minute later the command exists.
+- The extension disconnecting and connecting several times within seconds (12-15 23:36 to 23:51, 12-16 17:45): the
+  extension being reloaded while it was worked on; each reload reconnects.
+- "WhatsApp read: the chat stayed open: a WhatsApp window is open (its buttons: …)" (12-15 15:14): a file viewer was
+  open over the chat; the read worked and the chat was left as found, as designed.
+- "WhatsApp isn't drawn now" (12-17 14:14): the first check 25 s after WhatsApp was opened out of sight; the next ones
+  got past it.
+- "event loop was blocked for 50 to 174 ms" (about 25 times) and "Groq Whisper slow" (4 times): under the thresholds
+  that matter (F92) and a slow network; the cloud's text was used.
+
 ## FROM THE OWNER AND THE LOG, 2026-12-15 15:08-15:09 (opening the laptop: WhatsApp's ready reply)
 
 ### F445 — "Send all" at "free" asked a second yes-or-no, and the offer never said what the reply was · fixed 2026-12-15
@@ -26,6 +216,17 @@ Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.json
 - **Test:** `test_at_free_send_all_goes_out_after_one_line_not_a_second_question`,
   `test_at_free_a_yes_to_a_quoted_draft_sends_it_and_stop_keeps_it`, `test_at_free_many_drafts_are_said_in_the_one_line`
   (test_whatsapp_modes), `test_submit_all_counts_down_once_at_free_and_asks_once_otherwise` (test_actions).
+
+## FOUND BY THE v1.46 FINAL REVIEW, 2026-12-16
+
+### F446 — Four older test files are over the 600-line limit · deferred 2026-12-16
+- **Seen:** `tests/test_browser.py` (916), `tests/test_conversation.py` (679), `tests/test_hands.py` (645) and
+  `tests/test_reader.py` (601) are over AGENTS.md §2's limit; `tests/test_layering.py` scans only `jarvis/`, so nothing
+  catches test, usertest, extension, phone or web files. They were over before v1.46 and that step did not touch them
+  (the WhatsApp test files it grew were split by feature in the final-review fixes). `mobile/lib/settings.dart` (684,
+  679 before v1.46) is the same kind.
+- **Planned fix:** split each by feature, and extend the layering test's size scan to `tests/` and `usertests/`.
+- **Deferred because:** unrelated to WhatsApp, and a size scan would fail until all of them are split.
 
 ## FROM THE OWNER AND THE LOG, 2026-12-14 21:36-21:48 (the briefing at night) and the log of 12-01 to 12-14
 

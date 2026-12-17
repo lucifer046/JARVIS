@@ -12,9 +12,11 @@ and housekeeping on a chat row.
                      archive or mark read a confirmed group (on=False: unmute, unpin, unarchive, mark unread). `change`
                      for all four: they rearrange only the owner's own list, but the extension opens the group first to
                      check it is a group, which marks its messages read (others can see that), so they follow the
-                     safety level like any other `change` action. Each has an undo (the opposite). A group that is in
-                     read, draft or auto mode is never archived (the list scan doesn't see archived chats, so the
-                     checks would stop silently): "Switch Events Team off first: I can't check an archived group".
+                     safety level like any other `change` action. Each has an undo (the opposite). A community group
+                     may be archived in any mode (checks look in Archived for it, D315: it is then noted as archived); a
+                     group in no community that is in read, draft or auto mode is not (checks don't look there, so they
+                     would stop silently): "Switch Study Circle off first: I don't check archived groups outside a
+                     community".
                      The boundary is the confirmed list, any mode (a switched-off group is how one is archived and
                      brought back), checked here and by the channel and the extension.
 
@@ -23,6 +25,7 @@ call time, because that module imports this one. The extension finds the message
 uses (`reply_to`) identifies it here (`message`). What was reacted to today is kept in memory only (`REACTED`).
 """
 
+import asyncio
 import time
 
 from jarvis.actions.registry import Spec, register
@@ -146,10 +149,14 @@ def _hours_of(args: dict) -> int:
 
 
 def _may_archive(group: str) -> None:
-    """Raises unless the group is switched off: the chat list scan doesn't see archived chats, so archiving a group
-    that is read, drafted or answered would stop its checks without a word."""
-    if community.find_group(community.load(), group)["mode"] != "off":
-        raise ValueError(f"Switch {community.spoken_name(group)} off first: I can't check an archived group")
+    """Raises unless archiving is safe for the checks (D315): a community group is looked for in Archived, so it may be
+    archived in any mode; a group in no community is not, so archiving one that is read, drafted or answered would stop
+    its checks without a word: it has to be switched off first."""
+    found = community.find_group(community.load(), group)
+    if found["community"] or found["mode"] == "off":
+        return
+    raise ValueError(f"Switch {community.spoken_name(group)} off first: I don't check archived groups outside a "
+                     "community")
 
 
 def _check_chat(kind: str, args: dict) -> None:
@@ -181,10 +188,24 @@ def _run_chat(kind: str, args: dict) -> str:
     word, group = _do_of(kind, args), str(args["group"])
     request = {"group": group, "do": word, **({"hours": _hours_of(args)} if word == "mute" else {})}
     reply = wa_actions._ask("chat", request, CHAT_TIMEOUT_S) or {}
+    if word in ("archive", "unarchive"):
+        _note_archived(group, word == "archive")
     logger.info("whatsapp %s: %s", community.label(community.load(), group), DONE_WORDS[word])
     said = f"{community.spoken_name(group)} {DONE_WORDS[word]}."
     # the row wasn't drawn in WhatsApp's list, so the change could not be seen: said, never a confident "done"
     return said if reply.get("confirmed", True) else said[:-1] + ", but I couldn't confirm it on WhatsApp's list."
+
+
+def _note_archived(group: str, archived: bool) -> None:
+    """D315: remember that this community group is now in Archived (or not), and tell the extension, so a later send
+    puts it back there. A group in no community is never remembered as archived."""
+    from jarvis.actions import whatsapp as wa_actions
+
+    if not community.set_archived({group: archived}):
+        return
+    channel, loop = wa_actions._LINK.get("channel"), wa_actions._LINK.get("loop")
+    if channel is not None and loop is not None:
+        asyncio.run_coroutine_threadsafe(channel.send_allowed(), loop)
 
 
 def _undo_chat(kind: str, args: dict, _saved) -> None:
@@ -200,6 +221,8 @@ def _undo_chat(kind: str, args: dict, _saved) -> None:
     if word == "mute":  # undoing an unmute: muted again for the usual 8 hours (the earlier length isn't known)
         request["hours"] = 8
     wa_actions._ask("chat", request, CHAT_TIMEOUT_S)
+    if word in ("archive", "unarchive"):
+        _note_archived(str(args["group"]), word == "archive")
 
 
 def _register_chat(kind: str, title: str) -> None:

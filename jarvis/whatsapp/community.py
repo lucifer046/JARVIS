@@ -30,7 +30,8 @@ PEOPLE_RULES = ("ask", "draft", "skip")
 # the owner's answers (whatsapp.md §15, D103); each one can be changed in the web UI
 DEFAULTS = {
     "communities": [],              # the names as the owner typed or picked them (D312: several are allowed)
-    # [{name, mode, announcements, community}] confirmed by the owner; community "" = a standalone group
+    # [{name, mode, announcements, community, archived}] confirmed by the owner; community "" = a standalone group;
+    # archived (D315): the group sits in WhatsApp's Archived folder (found there, kept there; community groups only)
     "groups": [],
     "context_messages": 70,         # unread + earlier messages read per group, at most this many
     "day_start_hour": 6,            # F9 (D125): a check before this hour also reads yesterday's messages
@@ -51,6 +52,7 @@ DEFAULTS = {
     },
     "people": [],                   # D314: [{name, rule}], a rule per person (was always_ask_people)
     "read_media": False,            # D313: voice notes (Groq), pictures, PDFs (Claude) are read; off: none
+    "join_send": False,             # D319: a join-in goes out by itself (True) or is only suggested first (False)
     "test_chat": "",                # the owner's own chat for trying sends (usertest only; never a check or a reply)
 }
 HEADER = """# Jarvis WhatsApp assistant: your private settings (whatsapp.md §5). Never commit this file.
@@ -92,7 +94,9 @@ def load() -> dict:
     settings["communities"] = [str(c) for c in settings["communities"] if c]
     settings["groups"] = [{"name": str(g.get("name", "")), "mode": g.get("mode") if g.get("mode") in MODES else "read",
                            "announcements": bool(g.get("announcements", False)),
-                           "community": str(g.get("community", old))}  # an old group belongs to the old community
+                           "community": str(g.get("community", old)),  # an old group belongs to the old community
+                           "archived": bool(g.get("archived", False)),
+                           "join": bool(g.get("join", False))}  # D319: Jarvis may join its conversations (auto only)
                           for g in settings["groups"] if isinstance(g, dict) and g.get("name")]
     # D314: the old `always_ask_people = [names]` becomes rule "ask" (and is never written again)
     settings["people"] = _people_of(settings["people"], saved_old if file.exists() else [])
@@ -133,7 +137,9 @@ def save(settings: dict) -> None:
             for group in value:
                 table.append(tomlkit.item({"name": group["name"], "mode": group["mode"],
                                            "announcements": bool(group.get("announcements", False)),
-                                           "community": group.get("community", "")}))
+                                           "community": group.get("community", ""),
+                                           "archived": bool(group.get("archived", False)),
+                                           "join": bool(group.get("join", False))}))
             doc[name] = table
         else:
             doc[name] = value
@@ -215,13 +221,17 @@ def confirm(name: str, groups: list[dict]) -> dict:
     settings = load()
     names = [g["name"] for g in groups]
     _refuse_duplicates(settings, names, name)
-    before = {g["name"]: g["mode"] for g in settings["groups"] if g["community"] == name}
+    before = {g["name"]: g for g in settings["groups"] if g["community"] == name}
     if name not in settings["communities"]:
         settings["communities"].append(name)
     others = [g for g in settings["groups"] if g["community"] != name]
-    settings["groups"] = others + [{"name": g["name"], "mode": before.get(g["name"], "read"),
-                                    "announcements": bool(g.get("announcements", False)),
-                                    "community": name} for g in groups]
+    settings["groups"] = others + [{"name": g["name"], "mode": before.get(g["name"], {}).get("mode", "read"),
+                                    "announcements": bool(g.get("announcements", False)), "community": name,
+                                    # D315: what the scan the chooser shows saw; a group not known to be in Archived is
+                                    # not (a stale flag would make Jarvis archive a group the owner took out)
+                                    "archived": bool(g.get("archived", False)),
+                                    "join": bool(before.get(g["name"], {}).get("join", False))}
+                                   for g in groups]
     save(settings)
     return settings
 
@@ -236,9 +246,33 @@ def add_groups(groups: list[dict]) -> dict:
     for group in groups:
         if group["name"] not in have:
             settings["groups"].append({"name": group["name"], "mode": "read",
-                                       "announcements": bool(group.get("announcements", False)), "community": ""})
+                                       "announcements": bool(group.get("announcements", False)), "community": "",
+                                       "archived": False, "join": False})  # never looked for in Archived
     save(settings)
     return settings
+
+
+def set_archived(places: dict[str, bool]) -> bool:
+    """D315: note where confirmed community groups were seen in the last full check ({name: in Archived or not}).
+    A group in no community never counts as archived (checks don't look there). Saves only when something changed;
+    returns whether it did (the extension is told then)."""
+    settings = load()
+    changed = False
+    for group in settings["groups"]:
+        now = bool(places.get(group["name"], group["archived"])) and bool(group["community"])
+        if group["name"] in places and now != group["archived"]:
+            group["archived"], changed = now, True
+    if changed:
+        save(settings)
+    return changed
+
+
+def only_community_archived(settings: dict, counts: list[dict]) -> list[dict]:
+    """The one Rule-1 filter for unread results (D315): a result marked archived is kept only when its group is a
+    confirmed community group that is on; nothing in no community is ever read from Archived, whatever the extension
+    said. Used by the channel for every `unread` answer, so every caller gets it."""
+    inside = {g["name"] for g in settings["groups"] if g["community"] and g["mode"] != "off"}
+    return [c for c in counts if not c.get("archived") or c.get("group") in inside]
 
 
 def remove_group(name: str) -> dict:
@@ -382,7 +416,22 @@ def set_mode(name: str, mode: str) -> dict:
     if mode not in MODES:
         raise ValueError(f"mode must be one of {', '.join(MODES)}")
     settings = load()
-    find_group(settings, name)["mode"] = mode
+    group = find_group(settings, name)
+    group["mode"] = mode
+    if mode != "auto":  # D319: joining in is part of Auto; leaving Auto ends it
+        group["join"] = False
+    save(settings)
+    return settings
+
+
+def set_join(name: str, on: bool) -> dict:
+    """D319: let Jarvis join one group's conversations, or not (the owner only). Only an Auto group, never the
+    announcements group: a join-in is an everyday reply sent in the owner's name. Returns the saved settings."""
+    settings = load()
+    group = find_group(settings, name)
+    if on and (group["mode"] != "auto" or group["announcements"]):
+        raise ValueError("Join in works only in a group set to Auto")
+    group["join"] = bool(on)
     save(settings)
     return settings
 
@@ -416,9 +465,9 @@ def set_limits(changes: dict) -> dict:
             if isinstance(value, bool) or not isinstance(value, int) or not 50 <= value <= 100:
                 raise ValueError("context_messages must be a number from 50 to 100")
             settings[name] = value
-        elif name == "read_media":
+        elif name in ("read_media", "join_send"):
             if not isinstance(value, bool):
-                raise ValueError("read_media must be true or false")
+                raise ValueError(f"{name} must be true or false")
             settings[name] = value
         elif name == "day_start_hour":
             if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 12:

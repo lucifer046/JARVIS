@@ -15,7 +15,7 @@
       <p>The right profile every time; acts on any site step by step; quick skills for YouTube, Gmail, Calendar and Meet.</p>
       <p class="try">"open github.com in work profile"</p></article>
     <article class="panel feat"><span class="n">04</span><h3>Minds WhatsApp</h3>
-      <p>Reads the groups of your communities and the other groups you choose, tells you what needs you, and writes replies the way you text, sent only after your yes, to one group, several at once, or later at a time you set. It can react with an emoji, mute, pin or archive a group, tell you who hasn't answered a poll, and, if you switch it on, read voice notes and pictures. From the phone you can send or skip the replies it has ready and cancel a send you scheduled, with your fingerprint.</p>
+      <p>Reads the groups of your communities (also the ones you keep archived, which stay archived) and the other groups you choose, tells you what needs you, and writes replies the way you text (learned in every group, never to a message older than two days), keeps a rule for each person (always ask, draft only, or leave out), notes what your groups decide, and sends only after your yes, to one group, several at once, or later at a time you set. If you let it, it joins light conversations now and then (and tells you when politics, religion or money comes up). It can react with an emoji, mute, pin or archive a group, tell you who hasn't answered a poll, and, if you switch it on, read voice notes and pictures. From the phone you can send or skip the replies it has ready and cancel a send you scheduled, with your fingerprint.</p>
       <p class="try">"check my WhatsApp"</p></article>
     <article class="panel feat"><span class="n">05</span><h3>Answers hard questions</h3>
       <p>Claude works them out; the full answer opens in a reader with formulas, code and tables, and you can ask on.</p>
@@ -51,6 +51,7 @@
   <div class="grid two rules">
     <div class="panel"><div class="panel-head"><span>Always asks</span><span class="tag warn">every level</span></div>
       <ul><li>Deleting or moving your files</li><li>Clicks that spend money</li>
+        <li>Closing everything while you are in a call</li>
         <li>A spoken yes while music or a video plays: press Super+Y instead</li></ul></div>
     <div class="panel"><div class="panel-head"><span>Never done</span><span class="tag alert">refused</span></div>
       <ul><li>Deleting system files</li><li>Killing processes</li><li>sudo</li><li>Buying anything</li></ul></div>
@@ -70,6 +71,7 @@
       <ul><li>Your voice while you talk, to AssemblyAI and Groq</li>
         <li>Requests the instant rules can't handle, to Claude</li>
         <li>A picture of your screen, only when you allow it</li>
+        <li>A city's name when you ask for its weather, to Open-Meteo</li>
         <li>Voice notes and pictures of your WhatsApp groups, only if you switch that on (a voice note is played to fetch it, which its sender sees)</li></ul></div>
     <div class="panel"><div class="panel-head"><span>Stays local</span><span class="tag">on your PC</span></div>
       <ul><li>The instant rules, the voice and reading the screen</li>

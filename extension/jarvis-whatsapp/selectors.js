@@ -17,6 +17,10 @@ const SELECTORS = {
   chatRow: "[data-testid='chat-list'] [role='row']",
   chatRowClick: "[data-testid='cell-frame-container']",
   chatRowTitle: "[data-testid='cell-frame-title']",
+  // F447 (probed on the real page 2026-12-17): the search's results are drawn in the chat list itself: section headers
+  // ("Chats", "Messages": rows with no cell-frame-title) and, under "Messages", one row per message found, which holds
+  // this test id and is titled with its CHAT's name. Such a row is never a chat: it is never counted or clicked
+  chatRowMessageHit: "[data-testid^='chatlist-message-']",
   chatRowUnread: "[data-testid='icon-unread-count']",
   chatRowTime: "[data-testid='chat-list-timestamp']",
   chatRowCommunity: "[data-testid='subgroup-identity']",
@@ -28,6 +32,7 @@ const SELECTORS = {
   chatFilter: "[data-testid='filter-button']",
   // the search box above the chat list (a plain input now, not an editable div)
   search: "[data-testid='chat-list-search-container'] input",
+  searchContainer: "[data-testid='chat-list-search-container']",
   // logged out: WhatsApp shows a QR code to link this browser (not checked: the owner is logged in)
   loginQr: "canvas[aria-label*='QR' i], div[data-ref] canvas",
   // the open chat
@@ -95,6 +100,24 @@ const SELECTORS = {
     "[data-icon='down']",
   rowMuted: "[data-icon='muted'], [data-testid='icon-muted'], [data-icon='muted-refreshed']",
   rowPinned: "[data-icon='pinned'], [data-icon='pinned2'], [data-testid='icon-pinned'], [data-icon='pinned-refreshed']",
+  // v1.46 part 15 (Archived, D315). SEEN on the real page 2026-12-16 (`--probe-archived`, three times): the entry is a
+  // button with the test id below (it shows a number); Archived opens as a DRAWER laid over the main list, whose own
+  // header (`chatlist-header`) and filter chips stay drawn underneath ("chips drawn" proves nothing); the drawer is a
+  // <header> whose <h2> says only "Archived" and, in it, a button labelled "Back" (icon word ic-arrow-back). That header
+  // and its Back button are ALWAYS in the page, also while the folder is closed (third probe): "open" is a hit test (the
+  // h2 on top, archive.js archivedShown), never "found in the page". NOT yet confirmed: the drawer covering the chips
+  // once it has slid in, isolating its panel, the hidden window (the 0.1.65 probe reports them). The older guesses stay
+  // as harmless fallbacks.
+  archivedEntry: "[data-testid='chatlist-panel-archived-button'], [data-testid='archived-entry'], " +
+    "[data-testid='chat-list-archived'], [data-testid='archived-chats']",
+  archivedHeading: "header h2, [data-testid='archived-header'], [role='heading']",  // looked at by its words, inside a <header>
+  archivedBack: "button[aria-label='Back'], [data-testid='archived-back'], [data-icon='back'], [data-icon='arrow-back']",
+  // The open Archived folder's own panel and rows, checked on the real page 2026-12-17 (the fifth probe, 0.1.67): the
+  // panel is a div with test id archived-drawer around the header; its list is archived-chatlist, and each chat is a
+  // listitem (test id list-item-N) holding the same cell frame as a main row. Not the main list's chat-list rows.
+  archivedPanel: "[data-testid='archived-drawer']",
+  archivedRow: "[data-testid='archived-chatlist'] [role='listitem']",
+  mainHeader: "[data-testid='chatlist-header']",  // the main list's header: never inside the Archived drawer
   // v1.46 part 11 (voice notes, pictures and documents, D313). NOT yet checked on the real page: nobody has probed how
   // WhatsApp Web draws a voice note's player, a picture's full file or a document's link, so these are a first guess
   // (test ids, icon words, blob: addresses). A missing part is a clear error, never a guess. Confirm with
@@ -152,6 +175,13 @@ const ROW_MENU_WORDS = { mute: ["mute notifications"], unmute: ["unmute notifica
 const MUTE_CHOICES = { 8: ["8 hours"], 168: ["1 week"], 0: ["always"] };
 // eslint-disable-next-line no-unused-vars
 const MUTE_CONFIRM = ["mute"];
+
+// v1.46 part 15: the Archived entry by its words ("Archived", maybe with a number), and the Archived view's heading.
+// English only. The entry's test id and the header's <h2> were seen on the real page 2026-12-16; these words are the fallbacks.
+// eslint-disable-next-line no-unused-vars
+const ARCHIVED_ENTRY_WORDS = /^archived\s*\d*$/i;
+// eslint-disable-next-line no-unused-vars
+const ARCHIVED_HEADER_WORDS = ["archived"];
 
 // the words WhatsApp shows when an item can't be found by its id or icon: English and Hindi, matched exactly
 // eslint-disable-next-line no-unused-vars

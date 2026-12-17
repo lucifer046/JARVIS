@@ -123,3 +123,32 @@ def test_changing_chats_is_the_owners_alone():
     with pytest.raises(PermissionError):
         run(commands.cmd_whatsapp_remove_group({"group": "X"}, "remote:abc"))
     assert "whatsapp_add_community" not in phone.PHONE_OK and "whatsapp_add_community" not in phone.SIGNED_OK
+
+
+def test_the_channel_accepts_probe_kinds_and_it_names_no_group():
+    """v1.46 part 0: the probe is a known command and, like probe(), is not tied to one group."""
+    from jarvis.whatsapp import channel
+    assert "probe_kinds" in channel.COMMANDS and "probe_kinds" not in channel.GROUP_COMMANDS
+
+
+def test_digest_covers_groups_of_two_communities_and_standalone():
+    """The digest counts and names groups by name only: it doesn't matter which community, or none, they belong to."""
+    from jarvis.services import whatsapp
+
+    def item(name):
+        return {"category": "fyi", "question": "", "reason": "", "mentions_you": False, "name": name}
+
+    groups = [{"name": n, "new": 2, "sorted": True, "items": [item(n)]}
+              for n in ("Events Team", "Design Team", "Hobby Club")]  # Demo Council, Demo Guild, standalone
+    said = whatsapp.digest(groups)
+    assert said.startswith("6 new messages in 3 groups.") and "3 are updates" in said
+    assert "community" not in said
+
+
+def test_not_found_wording_for_any_chat():
+    """Several communities and standalone groups: the words say "your chats", never "your community's groups"."""
+    settings = {"groups": [{"name": "Events Team", "mode": "read", "community": "Demo Council"},
+                           {"name": "Hobby Club", "mode": "read", "community": ""}]}
+    assert community.not_found(settings, "zzz") == "None of your chats is called zzz."
+    with pytest.raises(community.Outside, match="isn't one of your chats"):
+        community.find_group(settings, "Nope")

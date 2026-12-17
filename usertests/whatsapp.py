@@ -7,15 +7,13 @@
                                                    and the extension loaded in Chrome Profile 1)
   python usertests/whatsapp.py --probe [--out F]   how the WhatsApp page is built (ids, roles, button names;
                                                    never message text or chat names): to fix selectors.js
-
-  python usertests/whatsapp.py --probe-kinds       how WhatsApp marks a group and a person: each chat row's icon words
-                                                   and the open chat's header kind (open a group, run; open a person,
-                                                   run again; paste both; no names, no text)
-
-  python usertests/whatsapp.py --groups            the groups Jarvis finds in your community (nothing is saved)
+  python usertests/whatsapp.py --probe-search N    the probe, and how the search draws the results for the Nth group
+                                                   Jarvis may read (counts every 250 ms for 10 s; no names, F447)
+  python usertests/whatsapp.py --probe-kinds       how WhatsApp marks a group and a person (open a group, run; open a
+                                                   person, run again; paste both; no names, no text)
+  python usertests/whatsapp.py --groups            the groups Jarvis finds in each community you chose (nothing saved)
   python usertests/whatsapp.py --read N            group N of your confirmed groups: how many messages, from how
                                                    many people, which kinds (add --show-text to see the messages)
-
   python usertests/whatsapp.py --check [GROUP]     the spoken digest as text (every group with news), or what's
                                                    new in one group: Claude Haiku sorts the messages (read-only)
   python usertests/whatsapp.py --send N "TEXT"     send TEXT to confirmed group N through the safety gate: Jarvis
@@ -50,10 +48,10 @@ Trying sends on YOUR OWN test chat (never a community group; it is the only chat
   python usertests/whatsapp.py --at-start          where WhatsApp would open when Jarvis starts (D204), out of
                                                    sight; nothing is opened
   python usertests/whatsapp.py --test-clear        empty the test chat's message box (left by a stopped try)
-In TEXT, "\n" starts a new line.
+In TEXT, "\n" starts a new line. v1.46: --chats --broadcast-dry --later --react-test --poll --media (whatsapp_more.py)
 Nothing here sends or changes anything unless you use --send and answer y, or --mode (--read opens the group in
 WhatsApp, which marks it read, and closes it again: F237).
-Names and messages are printed only here, on your screen.
+Names and messages show only on your screen.
 """
 
 import sys
@@ -67,6 +65,7 @@ setup.ensure_venv()
 import argparse  # noqa: E402
 import os  # noqa: E402
 
+from usertests import whatsapp_more  # noqa: E402
 from usertests.harness import Report  # noqa: E402
 
 
@@ -158,15 +157,16 @@ def show_health(report: Report) -> None:
                     else "WhatsApp's page has changed: missing " + ", ".join(health["missing"]))
 
 
-def show_probe(report: Report, out: str | None) -> None:
-    """Ask the running Jarvis for the page's structure; print a summary and save the whole answer as JSON."""
+def show_probe(report: Report, out: str | None, search: int = 0) -> None:
+    """Ask the running Jarvis for the page's structure; print a summary and save the whole answer as JSON.
+    search=N (F447): also how WhatsApp's search draws the results for the Nth group Jarvis may read."""
     import json
 
     from jarvis.ipc import socket as ipc
 
     try:
         with report.timer("probe"):
-            probe = ipc.request("whatsapp_probe", timeout=30)
+            probe = ipc.request("whatsapp_probe", {"search": search} if search else None, timeout=50 if search else 30)
     except (ConnectionError, RuntimeError) as error:
         report.fail(str(error))
         return
@@ -175,9 +175,34 @@ def show_probe(report: Report, out: str | None) -> None:
     report.details.append(f"window hidden: {probe.get('hidden')}; chat rows (yes/no counts only): {probe.get('rows')}")
     report.details.append("ids: " + ", ".join(probe["ids"][:30]))
     report.details.append("editable boxes: " + json.dumps(probe["editables"], ensure_ascii=False))
+    for line in search_lines(probe.get("search")):
+        report.details.append(line)
     if out:
         Path(out).write_text(json.dumps(probe, indent=2, ensure_ascii=False))
         report.details.append(f"saved: {out}")
+
+
+def search_lines(search: dict | None) -> list[str]:
+    """The search sample (F447) as lines: one per sample whose counts changed, then where the results are drawn."""
+    if not search:
+        return []
+    if search.get("skipped"):
+        return [f"search: skipped ({search['skipped']})"]
+    lines = ["search (ms: list rows / old rows still there / side rows / exact title, loose title, exact row name,"
+             " loose text / changed / hidden / mutations):"]
+    shown = None
+    for s in search.get("samples") or []:
+        counts = (s["chatListRows"], s["oldRowsConnected"], s["sideRows"], s["exactTitle"], s["looseTitle"],
+                  s["exactRowName"], s["looseText"], s["changed"], s["hidden"])
+        if counts != shown:
+            lines.append(f"  {s['ms']:>5}: {counts[0]} / {counts[1]} / {counts[2]} / {counts[3]}, {counts[4]}, "
+                         f"{counts[5]}, {counts[6]} / {'changed' if counts[7] else 'same'} / "
+                         f"{'hidden' if counts[8] else 'drawn'} / {s['mutations']}")
+            shown = counts
+    lines.append(f"  first result row's place: {' < '.join(search.get('hitPath') or []) or 'none'}")
+    lines.append(f"  lists in the side panel: {search.get('grids')}")
+    lines.append(f"  the name uses fancy letters: {search.get('nameHasFancyLetters')}")
+    return lines
 
 
 def show_probe_kinds(report: Report) -> None:
@@ -482,8 +507,9 @@ def main() -> int:
     parser.add_argument("--health", action="store_true", help="check the extension and the WhatsApp page")
     parser.add_argument("--probe", action="store_true", help="the WhatsApp page's structure (no text)")
     parser.add_argument("--out", help="--probe: save the whole answer to this JSON file")
+    parser.add_argument("--probe-search", type=int, metavar="N", help="the probe, and the search for group N (F447)")
     parser.add_argument("--probe-kinds", action="store_true", help="how groups and people are marked (no names)")
-    parser.add_argument("--groups", action="store_true", help="the groups found in your community (nothing saved)")
+    parser.add_argument("--groups", action="store_true", help="the groups found in each community (nothing saved)")
     parser.add_argument("--read", type=int, metavar="N", help="read confirmed group N (a summary)")
     parser.add_argument("--show-text", action="store_true", help="--read: also print the messages")
     parser.add_argument("--check", nargs="?", const="", metavar="GROUP", help="the digest (or one group's news)")
@@ -506,6 +532,7 @@ def main() -> int:
     parser.add_argument("--test-clear", action="store_true", help="empty the test chat's message box")
     parser.add_argument("--at-start", action="store_true", help="where WhatsApp would open at start (read only)")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
+    whatsapp_more.add_arguments(parser)  # --chats, --broadcast-dry, --later, --react-test, ...
     options = parser.parse_args()
     tests = [("chat", options.test_chat), ("probe", "" if options.test_probe else None),
              ("dry", options.test_dry), ("send", options.test_send), ("edit", options.test_edit),
@@ -513,7 +540,9 @@ def main() -> int:
              ("reload", "" if options.test_reload else None), ("last", "" if options.test_last else None),
              ("clear", "" if options.test_clear else None)]
     chosen = next(((op, value) for op, value in tests if value is not None), None)
-    if options.at_start:
+    if whatsapp_more.chosen(options):
+        report = whatsapp_more.run(options)
+    elif options.at_start:
         report = Report("WhatsApp: opened out of sight at start (D204)", "Hyprland",
                         should_see="the first empty workspace from 5, or that the open window is left where it is",
                         next_step="restart Jarvis with WhatsApp closed: it opens there about 20 s later")
@@ -563,17 +592,18 @@ def main() -> int:
                         should_see="a short digest: what needs you first, what Jarvis could answer, updates")
         show_check(report, options.check)
     elif options.groups:
-        report = Report("WhatsApp: your community's groups (v1.19)", "Jarvis running, the extension connected",
-                        should_see="the groups of your community, its announcements group marked")
+        report = Report("WhatsApp: your communities' groups (v1.19)", "Jarvis running, the extension connected",
+                        should_see="the groups of each community you chose, announcements groups marked")
         show_groups(report)
     elif options.read is not None:
         report = Report("WhatsApp: reading one group (v1.19)", "your groups confirmed in Settings",
                         should_see="up to 70 messages with times and senders; replies counted")
         show_read(report, options.read, options.show_text)
-    elif options.probe:
+    elif options.probe or options.probe_search:
         report = Report("WhatsApp: how its page is built (v1.19)", "Jarvis running, the extension connected",
-                        should_see="the page's ids and input boxes; no message text, no chat names")
-        show_probe(report, options.out)
+                        should_see="the page's ids and input boxes; no message text, no chat names; with "
+                        "--probe-search, the search's results take over from the list and settle within 9 s")
+        show_probe(report, options.out, options.probe_search or 0)
     elif options.probe_kinds:
         report = Report("WhatsApp: how a group differs from a person (v1.46)",
                         "Jarvis running, the extension connected",

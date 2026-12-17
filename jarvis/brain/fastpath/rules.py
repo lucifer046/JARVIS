@@ -220,8 +220,11 @@ def _power(t: str):
 # workspace at a time (a countdown each) and then counted down again for the shutdown. One instant action instead.
 # "close all the apps", "close everything", then up to 8 words that end in "workspace(s)", "open" or "running"
 # ("… which are open on my each and every workspace", "… and whatever running on my all the workspaces")
-_EVERY = (r"close (?:all (?:of )?(?:the |my )?(?:apps|applications|windows|programs|things)|all|everything|every "
-          r"(?:app|window|program))(?: (?:[\w']+ ){0,8}?(?:workspaces?|open|running))?")
+# F457 (a friend's Mac, 12-17): "quit all the apps on my computer" was not a rule (Claude, slower): "quit" and "exit"
+# say the same, and the words may end in "computer", "laptop", "mac", "pc" or "system"
+_EVERY = (r"(?:close|quit|exit) (?:all (?:of )?(?:the |my )?(?:apps|applications|windows|programs|things)|all|"
+          r"everything|every (?:app|window|program))"
+          r"(?: (?:[\w']+ ){0,8}?(?:workspaces?|open|running|computer|laptop|mac|pc|system|desktop))?")
 _EXCEPT = r"(?: (?:except|but|apart from|other than)(?: for)? (.+?))?"
 _THEN = rf"(?: (?:and|then|and then) (shut ?down|turn off|power off|switch off|restart|reboot)(?: {COMPUTER})?)?"
 
@@ -232,6 +235,12 @@ def _close_all(t: str):
     if not found:
         return None
     keep = [name.strip() for name in re.split(r",| and ", found.group(1) or "") if name.strip()]
+    try:  # F452: an exception that names no app, workspace or window: say so now, close nothing
+        apps.everything(keep)
+    except apps.UnknownKeep as error:
+        return "say", {"text": str(error) + "."}
+    except (tools.Unavailable, RuntimeError):
+        pass  # the action itself says what is missing
     verb = found.group(2) or ""
     then = "restart" if verb in ("restart", "reboot") else "shutdown" if verb else ""
     return "windows.close_all", {"keep": keep, "then": then}

@@ -331,6 +331,10 @@ def close_app(app: App, workspace: str = "") -> str:
     Protected windows (F26) are left open and said so."""
     targets = [w for w in windows_of(app) if not workspace or w.workspace == workspace]
     where = f" on workspace {workspace}" if workspace else ""
+    if not targets and not workspace and _mac() and app.id.lower() in {a["app"].lower() for a in _dock()}:
+        # F453: on a Mac an app closed with its red button keeps running in the Dock with no window: quit it
+        macos_apps.quit_app(app.id)
+        return f"Quit {app.name} (it was still running in the Dock)."
     if not targets:
         return f"{app.name} isn't open{where}."
     kept = [w for w in targets if protected(w)]
@@ -401,23 +405,78 @@ def _close_and_wait(targets: list[desktop.Window], wait_s: float = CLOSE_WAIT_S)
             desktop.close(window)
     if tools.DRY_RUN is not None:
         return []
-    addresses = {w.address for w in targets}  # windows() leaves out hidden ones, so a hidden Claude counts as gone
-    tools.wait_for(lambda: not any(w.address in addresses for w in desktop.windows()), wait_s, 0.1)
-    return [w for w in desktop.windows() if w.address in addresses]
+    # F456: looked for among minimized windows too (one that minimized instead of closing is not gone); a Claude app
+    # window that was hidden on purpose (F133) is done
+    addresses = {w.address for w in targets if not hide_only(w)}
+
+    def still_open() -> list[desktop.Window]:
+        """The targets still open, minimized ones included."""
+        return [w for w in desktop.windows(hidden=True) if w.address in addresses]
+    tools.wait_for(lambda: not still_open(), wait_s, 0.1)
+    return still_open()
 
 
 EVERYTHING_WAIT_S = 6  # closing many apps at once: browsers and editors may take a few seconds to save and quit
 
 
+# F452 (12-16 01:11): "close all the apps except the app in workspace 2" closed every app, that one too: an exception
+# that wasn't an app's name was dropped without a word. Now it may name an app, a workspace ("workspace 2", "the apps
+# on workspace two") or the window in front ("this app"); one that is none of these stops the whole close.
+_WORKSPACE_KEEP = re.compile(r"(?:(?:the |all the |all |my )?(?:apps?|applications?|windows?|things|stuff|ones?|"
+                             r"everything) (?:in|on|from) )?(?:the |my )?workspace (?:number )?(\w+)")
+_THIS_KEEP = re.compile(r"(?:this|the current|current|the active|my current) (?:app|application|window|one)"
+                        r"|(?:the )?(?:app|window) (?:in front|i'?m (?:using|in|on))|this")
+_NUMBERS = {"one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8",
+            "nine": "9", "ten": "10", "to": "2", "too": "2", "for": "4"}
+
+
+class UnknownKeep(LookupError):
+    """An exception to "close everything" that names no app, workspace or window (F452): nothing is closed."""
+
+
+def _keeps(keep: list[str]) -> tuple[list[App], set[str], set[str]]:
+    """What `keep` names: (apps, workspaces, window addresses). Raises UnknownKeep for words that name none of them."""
+    keep_apps, spaces, addresses = [], set(), set()
+    for said in keep:
+        words = re.sub(r"\s+", " ", said.lower().strip(" .,"))
+        if found := _WORKSPACE_KEEP.fullmatch(words):
+            spaces.add(_NUMBERS.get(found.group(1), found.group(1)))
+        elif _THIS_KEEP.fullmatch(words):
+            if (front := desktop.active()) is not None:
+                addresses.add(front.address)
+        elif (app := find(words)) is not None:
+            keep_apps.append(app)
+        else:
+            raise UnknownKeep(f"I don't know which app \"{said.strip()}\" is, so I closed nothing. Name the app, a "
+                              "workspace (\"except workspace 2\") or \"this app\"")
+    return keep_apps, spaces, addresses
+
+
+def _all_closable() -> list[desktop.Window]:
+    """Every window close everything closes, minimized ones too (F456, a friend's Mac 12-17: "close all the apps"
+    said ok and left every minimized app in the Dock). Linux: Jarvis's minimized workspace and a group's hidden tabs
+    count, Omarchy's scratchpad doesn't, nor a Claude app window already hidden (F133). A Mac: the windows on screen,
+    plus Finder's minimized or other-desktop ones (every other app is quit anyway, F453, which closes them all)."""
+    shown = desktop.windows()
+    if _mac():
+        seen = {w.address for w in shown}
+        return shown + [w for w in desktop.windows(hidden=True) if w.address not in seen and never_quit(w)]
+    return [w for w in desktop.windows(hidden=True)
+            if (not w.workspace.startswith("special:") or w.workspace == MINIMIZED)
+            and not (hide_only(w) and w.workspace == MINIMIZED)]
+
+
 def everything(keep: list[str] | None = None) -> tuple[list[desktop.Window], list[desktop.Window]]:
     """Every window on every workspace that may be closed: (to close, kept). Kept = a terminal running Claude Code
-    (F26) and the apps named in `keep` ("*" keeps everything: the action's harmless example); minimized windows and
-    Jarvis's own are not counted."""
-    keep_apps = [found for name in keep or [] if (found := find(name)) is not None]
-    windows = desktop.windows()
+    (F26) and what `keep` names: apps, workspaces, "this app" (F452; "*" keeps everything: the action's harmless
+    example). Raises UnknownKeep when an exception names nothing known. Minimized windows count (F456); Jarvis's
+    own never do."""
     if "*" in (keep or []):
-        return [], windows
-    kept = [w for w in windows if protected(w) or any(app.owns(w) for app in keep_apps)]
+        return [], desktop.windows()
+    keep_apps, spaces, addresses = _keeps(list(keep or []))  # first: an unknown exception refuses on any desktop
+    windows = _all_closable()
+    kept = [w for w in windows if protected(w) or w.workspace in spaces or w.address in addresses
+            or any(app.owns(w) for app in keep_apps)]
     kept_at = {w.address for w in kept}
     return [w for w in windows if w.address not in kept_at], kept
 
@@ -429,6 +488,34 @@ def close_everything(keep: list[str] | None = None) -> tuple[list[desktop.Window
     left = _close_and_wait(targets, EVERYTHING_WAIT_S) if targets else []
     still = {w.address for w in left}
     return [w for w in targets if w.address not in still], left
+
+
+def _dock() -> list[dict]:
+    """The apps open on a Mac ([{"name", "app" (bundle id), "windows", …}], Jarvis's own left out); [] elsewhere."""
+    try:
+        return desktop.running_apps() or []
+    except (tools.Unavailable, RuntimeError):
+        return []
+
+
+def dock_apps_to_quit(keep: list[str] | None = None) -> list[dict]:
+    """F453 (a friend's Mac, 12-17: "close all the apps" said there was nothing to close): on a Mac closing a window
+    leaves its app running in the Dock, and an app closed with its red button has no window at all, so close
+    everything also QUITS every open app: not one that keeps a window (an exception, a Claude Code terminal), not
+    one named in `keep`, never Finder (F388) or the Claude app (F133). [] on Linux, where a window is its app."""
+    if not _mac() or "*" in (keep or []):
+        return []
+    keep_apps = _keeps(list(keep or []))[0]
+    kept = {w.app.lower() for w in everything(keep)[1]} | {app.id.lower() for app in keep_apps}
+    return [a for a in _dock() if a["app"].lower() not in kept | set(WINDOWS_ONLY) | set(HIDE_ONLY)]
+
+
+def quit_dock_apps(keep: list[str] | None = None) -> list[str]:
+    """Quit what dock_apps_to_quit() lists (Cmd+Q: an app may still ask to save); the names asked to quit."""
+    quitting = dock_apps_to_quit(keep)
+    for found in quitting:
+        macos_apps.quit_app(found["app"])
+    return [found["name"] for found in quitting]
 
 
 EXIT_WAIT_S = 15  # F209: Chrome needs a few seconds after its window is gone to save its session and quit

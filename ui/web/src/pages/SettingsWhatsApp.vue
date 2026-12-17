@@ -1,12 +1,13 @@
 <!-- Settings → WhatsApp (v1.19, own file since D118 so Settings.vue stays small): which communities and other groups the
-     assistant works in (the WhatsAppChats component, D312); "Watch my groups" and what was sent today; the groups as tiles with
-     their mode (filtered, in pages); the Waiting and Later lists (WhatsAppWaiting, D314); the limits for replies sent by themselves; topics that always ask and a rule per person (D314).
+     assistant works in (the WhatsAppChats component, D312: a row per community); "Watch my groups" and what was sent today;
+     the confirmed groups as tiles with their mode and a remove button (filtered, in pages); the Waiting and Later lists (WhatsAppWaiting, D314); how you text (F451: the summary Jarvis wrote from your messages in every chat, with Forget); the limits for replies sent by themselves; topics that always ask and a rule per person (D314).
      Loads its own data. Emits "saved" with a short text for the page's "Saved" chip. -->
 <script setup>
 import { computed, onMounted, reactive, ref } from "vue";
 import WhatsAppChats from "../components/WhatsAppChats.vue"; // the communities and other groups you choose (D312)
 import WhatsAppWaiting from "../components/WhatsAppWaiting.vue"; // ready replies and scheduled sends (D314)
 import Icon from "../components/Icon.vue";
+import { confirm } from "../components/Confirm.vue"; // D262: removing asks first
 import PageSlide from "../components/PageSlide.vue";
 import Pager from "../components/Pager.vue";
 import Dropdown from "../components/Dropdown.vue"; // D275: the deck's own choice list
@@ -17,11 +18,13 @@ import { api, counted, manual, paged } from "../jarvis.js";
 const emit = defineEmits(["saved"]);
 const whatsapp = ref({});
 const sent = ref([]);
+const style = ref({}); // F451: {summary, made_at, messages, needs}
 
 async function load() {
-  // The assistant's settings and what it sent today (kept in Jarvis's memory only).
+  // The assistant's settings, what it sent today (kept in Jarvis's memory only) and how you text.
   whatsapp.value = await api("whatsapp").catch(() => ({}));
   sent.value = await api("whatsapp_sent").catch(() => []);
+  style.value = await api("whatsapp_style").catch(() => ({}));
   editLimits();
 }
 onMounted(load);
@@ -38,6 +41,22 @@ const mode = ref("all");
 const MODE_FILTER = computed(() => counted([{ value: "all", label: "All" }, ...MODES], groups.value, (g) => g.mode));
 const shownGroups = computed(() => mode.value === "all" ? groups.value : groups.value.filter((g) => g.mode === mode.value));
 const groupPages = paged(shownGroups, 9);
+async function removeGroup(group) {
+  // A confirmed group is removed from its tile (the Chats card lists only communities, so no name shows twice).
+  if (!(await confirm({ title: "Remove this group?", text: "The assistant stops reading and sending there.", yes: "Remove" }))) return;
+  try {
+    merge(await api("whatsapp_remove_group", { group: group.name }));
+    emit("saved", "Group removed");
+  } catch (e) { note(e.message || "Couldn't remove that"); }
+}
+async function setJoin(group, value) {
+  // D319: Jarvis may join this Auto group's conversations now and then (light talk; it stays out of sensitive topics)
+  try {
+    merge(await api("whatsapp_join", { group: group.name, on: value === "on" }));
+    emit("saved", "Saved");
+  } catch (e) { note(e.message || "Couldn't change that"); }
+}
+const JOIN_SEND = [{ value: "off", label: "Suggest first" }, { value: "on", label: "Send by itself" }];
 async function setMode(group, value) {
   try {
     merge(await api("whatsapp_mode", { group: group.name, mode: value }));
@@ -68,6 +87,7 @@ function editLimits() {
   Object.assign(limits, { max_chars: l.max_chars, max_age_hours: l.max_age_hours, per_check: l.per_check,
                           per_hour: l.per_hour, quiet_from: l.quiet_from, quiet_to: l.quiet_to, undo_minutes: l.undo_minutes,
                           context_messages: whatsapp.value.context_messages, read_media: !!whatsapp.value.read_media,
+                          join_send: !!whatsapp.value.join_send,
                           topics: [...(l.always_ask_topics || [])] });
 }
 function addTopic() {
@@ -90,13 +110,25 @@ function addPerson() {
 }
 const setRule = (index, rule) => savePeople((whatsapp.value.people || []).map((p, i) => (i === index ? { ...p, rule } : p)));
 const removePerson = (index) => savePeople((whatsapp.value.people || []).filter((_, i) => i !== index));
+// ---------- how you text (F451): written by Jarvis from your own messages in every chat ----------
+const styleLines = computed(() => (style.value.summary || "").split("\n").map((l) => l.replace(/^- /, "")).filter(Boolean));
+async function forgetStyle() {
+  if (!(await confirm({ title: "Forget how you text?", text: "Jarvis writes it again from your messages later.", yes: "Forget" }))) return;
+  try {
+    await api("whatsapp_style_forget");
+    style.value = await api("whatsapp_style").catch(() => ({}));
+    emit("saved", "Forgotten");
+  } catch (e) { note(e.message || "Couldn't forget it"); }
+}
+
 async function saveLimits() {
   try {
     merge(await api("whatsapp_limits", { limits: {
       max_chars: Number(limits.max_chars), max_age_hours: Number(limits.max_age_hours), per_check: Number(limits.per_check),
       per_hour: Number(limits.per_hour), quiet_from: limits.quiet_from, quiet_to: limits.quiet_to,
       undo_minutes: Number(limits.undo_minutes),
-      context_messages: Number(limits.context_messages), read_media: !!limits.read_media, always_ask_topics: limits.topics } }));
+      context_messages: Number(limits.context_messages), read_media: !!limits.read_media, join_send: !!limits.join_send,
+      always_ask_topics: limits.topics } }));
     editLimits();
     emit("saved", "Saved");
   } catch (e) { note(e.message || "Couldn't save the limits"); }
@@ -136,19 +168,31 @@ async function saveLimits() {
 
     <section class="card panel">
       <div class="between"><h2>Groups</h2><Seg v-if="groups.length" v-model="mode" :options="MODE_FILTER" /></div>
-      <p v-if="!groups.length" class="faint small">None confirmed yet. Choose them above.</p>
+      <p v-if="!groups.length" class="faint small">None confirmed yet. Find them in Chats above.</p>
       <PageSlide :p="groupPages" :k="mode"><div class="tiles">
         <div v-for="g in groupPages.shown" :key="g.name" class="tile inset" :class="{ auto: g.mode === 'auto' }">
-          <div class="gname" :title="g.name"><i v-if="g.mode === 'auto'" class="led"></i>{{ g.name }}</div>
-          <span class="faint small">{{ g.community || "Other groups" }}</span>
+          <div class="gtop"><div class="gname" :title="g.name"><i v-if="g.mode === 'auto'" class="led"></i>{{ g.name }}</div>
+            <button type="button" class="drop" :aria-label="`Remove ${g.name}`" @click="removeGroup(g)"><Icon name="x" :size="12" /></button></div>
+          <span class="faint small">{{ g.community || "Other groups" }}<template v-if="g.archived"> · archived</template></span>
           <span v-if="g.announcements" class="faint small">announcements: posts only with your yes</span>
           <Seg :model-value="g.mode" :options="g.announcements ? MODES.slice(0, 3) : MODES" @update:model-value="(m) => setMode(g, m)" />
+          <div v-if="g.mode === 'auto' && !g.announcements" class="between"><span class="faint small">Join in</span>
+            <Seg :model-value="g.join ? 'on' : 'off'" :options="PERIODIC" @update:model-value="(v) => setJoin(g, v)" /></div>
         </div>
       </div></PageSlide>
       <p v-if="groups.length" class="faint small legend">
         <b>Read only</b>: tells you what needs you. <b>Drafts</b>: writes replies, you send. <b>Auto</b>: sends everyday replies;
-        anything sensitive comes to you. <a class="more" :href="manual('7-whatsapp')" target="_blank" rel="noopener noreferrer">More</a></p>
+        anything sensitive comes to you. <b>Join in</b>: now and then takes part in light talk. <a class="more" :href="manual('7-whatsapp')" target="_blank" rel="noopener noreferrer">More</a></p>
       <Pager :p="groupPages" />
+    </section>
+
+    <section class="card panel">
+      <div class="between"><h2>How you text</h2>
+        <button v-if="styleLines.length" class="btn small" @click="forgetStyle">Forget</button></div>
+      <ul v-if="styleLines.length" class="style"><li v-for="(line, i) in styleLines" :key="i">{{ line }}</li></ul>
+      <p v-else class="faint small">Written once Jarvis has {{ style.needs ?? 30 }} of your messages
+        ({{ style.messages ?? 0 }} so far).</p>
+      <p class="faint small">Learned from your messages in every group Jarvis reads; every reply is written this way.</p>
     </section>
 
     <div class="row2">
@@ -167,6 +211,8 @@ async function saveLimits() {
         <div class="between"><span>Read voice notes and pictures</span>
           <Seg :model-value="limits.read_media ? 'on' : 'off'" :options="PERIODIC" @update:model-value="(v) => (limits.read_media = v === 'on')" /></div>
         <p class="faint small">On: voice notes (played once, the sender sees it) go to Groq, pictures and PDFs to Claude.</p>
+        <div class="between"><span>Join-ins</span>
+          <Seg :model-value="limits.join_send ? 'on' : 'off'" :options="JOIN_SEND" @update:model-value="(v) => (limits.join_send = v === 'on')" /></div>
         <div class="steps end"><button class="btn small dark" @click="saveLimits">Save limits</button>
           <button class="btn small" @click="editLimits">Undo changes</button></div>
       </section>
@@ -197,6 +243,7 @@ async function saveLimits() {
 </template>
 
 <style scoped>
+.style { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; }
 .wa { display: grid; gap: 18px; }
 .note { padding: 12px 16px; margin: 0; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: stretch; } /* paired cards end level */
@@ -216,6 +263,7 @@ async function saveLimits() {
 /* the mode switch at the tile's bottom, so tiles of a row line up even when one has a note (D257) */
 .tile { padding: 12px 14px; display: grid; gap: 8px; justify-items: start; align-content: space-between; min-width: 0; }
 .tile.auto { box-shadow: var(--shadow-inset), 0 0 0 1px var(--led-glow); } /* auto groups send by themselves: lit */
+.gtop { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-width: 0; }
 .gname { display: flex; align-items: center; gap: 8px; max-width: 100%; font-weight: 600; font-size: 14px;
          overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .legend { margin: 14px 0 0; line-height: 1.5; }

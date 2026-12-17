@@ -59,6 +59,8 @@ async def run(conv, groups: list[dict], say) -> int:
                 continue
             if item.get("reused"):  # a draft written for another group's question is only ever offered (part 9)
                 continue
+            if item.get("join") and not settings.get("join_send"):  # D319: join-ins are offered first, by default
+                continue
             if len(sent) >= settings["limits"]["per_check"]:
                 break  # the rest are offered as drafts
             # D313: a pure acknowledgement the sorter marked `react` goes out as a reaction, under the same limits
@@ -180,9 +182,12 @@ def roundup_due(now: float | None = None) -> bool:
 
 def take_held() -> list[dict]:
     """Everything held, forgotten here; the hour starts again, since the owner hears it now. A message a reply went
-    to since it was held (F382: through Claude or the reply loop) is left out."""
+    to since it was held (F382: through Claude or the reply loop), or one now older than 48 hours (F450), is left
+    out."""
     done = answered()
-    groups = [{**g, "items": [i for i in g["items"] if i["message_id"] not in done]} for g in HELD["groups"]]
+    # F450: an item held past REPLY_WINDOW_HOURS is dropped too: it is never offered or answered any more
+    groups = [{**g, "items": [i for i in g["items"] if i["message_id"] not in done and wa_actions.in_reply_window(i)]}
+              for g in HELD["groups"]]
     HELD["groups"] = []
     HELD["said_at"] = time.time()
     return groups
@@ -209,7 +214,8 @@ def waiting(group: str) -> list[dict]:
     """F381: what is held for the round-up in one group that still asks something of the owner."""
     done = answered()
     return [entry(i) for g in HELD["groups"] if g["name"] == group for i in g["items"]
-            if i["category"] in ASKS and not i.get("sent") and i["message_id"] not in done]
+            if i["category"] in ASKS and not i.get("sent") and i["message_id"] not in done
+            and wa_actions.in_reply_window(i)]  # F450
 
 
 def settle(group: str, ids: set[str]) -> int:

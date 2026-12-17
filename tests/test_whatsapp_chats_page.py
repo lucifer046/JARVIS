@@ -48,7 +48,8 @@ def test_list_chats_puts_back_the_owners_filter_even_when_it_fails(tmp_path):
         assert await page.evaluate(FILTER_ON) == ["Unread"]
         await page.evaluate("document.querySelector('#fake-filters').remove(); true")
         answer = await page.ask("list_chats")
-        assert answer.get("error") == "WhatsApp's Groups filter isn't there, so I can't list your groups", answer
+        # D315: with no filter chips drawn the main list is not proven, so the scan refuses before it looks for Groups
+        assert "isn't drawn now" in answer.get("error", ""), answer
 
     run_page(tmp_path, steps)
 
@@ -76,6 +77,23 @@ def test_a_person_named_like_a_group_is_never_read(tmp_path):
     run_page(tmp_path, steps)
 
 
+def test_the_groups_filter_is_found_with_its_unread_count_but_never_an_own_list(tmp_path):
+    """F448 (the real page, 2026-12-17): the Groups chip reads "Groups 3" while three groups have unread messages, and
+    list_chats said "WhatsApp's Groups filter isn't there". The count is taken off; the owner's own list "Groups of
+    friends" is still never taken for it."""
+    async def steps(page):
+        await page.evaluate("""document.querySelectorAll("[data-testid='filter-button'] button")[3].textContent =
+          "Groups 3"; true""")
+        listed = await page.result("list_chats")
+        assert listed["chats"] == [{"name": "Study Circle", "kind": "group"}], listed
+        await page.evaluate("""document.querySelectorAll("[data-testid='filter-button'] button")[3].textContent =
+          "Groups of friends"; true""")
+        answer = await page.ask("list_chats")
+        assert answer == {"error": "WhatsApp's Groups filter isn't there, so I can't list your groups"}, answer
+
+    run_page(tmp_path, steps)
+
+
 def test_two_rows_with_one_confirmed_name_open_nothing(tmp_path):
     """Review focus 2: two chats in WhatsApp's list carry a confirmed name. Nothing is opened (Tech Wing's unread
     count stays), and the owner is told how to fix it."""
@@ -86,6 +104,156 @@ def test_two_rows_with_one_confirmed_name_open_nothing(tmp_path):
             assert answer.get("error") == "two of your chats are called that; rename one in WhatsApp", answer
         assert await page.evaluate("openName") == "" and await page.evaluate("CHATS['Tech Wing'].unread") == 4
         assert await page.evaluate("CHATS['Tech Wing'].messages.length") == 1
+
+    run_page(tmp_path, steps)
+
+
+def test_a_same_named_chat_the_list_does_not_draw_is_a_twin_too(tmp_path):
+    """I3: the chat list draws one row called "Tech Wing", but WhatsApp's search finds a second chat with that name
+    (another community's group, far down the list). Nothing is opened, whichever of the two is drawn."""
+    async def steps(page):
+        await page.evaluate("window.fakeSearchTwins = ['Tech Wing']; CHATS['Tech Wing'].unread = 4; fakeDraw(); true")
+        assert await page.evaluate("document.querySelectorAll(\"[data-testid='chat-list'] [role='row']\").length") == 6
+        for cmd in ("read", "send", "open_group"):
+            answer = await page.ask(cmd, group="Tech Wing", text="hi", count=70)
+            assert answer.get("error") == "two of your chats are called that; rename one in WhatsApp", answer
+        assert await page.evaluate("openName") == "" and await page.evaluate("CHATS['Tech Wing'].unread") == 4
+        # the confirmed group's own row drawn, or only found by the search: still refused; the box is left empty
+        await page.evaluate("window.fakeHidden = ['Tech Wing']; fakeDraw(); true")
+        answer = await page.ask("read", group="Tech Wing", count=70)
+        assert answer.get("error") == "two of your chats are called that; rename one in WhatsApp", answer
+        assert await page.evaluate("document.querySelector('input').value") == ""
+        # an open chat with a twin is refused too
+        await page.evaluate("window.fakeHidden = []; openName = 'Tech Wing'; fakeDraw(); true")
+        answer = await page.ask("read", group="Tech Wing", count=70)
+        assert answer.get("error") == "two of your chats are called that; rename one in WhatsApp", answer
+
+    run_page(tmp_path, steps)
+
+
+UNSURE = "I couldn't make sure there's only one group named Tech Wing"
+
+
+def test_a_slow_search_with_a_late_twin_refuses_and_a_slow_single_group_opens(tmp_path):
+    """I3 (round 2): the count waits for the search's results to settle. A twin that draws 800 ms after the first
+    results (a slow search) is still counted and refuses; the same slow search with one group opens it."""
+    async def steps(page):
+        await page.evaluate("window.fakeSearchDelay = 1200; window.fakeLateTwin = {name: 'Tech Wing', ms: 800}; true")
+        answer = await page.ask("read", group="Tech Wing", count=70)
+        assert answer.get("error") == "two of your chats are called that; rename one in WhatsApp", answer
+        assert await page.evaluate("openName") == ""
+        assert await page.evaluate("document.querySelector('input').value") == ""
+        # the confirmed row not drawn in the list: the searched path waits just the same
+        await page.evaluate("window.fakeHidden = ['Tech Wing']; fakeDraw(); true")
+        answer = await page.ask("read", group="Tech Wing", count=70)
+        assert answer.get("error") == "two of your chats are called that; rename one in WhatsApp", answer
+        # one group, a slow search: still opens
+        await page.evaluate("window.fakeLateTwin = null; window.fakeHidden = []; fakeDraw(); true")
+        answer = await page.ask("read", group="Tech Wing", count=70)
+        assert [m["text"] for m in answer["result"]["messages"]] == ["Build done"], answer
+
+    run_page(tmp_path, steps)
+
+
+def test_a_search_that_never_settles_refuses_instead_of_opening(tmp_path):
+    """I3 (round 2): results that never draw (the list still shows the rows it had before the search) refuse with a
+    clear message and open nothing. A group the list doesn't draw and the search never finds is "can't find"."""
+    async def steps(page):
+        await page.evaluate("window.fakeSearchNever = true; true")
+        answer = await page.ask("read", group="Tech Wing", count=70)
+        assert answer.get("error", "").startswith(UNSURE), answer
+        await page.evaluate("window.fakeHidden = ['Tech Wing']; fakeDraw(); true")
+        answer = await page.ask("read", group="Tech Wing", count=70)
+        assert answer.get("error", "").startswith("I can't find that group"), answer
+        assert await page.evaluate("openName") == ""
+
+    run_page(tmp_path, steps)
+
+
+def test_results_that_never_draw_refuse_on_both_paths(tmp_path):
+    """I3 (round 3, F447): the search's results never draw (the list keeps its rows, with no section header): the
+    count is refused as "couldn't make sure"; a group that only the search could find isn't found at all."""
+    async def steps(page):
+        await page.evaluate("window.fakeListStays = true; true")
+        answer = await page.ask("read", group="Tech Wing", count=70)
+        assert answer.get("error", "").startswith(UNSURE), answer
+        await page.evaluate("window.fakeHidden = ['Tech Wing']; fakeDraw(); true")  # found only by the search
+        answer = await page.ask("read", group="Tech Wing", count=70)
+        assert answer.get("error", "").startswith("I can't find that group"), answer
+        assert await page.evaluate("openName") == ""
+        assert await page.evaluate("document.querySelector('input').value") == ""
+
+    run_page(tmp_path, steps)
+
+
+def test_results_in_the_list_with_message_rows_open_the_group_and_never_a_message(tmp_path):
+    """F447 (the real page, 2026-12-17): the search's results are drawn in the chat list itself under "Chats" and
+    "Messages" headers; each message found is a row titled with its chat's name. They are not twins: the group opens
+    (whether its row was drawn in the list or found only by the search), and a message row is never clicked. Other
+    chats the search finds (it matches single words) change nothing."""
+    async def steps(page):
+        await page.evaluate("window.fakeMessageHits = 3; window.fakeOtherHits = ['Design Team', 'Study Circle']; true")
+        for hidden in ([], ["Tech Wing"]):
+            await page.evaluate(f"window.fakeHidden = {json.dumps(hidden)}; openName = ''; fakeDraw(); true")
+            read = await page.result("read", group="Tech Wing", count=70)
+            assert [m["text"] for m in read["messages"]] == ["Build done"], hidden
+            assert not await page.evaluate("!!window.fakeClickedHit"), hidden
+            assert await page.evaluate("document.querySelector('input').value") == ""
+
+    run_page(tmp_path, steps)
+
+
+def test_timers_held_back_by_chrome_still_settle(tmp_path):
+    """F449 (12-17 15:26, one group out of sight): Chrome may hold the timers of a window you can't see, so the 1.5 s
+    quiet timer and the 12 s limit fire together, the limit first, and a group whose results had long been steady
+    was refused. Here both fire 13 s late; the count goes by the clock and the group opens."""
+    async def steps(page):
+        await page.evaluate("""const real = window.setTimeout;
+          window.setTimeout = (fn, ms, ...rest) => real(fn, ms === 1500 || ms === 12000 ? 13000 : ms, ...rest); true""")
+        read = await page.result("read", group="Tech Wing", count=70)
+        assert [m["text"] for m in read["messages"]] == ["Build done"]
+
+    run_page(tmp_path, steps)
+
+
+def test_a_busy_list_still_settles(tmp_path):
+    """F447: in a busy list a row's preview or time changes every few hundred ms ("typing…", new messages). Only
+    the results' names have to stay the same, so the count still settles and the group opens."""
+    async def steps(page):
+        await page.evaluate("""window.fakeBusy = setInterval(() => document.querySelectorAll(
+            "[data-testid='chat-list-timestamp']").forEach((t) => { t.textContent = String(Date.now() % 1000); }), 200);
+          true""")
+        read = await page.result("read", group="Tech Wing", count=70)
+        assert [m["text"] for m in read["messages"]] == ["Build done"]
+
+    run_page(tmp_path, steps)
+
+
+def test_two_commands_sent_at_once_run_one_after_the_other(tmp_path):
+    """F447: a check by itself and one the owner asked for (or a probe) used to run at once and type into the same
+    search box. Now the second waits for the first: both reads come back right, and the box is left empty."""
+    async def steps(page):
+        answers = await page.evaluate("""Promise.all(["Tech Wing", "Design Team"].map((group) => oneAtATime(
+            { cmd: "read", args: { group, count: 70 },
+              allowed: { ...ALLOWED_JS, groups: ["Tech Wing", "Design Team"] } })
+            .then((r) => r.messages.map((m) => m.text), (e) => String(e.message))))"""
+                                      .replace("ALLOWED_JS", json.dumps(MORE)))
+        assert answers == [["Build done"], ["Posters are ready"]], answers
+        assert await page.evaluate("document.querySelector('input').value") == ""
+
+    run_page(tmp_path, steps)
+
+
+def test_a_title_changing_in_the_side_panel_is_not_the_results_arriving(tmp_path):
+    """I3 (round 3): during a slow search a titled element elsewhere in the side panel changes (a new message, an
+    icon). That is not a sign the results took over: the count waits for the real results and catches the twin."""
+    async def steps(page):
+        await page.evaluate("""window.fakeSearchDelay = 3000; window.fakeSearchTwins = ['Tech Wing'];
+          setTimeout(() => { const s = document.createElement('span'); s.title = 'new message';
+            document.querySelector('#pane-side').parentElement.appendChild(s); }, 500); true""")
+        answer = await page.ask("read", group="Tech Wing", count=70)
+        assert answer.get("error") == "two of your chats are called that; rename one in WhatsApp", answer
+        assert await page.evaluate("openName") == ""
 
     run_page(tmp_path, steps)
 

@@ -401,6 +401,17 @@ def heard_asked(conv) -> str:
 # ---------- unsure free words (F43) ----------
 
 CHECK_WORDS_BELOW = 0.80  # F43, owner's choice: 0.73-0.74 were misheard, 0.9+ were right
+# F458 (a friend's Mac, 12-17): "Create all apps." (0.61, meant "quit all the apps") and "greet our labs" (0.69, Groq
+# alone) went to Claude as requests. A few spoken words no rule knows, heard this unsurely by either engine, are asked
+# about first ("Did you say: …?"); a yes runs them. A longer request carries its own meaning: Claude gets it.
+SHORT_UNSURE_WORDS, SHORT_UNSURE_BELOW = 5, 0.70
+
+
+def short_unsure(decision, text: str, confidence: float | None, origin: str) -> bool:
+    """F458: should these words be asked about before a brain gets them? Spoken, at most SHORT_UNSURE_WORDS words,
+    for a brain (no rule knew them), and heard with a confidence under SHORT_UNSURE_BELOW."""
+    return (origin == "voice" and decision.tier in ("agent", "placeholder") and confidence is not None
+            and confidence < SHORT_UNSURE_BELOW and len(text.split()) <= SHORT_UNSURE_WORDS)
 FREE_WORDS = {"screen.click": "text", "web.click": "name", "web.search": "query", "browser.open": "query"}
 
 

@@ -171,7 +171,8 @@ def test_a_read_whose_chat_changes_on_screen_is_thrown_away(tmp_path):
     """F387 (12-12 00:09: a private chat's messages came back as a group's): if the chat on screen changes while
     the extension reads (someone using WhatsApp), the read fails instead of mixing two chats."""
     async def steps(page):
-        await page.evaluate("setTimeout(() => { openName = 'Family'; fakeDraw(); }, 800); true")
+        # the open takes 1.5 s (the twin check), so the chat changes later, while it reads
+        await page.evaluate("setTimeout(() => { openName = 'Family'; fakeDraw(); }, 2300); true")
         answer = await page.ask("read", group="Events Team", count=70)  # 3 messages: it waits for more to draw
         assert "WhatsApp is in use" in answer.get("error", ""), answer
 

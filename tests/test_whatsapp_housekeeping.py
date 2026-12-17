@@ -19,6 +19,12 @@ from tests.test_whatsapp_reply import EVENTS, Conv, FakeLink
 class ChatLink(FakeLink):
     """The extension: answers `chat` like the real one (and records it)."""
 
+    allowed_sent = 0
+
+    async def send_allowed(self):
+        """D315: the daemon tells the extension which groups are archived after a flag changes."""
+        self.allowed_sent += 1
+
     async def request(self, cmd, args=None, timeout=0, test=False):
         if cmd == "chat":
             self.asked.append((cmd, dict(args or {})))
@@ -48,24 +54,33 @@ def test_the_four_specs_are_change_with_an_undo():
         assert spec.risk == "change" and spec.undo is not None, kind
 
 
-def test_archive_refused_while_the_group_is_checked():
-    """A group in read, draft or auto mode is never archived (the chat list scan doesn't see archived chats, so the
-    checks would stop silently); switched off, it is."""
+def test_archive_refused_for_a_checked_group_in_no_community_only():
+    """D315: a community group is looked for in Archived, so it may be archived in any mode (and the daemon notes it is
+    archived, and tells the extension). A group in no community is not looked for there: read, draft or auto it is
+    refused with its reason; switched off it is allowed."""
     async def steps(conv, link):
+        community.add_groups([{"name": "Study Circle"}])
+        for mode in ("read", "draft", "auto"):
+            community.set_mode("Study Circle", mode)
+            outcome = await conv.gate.submit(Action("whatsapp.archive", {"group": "Study Circle", "on": True}, "voice"))
+            assert outcome.status == "failed", outcome
+            assert "Switch Study Circle off first: I don't check archived groups outside a community" in outcome.message
+        assert not link.asked
+        community.set_mode("Study Circle", "off")
+        outcome = await conv.gate.submit(Action("whatsapp.archive", {"group": "Study Circle", "on": True}, "voice"))
+        assert outcome.status == "done" and link.asked == [("chat", {"group": "Study Circle", "do": "archive"})]
+        assert [g["archived"] for g in community.load()["groups"] if g["name"] == "Study Circle"] == [False]
+        # a community group, in each mode: archived, remembered as archived, the extension told
         for mode in ("read", "draft", "auto"):
             community.set_mode(EVENTS, mode)
             outcome = await conv.gate.submit(Action("whatsapp.archive", {"group": EVENTS, "on": True}, "voice"))
-            assert outcome.status == "failed", outcome
-            assert "Switch Events Team off first: I can't check an archived group" in outcome.message, outcome
-        assert not link.asked
-        community.set_mode(EVENTS, "off")
-        outcome = await conv.gate.submit(Action("whatsapp.archive", {"group": EVENTS, "on": True}, "voice"))
-        assert outcome.status == "done", outcome
-        assert link.asked == [("chat", {"group": EVENTS, "do": "archive"})]
-        # bringing it back is never refused, whatever its mode
-        community.set_mode(EVENTS, "read")
-        outcome = await conv.gate.submit(Action("whatsapp.archive", {"group": EVENTS, "on": False}, "voice"))
-        assert outcome.status == "done" and link.asked[-1][1]["do"] == "unarchive", outcome
+            assert outcome.status == "done" and link.asked[-1] == ("chat", {"group": EVENTS, "do": "archive"}), outcome
+            await asyncio.sleep(0.05)
+            assert [g["archived"] for g in community.load()["groups"] if g["name"] == EVENTS] == [True]
+            outcome = await conv.gate.submit(Action("whatsapp.archive", {"group": EVENTS, "on": False}, "voice"))
+            assert outcome.status == "done" and link.asked[-1][1]["do"] == "unarchive", outcome
+            assert [g["archived"] for g in community.load()["groups"] if g["name"] == EVENTS] == [False]
+        assert link.allowed_sent >= 3  # the extension is told each time the flag changed
 
     go(steps)
 
@@ -117,11 +132,12 @@ def test_claudes_op_chat_finds_the_group_and_says_a_refusal():
     from jarvis.services import whatsapp_direct
 
     async def steps(conv, link):
-        text, failed = await whatsapp_direct.housekeeping(conv, {"group": "events team", "do": "archive"}, "claude")
-        assert failed and "Switch Events Team off first" in text, text
-        community.set_mode(EVENTS, "off")
-        text, failed = await whatsapp_direct.housekeeping(conv, {"group": "events team", "do": "archive"}, "claude")
-        assert not failed and link.asked == [("chat", {"group": EVENTS, "do": "archive"})], (text, link.asked)
+        community.add_groups([{"name": "Study Circle"}])  # in no community: checks don't look in Archived (D315)
+        text, failed = await whatsapp_direct.housekeeping(conv, {"group": "study circle", "do": "archive"}, "claude")
+        assert failed and "Switch Study Circle off first" in text, text
+        community.set_mode("Study Circle", "off")
+        text, failed = await whatsapp_direct.housekeeping(conv, {"group": "study circle", "do": "archive"}, "claude")
+        assert not failed and link.asked == [("chat", {"group": "Study Circle", "do": "archive"})], (text, link.asked)
         text, failed = await whatsapp_direct.housekeeping(conv, {"group": "events team", "do": "unmute"}, "claude")
         assert not failed and link.asked[-1][1]["do"] == "unmute", text
         for bad in ({"group": "events team", "do": "delete"}, {"group": "nobody", "do": "pin"}):

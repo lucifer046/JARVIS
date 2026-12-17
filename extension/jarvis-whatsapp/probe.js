@@ -4,10 +4,12 @@
 // editing.js, into the same page context, so it uses the other files' helpers. Split out of content.js and
 // sending.js (2026-11-23, the 600-line limit).
 
-/* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, reactProbe, pollProbe, infoProbe, mediaProbe, rowMenuProbe, $, $$, text, plain, icons, key, until, openChat, openChatName,
+/* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, inArchived, archivedEntry, archivedBack, archivedHeader, archivedUnread,
+   onMainList, mainListState, undoOpen, drawerRows, archivedDrawer, archivedShown, archivedHeadings, headerOf, keptDrawers, chipOnTop,
+   drawerOpen, waitFor, rowInfo, ARCHIVED_UNKNOWN, ARCHIVED_OPEN_MS, searchFor, click, reactProbe, pollProbe, infoProbe, mediaProbe, rowMenuProbe, $, $$, text, plain, icons, key, until, openChat, openChatName,
    scanChats, communityTexts, chatName, health, framesPerSecond, isOwn, tickMarks, messageRows, shownText, letters, ticked, editor,
    sendButton, openMenu, closeMenu, menuItems, dialogs, dialogWords, cancelDialog, selectModeButton,
-   leaveSelectMode */
+   leaveSelectMode, typeInSearch, inCommunity, filterButton */
 
 // ---------- probe: how the page is built, without anything you wrote or received ----------
 
@@ -59,6 +61,32 @@ function rowsCheck(community) {
   return counts;
 }
 
+// F448: WhatsApp's own filter words; any other filter is one of the owner's own lists, never reported by name
+const OWN_FILTER_WORDS = ["all", "unread", "favourites", "favorites", "groups", "contacts", "non-contacts", "communities",
+  "drafts", "archived", "सभी", "ग्रुप", "समूह"];
+
+function filtersCheck() {
+  // The filters above the chat list (F448): each one's test id, id, WhatsApp's own word for it (or "own list"), on or
+  // off, drawn or not, and where it sits (a chip, or in the "more filters" menu).
+  const words = (e) => {  // a count after the word ("Unread 12", "Groups 3") is reported as "+n"
+    const w = plain(e).toLowerCase(), bare = w.replace(/[\s\d,.]+$/, "");
+    return OWN_FILTER_WORDS.includes(w) ? w : OWN_FILTER_WORDS.includes(bare) ? `${bare}+n` : (w ? "own list" : "");
+  };
+  const shape = (e) => ({ testid: e.getAttribute("data-testid") || "", id: e.id || "", tag: e.tagName.toLowerCase(),
+    role: e.getAttribute("role") || "", words: words(e), label: OWN_FILTER_WORDS.includes(String(e.getAttribute("aria-label")).toLowerCase())
+      ? e.getAttribute("aria-label").toLowerCase() : (e.getAttribute("aria-label") ? "other" : ""),
+    pressed: e.getAttribute("aria-pressed") || "", selected: e.getAttribute("aria-selected") || "",
+    drawn: e.getClientRects().length > 0 });
+  const row = $("[data-testid='chat_list_filters_row']");
+  return {
+    row: !!row,
+    chips: row ? $$("button, [role='tab'], [role='button']", row).map(shape) : [],
+    filterButtons: $$(SELECTORS.chatFilter).map((e) => ({ ...shape(e), button: filterButton(e) !== e ? shape(filterButton(e)) : null })),
+    menu: $$("[data-testid='chat_list_filter_menu_portal'] *").filter((e) => ["menuitem", "option", "button", "menuitemradio",
+      "menuitemcheckbox"].includes(e.getAttribute("role")) || e.tagName === "LI").map(shape),
+  };
+}
+
 function probe(allowed) {
   // Structure only: ids, roles, data-* names and a few safe values, control labels, editable boxes, and
   // yes/no counts about the chat rows and the owner's community.
@@ -88,11 +116,99 @@ function probe(allowed) {
     selected: e.getAttribute("data-navbar-item-selected") === "true" }));
   return {
     url: location.origin + location.pathname, ready: document.readyState, elements: all.length, navbar,
-    hidden: document.hidden, rows: rowsCheck((allowed && allowed.community) || ""),
+    hidden: document.hidden, rows: rowsCheck((allowed && allowed.community) || ""), filters: filtersCheck(),
     frames: document.querySelectorAll("iframe").length,
     shadowRoots: Array.from(all).filter((e) => e.shadowRoot).length,
     ids: ids.slice(0, 120), roles, testids, tabs, icons, dataAttrs, controls, editables,
   };
+}
+
+// ---------- the search's results: how they are drawn (F447) ----------
+
+const SEARCH_PROBE_MS = 10000;  // longer than the guard's 9 s wait, so a slow search is still seen settling
+
+function testidPath(element, stop) {
+  // The data-testid and role of each ancestor of `element` up to `stop`, innermost first: where a result row sits.
+  const path = [];
+  for (let e = element; e && e !== stop; e = e.parentElement) {
+    const id = e.getAttribute("data-testid"), role = e.getAttribute("role");
+    if (id || role) path.push(`${id || "-"}/${role || "-"}`);
+  }
+  return path.slice(0, 10);
+}
+
+function resultRowShape(row, name) {
+  // One row of the search's results as structure: does it carry the name (exactly, in its title), which test ids
+  // and icons it holds, and, for a row with no title (a section header such as "Chats" or "Messages": WhatsApp's own
+  // words), its short text. Never a chat's name or a message.
+  const titled = !!$(SELECTORS.chatRowTitle, row);
+  const header = !titled && !$("[title]", row) ? plain(row).slice(0, 24) : "";
+  return {
+    exact: rowInfo(row).name === name, titled, header,
+    testids: [...new Set($$("[data-testid]", row).map((e) => e.getAttribute("data-testid")))].sort(),
+    icons: [...new Set($$("[data-icon]", row).map((e) => e.getAttribute("data-icon")))].sort(),
+    images: $$("img", row).length, unread: !!$(SELECTORS.chatRowUnread, row),
+    community: !!$(SELECTORS.chatRowCommunity, row), time: !!text($(SELECTORS.chatRowTime, row)),
+    lines: $$("span[dir='auto']", row).length,
+  };
+}
+
+async function searchProbe(name) {
+  // F447: type one confirmed group's name in the search and sample, every 250 ms for SEARCH_PROBE_MS, how the side
+  // panel is drawn: counts, test ids and yes/no only (never the name or anyone's text). Answers why the twin guard's
+  // resultsSettled() never settles on the real page: do the chat list's rows stay, where are the results drawn, does
+  // the exact name match, does the panel keep changing, and does a hidden window slow the timers.
+  if (!name) return { skipped: "no confirmed group" };
+  const scroller = $(SELECTORS.chatListScroller);
+  const side = scroller ? scroller.parentElement : document;
+  const oldRows = $$(SELECTORS.chatRow);
+  const samples = [];
+  let mutations = 0;
+  const observer = new MutationObserver((list) => { mutations += list.length; });
+  observer.observe(side, { childList: true, subtree: true, characterData: true, attributes: true });
+  const started = Date.now();
+  typeInSearch(name);
+  // the search box right after typing: does it hold the name, and is it the focused element
+  const box = $(SELECTORS.search);
+  const boxState = { found: !!box, holdsName: !!box && box.value === name, focused: !!box && document.activeElement === box,
+                     boxes: $$(SELECTORS.search).length, inputs: $$("input", side).length };
+  try {
+    let last = "", shapes = null;
+    while (Date.now() - started < SEARCH_PROBE_MS) {
+      const rows = $$("[role='row'], [role='listitem'], [role='gridcell']", side);
+      const signature = rows.map((row) => row.textContent).join("\n");
+      const titled = $$("[title]", side).filter((e) => e.getAttribute("title") === name);
+      const looseTitled = $$("[title]", side).filter((e) => key(e.getAttribute("title")) === key(name));
+      samples.push({
+        ms: Date.now() - started, hidden: document.hidden, mutations,
+        chatListRows: $$(SELECTORS.chatRow).length, chatLists: $$(SELECTORS.chatList).length,
+        oldRowsConnected: oldRows.filter((row) => row.isConnected).length,
+        sideRows: rows.length, changed: signature !== last,
+        exactTitle: titled.length, looseTitle: looseTitled.length,
+        exactRowName: $$(SELECTORS.chatRow).filter((row) => rowInfo(row).name === name).length,
+        looseText: rows.filter((row) => key(row.textContent).includes(key(name))).length,
+      });
+      // the results' rows, once: the first time they hold the name and stayed the same for one sample, else at 1.5 s
+      const holds = signature === last && samples[samples.length - 1].looseText > 0;
+      if (!shapes && (holds || Date.now() - started > 1500)) {
+        shapes = $$(SELECTORS.chatRow).slice(0, 30).map((row) => resultRowShape(row, name));
+      }
+      last = signature;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    // where the first row that holds the name is drawn, and the grids' own labels (control names, not chats)
+    const hit = $$("[role='row'], [role='listitem'], [role='gridcell']", side)
+      .find((row) => key(row.textContent).includes(key(name)));
+    return {
+      samples, rows: shapes || [], hitPath: hit ? testidPath(hit, side) : [], box: boxState,
+      grids: $$("[role='grid'], [role='list']", side).map((g) => ({ label: firstWords(g.getAttribute("aria-label")),
+        testid: g.getAttribute("data-testid") || "", rows: $$("[role='row'], [role='listitem']", g).length })),
+      nameHasFancyLetters: name !== name.normalize("NFKC"),
+    };
+  } finally {
+    observer.disconnect();
+    typeInSearch("");
+  }
 }
 
 // ---------- probe_kinds: how a group differs from a person (v1.46 part 0) ----------
@@ -297,4 +413,112 @@ async function probeSend(group) {
            box: { editable: !!(box && box.isContentEditable), lexical: !!(box && box.closest("[data-lexical-editor]")),
                   empty: !(box && text(box)) }, ownMenu: menu, chatStillOpen: !!$(SELECTORS.chat), react: reaction,
            poll: pollParts, groupInfo: infoParts, rowMenu, media: mediaParts };
+}
+
+// ---------- probe_archived: how WhatsApp's Archived folder is built (v1.46 part 15, D315) ----------
+
+function drawerTrace() {
+  // Where the open folder's rows really are (the 0.1.65 probe found no rows under its header). Structure only:
+  // 1. the shown header's ancestors: each one's shape, how many chat rows (SELECTORS.chatRow) and how many row-like
+  //    elements of any kind it holds, and whether it also holds the main list's header or scroller (drawerOf stops there);
+  // 2. what is on top at three points below the header: the element hit, its row-like ancestor, whether that row
+  //    matches SELECTORS.chatRow, its list's shape, and whether it sits inside the main list's scroller.
+  const header = archivedHeader();
+  if (!header || !archivedShown()) return { header: false };
+  const ROWISH = "[role='row'], [role='listitem'], [role='gridcell']";
+  const scroller = $(SELECTORS.chatListScroller);
+  const ancestors = [];
+  for (let element = header.parentElement, depth = 1; element && element !== document.body && depth <= 12;
+       element = element.parentElement, depth += 1) {
+    ancestors.push({ depth, shape: shape(element), chatRows: $$(SELECTORS.chatRow, element).length,
+                     rowish: $$(ROWISH, element).length, mainHeader: !!$(SELECTORS.mainHeader, element),
+                     scroller: !!(scroller && element.contains(scroller)) });
+  }
+  const box = header.getBoundingClientRect();
+  const points = [60, 140, 260].map((below) => {
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.bottom + below);
+    const row = hit && hit.closest(ROWISH);
+    const list = row && row.parentElement && row.parentElement.closest("[role='grid'], [role='list'], [role='listbox'], [data-testid]");
+    return { below, hit: hit ? shape(hit) : "", row: row ? shape(row) : "", isChatRow: !!(row && row.matches(SELECTORS.chatRow)),
+             list: list ? shape(list) : "", inScroller: !!(row && scroller && scroller.contains(row)) };
+  });
+  return { header: true, ancestors, points };
+}
+
+function aboveRows(rows) {
+  // What is drawn above the first row, in the rows' column: the folder's own header, where its Back button and its
+  // heading must be (the first probe on the real page found neither guess). Each control or heading as structure
+  // (shape), its icon words, and its label only when it is a short plain UI word that is no row's name (so a chat
+  // name can never leave the page). At most 15, top to bottom.
+  if (!rows.length) return [];
+  const first = rows[0].getBoundingClientRect();
+  const names = new Set(rows.map((row) => rowInfo(row).name));
+  const label = (element) => {
+    const words = element.getAttribute("aria-label") || element.getAttribute("title") || "";
+    return /^[A-Za-z ]{1,24}$/.test(words) && !names.has(words) ? words : "";
+  };
+  return $$("[role='button'], button, header, h1, h2, h3, [role='heading'], [title], [aria-label]")
+    .filter((element) => !element.closest(SELECTORS.chatRow))
+    .map((element) => ({ element, box: element.getBoundingClientRect() }))
+    .filter(({ box }) => box.width > 0 && box.bottom <= first.top + 1 && box.left < first.right && box.right > first.left)
+    .sort((one, two) => one.box.top - two.box.top)
+    .slice(0, 15)
+    .map(({ element, box }) => ({ shape: shape(element), icons: icons(element).slice(0, 3), label: label(element),
+                                  saysArchived: /^archived$/i.test(text(element).trim()), top: Math.round(box.top) }));
+}
+
+async function archivedProbe() {
+  // The Archived entry (found or not, by which selector, whether it shows a number), then the folder opened and put
+  // back: what the page shows once the drawer has slid in (waited for as an open does: the heading on top, the panel
+  // with rows, no chip on top; at most ARCHIVED_OPEN_MS) WITHOUT needing it to be recognised (its header and Back button,
+  // whether its drawer panel is found, how many rows are inside the drawer and how many outside it, how many carry a
+  // community label or an unread number), whether the Archived heading is ON TOP before, while open and after (must be
+  // False / True / False) and whether its header is in the page while closed, a hit-test of a filter chip while Archived
+  // is open (must be NOT on top) and after putting it back (must be on top): the proof the main list stands on. Also
+  // whether the page was put back and (from the main list, after closing) whether the search finds the first archived
+  // row (true or false: the name never leaves the page). Structure only: no chat name, no message text. Opening
+  // Archived changes nothing in WhatsApp. Real page, 2026-12-16: Archived is a drawer over the main list; the chips stay
+  // drawn underneath; the drawer's header stays in the page while closed.
+  const wasOpen = inArchived();
+  const entry = archivedEntry();
+  const report = { wasOpen, entry: !!entry, entryBy: entry ? (entry.matches(SELECTORS.archivedEntry) ? "test id" : "words") : "",
+                   entryShape: entry ? shape(entry) : "", entryNumber: archivedUnread(), view: null, putBack: true,
+                   headerShownBefore: archivedShown(),  // must be false with the folder closed
+                   headerInDomWhenClosed: wasOpen ? null : archivedHeadings().length > 0 };
+  if (!entry && !wasOpen) return report;
+  report.mainListProven = onMainList();  // no Archived heading on top, a chip uncovered, the search box empty
+  report.chipOnTopBefore = chipOnTop();
+  // nothing is clicked when the main list can't be proven, so the page is as it was: say why (mainListState)
+  if (!wasOpen && !report.mainListProven) {
+    return { ...report, view: { recognised: false, note: ARCHIVED_UNKNOWN }, state: mainListState() };
+  }
+  const started = Date.now();
+  if (!wasOpen) {
+    click(entry);
+    await waitFor(drawerOpen, ARCHIVED_OPEN_MS);  // the header is in the page before the drawer is: wait as an open does
+  }
+  const inside = drawerRows(), all = $$(SELECTORS.chatRow), back = archivedBack();
+  const header = archivedHeader() || (archivedHeadings()[0] ? headerOf(archivedHeadings()[0]) : null);
+  const rows = inside.length ? inside : all;
+  const first = inside.length ? rowInfo(inside[0]).name : "";
+  report.view = { recognised: inArchived(), back: !!back, backShape: back ? shape(back) : "", header: !!archivedHeader(),
+                  headerShape: header ? shape(header) : "", headerShown: archivedShown(),  // must be true while open
+                  waitedMs: Date.now() - started, drawerFound: !!archivedDrawer(), rows: rows.length,
+                  rowsInDrawer: inside.length, rowsOutside: all.filter((row) => !inside.includes(row)).length,
+                  withCommunityLabel: inside.filter((row) => rowInfo(row).communities.length > 0).length,
+                  withUnread: inside.filter((row) => rowInfo(row).unread > 0).length, searchFindsFirst: null,
+                  chipsInView: $$(SELECTORS.chatFilter).some((chip) => chip.getClientRects().length > 0),
+                  chipOnTop: chipOnTop(),  // must be false: the drawer covers the chips (drawn, but not on top)
+                  mainListProven: onMainList(),  // must be false while Archived is open
+                  above: rows.length ? aboveRows(rows) : [], trace: drawerTrace() };
+  if (!wasOpen) {
+    await undoOpen();  // its Back control, else Escape: never another click
+    report.putBack = onMainList();
+    report.headerShownAfter = archivedShown();  // must be false again
+    report.headerAfterClose = archivedHeadings().length > 0;  // WhatsApp keeps the closed drawer's header in the page
+    report.drawerIsolatedAfterClose = keptDrawers().length > 0;  // a closed drawer that still holds rows, in its own panel
+    report.chipOnTopAfter = chipOnTop();  // must be true again
+    if (report.putBack && first) report.view.searchFindsFirst = (await searchFor(first)).length > 0;
+  }
+  return report;
 }

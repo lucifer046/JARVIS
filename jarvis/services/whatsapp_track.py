@@ -52,7 +52,7 @@ def log_file():
 def _read() -> list[dict]:
     """Every saved decision; a missing file or a damaged line counts as nothing."""
     try:
-        lines = log_file().read_text(encoding="utf-8").splitlines()
+        lines = log_file().read_bytes().decode("utf-8", errors="replace").splitlines()  # bad bytes cost one line
     except OSError:
         return []
     found = []
@@ -61,16 +61,24 @@ def _read() -> list[dict]:
             entry = json.loads(line)
         except ValueError:
             continue
-        if isinstance(entry, dict) and entry.get("what") and entry.get("group"):
+        if isinstance(entry, dict) and entry.get("what") and entry.get("group") and _at(entry) is not None:
             found.append(entry)
     return found
+
+
+def _at(entry: dict) -> float | None:
+    """When an entry was kept as a number, or None when the line holds something else (such a line is skipped)."""
+    try:
+        return float(entry.get("at", 0))
+    except (TypeError, ValueError):
+        return None
 
 
 def keep_decisions(group: str, decisions: list[dict]) -> int:
     """Save the decisions the sorter found in one group (a decision already kept for that group is skipped, a
     malformed one too) and drop lines older than KEEP_DAYS. Returns how many were added."""
     now = time.time()
-    old = [e for e in _read() if float(e.get("at", 0)) >= now - KEEP_DAYS * 86400]  # 90 days, then gone
+    old = [e for e in _read() if _at(e) >= now - KEEP_DAYS * 86400]  # 90 days, then gone
     have = {(e["group"], community.key(e["what"])) for e in old}
     added = []
     for entry in (decisions if isinstance(decisions, list) else [])[:MAX_PER_CHECK]:
@@ -86,8 +94,11 @@ def keep_decisions(group: str, decisions: list[dict]) -> int:
         file = log_file()
         file.parent.mkdir(parents=True, exist_ok=True)
         text = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in old + added)
-        file.write_text(text, encoding="utf-8")
-        os.chmod(file, 0o600)  # the owner's decisions: nobody else reads them
+        # written beside the file and renamed over it, so a crash never leaves a half-written log
+        temp = file.with_suffix(".tmp")
+        temp.write_text(text, encoding="utf-8")
+        os.chmod(temp, 0o600)  # the owner's decisions: nobody else reads them
+        os.replace(temp, file)
     return len(added)
 
 
@@ -101,9 +112,9 @@ def find_decisions(words: str, days: int = 30) -> list[dict]:
     found = []
     for entry in _read():
         hay = community.fold(f"{entry['what']} {entry.get('who', '')} {entry['group']}")
-        if float(entry.get("at", 0)) >= since and all(w in hay for w in wanted):
+        if _at(entry) >= since and all(w in hay for w in wanted):
             found.append(entry)
-    return sorted(found, key=lambda e: -float(e.get("at", 0)))
+    return sorted(found, key=lambda e: -_at(e))
 
 
 def decisions_text(words: str) -> str:
@@ -155,6 +166,10 @@ def share_drafts(settings: dict, groups: list[dict]) -> list[dict]:
         for name, found in cluster:
             if name in served or found.get("draft") or modes.get(name) not in ("draft", "auto"):
                 continue
+            # I1: a needs_you item (an always-ask topic) or one from a person with a rule ("ask", "skip") never gets
+            # a draft: the owner's rules decided it, and only a needs_info item can be lifted to can_answer below
+            if found.get("category") == "needs_you" or community.person_rule(settings, found.get("sender", "")):
+                continue
             served.add(name)
             found["draft"], found["reused"] = source[1]["draft"], True
             if source[1]["category"] == "can_answer":  # a ready answer: offered as a draft here too
@@ -165,7 +180,10 @@ def share_drafts(settings: dict, groups: list[dict]) -> list[dict]:
 def after_check(settings: dict, groups: list[dict], save: bool = True) -> list[dict]:
     """After a check: keep each group's decisions (a dry check keeps nothing) and share the drafts."""
     for group in groups if save else []:
-        keep_decisions(group["name"], group.get("decisions") or [])
+        try:
+            keep_decisions(group["name"], group.get("decisions") or [])
+        except (OSError, ValueError, TypeError) as error:  # a damaged log never stops a check
+            logger.warning("the decisions log could not be kept: %s", type(error).__name__)
     return share_drafts(settings, groups)
 
 

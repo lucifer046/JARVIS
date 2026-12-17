@@ -88,11 +88,22 @@ def deliver(group: str, text: str, reply_to: str = "", test: bool = False, tags:
         status = "unconfirmed"  # no message found after Send: it can't count as sent, and may still have gone out
     return {"id": message_id, "status": status, "text": str(reply.get("text") or text),
             "plain_tags": [str(t) for t in reply.get("plain_tags") or []],
-            "checked": bool(reply.get("checked", True)), "detail": str(reply.get("detail", ""))}
+            "checked": bool(reply.get("checked", True)), "detail": str(reply.get("detail", "")),
+            # D315: an archived group WhatsApp moved out when the message was sent, and the extension couldn't put back
+            "archive_note": str(reply.get("rearchive_failed") or ""),
+            "archive_unchecked": bool(reply.get("archived_unchecked"))}
 
 
 def said_after(reply: dict, where: str) -> str:
     """How a send ended, in words: sent, sent without a tick yet, sent but its text unchecked, or maybe sent."""
+    moved = f" WhatsApp moved {where} out of Archived and I couldn't put it back." if reply.get("archive_note") else ""
+    if reply.get("archive_unchecked"):
+        moved += f" I couldn't check whether {where} is still archived."
+    return _said_after(reply, where) + moved
+
+
+def _said_after(reply: dict, where: str) -> str:
+    """The send's own sentence (said_after adds what happened to an archived group)."""
     if reply["status"] == "unconfirmed":
         return (f"I pressed Send, but I can't see the message in {where}. It may have gone out: "
                 "please check WhatsApp before we try again.")
@@ -130,12 +141,17 @@ def _send(args: dict) -> str:
     # 2. send through the extension and check its postcondition
     later_id = str(args.get("later_id") or "")
     if later_id:  # a scheduled send: its loop must not call it missed while it is running
+        if whatsapp_later.get(later_id) is None:  # I2: cancelled while its question was open: a late yes sends nothing
+            raise PermissionError("that scheduled message was cancelled")
         whatsapp_later.set_state(later_id, "sending")
     try:
         reply = deliver(group, text, str(args.get("reply_to") or ""), tags=_tags(args))
-    except Exception:
+    except Exception as error:
         if later_id:
-            whatsapp_later.mark_missed(later_id)  # kept, so the words aren't lost: send it now or cancel
+            # kept, so the words aren't lost: send it now or cancel. M3: a timeout or a broken channel after Send
+            # may have gone out, so the entry says so; a refusal before Send (not connected, not allowed) did not
+            whatsapp_later.mark_missed(later_id, maybe_sent=not isinstance(error, (Unavailable, community.Outside,
+                                                                                    ValueError, PermissionError)))
         raise
     if later_id:  # a scheduled entry is used up exactly when it is sent, whichever path sent it
         whatsapp_later.remove(later_id)
@@ -182,6 +198,19 @@ def message_age_hours(when: str) -> float | None:
             continue
         return age if age > -1 else None  # far in the future: read the wrong way round, so not trusted
     return None
+
+
+# F450 (the owner, 12-17): a message older than this gets no reply of any kind (no draft, no offer, no automatic
+# reply, not even "needs you"): the chat has moved on, and an answer to it would be out of place. It still goes into
+# the group's summary. The automatic-reply limit (max_age_hours, at most 48) is stricter still.
+REPLY_WINDOW_HOURS = 48
+
+
+def in_reply_window(item: dict) -> bool:
+    """May this sorted item still be answered or offered: is its message at most REPLY_WINDOW_HOURS old? A time that
+    can't be read counts as recent here (never dropped by a guess); automatic replies refuse it on their own."""
+    age = message_age_hours(str(item.get("time") or ""))
+    return age is None or age <= REPLY_WINDOW_HOURS
 
 
 def topic_words(settings: dict) -> list[str]:
@@ -242,11 +271,13 @@ def auto_refusal(args: dict) -> str:
 
 
 def _send_risk(args: dict) -> str:
-    """`change` (no question) only for an auto send that meets every limit, or for a scheduled send whose id, group
-    and words are exactly what the owner said yes to when they scheduled it (D313); anything else always asks."""
+    """`change` (no question) only for an auto send that meets every limit, or for a scheduled send that is exactly
+    what the owner said yes to when they scheduled it: id, group, words, the message answered and the time (D313).
+    Anything else always asks."""
     if args.get("later_id"):
         return "change" if whatsapp_later.approved(str(args["later_id"]), str(args.get("group", "")),
-                                                   tidy(args.get("text", ""))) else "floor"
+                                                   tidy(args.get("text", "")), str(args.get("reply_to") or "")) \
+            else "floor"
     return "change" if args.get("auto") and not auto_refusal(args) else "floor"
 
 
