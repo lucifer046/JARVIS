@@ -4,6 +4,8 @@ Every name is made up. The extension is a FakeLink; nothing touches WhatsApp or 
 """
 
 import asyncio
+import json
+import time
 
 from jarvis.core import config
 from jarvis.ipc import whatsapp_commands
@@ -111,3 +113,75 @@ def test_the_send_draft_log_does_not_claim_a_send(monkeypatch, caplog):
     with caplog.at_level(logging.INFO):
         asyncio.run(commands_with(FakeLink()).cmd_whatsapp_send_draft({"index": 0}, "cli"))
     assert "was sent" not in caplog.text and "safety gate" in caplog.text
+
+
+def test_the_replay_finds_the_moments_and_what_was_answered():
+    """D327: the replay usertest replays each point where others wrote and then you or Jarvis answered (and the
+    end, where nobody has yet); your answer's quote names the message it answered, else the last one before it."""
+    from usertests import whatsapp_replay
+
+    def line(n, text, sender="Asha", mine=False, quoted="", jarvis=False):
+        return {"id": f"false_x_{n}", "from_me": mine, "sender": "Rekha" if mine else sender, "text": text,
+                "quoted": quoted, "time": "", "type": "text", "jarvis": jarvis}
+
+    chat = [line(1, "kal meeting?"), line(2, "haan 5 baje", sender="Ravi"), line(3, "ok", mine=True,
+            quoted="Asha\nkal meeting?"), line(4, "great"), line(5, "haha", mine=True, jarvis=True), line(6, "lol")]
+    found = whatsapp_replay.moments(chat)
+    assert [(m["start"], m["end"]) for m in found] == [(0, 2), (3, 4), (5, 6)]
+    assert found[0]["answer"]["id"] == "false_x_3" and found[-1]["answer"] is None
+    assert whatsapp_replay.answered_id(chat, found[0]) == "false_x_1"  # quoted: the question, not the last line
+    assert whatsapp_replay.answered_id(chat, found[1]) == "false_x_4"
+    assert whatsapp_replay.short(chat[4]) == "JARVIS: haha" and whatsapp_replay.short(None).startswith("(nobody")
+    chat[2]["quoted"] = "Neha\na wish from before the saved messages"  # older than the 50: not scored
+    assert whatsapp_replay.answered_id(chat, found[0]) is None
+    assert whatsapp_replay.judge({"messages": chat}, found[0], {"items": []})["kind"] == "you, an older message"
+
+
+def test_a_group_saved_twice_is_replayed_once(monkeypatch, tmp_path):
+    """A group saved again (the owner, 12-19, after the first save) is replayed once, from its newest save."""
+    from usertests import whatsapp_replay
+
+    monkeypatch.setattr(whatsapp_replay, "folder", lambda: tmp_path)
+    for name, at, n in (("a-1", 1.0, 3), ("a-2", 2.0, 5), ("b-1", 1.5, 1)):
+        group = "Events Team" if name.startswith("a") else "Tech Wing"
+        (tmp_path / f"{name}.json").write_text(json.dumps({"group": group, "saved_at": at, "messages": [{}] * n}))
+    kept = whatsapp_replay.cases()
+    assert [(c["group"], len(c["messages"])) for c in kept] == [("Tech Wing", 1), ("Events Team", 5)]
+
+
+def test_a_save_after_a_restart_keeps_jarvis_lines_marked(monkeypatch, tmp_path):
+    """12-19: Jarvis restarted (its memory of today's sends empty), and a new save marked none of its replies, so the
+    replay counted them as the owner's. A save now keeps the marks an earlier save of the group made."""
+    from usertests import whatsapp_replay
+
+    monkeypatch.setattr(whatsapp_replay, "folder", lambda: tmp_path)
+    earlier = [{"id": "true_x_1", "from_me": True, "text": "haha sahi h", "jarvis": True}]
+    (tmp_path / "abc-1.json").write_text(json.dumps({"group": "Events Team", "saved_at": 1, "messages": earlier}))
+    again = [{"id": "true_x_1", "from_me": True, "text": "haha sahi h"}, {"id": "true_x_2", "from_me": True,
+                                                                        "text": "mine"}]
+    whatsapp_replay.mark(again, set(), "abc")
+    assert [m["jarvis"] for m in again] == [True, False]
+
+
+def test_the_replay_scores_one_run_of_a_moment():
+    """D327: each run of a moment is scored on its own (answered your message, asked you, replies, held), so
+    several runs can be counted: one run is noisy."""
+    from usertests import whatsapp_replay
+
+    def line(n, text, mine=False):
+        return {"id": f"false_x_{n}", "from_me": mine, "sender": "Rekha" if mine else "Asha", "text": text,
+                "quoted": "", "time": "", "type": "text"}
+
+    case = {"messages": [line(1, "thanks everyone!"), line(2, "welcome", mine=True)]}
+    moment = whatsapp_replay.moments(case["messages"])[0]
+    reply = {"message_id": "false_x_1", "category": "can_answer", "draft": "welcome 😄", "react": "",
+             "sender": "Asha"}
+    hit = whatsapp_replay.judge(case, moment, {"items": [reply]})
+    miss = whatsapp_replay.judge(case, moment, {"items": []})
+    assert (hit["kind"], hit["hit"], hit["did"]) == ("you", True, 'reply to Asha: "welcome 😄"')
+    assert (miss["hit"], miss["did"]) == (False, "nothing")
+    # the reader's "today" is the moment's own time, not now
+    assert time.strftime("%d/%m %H:%M", time.localtime(whatsapp_replay.when({"time": "18:15, 16/11/2026"}))) \
+        == "16/11 18:15"
+    assert whatsapp_replay.when({"time": "yesterday"}) == 0
+

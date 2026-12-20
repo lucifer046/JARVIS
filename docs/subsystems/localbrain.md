@@ -73,6 +73,11 @@ Rules that came from real bugs (keep as test-enforced invariants):
 > Kayra's ideas kept: a gap between nudges, cooldowns, "not now" (learned: three in a week switch a kind off), a safe
 > moment to speak, a model only to word a line (Haiku, for the greeting and the welcome). Not kept: the scored
 > habit/temporal candidates and their 0.60 threshold (2,900 lines). Plan: planning/work-time-and-proactive.md.
+>
+> **Since v1.47 (2026-12-19, D325):** the kinds, their cooldowns and "not now" switching a kind off are gone. The
+> watcher and the sensors only notice what changed; a Claude mind of its own (`services/mind.py`, Sonnet by default)
+> reads a report of the moment (`services/senses.py`) and decides what to say, offer or do, and learns from your
+> reactions. The work limit (`worktime.*`) is unchanged. Plan: planning/proactive-jarvis.md §0a.
 
 ## 4. Kept automation features (D15)
 | Feature | Source | Port notes |

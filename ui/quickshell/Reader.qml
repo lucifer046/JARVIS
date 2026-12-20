@@ -112,19 +112,24 @@ PanelWindow {
   function measures() {
     return { ex: metrics.xHeight, ascent: metrics.ascent, ink: String(ink), width: textWidth - 4, char: charWidth }
   }
-  function load(at, keep, then) {
+  function load(at, keep, then, was) {
     // ask Jarvis for answer `at` as Qt rich text, its formulas sized for this text and no wider than the page; the
     // text's character width (charWidth) lets it measure a table's words, to keep a table that fits a table (F299).
-    // keep: stay where the page is scrolled (a resize, a follow-up just saved), else start at the top. then(): after
+    // keep: stay where the page is scrolled (a resize, a follow-up just saved, the reader opened again), else start
+    // at the top. was: the answer's file it should still be (reopening, F468); when it isn't, newer answers came
+    // meanwhile and the newest shows from the top. then(): after
     var args = measures()
     index = Math.max(0, at)
     args.index = index
     link.request("reader_page", args, function (ok, result) {
       if (!ok || !result) return
+      var moved = !!was && result.name !== was
+      if (moved && result.index !== 0) { load(0); return }   // the answer you were on moved down the list
       var first = page.count === 0 && result.size
       page = result
       index = result.index || 0
-      if (!keep) flick.jump(0)
+      // the page keeps its scroll by itself: the Flickable's place is never reset while the reader is closed
+      if (!keep || moved) flick.jump(0)
       if (then) then()
       if (first && (result.size[0] !== wantW || result.size[1] !== wantH)) {
         // the size you picked last time: take it, and ask again for that width (tables, formulas)
@@ -137,12 +142,17 @@ PanelWindow {
   // reader asked for its page before it was laid out, so the width it sent could be below 0, and every table of three
   // columns or more then came stacked, one block per row, in a reader with room for it
   readonly property real textWidth: implicitWidth - (small ? 23 : 36)
-  function show() {
-    // a new answer or "show the answer": the newest, beside the bot
+  function show(toggle) {
+    // open beside the bot. F468: it used to start at the top of the newest answer every time, so closing and opening
+    // it again lost your place. Now the reader key (toggle) opens it just as you left it: the same answer, scrolled
+    // where it was. A new answer or "show the answer" shows the newest: where you left it when that is the one you
+    // were reading, else from the top. Already open: the newest, from the top
     var wasOpen = open
     open = true
     if (!wasOpen) place()
-    load(0)
+    if (wasOpen || !page.name) load(0)
+    else if (toggle) load(index, true, null, page.name)
+    else load(0, index === 0, null, page.name)
     pullLive()                                    // a follow-up may be running, or have ended while it was closed
   }
   function hide() {                               // X, or the reader key pressed again (D236)
@@ -153,7 +163,7 @@ PanelWindow {
     target: reader.link
     // the reader key toggles (D236): pressed again while the reader is open, it closes, like Super+Z's second press.
     // A new answer or "show the answer" (toggle false) only ever opens
-    function onReaderShow(toggle) { if (toggle && reader.open) reader.hide(); else reader.show() }
+    function onReaderShow(toggle) { if (toggle && reader.open) reader.hide(); else reader.show(toggle) }
     function onReaderChat() { if (reader.open) reader.pullLive() }
   }
 

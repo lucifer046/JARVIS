@@ -45,6 +45,8 @@ def blocks(monkeypatch):
 
     monkeypatch.setattr(system, "LAUNCH", launch)
     monkeypatch.setattr(tools, "have", lambda program: True)
+    # D321: Omarchy's Stay awake answers "off" (yours isn't on); its commands are recorded, never run
+    monkeypatch.setattr(tools, "EXEC", FakeRunner({"omarchy-toggle-idle status": '{"enabled":false}'}))
     yield started
     for proc in started:
         if proc.poll() is None:
@@ -112,14 +114,46 @@ def test_a_dry_run_only_says_what_it_would_do(blocks, monkeypatch):
 
 
 def test_sleep_you_ask_for_ends_no_lock_first_and_lock_still_locks(blocks, monkeypatch):
+    system.set_no_lock(True, hours=1)
     runner = FakeRunner({})
     monkeypatch.setattr(tools, "EXEC", runner)
-    system.set_no_lock(True, hours=1)
     system.power("lock")  # you asked: it locks, and No-lock stays on
     assert system.no_lock_until() > 0
     system.power("sleep")  # the block would refuse the sleep you asked for
     assert system.no_lock_until() == 0.0
-    assert [line for line, _ in runner.calls] == ["omarchy-system-lock", "systemctl suspend"]
+    calls = [line for line, _ in runner.calls]
+    assert calls[0] == "omarchy-system-lock" and calls[-1] == "systemctl suspend"
+    assert "omarchy-toggle-idle allow-idle" in calls  # No-lock's Stay awake ended before the sleep
+
+
+def test_no_lock_uses_omarchys_stay_awake_and_leaves_yours_alone(blocks, monkeypatch):
+    """D321 (owner, 12-17): No-lock relied on a guard line put by hand into the idle plugin, missing on a new system.
+    It now turns on Omarchy's own Stay awake, with a systemd timer of its own to end it; one you had on already is
+    never turned off; one a reboot left on past the end goes off at Jarvis's next start."""
+    runner = FakeRunner({"omarchy-toggle-idle status": '{"enabled":false}'})
+    monkeypatch.setattr(tools, "EXEC", runner)
+    system.set_no_lock(True, hours=1)
+    calls = [line for line, _ in runner.calls]
+    assert calls[:2] == ["omarchy-toggle-idle status", "omarchy-toggle-idle stay-awake"]
+    assert calls[2].startswith("systemd-run --user --unit=jarvis-no-lock-end --on-active=3600 --collect")
+    assert "omarchy-toggle-idle allow-idle" in calls[2] and system._awake_marker().exists()
+    runner.calls.clear()
+    system.set_no_lock(False)
+    assert [line for line, _ in runner.calls] == ["systemctl --user stop jarvis-no-lock-end.timer",
+                                                  "omarchy-toggle-idle allow-idle"]
+    assert not system._awake_marker().exists()
+    # your own Stay awake: left on, before and after
+    mine = FakeRunner({"omarchy-toggle-idle status": '{"enabled":true}'})
+    monkeypatch.setattr(tools, "EXEC", mine)
+    system.set_no_lock(True, hours=1)
+    system.set_no_lock(False)
+    assert [line for line, _ in mine.calls] == ["omarchy-toggle-idle status"]
+    # a reboot in the middle: the marker's time has passed, so the next start turns it off (once)
+    system._awake_marker().write_text(f"{int(time.time()) - 5}\n")
+    assert system.end_stay_awake_if_over() and not system.end_stay_awake_if_over()
+    assert mine.calls[-1][0] == "omarchy-toggle-idle allow-idle"
+    system._awake_marker().write_text(f"{int(time.time()) + 600}\n")  # still in its time: left on
+    assert not system.end_stay_awake_if_over()
 
 
 # ---------- the screensaver ----------

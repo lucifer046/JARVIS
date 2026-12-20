@@ -112,7 +112,7 @@ def test_a_check_reads_an_archived_group_drops_a_standalone_one_and_notes_where_
     class Conv:
         whatsapp = Link()
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         return '{"summary": "Hi.", "items": []}'
 
     monkeypatch.setattr(orchestrator, "ask_once", haiku)

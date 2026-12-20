@@ -16,11 +16,39 @@ LookupError when the element is gone (the page changed: look again).
 from jarvis.browser import obu
 from jarvis.browser import share as call_site
 
-KEYS = {  # key name -> (key, code, Windows virtual key code) as Chrome expects them
-    "Enter": ("Enter", "Enter", 13), "Escape": ("Escape", "Escape", 27), "Tab": ("Tab", "Tab", 9),
-    "Backspace": ("Backspace", "Backspace", 8), "ArrowDown": ("ArrowDown", "ArrowDown", 40),
-    "ArrowUp": ("ArrowUp", "ArrowUp", 38), "Space": (" ", "Space", 32),
+# keyboard facts, not a list of what may be pressed (D331): key name -> (key, code, Windows virtual key code) as
+# Chrome expects them. A letter, digit or sign is worked out in key_event; any of them may carry modifiers.
+KEYS = {
+    "enter": ("Enter", "Enter", 13), "escape": ("Escape", "Escape", 27), "tab": ("Tab", "Tab", 9),
+    "backspace": ("Backspace", "Backspace", 8), "delete": ("Delete", "Delete", 46), "space": (" ", "Space", 32),
+    "arrowdown": ("ArrowDown", "ArrowDown", 40), "arrowup": ("ArrowUp", "ArrowUp", 38),
+    "arrowleft": ("ArrowLeft", "ArrowLeft", 37), "arrowright": ("ArrowRight", "ArrowRight", 39),
+    "home": ("Home", "Home", 36), "end": ("End", "End", 35), "pageup": ("PageUp", "PageUp", 33),
+    "pagedown": ("PageDown", "PageDown", 34), **{f"f{n}": (f"F{n}", f"F{n}", 111 + n) for n in range(1, 13)},
 }
+KEY_ALIASES = {"esc": "escape", "return": "enter", "del": "delete", "up": "arrowup", "down": "arrowdown",
+               "left": "arrowleft", "right": "arrowright", "page up": "pageup", "page down": "pagedown"}
+MODIFIER_BITS = {"alt": 1, "option": 1, "ctrl": 2, "control": 2, "meta": 4, "cmd": 4, "command": 4, "shift": 8}
+
+
+def key_event(combo: str) -> tuple[str, str, int, int]:
+    """'Ctrl+A' -> ("a", "KeyA", 65, 2): the key, its code, its virtual key code and the modifier bits Chrome's
+    Input.dispatchKeyEvent takes. Any named key, letter, digit or sign, with any modifiers. ValueError if unknown."""
+    parts = [p.strip() for p in str(combo).split("+")] if combo.strip() != "+" else ["+"]
+    *mods, key = [p for p in parts if p] or [""]
+    bits = 0
+    for mod in mods:
+        if mod.lower() not in MODIFIER_BITS:
+            raise ValueError(f"unknown modifier {mod!r} in {combo!r}")
+        bits |= MODIFIER_BITS[mod.lower()]
+    named = KEY_ALIASES.get(key.lower(), key.lower())
+    if named in KEYS:
+        return (*KEYS[named], bits)
+    if len(key) == 1:  # a letter, digit or sign; "Ctrl+A" is the lower-case a with Ctrl, as a keyboard sends it
+        letter = key.upper() if bits & 8 else key.lower()
+        code = f"Key{key.upper()}" if key.isalpha() else f"Digit{key}" if key.isdigit() else ""
+        return letter, code, ord(key.upper()), bits
+    raise ValueError(f"unknown key {key!r}")
 
 
 def aim_points(profile: str, tab: int, backend_id: int) -> list[tuple[float, float]]:
@@ -127,14 +155,16 @@ def type_into(profile: str, tab: int, backend_id: int, text: str) -> None:
 
 
 def press(profile: str, tab: int, key: str) -> None:
-    """Press and release one key from KEYS."""
-    if key not in KEYS:
-        raise ValueError(f"unknown key {key!r}; known: {', '.join(KEYS)}")
-    name, code, vk = KEYS[key]
+    """Press and release one key or shortcut ("Enter", "Delete", "Ctrl+A", "Shift+Tab"): see key_event."""
+    name, code, vk, bits = key_event(key)
+    # a key that types something carries its text, unless Ctrl, Alt or Meta make it a shortcut
+    text = "\r" if name == "Enter" else name if len(name) == 1 and not bits & 7 else ""
     for kind in ("keyDown", "keyUp"):
-        params = {"type": kind, "key": name, "code": code, "windowsVirtualKeyCode": vk}
-        if kind == "keyDown" and key in ("Enter", "Space"):
-            params["text"] = "\r" if key == "Enter" else " "
+        params = {"type": kind, "key": name, "code": code, "windowsVirtualKeyCode": vk, "modifiers": bits}
+        if kind == "keyDown" and text:
+            # F498 (12-21, Wikipedia live): without unmodifiedText Chrome delivers Enter to the field but a form's
+            # submit never fires, so a search box took the words and nothing happened
+            params["text"] = params["unmodifiedText"] = text
         obu.cdp(profile, tab, "Input.dispatchKeyEvent", params)
 
 

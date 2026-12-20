@@ -265,7 +265,9 @@ def _mouse() -> int:
     try:
         fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
     except OSError as error:
-        raise tools.Unavailable("I can't use /dev/uinput (no permission), so I can't click") from error
+        # F463: say how to get it back, not only that it is missing
+        raise tools.Unavailable(f"I can't use /dev/uinput (no permission), so I can't click: "
+                                f"{platform.uinput_fix()}") from error
     keys = [*BUTTONS.values(), *KEY_CODES.values()]  # mouse buttons, and the keys for Ctrl+digit shortcuts
     for bit, value in [(UI_SET_EVBIT, EV_KEY), (UI_SET_EVBIT, EV_REL), *((UI_SET_KEYBIT, b) for b in keys),
                        (UI_SET_RELBIT, REL_X), (UI_SET_RELBIT, REL_Y), (UI_SET_RELBIT, REL_WHEEL)]:

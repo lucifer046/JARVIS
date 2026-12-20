@@ -62,7 +62,7 @@ def setup(level="task", modes=None):
 def test_scheduling_asks_once_with_the_time(monkeypatch):
     from jarvis.brain import orchestrator
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         return "We start at 6."
 
     monkeypatch.setattr(orchestrator, "ask_once", haiku)
@@ -174,7 +174,7 @@ def test_a_successful_send_with_a_later_id_removes_the_entry():
 def test_correcting_a_scheduled_draft_withdraws_the_old_schedule_question(monkeypatch):
     from jarvis.brain import orchestrator
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         return text
 
     monkeypatch.setattr(orchestrator, "ask_once", haiku)

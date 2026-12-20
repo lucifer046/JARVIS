@@ -7,7 +7,6 @@ texts don't push tools.py past the size limit. Every wording here is something C
 so a change to a description changes how Claude behaves: tests lock the important sentences.
 """
 
-from jarvis.core import platform
 
 
 def _tool(name: str, description: str, properties: dict, required: list[str]) -> dict:
@@ -23,7 +22,6 @@ def _enum(*values: str, about: str = "") -> dict:
 
 
 STR, NUM, BOOL = {"type": "string"}, {"type": "number"}, {"type": "boolean"}
-TAB_KEYS = "cmd+w" if platform.system() == "macos" else "ctrl+w"  # F416: Ctrl+W closes nothing on a Mac
 TOPICS = ("battery", "cpu_temp", "memory", "disk", "uptime", "ip", "cpu", "top_cpu", "top_memory", "wifi",
           "bluetooth", "time", "power_profile", "windows", "timers", "now_playing")
 
@@ -42,7 +40,8 @@ TOOLS = [
           ["op"]),
     _tool("window", "Act on a window: the focused one, or the windows of an app. move_to_workspace needs "
           "workspace (1-10 or 'empty'). all=true acts on every window of the app. close shuts the WHOLE window "
-          f"with all its tabs: for one browser tab use the keyboard tool (keys {TAB_KEYS}) instead.",
+          "with all its tabs: for a browser tab use the browser tool's op close_tab instead. Jarvis's own control "
+          "panel (web UI) is not in any window list: close it with run_action ui.close (open it with ui.open).",
           {"op": _enum("close", "maximize", "fullscreen", "float", "pin", "minimize", "move_to_workspace",
                        "focus_title"),
            "app": {**STR, "description": "app name; leave out for the focused window"},
@@ -65,7 +64,11 @@ TOOLS = [
           "screen agent: Jarvis looks at the whole screen, moves the real pointer and clicks step by step until the "
           "goal is reached (Chrome's share chooser, an icon with no words, a button on a tab the user opened, any "
           "app). Use it when click_text or the browser can't find the thing; goal in plain words, e.g. 'click the "
-          "Join now button' or 'search lofi beats in the YouTube search box'. op peek = look at a workspace "
+          "Join now button' or 'search lofi beats in the YouTube search box'. It works in ANY app (VS Code, a "
+          "terminal, a site): it presses any key or shortcut and can write text itself, so a goal may be 'replace the "
+          "code in the editor with: <the whole code>' or 'delete the second def line'; put the full text to write in "
+          "the goal, and hard=true for writing or fixing text (the stronger model looks from the first step). "
+          "op peek = look at a workspace "
           "(workspace 1-10) or one window (app: its name, e.g. chrome), even one that isn't on screen: send false = "
           "say in words what is happening there (nothing is sent); send true = send the picture to the user's "
           "phone; send true and tell true = send it and also say what is on it. Whenever the user asks for a "
@@ -73,7 +76,7 @@ TOOLS = [
           "happening or to tell them). op screenshot saves a file on the PC instead.",
           {"op": _enum("describe", "read", "copy_text", "click_text", "screenshot", "agent", "peek"), "text": STR,
            "goal": STR, "ordinal": NUM, "what": _enum("screen", "window", "region"), "workspace": STR, "app": STR,
-           "send": BOOL, "tell": BOOL}, ["op"]),
+           "send": BOOL, "tell": BOOL, "hard": BOOL}, ["op"]),
     _tool("media", "Control the media player that is playing (music, video).",
           {"op": _enum("play", "pause", "toggle", "next", "previous")}, ["op"]),
     _tool("sound", "Set the speaker or microphone volume ('40', '+10', '-10') or mute/unmute it.",
@@ -125,7 +128,7 @@ TOOLS = [
           "tag: the people to @mention, comma-separated, as the user named them (\"tag Rahul and say …\" -> "
           "tag Rahul, text = the rest), or all for \"tag everyone\" / \"@all\"; never put the @names in text). "
           "Jarvis finds the message, tidies or writes the text and asks the user first. "
-          "op react = react to one message with an emoji (emoji: one of 👍 ✅ ❤️ 😂 🙏 🎉 ONLY; to: who wrote it; "
+          "op react = react to one message with an emoji (emoji: one of 👍 ❤️ 😂 🙏 ONLY; to: who wrote it; "
           "group if said): Jarvis finds the message and asks first. op edit = change the "
           "user's own last message there IN PLACE (\"edit the last message\", \"correct it\", \"it's Rahul not "
           "Hush\"): old = the wrong words, new = the right ones, or text = the whole new message; group if said. "
@@ -181,23 +184,29 @@ TOOLS = [
           "first (query = words of the title or address, e.g. meet.google.com for 'the latest Meet I joined': then op "
           "open that address in the profile shown in [ ]; use it instead of opening the History page unless they ask "
           "to SEE it: url chrome://history); a profile is only ever one of op profiles' names: never a label read off "
-          "the screen (Chrome calls some accounts School or Work by itself); op close = close the tabs Jarvis opened; "
+          "the screen (Chrome calls some accounts School or Work by itself); op close_tab (target = the site, e.g. "
+          "youtube or x.com, or words of the tab's title; all=true for every tab that fits) closes those tabs in any "
+          "profile, the user's too, and checks they are gone: use it for 'close YouTube', 'close the Gmail tab'; "
+          "op close = close the tabs Jarvis opened; "
           "'close my Work profile' / 'close Chrome in Work' = op close, all=true, profile (every tab of it, one by "
           "one, so its window closes). "
           "Acting on the page, one step at a time: op result (n: 1 = first result, -1 = last; the fast way for "
           "'open the first result'); op click (target = the item number from read elements, or words from its label; "
           "or mark = a box number from look; or x, y "
-          "page pixels from look); op type (target or mark, text = the user's own words only, submit = press Enter); "
-          "op key (key: Enter, Escape, Tab, ArrowDown …); op scroll (direction); op back; op look = a screenshot "
+          "page pixels from look); op type (target or mark, text = what to type: their words, or your own writing "
+          "when they asked you to write it; submit = press Enter); op key (key: any key or shortcut, e.g. Enter, "
+          "Delete, Ctrl+A, Shift+Tab); op scroll (direction); op back; op look = a screenshot "
           "with numbered boxes. Recipes (a task that worked, replayed with no model): op recipe_save (name) right "
           "after a task the user wants remembered; op recipe_run (name); op recipes; op recipe_forget (name); if a "
           "run stops at a step, finish it step by step. Order: result or read elements first; if a step says NO "
           "CHANGE or the element isn't in the list, use look and click a box or point; never repeat a step that "
           "didn't work. A click on Send, "
           "Pay, Buy, Delete … asks the user first. For a web app installed as an app (WhatsApp), use apps.",
-          {"op": _enum("open", "read", "tabs", "profiles", "history", "close", "result", "click", "type", "key",
-                       "scroll", "back", "look", "recipe_save", "recipe_run", "recipes", "recipe_forget"), "name": STR,
-           "url": STR, "query": STR, "profile": STR, "elements": BOOL, "n": NUM, "target": STR, "mark": NUM,
+          {"op": _enum("open", "read", "tabs", "profiles", "history", "close", "close_tab", "result", "click", "type",
+                       "key", "scroll", "back", "look", "recipe_save", "recipe_run", "recipes",
+                       "recipe_forget"),
+           "name": STR, "url": STR, "query": STR, "profile": STR, "elements": BOOL, "n": NUM, "target": STR,
+           "mark": NUM,
            "x": NUM, "y": NUM, "text": STR, "submit": BOOL, "key": STR, "direction": _enum("up", "down"),
            "new_tab": BOOL, "all": BOOL},
           ["op"]),
@@ -261,10 +270,12 @@ TOOLS = [
           "answer; op forget (text = words of the memory). A newer fact about the same thing replaces the old one. "
           "op notes (text = words) searches the user's own note files (Markdown, text) and gives you the lines.",
           {"op": _enum("save", "recall", "forget", "notes"), "text": STR}, ["op"]),
-    _tool("web", "Fast skills for the user's usual sites (try these before driving a page step by step): op search "
-          "(site: youtube, amazon, flipkart, wikipedia, github, maps, gmail, drive, images, news, google; query; sort: "
-          "price, price high, rating, newest, views); op page (site gmail name inbox/unread/sent/starred/drafts/"
-          "scheduled/spam/all/label <name>, read back; site calendar "
+    _tool("web", "Skills for web pages (try these before driving a page step by step): op search = search ANY "
+          "website: site = its address as you know it (x.com for Twitter/X, youtube.com, reddit.com, amazon.in …), "
+          "query = the words, url = optional, the site's search address with {q} for the words when you know it "
+          "(https://x.com/search?q={q}); Jarvis remembers it, else uses the site's own search box. To sort or filter "
+          "results, click the site's own sort after searching; op page (site gmail name inbox/unread/sent/starred/"
+          "drafts/scheduled/spam/all/label <name>, read back; site calendar "
           "name today/week/agenda, read back; site drive name recent/home); op play (query = the song or video "
           "by name, site music = YouTube Music, the default, or youtube) finds it, opens it and starts it: use it "
           "for every 'play <name>'; op youtube on the video already open (action "
@@ -290,7 +301,7 @@ TOOLS = [
           "top pages, a sourced report; Jarvis says when it is ready), only when asked to research something "
           "thoroughly; op reports = the saved reports.",
           {"op": _enum("search", "page", "play", "youtube", "call", "research", "reports", "mail", "compose",
-                       "send_mail", "mail_rule"), "question": STR, "site": STR, "query": STR, "sort": STR, "name": STR,
+                       "send_mail", "mail_rule"), "question": STR, "site": STR, "query": STR, "url": STR, "name": STR,
            "profile": STR, "action": STR, "value": NUM, "n": NUM, "to": STR, "subject": STR, "body": STR,
            "mode": STR}, ["op"]),
     _tool("screen_share", "Share the screen in the call that is open in Chrome (Meet, Zoom, Teams, Discord): op start "

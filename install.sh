@@ -30,9 +30,10 @@ BIN="$HOME/.local/bin"
 DRY=0
 WIZARD=1
 MODELS=1
-# 3. the device rule: the `input` group may write /dev/uinput (Jarvis types and clicks through it, never as root)
+# 3. the device rule: the `input` group may write /dev/uinput (Jarvis types and clicks through it, never as root).
+# F463: uaccess also lets the person logged in at this screen use it at once; the group alone needs a new login
 UDEV_RULE=/etc/udev/rules.d/60-jarvis-uinput.rules
-UDEV_TEXT='KERNEL=="uinput", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"'
+UDEV_TEXT='KERNEL=="uinput", GROUP="input", MODE="0660", TAG+="uaccess", OPTIONS+="static_node=uinput"'
 MODULES_FILE=/etc/modules-load.d/jarvis-uinput.conf
 # 2. the system packages (pacman names). python and uv run Jarvis; nodejs and npm build the web UI; git updates it;
 #    the rest are the tools `jarvis doctor` checks (jarvis/core/platform.py TOOLS)
@@ -219,7 +220,8 @@ esac
 
 say "Done installing"
 if [ "${RELOGIN:-0}" = 1 ]; then
-  echo "  You were added to the input group: log out and back in once so Jarvis can type and click."
+  echo "  You were added to the input group. Jarvis can type and click now while you are logged in at this screen;"
+  echo "  log out and back in once so it also can from other sessions (SSH, a second login)."
 fi
 if [ "$WIZARD" = 1 ] && [ "$DRY" = 0 ] && [ -r /dev/tty ]; then
   # the wizard reads your answers from the terminal (stdin may be this script, when piped from curl)

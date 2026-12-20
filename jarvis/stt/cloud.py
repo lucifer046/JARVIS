@@ -13,15 +13,18 @@ stays up between turns (measured 2026-11-17), so listen.py keeps it for the next
 
 import asyncio
 import json
+import re
 import time
 from collections.abc import Callable
 from urllib.parse import quote
 
-from jarvis.core import log
+from jarvis.core import config, log
 
 logger = log.get("stt")
 MODEL = "universal-streaming-english"
 URL = "wss://streaming.assemblyai.com/v3/ws"
+CHECK_URL = "https://api.assemblyai.com/v2/transcript?limit=1"  # free to ask: the key check (F493)
+KEY_NAME = "ASSEMBLYAI_API_KEY"
 MIN_CHUNK = 640  # bytes = 20 ms of 16 kHz 16-bit audio, the smallest piece AssemblyAI accepts
 SETTLE_S = 0.3  # after release with every word already final: wait this long for more, then answer
 LATE_FINAL_S = 0.6  # F16: a short clip's words can come later than final_timeout_s; wait this much more once
@@ -61,12 +64,23 @@ class CloudSession:
         import websockets
 
         start = time.perf_counter()
-        self.ws = await asyncio.wait_for(
-            websockets.connect(session_url(self.keyterms), additional_headers={"Authorization": self.key}), timeout)
+        try:
+            self.ws = await asyncio.wait_for(
+                websockets.connect(session_url(self.keyterms), additional_headers={"Authorization": self.key}),
+                timeout)
+        except websockets.InvalidStatus as error:  # F493: the handshake refused (401 = a bad key)
+            status = error.response.status_code
+            if status in (401, 403):
+                config.key_refused(KEY_NAME, f"AssemblyAI refused the key ({status})")
+            raise ConnectionError(f"AssemblyAI refused the session ({status})") from None
         begin = json.loads(await asyncio.wait_for(self.ws.recv(), timeout))
         if begin.get("type") != "Begin":  # bad key, no balance, too many sessions …
             await self.ws.close()
-            raise ConnectionError(f"AssemblyAI refused the session: {begin.get('error') or begin}")
+            why = str(begin.get("error") or begin)
+            if re.search(r"auth|api key|invalid key|401|403", why, re.IGNORECASE):  # only a key problem marks the key
+                config.key_refused(KEY_NAME, f"AssemblyAI refused the key: {why[:80]}")
+            raise ConnectionError(f"AssemblyAI refused the session: {why}")
+        config.key_worked(KEY_NAME)
         self.connect_ms = round((time.perf_counter() - start) * 1000, 1)
         self.tasks = [asyncio.create_task(self._send()), asyncio.create_task(self._receive())]
 
@@ -205,3 +219,23 @@ class CloudSession:
             task.cancel()
         await self.ws.close()
         self.ws = None
+
+
+async def check_key(key: str, timeout: float = 8.0) -> str:
+    """F493: Settings → API keys' Test button (and every save): one free request (the newest transcript, none
+    needed) answers whether AssemblyAI takes this key. "ok", "refused" or why it couldn't be checked; remembered."""
+    import aiohttp
+
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as http, \
+                http.get(CHECK_URL, headers={"Authorization": key}) as response:
+            status = response.status
+    except (TimeoutError, aiohttp.ClientError, OSError) as error:
+        return f"couldn't reach AssemblyAI ({type(error).__name__})"
+    if status in (401, 403):
+        config.key_refused(KEY_NAME, f"AssemblyAI refused the key ({status})")
+        return "refused"
+    if status != 200:
+        return f"AssemblyAI answered {status}"
+    config.key_worked(KEY_NAME)
+    return "ok"

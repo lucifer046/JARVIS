@@ -1,10 +1,9 @@
-"""No-lock mode check (D188): the PC never locks by itself or sleeps while you are away; the screensaver still runs
-and Jarvis closes it when it needs the screen.
+"""No-lock mode check (D188, D321): the PC never locks by itself or sleeps while you are away. On Omarchy it turns
+on Omarchy's own Stay awake (no screensaver, no automatic lock), with a systemd timer that turns it off at the end.
 
-  python usertests/no_lock.py                read only: is No-lock on and until when, is the guard in your idle
-                                             plugin (and does it skip the lock, tried with a pretend flag in a
-                                             throw-away folder), your screensaver and lock times, the sleep blocks
-                                             that run now, the screensaver, and which words turn it on and off
+  python usertests/no_lock.py                read only: is No-lock on and until when, Omarchy's Stay awake and its
+                                             end timer, your screensaver and lock times, the sleep blocks that run
+                                             now, the screensaver, and which words turn it on and off
   python usertests/no_lock.py --dry-run      what turning it on WOULD do (nothing is changed)
   python usertests/no_lock.py --on 0.1       CHANGES: No-lock on for 0.1 hours (6 minutes), for real
   python usertests/no_lock.py --off          CHANGES: No-lock off
@@ -25,9 +24,6 @@ setup.ensure_venv()
 
 import argparse  # noqa: E402
 import json  # noqa: E402
-import re  # noqa: E402
-import subprocess  # noqa: E402
-import tempfile  # noqa: E402
 import time  # noqa: E402
 from datetime import datetime  # noqa: E402
 
@@ -36,35 +32,23 @@ from jarvis.core import paths  # noqa: E402
 from jarvis.hands import desktop, hyprland, system, tools  # noqa: E402
 from usertests.harness import Report, temp_home  # noqa: E402
 
-PLUGIN = Path.home() / ".config/omarchy/plugins/alex.idle/Service.qml"
 SHELL = Path.home() / ".config/omarchy/shell.json"
 
 
-def _guard(report: Report) -> None:
-    """Is the No-lock guard in the idle plugin, and does it skip the lock for a flag in the future (and only then)?
-    Tried in a throw-away folder with `echo` in place of the lock: nothing locks."""
-    try:
-        found = re.search(r'jarvisNoLockGuard: "(.*)"$', PLUGIN.read_text(), re.M)
-    except OSError:
-        found = None
-    if not found:
-        report.fail(f"the No-lock guard isn't in {PLUGIN}: the automatic lock (if you set one) would still lock")
+def _stay_awake(report: Report) -> None:
+    """D321: Omarchy's Stay awake now, and the timer that turns it off at No-lock's end (read only)."""
+    if not tools.have(system.STAY_AWAKE):
+        report.details.append("Stay awake: not on Omarchy, so No-lock is the sleep block alone")
         return
-    guard = found.group(1).replace('\\"', '"')
-    results = {}
-    with tempfile.TemporaryDirectory(prefix="jarvis-nolock-") as folder:
-        flag = Path(folder) / "jarvis" / "no-lock"
-        flag.parent.mkdir()
-        for case, until in (("no flag", None), ("on", time.time() + 600), ("over", time.time() - 5)):
-            if until is not None:
-                flag.write_text(f"{int(until)}\n1\n")
-            said = subprocess.run(["bash", "-c", guard + "echo WOULD-LOCK"], env={"XDG_RUNTIME_DIR": folder,
-                                  "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=5, check=False)
-            results[case] = "skips the lock" if "skipped" in said.stdout else "locks"
-    report.details.append(f"idle plugin guard: no flag -> {results['no flag']}, on -> {results['on']}, "
-                          f"over -> {results['over']}")
-    if results != {"no flag": "locks", "on": "skips the lock", "over": "locks"}:
-        report.fail("the guard in the idle plugin doesn't behave as it should")
+    try:
+        state = json.loads(tools.read([system.STAY_AWAKE, "status"]) or "{}")
+    except (RuntimeError, ValueError) as error:
+        report.fail(f"Omarchy's Stay awake can't be read: {error}")
+        return
+    report.details.append(f"Omarchy's Stay awake: {'on' if state.get('enabled') else 'off'}")
+    timer = tools.read(["systemctl", "--user", "list-timers", f"{system.END_UNIT}.timer", "--no-pager",
+                        "--no-legend"]) if tools.have("systemctl") else ""
+    report.details.append(f"its end timer: {' '.join(timer.split()[:4]) if timer.strip() else 'none'}")
 
 
 def main() -> None:
@@ -77,7 +61,7 @@ def main() -> None:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     report = Report("No-lock mode: no automatic lock, no sleep, the screensaver closed when Jarvis needs the screen",
-                    requires="Omarchy with the alex.idle plugin, systemd-inhibit")
+                    requires="Omarchy (its Stay awake switch), systemd-inhibit")
     with temp_home():
         paths.ensure()  # the throw-away Jarvis folder's data folder (the end reminder is saved there)
         # 1. what was asked for (the only parts that change anything)
@@ -107,7 +91,7 @@ def main() -> None:
                                   f"lock {idle.get('lock')} s (0 = never by itself)")
         except (OSError, ValueError):
             report.details.append(f"idle times: {SHELL} can't be read")
-        _guard(report)
+        _stay_awake(report)
         blocks = tools.read(["systemd-inhibit", "--list", "--no-pager"]) if tools.have("systemd-inhibit") else ""
         report.details.append("sleep blocks by Jarvis: " + (
             "; ".join(" ".join(line.split()) for line in blocks.splitlines() if "Jarvis" in line)
@@ -119,8 +103,8 @@ def main() -> None:
         # 3. the words
         for words in ("turn on no lock", "no lock mode off"):
             report.details.append(f'"{words}" -> {rules.match(words)}')
-    report.should_see = ("the guard skipping the lock only while a flag is on; with --on, 'on until …' and one "
-                         "sleep block; after --off, none")
+    report.should_see = ("with --on: 'on until …', Stay awake on with its end timer, and one sleep block; after "
+                         "--off: Stay awake back as it was, no timer, no block")
     report.next_step = "On the phone, tap No-lock on Home, then lock nothing and leave the PC for over 5 minutes."
     report.print(args.json)
 

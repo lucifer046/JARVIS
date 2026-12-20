@@ -24,9 +24,13 @@ def test_whatsapp_opens_at_start_on_the_first_empty_far_workspace(monkeypatch):
             said = "WhatsApp is open on workspace 6, out of sight."
             return type("Outcome", (), {"status": "done", "message": said})()
 
+    published = []
+
     class Conv:
         gate, whatsapp = Gate(), None
+        bus = type("Bus", (), {"publish": lambda self, event, **data: published.append(data["text"])})()
 
+    monkeypatch.setattr(whatsapp_window, "host_registered", lambda: True)
     clients = [{"address": f"0x{n}", "class": "kitty", "title": "t", "workspace": {"name": str(n)}, "mapped": True}
                for n in (1, 2, 5, 7)]
     monkeypatch.setattr(hyprland, "SEND", lambda command: json.dumps(clients) if command == "j/clients" else "[]")
@@ -41,7 +45,13 @@ def test_whatsapp_opens_at_start_on_the_first_empty_far_workspace(monkeypatch):
     assert submitted == [("app.open", {"name": "WhatsApp", "workspace": "6", "quiet": True}, "whatsapp")]
     clients.append({"address": "0xa", "class": "chrome-web.whatsapp.com__-Profile_1", "title": "WhatsApp",
                     "workspace": {"name": "3"}, "mapped": True})
-    assert asyncio.run(whatsapp_window.open_at_start(Conv())) == "already open"  # never moved
+    # never moved; F466: not "already open" alone while the extension isn't connected
+    assert asyncio.run(whatsapp_window.open_at_start(Conv())) == "already open, but its extension hasn't connected yet"
+    # F466 (12-17 22:01): no host registered after a fresh install: said plainly (log and UI), nothing opened
+    monkeypatch.setattr(whatsapp_window, "host_registered", lambda: False)
+    assert asyncio.run(whatsapp_window.open_at_start(Conv())).startswith("WhatsApp can't reach Jarvis")
+    assert published and "isn't set up" in published[0] and len(submitted) == 1
+    monkeypatch.setattr(whatsapp_window, "host_registered", lambda: True)
     clients.pop()
     class Link:
         connected, page = True, True
@@ -131,3 +141,41 @@ def test_switching_watch_my_groups_on_opens_whatsapp_out_of_sight(monkeypatch):
     assert asyncio.run(flip(False)) == {"periodic": {"enabled": False, "minutes": 5}} and opened == []
     asyncio.run(flip(True))
     assert opened == ["the conversation"]
+
+
+def test_changing_only_how_often_keeps_the_switch_and_starts_no_check(monkeypatch):
+    """The web UI's "how often" (owner's request, 2026-12-18): changing only the interval saves it without a check
+    now or a second WhatsApp window; the switch left without minutes keeps the interval (it used to reset to 5)."""
+    import pytest
+
+    from jarvis.ipc import whatsapp_commands
+    from jarvis.services import whatsapp, whatsapp_window
+
+    watched, opened = [], []
+
+    async def fake_open(conv):
+        opened.append(conv)
+        return "open"
+
+    async def fake_watch(enabled):
+        watched.append(enabled)
+
+    monkeypatch.setattr(whatsapp_window, "open_at_start", fake_open)
+    monkeypatch.setattr(whatsapp, "watch", fake_watch)
+    setup_groups()
+    commands = whatsapp_commands.WhatsAppCommands()
+    commands.conv = "the conversation"
+
+    async def send(args):
+        answer = await commands.cmd_whatsapp_periodic(args, "cli")
+        await asyncio.sleep(0)  # the open runs in the background
+        return answer
+
+    asyncio.run(send({"enabled": True, "minutes": 5}))
+    assert watched == [True] and len(opened) == 1
+    assert asyncio.run(send({"enabled": True, "minutes": 30})) == {"periodic": {"enabled": True, "minutes": 30}}
+    assert watched == [True] and len(opened) == 1  # no check now, no second open
+    assert asyncio.run(send({"enabled": False})) == {"periodic": {"enabled": False, "minutes": 30}}
+    assert watched == [True, False]
+    with pytest.raises(ValueError, match="minutes must be one of"):
+        asyncio.run(send({"enabled": False, "minutes": 7}))

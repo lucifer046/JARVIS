@@ -160,3 +160,23 @@ def test_clock_times_are_said_as_people_say_them(text, said):
 @pytest.mark.parametrize("text", ["the video is at 00:12:34", "a ratio of 3:2", "version 1.10:30", "25:61"])
 def test_things_that_only_look_like_times_are_left_alone(text):
     assert spoken(text) == text
+
+
+def test_code_written_before_any_mark_goes_to_the_reader():
+    """F464 (12-17 15:52): "tell me the code" -> "The code is on screen." and a ```python block with no FULL_MARK:
+    nothing was shown and the reader stayed shut. The reply is split at its first code fence too; a mark that comes
+    after the code is taken out of what is shown."""
+    from jarvis.brain import orchestrator
+    from jarvis.services.brain_turn import FullAnswer
+
+    split = FullAnswer()
+    reply = ["The code is on screen. It reads the left child.\n\n``", "`python\nleft = tree.children_left[0]\n",
+             "```\n", orchestrator.FULL_MARK, "\nMore detail."]
+    spoken = "".join(piece for chunk in reply for piece in split.feed(chunk)) + split.end()
+    assert spoken.strip() == "The code is on screen. It reads the left child."
+    assert split.full.startswith("```python\nleft = tree.children_left[0]") and orchestrator.FULL_MARK not in split.full
+    split = FullAnswer()  # the mark first: as before, the code stays in the shown part with the rest
+    spoken = "".join(split.feed(f"Short.\n{orchestrator.FULL_MARK}\n```py\nx\n```")) + split.end()
+    assert spoken == "Short.\n" and split.full == "\n```py\nx\n```"
+    split = FullAnswer()  # no code and no mark: all of it is spoken
+    assert "".join(split.feed("Just words, no code.")) + split.end() == "Just words, no code." and not split.full

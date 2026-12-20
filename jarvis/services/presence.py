@@ -1,4 +1,4 @@
-"""Leaving and arriving with your phone (v1.36 part 20, D198; kind `presence`), from your home Wi-Fi.
+"""Leaving and arriving with your phone (v1.36 part 20, D198; proactive.lock_on_leave, D325), from your home Wi-Fi.
 
     presence.seen(device_id, address)     # proactive's bus listener: the phone app connected ("phone_seen")
     await presence.check(conv, away)      # services/proactive.py, every look (30 s)
@@ -14,8 +14,8 @@ neighbour table (`ip neigh`): a phone that answers there is at home, with the ap
          locked your PC". F352, D267: it used to ASK "Shall I lock the PC?", shown on the PC that nobody was at; the
          one who could answer had just left. At a safety level that asks for a lock, the gate's question still goes
          to the phone's bell. Once per leaving.
-  home   a phone answering again after HOME_AFTER_S away: what was held is said as a welcome home ("Welcome home,
-         sir. While you were out: …"), so the welcome back at the PC doesn't repeat it.
+  home   a phone answering again after HOME_AFTER_S away: noticed for the mind (D325), which decides what to say
+         when you are back (what was held while you were out is in its report).
 
 Never the phone's location, nothing about the network but that one address. An address from outside the home
 network (Tailscale's 100.64.0.0/10, or a public one) is not kept: the app connecting from there isn't "home".
@@ -34,7 +34,7 @@ from jarvis.services import delivery
 
 logger = log.get("presence")
 GONE_S = 10 * 60  # a phone asleep may miss a probe or two; ten minutes without an answer = gone
-HOME_AFTER_S = 3600  # back after an hour or more away = "welcome home" (a walk to the shop isn't)
+HOME_AFTER_S = 3600  # back after an hour or more away = home again (a walk to the shop isn't)
 TAILSCALE = ipaddress.ip_network("100.64.0.0/10")  # the app connecting through Tailscale: not on the home network
 HERE_STATES = ("REACHABLE", "STALE", "DELAY", "PROBE", "PERMANENT")  # ip neigh states of a device that answered
 # in memory: when a phone last answered, when they all went quiet, whether you left (and when), asked this leaving
@@ -42,8 +42,9 @@ STATE: dict = {"answered_at": 0.0, "quiet_since": 0.0, "left_at": 0.0, "asked": 
 
 
 def _on() -> bool:
-    """Is the presence kind switched on (and the proactive Jarvis at all)? Off: no address is even kept."""
-    return bool(config.get("routines.proactive")) and "presence" in (config.get("proactive.kinds") or [])
+    """Is leaving with the phone watched (proactive.lock_on_leave, and the proactive Jarvis at all)? Off: no address
+    is even kept."""
+    return bool(config.get("routines.proactive")) and bool(config.get("proactive.lock_on_leave"))
 
 
 def _file():
@@ -117,19 +118,14 @@ async def _left(conv, now: float) -> None:
         logger.info("left with the phone: the lock was %s (%s)", outcome.status, outcome.message)
 
 
-async def _home(conv, now: float) -> None:
-    """Back home: what was held, said as a welcome home (nothing when nothing was held)."""
-    held = delivery.take(now)
-    if not held:
-        return
-    words, page = delivery.summary(held, "While you were out")
-    if page:
-        conv.bus.publish("answer", text=page)
-    await delivery.deliver(conv, delivery.Item("presence", f"Welcome home, sir. {words}", "normal", keep_s=600))
+def _home(now: float) -> None:
+    """Back home (D325): noticed for the mind, which says what is worth saying when you are back at the PC."""
+    delivery.notice("presence", f"the phone is back on the home Wi-Fi after {round((now - STATE['left_at']) / 3600, 1)}"
+                    " hours out: the user is probably home")
 
 
 async def check(conv, away: bool, now: float | None = None) -> None:
-    """While you are away from the PC: is the phone still home? Left -> the PC is locked; back -> welcome home."""
+    """While you are away from the PC: is the phone still home? Left -> the PC is locked; back -> noticed."""
     now = now or time.time()
     if not _on():
         return
@@ -141,7 +137,7 @@ async def check(conv, away: bool, now: float | None = None) -> None:
         return  # no home address kept yet: unavailable (the app has to connect over the home Wi-Fi once)
     if here:
         if STATE["left_at"] and now - STATE["left_at"] >= HOME_AFTER_S:
-            await _home(conv, now)
+            _home(now)
         STATE.update(answered_at=now, quiet_since=0.0, left_at=0.0, asked=False)
         return
     STATE["quiet_since"] = STATE["quiet_since"] or now

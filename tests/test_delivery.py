@@ -269,76 +269,26 @@ def json_of(path):
     return json.loads(path.read_text())
 
 
-# ---------- part 3: important-only messages ----------
+# ---------- D325: notices for the mind, and its words said only when the moment allows ----------
 
-@pytest.fixture
-def notes():
-    """The notification log (actions/inbox.py), messages on, and Mom as an important person."""
-    from jarvis.actions import inbox
-    from jarvis.core import config
-    config.set_value("routines.proactive", True)
-    config.set_value("proactive.important_people", ["Mom"])
-    delivery.STATE["notes_at"] = time.time() - 1
-    yield inbox.NOTES
-    inbox.NOTES.clear()
-
-
-def note(who, app="WhatsApp", urgent=False):
-    return {"at": time.time(), "app": app, "who": who, "urgent": urgent}
-
-
-def test_a_message_from_someone_important_is_said_at_once(notes):
+def test_the_minds_words_are_said_now_or_not_at_all():
     conv = Conv()
-    notes.extend([note("Mom ❤"), note("Robotics Club")])
-    asyncio.run(delivery.messages(conv, away=False))
-    assert conv.said == ["A message from Mom ❤ on WhatsApp, sir."]  # the club's banner was seen: not said
-    asyncio.run(delivery.messages(conv, away=False))
-    assert len(conv.said) == 1  # each notification once
+    assert asyncio.run(delivery.say_now(conv, Item("mind", "Codex finished, sir."))) == ""
+    assert conv.said == ["Codex finished, sir."]
+    busy = Conv("in a call")
+    assert asyncio.run(delivery.say_now(busy, Item("mind", "Rahul wrote, sir."))) == "in a call"
+    assert busy.said == [] and delivery.STATE["held"] == []  # never held: the mind decides again later
+    away = Conv()
+    asyncio.run(delivery.say_now(away, Item("mind", "Plug in now.", "urgent", phone="Jarvis has an alert"), away=True))
+    assert [e["title"] for e in away.published("nudge_phone")] == ["Jarvis has an alert"]
 
 
-def test_an_urgent_word_from_anyone_is_urgent_and_reaches_the_phone_when_away(notes):
-    from jarvis.actions import inbox
-    assert inbox.urgent("Ravi: please call me when you can") and not inbox.urgent("Ravi: callmeback.com")
+def test_with_the_mind_on_the_tick_leaves_what_was_held_to_it(monkeypatch):
+    monkeypatch.setattr(delivery, "_fullscreen_media", lambda: False)
     conv = Conv()
-    notes.append(note("Ravi", urgent=True))
-    asyncio.run(delivery.messages(conv, away=True))
-    assert conv.said == [] and [e["title"] for e in conv.published("nudge_phone")] == ["Jarvis has an alert"]
-    assert delivery.STATE["held"][0].urgency == "urgent"
-
-
-def test_other_messages_while_busy_are_counted_in_the_summary(notes):
-    conv = Conv("in a call")
-    notes.extend([note("Asha"), note("Ravi"), note("Ana", app="Telegram"), note("Mom")])
-    asyncio.run(delivery.messages(conv, away=False))
-    conv.why = ""
-    asyncio.run(delivery.tick(conv, away=False))
-    assert conv.said == ["While you were in the call: a message from Mom on WhatsApp, 2 messages came in on "
-                         "WhatsApp (1 from Asha and 1 from Ravi), and a message came in on Telegram."]  # F272
-
-
-def test_messages_off_says_nothing_and_never_bursts_old_ones_later(notes):
-    from jarvis.core import config
-    config.set_value("proactive.kinds", ["welcome"])
-    conv = Conv()
-    notes.append(note("Mom"))
-    asyncio.run(delivery.messages(conv, away=False))
-    config.set_value("proactive.kinds", ["messages"])
-    asyncio.run(delivery.messages(conv, away=False))
-    assert conv.said == []
-
-
-def test_important_people_match_whole_words(notes):
-    assert delivery.important("Mom") and delivery.important("mom ❤") and not delivery.important("Momo Sushi")
-
-
-def test_old_saved_kinds_get_the_v136_kinds_once(tmp_path):
-    """D198: a proactive.kinds list saved before v1.36 gets the new kinds once; one turned off later stays off."""
-    from jarvis.core import config, paths
-    paths.config_file().write_text('[proactive]\nkinds = ["greeting", "welcome"]\n')
-    assert config.upgrade()[:2] == ["messages", "agents"]
-    assert config.get("proactive.kinds")[:3] == ["greeting", "welcome", "messages"]
-    config.set_value("proactive.kinds", ["greeting"])  # you turned the rest off
-    assert config.upgrade() == [] and config.get("proactive.kinds") == ["greeting"]
+    delivery.STATE.update(held=[Item("timer", "The tea timer went off.")], why="in a call")  # the call just ended
+    asyncio.run(delivery.tick(conv, away=False, mind_on=True))
+    assert conv.said == [] and len(delivery.STATE["held"]) == 1
 
 
 def test_one_rule_for_what_may_cut_through(monkeypatch):
@@ -426,32 +376,11 @@ def test_the_summary_says_what_held_it_and_when():
     assert delivery.opening_for("busy", items, start + 1200) == "By the way, sir"
 
 
-def test_messages_are_counted_by_chat_and_the_chat_is_never_logged(notes, caplog):
-    """F272: 29 messages were only "29 messages came in on WhatsApp". The busiest chats are named, the rest counted;
-    chat names stay out of the log (D94)."""
-    caplog.set_level("INFO", logger="jarvis.delivery")
-    conv = Conv("in a call")
-    notes.extend([note("PR Group")] * 3 + [note("Asha")] * 2 + [note("Ravi"), note("Ana"), note("Mia")])
-    asyncio.run(delivery.messages(conv, away=False))
-    conv.why = ""
-    asyncio.run(delivery.tick(conv, away=False))
-    assert conv.said == ["While you were in the call: 8 messages came in on WhatsApp (3 from PR Group, 2 from Asha, "
-                         "1 from Ravi and 2 from others)."]
-    assert "held messages (in a call)" in caplog.text  # the log was read …
-    assert "PR Group" not in caplog.text and "Asha" not in caplog.text  # … and has no chat in it
-
-
-def test_said_lately_keeps_what_was_said_once(notes):
+def test_said_lately_keeps_what_was_said_once():
     """F270: 24 held messages left 3 copies of "A message on WhatsApp." in the 5 lines, pushing the port alert out."""
     delivery.remember([Item("security", "Something new is listening on port 5173, sir.", terms=("port", "5173"))])
-    conv = Conv("in a call")
-    notes.extend([note("Asha")] * 4)
-    asyncio.run(delivery.messages(conv, away=False))
-    conv.why = ""
-    asyncio.run(delivery.tick(conv, away=False))
     delivery.remember([Item("x", "Same line.")])
     delivery.remember([Item("x", "Same line."), Item("x", "Same line.")])
     texts = [e["text"] for e in delivery.lately()]
-    assert texts == ["Something new is listening on port 5173, sir.",
-                     "While you were in the call: 4 messages came in on WhatsApp (4 from Asha).", "Same line."]
+    assert texts == ["Something new is listening on port 5173, sir.", "Same line."]
     assert delivery.lately_terms() == ["port", "5173"]  # the port alert's hints are still there

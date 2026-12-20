@@ -20,11 +20,17 @@ function openWindow() {
   }) || null;
 }
 
+// F465 (12-17 17:33): a group's "Review 2 requests to join" bar is no window over the chat either
+const JOIN_REQUESTS = /^review \d+ requests? to join$/i;
+
 function messagePopup(window_) {
-  // Is this a new message's popup? Its only buttons are the message itself, "Name : text" (F239, F306: "Rohan
-  // Team : https://example.", "Rekha : Design_Notes_Draft"). A real WhatsApp window has words like Cancel or OK.
-  const buttons = $$("button, [role='button']", window_).map((b) => plain(b));
-  return buttons.length > 0 && buttons.length <= 2 && buttons.every((words) => / : /.test(words));
+  // Is this a new message's popup (or a group's join-requests bar)? Its only buttons are the message itself, "Name :
+  // text" (F239, F306: "Rohan Team : https://example.", "Rekha : Design_Notes_Draft"). A real WhatsApp window has
+  // words like Cancel or OK. F465 (12-17 17:41): a popup with a close icon too was called a window, so buttons with
+  // no words (icons) are left out of the count.
+  const buttons = $$("button, [role='button']", window_).map((b) => plain(b)).filter(Boolean);
+  return buttons.length > 0 && buttons.length <= 2 &&
+    buttons.every((words) => / : /.test(words) || JOIN_REQUESTS.test(words));
 }
 
 function coversChat(window_) {
@@ -72,12 +78,58 @@ async function closeChat(allowed) {
   for (let tries = 0; tries < 2; tries += 1) {
     const covering = openWindow();
     if (tries && covering && coversChat(covering)) break;
+    leaveTyping();
     escape();
     if (await until(() => !$(SELECTORS.chat) || openChatName() !== name, tries ? 2000 : 3000)) {
       return { closed: true, group: name };
     }
   }
-  throw new Error("WhatsApp didn't close the chat");
+  // F486 (12-19): in one group Escape never closed the chat (a bar inside it with its own Close took every Escape):
+  // the chat menu's own "Close chat" does, as the owner would
+  if (await closeByMenu(name)) return { closed: true, group: name, by: "menu" };
+  throw new Error(`WhatsApp didn't close the chat (${closeState()})`);
+}
+
+async function closeByMenu(name) {
+  // Open the open chat's menu (its header button labelled Menu) and click "Close chat", found by its exact words; any
+  // other item (Exit group, Clear chat …) is never clicked. No such item: the menu is closed again. True = closed.
+  const header = $("#main header");
+  const button = header && $$("button, [role='button']", header)
+    .find((b) => (MENU_WORDS.chatMenu || []).includes((b.getAttribute("aria-label") || "").trim().toLowerCase()));
+  if (!button) return false;
+  click(button);
+  const item = await until(() => menuItems().find((i) => (MENU_WORDS.closeChat || []).includes(plain(i).toLowerCase())), 2000);
+  if (!item) {
+    if (menuItems().length) closeMenu();
+    return false;
+  }
+  click(item);
+  return !!(await until(() => !$(SELECTORS.chat) || openChatName() !== name, 3000));
+}
+
+function closeState() {
+  // What may have kept the chat open, in structure only (never names or text): where the focus is, whether a
+  // window covers the chat, and whether the chat panel is still drawn.
+  const active = document.activeElement;
+  const focus = active ? `${active.tagName.toLowerCase()}${active.getAttribute("role") ? "/" + active.getAttribute("role") : ""}` +
+    `${active.getAttribute("data-testid") ? "#" + active.getAttribute("data-testid") : ""}` : "none";
+  const covering = openWindow();
+  const around = covering && covering.parentElement && covering.parentElement.closest("[data-testid]");
+  const shape = covering ? ` [${covering.getAttribute("data-testid") || (around && "in " + around.getAttribute("data-testid")) || covering.tagName.toLowerCase()}, ` +
+    `${$$("button, [role='button']", covering).length} buttons, ${messagePopup(covering) ? "a message popup" : "not a popup"}, icons ` +
+    `${$$("[data-icon]", covering).map((e) => e.getAttribute("data-icon")).join(" ") || "none"}]` : "";
+  return `focus ${focus}, window ${covering ? (coversChat(covering) ? "over the chat" : "aside") + shape : "none"}, ` +
+    `panel ${$(SELECTORS.chat) ? "still there" : "gone"}, visible ${document.visibilityState}`;
+}
+
+function leaveTyping() {
+  // F486 (12-19): after a long read WhatsApp puts the cursor in the message box, where Escape doesn't close the chat
+  // (1 read in 5 left a chat open, and a chat that was open before a read is never closed by it, so it stayed open
+  // for good). The cursor leaves any box it is typing in first; nothing typed there is lost.
+  const active = document.activeElement;
+  if (active && active !== document.body && (active.isContentEditable || active.matches("input, textarea, [role='textbox']"))) {
+    active.blur();
+  }
 }
 
 function escape() {
@@ -89,19 +141,24 @@ function escape() {
   }
 }
 
+// F486: the chat a command of Jarvis's opened and couldn't close. It isn't the owner's because it was open before
+// the next command: that one closes it (before, a chat left open once was taken for the owner's and stayed open).
+let leftOpenByJarvis = "";
+
 async function leaveAsFound(before, allowed) {
   // F237: close the chat a command opened, unless the owner had that chat open before. Another chat they had open
   // isn't reopened (that marks it read; a private chat is never touched). "" when done, else why it stays open.
   const now = openChatName();
-  if (!now || now === before) return "";
-  // after a search the cursor is still in the search box, where Escape only clears the search
-  const active = document.activeElement;
-  if (active && active.matches && active.matches(SELECTORS.search)) active.blur();
+  if (!now || (now === before && now !== leftOpenByJarvis)) return "";
+  // (after a search the cursor is still in the search box, where Escape only clears the search: closeChat's
+  // leaveTyping takes it out, as it does from the message box)
   const inside = { ...allowed, groups: ((allowed && allowed.groups) || []).concat(allowed && allowed.test || [], allowed && allowed.listed || []) };
   try {
     const closed = await closeChat(inside);
+    leftOpenByJarvis = closed.closed ? "" : now;
     return closed.closed ? "" : closed.why;
   } catch (error) {
+    leftOpenByJarvis = now;
     return String(error && error.message ? error.message : error);
   }
 }

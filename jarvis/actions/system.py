@@ -180,13 +180,13 @@ def _no_lock(args: dict) -> str:
         return "No-lock is off. Your PC locks and sleeps normally again."
     until = system.set_no_lock(True, float(args.get("hours") or config.get("no_lock.hours")))
     when = datetime.fromtimestamp(until).strftime("%H:%M") if until else "the set time"
-    return f"No-lock is on until {when}. The screensaver still runs, but the PC won't lock or sleep by itself."
+    return f"No-lock is on until {when}. The PC won't lock or sleep by itself."  # D321: no screensaver on Omarchy
 
 
 register(Spec(
     # D188: while you are away, the PC never locks by itself and never sleeps (a locked PC is out of Jarvis's reach),
-    # until it is turned off or no_lock.hours pass. The screensaver still runs; Jarvis closes it when it needs the
-    # screen. "Lock the PC" still locks. "change": it can be undone, and it ends by itself
+    # until it is turned off or no_lock.hours pass. D321: on Omarchy through its own Stay awake (no screensaver either),
+    # so nothing has to be set up by hand. "Lock the PC" still locks. "change": it can be undone, and it ends by itself
     kind="session.no_lock", title="No-lock mode on or off", risk="change",
     run=_no_lock,
     describe=lambda a: f"turn No-lock mode {'on' if _on(a) else 'off'}",

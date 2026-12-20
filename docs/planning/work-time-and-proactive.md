@@ -1,6 +1,9 @@
 # Work-time limit and a proactive Jarvis (plan, 2026-11-26)
 
 **Status:** **built 2026-11-26** as step v1.35 (D183), before v1.34 part 4; log: [updates/v1/v1.35.md](../../updates/v1/v1.35.md).
+**Since v1.47 (D325):** the proactive kinds of §5 (greeting, welcome, break, late, failing, system, habit) are
+gone; the proactive mind decides what to say ([proactive-jarvis.md §0a](proactive-jarvis.md)). The day watcher
+(§3) and the work limit's ladder (§4) are unchanged.
 The owner's answers to §9 changed the plan in four places, marked "As built" below: no hard mode and no study
 switch (the owner opens study things themselves; Jarvis only offers to put the work tabs away), one limit every
 day, the no-cheat rule on, all the kinds, the greeting at the first time at the PC. The `deadline` kind was dropped

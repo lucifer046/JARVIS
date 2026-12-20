@@ -250,7 +250,11 @@ class Channel:
                                         "communityGroups": [g["name"] for g in settings["groups"]
                                                             if g["community"] and g["mode"] != "off"],
                                         "archived": [g["name"] for g in settings["groups"]
-                                                     if g["community"] and g["archived"]]}})
+                                                     if g["community"] and g["archived"]],
+                                        # F475: a group's community, to tell it from a chat of the same name in
+                                        # another community (each community can have, say, its own "Sports Team")
+                                        "groupCommunity": {g["name"]: g["community"] for g in settings["groups"]
+                                                           if g["community"] and g["mode"] != "off"}}})
 
     async def _write(self, message: dict) -> None:
         """One JSON line to the host."""

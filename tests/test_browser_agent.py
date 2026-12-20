@@ -259,3 +259,58 @@ def test_a_point_click_is_never_recorded_under_the_next_page_s_name(fake, monkey
     monkeypatch.setattr(look, "label_at", lambda *a: 'button "On the next page"')
     registry.get("browser.click").run({"x": 5, "y": 5})
     assert recorded == []
+
+
+# ---------- closing a tab by its site, and the tab "the first result" means (F494, F497) ----------
+
+def test_a_tab_fits_its_site_or_its_title_words_never_a_neighbouring_site():
+    yt = {"url": "https://www.youtube.com/watch?v=x", "title": "Lofi beats - YouTube"}
+    music = {"url": "https://music.youtube.com/watch?v=y", "title": "Song - YouTube Music"}
+    assert browser_agent.tab_matches(yt, "youtube") == 2 and browser_agent.tab_matches(yt, "lofi beats") == 1
+    assert browser_agent.tab_matches(music, "youtube") == 1  # only its title: YouTube Music is another site (F454)
+    assert browser_agent.tab_matches({"url": "https://x.com/home", "title": "Home / X"}, "x.com") == 2
+
+
+def test_close_tab_closes_every_fitting_tab_and_checks_they_are_gone(monkeypatch):
+    """F497 (12-21 00:42): "close YouTube" was said done after one Ctrl+W that reached another window."""
+    tabs = {"Default": [{"id": 1, "url": "https://www.youtube.com/watch?v=a", "title": "A - YouTube"},
+                        {"id": 2, "url": "https://web.whatsapp.com/", "title": "WhatsApp"}],
+            "Profile 2": [{"id": 5, "url": "https://youtube.com/watch?v=b", "title": "B - YouTube"}]}
+    monkeypatch.setattr(obu, "connected", lambda: [{"directory": d} for d in tabs])
+    monkeypatch.setattr(obu, "user_tabs", lambda d: list(tabs[d]))
+    monkeypatch.setattr(browser_agent.time, "sleep", lambda s: None)
+
+    def close(directory, tab, method, timeout=5):
+        tabs[directory] = [t for t in tabs[directory] if t["id"] != tab]
+        return {}
+    monkeypatch.setattr(obu, "cdp", close)
+    said = registry.get("browser.close_tab").run({"target": "youtube"})
+    assert said.startswith("Closed 2 tabs") and [t["id"] for t in tabs["Default"]] == [2]  # WhatsApp stays
+    with pytest.raises(LookupError, match="no open tab"):
+        registry.get("browser.close_tab").run({"target": "youtube"})
+    tabs["Default"].append({"id": 9, "url": "https://www.youtube.com/watch?v=c", "title": "C - YouTube"})
+    monkeypatch.setattr(obu, "cdp", lambda *a, **k: {})  # the tab won't close: said as it is, never "closed"
+    with pytest.raises(RuntimeError, match="still open"):
+        registry.get("browser.close_tab").run({"target": "youtube"})
+
+
+def test_the_first_result_means_the_page_jarvis_just_opened_not_chromes_blank_tab(monkeypatch):
+    """F494 (12-21 00:41): YouTube opened on an empty workspace; the New Tab page in front was tried instead."""
+    browser.CURRENT.update(profile="Default", tab=7, at=time.monotonic())
+    monkeypatch.setattr(obu, "session_tabs", lambda p: [{"id": 7}])
+    monkeypatch.setattr(browser, "front_tab", lambda: ("Default", 3, "chrome://newtab/"))
+    assert browser_agent._results_tab() == ("Default", 7, False)
+    browser.CURRENT.update(at=time.monotonic() - 600)  # long ago: the tab in front, but never Chrome's own page
+    monkeypatch.setattr(browser_agent, "_tab", lambda: ("Default", 7))
+    assert browser_agent._results_tab() == ("Default", 7, False)
+    monkeypatch.setattr(browser, "front_tab", lambda: ("Default", 4, "https://www.youtube.com/results?q=x"))
+    assert browser_agent._results_tab() == ("Default", 4, True)
+
+
+def test_a_page_key_can_be_any_key_or_shortcut():
+    """D331: the page agent knew seven keys; Delete, Ctrl+A, Shift+Tab, F5 … are keyboard facts, not choices."""
+    assert act.key_event("Ctrl+A") == ("a", "KeyA", 65, 2)
+    assert act.key_event("shift+tab") == ("Tab", "Tab", 9, 8)
+    assert act.key_event("Delete")[:3] == ("Delete", "Delete", 46) and act.key_event("f5")[2] == 116
+    with pytest.raises(ValueError):
+        act.key_event("hyper+jump")

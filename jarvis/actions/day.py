@@ -1,5 +1,5 @@
 """The day at the PC (v1.35, D183): what counts as work or study, today's totals, the work limit's own actions,
-and the kinds of nudge you told Jarvis to stop mentioning.
+and "not now" after something Jarvis said by itself.
 
     seen = day.look()                 -> Seen(kind="work", app="Chrome", profile="Work", key=…)   (every 30 s)
     day.add("work", 30, "Chrome")     # the watcher (services/proactive.py) adds what it saw
@@ -11,11 +11,12 @@ and the kinds of nudge you told Jarvis to stop mentioning.
                             what=week: each of the last 7 days; day=yesterday / monday: that one day
     worktime.snooze {}      20 more minutes of work today, at most twice a day                (change, undo)
     worktime.today_off {}   no work limit for the rest of today; asks at every level once the limit is used up
-    study.today_off {}      F321: no study push for the rest of today ("no study today"; an exam day)  (change, undo)
+    study.today_off {}      F321: no study word from the mind for the rest of today ("no study today")  (change, undo)
     worktime.put_away {}    save the Work profile's tabs and close its windows (WhatsApp stays) (change, undo)
     worktime.reopen {}      open the tabs put away last time again, in the Work profile        (change)
-    proactive.quiet {}      "not now" right after a nudge: that kind is quiet for the rest of the day (after a
-                            calendar reminder: only that event, v1.41)
+    proactive.quiet {}      "not now" right after Jarvis spoke by itself: the proactive mind hears it as your
+                            reaction and learns from it (D325); after a calendar reminder only that event stops
+                            (v1.41); the work limit is never hushed (D183)
 
 What counts as work or study is told by actions/day_look.py (Seen, look, kind_of …), used through this file.
 
@@ -57,13 +58,8 @@ __all__ = ["READER", "Seen", "judge_key", "judged", "lecture_playing", "look", "
 KINDS = ("work", "study", "other")
 SNOOZE_MIN, SNOOZES = 20, 2  # "give me 20 more minutes", at most twice a day
 KEEP_DAYS = 60
-QUIET_AFTER_S = 120  # "not now" counts for a nudge said in the last two minutes
-OFF_AFTER = 3  # three "not now"s for one kind within a week turn that kind off
-# the proactive kinds you can switch off (services/proactive.py), with the words Jarvis uses for them
-NUDGES = {"greeting": "the morning greeting", "welcome": "welcome backs", "break": "breaks",
-          "late": "late nights", "failing": "repeated failures", "system": "battery, disk and heat warnings",
-          "habit": "habit reminders", "study": "study pushes"}
-LAST_SAID = {"kind": "", "at": 0.0}  # the newest nudge, set by services/proactive.py (for "not now")
+QUIET_AFTER_S = 120  # "not now" counts for something said in the last two minutes
+LAST_SAID = {"kind": "", "at": 0.0}  # the newest thing said by itself: "mind", "worklimit", "calendar" (for "not now")
 _LOCK = threading.Lock()  # the watcher and the actions (worker threads) both change today's totals
 _DAY: dict = {}  # today's totals, loaded on first use
 
@@ -320,8 +316,8 @@ def _today_off(_args: dict) -> str:
 
 
 def _study_off(_args: dict) -> str:
-    """F321: no study push for the rest of today (services/study_push.py reads `study_off`). Unlike "not now", which
-    only waits for the next push (D200), this is a choice for the whole day, said in so many words."""
+    """F321: no study push for the rest of today. The proactive mind's report says so (services/senses.py reads
+    `study_off`), so it is a choice for the whole day, said in so many words."""
     found = today()
     with _LOCK:
         found["study_off"] = True
@@ -426,28 +422,11 @@ def _reopen(_args: dict) -> str:
     return f"Opened {opened} work tab{'s' if opened != 1 else ''} again." if opened else "There were no tabs to open."
 
 
-# ---------- "not now" after a nudge ----------
-
-def _quiet_file():
-    """~/.jarvis/data/proactive.json: kinds quiet for today, and when each kind was dismissed."""
-    return paths.folder("data") / "proactive.json"
-
-
-def _quiet_state() -> dict:
-    try:
-        return json.loads(_quiet_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {"date": "", "quiet": [], "dismissed": {}}
-
-
-def quiet_today(kind: str) -> bool:
-    """Did you say "not now" to this kind today?"""
-    state = _quiet_state()
-    return state.get("date") == date.today().isoformat() and kind in state.get("quiet", [])
-
+# ---------- "not now" after Jarvis spoke by itself ----------
 
 def _quiet(_args: dict) -> str:
-    """Quiet the kind of the nudge just said; the third time in a week, switch that kind off."""
+    """"Not now" after something Jarvis said by itself. The mind learns from it (services/mind.py hears this action
+    as a dismissal and keeps it in its notes), so there is no list of switched-off kinds any more (D325)."""
     kind, at = LAST_SAID["kind"], LAST_SAID["at"]
     if kind == "calendar":  # v1.41 (D273): one event's reminders stop, never every reminder of the day
         from jarvis.actions import calendar  # here: calendar imports this file
@@ -457,28 +436,8 @@ def _quiet(_args: dict) -> str:
         return "There's nothing to quiet right now."
     if kind == "worklimit":  # the no-cheat rule: the limit is snoozed or switched off, never just hushed
         return "The work limit can't be hushed: say \"give me twenty more minutes\", or turn it off for today."
-    if kind == "study":  # D200: the study push isn't hushed for the day either; it only waits for the next push
-        return "Very well, sir. I'll ask again in a while. If you're not studying today, say \"no study today\"."
-    state, today_ = _quiet_state(), date.today().isoformat()
-    if state.get("date") != today_:
-        state.update(date=today_, quiet=[])
-    state["quiet"] = sorted({*state.get("quiet", []), kind})
-    week_ago = time.time() - 7 * 86400
-    times = [t for t in state.setdefault("dismissed", {}).get(kind, []) if t > week_ago] + [time.time()]
-    state["dismissed"][kind] = times
-    paths.write_text_atomic(_quiet_file(), json.dumps(state, indent=1))
     LAST_SAID.update(kind="", at=0.0)
-    if len(times) >= OFF_AFTER:
-        from jarvis.actions import builtin  # here: builtin imports this file (for the no-cheat rule)
-
-        kinds = [k for k in config.get("proactive.kinds") or [] if k != kind]
-        config.set_value("proactive.kinds", kinds)
-        for hook in builtin.SETTING_HOOKS:  # the screens show the change at once, like any setting
-            hook("proactive.kinds", kinds)
-        state["dismissed"][kind] = []
-        paths.write_text_atomic(_quiet_file(), json.dumps(state, indent=1))
-        return f"I'll stop mentioning {NUDGES.get(kind, kind)}, sir. You can switch them back on in Settings, Day."
-    return f"Very well, sir. No more {NUDGES.get(kind, kind)} today."
+    return "Very well, sir. I'll keep that in mind."
 
 
 # ---------- the actions ----------
@@ -507,5 +466,5 @@ register(Spec(kind="worktime.put_away", title="Put the work tabs away (close the
               example={"profile": "no-such-profile"}))  # names no profile: the example closes nothing
 register(Spec(kind="worktime.reopen", title="Open the work tabs put away last time", risk="change", run=_reopen,
               describe=lambda a: "open your work tabs again", example={}))
-register(Spec(kind="proactive.quiet", title="Not now: quiet the nudge just said", risk="change", run=_quiet,
-              describe=lambda a: "stop that kind of reminder for today", example={}))
+register(Spec(kind="proactive.quiet", title="Not now: Jarvis spoke by itself and you don't want it", risk="change",
+              run=_quiet, describe=lambda a: "take your not now to what was just said", example={}))

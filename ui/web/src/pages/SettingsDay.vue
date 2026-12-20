@@ -1,5 +1,5 @@
 <!-- Settings → Day (v1.35, D183; its own file like SettingsWhatsApp.vue, so Settings.vue stays small): the daily work
-     limit, what Jarvis may bring up by itself, the briefing and wrap-up (v1.41: whose mail it reads) and the calendars
+     limit, the proactive mind (D325: one switch, the brain, what it may read, and your own words about what matters), the briefing and wrap-up (v1.41: whose mail it reads) and the calendars
      with their reminders (v1.41, D273: each calendar's Chrome profile and secret iCal address). Loads its own data and reloads
      when a setting changes anywhere (voice, the phone). Emits "saved" with a short text for the page's "Saved" chip.
      The no-cheat rule: once today's work time is used up, loosening the limit here asks "are you sure?" first. -->
@@ -127,29 +127,9 @@ async function removeCalendar(slot) {
 }
 const setMuted = (text) => set("calendar.muted", text.split(",").map((t) => t.trim()).filter(Boolean));
 
-// ---------- speaking up ----------
-const KINDS = [{ value: "greeting", label: "Morning greeting", note: "at your first time at the computer, when no briefing time is set" },
-               { value: "welcome", label: "Welcome back", note: "what came in while you were away" },
-               { value: "break", label: "Breaks", note: "after a long stretch without a pause" },
-               { value: "late", label: "Late nights", note: "still at the computer after 1 AM" },
-               { value: "failing", label: "Repeated failures", note: "the same action failing three times" },
-               { value: "system", label: "Battery, disk, heat", note: "once an hour each" },
-               { value: "habit", label: "Habits", note: "an app you usually open about now, once a day each" },
-               // v1.36 (D198, docs/planning/proactive-jarvis.md)
-               { value: "messages", label: "Important messages", note: "said at once from the people below; others counted after a call" },
-               { value: "sleep", label: "Sleep estimate", note: "Monday morning, when your nights average under the hours below" },
-               { value: "care", label: "Meals and eyes", note: "a missed lunch or dinner; the eye break below, when it's on" },
-               { value: "review", label: "Weekly review", note: "Sunday evening: your week's work and study, next week's deadlines" },
-               { value: "leaving", label: "Before you leave", note: "before a shutdown or lock: agents still working, a share, reminders" },
-               { value: "routine", label: "Routines", note: "your usual morning setup; commands you repeat, as one" },
-               { value: "screen", label: "Errors on screen", note: "reads a terminal or editor showing an error (off at first)" },
-               { value: "presence", label: "Leaving and arriving", note: "your phone on the home Wi-Fi: lock when you leave, welcome home" },
-               { value: "study", label: "Study push", note: "behind your study goal: a push and a focus session offered" }];
-const kinds = computed(() => speak.value.kinds || []);
-function toggleKind(kind) {
-  const now = kinds.value.includes(kind) ? kinds.value.filter((k) => k !== kind) : [...kinds.value, kind];
-  set("proactive.kinds", now);
-}
+// ---------- looking after you (D325: the mind decides; you say what matters in your own words) ----------
+const BRAINS = [{ value: "sonnet", label: "Sonnet (judges best)" }, { value: "haiku", label: "Haiku (costs less)" }];
+const setSpeak = (key, value) => set(`proactive.${key}`, value);
 </script>
 
 <template>
@@ -188,41 +168,34 @@ function toggleKind(kind) {
                :value="work.study_goal_minutes" @change="(e) => setNumber('worktime.study_goal_minutes', e.target.value, 0, 960)" /></label>
         <label>Study goal done by<TimeField :model-value="work.study_by" label="Study goal done by"
                @change="(v) => set('worktime.study_by', v)" /></label>
-        <label>Push me again every (minutes, while behind)<input class="field" type="number" min="10" max="120"
-               :value="work.study_push_minutes" @change="(e) => setNumber('worktime.study_push_minutes', e.target.value, 10, 120)" /></label>
       </div>
       <p class="faint small">Resets at midnight. "Twenty more minutes" works twice a day. Study words and sites don't count
         in Work. <a class="more" :href="manual('work-limit')" target="_blank" rel="noopener noreferrer">More</a></p>
     </section>
 
-    <!-- ---------- speaking up ---------- -->
+    <!-- ---------- looking after you ---------- -->
     <section class="card">
-      <div class="between"><h2>Speaking up by itself</h2>
+      <div class="between"><h2>Looking after you by itself</h2>
         <Seg :model-value="!!routines.proactive" :options="ON_OFF" @update:model-value="(v) => set('routines.proactive', v)" /></div>
-      <div class="kinds">
-        <button v-for="k in KINDS" :key="k.value" type="button" class="kind card hover" :class="{ on: kinds.includes(k.value) }"
-                :aria-pressed="kinds.includes(k.value)" :disabled="!routines.proactive" @click="toggleKind(k.value)">
-          <b>{{ k.label }}</b><span class="small">{{ k.note }}</span>
-          <i v-if="kinds.includes(k.value)" class="led picked"></i>
-        </button>
-      </div>
-      <div class="fields">
-        <label>Suggest a break after (minutes)<input class="field" type="number" min="30" max="240" :value="speak.break_minutes"
-               @change="(e) => setNumber('proactive.break_minutes', e.target.value, 30, 240)" /></label>
-        <label>Important people (as their notifications name them)<input class="field"
-               :value="(speak.important_people || []).join(', ')" @change="(e) => setList('proactive.important_people', e.target.value)" /></label>
-        <label>Words that make any message urgent<input class="field" :value="(speak.urgent_words || []).join(', ')"
-               @change="(e) => setList('proactive.urgent_words', e.target.value)" /></label>
+      <div class="fields three">
+        <label>The brain that decides<Dropdown :model-value="speak.model || 'sonnet'" :options="BRAINS"
+               label="The brain that decides" @change="(v) => setSpeak('model', v)" /></label>
+        <label class="as-field">Read the start of new messages
+          <Seg :model-value="speak.read_messages !== false" :options="ON_OFF" @update:model-value="(v) => setSpeak('read_messages', v)" /></label>
+        <label class="as-field">Read errors in my terminal or editor
+          <Seg :model-value="!!speak.watch_screen" :options="ON_OFF" @update:model-value="(v) => setSpeak('watch_screen', v)" /></label>
+        <label class="as-field">Lock the PC when I leave with my phone
+          <Seg :model-value="speak.lock_on_leave !== false" :options="ON_OFF" @update:model-value="(v) => setSpeak('lock_on_leave', v)" /></label>
         <label>Focus mode lasts (minutes, when you don't say)<input class="field" type="number" min="5" max="240"
                :value="speak.focus_minutes" @change="(e) => setNumber('proactive.focus_minutes', e.target.value, 5, 240)" /></label>
-        <label>Mention my sleep under (hours a night)<input class="field" type="number" min="3" max="12"
-               :value="speak.sleep_hours" @change="(e) => setNumber('proactive.sleep_hours', e.target.value, 3, 12)" /></label>
-        <label>Meal times, e.g. 13:00, 20:30 (blank: learned)<input class="field" :value="(speak.meal_hours || []).join(', ')"
-               @change="(e) => setList('proactive.meal_hours', e.target.value)" /></label>
-        <label>Eye break every (minutes, 0 = off)<input class="field" type="number" min="0" max="120"
-               :value="speak.eyes_minutes" @change="(e) => setNumber('proactive.eyes_minutes', e.target.value, 0, 120)" /></label>
+        <label>Most looks a day<input class="field" type="number" min="20" max="2000"
+               :value="speak.max_looks" @change="(e) => setNumber('proactive.max_looks', e.target.value, 20, 2000)" /></label>
       </div>
-      <p class="faint small">"Not now" quiets that kind for the day. During calls, films or focus, it saves things for later.
+      <label class="guide">What matters to me, in my own words
+        <textarea class="field" rows="3" maxlength="2000" :value="speak.guide"
+                  placeholder="e.g. Tell me at once when Rahul messages. Don't mention breaks before 6 PM."
+                  @change="(e) => setSpeak('guide', e.target.value.trim())"></textarea></label>
+      <p class="faint small">It decides what is worth saying, and learns from "not now". It waits during calls, films and focus.
         <a class="more" :href="manual('speaking-up-by-itself')" target="_blank" rel="noopener noreferrer">More</a></p>
     </section>
 
@@ -310,17 +283,9 @@ function toggleKind(kind) {
 .addr .field { flex: 1; }
 @media (max-width: 900px) { .calrow { grid-template-columns: minmax(0, 1fr); } }
 .fields label { display: grid; gap: 6px; font-size: 13px; color: var(--ink-2); }
-/* four to a row: the sixteen kinds make four full rows (D257: five a row left one alone) */
-.kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
-@media (max-width: 1000px) { .kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.kind { position: relative; border: 1px solid var(--line); cursor: pointer; text-align: left; display: grid; gap: 4px;
-        align-content: start; padding: 14px 36px 14px 16px; font: inherit; color: var(--text); }
-.kind .small { color: var(--muted); }
-/* a kind that is on: a lit edge and a tint (D257: six solid tiles at once were too loud) */
-.kind.on { background: color-mix(in srgb, var(--signal) 12%, var(--glass)); border-color: var(--signal-dim); }
-.kind.on b { color: var(--signal-hi); }
-.kind:disabled { cursor: default; opacity: 0.55; }
-.picked { position: absolute; top: 14px; right: 14px; }
+/* the guide: your own words, the width of the card */
+.guide { display: grid; gap: 6px; font-size: 13px; color: var(--ink-2); margin-bottom: 12px; }
+.guide textarea { resize: vertical; min-height: 64px; }
 .ctl { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
 .small { font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { .meter i { transition: none; } }

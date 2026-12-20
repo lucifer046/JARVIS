@@ -1,7 +1,7 @@
-"""Jarvis speaking up by itself (v1.35, D183): the watcher's presence and counting, the work limit's ladder (the
-warning, the limit, repeats only while work is in front, the offer, a snooze, no repeats after a restart), and the
-proactive kinds with their gap, cooldowns and "not now". The window in front, the pointer and the speaker are
-faked; no model is asked (the brain is off in tests, so the written lines are used)."""
+"""The day watcher (v1.35, D183; D325): presence and counting, the work limit's ladder (the warning, the limit,
+repeats only while work is in front, the offer, a snooze, no repeats after a restart), and what it tells the
+proactive mind (you came back, your first time today, a failed action, your reactions). The window in front, the
+pointer and the speaker are faked; no model is asked (the brain is off in tests)."""
 
 import asyncio
 import re
@@ -10,12 +10,12 @@ from datetime import datetime
 
 import pytest
 
-from jarvis.actions import day, inbox, registry, routines
+from jarvis.actions import day, registry
 from jarvis.actions.gate import Outcome
 from jarvis.core import config
 from jarvis.core.events import Bus
 from jarvis.hands import hyprland
-from jarvis.services import care, proactive, suggest
+from jarvis.services import mind, proactive
 
 WORK = day.Seen("work", "Chrome", "Work", ("0x1", "Council agenda"))
 OTHER = day.Seen("other", "Code", "", ("0x2", "Code"))
@@ -64,7 +64,7 @@ def watch(monkeypatch):
         return (front["x"], 0)
     monkeypatch.setattr(hyprland, "cursor_pos", pointer)
     monkeypatch.setattr(hyprland, "locked", lambda: False)
-    monkeypatch.setattr(routines, "alerts", lambda state, now=None: [])
+    mind.STATE.update(events=[], urgent=False)
     yield proactive.Watch(), front
     day.forget_loaded()
 
@@ -163,192 +163,54 @@ def test_the_limit_is_off_unless_switched_on(watch):
     assert conv.said == []
 
 
-# ---------- the proactive kinds ----------
-
-@pytest.fixture
-def chatty(watch):
-    """Proactive on (routines.proactive), the work limit off. No break is due unless a test says when you sat down
-    (F202: the tests look at "today 09:00", and after midnight the real start time made that 9 hours at the PC)."""
-    config.set_value("routines.proactive", True)
-    config.set_value("routines.briefing_at", "first")  # D201: the default is 09:00; these tests are about the greeting
-    watch[0].present_since = float("inf")
-    return watch
-
+# ---------- what the mind is told (D325) ----------
 
 def at(hour: int, minute: int = 0) -> float:
     """Today at that time, as a timestamp."""
     return datetime.now().replace(hour=hour, minute=minute, second=0, microsecond=0).timestamp()
 
 
-def test_the_morning_greeting_once_a_day(chatty, monkeypatch):
-    w, front = chatty
-    monkeypatch.setattr(routines, "briefing", lambda: "Good morning. It's Thursday 26 November, 09:00.")
+def test_coming_back_and_the_first_look_today_are_events_for_the_mind(watch, monkeypatch):
+    w, front = watch
+    config.set_value("routines.proactive", True)  # off, the mind drops what happened (it won't think about it)
     conv = FakeConv()
     look(conv, w, at(9))
-    assert conv.said == ["Good morning. It's Thursday 26 November, 09:00."]
-    look(conv, w, at(9) + 3600)
-    assert len(conv.said) == 1
-    config.set_value("routines.briefing_at", "07:30")  # a fixed briefing time: the routines loop says it instead
-    day.today()["said"].pop("greeting")
-    look(conv, w, at(10))
-    assert len(conv.said) == 1
+    assert "the user's first time at the PC today" in mind.STATE["events"]
+    monkeypatch.setattr(hyprland, "cursor_pos", lambda: (0, 0))  # nothing moves: away after five minutes
+    look(conv, w, at(9, 1))
+    look(conv, w, at(9, 40))
+    assert w.away_since is not None and w.left == ("Chrome", "Work", "Council agenda")
+    mind.STATE["events"] = []
+    monkeypatch.setattr(hyprland, "cursor_pos", lambda: (9, 9))  # you're back
+    look(conv, w, at(9, 41))
+    assert [e for e in mind.STATE["events"] if e.startswith("the user came back after")]
+    assert "the user's first time at the PC today" not in mind.STATE["events"]  # once a day
 
 
-def test_welcome_back_with_what_came_in(chatty, monkeypatch):
-    """v1.35's welcome counts the messages itself when v1.36's `messages` kind is off."""
-    w, front = chatty
-    config.set_value("proactive.kinds", ["welcome"])
-    day.mark("greeting")
-    conv, now = FakeConv(), at(11)
-    w.back = (now - 1800, 1800)  # back after half an hour away
-    inbox.NOTES.extend([{"at": now - 600, "app": "WhatsApp", "who": "Asha"},
-                        {"at": now - 300, "app": "Telegram", "who": "Ravi"}])
-    try:
-        look(conv, w, now)
-    finally:
-        inbox.NOTES.clear()
-    assert "back" in conv.said[-1] and "2 messages came in on Telegram and WhatsApp" in conv.said[-1]
+def test_no_first_look_before_five_in_the_morning(watch):
+    w, front = watch
+    config.set_value("routines.proactive", True)
+    look(FakeConv(), w, at(3))
+    assert "the user's first time at the PC today" not in mind.STATE["events"]
 
 
-def test_the_welcome_back_says_what_was_held_while_you_were_away(chatty):
-    """D198: what came up while you were away (held by the delivery router) is in the welcome, as one summary,
-    together with the messages; it is not said a second time afterwards."""
-    from jarvis.services import delivery
-    w, front = chatty
-    day.mark("greeting")
-    conv, now = FakeConv(), at(11)
-    # F229: held ten minutes before the test's own "now" (11:00 today), never the real clock: after midnight the
-    # real time is more than proactive.hold_max_hours before 11:00, and the item was dropped as stale
-    delivery.STATE["held"].append(delivery.Item("agents", "Codex finished in site.", brief="Codex finished in site",
-                                                at=now - 600))
-    w.back = (now - 1800, 1800)
-    inbox.NOTES.append({"at": time.time(), "app": "WhatsApp", "who": "Asha"})
-    try:
-        asyncio.run(delivery.messages(conv, away=True))  # a look while you were away: the message is held
-        for item in delivery.STATE["held"]:  # F229: on the test's clock too (it was held "at" the real time)
-            item.at = now - 300
-        look(conv, w, now)
-    finally:
-        inbox.NOTES.clear()
-    assert conv.said[-1].endswith("While you were away: Codex finished in site, and a message came in on WhatsApp.")
-    assert conv.said[-1].startswith(("Welcome back, sir.", "Ah, you're back, sir.", "Good to have you back, sir."))
-    look(conv, w, now + 30)
-    assert len(conv.said) == 1 and delivery.STATE["held"] == []
-
-
-def test_a_break_after_ninety_minutes_and_the_gap_between_nudges(chatty):
-    w, front = chatty
-    day.mark("greeting")
-    conv, now = FakeConv(), at(15)
-    w.present_since = now - 91 * 60
-    look(conv, w, now)
-    assert "1 hour 31 minutes" in conv.said[-1]
-    w.present_since = now - 200 * 60
-    look(conv, w, now + 60)  # another one due, but within the 15-minute gap
-    assert len(conv.said) == 1
-
-
-def test_late_at_night_once(chatty):
-    w, front = chatty
-    day.mark("greeting")
+def test_a_failed_action_and_your_words_reach_the_mind(watch, monkeypatch):
+    w, front = watch
     conv = FakeConv()
-    look(conv, w, at(1, 30))
-    assert "one" in conv.said[-1]
-    look(conv, w, at(1, 30) + proactive.GAP_S + 60)
-    assert len(conv.said) == 1
+    heard: list = []
 
+    async def run():
+        events = conv.bus.subscribe()
+        task = asyncio.create_task(proactive._listen(events, w))
+        conv.bus.publish("action", kind="volume.set", status="failed", message="no sound card", origin="voice")
+        conv.bus.publish("turn", origin="voice", text="what's the weather")
+        await asyncio.sleep(0.05)
+        task.cancel()
 
-def test_three_failures_of_one_action_and_not_now(chatty):
-    w, front = chatty
-    day.mark("greeting")
-    conv, now = FakeConv(), at(16)
-    w.failures = [(now - 100, "worktime.reopen", ""), (now - 60, "worktime.reopen", ""),
-                  (now - 20, "worktime.reopen", "")]
-    look(conv, w, now)
-    assert "3 times" in conv.said[-1] and "open the work tabs put away last time" in conv.said[-1].lower()
-    assert registry.get("proactive.quiet").run({}).startswith("Very well, sir")
-    assert day.quiet_today("failing")
-    w.failures, w.present_since = [(now + 1000, "worktime.reopen", "")] * 3, now + 1000  # (no break due either)
-    look(conv, w, now + proactive.GAP_S + 1000)
-    assert len(conv.said) == 1  # quiet for the rest of the day
-
-
-def test_system_warnings_are_the_system_kind(chatty, monkeypatch):
-    w, front = chatty
-    day.mark("greeting")
-    monkeypatch.setattr(routines, "alerts", lambda state, now=None: ["The battery is at 9 percent, sir. "
-                                                                     "Please plug in the charger."])
-    conv = FakeConv()
-    look(conv, w, at(12))
-    assert conv.said == ["The battery is at 9 percent, sir. Please plug in the charger."]
-    config.set_value("proactive.kinds", ["greeting"])
-    look(conv, w, at(12) + 60)
-    assert len(conv.said) == 1
-
-
-def test_the_same_words_are_not_used_twice_within_six_hours():
-    w, now = proactive.Watch(), time.time()
-    lines = {proactive._line(w, "break", now, span="2 hours") for _ in range(len(proactive.LINES["break"]))}
-    assert len(lines) == len(proactive.LINES["break"])
-
-
-# ---------- habits (D186) ----------
-
-def _past_days(firsts: list[dict]) -> None:
-    """Day files for the days before today, newest first, each with its "first in front" hours."""
-    import json
-    from datetime import date, timedelta
-    for back, first in enumerate(firsts, start=1):
-        path = day._file((date.today() - timedelta(days=back)).isoformat())
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"first": first}))
-
-
-def test_a_habit_is_the_same_hour_on_most_days():
-    _past_days([{"web.whatsapp.com": 10, "Chrome:Work": 9}] * 4 + [{"web.whatsapp.com": 14}] + [{"code": 10}] * 3)
-    assert proactive.habits(10) == ["web.whatsapp.com"]  # 4 of 5 days at 10; code only 3 days
-    assert proactive.habits(9) == ["Chrome:Work"]
-    _past_days([{"vlc": 21}, {"vlc": 22}, {"vlc": 21}, {"vlc": 23}, {"vlc": 21}, {"vlc": 22}, {"vlc": 21}, {"vlc": 20},
-                {"vlc": 19}])
-    assert "vlc" not in proactive.habits(21)  # 4 of 9 days: not half of the days it was used
-
-
-def test_the_habit_nudge_once_a_day_and_only_when_not_open_yet(chatty):
-    w, front = chatty
-    config.set_value("proactive.kinds", ["habit"])
-    _past_days([{"web.whatsapp.com": 10}] * 5)
-    conv = FakeConv()
-    look(conv, w, at(10, 5))  # Work's Chrome in front; WhatsApp not opened yet today
-    assert len(conv.said) == 1 and "WhatsApp" in conv.said[0]
-    w.last_nudge = 0  # past the gap between nudges
-    look(conv, w, at(10, 40))
-    assert len(conv.said) == 1  # once a day
-    assert day.today()["first"]["Chrome:Work"] == 10  # what was in front is learnt as it goes
-
-
-def test_no_habit_is_learnt_or_nudged_before_five(chatty):
-    """F314 (12-02 to 12-04, 00:00-00:17): "you usually open Claude around this time" at midnight. Working past
-    midnight taught hour 0; hours before 05:00 are now neither learnt nor nudged."""
-    w, front = chatty
-    config.set_value("proactive.kinds", ["habit"])
-    _past_days([{"claude": 0, "web.whatsapp.com": 10}] * 5)
-    assert proactive.habits(0) == [] and proactive.habits(10) == ["web.whatsapp.com"]
-    _past_days([{"Chrome:Work": 0}] * 5)  # even a habit from old files at hour 0 is never said at night
-    conv = FakeConv()
-    look(conv, w, at(0, 5))
-    assert conv.said == [] and "Chrome:Work" not in (day.today().get("first") or {})
-
-
-def test_no_habit_nudge_for_an_app_already_open_today(chatty):
-    w, front = chatty
-    config.set_value("proactive.kinds", ["habit"])
-    _past_days([{"web.whatsapp.com": 10}] * 5)
-    day.first_seen("web.whatsapp.com", 8)
-    look(FakeConv(), w, at(10, 5))
-    conv = FakeConv()
-    look(conv, w, at(10, 6))
-    assert conv.said == []
-    assert suggest.app_words("Chrome:Study") == "your Study profile" and suggest.app_words("code") == "VS Code"
+    monkeypatch.setattr(mind, "heard", lambda name, found: heard.append(name))
+    asyncio.run(run())
+    assert [e for e in mind.STATE["events"] if e.startswith("an action failed") and "no sound card" in e]
+    assert heard == ["action", "turn"]
 
 
 def test_a_lecture_playing_behind_a_call_counts_as_study_but_work_stays_work(watch, monkeypatch):
@@ -395,29 +257,6 @@ def test_the_call_a_lecture_was_watched_in_stays_study_while_it_pauses(watch, mo
     assert day.today()["other"] == 60
 
 
-# ---------- D198 part 11: pick up where you left off ----------
-
-def test_the_welcome_back_says_what_you_were_on(chatty):
-    w, front = chatty
-    day.mark("greeting")
-    conv, now = FakeConv(), at(11)
-    w.back, w.left = (now - 1800, 1800), ("Chrome", "Study", "DBMS Quiz 3 | Study - Google Chrome")
-    look(conv, w, now)
-    assert conv.said[-1].endswith("You were on DBMS Quiz 3 in your Study profile.")
-    assert w.left == ()  # said once
-
-
-@pytest.mark.parametrize("left, said", [
-    (("Chrome", "Personal", "Inbox (12) - me@gmail.com - Gmail - Google Chrome"), "You were on Chrome."),
-    (("web.whatsapp.com", "", "Asha"), "You were on WhatsApp."),
-    (("code", "", "proactive.py - Jarvis - Visual Studio Code"),
-     "You were on proactive.py - Jarvis - Visual Studio Code."),
-    (("screensaver", "", ""), ""),
-])
-def test_a_private_title_is_never_said(left, said):
-    assert proactive.left_on(left) == said
-
-
 def test_going_away_remembers_the_window_in_front(watch, monkeypatch):
     w, front = watch
     conv = FakeConv()
@@ -427,43 +266,12 @@ def test_going_away_remembers_the_window_in_front(watch, monkeypatch):
     assert w.left == ("Chrome", "Work", "Council agenda")
 
 
-# ---------- D198 part 12: failure with a fix ----------
+def test_the_written_lines_say_plainly_what_and_what_to_do():
+    """F293 (12-03 01:00): an idiom ("Tomorrow will thank you for some sleep") was not understood. The lines still
+    written in code (the work limit you set, study mode's warnings) have no idioms."""
+    from jarvis.services import study_push
 
-def test_a_known_cause_is_said_instead_of_three_times(chatty):
-    w, front = chatty
-    day.mark("greeting")
-    conv, now = FakeConv(), at(16)
-    message = "That didn't work: I can't control Chrome (Study): Open Browser Use isn't installed there"
-    w.failures = [(now - n, "browser.open", message) for n in (100, 60, 20)]
-    look(conv, w, now)
-    assert conv.said[-1].startswith("That keeps failing because Chrome's control extension")
-
-
-def test_a_known_cause_with_a_fix_is_offered_yes_or_no(chatty):
-    w, front = chatty
-    day.mark("greeting")
-    conv, now = FakeConv(), at(16)
-    w.failures = [(now - n, "whatsapp.send", "WhatsApp isn't open, so I didn't look there.") for n in (90, 50, 10)]
-    look(conv, w, now)
-    assert conv.asked == [("app.open", "That keeps failing because WhatsApp isn't open, sir. Shall I open it?",
-                           "proactive")]
-    assert conv.said == [] and w.fix == ()
-
-
-def test_an_unknown_failure_keeps_the_v135_line():
-    assert care.known_cause("the page didn't load") is None
-
-
-def test_jarviss_own_lines_say_plainly_what_and_what_to_do():
-    """F293 (12-03 01:00): "Sir, it's gone one. Tomorrow will thank you for some sleep." was not understood. The line
-    names the time in full and what to do; no idioms in any of the watchers' lines."""
-    from jarvis.services import care, study_push
-
-    for line in proactive.LINES["late"]:
-        said = line.format(clock="one")
-        assert "past one in the morning" in said and "sleep" in said, said
-    every = [line for table in (proactive.LINES, study_push.LINES, study_push.WARNINGS) for lines in table.values()
-             for line in lines] + care.LINES + care.MEAL_LINES + care.EYES_LINES
+    every = [line for table in (proactive.LINES, study_push.WARNINGS) for lines in table.values() for line in lines]
     for line in every:
         assert not re.search(r"it's gone|thank you|midnight oil|Bed would|stretch your legs|up by this hour|been at it|"
                              r"^\{app\}, sir\?|Tomorrow, then|A word about|is waiting|goes away", line, re.I), line

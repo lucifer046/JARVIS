@@ -215,8 +215,13 @@ async def with_ack(chunks):
 
 # ---------- the full worked answer (Sonnet) ----------
 
+CODE_FENCE = "```"
+
+
 class FullAnswer:
     """Splits a streamed reply at FULL_MARK: before it is spoken, after it is only shown.
+    F464 (12-17 15:52): a code block written before any mark ("The code is on screen." and a ```python block) was
+    never shown, and the reader stayed shut; code is never spoken, so the reply is split at its first fence too.
 
     The mark can arrive cut across two pieces, so the last few characters are held back until
     the next piece shows whether they start the mark.
@@ -232,8 +237,13 @@ class FullAnswer:
             self.full += piece
             return []
         self.held += piece
-        if orchestrator.FULL_MARK in self.held:
+        mark, fence = self.held.find(orchestrator.FULL_MARK), self.held.find(CODE_FENCE)
+        if mark >= 0 and (fence < 0 or mark < fence):
             spoken, self.full = self.held.split(orchestrator.FULL_MARK, 1)
+            self.held, self.past_mark = "", True
+            return [spoken]
+        if fence >= 0:  # F464: the code and everything after it go to the reader
+            spoken, self.full = self.held[:fence], self.held[fence:]
             self.held, self.past_mark = "", True
             return [spoken]
         keep = len(orchestrator.FULL_MARK) - 1
@@ -241,8 +251,9 @@ class FullAnswer:
         return [spoken] if spoken else []
 
     def end(self) -> str:
-        """Whatever was held back, once the reply is complete."""
+        """Whatever was held back, once the reply is complete. A mark that came after the code is taken out."""
         held, self.held = self.held, ""
+        self.full = "\n".join(line for line in self.full.split("\n") if line.strip() != orchestrator.FULL_MARK)
         return "" if self.past_mark else held
 
 
@@ -456,6 +467,9 @@ async def _run_step(conv, name: str, given: dict) -> tuple[str, bool]:
         return await screen_agent.tool(conv, given)
     if name == orchestrator.SCREEN_TOOL and given.get("op") == "peek":  # D177: words, or the picture to the phone
         return await screen_peek.tool(conv, given)
+    if name == orchestrator.SCREEN_TOOL and given.get("op") == "click_text":  # F501: page tree, OCR, then the agent
+        click = {"text": str(given.get("text") or ""), "ordinal": int(given.get("ordinal") or 0)}
+        return orchestrator.tool_result([await screen_agent.click(conv, click, orchestrator.answering() or "claude")])
     if name == orchestrator.SCREEN_TOOL and given.get("op") in ("read", "describe"):
         await _picture_to_phone(conv)
     if name == orchestrator.ESCALATE and orchestrator.can_escalate():

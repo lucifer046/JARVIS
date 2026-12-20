@@ -49,6 +49,13 @@ def temp_jarvis_home(tmp_path, monkeypatch, request):
     from jarvis.brain import chat_api
 
     monkeypatch.setattr(chat_api, "GROQ_URL", "http://127.0.0.1:9/v1")  # never the real Groq (port 9: nothing listens)
+    from jarvis.services import whatsapp_auto
+
+    # D330: auto sends wait at a person's pace; tests never sleep (test_whatsapp_safety.py checks the pace)
+    async def no_wait(seconds):
+        return None
+
+    monkeypatch.setattr(whatsapp_auto, "pause", no_wait)
     from jarvis.hands import desktop, hyprland
 
     # P0: every test runs against the Hyprland backend (and its fake socket), on any machine or CI runner

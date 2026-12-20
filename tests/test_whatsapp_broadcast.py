@@ -28,7 +28,7 @@ def broadcast(monkeypatch, level, given, broken=(), modes=None, yes=False, more=
     from jarvis.core import config
     from jarvis.services import whatsapp_direct
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         return "We start at 6."
 
     monkeypatch.setattr(orchestrator, "ask_once", haiku)

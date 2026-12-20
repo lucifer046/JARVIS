@@ -1,4 +1,5 @@
-"""Desktop actions: apps, windows, workspaces (family A) and keyboard, clipboard, mouse (family B).
+"""Desktop actions: apps, windows, workspaces (family A). Keyboard, clipboard and mouse (family B) moved to
+actions/screen.py (F497: this file was at the size limit); importing this module still registers them.
 
 Importing this module registers them with the gate. Each one only calls jarvis/hands/; the gate
 decides whether it may run, checks it worked (verify) and keeps what undo needs (snapshot).
@@ -11,8 +12,9 @@ they all see the same window even if the focus moves meanwhile.
 """
 
 from jarvis.actions import browser as browser_actions
+from jarvis.actions import screen  # noqa: F401  (registers family B: keyboard, clipboard, mouse)
 from jarvis.actions.registry import Spec, register
-from jarvis.hands import apps, desktop, keymouse, system, tools
+from jarvis.hands import apps, desktop, system, tools
 
 VERIFY_WAIT_S = 1.0  # the compositor applies a dispatch within a few frames; look again for up to 1 s
 
@@ -387,9 +389,18 @@ register(Spec(
 def _list_windows() -> str:
     """'Workspace 1: Claude. Workspace 2: Visual Studio Code …' grouped by workspace; on a Mac the open apps and
     their windows instead (F431)."""
+    # F496: Jarvis's own control panel is left out of the lists below, so it is named on its own line
+    panel = [w.workspace for w in desktop.ui_windows()]
+    note = (f" Jarvis's control panel (web UI) is open{f' on workspace {panel[0]}' if panel[0] else ''}: "
+            "close it with ui.close.") if panel else ""
     apps_now = desktop.running_apps()
     if apps_now is not None:
-        return _list_apps(apps_now)
+        return _list_apps(apps_now) + note
+    return _list_by_workspace() + note
+
+
+def _list_by_workspace() -> str:
+    """The windows grouped by workspace, each with its title (Linux desktops)."""
     by_workspace: dict[str, list[str]] = {}
     for window in desktop.windows():
         # F26: the title too ("what runs on workspace 5?"), and which windows Jarvis may never close
@@ -500,79 +511,3 @@ register(Spec(
     args={"address": "window (optional: the focused one)", "title": "its title, for the question (optional)"},
     example={},
 ))
-
-
-# ---------- B. keyboard, clipboard, mouse ----------
-
-register(Spec(
-    kind="input.type", title="Type text into the focused app", risk="change",
-    run=lambda a: keymouse.type_text(str(a.get("text", ""))),
-    describe=lambda a: f"type \"{_short(a.get('text', ''))}\"",
-    args={"text": "what to type"},
-    example={"text": "hello from Jarvis"},
-))
-
-register(Spec(
-    kind="input.keys", title="Press a keyboard shortcut", risk="change",
-    run=lambda a: keymouse.press_keys(str(a.get("keys", ""))),
-    describe=lambda a: f"press {a.get('keys')}",
-    args={"keys": "e.g. ctrl+c, alt+tab, f5, enter"},
-    example={"keys": "shift"},  # a lone Shift press changes nothing on screen
-))
-
-
-def _restore_clipboard(_args: dict, before: str) -> None:
-    """Undo a copy: put the earlier clipboard text back."""
-    keymouse.copy(before)
-
-
-CLIPBOARD_MAX = 100_000  # characters: more is refused (a pasted book, not a copy)
-
-
-def _copy(args: dict) -> str:
-    """Put text on the PC's clipboard, at most CLIPBOARD_MAX."""
-    text = str(args.get("text", ""))
-    if len(text) > CLIPBOARD_MAX:
-        raise ValueError(f"that text is too long for the clipboard (over {CLIPBOARD_MAX:,} characters)")
-    return keymouse.copy(text)
-
-
-register(Spec(
-    kind="clipboard.copy", title="Copy text to the clipboard", risk="change",
-    run=_copy,
-    describe=lambda a: f"copy \"{_short(a.get('text', ''))}\" to the clipboard",
-    verify=lambda a, _: tools.DRY_RUN is not None or _eventually(lambda: keymouse.clipboard() == a.get("text")),
-    snapshot=lambda a: keymouse.clipboard(), undo=_restore_clipboard,
-    args={"text": "the text"},
-    example={"text": "copied by the Jarvis usertest"},
-))
-
-register(Spec(
-    kind="mouse.click", title="Click the mouse", risk="change",
-    run=lambda a: keymouse.click(str(a.get("button", "left")), _int(a.get("x")), _int(a.get("y")),
-                                 bool(a.get("double"))),
-    describe=lambda a: f"{'double-' if a.get('double') else ''}click {a.get('button', 'left')}"
-                       + (f" at {a.get('x')}, {a.get('y')}" if a.get("x") is not None else ""),
-    args={"button": "left | right | middle", "x": "screen x (optional)", "y": "screen y (optional)",
-          "double": "true for a double click"},
-    example={"button": "left"},
-))
-
-register(Spec(
-    kind="mouse.scroll", title="Scroll with the mouse wheel", risk="change",
-    run=lambda a: keymouse.scroll(str(a.get("direction", "down")), int(a.get("steps", 3))),
-    describe=lambda a: f"scroll {a.get('direction', 'down')}",
-    args={"direction": "up | down", "steps": "wheel notches (default 3)"},
-    example={"direction": "down", "steps": 1},
-))
-
-
-def _short(text) -> str:
-    """The first 40 characters of a text, for a question."""
-    text = str(text)
-    return text if len(text) <= 40 else text[:40] + "…"
-
-
-def _int(value) -> int | None:
-    """An int from an argument that may be missing or a string."""
-    return None if value in (None, "") else int(value)

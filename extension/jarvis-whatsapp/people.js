@@ -7,7 +7,8 @@
 //
 // Loaded before content.js (manifest.json), in the same page context.
 
-/* exported whoAmI, mentionsOf */
+/* exported whoAmI, mentionsOf, withEmoji */
+/* global text */
 
 function storageValue(name) {
   // One local-storage value as text ("" when missing). WhatsApp stores some as JSON strings ("\"…\"").
@@ -60,4 +61,19 @@ function mentionsOf(textElement, me) {
     if ((me.number && attributes.includes(me.number)) || me.names.some((n) => n.toLowerCase() === name)) mine = true;
   }
   return { mentions: found.slice(0, 5), mentions_me: mine };
+}
+
+function withEmoji(element) {
+  // F489 (12-19): WhatsApp draws each emoji as a small picture (<img alt="😂">), which innerText skips: none of 375 of
+  // the owner's own messages and 494 saved ones held an emoji, so Jarvis learned the owner never uses any and an
+  // emoji-only message was read as empty. A message's words (or its quote) are read from a copy with each emoji
+  // picture put back as its emoji and each <br> as a line break. Only a short alt counts (an emoji, not a photo's
+  // description); chat names are read as before, so they still match the confirmed names.
+  if (!element) return "";
+  const emoji = (img) => (img.getAttribute("alt") || "").length <= 8;
+  if (![...element.querySelectorAll("img[alt]")].some(emoji)) return text(element);
+  const copy = element.cloneNode(true);
+  copy.querySelectorAll("img[alt]").forEach((img) => { if (emoji(img)) img.replaceWith(img.getAttribute("alt")); });
+  copy.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
+  return (copy.textContent || "").trim();
 }

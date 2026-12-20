@@ -109,7 +109,7 @@ The code already falls back for brightness (`brightnessctl`), lock (`loginctl lo
 |---|---|---|---|
 | Night light | `omarchy-toggle-nightlight` | `hyprsunset` through `hyprctl hyprsunset temperature 4000` / `identity` | unavailable |
 | Do not disturb, clear notifications | `omarchy-shell notifications` | `makoctl mode -a/-r do-not-disturb`, `makoctl dismiss --all` (mako) | `swaync-client -dn/-df`, `-C` (SwayNC) |
-| No-lock mode | Omarchy's idle plugin reads Jarvis's flag | `systemd-inhibit --what=idle:sleep` (hypridle honours it by default) | unavailable |
+| No-lock mode | Omarchy's own Stay awake (D321) | `systemd-inhibit --what=idle:sleep` (hypridle honours it by default) | unavailable |
 | Lock | `omarchy-system-lock` | `loginctl lock-session` (hypridle's `lock_cmd` runs hyprlock) | — |
 | The screensaver counts as "away" (presence, F198) | Omarchy's screensaver window | the lock state from `loginctl` | — |
 | System update by voice | `omarchy-update` | `sudo apt update && sudo apt upgrade` through the gate (risk: high, asks every time) | — |

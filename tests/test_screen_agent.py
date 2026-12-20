@@ -145,15 +145,72 @@ def test_a_risky_click_stops_at_the_question_and_the_yes_clicks(monkeypatch, scr
     assert not any("click" in line for line in before) and answered[0].status == "done"
 
 
-def test_typed_words_must_be_the_users_own(monkeypatch, screen_fakes):
+def test_inside_an_approved_leave_only_the_calls_own_buttons_click_unasked(monkeypatch, screen_fakes):
+    """F467: the screen agent finishing a leave you approved clicks Leave call without asking again; "End the call
+    for everyone" passes only for end_all, and nothing passes outside a running leave or without the call mark."""
+    from jarvis.actions import calls
+    from jarvis.actions.screen import point_risk
+
+    monkeypatch.setitem(calls.LEAVING, "op", "leave")
+    assert point_risk({"label": "Leave call", "call": True}) == "change"
+    assert point_risk({"label": "Just leave the call", "call": True}) == "change"
+    assert point_risk({"label": "End the call for everyone", "call": True}) == "always"  # a plain leave
+    assert point_risk({"label": "Leave call"}) == "always"  # not the agent's leave click
+    assert point_risk({"label": "Send", "call": True}) == "always"
+    monkeypatch.setitem(calls.LEAVING, "op", "end_all")
+    assert point_risk({"label": "End the call for everyone", "call": True}) == "change"
+    monkeypatch.setitem(calls.LEAVING, "op", "")
+    assert point_risk({"label": "Leave call", "call": True}) == "always"  # no leave running
+    # the whole loop: its click is marked and goes through the gate without a question
     config.set_value("privacy.screen_agent", "allow")
-    scripted(monkeypatch, '{"do": "type", "text": "rm -rf"}')
+    monkeypatch.setitem(calls.LEAVING, "op", "leave")
+    scripted(monkeypatch, '{"do": "click", "x": 640, "y": 700, "label": "Leave call"}',
+             '{"do": "done", "why": "you left the meeting"}')
 
     async def scenario():
-        return await screen_agent.run(quiet_conversation(), "search lofi beats in the box", "voice")
+        return await screen_agent.run(quiet_conversation(), calls.LEAVE_GOALS["leave"], "call", call=True)
 
-    outcome = asyncio.run(scenario())
-    assert outcome.status == "failed" and "didn't say" in outcome.message and tools.DRY_RUN == []
+    assert asyncio.run(scenario()).status == "done"
+    assert any("uinput click left" in line for line in tools.DRY_RUN)
+
+
+def test_the_agent_presses_any_key_and_a_key_nobody_knows_stops_it_honestly(monkeypatch, screen_fakes):
+    """D331 (F499): Backspace, Delete, Ctrl+A … are the agent's choice now (it was 8 keys). F501: a step it can't do
+    says what it was, not "words you didn't say"."""
+    config.set_value("privacy.screen_agent", "allow")
+    scripted(monkeypatch, '{"do": "key", "key": "backspace"}', '{"do": "key", "key": "ctrl+a"}', '{"do": "done"}')
+    outcome = asyncio.run(screen_agent.run(quiet_conversation(), "clear the search box", "voice"))
+    assert outcome.status == "done"
+    scripted(monkeypatch, '{"do": "key", "key": "hyperjump"}')
+    outcome = asyncio.run(screen_agent.run(quiet_conversation(), "clear the search box", "voice"))
+    assert outcome.status == "failed" and "hyperjump" in outcome.message and "didn't say" not in outcome.message
+
+
+def test_the_agents_own_writing_and_its_closing_keys_go_through_the_gate():
+    """D331 (F499, F500): text that isn't in the goal is the agent's own writing: risk "loss" (a countdown at free,
+    a question at task and ask). Its Ctrl+W, Alt+F4, Super … always ask; the same keys from you or the brain don't."""
+    written = screen_agent._action(screen_agent.Step("type", text="def add(a, b):\n    return a + b"), shot(),
+                                   "write an add function in the editor", "voice", False)
+    assert written.args.get("written") and registry.get("input.type").risk_of(written.args) == "loss"
+    said = screen_agent._action(screen_agent.Step("type", text="lofi beats"), shot(), "search lofi beats", "voice",
+                                False)
+    assert "written" not in said.args and registry.get("input.type").risk_of(said.args) == "change"
+    keys = registry.get("input.keys").risk_of
+    assert keys({"keys": "ctrl+w", "agent": True}) == keys({"keys": "Super+L", "agent": True}) == "always"
+    assert keys({"keys": "alt+f4", "agent": True}) == "always"
+    assert keys({"keys": "ctrl+a", "agent": True}) == keys({"keys": "backspace", "agent": True}) == "change"
+    assert keys({"keys": "ctrl+w"}) == "change"  # you asked for it
+
+
+def test_replace_selects_everything_before_typing(monkeypatch):
+    """F500 (12-20 22:54): the code went under the editor's starter code and the function was there twice."""
+    monkeypatch.setattr(tools, "DRY_RUN", [])
+    monkeypatch.setattr(keymouse, "type_text", lambda text: tools.DRY_RUN.append(f"type {text}") or "Typed.")
+    step = screen_agent.Step("replace", text="print(1)")
+    action = screen_agent._action(step, shot(), "replace the code with print(1)", "voice", False)
+    assert action.args == {"text": "print(1)", "replace": True}
+    registry.get("input.type").run(action.args)
+    assert tools.DRY_RUN[0] == "wtype -M ctrl -k a -m ctrl" and tools.DRY_RUN[-1] == "type print(1)"
 
 
 def test_after_a_start_the_first_look_asks_once_and_never_is_off(monkeypatch, screen_fakes):
@@ -311,16 +368,22 @@ def test_join_this_meet_is_the_calls_join_button():
 # ---------- searching (F41, F42) ----------
 
 def test_click_the_search_button_and_search_is_one_search_not_one_click_target():
-    """F41 (11-21 09:45): the whole sentence was one OCR target."""
+    """F41 (11-21 09:45): the whole sentence was one OCR target. D331 (F498): "search X on <site>" is the brain's
+    (it names the site by its address), so no rule takes it."""
     assert rules.match("click on the search button and search singara song") == \
         ("web.search", {"query": "singara song", "here": True})
     assert rules.match("click on the first result") == ("browser.result", {"n": 1})
+    assert rules.match("in youtube search tum hi ho") is None
+    assert rules.match("search claude on twitter") is None
 
 
-def test_in_youtube_search_uses_the_youtube_tab_in_front(monkeypatch):
-    """F42 (11-21 09:45): "in YouTube search X" must search inside YouTube, and say which tab it used."""
+def test_a_search_on_the_site_in_front_uses_that_tab(monkeypatch):
+    """F42 (11-21 09:45): "in YouTube search X" must search inside YouTube, in the tab in front. D331: the site is
+    named by its address, and its search address is a learned one (F127: Hindi in English letters)."""
+    from jarvis.browser import sites
+
     went, opened = [], []
-    assert rules.match("in youtube search tum hi ho") == ("web.search", {"site": "youtube", "query": "tum hi ho"})
+    sites.remember("youtube.com", "https://www.youtube.com/results?search_query={q}")
     monkeypatch.setattr(browser, "front_tab", lambda: ("Default", 9, "https://www.youtube.com/watch?v=x"))
     monkeypatch.setattr(obu, "session_tabs", lambda p: [])
     monkeypatch.setattr(call_site, "claim", lambda p, t: None)
@@ -328,13 +391,11 @@ def test_in_youtube_search_uses_the_youtube_tab_in_front(monkeypatch):
     monkeypatch.setattr(obu, "navigate", lambda p, t, url: went.append((t, url)))
     monkeypatch.setattr(obu, "wait_ready", lambda p, t: True)
     monkeypatch.setattr(browser, "_open", lambda args: opened.append(args) or "Opened.")
-    said = registry.get("web.search").run({"site": "youtube", "query": "tum hi ho"})
+    said = registry.get("web.search").run({"site": "youtube.com", "query": "tum hi ho"})
     assert went == [(9, "https://www.youtube.com/results?search_query=tum+hi+ho")] and opened == []
-    assert said == "Searched YouTube for tum hi ho in the tab in front."
-    said = registry.get("web.search").run({"site": "wikipedia", "query": "hyprland"})  # another site: a new tab
-    assert opened and said == "Searched Wikipedia for hyprland in a new tab."
-    went.clear()  # F127 (owner): a Hindi song is typed in English letters, never in Devanagari
-    said = registry.get("web.search").run({"site": "youtube", "query": "तू शायर है मैं तेरी शायरी"})
+    assert said == "Searched youtube.com for tum hi ho in the tab in front."
+    went.clear()
+    registry.get("web.search").run({"site": "youtube.com", "query": "तू शायर है मैं तेरी शायरी"})
     assert went[-1][1].endswith("search_query=tu+shayar+hai+main+teri+shayri")
 
 
@@ -351,15 +412,15 @@ def test_a_search_heard_unsurely_is_checked_first_and_a_sure_one_runs(monkeypatc
             ran.append(action.kind)
             return Outcome("done", "Searched.")
         conv.act = act
-        await conv.respond("search tom he who song on youtube", "voice", confidence=0.74)
+        await conv.respond("google tom he who song", "voice", confidence=0.74)
         asked = list(conv.said_text)
         await conv.answer(True, "voice")
-        await conv.respond("search lofi on youtube", "voice", confidence=0.93)
+        await conv.respond("google lofi", "voice", confidence=0.93)
         return asked
 
     asked = asyncio.run(scenario())
     assert asked[0].startswith('I heard "tom he who song". Is that right?')
-    assert ran == ["web.search", "web.search"]  # once after the yes, once at once (sure hearing)
+    assert ran == ["browser.open", "browser.open"]  # once after the yes, once at once (sure hearing)
 
 
 # ---------- Chrome on the asked workspace (F44) ----------

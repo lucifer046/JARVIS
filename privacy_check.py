@@ -89,7 +89,14 @@ def private_words() -> dict[str, str]:
     # 2. you: your name, your important people, the study words you added yourself
     settings = _toml(paths.config_file())
     add(settings.get("user", {}).get("name"), "your name")
-    for person in settings.get("proactive", {}).get("important_people", []):
+    # D325: the important people became a line of the proactive mind's guide (config.upgrade writes it once); the
+    # old list is read too, for a config Jarvis hasn't upgraded yet. Names you write elsewhere in the guide are free
+    # text: put them in private-words.txt
+    proactive = settings.get("proactive", {})
+    people = list(proactive.get("important_people", []))
+    if line := re.search(r"matter to me: (.+?)\.?$", str(proactive.get("guide", "")), re.M):
+        people += line.group(1).split(",")
+    for person in people:
         add(person, "one of your important people")
     defaults = {plain(w) for w in default_study_words()}  # generic; only the ones you added are yours
     for word in settings.get("worktime", {}).get("study_words", []):

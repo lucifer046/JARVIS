@@ -42,11 +42,24 @@ logger = log.get("whatsapp")
 SEND_TIMEOUT_S = 60  # open the group, find the message to quote, type, send, wait for the tick
 OPEN_ALLOWANCE_S = 35  # extra wait when the channel has to start the WhatsApp app first (F17)
 MAX_TEXT = 2000  # a dictated reply may run to a few paragraphs; anything longer is a mistake
-AUTO_CONFIDENCE = 0.8  # below this, the sorter wasn't sure enough to answer for the owner
-OWNER_HERE_MIN = 10  # F385: no reply by itself in a chat where the owner typed in the last 10 minutes
+# below this, the sorter wasn't sure enough to answer for the owner. D323 (the owner 12-18: "make it slightly less
+# safe"): 0.8 held back everyday replies the sorter was fairly sure of
+AUTO_CONFIDENCE = 0.7
+# F469: a join-in's own bar, used by whatsapp_join too. It was 0.6 there and 0.8 here, so a join-in in between was
+# written and then always held back. The model is cautious about light talk (D322), and a join-in's words pass their
+# own checks (whatsapp_join.safe_words)
+JOIN_CONFIDENCE = 0.6
+# F385: no reply by itself in a chat where the owner typed this recently. D324 (the owner 12-18: "soft brakes"): 10
+# minutes kept Jarvis out of a chat long after the owner had gone; 5 is enough to see they have stopped
+OWNER_HERE_MIN = 5
+# D333 (the owner 12-21): the per-group cap (D324, D330: 50 an hour) and the per-check cap are gone. The account is
+# kept safe by the hourly limit, a ten-minute share of it (no burst can spend the hour at once) and the typing pace
+TEN_MIN_PARTS = 6  # the hourly limit split into six ten-minute parts
 _LINK: dict = {}  # {"channel": the extension's Channel, "loop": the daemon's event loop}; set by use()
 SENT: list[dict] = []  # [{at, group, text, message_id, reply_to, status, deleted, described, auto}] today's sends,
 # newest last. reply_to: the message a reply answered (F382: it is never offered again)
+EARLIER: list[dict] = []  # F504: times of sends by themselves before the last restart (data/whatsapp_held.json), so
+# the hourly and ten-minute limits still count them: a restart must never open a fresh budget (WhatsApp bans bursts)
 TEST: dict = {}  # the last test send to the owner's own test chat {"at", "message_id"} (usertest only, never in SENT)
 
 
@@ -224,10 +237,24 @@ def topic_words(settings: dict) -> list[str]:
     return [w for w in found if w]
 
 
+def auto_done(seconds: float = 3600, group: str = "") -> int:
+    """How many replies and reactions went out by themselves in the last `seconds` (R15: one shared budget), in one
+    group when `group` is given (only told to the sorter, D324; no longer a limit, D333)."""
+    since = time.time() - seconds
+    return sum(1 for s in [*SENT, *whatsapp_chat.REACTED, *EARLIER]
+               if s.get("auto") and s["at"] > since and (not group or s.get("group") == group))
+
+
+def ten_minute_limit(per_hour: int) -> int:
+    """D333: at most this many sends by themselves in any ten minutes: a sixth of the hourly limit, rounded up (120 an
+    hour = 20 in ten minutes), so a burst never spends the whole hour at once (a pattern WhatsApp flags)."""
+    return max(1, -(-int(per_hour) // TEN_MIN_PARTS))
+
+
 def auto_refusal(args: dict) -> str:
     """Why this send may NOT go out without a question ("" = every limit is met). args carry the reply and
     what it answers: group, text, sender, message_time, message_text, confidence, owner_last (when the owner last
-    typed in that chat themself)."""
+    typed in that chat themself), join (a join-in, F469: held to JOIN_CONFIDENCE instead of AUTO_CONFIDENCE)."""
     settings = community.load()
     limits, group = settings["limits"], str(args.get("group", ""))
     text = " ".join(str(args.get("text", "")).split())
@@ -244,8 +271,10 @@ def auto_refusal(args: dict) -> str:
     age = message_age_hours(str(args.get("message_time", "")))
     if age is None or age > limits["max_age_hours"]:
         return f"only messages from the last {limits['max_age_hours']} hours get replies by themselves"
-    if float(args.get("confidence") or 0) < AUTO_CONFIDENCE:
-        return "I wasn't sure enough about it"
+    # D324 (the owner 12-18: "the AI decides, not code rules"): paused, the sorter's own choice of can_answer is the
+    # decision; remove later if it stays this way
+    # if float(args.get("confidence") or 0) < (JOIN_CONFIDENCE if args.get("join") else AUTO_CONFIDENCE):
+    #     return "I wasn't sure enough about it"
     # F385 (12-12 00:03: a reply went out two minutes after the owner wrote in that joke thread): while the owner is
     # talking in the chat, the conversation is theirs
     talked = message_age_hours(str(args.get("owner_last", ""))) if args.get("owner_last") else None
@@ -255,18 +284,20 @@ def auto_refusal(args: dict) -> str:
     # D314: a rule for this person ("ask", "draft" or "skip") means nothing is sent by itself to them
     if community.person_rule(settings, sender):
         return "you set a rule for that person, so you decide"
-    said = f"{args.get('message_text', '')} {text}".lower()
-    if any(word in said for word in topic_words(settings)):
-        return "it's about a topic you always want to be asked about"
+    # D324: paused. A plain word in the chat ("exam", "money") held back replies about something else; the sorter is
+    # told the always-ask topics and sorts those messages as needs_you itself. Remove later if it stays this way
+    # said = f"{args.get('message_text', '')} {text}".lower()
+    # if any(word in said for word in topic_words(settings)):
+    #     return "it's about a topic you always want to be asked about"
     facts = paths.folder("config") / "whatsapp-facts.md"
     known = facts.read_text(encoding="utf-8") if facts.exists() else ""
     if any(found not in known for found in _LINK_OR_CONTACT.findall(text)):
         return "it has a link, number or email that isn't in your facts"
-    hour_ago = time.time() - 3600
     # R15: sends and reactions by themselves share ONE hourly budget
-    done = sum(1 for s in [*SENT, *whatsapp_chat.REACTED] if s.get("auto") and s["at"] > hour_ago)
-    if done >= limits["per_hour"]:
+    if auto_done() >= limits["per_hour"]:
         return f"at most {limits['per_hour']} replies by themselves per hour"
+    if auto_done(600) >= (ten := ten_minute_limit(limits["per_hour"])):  # D333: the hour's ten-minute share
+        return f"at most {ten} replies by themselves in ten minutes"
     return ""
 
 

@@ -189,124 +189,32 @@ def test_the_extension_refuses_a_chat_outside_the_allowed_list(tmp_path):
     run_page(tmp_path, steps)
 
 
-def test_open_a_group_and_close_it_but_never_a_private_chat(tmp_path):
-    """D116: "open Events Team" / "close this chat" work for community groups only."""
+EMOJI_MESSAGES = """(() => {
+  const emoji = (e) => `<img class="emoji" alt="${e}" src="data:,">`;
+  CHATS["Events Team"].messages.push(
+    {id: "false_e_1", sender: "Asha", text: `great work ${emoji("👏")}<br>see you ${emoji("😂")}`,
+     quote: `well done ${emoji("🎉")}`, quoteAuthor: "Ravi"},
+    {id: "false_e_2", sender: "Ravi", text: emoji("😂") + emoji("😂")},
+    {id: "false_e_3", sender: "Neha", text: `look <img alt="A photo of the stage at the college fest" src="data:,">`});
+  return true;
+})()"""
+
+
+def test_a_messages_emojis_and_its_quotes_are_read_with_its_line_breaks(tmp_path):
+    """F489 (12-19): WhatsApp draws each emoji as a picture (<img alt="😂">), which the reader skipped: none of 375 of
+    the owner's messages held an emoji, so Jarvis learned they never use one, and an emoji-only message read as empty.
+    A message's words and its quote now keep their emojis and line breaks; a long alt (a photo's description) isn't
+    read as words."""
     async def steps(page):
-        assert await page.result("open_group", group="Events Team") == {"open": "Events Team"}
-        assert await page.evaluate("openName") == "Events Team"
-        closed = await page.ask("close_chat")
-        assert closed.get("result") == {"closed": True, "group": "Events Team"}, closed
-        assert await page.evaluate("openName") == "" and await page.evaluate("window.escapes") == 1
-        assert (await page.result("close_chat"))["closed"] is False  # nothing open: nothing pressed
-        assert "isn't one of your chats" in (await page.ask("open_group", group="Family"))["error"]
-        await page.evaluate("openName = 'Family'; fakeDraw(); true")  # the owner opened a private chat
-        assert "leave it alone" in (await page.ask("close_chat"))["error"]
-        assert await page.evaluate("openName") == "Family" and await page.evaluate("window.escapes") == 1
-
-    run_page(tmp_path, steps)
-
-
-def test_a_read_closes_the_chat_it_opened_but_not_the_owners(tmp_path):
-    """F237: after a read the chat it opened is closed, so a later message there isn't marked read while nobody
-    looks. A chat the owner had open stays; another chat the owner had open is not opened again."""
-    async def steps(page):
+        await page.evaluate(EMOJI_MESSAGES)
         read = await page.result("read", group="Events Team", count=70)
-        assert read["messages"] and "chat_left_open" not in read
-        assert await page.evaluate("openName") == "" and await page.evaluate("window.escapes") == 1
-        await page.ask("open_group", group="Tech Wing")  # the owner is in Tech Wing
-        await page.ask("read", group="Tech Wing", count=70)
-        assert await page.evaluate("openName") == "Tech Wing"
-        await page.ask("read", group="Events Team", count=70)  # Jarvis reads another group
-        assert await page.evaluate("openName") == ""  # Events Team closed; Tech Wing is not opened again
-        search = "[data-testid='chat-list-search-container'] input"
-        await page.evaluate(f"document.querySelector({json.dumps(search)}).focus(); true")
-        await page.ask("read", group="Tech Wing", count=70)  # the cursor left in the search box doesn't stop it
-        assert await page.evaluate("openName") == ""
+        by_id = {m["id"]: m for m in read["messages"]}
+        assert by_id["false_e_1"]["text"] == "great work 👏\nsee you 😂"
+        assert "well done 🎉" in by_id["false_e_1"]["quoted"]
+        assert by_id["false_e_2"]["text"] == "😂😂" and by_id["false_e_2"]["type"] == "text"
+        assert by_id["false_e_3"]["text"] == "look"
 
     run_page(tmp_path, steps)
-
-
-HIDDEN_LAYERS = """(() => {
-  const d = document.createElement('div');
-  d.setAttribute('role', 'dialog'); d.style.display = 'none'; d.innerHTML = '<button>x</button>';
-  const e = document.createElement('div');
-  e.setAttribute('data-animate-modal-popup', 'true');
-  document.body.append(d, e);
-  return true;
-})()"""
-
-
-def test_an_invisible_popup_layer_does_not_stop_close_chat(tmp_path):
-    """F3: "close the chat" failed with "a WhatsApp window is open" while none was: WhatsApp keeps an empty,
-    hidden popup layer in the page. Only a window you can see (with a button) stops it."""
-    async def steps(page):
-        await page.ask("open_group", group="Events Team")
-        await page.evaluate(HIDDEN_LAYERS)
-        closed = await page.ask("close_chat")
-        assert closed.get("result") == {"closed": True, "group": "Events Team"}, closed
-        await page.ask("open_group", group="Events Team")
-        await page.evaluate("fakeStuckWindow(); true")  # a window with no Cancel: Escape would close it instead
-        answer = await page.ask("close_chat")
-        assert "window is open (its buttons: Got it)" in answer.get("error", ""), answer
-        assert await page.evaluate("openName") == "Events Team"
-        assert await page.evaluate("window.escapes") == 1  # only the first close pressed it
-
-    run_page(tmp_path, steps)
-
-
-def test_a_new_message_popup_does_not_keep_the_chat_open(tmp_path):
-    """F239 (11-29 22:53): a read's chat stayed open: "a WhatsApp window is open (its buttons: Rekha : <group>)".
-    A new message's small popup in a corner is not a window over the chat, so the chat still closes."""
-    async def steps(page):
-        await page.evaluate("fakeNewMessagePopup(); true")
-        answer = await page.ask("read", group="Events Team", count=5)
-        assert "chat_left_open" not in answer.get("result", {}), answer
-        assert await page.evaluate("openName") == "" and await page.evaluate("window.escapes") == 1
-
-    run_page(tmp_path, steps)
-
-
-POPUP_OVER_TITLE = """(() => {
-  const title = document.querySelector("[data-testid='conversation-info-header-chat-title']").getBoundingClientRect();
-  const el = document.createElement('div');
-  el.setAttribute('role', 'dialog');
-  el.style.cssText = `position:fixed; left:${title.left}px; top:${title.top}px; width:${title.width + 40}px;
-                      height:${title.height + 10}px; background:#fff; z-index:9`;
-  el.innerHTML = '<button>Rohan Team : https://example.</button>';
-  document.body.appendChild(el);
-  return true;
-})()"""
-
-
-def test_a_message_popup_over_the_title_is_known_by_its_button(tmp_path):
-    """F306 (12-03, 12-04, just after a start): "the chat stayed open: a WhatsApp window is open (its buttons: Rohan
-    Team : https://example.)". A popup whose only button is a message never stops a close, wherever it is drawn;
-    a real window (no "Name : text" button) still does."""
-    async def steps(page):
-        await page.ask("open_group", group="Events Team")
-        await page.evaluate(POPUP_OVER_TITLE)
-        closed = await page.ask("close_chat")
-        assert closed.get("result") == {"closed": True, "group": "Events Team"}, closed
-        assert await page.evaluate("window.escapes") == 1
-
-    run_page(tmp_path, steps)
-
-
-def test_a_window_left_by_a_delete_is_cancelled_before_the_chat_closes(tmp_path):
-    """F137 (11-23 15:53): "close the chat" refused because a delete's window was still on the page. A window with
-    its own Cancel button is cancelled (nothing chosen in it), then the chat closes."""
-    async def steps(page):
-        await page.ask("open_group", group="Events Team")
-        await page.evaluate("fakeDeleteDialog(); true")
-        closed = await page.ask("close_chat")
-        assert closed.get("result") == {"closed": True, "group": "Events Team"}, closed
-        assert await page.evaluate("!document.querySelector('#dialog')")
-        assert await page.evaluate("CHATS['Events Team'].messages.filter(m => m.deleted).length") == 0
-
-    run_page(tmp_path, steps)
-
-
-# ---------- sending ----------
 
 def test_a_send_types_checks_sends_and_confirms_with_the_tick(tmp_path):
     async def steps(page):
@@ -506,7 +414,8 @@ def test_the_page_is_fast_enough(tmp_path):
 
 def test_the_owner_name_and_tags_come_from_the_account(tmp_path):
     """D131: the owner's WhatsApp name is read from the account (WhatsApp Web's local storage), never typed in; a real
-    @mention of the owner is flagged by the account number on it; "fresh" reports news among the drawn rows only."""
+    @mention of the owner is flagged by the account number on it; "fresh" reports news among the drawn rows only, and
+    (F473) every drawn group row's time, read or not."""
     async def steps(page):
         await page.evaluate('localStorage.setItem("me-display-name", JSON.stringify("Sam Demo"));'
                             'localStorage.setItem("last-wid-md", JSON.stringify("15550001111:3@c.us"));'
@@ -521,6 +430,9 @@ def test_the_owner_name_and_tags_come_from_the_account(tmp_path):
         assert tags["B2"] == (["@Sammy"], True) and tags["B3"] == (["@Leo"], False)
         fresh = await page.result("fresh")
         assert fresh["scrolled"] is False and {g["group"] for g in fresh["groups"]} <= {"Events Team", "Tech Wing"}
+        # F473: every drawn allowed row's time, read or not (a chat read on the phone has no badge)
+        assert [g["group"] for g in fresh["groups"]] == ["Events Team"]  # only a badge is unread news
+        assert {r["group"]: r["time"] for r in fresh["times"]} == {"Events Team": "10:00", "Tech Wing": "10:00"}
 
     run_page(tmp_path, steps)
 

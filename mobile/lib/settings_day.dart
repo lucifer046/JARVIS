@@ -1,6 +1,7 @@
 /// The "Your day" Settings sections (D184): Work and study, Speaking up and Routines. Before, all three and the
 /// hand gestures sat in one Routines screen; each is its own screen now, with only what belongs to it. Speaking up
-/// has every v1.36 kind and setting (D198), the same as the web Settings → Day page.
+/// has the proactive mind's settings (D325: one switch, the brain, what it may read, your own words about what
+/// matters), the same as the web Settings → Day page.
 ///
 /// Work-limit changes go through [SettingsData.setWork]: once today's work time is used up, the PC refuses a change
 /// that loosens the limit (switching it off, more minutes, a profile off the work list, a site excluded) and the
@@ -9,9 +10,9 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'controls.dart';
 import 'settings.dart';
 import 'settings_pages.dart';
-import 'state.dart';
 
 bool _on(Object? v) => v == true;
 
@@ -70,16 +71,13 @@ class StudySection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(children: [
-        // D200: the daily study goal; Jarvis pushes you while you are behind it (Speaking up → Study push)
+        // D200: the daily study goal; the proactive mind sees how far behind you are and decides when to push (D325)
         Group('Study goal', [
           TextRow(label: 'Minutes of study a day', help: '0 = no goal', number: true, short: true,
               check: checkWhole(0, 960), value: '${d['worktime.study_goal_minutes'] ?? 120}',
               onSave: (v) => d.set('worktime.study_goal_minutes', int.parse(v))),
           TextRow(label: 'Done by', help: 'HH:MM', check: checkTime, short: true,
               value: '${d['worktime.study_by'] ?? '22:00'}', onSave: (v) => d.set('worktime.study_by', v)),
-          TextRow(label: 'Push me again every', help: 'Minutes, while you are behind', number: true, short: true,
-              check: checkWhole(10, 120), value: '${d['worktime.study_push_minutes'] ?? 30}',
-              onSave: (v) => d.set('worktime.study_push_minutes', int.parse(v))),
         ]),
         // study never loosens the limit (a Work page is never study), so a plain set
         Group('What counts as study', [
@@ -102,72 +100,37 @@ class StudySection extends StatelessWidget {
 
 // ---------- Speaking up ----------
 
-/// What Jarvis brings up by itself (D183, and v1.36's 20 parts, D198): the master switch, each kind in the plan's
-/// groups, and the numbers and lists those kinds use.
+/// What Jarvis does by itself (D325): the master switch, the brain that decides, what it may read, and your own
+/// words about what matters. There are no kinds or thresholds any more: the mind judges, and learns from "not now".
 class SpeakingUpSection extends StatelessWidget {
   const SpeakingUpSection(this.d, {super.key});
   final SettingsData d;
 
-  // the proactive kinds (proactive.kinds on the PC) and their names here, grouped as in
-  // docs/planning/proactive-jarvis.md §4; "screen" is off until you switch it on
-  static const groups = [
-    ('What Jarvis brings up', [('greeting', 'Morning greeting'), ('welcome', 'Welcome back'), ('break', 'Breaks'),
-      ('late', 'Late nights'), ('failing', 'Repeated failures'), ('system', 'Battery, disk, heat'),
-      ('habit', 'Habits')]),
-    ('Watching for you', [('messages', 'Important messages'), ('agents', 'Coding agents'),
-      ('jobs', 'Downloads and installs finished'), ('health', "Jarvis's own health"), ('security', 'Security watch')]),
-    ('The day ahead', [('deadline', 'Deadlines coming up'), ('calendar', 'Lectures and meetings')]),
-    ('Looking after you', [('sleep', 'Sleep estimate'), ('care', 'Meals and eyes'), ('review', 'Weekly review'),
-      ('leaving', 'Before you leave'), ('presence', 'Leaving and arriving (phone)')]),
-    ('Suggestions', [('routine', 'Morning setup and repeated commands'), ('screen', 'Errors on screen')]),
-    ('Study', [('study', 'Push me when I am behind my study goal')]),
-  ];
-
-  /// How many kinds there are (the Settings list shows "12 of 22 kinds on").
-  static final int kindCount = groups.fold(0, (n, group) => n + group.$2.length);
-
-  bool _kindOn(String kind) => (d['proactive.kinds'] as List? ?? const []).contains(kind);
-
-  /// Switch one kind on or off: the whole list goes to the PC.
-  void _setKind(String kind, bool on) {
-    final list = _words(d, 'proactive.kinds')..remove(kind);
-    if (on) list.add(kind);
-    d.set('proactive.kinds', list);
-  }
+  static const brains = [Choice('sonnet', 'Sonnet'), Choice('haiku', 'Haiku')];
 
   @override
   Widget build(BuildContext context) {
     final on = _on(d['routines.proactive']);
     return Column(children: [
       Group('Speaking up', [
-        SwitchRow(label: 'Speak up by itself', help: 'At most one thing every 15 minutes; "not now" quiets a kind '
-            'for the day', value: on, onChanged: (v) => d.set('routines.proactive', v)),
+        SwitchRow(label: 'Look after me by itself', help: 'It decides what is worth saying, and learns from "not now"',
+            value: on, onChanged: (v) => d.set('routines.proactive', v)),
+        ChoiceRow<String>(label: 'The brain that decides', help: 'Sonnet judges best; Haiku costs less',
+            choices: brains, value: '${d['proactive.model'] ?? 'sonnet'}', onChanged: (v) => d.set('proactive.model', v)),
+        TextRow(label: 'What matters to me', help: 'In your own words: who to tell you about, what to leave',
+            value: '${d['proactive.guide'] ?? ''}', onSave: (v) => d.set('proactive.guide', v)),
       ]),
-      // the kinds can't be changed while the master switch is off: they would do nothing
-      for (final (title, kinds) in groups)
-        Group(named(title), [  // v1.42: "What Jarvis brings up" under the assistant's own name
-          for (final (kind, label) in kinds)
-            SwitchRow(label: named(label), value: _kindOn(kind), onChanged: on ? (v) => _setKind(kind, v) : null),
-        ]),
-      Group('Breaks and focus', [
-        _minutes('Suggest a break after', 'Minutes at the PC without a pause', 'proactive.break_minutes', 90, 30, 240),
+      Group('What it may read', [
+        SwitchRow(label: 'The start of new messages', help: 'To judge whether one matters (sent to Claude)',
+            value: d['proactive.read_messages'] != false, onChanged: (v) => d.set('proactive.read_messages', v)),
+        SwitchRow(label: 'Errors in my terminal or editor', help: 'It may offer a coding agent for one',
+            value: _on(d['proactive.watch_screen']), onChanged: (v) => d.set('proactive.watch_screen', v)),
+        SwitchRow(label: 'Lock the PC when I leave with my phone', help: 'From your phone on the home Wi-Fi',
+            value: d['proactive.lock_on_leave'] != false, onChanged: (v) => d.set('proactive.lock_on_leave', v)),
+      ]),
+      Group('Limits', [
         _minutes('Focus mode lasts', "Minutes, when you don't say", 'proactive.focus_minutes', 45, 5, 240),
-        _minutes('Eye break every', 'Minutes at the PC; 0 = off', 'proactive.eyes_minutes', 0, 0, 120),
-        WordsRow(label: 'Meal times', help: 'HH:MM, e.g. 13:00; none = learned from your breaks',
-            words: _words(d, 'proactive.meal_hours'), onChanged: (l) => d.set('proactive.meal_hours', l)),
-        _minutes('Mention my sleep under', 'Hours a night (the Monday estimate)', 'proactive.sleep_hours', 7, 3, 12),
-      ]),
-      Group('Messages', [
-        WordsRow(label: 'Important people', help: 'As their notifications name them: said at once',
-            words: _words(d, 'proactive.important_people'), onChanged: (l) => d.set('proactive.important_people', l)),
-        WordsRow(label: 'Urgent words', help: 'A message with one is said at once, from anyone',
-            words: _words(d, 'proactive.urgent_words'), onChanged: (l) => d.set('proactive.urgent_words', l)),
-      ]),
-      Group('Agents, downloads and holding', [
-        _minutes('Agent waiting for you', 'Minutes before it is said (and sent here)', 'proactive.agent_wait_minutes',
-            3, 1, 60),
-        _minutes('Agent looks stuck after', 'Minutes with nothing new', 'proactive.agent_stuck_minutes', 15, 5, 120),
-        _minutes('Downloads from', 'Megabytes: smaller ones are never said', 'proactive.download_mb', 50, 1, 100000),
+        _minutes('Most looks a day', 'How often it may think things over', 'proactive.max_looks', 300, 20, 2000),
         _minutes('Keep what was held for', 'Hours, during a call or while you are away', 'proactive.hold_max_hours',
             3, 1, 12),
       ]),

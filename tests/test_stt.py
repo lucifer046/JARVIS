@@ -502,3 +502,27 @@ def test_a_full_scale_peak_counts_as_sound_not_silence():
     assert listen.loud_enough(listen.Heard(mic={"peak_db": 0.0}))
     assert not listen.loud_enough(listen.Heard(mic={"peak_db": None})) and not listen.loud_enough(listen.Heard())
     assert not listen.loud_enough(listen.Heard(mic={"peak_db": -45.0}))
+
+
+# ---------- key health (F493) ----------
+
+def test_a_refused_key_shows_as_not_working_rests_and_a_new_key_clears_it(monkeypatch):
+    """F493 (12-19 to 12-21): Groq refused the key (401) on every voice turn while Settings said "set"."""
+    from jarvis.ipc import commands
+
+    config.key_refused("GROQ_API_KEY", "Groq refused the key (401)")
+    assert config.key_health()["GROQ_API_KEY"]["ok"] is False and config.key_resting("GROQ_API_KEY")
+    seen = asyncio.run(commands.Commands.cmd_settings(None, {}, "test"))
+    assert seen["key_health"]["GROQ_API_KEY"] == {"ok": False, "reason": "Groq refused the key (401)"}
+    monkeypatch.setattr(config, "time", type("T", (), {"time": staticmethod(lambda: 9e12)}))
+    assert not config.key_resting("GROQ_API_KEY")  # half an hour on: tried again, in case it was fixed
+    config.key_forget("GROQ_API_KEY")
+    assert "GROQ_API_KEY" not in config.key_health()
+    config.key_worked("ASSEMBLYAI_API_KEY")
+    assert config.key_health()["ASSEMBLYAI_API_KEY"]["ok"] is True
+
+
+def test_a_key_check_says_not_set_and_refuses_keys_it_cant_check():
+    assert asyncio.run(listen.check_key("GROQ_API_KEY")) == "not set"
+    with pytest.raises(ValueError):
+        asyncio.run(listen.check_key("NTFY_TOPIC"))

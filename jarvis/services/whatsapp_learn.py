@@ -212,6 +212,14 @@ def by_jarvis(message: dict) -> bool:
     return str(message.get("id", "")) in ids or bool(words) and words in {_letters(s["text"]) for s in wa_actions.SENT}
 
 
+def speaker(message: dict) -> str:
+    """Who wrote a line, as the model is shown it: ME (the owner), JARVIS (a reply Jarvis sent for the owner, F470:
+    the group sees it as the owner's, but the owner isn't in that conversation), or the sender's name."""
+    if not message.get("from_me"):
+        return message.get("sender") or "?"
+    return "JARVIS" if by_jarvis(message) else "ME"
+
+
 def count_mine() -> int:
     """How many of the owner's own messages are kept."""
     return len(mine())

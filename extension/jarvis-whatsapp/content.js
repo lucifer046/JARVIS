@@ -23,10 +23,11 @@
 // those for a window you can't see; that froze the first group search). Scrolling a list still needs WhatsApp to
 // be drawn (F130): a hidden window gets no frames, so unread() then reads only the rows already drawn.
 
-/* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, MENU_WORDS, send, deleteOwn, editOwn, probeSend, probeKinds, lastOwn, react, tidyChat, poll, members,
+/* global withEmoji, SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, MENU_WORDS, send, deleteOwn, editOwn, probeSend, probeKinds, lastOwn, react, tidyChat, poll, members,
    archivedProbe, archivedCounts, archivedUnread, onMainList, rowsProblem, inMainList, keepArchived, archivedBefore, mainRows,
    clearChatBox, whoAmI, mentionsOf, menuItems, closeMenu, selectModeButton, leaveSelectMode, probe, closeChat,
-   leaveAsFound, listChats, setTestChat, beforeOpening, mustBeGroup, searchProbe, isChatRow */
+   leaveAsFound, listChats, setTestChat, beforeOpening, mustBeGroup, searchProbe, isChatRow, otherCommunity,
+   twinsResolved */
 
 const GROUP_COMMANDS = ["read", "send", "react", "poll", "members", "media", "delete_own", "edit_own", "probe_send", "last_own",
   "clear_box", "open_group"];
@@ -240,6 +241,12 @@ function rowInfo(row) {
   };
 }
 
+function ownChats() {
+  // The drawn rows' info, without a chat that is labelled with another community than the confirmed group of the same
+  // name (F475: its count or time must never stand in for the group's).
+  return mainRows().map(rowInfo).filter((chat) => !otherCommunity(chat.name, chat));
+}
+
 function inCommunity(chat, wanted) {
   // Does this chat row carry the community's name? (`wanted` = key() of it.) A label may hold the name with
   // more around it ("<community> · 2 new"), so "contains" counts too.
@@ -262,7 +269,8 @@ async function scanChats() {
     await until(() => mainRows().length > 0, 1500);
     for (const row of mainRows()) {
       const info = rowInfo(row);
-      if (info.name && !chats.has(info.name)) chats.set(info.name, info);
+      // F475: a same-named chat of another community must not stand in for a confirmed group (or hide its count)
+      if (info.name && !chats.has(info.name) && !otherCommunity(info.name, info)) chats.set(info.name, info);
     }
     if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) break; // the end of the list
     const drawn = rowNames();
@@ -287,13 +295,13 @@ async function unread(allowed, only) {
   const shape = (chats) => chats.filter((chat) => inside.has(chat.name))
     .map((chat) => ({ group: chat.name, unread: chat.unread, time: chat.time, ...(chat.archived ? { archived: true } : {}) }));
   if (wanted.length) {
-    const seen = await inMainList(async () => mainRows().map(rowInfo));
+    const seen = await inMainList(async () => ownChats());
     const drawn = seen.filter((chat) => wanted.includes(chat.name));
     return { groups: shape(drawn.length ? drawn : await searchFor(wanted[0])), partial: false,
              ...(seen.archived_left_closed ? { archived_left_closed: true } : {}) };
   }
   const draws = (await framesPerSecond(250)) > 0;
-  const main = await inMainList(async () => (draws ? scanChats() : mainRows().map(rowInfo)));
+  const main = await inMainList(async () => (draws ? scanChats() : ownChats()));
   const extra = await archivedCounts(allowed, new Set(main.map((chat) => chat.name)), !draws);
   return { groups: shape(main.concat(extra.rows)), partial: !draws, ...(extra.problem ? { archived_problem: extra.problem } : {}),
     ...(main.archived_left_closed ? { archived_left_closed: true } : {}) };
@@ -314,6 +322,8 @@ function fresh(allowed) {
   // D131 real-time checks: unread counts of the allowed groups among the rows already drawn, WITHOUT scrolling
   // the list (it may be in use). New messages move a chat to the top, so the top rows are where news shows up.
   // When the list is scrolled down, nothing is reported this time (the top rows aren't drawn).
+  // F473: `times` is every drawn allowed row's time, read or not: a chat read on the phone has no badge, but its
+  // time moves on when a message comes, so Jarvis still sees the news.
   const scroller = $(SELECTORS.chatListScroller);
   // D315: archived_unread = the number on the Archived entry, read without opening it (null: no entry)
   // C1: unless the main list is proven (no Archived heading on top, a chip uncovered) and its rows readable, the rows
@@ -322,8 +332,10 @@ function fresh(allowed) {
   const archived_unread = archivedUnread();
   if (!scroller || scroller.scrollTop > 4) return { groups: [], scrolled: !!scroller, archived_unread };
   const inside = new Set((allowed && allowed.groups) || []);
-  return { groups: mainRows().map(rowInfo).filter((chat) => inside.has(chat.name) && chat.unread > 0)
-    .map((chat) => ({ group: chat.name, unread: chat.unread, time: chat.time })), scrolled: false, archived_unread };
+  const drawn = ownChats().filter((chat) => inside.has(chat.name));
+  return { groups: drawn.filter((chat) => chat.unread > 0)
+    .map((chat) => ({ group: chat.name, unread: chat.unread, time: chat.time })),
+    times: drawn.map((chat) => ({ group: chat.name, time: chat.time })), scrolled: false, archived_unread };
 }
 
 // ---------- opening a group and reading it ----------
@@ -340,7 +352,9 @@ function findRow(name) {
   // The drawn chat row with exactly this name, or null. Never a search's section header or a message it found
   // (F447: those are titled with their chat's name). As a fallback, in case WhatsApp draws its results elsewhere
   // again, the whole side panel is looked through: an element titled exactly `name`, and the row around it.
-  const row = $$(SELECTORS.chatRow).find((r) => isChatRow(r) && rowInfo(r).name === name);
+  // F475: never the same-named chat of another community (chats.js otherCommunity)
+  const row = $$(SELECTORS.chatRow).find((r) => isChatRow(r) && rowInfo(r).name === name
+    && !otherCommunity(name, rowInfo(r)));
   if (row) return row;
   const scroller = $(SELECTORS.chatListScroller);
   const side = scroller ? scroller.parentElement : document;
@@ -370,7 +384,11 @@ function typeInSearch(value) {
 async function openChat(name) {
   // Open the group with exactly this name: its row in the list, or found with the search box. Checks
   // afterwards that the open chat really is that group (target binding, safety.md §2), and a group at all (R12).
-  if (openChatName() === name) { await beforeOpening(name, false); return mustBeGroup(name, null); }
+  // F475: a name with a twin in another community is clicked again (the open one could be the twin)
+  if (openChatName() === name && !twinsResolved.has(name)) {
+    await beforeOpening(name, false);
+    return mustBeGroup(name, null);
+  }
   let row = findRow(name);
   let searched = false;
   if (!row) {
@@ -444,7 +462,7 @@ function parseMessage(element, me) {
   const quoteEl = $(SELECTORS.messageQuote, element);
   // the message's own text: a text part that isn't inside the quoted message
   const textEl = $$(SELECTORS.messageText, element).find((e) => !(quoteEl && quoteEl.contains(e)));
-  const body = text(textEl);
+  const body = withEmoji(textEl);  // F489: its emojis too
   const tags = mentionsOf(textEl, me || { names: [], number: "" });
   return {
     id,
@@ -453,7 +471,7 @@ function parseMessage(element, me) {
     time: match ? match[1] : "",
     text: body,
     // the quoted message: its author's name on the first line, then its words (F385: enough to find it again)
-    quoted: quoteEl ? text(quoteEl).slice(0, 300) : "",
+    quoted: quoteEl ? withEmoji(quoteEl).slice(0, 300) : "",
     // "voice", "image" or "document" when the message holds a file (media.js), else text or other
     type: mediaKind(element) || (body || header ? "text" : "other"),
     mentions: tags.mentions,

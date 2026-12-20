@@ -91,27 +91,15 @@ ROWS: dict[str, dict] = {
     "calendar.at_start": {"help": "Remind once more when a meeting starts, if you haven't joined it"},
     "calendar.muted": {"help": "Events never reminded about (words of their names)"},
     "calendar.join_muted": {"help": "Turn the mic and camera off before joining a meeting"},
-    "routines.proactive": {"help": "Jarvis speaks up by itself (the kinds in proactive.kinds)"},
-    "proactive.kinds": {"help": "greeting, welcome, break, late, failing, system, habit; v1.36: messages, agents, "
-                        "jobs, health, security, deadline, calendar, sleep, care, review, leaving, routine, presence, "
-                        "screen, study"},
-    "proactive.break_minutes": {"min": 30, "max": 240, "help": "Minutes at the PC before a break is suggested"},
+    "routines.proactive": {"help": "Jarvis looks after you by itself: it decides what is worth saying or doing"},
+    "proactive.model": {"choices": ["sonnet", "haiku"],
+                        "help": "The brain that decides: Sonnet judges best, Haiku costs less"},
+    "proactive.guide": {"help": "What matters to you, in your own words (who to tell you about, what to leave)"},
+    "proactive.read_messages": {"help": "Jarvis reads the start of a new message to judge whether it matters"},
+    "proactive.watch_screen": {"help": "Jarvis reads an error in your terminal or editor and may offer help"},
+    "proactive.lock_on_leave": {"help": "Lock the PC when you leave with your phone"},
+    "proactive.max_looks": {"min": 20, "max": 2000, "help": "The most times a day the mind thinks things over"},
     "proactive.focus_minutes": {"min": 5, "max": 240, "help": "How long \"focus mode\" lasts when you don't say"},
-    "proactive.important_people": {"help": "Messages from these people (as their notifications name them) are said "
-                                   "at once, even in a call's summary first"},
-    "proactive.urgent_words": {"help": "A message with one of these words is said at once, from anyone"},
-    "proactive.agent_wait_minutes": {"min": 1, "max": 60, "help": "A coding agent waiting for your answer this long "
-                                     "is said (and sent to the phone when you're away)"},
-    "proactive.agent_stuck_minutes": {"min": 5, "max": 120, "help": "A coding agent working with nothing new this long "
-                                      "is said to look stuck"},
-    "proactive.download_mb": {"min": 1, "max": 100000, "help": "A finished download this many megabytes or bigger "
-                              "is said"},
-    "proactive.sleep_hours": {"min": 3, "max": 12, "help": "The weekly sleep estimate (Monday morning) is said "
-                              "only when your nights average under this many hours"},
-    "proactive.meal_hours": {"help": "Your lunch and dinner times, HH:MM (empty: learned from when you step away); "
-                             "Jarvis mentions a missed meal half an hour after"},
-    "proactive.eyes_minutes": {"min": 0, "max": 120, "help": "A 20-second eye break every this many minutes at the PC "
-                               "(0 = off)"},
     "proactive.hold_max_hours": {"min": 1, "max": 12, "help": "What was held during a call or while you were away "
                                  "is still said afterwards up to this many hours"},
     "worktime.enabled": {"help": "The daily work limit (work = your Work Chrome profile)"},
@@ -129,8 +117,6 @@ ROWS: dict[str, dict] = {
     "worktime.study_goal_minutes": {"min": 0, "max": 960, "help": "Minutes of study you want each day; Jarvis pushes "
                                     "you when you fall behind (0 = no goal)"},
     "worktime.study_by": {"help": "The time today's study goal should be done by, HH:MM"},
-    "worktime.study_push_minutes": {"min": 10, "max": 120, "help": "Minutes between study pushes while you are "
-                                    "behind"},
     "worktime.offer_after_minutes": {"min": 0, "max": 240,
                                      "help": "Minutes past the limit when Jarvis offers to put work away (0: never)"},
     "notes.folder": {"help": "Where your notes are (Documents: Documents and ~/Notes, code projects left out)"},
@@ -139,6 +125,9 @@ ROWS: dict[str, dict] = {
                                          "and again if you close it; only while Watch my groups is on"},
     "whatsapp.start_workspace_from": {"min": 2, "max": 10, "help": "The first workspace WhatsApp may open on at "
                                       "start (it takes the first empty one from here)"},
+    "whatsapp.model": {"choices": ["sonnet", "haiku"],
+                       "help": "Who reads your groups and writes the replies: Sonnet reads a chat best, "
+                               "Haiku costs less"},
     "study_mode.minutes": {"min": 5, "max": 480, "help": "How long \"study mode\" lasts when you don't say"},
     "study_mode.warn_after_minutes": {"min": 1, "max": 30, "help": "Minutes on something that isn't study before "
                                       "the first warning"},

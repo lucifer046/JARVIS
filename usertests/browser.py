@@ -11,6 +11,11 @@
                                                ~/.jarvis/cache/look-test.jpg so you can see the boxes), close
   python usertests/browser.py --watch 60       log every connect / disconnect for 60 s (open / close a Chrome
                                                window meanwhile)
+  python usertests/browser.py --site-search x.com claude
+                                               D331 (F498): search inside any site by its address; prints how
+                                               (learned address or the site's own box) and the address learned,
+                                               opens the first result and closes that tab; then opens example.com
+                                               and closes it by its site, checked (F497). Your own tabs stay
 
 Everything goes through the real gate (browser.* actions), as when you ask Jarvis.
 """
@@ -27,10 +32,10 @@ import argparse  # noqa: E402
 import asyncio  # noqa: E402
 import time  # noqa: E402
 
-from jarvis.actions import browser, browser_agent  # noqa: E402, F401  (registers the browser actions)
+from jarvis.actions import browser, browser_agent, web_skills  # noqa: E402, F401  (registers the browser actions)
 from jarvis.actions.gate import Gate  # noqa: E402
 from jarvis.actions.registry import Action  # noqa: E402
-from jarvis.browser import look, obu  # noqa: E402
+from jarvis.browser import look, obu, sites  # noqa: E402
 from jarvis.core import paths  # noqa: E402
 from usertests.harness import Report  # noqa: E402
 
@@ -80,6 +85,18 @@ async def main_async(args, report: Report) -> None:
         (paths.folder("cache") / "look-test.jpg").write_bytes(shot.image)
         report.details.append(f"look: {len(shot.marks)} boxes, picture in {paths.folder('cache') / 'look-test.jpg'}")
         await act(report, "browser.close", {}, "close my tab")
+    if args.site_search:
+        site, words = args.site_search[0], " ".join(args.site_search[1:]) or "claude"
+        before = sites.pattern(site)
+        report.details.append(f"learned address before: {before or 'none (its own search box will be used)'}")
+        await act(report, "web.search", {"site": site, "query": words}, f"search {site}")
+        after = sites.pattern(site) or "none (the words are not in its address)"
+        report.details.append(f"learned address after: {after}")
+        await act(report, "browser.result", {"n": 1}, "first result")
+        await act(report, "browser.close", {}, "close my tab")  # only the tab Jarvis opened, never yours
+        # F497: close by its site, on a page only this check opens, and see that it is really gone
+        await act(report, "browser.open", {"url": "example.com", "new_tab": True}, "open example.com")
+        await act(report, "browser.close_tab", {"target": "example.com"}, "close example.com by its site")
     if args.watch:
         await watch(report, args.watch)
 
@@ -92,6 +109,8 @@ def main() -> int:
     parser.add_argument("--tabs", action="store_true", help="list every open tab by profile")
     parser.add_argument("--search", metavar="WORDS", help="search, open the first result, look at it, close")
     parser.add_argument("--watch", type=int, metavar="SECONDS", help="log connects and disconnects")
+    parser.add_argument("--site-search", nargs="+", metavar=("SITE", "WORDS"),
+                        help="search inside a site by its address, open the first result, close its tabs")
     args = parser.parse_args()
     report = Report("Browser control through Open Browser Use",
                     requires="Chrome with the Open Browser Use extension (python setup.py sets it up)")

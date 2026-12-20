@@ -179,11 +179,18 @@ dialog, another app), `services/screen_agent.py` looks at the screen and acts, o
 2. Claude (Haiku; Sonnet after a step that changed nothing or when Haiku is stuck), in ONE warm look-only process
    per task (F51: started while "click X" still tries the faster ways; 2nd look 3.3 s vs 6.9 s cold), answers ONE
    JSON step: click a
-   point (with the label of what it is), type the user's own words, press a key, done or stuck.
+   point (with the label of what it is), type or replace text (its own writing too), press any key or shortcut,
+   done or stuck (D331).
 3. The step goes through the gate: `screen.point` glides the real pointer there (`keymouse.glide`: 12 eased steps,
    0.35 s) and clicks; a risky label (Send, Share, Delete …) or no label asks first; never on Jarvis's own layers.
-4. A fresh picture checks it; at most 8 steps and 60 s.
-"Click X" uses it last: page tree on the tab in front (`web.click`) -> OCR (`screen.click`) -> the agent.
+4. A fresh picture checks it; at most 20 steps and 180 s (D331; was 8 and 60). The brain may ask for Sonnet from
+   the first look (`hard`) for writing or fixing text. The agent's Ctrl+W, Ctrl+Q, Alt+F4, Ctrl+Alt+Delete and
+   Super shortcuts always ask (`actions/screen.keys_risk`); its own writing is risk "loss" (a countdown at free); a
+   `replace` step selects everything first (F500). It works the same in any app: VS Code, a terminal, a site.
+"Click X" uses it last: page tree on the tab in front (`web.click`) -> OCR (`screen.click`) -> the agent, from an
+instant rule and from the brain's `screen op click_text` alike (F501). A key press (`input.keys`) logs and returns
+its keys and the window in front, and says it confirms nothing (F497); keyboard, clipboard and mouse actions live in
+`actions/screen.py`.
 A click is pinned to the window in front and the window under the point; `screen.point` re-checks both before it
 clicks (F63). Typing outside a terminal is pasted, clipboard put back (F61); Ctrl+digit goes by physical key on
 the uinput device (F62); `app.open` with a workspace moves and checks any app, after hiding a showing scratchpad (F64).

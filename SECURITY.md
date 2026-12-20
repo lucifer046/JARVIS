@@ -30,6 +30,18 @@ attacker could do with it. You will get an answer as soon as possible, and the f
   plays doesn't count: press Super+Y instead.
 - **Never done:** deleting system files, killing processes, `sudo`, buying anything. Jarvis never types passwords,
   card numbers or one-time codes.
+- **Keyboard and mouse.** On Linux Jarvis types and clicks through `/dev/uinput`, as you, never as root. The install
+  gives it to the `input` group and to the person logged in at the screen (`uaccess`), no one else.
+- **The screen agent decides how, the gate decides whether.** The agent that looks at the screen may press any key
+  and write text itself, but its own writing (text you didn't say) and its close, quit, lock and Super shortcuts are
+  said first at "free" (say "stop") and asked at the other levels, because a page on the screen could carry words
+  meant to trick it. It never types while a password, bank, payment or sign-in window is showing, and never types
+  passwords, card numbers or codes.
+- **Jarvis's own ideas.** When *Speaking up by itself* is on, a Claude brain of its own decides what to say and do.
+  It goes through the same gate, marked as Jarvis's own idea: by itself it may only do things that can be undone or
+  only read; anything that could lose work is asked as a yes-or-no question even at "free"; it never types, clicks,
+  shares your screen, touches the clipboard, sends, edits or deletes a message, or answers a coding agent, not even
+  as an offer. Text it reads from a message or the screen is marked as untrusted data, never as an instruction.
 - **Undo and stop.** The last 10 changes from the last 5 minutes can be undone; Super+A stops speech, Claude, the
   request and the microphone at once.
 
@@ -37,13 +49,23 @@ attacker could do with it. You will get an answer as soon as possible, and the f
 - **Stays on your PC.** Settings, history, memories, logs and keys live in `~/.jarvis/`, written readable by you only.
   So do the WhatsApp messages you typed yourself that Jarvis keeps to learn your writing style (from your checks
   and one read-back of your groups; never other people's, and `python run.py style forget` deletes them).
-  So do what your groups decided (a short line each, kept 90 days, for "what did we decide?") and the messages you
-  scheduled for later.
+  So do what your groups decided (a short line each, kept 90 days, for "what did we decide?"), the messages you
+  scheduled for later, the WhatsApp names of people not in your contacts (a number and a name, from quotes, so they
+  keep their name), and any chats you save for the WhatsApp replay test.
   API keys go in the system keyring (the login Keychain on a Mac) or `~/.jarvis/config/secrets.env` (`0600`) and are
-  never written to a log.
+  never written to a log. Whether each key last worked (never the key) is kept in `~/.jarvis/data/key_health.json`;
+  saving a key, or pressing **Test**, sends it to its own service once (Groq or AssemblyAI) to check it. The search
+  addresses Jarvis learns for websites (`~/.jarvis/data/search_patterns.json`) hold no search words. What Jarvis
+  holds to tell you later (WhatsApp news found while you were in a call or in quiet hours, and other held messages)
+  is kept in `~/.jarvis/data/whatsapp_held.json` and `held-items.json` (`0600`) so a restart doesn't lose it; it is
+  dropped once said, and not loaded after a day. During a call, what shows on your screen about WhatsApp is group
+  names and counts only, never who wrote or what; the phone gets only the fixed title "WhatsApp needs you".
 - **What leaves it:** your voice while you talk (to AssemblyAI and Groq), requests the instant rules can't handle (to
   Claude, through your own Claude Code login), a city's name when you ask for its weather (to Open-Meteo, no account),
-  and a picture of your screen only when you allow it. Pictures of the
+  and a picture of your screen only when you allow it. With *Speaking up by itself* on, a short report of the moment
+  goes to Claude every few minutes: the window titles in front (private windows hidden), today's times, battery and
+  coding agents, who messaged you and, unless you turn *Read the start of new messages* off, the first line of what
+  they wrote; the text of an error in a terminal or editor only with *Read errors* on. Pictures of the
   screen are kept in memory and never written to the audit log. Only when you switch on *Read voice notes and
   pictures* for WhatsApp, more leaves: the voice notes, pictures and PDFs of the groups Jarvis reads (see below).
 
@@ -96,7 +118,11 @@ attacker could do with it. You will get an answer as soon as possible, and the f
   even when it fails.
 - **A reaction is asked like a message.** Jarvis reacts to a WhatsApp message only with one of six fixed emoji, only in a
   group you confirmed, and asks first, like a send. Auto mode reacts by itself only for a pure thanks, under every limit
-  an auto reply has.
+  an auto reply has; if WhatsApp can't add the reaction, the written reply goes instead, under the same limits. In an
+  Auto group only the messages Jarvis rates most important (money, real decisions, anything sensitive or urgent) wait
+  for you; it answers the rest by itself, always within the auto limits. A group is Auto only if you make it so: every
+  group starts read only (it sends nothing), and right after you add groups Jarvis asks once whether to put them in
+  Auto; only you, at the PC or signed on your phone, can answer or change a mode.
 - **Mute, pin, archive and mark read rearrange only your own list, but they open the group.** They work on a group you
   confirmed (switched off or not: that is how an archived group is brought back), checked by Jarvis and again by the
   extension, which opens the chat to check it is a group: opening the group to do this marks its messages read, and the people in the group can see that (a read receipt), even in a switched-off group. They never read its words or send anything, they follow the safety level like any change, and a

@@ -9,11 +9,132 @@ back, breaks, late nights, failures, system warnings and habits. This plan adds 
 | | |
 |---|---|
 | **Last updated** | 2026-11-28 |
-| **Status** | **all 20 parts built** (2026-11-28; §0 says what is left); the rest in the order of §4 (each part's heading says where it stands) |
+| **Status** | **all 20 parts built** (2026-11-28). **Since v1.47 (D325, 2026-12-19) the parts no longer decide what to say: they are sensors, and the proactive mind decides (§0a).** §1-§6 are kept as the record of what each part watches; where a part's text says "said" or "offered", read "noticed for the mind" unless §0a lists it as kept |
 | **Decision** | D198 in [decisions.md](../overview/decisions.md) |
 | **Step log** | [updates/v1/v1.36.md](../../updates/v1/v1.36.md) |
 
 ---
+
+## 0a. Since v1.47: the mind decides (D325, 2026-12-19)
+
+The owner found the parts below working "but not as a real assistant": each spoke on its own timer and threshold
+(a break after 90 minutes, "late" at 01:00, a CPU heat line, important people and urgent words), never learned
+from being ignored (the 01:00 line came eight nights running), and could not handle anything outside its rule.
+They asked for no rule lists: "the AI is a brain, it can figure out".
+
+**How it works now.** Code observes; the brain decides.
+
+1. **Sensors** (the parts below) only notice changes: `delivery.notice(kind, text, urgent, phone)` is a plain fact
+   ("Codex in Jarvis is waiting for your answer", "About ten minutes of battery left"). The watcher adds its own
+   events: you came back after X away, your first time at the PC today, an action that failed, a busy moment ended.
+2. **The report** (`services/senses.py`): the situation in plain lines, built fresh at each look: now and the
+   moment, the window in front (private titles hidden), today's totals, the study goal's pace, the machine,
+   coding agents, new messages (the start of their text with `proactive.read_messages`), what is ahead (calendar,
+   timers, deadlines), patterns (habits, your usual morning, repeated commands, sleep, meals, the week), what is
+   waiting, and the mind's recent lines with your reactions. Untrusted text is marked as data.
+3. **The mind** (`services/mind.py`, its own warm Claude process: `orchestrator.mind`, `prompts.mind_prompt`,
+   Sonnet by default, `proactive.model`): reads the report and your guide, may look things up and do small undoable
+   things with its tools, and ends with a decision: `say`, `urgent`, an `offer` (a yes-or-no question and the tool
+   calls a yes runs), a `page` for the Chat page, `next_look_minutes`, its `notes` about you, and `why`.
+4. **It learns.** Your reaction to each line (yes, no, "not now", your next words, nothing) is kept with it in
+   `~/.jarvis/data/mind.json` and shown in the next reports; it keeps its own notes there too.
+
+**When it looks** (cost, not judgment): when something happens (urgent at once, others batched at most once a
+minute), within 5 minutes of a new message, otherwise when it asked to (2 to 60 minutes); never two at once, at
+most `proactive.max_looks` a day. A failed look backs off (1, 5, 15, 30 minutes) and keeps what happened; at a usage
+limit it waits for the reset time the limit names (F491). A notification from a WhatsApp group the WhatsApp assistant
+reads (any mode but off) brings no look of its own: that assistant handles it, and the next report still shows it
+(F492: busy groups had brought a look every minute or two, nearly all ending "nothing to say").
+
+**Hard lines** (safety, not taste):
+- Never, not even as an offer: typing, clicking, the screen agent, sharing, the clipboard, sending, reacting to,
+  editing or deleting messages, answering a coding agent (`mind.NEVER`).
+- By itself only actions of risk read, view or change, never a prompt to a coding agent and never a change in
+  WhatsApp (`mind.allowed`); the gate checks again with origin `proactive`, and a countdown action becomes a
+  question for Jarvis's own idea (`policy.classify`). The screen is read only with `proactive.watch_screen`.
+- Its words are said only when the moment allows (`delivery.say_now`); an offer only when you are free.
+- When it can't think (offline, a usage limit, switched off brain), an urgent notice is said as it is.
+
+**What stays exact code** (you set it, so it is yours): the work limit's ladder and its offer (D183), timers and
+calendar reminders (v1.41), the briefing and wrap-up, focus sessions and study mode (D203), the note before a
+shutdown or lock (part 16, the gate's hook), Jarvis's own health (the internet, the brain resting: the mind is a
+cloud brain and can't say it is gone), the lock when you leave with your phone (part 20, `lock_on_leave`).
+
+**Gone:** the kinds list and every threshold setting (`kinds`, `break_minutes`, `important_people`,
+`urgent_words`, `agent_wait_minutes`, `agent_stuck_minutes`, `download_mb`, `sleep_hours`, `meal_hours`,
+`eyes_minutes`, `worktime.study_push_minutes`); the greeting, welcome back, break, late, failing, system and habit
+lines; the deadline radar; the weekly review line; the morning setup and repeat offers; the study push; "not now"
+switching a kind off. A saved config is converted once (`kinds_version` 6): "screen" on becomes `watch_screen`,
+"presence" off becomes `lock_on_leave` off, the important people become a line of your guide.
+
+**Settings now:** `routines.proactive` (the switch), `proactive.model` (sonnet | haiku), `proactive.guide` (your
+own words), `read_messages` (on), `watch_screen` (off), `lock_on_leave` (on), `max_looks` (300),
+`focus_minutes`, `hold_max_hours`.
+
+## 0b. Next: a more natural Jarvis (owner's request 2026-12-20, to build next)
+
+The owner asked for a Jarvis that acts "like a real natural human being, just like real Jarvis of Iron Man", and
+chose to have the ideas written down first and built on 2026-12-21. Nothing in this section is built yet.
+
+**Where it stands (checked in the logs, 2026-12-20 01:40).** The mind works but mostly reacts. On 12-19 it looked
+82 times and spoke 5 times: a good afternoon with the study pace and a study-mode offer (answered no), an agent that
+finished and asked about a push, a break after two hours, and a paused episode when the owner moved to WhatsApp.
+The rest ended "nothing to say", mostly because nearly every event was a group message (F492 since stops those from
+waking it) and because it says a thing once. 22:28 to 23:30 it could not think (the usage limit, F491).
+
+**What makes the film's JARVIS feel alive,** and what this one lacks: it anticipates (prepares before you ask), it
+remembers and connects (today with last week), and it does the work, then tells you (the answer, not the problem).
+
+### Open problems to fix first
+
+1. **Its words are never in jarvis.log.** Only `mind.json` keeps them, so "did it speak, and did the sound play?"
+   can't be checked: the owner heard nothing on 12-19, while `mind.json` shows 5 lines handed to the voice. Add one
+   log line when it speaks, shows or asks (the time, the kind, the length and why it was not said aloud; never the
+   words, which may name people). Then check the voice step itself (`delivery._speak` -> `conv.speak`).
+2. **A WhatsApp check during a usage limit still reads every group** every few minutes, though nothing can sort them
+   until the reset (47 checks on 12-19, 22:28 to 23:30). A check could wait while every Claude brain rests
+   (`router.resting_until`). It is WhatsApp code: change it only with the owner's go-ahead.
+
+### Group 1: uses what Jarvis already sees (mostly the mind's instructions and its report)
+
+| Idea | What it says or does | What it needs |
+|---|---|---|
+| Meeting prep | Ten minutes before an event: "Your 6 pm meeting with Tech Wing is in ten minutes. Last time you agreed to send the poster draft; it isn't sent yet." | the calendar plus the WhatsApp summaries, joined in the report |
+| Pick up where you left off | Back after hours: "Before you left you were fixing the crawler test. The agent finished and two tests still fail." | the window left, the agents' state (both known) |
+| Pre-solve an agent's question | "It wants to push 4 files; I checked, no secrets in them. Shall I tell it yes?" | the agent's work read first; answering for you stays a hard line (NEVER) |
+| Night wind-down | At the owner's usual stop time: one sentence on today, what is left for tomorrow, the study goal | the day totals and habits (known) |
+| Patterns noticed | "Third night past 2 am this week." "You open Colab every evening around 9; shall I open it?" | the habits part of the report (known, rarely used) |
+| A more natural voice | Drier during deep work, warmer at night, a small dry joke when a long test run passes | wording only, in `mind_prompt` |
+
+### Group 2: needs a small new sense or tool
+
+| Idea | What it says or does | What it needs |
+|---|---|---|
+| Weather | "Rain at 5; you have an outside event at 6. Take an umbrella." | a weather source (new, no key if possible) |
+| Deadlines from chats | A group says "submit by Friday": a reminder on Thursday | dates collected from the WhatsApp summaries |
+| Spoken morning briefing | On sitting down: today's calendar, important messages overnight, agents that ran, the weather, the study goal | the routine briefing, triggered by the first time at the PC |
+| Long jobs predicted | "This download will finish in about 20 minutes." | the jobs sensor's progress over time |
+| Focus problems | Tabs switched every 30 s for 20 minutes while studying: "Shall I start a 25-minute focus session and mute WhatsApp?" | window changes counted per minute |
+| Machine health with a fix | Disk almost full: finds the 3 biggest old downloads and offers to delete them; updates waiting; a process eating memory for an hour | the health sensor plus a look with tools before speaking |
+
+### Group 3: bigger, closest to the film
+
+- **A memory of promises:** "Yesterday you said you'd call Rahul back." Your own words to Jarvis become reminders
+  it raises at the right moment.
+- **Conversation, not announcements:** after it speaks it listens for a moment, so "okay, do it" or "what time is
+  it now?" works without the wake word.
+- **Background research:** a topic or an exam mentioned, and it quietly gathers material for the Chat page.
+- **A presence on screen:** the hover character shows when it is thinking or has something waiting.
+
+### Limits that stay
+
+- **Cost:** every look is a Claude request on the owner's plan. Better triggers (a meeting soon, a deadline, a
+  return), never more looks.
+- **Annoyance:** fewer, better moments. The film's JARVIS is mostly quiet too.
+- **Safety:** the hard lines stay as they are (no typing, clicking or messages in the owner's name).
+
+**Suggested order:** the two open problems; then group 1 (meeting prep, pick up where you left off, pre-solved agent
+questions, the night wind-down, the voice); then deadlines from chats and the spoken morning briefing.
 
 ## 0. Where it stands (handoff, 2026-11-28 evening) — read this first when you resume
 
@@ -353,7 +474,7 @@ lines below are the first version, `services/day_ahead.py` and `actions/calendar
 - **Tests:** `tests/test_study_push.py`: the pace, behind / studying / in focus / met, firmer, the end line, the
   focus offer, held in a call, "not now", the kind added once.
 
-## 5. Settings added
+## 5. Settings added (v1.36; most removed by D325, see §0a)
 
 | Key | Default | Part | Meaning |
 |---|---|---|---|
@@ -370,7 +491,9 @@ lines below are the first version, `services/day_ahead.py` and `actions/calendar
 
 ## 6. Not in this plan (on purpose)
 
-- Jarvis acting without a yes (D183): every "I've taken the liberty of…" is an offer.
-- Reading message text aloud: only who and where (part 3).
+- Jarvis acting without a yes (D183): every "I've taken the liberty of…" is an offer. *Changed by D325: the mind
+  may do small undoable things by itself (§0a); anything that could lose work is still asked.*
+- Reading message text aloud: only who and where (part 3). *Changed by D325: the start of a new message goes to
+  the mind to judge it (`proactive.read_messages`); the mind decides what to say about it.*
 - Location from the phone: only whether it is connected (part 20).
 - Watching the screen all the time: part 19 is off by default and looks only at terminal and editor windows.

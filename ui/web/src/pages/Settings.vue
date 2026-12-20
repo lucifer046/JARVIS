@@ -51,7 +51,20 @@ const emit = defineEmits(["go"]); // a setup page's links to another page (Brows
 const sectionTurn = ref("turn-on");
 const here = computed(() => SECTIONS.find((s) => s.value === ui.settingsTab) || SECTIONS[0]);
 
-const data = reactive({ settings: {}, voices: [], secrets: {}, vocab: [], brains: [] });
+const data = reactive({ settings: {}, voices: [], secrets: {}, key_health: {}, vocab: [], brains: [] });
+// F493: the keys Jarvis can ask their service about (Test), and each key's chip: set, not set or not working
+const CHECKABLE = ["GROQ_API_KEY", "ASSEMBLYAI_API_KEY"];
+const keyBad = (name) => data.secrets[name] && data.key_health[name]?.ok === false;
+const keyChip = (name) => (keyBad(name) ? { cls: "down", text: "not working" }
+  : data.secrets[name] ? { cls: "up", text: "set" } : { cls: "", text: "not set" });
+const testing = ref("");
+async function testKey(name) {
+  testing.value = name;
+  const answer = await api("check_secret", { name }).catch((error) => `couldn't check: ${error.message || error}`);
+  testing.value = "";
+  flash(answer === "ok" ? "The key works" : answer === "refused" ? "The key was refused" : answer);
+  await load();
+}
 const keyInput = reactive({});
 const newName = ref("");
 const saved = ref("");
@@ -90,9 +103,10 @@ async function saveKey(name) {
       yes: replacing ? "Replace" : "Save", danger: !!replacing,
       text: `Key: ${masked(value)}.${replacing ? " The saved key is overwritten; this page can't show the old one." : ""}` }))) return;
   try {
-    await api("set_secret", { name, value });
+    const answer = await api("set_secret", { name, value });
     keyInput[name] = "";
-    flash("Key saved");
+    // F493: a key that can be checked is checked as it is saved: "saved (refused)" means it doesn't work
+    flash(String(answer).includes("refused") ? "Saved, but the service refused this key" : "Key saved");
   } catch (error) {
     flash(`Not saved: ${error.message || error}`);  // the key stays in the box to fix it
   }
@@ -113,7 +127,8 @@ function addName() {
 const vocab = computed(() => data.vocab);
 const namePages = paged(vocab, 30);
 
-const KEY_LABELS = { ASSEMBLYAI_API_KEY: "AssemblyAI (hearing)", GROQ_API_KEY: "Groq (backup brain, v1.14)",
+const KEY_LABELS = { ASSEMBLYAI_API_KEY: "AssemblyAI (hearing)",
+                     GROQ_API_KEY: "Groq (hearing: Hindi and Hinglish, WhatsApp voice notes)",
                      ANTHROPIC_API_KEY: "Anthropic API (optional, later)",
                      NTFY_TOPIC: "ntfy topic (phone notifications, v1.26)" };
 // v1.41 (D273): the calendars' addresses are set in Settings → Day → Calendars, each beside its Chrome profile
@@ -295,9 +310,14 @@ async function handsFree(on) {
         <p class="faint small">Calendar addresses are in Your day.</p>
         <form v-for="(isSet, name) in apiKeys" :key="name" class="keyrow" @submit.prevent="saveKey(name)">
           <div><div><Icon name="key" :size="14" /> {{ KEY_LABELS[name] || name }}</div>
-            <span class="chip" :class="isSet ? 'up' : ''">{{ isSet ? "set" : "not set" }}</span></div>
+            <span class="chip" :class="keyChip(name).cls">{{ keyChip(name).text }}</span>
+            <p v-if="keyBad(name)" class="faint small">{{ data.key_health[name].reason }}</p></div>
           <input class="field" type="password" autocomplete="off" v-model="keyInput[name]" :placeholder="isSet ? 'Replace key' : 'Paste key'" />
-          <button class="btn small" type="submit" :disabled="!keyInput[name]">Save</button>
+          <span class="keybtns">
+            <button v-if="isSet && CHECKABLE.includes(name)" class="btn small" type="button" :disabled="testing === name"
+                    @click="testKey(name)">{{ testing === name ? "Testing" : "Test" }}</button>
+            <button class="btn small" type="submit" :disabled="!keyInput[name]">Save</button>
+          </span>
         </form>
       </section>
 
@@ -416,6 +436,8 @@ async function handsFree(on) {
 .keyrow { display: grid; grid-template-columns: 1fr 1.2fr auto; gap: 10px; align-items: center; padding: 10px 0;
           border-bottom: 1px solid var(--line); font-size: 14px; }
 .keyrow .chip { margin-top: 4px; }
+.keyrow .keybtns { display: flex; gap: 6px; }
+.keyrow p { margin: 4px 0 0; }
 input[type="range"] { -webkit-appearance: none; appearance: none; width: 220px; height: 8px; border-radius: 99px;
                       background: var(--cream-3); box-shadow: var(--shadow-inset); }
 input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; cursor: pointer;

@@ -115,3 +115,22 @@ def test_doctor_knows_the_system_and_the_package_manager(monkeypatch):
     monkeypatch.setattr(platform, "distro", lambda: "debian")
     assert platform.install_hint("grim") == "install grim with your package manager"
     assert set(platform.detect()) >= {"system", "distro", "session", "omarchy"}
+
+
+# ---------- the control panel (F496) ----------
+
+def test_close_the_control_panel_closes_only_the_web_uis_window_and_checks_it(monkeypatch):
+    """F496 (12-21 00:42): Jarvis's own windows are in no window list, so "close the web UI" closed nothing."""
+    from jarvis.actions import registry
+    from jarvis.brain.fastpath import rules
+    from jarvis.hands.hyprland import Window
+
+    ui = Window("0x1", "chrome-jarvis.localhost__-Default", "Jarvis", "2", False, 0, False, 1)
+    reader = Window("0x2", "chrome-jarvis.localhost__reader-Default", "Answer", "2", False, 0, False, 2)
+    shown = [ui, reader]
+    monkeypatch.setattr(desktop, "own_windows", lambda: list(shown))
+    monkeypatch.setattr(desktop, "close", lambda w: shown.remove(w))
+    assert rules.match("close the control panel") == ("ui.close", {})
+    assert rules.match("close the web ui of jarvis") == ("ui.close", {})
+    assert registry.get("ui.close").run({}) == "The control panel is closed." and shown == [reader]
+    assert registry.get("ui.close").run({}) == "The control panel isn't open."

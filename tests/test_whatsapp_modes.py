@@ -6,6 +6,7 @@ loop's conversation is the small Conv from test_whatsapp_reply.
 """
 
 import asyncio
+import json
 import time
 
 import pytest
@@ -14,7 +15,7 @@ from jarvis.actions import whatsapp as wa_actions
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.core import config
-from jarvis.services import controls, whatsapp, whatsapp_auto, whatsapp_direct, whatsapp_reply
+from jarvis.services import controls, whatsapp, whatsapp_auto, whatsapp_direct, whatsapp_reply, whatsapp_sort
 from jarvis.whatsapp import community
 from tests.test_whatsapp_reply import EVENTS, polish_with, run
 
@@ -173,6 +174,36 @@ def test_at_free_a_yes_to_a_quoted_draft_sends_it_and_stop_keeps_it(monkeypatch)
     run(steps)
 
 
+@pytest.mark.parametrize("answer", ["yeah just go ahead and do reply", "haan bhej do", "yeah go ahead and send it"])
+def test_a_natural_go_ahead_sends_the_draft_said(monkeypatch, answer):
+    """F487 (12-19 21:48): "yeah just go ahead and do reply" to "I have 1 reply ready … Send it, or later?" went to
+    Claude, which checked WhatsApp again, and the reply was never sent. A short go-ahead now sends the draft said."""
+    community.set_mode(EVENTS, "draft")
+    groups = [{"name": EVENTS, "items": [sorted_item(1, "can_answer", "Asha", "At 5 pm.")]}]
+
+    async def steps(conv, link):
+        free_with_countdown(conv)
+        whatsapp_reply.offer(groups)
+        assert await whatsapp_reply.handle(conv, answer, "voice")
+        assert [a["text"] for _, a in link.asked] == ["At 5 pm."] and conv.said[-1] == "Sent 1."
+
+    run(steps)
+
+
+@pytest.mark.parametrize("answer", ["no don't send", "later", "send it to Rahul", "change it to 6 pm"])
+def test_an_answer_that_holds_back_or_asks_sends_nothing(monkeypatch, answer):
+    """F487: an answer that holds back, names someone else or wants a change never sends the draft."""
+    community.set_mode(EVENTS, "draft")
+    groups = [{"name": EVENTS, "items": [sorted_item(1, "can_answer", "Asha", "At 5 pm.")]}]
+
+    async def steps(conv, link):
+        free_with_countdown(conv)
+        whatsapp_reply.offer(groups)
+        await whatsapp_reply.handle(conv, answer, "voice")
+        assert not link.asked
+
+    run(steps)
+
 def test_at_free_many_drafts_are_said_in_the_one_line(monkeypatch):
     """F445: three drafts are too many for the offer, so the one line at "free" says each before they go."""
     community.set_mode(EVENTS, "draft")
@@ -222,20 +253,22 @@ def test_every_auto_limit_is_checked(monkeypatch):
         "length": auto_send(text="x" * 301),
         "age": auto_send(message_time=old),
         "unreadable time": auto_send(message_time="yesterday"),
-        "confidence": auto_send(confidence=0.5),
-        "topic": auto_send(message_text="When do the exam marks come?"),
         "link": auto_send(text="See https://example.org"),
         "phone": auto_send(text="Call +91 98765 43210"),
     }
     for why, args in refused.items():
         assert wa_actions.auto_refusal(args), why
+    # D324: paused, the sorter decides these (how sure it is, and the always-ask topics)
+    assert wa_actions.auto_refusal(auto_send(confidence=0.5)) == ""
+    assert wa_actions.auto_refusal(auto_send(message_text="When do the exam marks come?")) == ""
     settings = community.load()
     settings["people"] = [{"name": "asha", "rule": "ask"}]
     community.save(settings)
     assert "that person" in wa_actions.auto_refusal(auto_send())
     settings["people"] = []
     community.save(settings)
-    wa_actions.SENT.extend({"at": time.time(), "auto": True, "deleted": False} for _ in range(10))
+    per_hour = settings["limits"]["per_hour"]
+    wa_actions.SENT.extend({"at": time.time(), "auto": True, "deleted": False} for _ in range(per_hour))
     assert "per hour" in wa_actions.auto_refusal(auto_send())
     wa_actions.SENT.clear()
     monkeypatch.setattr(community, "in_quiet_hours", lambda settings, hour, minute: True)
@@ -288,11 +321,108 @@ def test_claude_is_told_the_ready_drafts_and_the_offer_is_remembered(monkeypatch
     orchestrator.focus("whatsapp_check", "")
 
 
+# ---------- what waits for the owner: only the most important (D326, F479) ----------
+
+def test_only_the_most_important_waits_for_the_owner():
+    """D326: the sorter rates each item most, important or low. A needs_you rated lower whose reply is written is
+    answered by Jarvis (can_answer); one rated most stays needs_you, and so does a can_answer rated most; a needs_you
+    with no reply written, or with no rating (an older answer), is left as it was."""
+    ids = {f"m{n}": {"id": f"false_x_{n}", "sender": "Asha", "text": "Send the form by 6?"} for n in range(1, 6)}
+    answer = json.dumps({"summary": "s", "items": [
+        {"id": "m1", "category": "needs_you", "importance": "important", "draft_reply": "haan bhej deta hu"},
+        {"id": "m2", "category": "needs_you", "importance": "most", "draft_reply": "ok"},
+        {"id": "m3", "category": "can_answer", "importance": "most", "draft_reply": "ok"},
+        {"id": "m4", "category": "needs_you", "importance": "low", "draft_reply": ""},
+        {"id": "m5", "category": "needs_you", "draft_reply": "ok"}]})
+    items = whatsapp_sort.parse_sorting(answer, ids)["items"]
+    assert [i["category"] for i in items] == ["can_answer", "needs_you", "needs_you", "needs_you", "needs_you"]
+    assert [i["importance"] for i in items] == ["important", "most", "most", "low", ""]
+    prompt = whatsapp_sort.SORT_SYSTEM
+    assert '"importance"' in prompt and 'importance: "most" only for what {name} must answer themself' in prompt
+    assert '"important" and "low" you handle yourself' in prompt
+
+
+def test_a_most_important_message_is_said_at_once_and_the_rest_wait():
+    """D326: an item rated most important asks the owner at once, tagged or not; a lower one, or an untagged
+    needs_you with no rating, still waits for the hourly round-up; what Jarvis can answer itself never asks."""
+    most = {**sorted_item(1, "needs_you", "Asha"), "importance": "most"}
+    later = {**sorted_item(2, "needs_info", "Ravi"), "importance": "important"}
+    old = sorted_item(3, "needs_you", "Mia")
+    mine = {**sorted_item(4, "can_answer", "Meera", "ok"), "importance": "most", "mentions_you": True}
+    assert [whatsapp_auto.urgent(i) for i in (most, later, old, mine)] == [True, False, False, False]
+    now, rest = whatsapp_auto.split_urgent([{"name": EVENTS, "items": [most, later, old, mine]}])
+    assert now[0]["items"] == [most] and rest[0]["items"] == [later, old, mine]
+
+
+def test_a_needs_you_rated_important_is_sent_by_itself():
+    """F479: Jarvis had a reply ready for what it asked the owner about and sent nothing; rated "important", it is
+    sent like any reply (the limits still apply)."""
+    community.set_mode(EVENTS, "auto")
+    ids = {"m1": {"id": "false_x_1", "sender": "Asha", "text": "Was that an auto reply?", "time": NOW}}
+    answer = json.dumps({"summary": "s", "items": [
+        {"id": "m1", "category": "needs_you", "importance": "important", "draft_reply": "haan auto tha"}]})
+    groups = [{"name": EVENTS, "items": whatsapp_sort.parse_sorting(answer, ids)["items"]}]
+
+    async def steps(conv, link):
+        async def say(line):
+            pass
+
+        assert await whatsapp_auto.run(conv, groups, say) == 1
+        assert [a["text"] for _, a in link.asked] == ["haan auto tha"] and not conv.gate.pending
+
+    run(steps)
+
+
+def test_a_held_reply_is_tried_again_at_the_next_check():
+    """F483: a reply held back earlier (WhatsApp couldn't open the group) waits in HELD and was only offered in the
+    hourly round-up; now the next check sends it. One a reply already went to another way, and one in a draft group,
+    are not sent; an item in both lists is tried once."""
+    community.set_mode(EVENTS, "auto")
+    community.set_mode("Tech Wing", "draft")
+    waiting = sorted_item(1, "can_answer", "Asha", "ok kal milte h", text="See you tomorrow?")
+    answered = sorted_item(2, "can_answer", "Ravi", "done", text="Is it done?")
+    drafted = sorted_item(3, "can_answer", "Mia", "haan", text="Coming?")
+    wa_actions.SENT.append({"at": time.time(), "reply_to": "false_x_2", "deleted": False, "auto": False})
+    whatsapp_auto.HELD["groups"] = [{"name": EVENTS, "items": [waiting, answered]},
+                                    {"name": "Tech Wing", "items": [drafted]}]
+
+    async def steps(conv, link):
+        async def say(line):
+            pass
+
+        try:
+            assert await whatsapp_auto.run(conv, [{"name": EVENTS, "items": [waiting]}], say) == 1
+        finally:
+            whatsapp_auto.HELD["groups"] = []
+        assert [a["text"] for _, a in link.asked] == ["ok kal milte h"]
+        assert waiting["sent"] and not answered.get("sent") and not drafted.get("sent")
+
+    run(steps)
+
+
+def test_a_reply_that_names_the_wrong_person_is_offered_not_sent():
+    """F484: a reply the name check held (it names someone other than the person it answers) is never sent by
+    itself; it is offered as a draft."""
+    community.set_mode(EVENTS, "auto")
+    words = {**sorted_item(1, "can_answer", "Karan", "all the best rahul"), "hold": "it names Rahul"}
+
+    async def steps(conv, link):
+        async def say(line):
+            pass
+
+        assert await whatsapp_auto.run(conv, [{"name": EVENTS, "items": [words]}], say) == 0
+        assert not link.asked and not words.get("sent")
+        assert '"all the best rahul"' in whatsapp_reply.offer([{"name": EVENTS, "items": [words]}])
+
+    run(steps)
+
+
 def test_auto_sends_without_asking_says_what_it_sent_and_keeps_the_rest_as_drafts():
     community.set_mode(EVENTS, "auto")
+    old = time.strftime("%H:%M, %d/%m/%Y", time.localtime(time.time() - 7 * 3600))  # past max_age_hours (6)
     groups = [{"name": EVENTS, "items": [sorted_item(1, "can_answer", "Asha", "At 5 pm."),
                                          sorted_item(2, "can_answer", "Ravi", "Ask the treasurer.",
-                                                     text="Where is the money for the fest?")]}]
+                                                     text="Where is the money for the fest?", when=old)]}]
 
     async def steps(conv, link):
         said = []
@@ -304,7 +434,8 @@ def test_auto_sends_without_asking_says_what_it_sent_and_keeps_the_rest_as_draft
         assert said == ['I replied to Asha in Events Team: "At 5 pm.". Say undo that to take the last one back.']
         assert [a["text"] for _, a in link.asked] == ["At 5 pm."] and not conv.gate.pending  # no question
         assert wa_actions.SENT[-1]["auto"]
-        # the money one is never sent by itself: it is offered as a draft instead
+        # the old one is never sent by itself: it is offered as a draft instead (D324: the money words no longer
+        # hold it back; the sorter makes money questions needs_you)
         assert whatsapp_reply.offer(groups) == \
             ' I have 1 reply ready. For Ravi in Events Team, who asked: "When is the meeting?" I\'d say:' \
             ' "Ask the treasurer." Send it, or later?'

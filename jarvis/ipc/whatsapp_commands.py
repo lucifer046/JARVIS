@@ -207,14 +207,20 @@ class WhatsAppCommands:
         return {"groups": settings["groups"]}
 
     async def cmd_whatsapp_periodic(self, args: dict, origin: str) -> dict:
-        """enabled=true|false minutes=5|15|30|60 watch my groups: check and reply by itself (yours only; default off)"""
+        """enabled=true|false minutes=5|15|30|60 watch my groups: check and reply by itself (yours only; default off).
+        minutes left out keeps the interval you chose. Changing only the interval starts no check now."""
         from jarvis.services import whatsapp
 
         if not gate_module.by_owner(origin):  # like the modes: only you (here, or signed on your phone)
             raise PermissionError("WhatsApp's periodic checks can only be switched on this computer")
-        settings = community.set_periodic(args.get("enabled") in (True, "true", 1, "on"), int(args.get("minutes", 5)))
+        was = community.load()["periodic"]
+        settings = community.set_periodic(args.get("enabled") in (True, "true", 1, "on"),
+                                          int(args.get("minutes", was.get("minutes", 5))))
+        logger.info("WhatsApp periodic checks %s, every %d min (from %s)",
+                    "on" if settings["periodic"]["enabled"] else "off", settings["periodic"]["minutes"], origin)
+        if settings["periodic"]["enabled"] == bool(was.get("enabled")):
+            return {"periodic": settings["periodic"]}  # only the interval changed: the next check simply waits for it
         await whatsapp.watch(settings["periodic"]["enabled"])  # on: starts within the minute; off: stops now
-        logger.info("WhatsApp periodic checks %s (from %s)", "on" if settings["periodic"]["enabled"] else "off", origin)
         if settings["periodic"]["enabled"]:
             # F244: a check by itself never opens WhatsApp (F38), so with no window open it would never run; switching
             # on opens it out of sight, as at start. In the background: the switch answers at once

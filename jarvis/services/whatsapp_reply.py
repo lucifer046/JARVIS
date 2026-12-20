@@ -209,7 +209,7 @@ async def handle(conv, text: str, origin: str, unsure: bool = False) -> bool:
     if stage in ("reply", "confirm", "remind") and phrases.WHATS_NEXT.search(said):
         said = "skip"  # "what's next" while an item is open = go on to the next one
     if stage == "offer":
-        return await _offer_answer(conv, said, origin, control.action if is_control else "")
+        return await _offer_answer(conv, said, origin, control.action if is_control else "", text)
     if stage == "batch":
         return await _batch_answer(conv, origin, control.action if is_control else "")
     if said in phrases.SKIP or said in phrases.END or (is_control and control.action in ("cancel", "panic")):
@@ -235,19 +235,22 @@ async def handle(conv, text: str, origin: str, unsure: bool = False) -> bool:
     return True
 
 
-async def _offer_answer(conv, said: str, origin: str, control: str) -> bool:
+async def _offer_answer(conv, said: str, origin: str, control: str, text: str = "") -> bool:
     """The answer to the offer: send all (drafts), one by one / yes / "which reply?", no / later; anything else
-    steps aside."""
+    steps aside. text: the words as said (F487: a natural go-ahead is understood from them)."""
     # F55: one by one wins over "all"; F266: "which reply is ready?" is answered by reading it, as one by one
-    one_by_one = said in phrases.ONE_BY_ONE or bool(phrases.ONE_BY_ONE_ANY.search(said) or phrases.WHICH.search(said))
+    one_by_one = said in phrases.ONE_BY_ONE or bool(phrases.ONE_BY_ONE_ANY.search(said) or phrases.WHICH.search(said)
+                                                    or phrases.START.match(said))
+    agreed = phrases.agrees(text or said)  # F487: "yeah just go ahead and do reply"
     # F445: the drafts were said in the offer ("… Send it, or later?"), so a plain yes or "send it" sends them
-    send_said = whatsapp_offer.quoted() and (control == "yes" or bool(phrases.SEND_IT.match(said))) \
+    send_said = whatsapp_offer.quoted() and (control == "yes" or bool(phrases.SEND_IT.match(said)) or agreed) \
         and not phrases.YES_REMIND.search(said)
     if not one_by_one and (said in phrases.SEND_ALL or phrases.SEND_ALL_ANY.search(said) or send_said) \
             and whatsapp_offer.left("draft"):
         await _send_all(conv, origin)
-    elif one_by_one or control == "yes" or said == "skip" or phrases.WHATS_NEXT.search(said) \
-            or phrases.YES_REMIND.search(said):  # F21/F31: "yes tell me the deadline", "what's next"
+    elif one_by_one or control == "yes" or agreed or said == "skip" or phrases.WHATS_NEXT.search(said) \
+            or phrases.YES_REMIND.search(said):  # F21/F31: "yes tell me the deadline", "what's next"; F487: a go-ahead
+        # to drafts that weren't said goes through them one by one (each is read before it goes)
         await _next(conv, origin)
     elif said in phrases.END or control in ("no", "cancel"):
         STATE["stage"] = "idle"

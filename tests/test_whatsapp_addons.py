@@ -28,6 +28,7 @@ def fresh_state(monkeypatch):
     wa_actions.SENT.clear()
     community.confirm("Demo Council", [{"name": EVENTS}, {"name": "Tech Wing"}])
     community.set_mode(EVENTS, "draft")
+    community.set_limits({"quiet_from": "00:00", "quiet_to": "00:00"})  # never quiet: daytime tests at any hour (F505)
     whatsapp_auto.HELD.update(groups=[], said_at=0.0)  # F254: no round-up left from another test
     yield
     whatsapp_reply.end()
@@ -46,7 +47,7 @@ def item(n: int, category: str, **more) -> dict:
 def test_a_changed_draft_is_kept_privately_and_used_as_an_example(monkeypatch):
     asked = []
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         asked.append(system)
         return "At 6, in the hall."  # the tidy-up of the owner's own words
 
@@ -139,7 +140,7 @@ def test_checks_by_themselves_are_off_by_default_and_respect_every_condition(mon
     assert not whatsapp_due.periodic_due(conv)  # standby: never on its own
     conv.standby = False
     monkeypatch.setattr(community, "in_quiet_hours", lambda settings, hour, minute: True)
-    assert not whatsapp_due.periodic_due(conv)  # quiet hours
+    assert whatsapp_due.periodic_due(conv)  # F505: quiet hours check too, in silence (services/whatsapp.py)
     with pytest.raises(ValueError):
         community.set_periodic(True, 7)
 
@@ -384,6 +385,65 @@ def test_auto_groups_are_checked_once_their_news_has_been_quiet_a_minute():
     assert whatsapp_auto.due_groups([{"group": EVENTS, "unread": 3}], settings, 1200.0) == {}  # checked once
 
 
+def test_a_busy_chat_is_checked_within_two_minutes_and_a_chat_read_on_the_phone_too():
+    """F472 (the owner, 12-18: "it's very slow"): every new message started the quiet minute again, so a lively chat
+    waited for the 5-minute check; now it is due BUSY_MAX_S (2 min) after its news began. F473: a chat read on the
+    phone has no badge; its row's time moving on is news too, but not right after Jarvis's own send there."""
+
+    community.confirm("Demo Council", [{"name": EVENTS}, {"name": "Tech Wing"}])
+    community.set_mode(EVENTS, "auto")
+    community.set_mode("Tech Wing", "auto")
+    settings = community.load()
+    for part in whatsapp_auto.WATCH.values():
+        part.clear()
+    for at, count in ((1000.0, 1), (1050.0, 2), (1100.0, 3)):  # a new message every 50 s: never quiet a minute
+        assert whatsapp_auto.due_groups([{"group": EVENTS, "unread": count}], settings, at) == {}
+    assert whatsapp_auto.due_groups([{"group": EVENTS, "unread": 4}], settings, 1121.0) == {EVENTS: 4}
+    # read on the phone: no badge. The first look learns the time; a later time is news (at least one message)
+    rows = [{"group": "Tech Wing", "time": "19:05"}]
+    assert whatsapp_auto.due_groups([], settings, 2000.0, rows) == {}
+    assert whatsapp_auto.due_groups([], settings, 2030.0, rows) == {}  # the same time: nothing new
+    assert whatsapp_auto.due_groups([], settings, 2040.0, [{"group": "Tech Wing", "time": "19:06"}]) == {}
+    assert whatsapp_auto.due_groups([], settings, 2101.0, [{"group": "Tech Wing", "time": "19:06"}]) == \
+        {"Tech Wing": 1}
+    wa_actions.SENT.append({"at": 3000.0, "group": "Tech Wing", "text": "ok", "message_id": "x", "auto": True})
+    try:  # Jarvis's own reply moved the time: not news
+        assert whatsapp_auto.due_groups([], settings, 3010.0, [{"group": "Tech Wing", "time": "19:20"}]) == {}
+        assert whatsapp_auto.due_groups([], settings, 3100.0, [{"group": "Tech Wing", "time": "19:20"}]) == {}
+    finally:
+        wa_actions.SENT.pop()
+
+
+def test_a_waiting_reply_question_no_longer_stops_checks_and_is_never_replaced(monkeypatch):
+    """F472: checks by themselves waited while a reply question was open (up to 5 minutes each time). Now they run;
+    what may go out by itself goes, and the rest (a tag too) waits for the first check after the question, so the
+    question being asked keeps its items and its "yes"."""
+
+    monkeypatch.setattr(community, "in_quiet_hours", lambda settings, hour, minute: False)
+    community.set_periodic(True, 5)
+    whatsapp_due.PERIODIC["at"] = 0.0
+    whatsapp.LAST.clear()
+    asking = {"stage": "offer", "items": [{"group": EVENTS, "kind": "draft"}], "at": time.time()}
+    monkeypatch.setattr(whatsapp_reply, "STATE", {**asking})
+    assert whatsapp_reply.active() and whatsapp_due.periodic_due(Free())
+    tag = {"category": "needs_you", "message_id": "t1", "mentions_you": True, "sender": "Asha", "question": "venue?",
+           "reason": "", "draft": ""}
+    whatsapp.LAST["groups"] = [{"name": EVENTS, "label": "group 1", "new": 2, "sorted": True, "items": [tag]}]
+    whatsapp_auto.HELD.update(groups=[], said_at=time.time())
+    ran = []
+
+    async def auto(conv, groups, say):
+        ran.append(len(groups))
+        return 0
+
+    monkeypatch.setattr(whatsapp_auto, "run", auto)
+    asyncio.run(whatsapp._by_itself(Free(), time.time()))
+    assert ran == [1] and whatsapp_reply.STATE["items"] == asking["items"] and whatsapp_reply.STATE["stage"] == "offer"
+    held = whatsapp_auto.HELD["groups"]
+    assert [i["message_id"] for i in held[0]["items"]] == ["t1"] and held[0]["new"] == 2  # counted once
+    assert whatsapp_auto.roundup_due()  # said by the next check, not an hour later
+
+
 def test_what_was_found_while_away_is_said_once_later():
     """D131: a check during standby or a call keeps its words; they are said once, when Jarvis may speak."""
     from jarvis.services import whatsapp_auto
@@ -399,7 +459,7 @@ def test_a_realtime_check_uses_the_counts_it_has_and_never_scans_the_list(monkey
     community.confirm("Demo Council", [{"name": EVENTS}])
     community.set_mode(EVENTS, "auto")
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         return '{"summary": "", "items": []}'
 
     monkeypatch.setattr(orchestrator, "ask_once", haiku)

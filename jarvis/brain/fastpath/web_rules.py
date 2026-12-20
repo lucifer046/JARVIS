@@ -69,28 +69,17 @@ def _browser(t: str, text: str):
     return None
 
 
-_SITES = "youtube|amazon|flipkart|wikipedia|github|maps|google maps|gmail|drive|google drive|images|news"
-
-
 def _skills(t: str):
-    """Rule group 3e (v1.23): site skills: searches on your usual sites, Gmail and Calendar, YouTube, the call."""
+    """Rule group 3e (v1.23): site skills: a search in the tab in front, Gmail and Calendar, YouTube, the call."""
     from jarvis.brain.fastpath.rules import NUM, number  # here, not at the top: rules.py imports this file
-    sort = r"(?: sorted by (price high|price|rating|newest|views))?"
     # F41: the search box has no words for OCR; F42: "in YouTube search X" searches in the YouTube tab in front
     if found := re.fullmatch(r"(?:click|tap|go)(?: on| to)? (?:the )?search (?:bar|box|button|field)(?: and)? "
                              r"(?:search|type|look up)(?: for)? (.+)", t):
         return "web.search", {"query": found.group(1), "here": True}
     if found := re.fullmatch(r"search (?:for )?(.+?) (?:here|on this page|in this (?:page|site|tab))", t):
         return "web.search", {"query": found.group(1), "here": True}
-    if found := re.fullmatch(rf"(?:in|on) ({_SITES})(?:,)? (?:search|look up|find)(?: for)? (.+?){sort}", t):
-        site, words, how = found.groups()
-        return "web.search", {"site": site.replace("google ", ""), "query": words, **({"sort": how} if how else {})}
-    if found := re.fullmatch(rf"(?:search|look up|find) (.+?) (?:on|in) ({_SITES}){sort}", t):
-        words, site, how = found.groups()
-        return "web.search", {"site": site.replace("google ", ""), "query": words, **({"sort": how} if how else {})}
-    if found := re.fullmatch(rf"(?:search|look up) ({_SITES}) for (.+?){sort}", t):
-        site, words, how = found.groups()
-        return "web.search", {"site": site.replace("google ", ""), "query": words, **({"sort": how} if how else {})}
+    # D331 (F498): "search X on <site>" is the brain's: it names the site by its address, so any site works (the
+    # rules here knew twelve sites and sent "search Claude on Twitter" nowhere useful)
     if re.fullmatch(r"(?:check|open|show|read) (?:my )?(?:gmail|email|emails|mail|inbox)", t):
         return "web.page", {"site": "gmail", "name": "inbox"}
     if re.fullmatch(r"(?:check|read|show) (?:my )?unread (?:emails|mail|gmail)|any new (?:emails|mail)", t):

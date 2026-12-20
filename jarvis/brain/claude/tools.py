@@ -321,7 +321,7 @@ def _web(a: dict):
         return ("music.play", {k: a[k] for k in ("query", "site", "profile") if a.get(k) not in (None, "")})
     if a["op"] == "result":  # F129 (23:24): Claude called web op result; playing a result is the browser's op
         return ("browser.result", {"n": a.get("n") or a.get("value") or 1})
-    return (f"web.{a['op']}", {**{k: a[k] for k in ("site", "query", "sort", "name", "profile", "value") if k in a},
+    return (f"web.{a['op']}", {**{k: a[k] for k in ("site", "query", "url", "name", "profile", "value") if k in a},
                                **({"op": a["action"]} if "action" in a else {})})
 
 

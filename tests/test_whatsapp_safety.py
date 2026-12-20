@@ -132,6 +132,59 @@ def test_an_auto_reply_goes_only_to_the_group_and_message_it_answers():
     run(steps)
 
 
+def test_sends_by_themselves_wait_as_long_as_a_person_would_type_them(monkeypatch):
+    """D330: never faster than a person types; nothing to wait after a long quiet; a long reply waits at most 15 s."""
+    monkeypatch.setattr(whatsapp_auto, "LAST_AUTO", {"at": 0.0})
+    assert whatsapp_auto.pace_s("Noted, thanks", reaction=False) == 0  # the last send was long ago
+    whatsapp_auto.LAST_AUTO["at"] = time.time()
+    assert 3.5 < whatsapp_auto.pace_s("x" * 20, reaction=False) <= 5  # 3 s to start + 20 characters at 10 a second
+    assert 14 < whatsapp_auto.pace_s("x" * 300, reaction=False) <= whatsapp_auto.PACE_MAX_S
+    assert 1 < whatsapp_auto.pace_s("", reaction=True) <= whatsapp_auto.PACE_REACT_S
+
+
+def test_a_check_with_two_replies_waits_between_them(monkeypatch):
+    """D330: the second reply of a check waits for the first one's typing time; the first waits nothing."""
+    waits = []
+
+    async def pause(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(whatsapp_auto, "pause", pause)
+    monkeypatch.setattr(whatsapp_auto, "LAST_AUTO", {"at": 0.0})
+
+    async def steps(conv, link):
+        async def say(line):
+            pass
+
+        groups = injected_groups(EVENTS, "Noted, thanks")
+        groups[0]["items"].append({**groups[0]["items"][0], "message_id": "X2", "draft": "See you at 5"})
+        assert await whatsapp_auto.run(conv, groups, say) == 2
+
+    run(steps)
+    assert waits[0] == 0 and waits[1] > 3
+
+
+def test_the_hour_is_spent_in_ten_minute_shares_not_all_at_once(monkeypatch):
+    """D333: no per-check or per-group cap; in any ten minutes at most a sixth of the hourly limit (120 -> 20), and
+    sends older than ten minutes free that share again while the hour still counts them."""
+    monkeypatch.setattr(community, "in_quiet_hours", lambda *a: False)
+    assert [wa_actions.ten_minute_limit(n) for n in (120, 200, 7, 1)] == [20, 34, 2, 1]
+    assert not hasattr(wa_actions, "GROUP_PER_HOUR")
+    group = EVENTS  # in auto mode (the fixture)
+    send = {"group": group, "text": "Thanks", "auto": True, "message_time": time.strftime("%H:%M, %d/%m/%Y"),
+            "message_text": "Thanks all"}
+    assert wa_actions.auto_refusal(send) == ""
+    now = time.time()
+    wa_actions.SENT.extend({"at": now - 60, "auto": True, "group": group} for _ in range(19))
+    assert wa_actions.auto_refusal(send) == ""  # 19 in ten minutes, all to one group: still fine
+    wa_actions.SENT.append({"at": now - 30, "auto": True, "group": group})
+    assert wa_actions.auto_refusal(send) == "at most 20 replies by themselves in ten minutes"
+    for sent in wa_actions.SENT:
+        sent["at"] = now - 15 * 60  # the same 20, a quarter of an hour ago: the share is free, the hour still counts
+    assert wa_actions.auto_refusal(send) == "" and wa_actions.auto_done() == 20
+    wa_actions.SENT.clear()
+
+
 def test_a_photo_without_a_time_is_answered_by_itself_when_the_message_before_it_is_recent():
     """F261 (12-01): a reply to a photo (WhatsApp writes no time on photos, stickers or GIFs) was kept as a draft
     by the age limit and the owner was asked "send it?". The message before it bounds its age."""
@@ -159,8 +212,8 @@ def test_drafts_answer_in_the_message_s_language_never_in_devanagari():
     answers, Hindi as Hinglish in English letters; your dictated words keep the language you spoke them in."""
     from jarvis.services import whatsapp_compose, whatsapp_sort
     sorting = whatsapp_sort.system_prompt(community.load())
-    assert "ALWAYS in plain English" not in sorting and "the same as the message it answers" in sorting
-    assert "Never write a reply in Devanagari" in sorting
+    assert "ALWAYS in plain English" not in sorting and "in the language of the message" in sorting
+    assert "never Devanagari" in sorting
     assert "the same language as the message marked >>>" in whatsapp_compose.ANSWERED_LANGUAGE
     assert "Never translate" in whatsapp_compose.SPOKEN_LANGUAGE
     assert "never in Devanagari" in whatsapp_compose.POLISH_SYSTEM
@@ -219,7 +272,7 @@ def test_the_fake_link_used_here_behaves_like_the_channel():
 
 def test_the_dry_check_sends_nothing_even_when_auto_would(monkeypatch):
     # usertests/whatsapp.py --dry-check: the whole flow, a reply auto mode WOULD send is only reported
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         return json.dumps({"summary": "x", "items": [{"id": "m1", "category": "can_answer",
                                                       "draft_reply": "Noted, thanks", "confidence": 0.95}]})
 

@@ -1,4 +1,5 @@
-"""Screen actions (family L): what's on screen, read it out, copy its text, click a word, screenshots.
+"""Screen actions (family L): what's on screen, read it out, copy its text, click a word, screenshots; and the
+keyboard, clipboard and mouse (family B: input.type, input.keys, clipboard.copy, mouse.click, mouse.scroll).
 
 Importing this module registers them with the gate. Everything is read from the focused window
 with OCR (hands/screen.py), so it works in any app — and stays on this computer. Claude reads the window
@@ -22,7 +23,7 @@ import time
 
 from jarvis.actions.registry import Spec, register
 from jarvis.browser import look
-from jarvis.core import config, log, paths
+from jarvis.core import config, log, paths, platform
 from jarvis.hands import desktop, keymouse, screen, tools
 
 logger = log.get("screen")
@@ -184,16 +185,30 @@ register(Spec(
 
 # ---------- the screen agent's click (v1.30) ----------
 
+# F467: the only words a call's Leave / End click may have to pass inside a leave you approved
+LEAVE_WORDS = {"leave", "call", "the", "this", "just", "button", "red", "hang", "up", "icon", "phone", "meeting"}
+END_WORDS = {"end", "for", "everyone", "all"}  # … and for "end it for everyone", these too
+
+
 def point_risk(args: dict) -> str:
     """'always' for a risky label or no label at all; 'change' otherwise. Inside a share you already said yes to,
-    Chrome's own Share button is part of that share (share.start asked, naming what is shared): 'change'."""
-    from jarvis.actions import share  # here: share.py is a sibling, imported only when a click is judged
+    Chrome's own Share button is part of that share (share.start asked, naming what is shared): 'change'.
+    F467: inside a leave you approved (web.call, its countdown said it first), the call's Leave call, "Just leave
+    the call" and, for end_all only, "End the call for everyone" are part of it: 'change'. In a plain leave,
+    a click that ends it for everyone always asks."""
+    from jarvis.actions import calls, share  # here: siblings, imported only when a click is judged
 
     label = " ".join(str(args.get("label", "")).lower().split())
     if not label:
         return "always"
+    words = set(label.replace('"', "").split())
     if args.get("share") and share.STATE.get("starting") and click_risk({"text": label}) == "always" \
-            and set(label.replace('"', "").split()) <= {"share", "button", "the"}:
+            and words <= {"share", "button", "the"}:
+        return "change"
+    leaving = calls.LEAVING.get("op")
+    if args.get("call") and leaving == "leave" and words & {"everyone", "all"}:
+        return "always"  # a plain leave never ends the call for the others unasked (its words aren't risky alone)
+    if args.get("call") and leaving and words <= LEAVE_WORDS | (END_WORDS if leaving == "end_all" else set()):
         return "change"
     return click_risk({"text": label})
 
@@ -274,3 +289,126 @@ register(Spec(
           "ticket": "optional: where the picture is kept for the caller"},
     example={},  # the screen as it is now: nothing switches, the picture is dropped
 ))
+
+
+# ---------- keyboard, clipboard, mouse (family B; moved here from actions/desktop.py) ----------
+
+# D331 (F499): the screen agent picks any key, but these close, quit or reach the desktop itself: always asked
+# (counted down at "free"). It reads screenshots, and a page can put words on the screen that are meant for it.
+AGENT_ASKS = {(frozenset({"alt"}), "F4"), (frozenset({"ctrl"}), "q"), (frozenset({"ctrl"}), "w"),
+              (frozenset({"ctrl", "shift"}), "q"), (frozenset({"ctrl", "shift"}), "w"),
+              (frozenset({"ctrl", "alt"}), "Delete"), (frozenset({"ctrl", "alt"}), "BackSpace")}
+
+
+def keys_risk(args: dict) -> str:
+    """'always' for a screen agent's shortcut on AGENT_ASKS or with Super (the desktop's own keys), else 'change'.
+    A key press you or the brain asked for keeps 'change' (only the agent's own choice is judged here)."""
+    if not args.get("agent"):
+        return "change"
+    try:
+        mods, key = keymouse.parse_keys(str(args.get("keys", "")))
+    except ValueError:
+        return "change"  # it won't run anyway: press_keys refuses an unknown key
+    if "logo" in mods or key.startswith("Super"):
+        return "always"
+    return "always" if (frozenset(mods), key) in AGENT_ASKS else "change"
+
+
+def _type(args: dict) -> str:
+    """Type text into the focused app. replace=true selects everything in the field or editor first (F500: the
+    agent's code went under the editor's starter code, and the function was there twice)."""
+    if args.get("replace"):
+        keymouse.press_keys("cmd+a" if platform.system() == "macos" else "ctrl+a")
+    return keymouse.type_text(str(args.get("text", "")))
+
+
+register(Spec(
+    kind="input.type", title="Type text into the focused app", risk="change",
+    # D331: text the screen agent wrote itself (not your words) counts down first at "free", asks at the others
+    risk_of=lambda a: "loss" if a.get("written") else "change",
+    run=_type,
+    describe=lambda a: f"{'replace everything with' if a.get('replace') else 'type'} \"{_short(a.get('text', ''))}\"",
+    args={"text": "what to type", "replace": "optional: true = select everything first, then type"},
+    example={"text": "hello from Jarvis"},
+))
+
+def _press(args: dict) -> str:
+    """Press one shortcut. F497 (12-21 00:42): one Ctrl+W meant for YouTube reached another window, the brain took
+    "Pressed ctrl+w." for "YouTube is closed", and nobody could tell from the log which keys went where. The log and
+    the result now name the keys and the window in front, and the result says a key press confirms nothing."""
+    keys = str(args.get("keys", ""))
+    try:
+        front = desktop.active()
+    except (tools.Unavailable, RuntimeError):
+        front = None  # no desktop to ask (a Mac without permission, a test): the keys still go
+    where = f" in \"{front.title[:50]}\"" if front is not None else ""
+    logger.info("pressing %s%s", keys, where)  # the keys only: typed text never reaches the log
+    keymouse.press_keys(keys)
+    return (f"Pressed {keys}{where}. A key press doesn't show what it did: check the result (or use the action "
+            "made for it, e.g. browser close_tab) before saying it worked.")
+
+
+register(Spec(
+    kind="input.keys", title="Press a keyboard shortcut", risk="change", risk_of=keys_risk,
+    run=_press,
+    describe=lambda a: f"press {a.get('keys')}",
+    args={"keys": "e.g. ctrl+c, alt+tab, f5, enter"},
+    example={"keys": "shift"},  # a lone Shift press changes nothing on screen
+))
+
+
+def _restore_clipboard(_args: dict, before: str) -> None:
+    """Undo a copy: put the earlier clipboard text back."""
+    keymouse.copy(before)
+
+
+CLIPBOARD_MAX = 100_000  # characters: more is refused (a pasted book, not a copy)
+
+
+def _copy(args: dict) -> str:
+    """Put text on the PC's clipboard, at most CLIPBOARD_MAX."""
+    text = str(args.get("text", ""))
+    if len(text) > CLIPBOARD_MAX:
+        raise ValueError(f"that text is too long for the clipboard (over {CLIPBOARD_MAX:,} characters)")
+    return keymouse.copy(text)
+
+
+register(Spec(
+    kind="clipboard.copy", title="Copy text to the clipboard", risk="change",
+    run=_copy,
+    describe=lambda a: f"copy \"{_short(a.get('text', ''))}\" to the clipboard",
+    verify=lambda a, _: tools.DRY_RUN is not None or tools.wait_for(lambda: keymouse.clipboard() == a.get("text"), 1.0),
+    snapshot=lambda a: keymouse.clipboard(), undo=_restore_clipboard,
+    args={"text": "the text"},
+    example={"text": "copied by the Jarvis usertest"},
+))
+
+register(Spec(
+    kind="mouse.click", title="Click the mouse", risk="change",
+    run=lambda a: keymouse.click(str(a.get("button", "left")), _int(a.get("x")), _int(a.get("y")),
+                                 bool(a.get("double"))),
+    describe=lambda a: f"{'double-' if a.get('double') else ''}click {a.get('button', 'left')}"
+                       + (f" at {a.get('x')}, {a.get('y')}" if a.get("x") is not None else ""),
+    args={"button": "left | right | middle", "x": "screen x (optional)", "y": "screen y (optional)",
+          "double": "true for a double click"},
+    example={"button": "left"},
+))
+
+register(Spec(
+    kind="mouse.scroll", title="Scroll with the mouse wheel", risk="change",
+    run=lambda a: keymouse.scroll(str(a.get("direction", "down")), int(a.get("steps", 3))),
+    describe=lambda a: f"scroll {a.get('direction', 'down')}",
+    args={"direction": "up | down", "steps": "wheel notches (default 3)"},
+    example={"direction": "down", "steps": 1},
+))
+
+
+def _short(text) -> str:
+    """The first 40 characters of a text, for a question."""
+    text = str(text)
+    return text if len(text) <= 40 else text[:40] + "…"
+
+
+def _int(value) -> int | None:
+    """An int from an argument that may be missing or a string."""
+    return None if value in (None, "") else int(value)

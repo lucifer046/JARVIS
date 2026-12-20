@@ -29,7 +29,7 @@ class FakePc {
         'brain': {'enabled': true, 'model': 'haiku'},
         'worktime': {'enabled': true, 'limit_minutes': 180, 'profiles': ['Work'], 'study_words': ['lecture']},
         'routines': {'proactive': true},
-        'proactive': {'kinds': ['greeting', 'break'], 'break_minutes': 90},
+        'proactive': {'model': 'sonnet', 'guide': '', 'read_messages': true},
         'gesture': {'enabled': false, 'camera_index': 0},
         'companion': {'character': 'jarvis', 'size': 'medium'},
         'phone': {'enabled': true},
@@ -157,7 +157,7 @@ void main() {
     await tester.scrollUntilVisible(find.text('Male 1 · 1.00×'), -200);
     expect(find.text('Male 1 · 1.00×'), findsOneWidget);
     expect(find.text('3 h of work a day'), findsOneWidget);
-    expect(find.text('2 of 22 kinds on'), findsOneWidget);
+    expect(find.text('On · Sonnet decides'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Every setting · 3'), 200);
     expect(find.text('Task · screen pictures: ask'), findsOneWidget);
   });

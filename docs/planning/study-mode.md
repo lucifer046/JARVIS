@@ -96,6 +96,7 @@ At safety level **ask**, putting something away asks you first; at **task** (the
 
 - Your live try: restart Jarvis, say "study mode for 30 minutes", open YouTube and wait.
 - The panel's Today block and the phone don't show study mode yet (status by voice only).
-- The study push (D200) still offers a focus session; it could offer study mode instead.
+- The study push (D200) is gone since v1.47 (D325): the proactive mind sees the study goal's pace and decides
+  whether to bring it up, and may offer study mode itself.
 - Sites are not blocked when opened, only after the drift time. A blocked-sites list is possible later if the
   gentle way turns out too easy to ignore.

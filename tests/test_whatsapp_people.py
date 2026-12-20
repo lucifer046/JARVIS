@@ -60,7 +60,7 @@ def test_skip_rule_leaves_the_digest(monkeypatch):
     """A skipped person's messages are still read, but their items never reach the digest or the "needs you" list."""
     community.set_people([{"name": "Asha", "rule": "skip"}])
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         assert "Asha" in system  # the instructions say who is only context
         return json.dumps({"summary": "chat", "items": [
             {"id": "m1", "category": "needs_you", "question_for_you": "Can you pay?", "confidence": 0.9},

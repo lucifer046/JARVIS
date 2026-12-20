@@ -1,58 +1,34 @@
-"""The study push (v1.36, D200; kind `study`): Jarvis pushes you to study when today's study is behind your goal.
+"""Your study goal's pace (v1.36, D200; D325) and study mode's guard (v1.37, D203).
 
-    await study_push.nudge(conv, watch, seen, now)   # services/proactive.py's nudge, after the other kinds
     study_push.pace(studied_s, now)                  -> (expected_s, goal_s, by): where you should be by now
+    await study_push.guard(conv, seen, here, now)    # services/proactive.py's tick, every look
 
 Your goal is worktime.study_goal_minutes (120) of study a day, done by worktime.study_by (22:00); 0 = no goal. It is
 spread evenly from the later of 09:00 and your first time at the PC today, up to that time: at 15:30 with a goal of
 two hours by ten, about an hour should be done. Study is what the day watcher counts (actions/day.py: the study
-profiles, study words in a title, a lecture playing).
+profiles, study words in a title, a lecture playing). Since D325 the push itself is the mind's: it sees the goal and
+the pace in its report (services/senses.py) and decides when and how to push, and whether to offer a focus session.
+"No study today" (study.today_off, F321) is in the report too.
 
-When you are at the PC, not studying now (the window in front isn't study), not in a focus session, and BEHIND_S or
-more behind that pace, Jarvis pushes, at most every worktime.study_push_minutes (30), firmer each time:
-  "Sir, you've studied forty minutes today, and your goal is two hours by ten. Shall I start a focus session?"
-A yes starts focus mode (focus.start through the gate: do-not-disturb on, everything else held) for the rest of
-the goal, at most proactive.focus_minutes. At the goal's time, once, if it wasn't met: "It's ten, sir. Today's study
-came to forty minutes of your two hours." Like the work limit (D183's no-cheat rule), "not now" doesn't hush it for
-the day: it only waits for the next push. F321: "no study today" (study.today_off) stops it until midnight, the end
-line too. The usual manners hold: one nudge every 15 minutes, held during a call, a share or a film.
-
-Study mode (v1.37, D203) is watched here too, on the same 30-second look:
-    await study_push.guard(conv, seen, here, now)    # services/proactive.py's tick, every look
-While a session runs (actions/study_mode.py) a drift away from study is warned about several times, firmer each
+Study mode (v1.37, D203) is watched here, on the same 30-second look: a session YOU started, so it keeps its exact
+behaviour. While it runs (actions/study_mode.py) a drift away from study is warned about several times, firmer each
 time, and put away at study_mode.close_after_minutes; a break's end and the session's end are said. These lines are
-urgent (they cut through the focus session study mode starts) and keep none of the nudge manners: you asked for them.
-The first warning names the video and says how to correct it ("this is a lecture", F243).
+urgent (they cut through the focus session study mode starts). The first warning names the video and says how to
+correct it ("this is a lecture", F243).
 """
 
 import asyncio
 import json
 import random
-import time
 from datetime import datetime
 
-from jarvis.actions import day, focus, study_mode
+from jarvis.actions import day, study_mode
 from jarvis.actions.registry import Action
 from jarvis.core import config, log
-from jarvis.services import care, delivery
+from jarvis.services import delivery
 
 logger = log.get("study_push")
 DAY_FROM = 9  # the goal is spread from 09:00 (or your first time at the PC, if later)
-BEHIND_S = 15 * 60  # a quarter of an hour behind the pace before the first push
-FIRM_LEFT_S = 2 * 3600  # with less than two hours to the goal's time, the words are firmer
-LINES = {
-    "first": ["Sir, you've studied {studied} today, and your goal is {goal} by {by}. Shall I start a focus session?",
-              "You've studied {studied} today, sir. You wanted {goal} by {by}. Shall I start a focus session?"],
-    "again": ["You're still behind on study, sir: {studied} of {goal}, and it's past {now}. Shall I start a focus "
-              "session?",
-              "Sir, you have {left} of study left for today. Shall I start a focus session now?"],
-    "firm": ["Sir, it's {now} and you've studied {studied} of {goal}. No more putting it off: shall I start a focus "
-             "session now?",
-             "Time is running short, sir: {left} of study left and {until} until {by}. Shall I start a focus session?"],
-    "end": ["It's {by}, sir, the end of your study time. You studied {studied} of your {goal} goal today.",
-            "Sir, it's {by}. You studied {studied} today, less than your {goal} goal. Please try again tomorrow."],
-}
-STATE: dict = {"pushes": 0, "day": ""}  # in memory: pushes today (for firmer words), and which day that is
 # study mode's warnings, by how many came before (the third and later say when it will be put away)
 WARNINGS = {
     1: ["Sir, that's {app}, not study. Back to it, please.",
@@ -94,63 +70,6 @@ def pace(studied_s: float, now: float) -> tuple[float, float, float] | None:
         return goal_s, goal_s, end
     share = min(max((now - start) / (end - start), 0.0), 1.0)
     return goal_s * share, goal_s, end
-
-
-def due(seen: day.Seen, said_at: dict, now: float) -> tuple[str, str] | None:
-    """(which line, its words) when a push is due now; None otherwise. `said_at` is the watcher's kind -> when."""
-    today = day.today()
-    if STATE["day"] != today["date"]:
-        STATE.update(day=today["date"], pushes=0)
-    if today.get("study_off"):  # F321: "no study today": not even the end-of-day line
-        return None
-    studied = float(today.get("study") or 0)
-    found = pace(studied, now)
-    if found is None:
-        return None
-    expected, goal, end = found
-    if studied >= goal:
-        return None  # the goal is met: nothing to push
-    facts = {"studied": day.spoken(studied), "goal": day.spoken(goal), "by": care.clock_words(end),
-             "now": care.clock_words(now), "left": day.spoken(goal - studied), "until": day.spoken(end - now)}
-    if now >= end:
-        if seen.kind == "study" or day.said("study_end") or now - end > 3 * 3600:
-            return None  # still catching up (said when you stop); said once; not hours after the time
-        day.mark("study_end", now)
-        return "end", random.choice(LINES["end"]).format(**facts)
-    if seen.kind == "study" or focus.active() or expected - studied < BEHIND_S:
-        return None  # studying now, in focus, or not far enough behind
-    every = float(config.get("worktime.study_push_minutes") or 30) * 60
-    if now - said_at.get("study", 0) < every:
-        return None
-    name = "first" if not STATE["pushes"] else "firm" if end - now < FIRM_LEFT_S else "again"
-    return name, random.choice(LINES[name]).format(**facts)
-
-
-async def nudge(conv, watch, seen: day.Seen, now: float) -> bool:
-    """One push when one is due: the focus offer (yes / no) when you can answer now, else a held plain line. True
-    when something was said or asked. `watch` is proactive's Watch (last_nudge, said_at)."""
-    found = due(seen, watch.said_at, now)
-    if found is None:
-        return False
-    name, text = found
-    STATE["pushes"] += 1
-    watch.last_nudge = watch.said_at["study"] = now
-    day.LAST_SAID.update(kind="study", at=time.time())  # "not now" answers this one (and only waits, D200)
-    logger.info("study push %s: %s", name, text)
-    if name == "end":
-        await delivery.deliver(conv, delivery.Item("study", text, "normal", keep_s=3600))
-        return True
-    if await delivery.why_not(conv):
-        await delivery.deliver(conv, delivery.Item("study", text.split(" Shall I")[0].split(" No more")[0],
-                                                   "normal", keep_s=900))
-        return True
-    # focus for the rest of the goal, at least a quarter of an hour, at most a usual focus session
-    studied = float(day.today().get("study") or 0)
-    minutes = int(min(float(config.get("proactive.focus_minutes") or 45),
-                      max(15.0, (pace(studied, now)[1] - studied) / 60)))
-    action = Action("focus.start", {"minutes": minutes}, "proactive")
-    await conv.report(conv.gate.ask([action], text, "proactive", "study behind the day's goal (D200)"))
-    return True
 
 
 # ---------- study mode (v1.37, D203) ----------

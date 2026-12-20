@@ -6,7 +6,6 @@ every program (Kayra's "fake compositor + recording runner" pattern, hands.md §
 
 import asyncio
 import json
-import sys
 import time
 from datetime import datetime
 from types import SimpleNamespace
@@ -190,12 +189,10 @@ def test_claude_is_told_a_tab_is_not_a_window_and_a_remark_is_not_a_request():
     prompt = agent.system_prompt(False)
     assert "A tab is not a window" in prompt and "Act only on a request" in prompt
     window = next(t for t in claude_tools.TOOLS if t["name"] == "window")
-    # F416: the schemas are written once, when they load, for the machine they run on: ctrl+w on Linux, cmd+w on a
-    # real Mac (CI's Mac job), whatever system a test pins later
-    from jarvis.brain.claude import schemas
-
-    assert f"(keys {schemas.TAB_KEYS})" in window["description"]
-    assert schemas.TAB_KEYS == ("cmd+w" if sys.platform == "darwin" else "ctrl+w")
+    # F497: a tab is closed by the browser tool's close_tab (checked), never by a key press meant for another window
+    assert "op close_tab" in window["description"] and "ui.close" in window["description"]
+    browser_tool = next(t for t in claude_tools.TOOLS if t["name"] == "browser")
+    assert "close_tab" in browser_tool["inputSchema"]["properties"]["op"]["enum"]
 
 
 def test_a_bare_skip_is_a_media_command_only_while_a_player_is_open(monkeypatch):

@@ -92,7 +92,7 @@ def test_messages_go_in_as_untrusted_data_with_the_new_ones_marked():
     text, ids = whatsapp.messages_text(msgs, unread=1)
     lines = text.splitlines()
     assert lines[0] == "<untrusted>" and lines[-1] == "</untrusted>"
-    assert lines.index("--- new ---") == 3 and "ME: my reply" in lines[2] and ids["m3"]["id"] == "false_x_3"
+    assert lines.index("--- new ---") == 4 and "| ME → group | my reply" in lines[3] and ids["m3"]["id"] == "false_x_3"
 
 
 def test_a_broken_or_made_up_sorting_is_never_trusted():
@@ -110,20 +110,28 @@ def test_a_broken_or_made_up_sorting_is_never_trusted():
 def test_the_digest_says_mentions_first_and_counts_the_rest():
     from jarvis.services import whatsapp
 
+    setup_groups()  # the demo community, every group read only (the starting mode)
+
     def item(category, question, mentions=False):
         return {"category": category, "question": question, "reason": "", "mentions_you": mentions}
 
     groups = [{"name": "𝘌𝘷𝘦𝘯𝘵𝘴 𝘛𝘦𝘢𝘮 • 2026-27", "new": 9, "sorted": True,
                "items": [item("needs_you", "Is Friday's venue confirmed?"),
                          item("needs_you", "Rahul asked you for the list", True),
-                         item("can_answer", ""), item("fyi", ""), item("fyi", "")]},
+                         {**item("can_answer", ""), "draft": "yes, 5 pm"}, item("fyi", ""), item("fyi", "")]},
               {"name": "Tech Wing", "new": 3, "sorted": False, "items": []}]
     from jarvis.core import config
+    from jarvis.whatsapp import community
 
     said = whatsapp.digest(groups)
     assert said.startswith(f"12 new messages in 2 groups. 2 need you. {config.user_name()}, someone tagged you in "
                            "Events Team: Rahul asked you for the list.")  # D131: a tag names the owner
-    assert "I can answer 1 myself" in said and "2 are updates" in said and "I couldn't sort Tech Wing" in said
+    assert "2 are updates" in said and "I couldn't sort Tech Wing" in said
+    # F487: in a read-only group (every group starts so) nothing is offered or sent: it is named, never counted
+    assert "I can answer" not in said and "I could answer in Events Team too, but it is set to read only" in said
+    community.set_mode(groups[0]["name"], "draft")
+    said = whatsapp.digest(groups)
+    assert "I can answer 1 myself" in said and "read only" not in said
     assert whatsapp.spoken_name("𝘊𝘳𝘦𝘢𝘵𝘪𝘷𝘦 𝘊𝘰𝘳𝘦 𝘛𝘦𝘢𝘮 • 2026–27") == "Creative Core Team"
 
 
@@ -139,7 +147,7 @@ def test_check_reads_only_groups_with_news_and_never_sends(monkeypatch, caplog):
                     {events: [message(n, f"msg {n}") for n in range(1, 30)]})
     sent = []
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         sent.append(text)
         return ('{"summary": "Venue talk.", "items": [{"id": "m29", "category": "needs_you", '
                 '"question_for_you": "Confirm the venue?"}]}')
@@ -156,7 +164,7 @@ def test_check_reads_only_groups_with_news_and_never_sends(monkeypatch, caplog):
     asked = [(c, a) for c, a in link.asked if c != "me"]  # D131: "me" (the account's name) is asked once
     assert [c for c, _ in asked] == ["unread", "read"] and asked[1][1]["group"] == events
     assert asked[1][1]["count"] == 70  # unread + context, up to the setting
-    assert "--- new ---" in sent[0] and sent[0].count("[m") == 29
+    assert "\n--- new ---\n" in sent[0] and sent[0].count("[m") == 29
     assert whatsapp.LAST["groups"][0]["items"][0]["message_id"] == "false_x_29"
     # F246: the log says what kinds of items were found (why nothing was sent), with no names or text
     assert any("29 messages read (29 new), 1 items (1 needs_you)" in r.getMessage() for r in caplog.records
@@ -171,7 +179,7 @@ def test_what_did_i_miss_finds_the_group_by_spoken_words(monkeypatch):
     events = "𝘌𝘷𝘦𝘯𝘵𝘴 𝘛𝘦𝘢𝘮 • 2026-27"
     link = FakeLink({events: 0}, {events: [message(1, "hello")], "Tech Wing": [message(1, "build failed")]})
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         return '{"summary": "Nothing much: a hello.", "items": []}'
 
     monkeypatch.setattr(orchestrator, "ask_once", haiku)
@@ -311,7 +319,7 @@ def test_a_check_through_the_tool_answers_at_once_and_says_its_result_later(monk
     link = FakeLink({events: 1}, {events: [message(1, "venue?")]})
     gate = asyncio.Event()
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         await gate.wait()  # the sorting is still going when the tool has already answered
         return '{"summary": "x", "items": []}'
 
@@ -418,7 +426,7 @@ def test_hindi_messages_are_quoted_as_said_so_they_are_read_out_in_hindi():
     from jarvis.services import speaking, whatsapp_sort
 
     prompt = whatsapp_sort.system_prompt(community.load())
-    assert "don't translate its key words" in prompt and "Devanagari" in prompt
+    assert "quote a Hindi key phrase as said, in Devanagari" in prompt and "read out in Hindi" in prompt
     assert speaking.shown('Karan says "ये तो एकदम vibe है".') == 'Karan says "ye to ekdam vibe hai".'
 
 
@@ -433,7 +441,7 @@ def test_one_groups_news_asks_only_for_that_groups_row(monkeypatch):
     events = "𝘌𝘷𝘦𝘯𝘵𝘴 𝘛𝘦𝘢𝘮 • 2026-27"
     link = FakeLink({events: 1, "Tech Wing": 3}, {events: [message(1, "hello")]})
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         return '{"summary": "A hello.", "items": []}'
 
     monkeypatch.setattr(orchestrator, "ask_once", haiku)
@@ -514,7 +522,7 @@ def test_one_group_that_wont_open_doesnt_stop_the_check_and_is_left_out_for_a_wh
             raise RuntimeError(f"I couldn't make sure there's only one group named {events}")
         return await real(cmd, args, timeout, test)
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         return '{"summary": "Build talk.", "items": [{"id": "m1", "category": "fyi"}]}'
 
     link.request = refuse_events
@@ -578,7 +586,7 @@ def test_a_failed_groups_pause_ends_when_the_extension_connects_again(monkeypatc
     link = FakeLink({"Tech Wing": 1}, {"Tech Wing": [message(1, "build done")]})
     link.connections = 1
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         return '{"summary": "Build talk.", "items": []}'
 
     monkeypatch.setattr(orchestrator, "ask_once", haiku)

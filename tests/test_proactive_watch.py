@@ -1,6 +1,6 @@
-"""v1.36 parts 4-8 (D198): things running in the background, watched; Jarvis speaks only when one of them changes.
-Part 4: the coding agent supervisor (waiting too long, stuck, finished while you were busy or away). The agents, their
-files' change times and the conversation are fakes; nothing real is read, started or spoken."""
+"""v1.36 parts 4-8 (D198; D325): things running in the background, watched. Each part only NOTICES a change for the
+proactive mind (delivery.notice), which decides what to say; Jarvis's own health still speaks for itself. The
+agents, their files' change times and the conversation are fakes; nothing real is read, started or spoken."""
 
 import asyncio
 
@@ -13,6 +13,17 @@ from jarvis.services import delivery, watch_jobs
 from tests.test_delivery import Conv
 
 REAL_FAILED_UNLOCKS = watch_jobs.failed_unlocks  # taken at import, before conftest's fake replaces it in each test
+
+
+@pytest.fixture(autouse=True)
+def fresh_notices():
+    """Every test starts with nothing noticed."""
+    delivery.NOTICES.clear()
+
+
+def noticed() -> list[tuple]:
+    """(text, urgent, phone title) of what was noticed since the last call."""
+    return [(n["text"], n["urgent"], n["phone"]) for n in delivery.take_notices()]
 
 
 @pytest.fixture
@@ -35,87 +46,72 @@ def claude(status="working", waiting_for=""):
     return Agent("", "claude", status, "/home/me/Documents/Jarvis", pid=101, waiting_for=waiting_for)
 
 
-def test_an_agent_waiting_three_minutes_is_urgent_once(desk):
+def test_an_agent_waiting_is_noticed_and_urgent_after_three_minutes_once(desk):
     conv = Conv()
+    desk["agents"] = [claude("working")]
+    look(conv, 900)
     desk["agents"] = [claude("blocked", "permission")]
     look(conv, 1000)
+    assert noticed() == [("Claude Code in Jarvis is waiting for your answer", False, "")]
     look(conv, 1000 + 120)
-    assert conv.said == []  # two minutes: not yet
+    assert noticed() == []  # two minutes: not yet urgent
     look(conv, 1000 + 180)
-    assert conv.said == ["Claude Code in Jarvis has been waiting for your answer for three minutes, sir."]
+    assert noticed() == [("Claude Code in Jarvis has been waiting three minutes for your answer, sir.", True,
+                          "A coding agent needs you")]
     look(conv, 1000 + 600)
-    assert len(conv.said) == 1  # once per wait
+    assert noticed() == [] and conv.said == []  # once per wait; nothing said here
 
 
-def test_two_sessions_waiting_to_be_trusted_say_one_plain_line(desk):
-    """F230: two terminals in one folder read the same; the trust wait is said in plain English, once."""
+def test_two_sessions_waiting_to_be_trusted_are_one_notice(desk):
+    """F230: two terminals in one folder read the same; the trust wait is noticed once, in plain English."""
     conv = Conv()
     twin = Agent("", "claude", "blocked", "/home/me", pid=102, waiting_for="trust")
     desk["agents"] = [Agent("", "claude", "blocked", "/home/me", pid=101, waiting_for="trust"), twin]
     look(conv, 1000)
     look(conv, 1000 + 180)
-    assert conv.said == ["Claude Code in me has been waiting three minutes for you to trust its folder, sir."]
+    assert noticed() == [("Claude Code in me has been waiting three minutes for you to trust its folder, sir.", True,
+                          "A coding agent needs you")]
 
 
-def test_a_waiting_agent_reaches_the_phone_when_you_are_away(desk):
-    conv = Conv()
-    desk["agents"] = [claude("blocked")]
-    look(conv, 1000, away=True)
-    look(conv, 1200, away=True)
-    assert conv.said == [] and [e["title"] for e in conv.published("nudge_phone")] == ["A coding agent needs you"]
-
-
-def test_a_working_agent_with_nothing_new_for_fifteen_minutes_seems_stuck(desk):
+def test_a_working_agent_with_nothing_new_for_fifteen_minutes_is_noticed(desk):
     conv = Conv()
     desk["agents"], desk["edited"] = [claude("working")], {101: 1000.0}
     look(conv, 1000)
     look(conv, 1000 + 14 * 60)
-    assert conv.said == []
+    assert noticed() == []
     look(conv, 1000 + 15 * 60)
-    assert conv.said == ["Claude Code in Jarvis seems stuck, sir: nothing new for fifteen minutes."]
+    assert noticed() == [("Claude Code in Jarvis is working but has had no new output for fifteen minutes", False,
+                          "")]
     look(conv, 1000 + 20 * 60)
-    assert len(conv.said) == 1
+    assert noticed() == []
     desk["edited"][101] = 2300.0  # it moved again: a new stretch
     look(conv, 2300)
     look(conv, 2300 + 15 * 60)
-    assert len(conv.said) == 2
+    assert len(noticed()) == 1
 
 
-def test_finished_while_you_were_busy_is_held_with_failures_noticed(desk):
-    conv = Conv("in a call")
+def test_finished_is_noticed_with_failures_but_not_when_jarvis_follows_it(desk, monkeypatch):
+    conv = Conv()
     desk["agents"] = [claude("working")]
     look(conv, 1000)
     desk["agents"], desk["answer"] = [claude("idle")], ("run the tests", "Done. 2 tests failed in test_api.py.")
     look(conv, 1030)
-    conv.why = ""
-    asyncio.run(delivery.tick(conv, away=False))
-    assert conv.said == ["While you were in the call: Claude Code in Jarvis finished, and its answer mentions "
-                         "failures."]
-
-
-def test_finished_at_the_pc_or_followed_says_nothing(desk, monkeypatch):
-    conv = Conv()
+    assert noticed() == [("Claude Code in Jarvis finished, and its answer mentions failures", False, "")]
     desk["agents"] = [claude("working")]
-    look(conv, 1000)
-    desk["agents"] = [claude("idle")]
-    look(conv, 1030)
-    assert conv.said == [] and delivery.STATE["held"] == []  # free at the PC: you saw it
-    busy = Conv("in a call")
-    desk["agents"] = [claude("working")]
-    look(busy, 1060)
+    look(conv, 1060)
     monkeypatch.setattr(watch_jobs, "_following", lambda key: True)  # Jarvis sent the prompt: the follower says it
     desk["agents"] = [claude("idle")]
-    look(busy, 1090)
-    assert delivery.STATE["held"] == []
+    look(conv, 1090)
+    assert noticed() == []
 
 
-def test_the_supervisor_is_off_with_its_kind(desk):
-    config.set_value("proactive.kinds", ["welcome"])
+def test_the_watch_is_off_with_the_proactive_jarvis(desk):
+    config.set_value("routines.proactive", False)
     conv = Conv()
     desk["agents"] = [claude("blocked")]
     for _ in range(2):
         asyncio.run(watch_jobs.check(conv, False))
-    assert conv.said == [] and watch_jobs.AGENTS == {}
+    assert noticed() == [] and watch_jobs.AGENTS == {}
 
 
 # ---------- part 5: long jobs finished ----------
@@ -142,7 +138,7 @@ def jobs(conv, now=None):
     asyncio.run(watch_jobs.jobs_check(conv, False, now))
 
 
-def test_a_big_download_is_said_once_when_it_stops_growing(folder):
+def test_a_big_download_is_noticed_once_when_it_stops_growing(folder):
     import time
     big(folder / "old.iso")  # there before: never announced
     conv = Conv()
@@ -150,17 +146,17 @@ def test_a_big_download_is_said_once_when_it_stops_growing(folder):
     (folder / "ubuntu.iso.crdownload").write_bytes(b"x")
     big(folder / "ubuntu.iso")
     jobs(conv)
-    assert conv.said == []  # its .crdownload is still there: being written
+    assert noticed() == []  # its .crdownload is still there: being written
     (folder / "ubuntu.iso.crdownload").unlink()
     jobs(conv)
-    assert conv.said == []  # first look at its size
+    assert noticed() == []  # first look at its size
     jobs(conv, time.time())
-    assert conv.said == ["The download of ubuntu.iso finished, sir."]
+    assert noticed() == [('the download of "ubuntu.iso" finished (60 MB, in Downloads)', False, "")]
     jobs(conv)
-    assert len(conv.said) == 1
+    assert noticed() == []
 
 
-def test_small_files_and_growing_ones_are_not_said(folder):
+def test_small_files_and_growing_ones_are_not_noticed(folder):
     conv = Conv()
     jobs(conv)
     (folder / "photo.jpg").write_bytes(b"x" * 1000)
@@ -168,10 +164,10 @@ def test_small_files_and_growing_ones_are_not_said(folder):
     jobs(conv)
     big(folder / "film.mkv", mb=90)  # still growing
     jobs(conv)
-    assert conv.said == []
+    assert noticed() == []
 
 
-def test_a_sysadmin_terminal_is_said_when_its_command_ends(monkeypatch):
+def test_a_sysadmin_terminal_is_noticed_when_its_command_ends(monkeypatch):
     """actions/sysadmin.py's wrapper: bash -c 'echo "Jarvis: $0"; …' <title> <command>; its child is the command."""
     from jarvis.actions import sysadmin
     from jarvis.hands import coding_agents
@@ -185,12 +181,13 @@ def test_a_sysadmin_terminal_is_said_when_its_command_ends(monkeypatch):
     monkeypatch.setattr(coding_agents, "parent", lambda pid: 500 if pid == 501 else 1)
     conv = Conv()
     jobs(conv)
-    assert conv.said == []  # still updating
+    assert noticed() == []  # still updating
     procs.pop()  # the update ended; the terminal waits for Enter
     jobs(conv)
-    assert conv.said == ["Updating the system has finished, sir. Its terminal is still open."]
+    assert noticed() == [("Updating the system has ended; its terminal is still open (the result is shown there)",
+                          False, "")]
     jobs(conv)
-    assert len(conv.said) == 1
+    assert noticed() == []
 
 
 # ---------- part 6: battery by time ----------
@@ -215,22 +212,22 @@ def battery(conv):
     asyncio.run(watch_jobs.battery_check(conv, False))
 
 
-def test_the_minutes_left_are_said_at_thirty_and_ten(bat):
+def test_the_minutes_left_are_noticed_at_thirty_and_ten(bat):
     from jarvis.actions import routines
     assert routines.battery_drain() == (3_000_000.0, 1_000_000.0)  # three hours at this rate
     conv = Conv()
     battery(conv)
     battery(conv)
-    assert conv.said == []
+    assert noticed() == [] and round(watch_jobs.BATTERY["minutes"]) == 180  # kept for the mind's report
     bat(charge=450_000)  # 27 minutes left
     battery(conv)
     battery(conv)
-    assert conv.said == ["About twenty-five minutes of battery left at this rate, sir."]
+    assert noticed() == [("About twenty-five minutes of battery left at this rate.", False, "")]
     bat(charge=150_000)  # 9 minutes
     battery(conv)
-    assert conv.said[-1] == "About nine minutes of battery left at this rate, sir. Plug in now, please."
+    assert noticed() == [("About nine minutes of battery left at this rate, sir. Plug in now, please.", True, "")]
     battery(conv)
-    assert len(conv.said) == 2
+    assert noticed() == []
 
 
 def test_one_spike_does_not_change_the_minutes_and_plugging_in_starts_again(bat):
@@ -240,24 +237,10 @@ def test_one_spike_does_not_change_the_minutes_and_plugging_in_starts_again(bat)
         battery(conv)
     bat(charge=900_000, current=4_000_000)  # one heavy moment: 13.5 minutes if taken alone
     battery(conv)
-    assert conv.said == []  # the average is still well over thirty minutes
+    assert noticed() == []  # the average is still well over thirty minutes
     bat(status="Charging")
     battery(conv)
-    assert watch_jobs.BATTERY == {"rates": [], "said": set()}
-
-
-def test_the_percent_alert_stays_only_where_no_rate_is_known(bat, monkeypatch):
-    from collections import namedtuple
-
-    from jarvis.actions import routines
-    monkeypatch.setattr(routines, "battery", lambda: (12, True))
-    # F227: never this PC's own CPU heat or disk (a hot CPU during the test run once added a heat alert)
-    monkeypatch.setattr(routines, "cpu_hot", lambda: 50)
-    usage = namedtuple("Usage", "total used free")(100, 40, 60)
-    monkeypatch.setattr(routines.shutil, "disk_usage", lambda _path: usage)
-    assert routines.alerts({}) == []  # the rate is known: the watcher says minutes instead
-    bat(current=0)
-    assert routines.alerts({})[0].startswith("The battery is at 12 percent")
+    assert watch_jobs.BATTERY == {"rates": [], "said": set(), "minutes": None}
 
 
 # ---------- part 7: Jarvis's own health ----------
@@ -336,7 +319,7 @@ def secure(conv, away=False, now=None):
     asyncio.run(watch_jobs.security_check(conv, away, now))
 
 
-def test_a_new_usb_device_is_said_and_a_known_one_coming_back_is_not(machine):
+def test_a_new_usb_device_is_noticed_and_a_known_one_coming_back_is_not(machine):
     import shutil
     plug("ITE Device", vendor="0b05", product="19b6", folder="1-4")  # there at the first look
     plug("xHCI Host Controller", vendor="1d6b", product="0002", folder="usb1")  # a root hub: never
@@ -344,12 +327,12 @@ def test_a_new_usb_device_is_said_and_a_known_one_coming_back_is_not(machine):
     secure(conv)
     stick = plug("Ultra Fit")
     secure(conv)
-    assert conv.said == ["A new USB device was plugged in, sir: Ultra Fit."]
+    assert noticed() == [("A new USB device was plugged in, sir: Ultra Fit.", False, "")]
     shutil.rmtree(stick)
     secure(conv)
     plug("Ultra Fit", folder="2-2")  # the same stick again (same serial)
     secure(conv)
-    assert len(conv.said) == 1
+    assert noticed() == []
 
 
 def test_a_usb_device_seen_before_a_restart_is_not_new_after_it(machine):
@@ -359,13 +342,13 @@ def test_a_usb_device_seen_before_a_restart_is_not_new_after_it(machine):
     secure(conv)
     plug("Gaming Keyboard", vendor="1a2c", product="0e24", serial="")
     secure(conv)
-    assert conv.said == ["A new USB device was plugged in, sir: Gaming Keyboard."]
+    assert len(noticed()) == 1
     shutil.rmtree(watch_jobs.USB / "2-1")
     watch_jobs.SECURITY.update(usb=None)  # Jarvis restarts, then the keyboard is plugged in again
     secure(conv)
     plug("Gaming Keyboard", vendor="1a2c", product="0e24", serial="", folder="2-3")
     secure(conv)
-    assert len(conv.said) == 1
+    assert noticed() == []
 
 
 def test_a_usb_device_while_you_are_away_is_urgent_and_reaches_the_phone(machine):
@@ -373,8 +356,7 @@ def test_a_usb_device_while_you_are_away_is_urgent_and_reaches_the_phone(machine
     secure(conv, away=True)
     plug("Unknown Keyboard", vendor="1234", product="0001", serial="")
     secure(conv, away=True)
-    assert conv.said == [] and delivery.STATE["held"][0].urgency == "urgent"
-    assert [e["title"] for e in conv.published("nudge_phone")] == ["Jarvis has an alert"]
+    assert noticed() == [("A new USB device was plugged in, sir: Unknown Keyboard.", True, "Jarvis has an alert")]
 
 
 def test_failed_unlocks_while_away_are_urgent_once_per_new_try(machine, monkeypatch):
@@ -384,12 +366,13 @@ def test_failed_unlocks_while_away_are_urgent_once_per_new_try(machine, monkeypa
     secure(conv, away=True, now=1000)
     tries["n"] = 2
     secure(conv, away=True, now=1000 + 120)
-    assert delivery.STATE["held"][-1].text == "Someone tried to unlock the PC twice while you were away, sir."
+    assert noticed() == [("Someone tried to unlock the PC twice while you were away, sir.", True,
+                          "Jarvis has an alert")]
     secure(conv, away=True, now=1000 + 240)
-    assert len(delivery.STATE["held"]) == 1  # no new try: not again
+    assert noticed() == []  # no new try: not again
 
 
-def test_a_new_port_open_to_the_network_is_said_but_localhost_is_not(machine, monkeypatch):
+def test_a_new_port_open_to_the_network_is_noticed_but_localhost_is_not(machine, monkeypatch):
     monkeypatch.setattr(sysadmin, "owner", lambda inode: (4242, "python"))
     listen("0100007F", 5432, 11)  # 127.0.0.1: there before anyway
     conv = Conv()
@@ -398,7 +381,7 @@ def test_a_new_port_open_to_the_network_is_said_but_localhost_is_not(machine, mo
     listen("00000000000000000000000001000000", 5173, 13, table=1)  # ::1: a dev server
     listen("00000000", 8080, 14)  # 0.0.0.0: open to the network
     secure(conv)
-    assert conv.said == ["Something new is listening on port 8080, sir: python."]
+    assert noticed() == [("Something new is listening on port 8080: python.", False, "")]
 
 
 def test_jarvis_own_ports_are_never_said(machine, monkeypatch):
@@ -408,7 +391,7 @@ def test_jarvis_own_ports_are_never_said(machine, monkeypatch):
     secure(conv)
     listen("00000000", 8765, 21)
     secure(conv)
-    assert conv.said == []
+    assert noticed() == []
 
 
 @pytest.mark.linux_only

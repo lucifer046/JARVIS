@@ -44,6 +44,7 @@ Override: `JARVIS_HOME=/some/path` moves the whole folder (external drive, Synct
 | **Paired phones** (id, name, model, token hash, approval key, confirmed, revoked, last seen; v1.28) | `data/devices.json` (0600, D163) | who may reach Jarvis from a phone; the token itself is never stored |
 | ~~Clipboard to a phone, per phone~~ (removed D192) | `data/devices.json` | an old record's `clipboard_sync` field is ignored when it is read and dropped at the next save |
 | **The phone's inbox** (the last 50 alerts: id, time, kind, title only; v1.32) | `data/phone-inbox.json` (0600, D179) | what happened while the phone app was closed; ids keep growing across restarts |
+| **The proactive mind's memory** (its recent lines with your reactions, its own notes about you, today's look count; v1.47) | `data/mind.json` (0600, D325) | what it said and how you took it, so it doesn't repeat what you ignored; `python usertests/mind.py --notes` shows it |
 | **Phone listener certificate** (self-signed EC, 10 years) | `config/phone-cert.pem` + `config/phone-key.pem` (key 0600) | the phone pins its fingerprint; deleting them means pairing again |
 | **Files sent from a phone** before they are taken | `cache/uploads/` | `files.receive` moves each to `~/Downloads/From phone/` |
 | **Deadlines** (study tools, D161) | `memory.db` as dated `event` memories + a reminder in the timers file | the briefing and recall see them; the reminder survives a restart |

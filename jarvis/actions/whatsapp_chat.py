@@ -33,11 +33,12 @@ from jarvis.core import log
 from jarvis.whatsapp import community
 
 logger = log.get("whatsapp")
-REACTIONS = ("👍", "✅", "❤️", "😂", "🙏", "🎉")  # the only emoji Jarvis reacts with
+# the only emoji Jarvis reacts with. F490 (12-20): only ones WhatsApp's quick picker shows; ✅ and 🎉 are not in
+# it, so every reaction with them failed
+REACTIONS = ("👍", "❤️", "😂", "🙏")
 # words a person may say for one of them ("react with a thumbs up")
-EMOJI_WORDS = {"thumbs up": "👍", "like": "👍", "ok": "👍", "tick": "✅", "check": "✅", "done": "✅",
-               "heart": "❤️", "love": "❤️", "laugh": "😂", "haha": "😂", "thanks": "🙏", "pray": "🙏",
-               "folded hands": "🙏", "party": "🎉", "celebrate": "🎉", "congrats": "🎉"}
+EMOJI_WORDS = {"thumbs up": "👍", "like": "👍", "ok": "👍", "heart": "❤️", "love": "❤️", "laugh": "😂",
+               "haha": "😂", "thanks": "🙏", "pray": "🙏", "folded hands": "🙏"}
 REACT_TIMEOUT_S = 40  # open the group, find the message, open the picker, choose, wait for the reaction to show
 REACTED: list[dict] = []  # [{at, group, message, emoji, auto}] today's reactions, newest last (memory only)
 
