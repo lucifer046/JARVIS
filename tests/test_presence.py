@@ -1,5 +1,6 @@
-"""v1.36 part 20 (D198): leaving and arriving with your phone, from the home Wi-Fi. The phone's answers on the
-network, the lock state, No-lock and the conversation are fakes; nothing is pinged, locked or spoken for real."""
+"""v1.36 part 20 (D198; D325): leaving and arriving with your phone, from the home Wi-Fi (proactive.lock_on_leave).
+Coming home is noticed for the proactive mind. The phone's answers on the network, the lock state, No-lock and the
+conversation are fakes; nothing is pinged, locked or spoken for real."""
 
 import asyncio
 import json
@@ -43,7 +44,7 @@ def test_the_address_is_kept_and_tailscale_or_switched_off_is_not(phone):
         json.loads(presence._file().read_text())["abc"]["at"])}}
     presence.seen("xyz", "100.101.2.3")
     assert "xyz" not in presence.phones()
-    config.set_value("proactive.kinds", ["greeting"])
+    config.set_value("proactive.lock_on_leave", False)
     presence.seen("def", "192.168.1.40")
     assert "def" not in presence.phones()
 
@@ -99,26 +100,28 @@ def test_a_locked_pc_or_no_lock_asks_nothing(phone):
     assert conv.asked == [] and conv.submitted == []
 
 
-def test_back_home_after_an_hour_says_what_was_held(phone):
+def test_back_home_after_an_hour_is_noticed_for_the_mind(phone):
     conv = gate_conv()
+    delivery.NOTICES.clear()
     phone["answers"] = False
     look(conv, 1000)
     look(conv, 1000 + 11 * 60)
-    delivery.STATE["held"].append(delivery.Item("agents", "x", brief="Codex finished in Jarvis", at=1000 + 1800))
     phone["answers"] = True
     look(conv, 1000 + 2 * 3600)
-    assert conv.said == ["Welcome home, sir. While you were out: Codex finished in Jarvis."]
-    assert delivery.STATE["held"] == []  # the welcome back at the PC won't say it again
+    found = [n["text"] for n in delivery.take_notices() if n["kind"] == "presence"]
+    assert len(found) == 1 and found[0].startswith("the phone is back on the home Wi-Fi after")
+    assert conv.said == []  # what to say when you are back is the mind's
 
 
-def test_a_short_trip_or_nothing_held_says_nothing(phone):
+def test_a_short_trip_is_not_noticed(phone):
     conv = gate_conv()
+    delivery.NOTICES.clear()
     phone["answers"] = False
     look(conv, 1000)
     look(conv, 1000 + 11 * 60)
     phone["answers"] = True
-    look(conv, 1000 + 20 * 60)  # back after twenty minutes: no welcome home
-    assert conv.said == []
+    look(conv, 1000 + 20 * 60)  # back after twenty minutes: not home again
+    assert [n for n in delivery.take_notices() if n["kind"] == "presence"] == [] and conv.said == []
 
 
 def test_at_the_pc_or_no_address_known_nothing_is_probed(phone, monkeypatch):

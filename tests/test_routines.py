@@ -64,16 +64,6 @@ def test_the_wrapup_counts_the_day_and_keeps_it_as_a_memory():
     assert any(m["text"].startswith("On ") for m in memory.everything()["active"])
 
 
-def test_alerts_come_once_an_hour(monkeypatch):
-    monkeypatch.setattr(system, "battery", lambda: "Battery is at 9 %, discharging.")
-    monkeypatch.setattr(routines, "cpu_hot", lambda: 95)
-    state = {}
-    first = routines.alerts(state, now=1000)
-    assert "The battery is at 9 percent, sir. Please plug in the charger." in first
-    assert any("95 degrees" in t for t in first)
-    assert routines.alerts(state, now=1100) == [] and routines.alerts(state, now=1000 + 3600)
-
-
 def test_a_routine_is_due_once_a_day_after_its_time():
     config.set_value("routines.briefing_at", "07:30")
     done = {}

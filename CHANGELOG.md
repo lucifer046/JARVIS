@@ -5,7 +5,20 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 
 ## [Unreleased]
 
+## [0.1.47] - 2026-12-21
+
 ### Added
+- **Search any website**: *"search Claude on Twitter"*, *"find earbuds on Flipkart"*, any site at all. Jarvis searches
+  inside that site (never a Google search of your sentence); the first time it uses the site's own search box and
+  remembers its search address, so the next search there is one step.
+- **Close a tab by its name**: *"close YouTube"*, *"close the Gmail tab"* closes those tabs in any Chrome profile and
+  checks they are gone. *"Close the control panel"* closes Jarvis's web UI.
+- **The screen agent works in any app and can edit text**: it presses any key it needs (Backspace, Delete, Ctrl+A,
+  Ctrl+Z …), can write text itself (code into an editor, a reply), can replace everything in a box, and has up to 20
+  steps. Its own writing and its close or quit shortcuts are said first at Free (say "stop") and asked at the other
+  levels.
+- **API keys show whether they work**: a key its service refuses shows *not working* with the reason; a saved key is
+  checked at once, and **Test** checks it again.
 - **WhatsApp: Join in** (Settings › WhatsApp, a switch on each Auto group, off until you turn it on): now and then
   Jarvis takes part in a group's live conversation the way you text: a short reply or an emoji on casual talk, banter
   and general gossip, and kind, calming words when the talk is about exams, marks, health or an argument (never
@@ -66,6 +79,39 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
   "always ask" people becomes *always ask me* rules.
 
 ### Changed
+- **WhatsApp send limits**: no limit per check and none per group any more. The hourly limit stays (120 unless you
+  change it, up to 200), and at most a sixth of it goes out in any ten minutes (20 of 120), so a busy group can never
+  use the whole hour in one burst. Each reply still waits about as long as typing it takes. *At most per check* is
+  gone from Settings › WhatsApp.
+- **WhatsApp while you are busy**: in a call Jarvis keeps checking and shows what came in on the screen in group
+  names and counts only (never who wrote or what), sends your phone *"WhatsApp needs you"* when only you can answer,
+  and says the rest right after the call. In quiet hours it keeps reading in silence and sends nothing by itself.
+  The Hud page shows the call Jarvis thinks you are in.
+- **WhatsApp auto replies: more of them, at a person's pace.** By default Jarvis may now send up to 120 replies by
+  itself an hour in all (was 10), so it keeps up with busy groups (the limits per check and per group are gone, see
+  above). Each reply waits about as long as you would take to type it, so your account never sends like a machine.
+  In Settings › WhatsApp › Limits it goes up to 200 an hour. A saved setting of yours is kept: change it there.
+- **WhatsApp reads a chat like a person who knows who is talking to whom.** Jarvis now hands Claude Sonnet each group
+  as a transcript: everyone named once, and for every message who wrote it, who it's for and which message it
+  answers. Sonnet decides from a short brief instead of a long list of rules. Haiku steps in if Sonnet can't answer,
+  and you can choose Haiku (WhatsApp page, *How you text*) to use less of your Claude plan.
+- **WhatsApp asks you only about the most important messages.** In an Auto group Jarvis now sorts every message as
+  most important, important or not so important. It answers the important and not-so-important ones for you,
+  including a routine yes, a time already agreed in the chat or a small promise you'd make anyway, and replies it
+  had ready but used to hold back now go out. Only the most important ones wait for you: money, a real decision only
+  you can make, a complaint or conflict, something personal or urgent, your always-ask topics and people. Jarvis
+  tells you about those straight away instead of in the hourly round-up. Every auto limit still applies.
+- **Speaking up by itself now uses judgement, not a list of rules.** The old reminders on fixed timers (a break
+  after 90 minutes, a line after 1 AM, the welcome back, habit nudges, heat and battery lines, the study push, the
+  weekly review) are gone. Instead a Claude brain of its own (Sonnet; Haiku in Settings) watches the moment and
+  decides what is worth saying, offering or quietly doing, and mostly stays quiet. It learns from how you react
+  (*"not now"*, no answer, yes or no) and from what you write in the new **What matters to me** box. By itself it
+  only does things that can be undone; anything that could lose work is a question first, at every safety level.
+  Settings → Day → **Looking after you by itself** now has: on or off, which brain decides, what matters to you,
+  *Read the start of new messages* (on: the first line of a new message goes to Claude so it can judge it), *Read
+  errors in my terminal or editor* (off), *Lock when I leave with my phone* and *Most looks a day*. Your old
+  choices carry over: your important people become a line in *What matters to me*. The work limit, timers,
+  calendar reminders, the briefing and wrap-up, focus and study mode stay exactly as you set them.
 - **WhatsApp: choose several communities and other groups** in Settings → WhatsApp: add and remove communities, find
   each one's groups, and add groups that are in no community (listed through WhatsApp's own Groups filter, never a
   private chat). Removing asks first. The phone lists the groups under a heading per community and "Other groups".
@@ -78,8 +124,94 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 - **WhatsApp never touches a person named like one of your groups:** Jarvis checks that the chat it opened is a
   group, and closes it and says *"that chat isn't a group, so I won't touch it"* if not. If two chats in WhatsApp
   have the same name as one of your groups, it opens neither and asks you to rename one.
+- **No-lock works on a new system by itself:** on Omarchy it now turns on Omarchy's own *Stay awake* instead of
+  needing a line added by hand to your idle plugin. While it is on, the screensaver doesn't start either. A Stay
+  awake you turned on yourself is left alone, and Jarvis's turns itself off at the end even if Jarvis has stopped.
+
+- **Choose how often WhatsApp is checked from the web UI:** the *Watch my groups* card has a list beside its switch:
+  every 5, 15 or 30 minutes, or every hour (as on the phone). Turning the switch on or off keeps your choice, and
+  changing only how often starts no check right away.
+
+- **Join in talks like a member of the group:** with Join in on, Jarvis now takes part in light group chats about as
+  often as a friend reading along (up to once every half hour per group), not once every few hours. Replies it sent
+  for you no longer count as you being in the chat. With *Join-ins: Suggest first* each one is offered to you; choose
+  *Send by itself* to let it chat on its own.
 
 ### Fixed
+- WhatsApp news held during a call, the day's summary and the sent-message counts are no longer lost when Jarvis
+  restarts.
+- A WhatsApp check that finds nothing new now leaves a line in the log, so you can see the checks ran.
+- "Play the first video" right after opening YouTube on an empty workspace no longer tries Chrome's blank New Tab page.
+- "Close YouTube" is said done only when YouTube's tabs are really gone; a key press no longer counts as proof.
+- The Groq key is labelled for what it does now (hearing Hindi and Hinglish, WhatsApp voice notes), not "backup brain".
+- When a button can't be found by its words, Jarvis tries the page itself and then the screen agent before giving up.
+- **Claude's usage limit is recognised again, and Jarvis waits until it resets.** Claude's newer limit message
+  wasn't seen as a limit, so every part of Jarvis tried again each minute for an hour. Now everything waits until the
+  reset time the message gives.
+- **The proactive Jarvis no longer thinks again for every WhatsApp group message.** Busy groups woke it every minute
+  or two, spending your Claude plan on "nothing to say". Groups the WhatsApp assistant watches no longer wake it; a
+  message from a person still does.
+- **WhatsApp reactions never worked.** Every reaction failed ("I couldn't find that emoji"): Jarvis now finds WhatsApp's
+  emoji buttons, sees the reaction appear, and takes one back the way you do. It reacts with 👍 ❤️ 😂 🙏, the emojis
+  WhatsApp shows at once (✅ and 🎉 aren't there, so they are gone from the list).
+- **WhatsApp never saw emojis, so its replies had none.** WhatsApp draws emojis as small pictures, and Jarvis skipped
+  them: it learned you never use emojis, and an emoji-only message reached it empty. It now reads them, so its replies
+  can use them the way you do.
+- **WhatsApp: "I can answer 1 myself", then nothing.** A group you just added starts read only, where Jarvis sends and
+  offers nothing; the digest still counted its ready reply. Now, right after you add groups, Jarvis asks once whether
+  to reply in them by itself (*Auto* or *Keep read only*), and the digest names a read-only group instead of counting it.
+- **WhatsApp: "yeah, just go ahead" didn't send the reply offered.** Natural answers like "haan bhej do" or "go ahead
+  and send it" now send it; "later", "no", "change it…" or "send it to someone else" still send nothing.
+- **WhatsApp: a group's chat stayed open after a check.** Jarvis now closes it from the chat's menu when Escape doesn't
+  work, and closes a chat it left open before.
+- **WhatsApp: messages you opened on your phone first were never read.** A group with no unread badge whose last
+  message is newer than what Jarvis saw is read too, from where it left off.
+- **WhatsApp wished the wrong person.** Someone said they had an exam too, and Jarvis wished the person they were
+  replying to instead. A reply that names someone other than the person it answers is now offered to you, never
+  sent by itself, and people without a contact name keep one name in every check.
+- **WhatsApp: a reply Jarvis had ready for an Auto group waited for your yes.** A reply that couldn't go out at
+  first (WhatsApp couldn't open the group, or you were typing there) was only offered in the hourly round-up. Jarvis
+  now tries it again at the next check, within the same limits.
+- **WhatsApp on another workspace couldn't find some groups and read only a few messages.** Hyprland stops drawing
+  a window you can't see; the README's troubleshooting has the one-line window rule that keeps WhatsApp drawn.
+- **WhatsApp: a reaction WhatsApp couldn't add sent nothing.** When a reaction fails (WhatsApp's reaction picker
+  doesn't show that emoji), Jarvis now sends its written reply instead.
+- *"Close all the apps and shut down my computer"* closed the apps but didn't shut down (saying it without "my
+  computer" worked). It shuts down now, as it does with "restart my computer".
+- **WhatsApp joins the conversation much more:** with Join in on, Jarvis now joins most live chats, everyday council
+  chat included (it used to stay out of anything about work), and on exams and marks it is warm and motivating. A
+  join-in it has decided on is no longer thrown away for being "not sure enough", a sticker at the end of a chat no
+  longer keeps it out, and it may join every 15 minutes per group. In Auto groups it also reacts (😂 on jokes, 🎉 on
+  good news, 👍 on done updates), answers general questions and light chat, and answers a message that tags you
+  itself when it can, asking you only when the answer needs you. Its own replies no longer make it go quiet.
+- **WhatsApp is quicker:** a busy chat is checked within 2 minutes even if it never goes quiet, checks go on while
+  Jarvis is asking you about a reply, and a chat you already read on your phone is still seen. Reload the WhatsApp
+  extension in `chrome://extensions` (0.1.72).
+- **WhatsApp decides like a person, not by rules:** one model reads each group once per check and decides whether
+  to reply, react, ask you or stay quiet; the extra rules that held replies back (how sure it was, a word like
+  "exam" anywhere in the chat, a 20-minute window for joining in) are paused. With Join in on it joins any chat in the
+  group, also between others, when it judges a friend would; only politics, religion and offensive talk stay out. Auto limits: up to 60 replies an hour
+  (one a minute); after 6 in one group in an hour the rest are offered to you; a chat you typed in waits 5 minutes.
+- **WhatsApp replies the way you do:** mostly a few words ("ok", "haha", a joke back), acknowledging updates once,
+  keeping a chat with you going, reacting to photos, videos and links people share, and answering "@all" messages.
+- **WhatsApp reads every group you ticked:** a group with the same name as a group in your other community was
+  refused at every check ("two of your chats are called that"); Jarvis now tells them apart by their community.
+  Reload the WhatsApp extension in `chrome://extensions` (0.1.73).
+- **The answer reader opens where you left it:** closing it and opening it again (Super+Shift+R) shows the same
+  answer, scrolled to the same place, instead of the top of the newest answer. A new answer still shows from its top.
+- **Leaving a Meet call you host:** "leave this call" and "end it for everyone" press the right button (the one named
+  exactly *Leave call*). When Meet doesn't open its *Just leave the call / End the call for everyone* box, Jarvis
+  brings the call on screen and clicks Leave call and your choice with the real pointer, as you would, and says it
+  is done only when the call is really over. It uses the screen agent, so pictures of the screen go to Claude (it
+  asks first if your privacy setting says so).
+- **Clicking works right after installing:** the mouse permission now applies to you at once, without logging out and
+  in again (run `install.sh` once more to get it). When clicking isn't allowed, Jarvis says how to fix it.
+- **Code in an answer is shown in the reader:** when Claude wrote code in a short answer, it was neither said nor
+  shown, though Jarvis said "the code is on screen".
+- **WhatsApp leaves the chat as it found it** when a new-message popup with a close button, or a group's "Review
+  requests to join" bar, is on the page. Reload the WhatsApp extension in `chrome://extensions` (0.1.71).
+- **WhatsApp says when it can't reach Jarvis:** with its link to Chrome not set up yet (right after a fresh install),
+  Jarvis says so and where to set it up, instead of waiting without a word.
 - **"Close all the apps" closes minimized windows too**, and *"quit all the apps (on my computer)"* is the same
   instant command. While you are in a call (another app is using the microphone) it always asks yes or no, even at
   the "free" level, instead of counting down.

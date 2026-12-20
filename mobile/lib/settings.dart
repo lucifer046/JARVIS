@@ -226,8 +226,7 @@ List<(String, List<Section>)> sections(PcLink? link, Future<void> Function()? on
             (d) => BriefingSection(d)),
         Section(AppIcons.announce, 'Speaking up', (d) {
           if (d['routines.proactive'] != true) return 'Only when asked';
-          final n = (d['proactive.kinds'] as List?)?.length ?? 0;
-          return '$n of ${SpeakingUpSection.kindCount} kinds on';
+          return d['proactive.model'] == 'haiku' ? 'On · Haiku decides' : 'On · Sonnet decides';
         }, (d) => SpeakingUpSection(d)),
       ]),
       ('Connected', [

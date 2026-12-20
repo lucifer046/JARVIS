@@ -159,3 +159,22 @@ def test_the_name_is_asked_only_when_the_account_has_none(monkeypatch):
     assert firstrun._name(ask, None) and config.get("user.name") == "Rahul" and len(ask.asked) == 1
     ask = answers()
     assert firstrun._name(ask, None) and ask.asked == []  # set now: just a hello
+
+
+def test_a_closed_uinput_says_how_to_open_it(monkeypatch):
+    """F463 (12-17 22:07): after a fresh install clicks failed "no permission": install.sh had added you to `input`
+    a second before Jarvis started, and a new group only comes with the next login. The rule now also gives the
+    person at the screen access at once (uaccess), and the message says which step is missing."""
+    import grp
+    from types import SimpleNamespace
+
+    from jarvis.core import platform
+
+    script = (ROOT / "install.sh").read_text(encoding="utf-8")
+    assert 'TAG+="uaccess"' in script and 'GROUP="input"' in script
+    monkeypatch.setenv("USER", "rahul")
+    monkeypatch.setattr(grp, "getgrnam", lambda name: SimpleNamespace(gr_mem=["rahul"], gr_gid=992))
+    monkeypatch.setattr(platform.os, "getgroups", lambda: [1000, 998])
+    assert platform.uinput_fix().startswith("log out and back in once")
+    monkeypatch.setattr(grp, "getgrnam", lambda name: SimpleNamespace(gr_mem=[], gr_gid=992))
+    assert platform.uinput_fix() == "run install.sh, then log out and back in once"

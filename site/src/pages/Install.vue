@@ -96,7 +96,7 @@ claude                                           # your browser opens: sign in a
           <li>Let Chrome talk to Jarvis: click Allow (once).</li>
           <li>Load the extension: open extensions, turn on Developer mode, and drag the <code>jarvis-whatsapp</code> folder onto the page.</li>
           <li>Reload the WhatsApp tab. The checklist shows connected within a few seconds.</li>
-          <li>Choose your community and tick the groups Jarvis may read. Each group starts read only.</li>
+          <li>Choose your community and tick the groups Jarvis may read. Each group starts read only; Jarvis asks once whether to reply there by itself.</li>
         </ol>
         <p class="check"><b>Check</b> say "check my WhatsApp".</p></div>
     </li>

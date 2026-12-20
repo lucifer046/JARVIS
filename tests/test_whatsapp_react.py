@@ -5,6 +5,7 @@ Every name is made up. The extension is replaced by ReactLink; nothing touches W
 
 import asyncio
 import json
+import logging
 import time
 
 import pytest
@@ -59,7 +60,7 @@ def go(steps):
 def test_the_spec_is_registered_with_an_undo():
     spec = registry.get("whatsapp.react")
     assert spec.risk == "floor" and spec.undo is not None
-    assert whatsapp_chat.REACTIONS == ("👍", "✅", "❤️", "😂", "🙏", "🎉")
+    assert whatsapp_chat.REACTIONS == ("👍", "❤️", "😂", "🙏")  # F490: the quick picker's only
 
 
 def test_react_refuses_an_emoji_not_in_the_list():
@@ -104,18 +105,21 @@ def test_an_auto_reaction_follows_every_auto_limit_except_length():
     assert whatsapp_chat.auto_refusal(react_args()) == ""
     assert whatsapp_chat.react_risk(react_args()) == "change"
     old = time.strftime("%H:%M, %d/%m/%Y", time.localtime(time.time() - 7 * 3600))
-    refused = {"age": react_args(message_time=old), "confidence": react_args(confidence=0.5),
-               "topic": react_args(message_text="The exam marks are out"), "not auto": react_args(group="Tech Wing")}
+    refused = {"age": react_args(message_time=old), "not auto": react_args(group="Tech Wing")}
     for why, args in refused.items():
         assert whatsapp_chat.auto_refusal(args), why
         assert whatsapp_chat.react_risk(args) == "floor", why
+    # D324: paused, the sorter decides these (how sure it is, and the always-ask topics)
+    assert whatsapp_chat.auto_refusal(react_args(confidence=0.5)) == ""
+    assert whatsapp_chat.auto_refusal(react_args(message_text="The exam marks are out")) == ""
     settings = community.load()
     settings["people"] = [{"name": "asha", "rule": "ask"}]
     community.save(settings)
     assert "that person" in whatsapp_chat.auto_refusal(react_args())
     settings["people"] = []
     community.save(settings)
-    whatsapp_chat.REACTED.extend({"at": time.time(), "auto": True} for _ in range(10))
+    per_hour = community.load()["limits"]["per_hour"]
+    whatsapp_chat.REACTED.extend({"at": time.time(), "auto": True} for _ in range(per_hour))
     assert "per hour" in whatsapp_chat.auto_refusal(react_args())
     # a person asking by voice is never "auto": it always asks
     assert whatsapp_chat.react_risk(react_args(auto=False)) == "floor"
@@ -141,7 +145,8 @@ def test_auto_acknowledgement_goes_out_as_a_reaction():
     report says so; an item whose limit is not met stays untouched."""
     community.set_mode(EVENTS, "auto")
     thanks = {**sorted_item(1, "can_answer", "Asha", "Thanks!", text="Thanks, noted"), "react": "👍"}
-    late = {**sorted_item(2, "can_answer", "Ravi", "Welcome!", text="Thanks"), "react": "🙏", "confidence": 0.3}
+    old = time.strftime("%H:%M, %d/%m/%Y", time.localtime(time.time() - 7 * 3600))  # past max_age_hours (6)
+    late = {**sorted_item(2, "can_answer", "Ravi", "Welcome!", text="Thanks", when=old), "react": "🙏"}
     groups = [{"name": EVENTS, "items": [thanks, late]}]
 
     async def steps(conv, link):
@@ -187,7 +192,7 @@ def test_react_by_voice_finds_the_message_like_a_reply():
         text, failed = await whatsapp_direct.react(conv, {"to": "asha", "emoji": "thumbs up"}, groups, "claude")
         assert not failed and "eact with 👍" in text
         text, failed = await whatsapp_direct.react(conv, {"to": "asha", "emoji": "🔥"}, groups, "claude")
-        assert failed and "👍, ✅" in text
+        assert failed and "👍, ❤️" in text
         text, failed = await whatsapp_direct.react(conv, {"group": "events", "emoji": "👍"}, groups, "claude")
         assert failed and "Who wrote the message" in text
 
@@ -225,3 +230,40 @@ def test_a_reaction_item_in_a_draft_group_is_offered_as_its_draft_and_not_counte
         assert "I can answer 2 myself" in whatsapp_sort.digest(groups)
 
     go(steps)
+
+
+class PickerLink(ReactLink):
+    """The extension when WhatsApp's quick picker hasn't the emoji (F480): a reaction fails, a send works."""
+
+    async def request(self, cmd, args=None, timeout=0, test=False):
+        if cmd == "react":
+            self.asked.append((cmd, dict(args or {})))
+            raise RuntimeError("I couldn't find that emoji in WhatsApp's reaction picker")
+        return await super().request(cmd, args, timeout, test)
+
+
+def test_a_failed_reaction_sends_the_written_reply_instead(caplog):
+    """F480: the reaction fails in WhatsApp, so the item's written reply goes as a send and the report quotes it;
+    an item with a reaction only says the failure; one with nothing to send is logged, not skipped in silence (F481)."""
+    community.set_mode(EVENTS, "auto")
+    both = {**sorted_item(1, "can_answer", "Asha", "Congrats!", text="We won the quiz"), "react": "❤️"}
+    only = {**sorted_item(2, "can_answer", "Ravi", text="haha"), "react": "😂"}
+    nothing = sorted_item(3, "can_answer", "Meera", "", text="hello")
+    groups = [{"name": EVENTS, "items": [both, only, nothing]}]
+
+    async def body():
+        conv, link, said = Conv(), PickerLink(), []
+        wa_actions.use(link, asyncio.get_running_loop())
+
+        async def say(line):
+            said.append(line)
+
+        assert await whatsapp_auto.run(conv, groups, say) == 1
+        assert [cmd for cmd, _ in link.asked] == ["react", "send", "react"], link.asked
+        assert both["sent"] and not only.get("sent") and not nothing.get("sent")
+        assert "I couldn't find that emoji" in said[0] and len(said) == 2, said
+        assert said[-1] == 'I replied to Asha in Events Team: "Congrats!". Say undo that to take the last one back.'
+
+    with caplog.at_level(logging.INFO, logger="jarvis.whatsapp"):
+        asyncio.run(body())
+    assert "❤️ reaction failed" in caplog.text and "no reply was written" in caplog.text, caplog.text

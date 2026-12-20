@@ -128,15 +128,22 @@ method call time=5.0 sender=:1.9 -> destination=:1.1 path=/org/freedesktop/Notif
 '''
 
 
-def test_notifications_keep_only_app_and_sender_of_messaging_apps():
-    """Jarvis's own and non-messaging notifications are skipped; a Chrome notification is named by its website;
-    the message text itself is never kept."""
+def test_notifications_keep_only_messaging_apps_and_the_text_only_when_allowed():
+    """Jarvis's own and non-messaging notifications are skipped; a Chrome notification is named by its website. A
+    text of several lines is joined. D325: the start of the message is kept (in memory) for the proactive mind only
+    with proactive.read_messages on."""
+    from jarvis.core import config
     inbox.NOTES.clear()
-    assert list(inbox.parse(DBUS.splitlines(keepends=True)))[0] == ("Telegram Desktop", "Ana", "first line")
+    assert list(inbox.parse(DBUS.splitlines(keepends=True)))[0] == ("Telegram Desktop", "Ana",
+                                                                     "first line\nsecond line")
+    config.set_value("proactive.read_messages", True)
     inbox._read(SimpleNamespace(stdout=DBUS.splitlines(keepends=True)))
-    assert [(n["app"], n["who"]) for n in inbox.NOTES] == [("Telegram", "Ana"), ("Discord", "Ravi")]
-    # v1.36 part 3 (D198): plus whether it held an urgent word, a yes / no only: the text is still never kept
-    assert all(set(n) == {"at", "app", "who", "urgent"} and isinstance(n["urgent"], bool) for n in inbox.NOTES)
+    assert [(n["app"], n["who"], n["text"]) for n in inbox.NOTES] == [("Telegram", "Ana", "first line second line"),
+                                                                      ("Discord", "Ravi", "")]
+    inbox.NOTES.clear()
+    config.set_value("proactive.read_messages", False)
+    inbox._read(SimpleNamespace(stdout=DBUS.splitlines(keepends=True)))
+    assert all(set(n) == {"at", "app", "who", "text"} and n["text"] == "" for n in inbox.NOTES)
 
 
 def fake_chrome(monkeypatch, title):

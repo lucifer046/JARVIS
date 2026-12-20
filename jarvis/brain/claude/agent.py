@@ -17,6 +17,10 @@ It gets a different ending to the prompt: a short spoken answer, then the full w
 FULL_MARK line, which Jarvis shows on screen instead of reading aloud. A request may carry one
 picture (the focused window, only after you said yes to sending it).
 
+The proactive mind (D325): a fourth process (`Claude(mind=True)`, model proactive.model) that gets a report of the
+situation every few minutes and decides what to say, offer or do; its tool calls reach the daemon with the origin
+"proactive" (the MCP server's --origin), so the gate and services/mind.py treat them as Jarvis's own idea.
+
 The coding desk (v1.34, D182): a third, separate process (`Claude(coding=True)`) for coding-agent requests that
 need thinking. Its own short prompt (prompts.coding_prompt), ONLY the coding_agent tool, and a larger context
 (CODING_ROLLOVER_TOKENS): it holds only what was asked of the agents and what they answered, so Jarvis's everyday
@@ -33,11 +37,12 @@ import base64
 import contextlib
 import json
 import os
+import re
 import sys
 import time
 from collections import deque
 
-from jarvis.brain.claude.prompts import coding_prompt, system_prompt
+from jarvis.brain.claude.prompts import coding_prompt, mind_prompt, system_prompt
 from jarvis.core import config, log, paths
 from jarvis.hands import tools as hand_tools
 
@@ -48,10 +53,24 @@ ROLLOVER_TOKENS = 25_000  # D53: a small context keeps turns fast and light on y
 # exchange), so this lasts weeks. Kept well under Haiku's window so a turn never fails for size
 CODING_ROLLOVER_TOKENS = 100_000
 CODING_TOOLS = ("coding_agent",)  # the only tool the coding process gets (mcp_server allow-list)
+# D325: the proactive mind's tools: the voice brain's, without typing, clicking, screen sharing, its own voice and the
+# hand-over to Sonnet. services/mind.py checks each call again (what it may do without asking, what it never does)
+MIND_TOOLS = ("apps", "window", "workspace", "screen", "media", "sound", "display", "connectivity", "power", "timer",
+              "computer_info", "notify", "shell", "find_action", "run_action", "whatsapp", "browser", "routine",
+              "memory", "web", "coding_agent")
+# the mind's conversation holds its reports and decisions (~2 k tokens a look): a fresh start after about 25 looks
+MIND_ROLLOVER_TOKENS = 60_000
 CARRY_EXCHANGES = 3  # exchanges carried into a fresh process after a rollover or an idle close (F310)
 CARRY_WITHIN_S = 3600  # F310: after an idle close, the last exchanges still lead a question asked within an hour
 INTERRUPT_GRACE_S = 2.0  # after asking Claude to stop, kill the process if it hasn't within this
 LIMIT_WORDS = ("usage limit", "rate limit", "limit reached", "quota", "too many requests")
+# F491 (12-19): the CLI now says "You've hit your 5-hour limit · resets 11:30pm (Asia/Kolkata)", none of the words above
+LIMIT_SAID = re.compile(r"\bhit your\b.*\blimit\b|\blimit\b.*\bresets?\b", re.IGNORECASE)
+
+
+def is_limit(message: str) -> bool:
+    """Does the CLI's error say your plan's usage limit was reached (in its old or its new wording)?"""
+    return any(word in message.lower() for word in LIMIT_WORDS) or bool(LIMIT_SAID.search(message))
 
 
 class BrainError(RuntimeError):
@@ -68,10 +87,10 @@ class BrainError(RuntimeError):
 class Claude:
     """One warm claude process and its conversation. One request at a time."""
 
-    def __init__(self, hard: bool = False, coding: bool = False):
-        """hard=True: the Sonnet process (T3); coding=True: the coding desk (D182). Nothing starts until warm()
-        or ask()."""
-        self.hard, self.coding = hard, coding
+    def __init__(self, hard: bool = False, coding: bool = False, mind: bool = False):
+        """hard=True: the Sonnet process (T3); coding=True: the coding desk (D182); mind=True: the proactive mind
+        (D325). Nothing starts until warm() or ask()."""
+        self.hard, self.coding, self.mind = hard, coding, mind
         self.proc: asyncio.subprocess.Process | None = None
         self.lock = asyncio.Lock()
         self.last_used = 0.0
@@ -87,18 +106,23 @@ class Claude:
 
     def command(self) -> list[str]:
         """The claude command line (brain.md §2 flags; D51)."""
-        only = list(CODING_TOOLS) if self.coding else []  # the coding desk sees only its own tool
-        mcp = {"mcpServers": {"jarvis": {"command": sys.executable,
-                                         "args": ["-m", "jarvis.brain.claude.mcp_server", *only]}}}
+        # the coding desk sees only its own tool, the mind its own set (D325)
+        only = list(CODING_TOOLS) if self.coding else list(MIND_TOOLS) if self.mind else []
+        origin = ["--origin=proactive"] if self.mind else []  # its calls reach the daemon as "proactive" (mcp_server)
+        server = {"command": sys.executable, "args": ["-m", "jarvis.brain.claude.mcp_server", *origin, *only]}
+        prompt = mind_prompt() if self.mind else coding_prompt() if self.coding else system_prompt(self.hard)
         return [*CLAUDE, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                 "--include-partial-messages", "--model", self.model(),
                 "--effort", self.base_effort(),
-                "--system-prompt", coding_prompt() if self.coding else system_prompt(self.hard),
-                "--tools", "", "--mcp-config", json.dumps(mcp), "--strict-mcp-config",
+                "--system-prompt", prompt,
+                "--tools", "", "--mcp-config", json.dumps({"mcpServers": {"jarvis": server}}), "--strict-mcp-config",
                 "--allowedTools", "mcp__jarvis", "--setting-sources", "local", "--no-session-persistence"]
 
     def base_effort(self) -> str:
-        """The effort the process starts with: the owner's setting (Sonnet's is the one for questions, D226)."""
+        """The effort the process starts with: the owner's setting (Sonnet's is the one for questions, D226). The mind
+        thinks a moment longer than a quick answer (D325: it decides what is worth your attention)."""
+        if self.mind:
+            return "medium"
         return str(config.get("brain.question_effort" if self.hard else "brain.effort"))
 
     def _set_effort(self, wanted: str) -> None:
@@ -114,7 +138,10 @@ class Claude:
         self.effort = wanted
 
     def model(self) -> str:
-        """The model name for the command line: sonnet for the T3 process, else the brain.model setting."""
+        """The model name for the command line: sonnet for the T3 process, proactive.model for the mind, else the
+        brain.model setting."""
+        if self.mind:
+            return "haiku" if config.get("proactive.model") == "haiku" else "sonnet"
         return "sonnet" if self.hard else str(config.get("brain.model"))
 
     @property
@@ -172,7 +199,8 @@ class Claude:
         async with self.lock:
             if self.carry and time.monotonic() - self.last_used > CARRY_WITHIN_S:
                 self.carry = ""  # F310: an hour after an idle close it's a new conversation (checked before a start)
-            if self.context_tokens > (CODING_ROLLOVER_TOKENS if self.coding else ROLLOVER_TOKENS):
+            limit = CODING_ROLLOVER_TOKENS if self.coding else MIND_ROLLOVER_TOKENS if self.mind else ROLLOVER_TOKENS
+            if self.context_tokens > limit:
                 # D53: fresh process, last exchanges carried over (the coding desk also has agents.json)
                 self.keep_recent()
                 await self.close("rollover (long conversation)")
@@ -245,7 +273,7 @@ class Claude:
                     return
                 if event.get("is_error"):
                     message = str(event.get("result") or event.get("errors") or "unknown error")
-                    raise BrainError(message[:300], limited=any(w in message.lower() for w in LIMIT_WORDS))
+                    raise BrainError(message[:300], limited=is_limit(message))
                 yield ("done", {"turns": event.get("num_turns"), "api_ms": event.get("duration_api_ms")})
                 return
 
@@ -360,7 +388,7 @@ async def oneshot(system: str, text: str, model: str = "haiku", timeout: float =
                 elif event.get("type") == "result":
                     if event.get("is_error"):
                         message = str(event.get("result") or event.get("errors") or "unknown error")
-                        raise BrainError(message[:300], limited=any(w in message.lower() for w in LIMIT_WORDS))
+                        raise BrainError(message[:300], limited=is_limit(message))
                     result = str(event.get("result") or "")
                     break
     except TimeoutError as error:
@@ -429,7 +457,7 @@ class Vision:
                     if event.get("type") == "result":
                         if event.get("is_error"):
                             message = str(event.get("result") or event.get("errors") or "unknown error")
-                            raise BrainError(message[:300], limited=any(w in message.lower() for w in LIMIT_WORDS))
+                            raise BrainError(message[:300], limited=is_limit(message))
                         return str(event.get("result") or "")
         except TimeoutError as error:
             await self.close()  # a stuck process is not reused

@@ -9,16 +9,18 @@ kernel already has the answer; only "what's using my CPU" asks `ps`.
 Power: shutdown / restart / sleep ask first, or are said first at safety level free (actions/system.py, D129). Kayra's
 power-target rule lives in the brain rules: "shut down" alone is never taken to mean the computer.
 
-No-lock mode (D188): system.set_no_lock(True) keeps the PC from locking by itself or sleeping for a few hours, so
-Jarvis can still work while you are away; the screensaver keeps running (desktop.wake_screen closes it when Jarvis
-needs the screen). Both of its parts end by themselves at the set time, even if Jarvis stops.
+No-lock mode (D188, D321): system.set_no_lock(True) keeps the PC from locking by itself or sleeping for a few hours,
+so Jarvis can still work while you are away. On Omarchy it turns on Omarchy's own Stay awake (no screensaver, no
+automatic lock), so it needs nothing set up by hand on a new system. Every part ends by itself at the set time.
 
 On a Mac (P3) Wi-Fi, Bluetooth, power, No-lock's block and the machine's numbers come from hands/macos_system.py
 (`_mac()` below), in the same words; power profiles and the CPU temperature say unavailable there.
 """
 
+import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -114,21 +116,27 @@ def power(op: str) -> str:
     return words
 
 
-# ---------- No-lock mode (D188) ----------
-# Two parts, and both end by themselves at the set time, so a crash or a forgotten switch never leaves the PC open:
-# 1. a flag file in the runtime folder. The desktop's idle plugin (~/.config/omarchy/plugins/alex.idle) reads it
-#    before its automatic lock and skips the lock while line 1 (the end, epoch seconds) is in the future.
-#    Line 2 is the process id of the sleep block, so a restarted Jarvis can still end it.
+# ---------- No-lock mode (D188, D321) ----------
+# Three parts, and all end by themselves at the set time, so a crash or a forgotten switch never leaves the PC open:
+# 1. a flag file in the runtime folder: line 1 the end (epoch seconds), line 2 the process id of the sleep block, so
+#    a restarted Jarvis can still end it. Jarvis's own presence and the phone read it.
 # 2. a sleep block: `systemd-inhibit … sleep <seconds>`. Omarchy locks the screen before every suspend, so a PC that
 #    sleeps wakes up locked; while the block runs the PC can't sleep and closing the lid does nothing.
+# 3. D321 (owner, 2026-12-17): on Omarchy, its own Stay awake switch (`omarchy-toggle-idle`): no screensaver and no
+#    automatic lock. It used to be one guard line put by hand into the desktop's idle plugin, which a new system
+#    (or a plugin cloned again) didn't have. Turned on only when you hadn't turned it on yourself, and turned off by
+#    a systemd timer of its own at the end (it outlives Jarvis); a marker in ~/.jarvis says Jarvis turned it on, so
+#    a reboot in between is caught when Jarvis starts again (end_stay_awake_if_over).
 
 NO_LOCK_WHO = "Jarvis No-lock"  # how the sleep block names itself (`systemd-inhibit --list` shows it)
+STAY_AWAKE = "omarchy-toggle-idle"  # Omarchy's Stay awake switch: stay-awake | allow-idle | status
+END_UNIT = "jarvis-no-lock-end"  # D321: the systemd timer that turns Stay awake off at the end
 LAUNCH = subprocess.Popen  # tests replace it: they never start a real sleep block
 _BLOCK: dict = {"proc": None}  # the block this Jarvis started (waited for when ended, so it leaves no zombie)
 
 
 def no_lock_file() -> Path:
-    """The flag the idle plugin reads: $XDG_RUNTIME_DIR/jarvis/no-lock (wiped at logout)."""
+    """No-lock's flag: $XDG_RUNTIME_DIR/jarvis/no-lock (wiped at logout)."""
     return paths.runtime_dir() / "no-lock"
 
 
@@ -155,20 +163,24 @@ def set_no_lock(on: bool, hours: float = 4) -> float:
     if tools.DRY_RUN is not None:
         tools.DRY_RUN.append(f"no-lock {'on for ' + format(hours, 'g') + ' h' if on else 'off'}: "
                              f"{'write' if on else 'remove'} {no_lock_file()}, "
-                             f"{'start' if on else 'end'} the systemd-inhibit sleep block")
+                             f"{'start' if on else 'end'} the systemd-inhibit sleep block and Stay awake")
         return 0.0
-    # 1. end what runs now: the old sleep block and the flag, then the old end reminder
+    # 1. end what runs now: the old sleep block, Stay awake and the flag, then the old end reminder
     old = no_lock_until()
     _end_sleep_block()
+    _end_stay_awake()
     no_lock_file().unlink(missing_ok=True)
     if old:
         _reminder(lambda: timers.cancel(due=old))
     if not on:
         return 0.0
-    # 2. the sleep block, which ends by itself after `seconds` (sleep is its child; killed as one group). A Mac's is
-    # caffeinate (P3): no idle sleep of the computer or the screen, for `seconds`
     seconds = max(60, round(float(hours) * 3600))
     mac = _mac()
+    # 2. D321: Omarchy's Stay awake first, so a failure leaves nothing half on
+    if not mac and tools.have(STAY_AWAKE):
+        _start_stay_awake(seconds)
+    # 3. the sleep block, which ends by itself after `seconds` (sleep is its child; killed as one group). A Mac's is
+    # caffeinate (P3): no idle sleep of the computer or the screen, for `seconds`
     command = mac.no_lock_command(seconds) if mac else [
         "systemd-inhibit", "--what=sleep:handle-lid-switch", f"--who={NO_LOCK_WHO}",
         "--why=Jarvis works while you are away", "--mode=block", "sleep", str(seconds)]
@@ -177,13 +189,62 @@ def set_no_lock(on: bool, hours: float = 4) -> float:
     block = LAUNCH(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                    start_new_session=True)
     _BLOCK["proc"] = block
-    # 3. the flag, then the reminder at the same moment (a whole second, so the reminder can be found again by it)
+    # 4. the flag, then the reminder at the same moment (a whole second, so the reminder can be found again by it)
     until = float(int(time.time()) + seconds)
     no_lock_file().parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     no_lock_file().write_text(f"{int(until)}\n{block.pid}\n")
     _reminder(lambda: timers.add(until, "No-lock mode is over: your PC locks and sleeps normally again"))
     log.get("hands").info("no-lock on until %s", datetime.fromtimestamp(until).strftime("%H:%M"))
     return until
+
+
+def _awake_marker() -> Path:
+    """D321: present while Jarvis (not you) has Omarchy's Stay awake on; holds No-lock's end (epoch seconds). In
+    ~/.jarvis, not the runtime folder, so it survives a logout or a reboot in the middle."""
+    return paths.folder("data") / "no-lock-awake"
+
+
+def _start_stay_awake(seconds: int) -> None:
+    """D321: turn Omarchy's Stay awake on for No-lock, unless you have it on already (then it is yours and left
+    alone), and set a systemd timer of its own that turns it off at the end, even if Jarvis has stopped."""
+    try:
+        if json.loads(tools.read([STAY_AWAKE, "status"]) or "{}").get("enabled"):
+            return  # your own Stay awake: never turned off by Jarvis
+    except ValueError:
+        pass  # an answer that isn't JSON: treat it as off
+    tools.change([STAY_AWAKE, "stay-awake"])
+    marker = _awake_marker()
+    marker.write_text(f"{int(time.time()) + seconds}\n")
+    try:  # the timer runs outside Jarvis's service, so stopping Jarvis doesn't stop it
+        tools.change(["systemd-run", "--user", f"--unit={END_UNIT}", f"--on-active={seconds}", "--collect",
+                      "--quiet", "sh", "-c", f"{STAY_AWAKE} allow-idle >/dev/null; rm -f {shlex.quote(str(marker))}"])
+    except (tools.Unavailable, RuntimeError) as error:  # end_stay_awake_if_over still ends it at Jarvis's next start
+        log.get("hands").warning("no-lock: Stay awake has no end timer: %s", error)
+
+
+def _end_stay_awake() -> None:
+    """D321: turn Stay awake off now, if Jarvis turned it on (the marker says so), and drop its end timer."""
+    if not _awake_marker().exists():
+        return
+    try:
+        tools.change(["systemctl", "--user", "stop", f"{END_UNIT}.timer"])
+    except (tools.Unavailable, RuntimeError):
+        pass  # already fired or never set
+    tools.change([STAY_AWAKE, "allow-idle"])
+    _awake_marker().unlink(missing_ok=True)
+
+
+def end_stay_awake_if_over() -> bool:
+    """At Jarvis's start: a Stay awake Jarvis turned on whose time has passed (its timer was lost to a reboot) is
+    turned off. True when it was."""
+    try:
+        until = float(_awake_marker().read_text().split()[0])
+    except (OSError, IndexError, ValueError):
+        return False
+    if until > time.time() or not tools.have(STAY_AWAKE):
+        return False
+    _end_stay_awake()
+    return True
 
 
 def _reminder(change) -> None:

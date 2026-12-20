@@ -148,8 +148,27 @@ def test_the_reader_key_toggles_the_quickshell_reader_and_an_answer_only_opens(m
     assert [(e["event"], e["toggle"]) for e in sent] == [("reader_show", True), ("reader_show", False)]
     shell = Path(__file__).parent.parent / "ui" / "quickshell"
     qml = (shell / "Reader.qml").read_text()
-    assert "function onReaderShow(toggle) { if (toggle && reader.open) reader.hide(); else reader.show() }" in qml
+    assert "function onReaderShow(toggle) { if (toggle && reader.open) reader.hide(); else reader.show(toggle) }" in qml
     assert "readerShow(!!e.toggle)" in (shell / "JarvisLink.qml").read_text()
+
+
+def test_the_quickshell_reader_opens_again_where_you_left_it():
+    """F468 (the owner, 12-18): closing the Quickshell reader and opening it again always showed the top of the newest
+    answer. The reader key now opens the same answer scrolled where it was; a new answer or "show the answer" keeps
+    your place only when the newest is the answer you were reading. When newer answers came meanwhile (the answer's
+    file is no longer the one asked for), the newest shows from the top."""
+    qml = (Path(__file__).parent.parent / "ui" / "quickshell" / "Reader.qml").read_text(encoding="utf-8")
+    show = qml.split("function show(toggle) {")[1].split("function hide()")[0]
+    assert "if (wasOpen || !page.name) load(0)" in show  # the first page, or already open: the newest, from the top
+    assert "else if (toggle) load(index, true, null, page.name)" in show  # the key: the same answer, same scroll
+    assert "else load(0, index === 0, null, page.name)" in show  # a new answer: your place only on the same one
+    load = qml.split("function load(at, keep, then, was) {")[1].split("function show(")[0]
+    assert "var moved = !!was && result.name !== was" in load
+    assert "if (moved && result.index !== 0) { load(0); return }" in load
+    assert "if (!keep || moved) flick.jump(0)" in load
+    # nothing resets the scroll on closing: the Flickable keeps its place while the reader is hidden
+    hide = qml.split("function hide() {")[1].split("Connections {")[0]
+    assert "jump(" not in hide and "contentY" not in hide
 
 
 def test_the_reader_key_closes_an_open_web_reader_and_opens_a_closed_one(monkeypatch):

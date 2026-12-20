@@ -2,12 +2,13 @@
 
 Claude (or a backup brain) drives the page with these, one step at a time, through the gate:
     browser.click   {target | mark | x,y}    L2 item number or label words from browser.read elements, L3 box or point
-    browser.type    {target | mark, text, submit?}   the user's own words; never into password/card/code fields
-    browser.key     {key}                    Enter, Escape, Tab, arrows
+    browser.type    {target | mark, text, submit?}   their words or the brain's writing; never password/card/code fields
+    browser.key     {key}                    any key or shortcut on the page (Enter, Delete, Ctrl+A …; D331)
     browser.scroll  {direction}              up / down one screen
     browser.back    {}                       the previous page
     browser.look    {}                       L3: a screenshot with numbered boxes (the picture goes to Claude)
     browser.result  {n}                      open the n-th result of a results page (fast path for ordinals)
+    browser.close_tab {target, all?}         close tabs by site or title words, any profile, checked (F497)
 
 The anti-stuck rules (browser.md §2.1) live here, so no brain can loop:
 - a step budget per task (L2 15 steps, L3 6 looks), after which Jarvis says what it tried;
@@ -24,7 +25,7 @@ import time
 from jarvis.actions import browser
 from jarvis.actions.registry import Spec, register
 from jarvis.actions.screen import RISKY
-from jarvis.browser import act, look, obu, page, skills
+from jarvis.browser import act, look, obu, page, sites, skills
 from jarvis.browser import share as tab_lane  # claiming / releasing a user's tab lives with screen sharing
 from jarvis.core import config, paths
 
@@ -237,12 +238,29 @@ def _look(_args: dict) -> str:
     return f"{look.describe(shot)}\n[image: {path}]"
 
 
+FRESH_TAB_S = 90  # a page Jarvis opened this recently is what "the first result" is about (F494)
+CHROME_OWN = ("chrome://", "chrome-untrusted://", "about:", "edge://", "brave://")  # pages with no results to open
+
+
 def _results_tab() -> tuple[str, int, bool]:
-    """(profile, tab, claimed) for "open the first result": the tab in front of Chrome, yours too (F41: a YouTube
-    tab you opened by hand), else Jarvis's tab. claimed = it is yours and must be given back afterwards."""
+    """(profile, tab, claimed) for "open the first result". claimed = it is yours and must be given back afterwards.
+    1. the page Jarvis opened in the last 90 s (F494, 12-21 00:41: YouTube was opened on an empty workspace, Chrome's
+       new window showed its New Tab page in front, and "play the first video" tried that blank page);
+    2. else the tab in front of Chrome, yours too (F41: a YouTube tab you opened by hand), never one of Chrome's own
+       pages (chrome://newtab can't be read or claimed);
+    3. else Jarvis's tab."""
+    profile, tab, opened = browser.CURRENT["profile"], browser.CURRENT["tab"], browser.CURRENT.get("at") or 0.0
+    if profile and tab and time.monotonic() - opened < FRESH_TAB_S:
+        try:
+            if tab in {t.get("id") for t in obu.session_tabs(profile)}:  # still open (you may have closed it)
+                return profile, tab, False
+        except obu.Unavailable:
+            pass
     try:
-        profile, tab, _url = browser.front_tab()
+        profile, tab, url = browser.front_tab()
     except LookupError:
+        return (*_tab(), False)
+    if url.lower().startswith(CHROME_OWN):
         return (*_tab(), False)
     return profile, tab, tab not in {t.get("id") for t in obu.session_tabs(profile)}
 
@@ -290,6 +308,79 @@ def _describe_click(args: dict) -> str:
     return f"click {label}" if label else "click at a point on the page"
 
 
+# ---------- closing a tab by its site or title ----------
+
+def tab_matches(tab: dict, words: str) -> int:
+    """How well this tab fits the words: 2 = it is that site ("youtube", "x.com": the address is the site or its
+    www./m. address, never music.youtube.com for youtube, F454), 1 = the words are all in its title, 0 = not at all."""
+    words = " ".join(words.lower().split())
+    host = sites.host_of(str(tab.get("url") or ""))
+    site = words.replace(" ", "")
+    if host and (host == site or host.startswith(site + ".")):
+        return 2
+    title = str(tab.get("title") or "").lower()
+    return 1 if words and all(word in title for word in words.split()) else 0
+
+
+def _matching_tabs(words: str) -> list[tuple[str, dict]]:
+    """(profile folder, tab) for the open tabs in every connected profile that fit the words best: the tabs of
+    that site when there are any (a YouTube Music tab has "YouTube" in its title too), else the tabs whose title
+    holds the words. WhatsApp Web is never one (the WhatsApp assistant reads through it, D204)."""
+    scored = []
+    for row in obu.connected():
+        for tab in obu.user_tabs(str(row["directory"])):
+            if "web.whatsapp.com" not in str(tab.get("url") or "") and (score := tab_matches(tab, words)):
+                scored.append((score, str(row["directory"]), tab))
+    best = max((score for score, _d, _t in scored), default=0)
+    return [(directory, tab) for score, directory, tab in scored if score == best]
+
+
+def _close_tab(args: dict) -> str:
+    """F497 (12-21 00:42): "close YouTube" was answered "YouTube is closed" after one Ctrl+W that reached another
+    window, and YouTube stayed open. This closes the tabs that fit the words in any profile, yours too (CDP
+    Page.close, as the tab's own X does), then checks they are gone. Tabs of different pages that all fit ("close
+    the docs tab" with two docs open) are only closed with all=true; otherwise Jarvis names them and asks which."""
+    words = str(args.get("target") or "").strip()
+    if not words:
+        raise ValueError("which tab? say its site or words of its title")
+    found = _matching_tabs(words)
+    if not found:
+        raise LookupError(f"no open tab fits \"{words}\"")
+    hosts = {sites.host_of(str(t.get("url") or "")) for _d, t in found}  # www.youtube.com is youtube.com
+    if len(found) > 1 and len(hosts) > 1 and not args.get("all"):
+        titles = "; ".join(page.clean_text(str(t.get("title") or ""))[:40] for _d, t in found[:5])
+        raise LookupError(f"{len(found)} tabs fit \"{words}\" ({titles}): say which, or all")
+    for directory, tab in found:
+        try:
+            obu.cdp(directory, int(tab["id"]), "Page.close", timeout=5)
+        except (obu.Unavailable, KeyError, ValueError):  # gone already: the check below decides
+            continue
+        if browser.CURRENT["profile"] == directory and browser.CURRENT["tab"] == int(tab["id"]):
+            browser.CURRENT.update(profile=None, tab=None)
+    # checked, not assumed: a tab still listed is reported as open, never as closed
+    time.sleep(0.3)
+    left = [t for d, t in found
+            if int(t["id"]) in {int(x.get("id") or 0) for x in _user_tabs_quietly(d)}]
+    if left:
+        raise RuntimeError(f"\"{page.clean_text(str(left[0].get('title') or words))[:40]}\" is still open")
+    return f"Closed {len(found)} tab{'s' if len(found) != 1 else ''}: " + \
+        "; ".join(page.clean_text(str(t.get("title") or ""))[:40] for _d, t in found[:3]) + "."
+
+
+def _user_tabs_quietly(directory: str) -> list[dict]:
+    """The profile's tabs, or [] when Chrome closed with its last tab (nothing left open there)."""
+    try:
+        return obu.user_tabs(directory)
+    except obu.Unavailable:
+        return []
+
+
+register(Spec(kind="browser.close_tab", title="Close browser tabs by their site or title (any tab, any profile)",
+              risk="change", run=_close_tab,
+              describe=lambda a: f"close the {a.get('target', '')} tab" + ("s" if a.get("all") else ""),
+              args={"target": "the site (youtube, x.com) or words of the tab's title",
+                    "all": "optional: true = every tab that fits, when they are different pages"},
+              example={"target": "jarvis usertest tab that is not open"}))
 register(Spec(kind="browser.click", title="Click on the web page", risk="change", run=_click,
               describe=_describe_click, risk_of=_click_risk,
               args={"target": "optional: item number from browser.read elements (e.g. 12) or words from its label",
@@ -302,7 +393,8 @@ register(Spec(kind="browser.type", title="Type into a field on the web page", ri
               example={"target": "1", "text": "hello"}))
 register(Spec(kind="browser.key", title="Press a key on the web page", risk="change", run=_key,
               describe=lambda a: f"press {a.get('key', 'Enter')} on the page",
-              args={"key": "Enter, Escape, Tab, ArrowDown, ArrowUp, Backspace, Space"}, example={"key": "Escape"}))
+              args={"key": "any key or shortcut: Enter, Delete, Ctrl+A, Shift+Tab, End, F5 …"},
+              example={"key": "Escape"}))
 register(Spec(kind="browser.scroll", title="Scroll the web page", risk="view", run=_scroll,
               describe=lambda a: f"scroll the page {a.get('direction', 'down')}",
               args={"direction": "up or down"}, example={"direction": "down"}))

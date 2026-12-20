@@ -6,6 +6,632 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER AND THE LOG 2026-12-21 (WhatsApp while busy, and the send limits; D332, D333)
+
+The owner (12-21): Jarvis hadn't told them anything about WhatsApp for two or three hours. The log showed checks ran
+the whole time; what failed was telling. The owner: "if I have a meet call … Jarvis will do the things on the back
+end, right? So why it stop?" Design change: D332 (being busy changes how Jarvis tells you, not whether it works).
+The send limits changed on the owner's request in the same change: D333.
+
+### F502 — During a call, WhatsApp news was held unseen for the whole call · fixed 2026-12-21
+- **Seen:** 12-20 22:19 to 00:00: Chrome had the mic with a Meet call tab open ("in a call on Meet"); 23 checks in
+  that time found about 20 new messages in three groups, one needing the owner, and every one ended "WhatsApp check
+  kept for later (in a call)". Nothing was shown or said, and the round-up would have waited for the hour after.
+- **Cause:** the only way a check by itself tells you is speech; in a call it may not speak, so it held everything.
+- **What changed:** in a call a check's news is shown in one line on the screens (web UI, the companion's bubble,
+  the phone app's chat) in group names and counts only ("WhatsApp: 3 new in Tech Wing; 1 needs you."), nothing on
+  screen while Jarvis shares it; something only you can answer sends the phone its fixed title "WhatsApp needs you"
+  (title only, D179); the round-up is said by the first check after the call (the periodic loop starts one within
+  the minute when the call ends). The web UI's Hud shows "In a call on Meet since 22:19".
+- **Test:** `test_news_in_a_call_is_shown_in_names_and_counts_and_said_right_after` and three more
+  (test_whatsapp_busy); `test_a_check_held_during_a_call_is_told_to_claude` (test_whatsapp_reply) checks the line.
+
+### F503 — A restart threw away everything held for you · fixed 2026-12-21
+- **Seen:** 12-21 00:00, a restart for new code ended the call above; the news held during it was gone, and since
+  each group's summary was already saved, "check my WhatsApp" would have said "nothing new". The day's summary held
+  during the call (22:30) was lost the same way, and a restart at 01:48 lost one more item.
+- **Cause:** WhatsApp's round-up (`HELD`), its lines not said yet (`AWAY`) and the delivery queue lived in memory only.
+- **What changed:** all three are saved in `~/.jarvis/data/` (`whatsapp_held.json`, `held-items.json`, private 0600)
+  at every change and read again at start (main.py, before anything can check or speak); saved news over a day old
+  is not loaded.
+- **Test:** `test_held_news_lines_and_send_times_come_back_after_a_restart`,
+  `test_a_day_old_or_broken_file_is_not_loaded`, `test_the_delivery_queue_comes_back_after_a_restart`.
+
+### F504 — A restart started the send limits afresh · fixed 2026-12-21
+- **Seen:** found while fixing F503: the sends by themselves are counted from today's sends in memory.
+- **Cause:** after a restart the hour's count was 0, so a busy hour could send its whole limit twice.
+- **What changed:** the last hour's send times are saved with the held news and counted again after a restart.
+- **Test:** `test_held_news_lines_and_send_times_come_back_after_a_restart`.
+
+### F505 — Quiet hours stopped the checks, and checks that found nothing left no trace · fixed 2026-12-21
+- **Seen:** 12-21 02:00 to 04:00 (the owner's quiet hours) no check ran at all; and the many checks between 00:03 and
+  01:48 that found nothing new wrote no line, so the log looked as if Jarvis had stopped checking.
+- **Cause:** quiet hours made a check never due; a check with nothing new returned without a word in the log.
+- **What changed:** checks run in quiet hours too, in silence: nothing said (a tag included), nothing sent by itself
+  (as before), lines kept for later wait until quiet hours end; the round-up after says what came in. A check with
+  nothing new logs "check finished (0 groups, N s): nothing new".
+- **Test:** `test_a_check_in_quiet_hours_reads_but_says_and_sends_nothing`,
+  `test_quiet_hours_no_longer_stop_a_check_from_being_due`, `test_a_check_that_finds_nothing_leaves_a_line_in_the_log`.
+
+## FROM THE OWNER AND THE LOG 2026-12-20 night and 12-21 (browser and screen control; AI-first, D331)
+
+Read from `jarvis.log` and `audit.jsonl` for 2026-12-19 to 12-21 00:45. The owner: "why are the things hard coded?
+AI can decide which key should be pressed … I don't want my entire Jarvis to be hard coded." Design change: D331
+(the AI decides, code gives abilities, safety and shortcuts). Plan: [ai-first-control.md](../planning/ai-first-control.md).
+
+### F493 — A key its service refused still showed "set" in Settings · fixed 2026-12-21
+- **Seen:** 12-19 to 12-21: "Groq Whisper refused (401 … Invalid API Key)" on every voice turn; Settings → API keys
+  showed the Groq key as set, and every turn spent a failed request on it.
+- **Cause:** the page only learned whether a key was saved, never whether its service took it.
+- **What changed:** a 401/403 from Groq or AssemblyAI marks the key not working (`config.key_refused`, kept in
+  `~/.jarvis/data/key_health.json`, never the key); a working call or a newly saved key clears it. Saving a key checks
+  it with one free request, and each row has a Test button (`check_secret`). The chip says set, not set or not
+  working, with the reason under it. Hearing skips Groq for 30 minutes after a refusal (`config.key_resting`).
+- **Test:** `test_a_refused_key_shows_as_not_working_rests_and_a_new_key_clears_it`,
+  `test_a_key_check_says_not_set_and_refuses_keys_it_cant_check` (test_stt).
+
+### F494 — "Play the first video" tried Chrome's blank New Tab page · fixed 2026-12-21
+- **Seen:** 12-21 00:41: "open YouTube in an empty workspace and play the first video" opened YouTube, then failed
+  "Chrome internal tab … cannot be claimed"; the same words a few seconds later worked.
+- **Cause:** a workspace move makes Chrome open a new window, which showed its New Tab page in front, and "the first
+  result" always took the tab in front.
+- **What changed:** `browser.result` uses the page Jarvis opened in the last 90 s; else the tab in front, but never
+  one of Chrome's own pages (chrome://, about:).
+- **Test:** `test_the_first_result_means_the_page_jarvis_just_opened_not_chromes_blank_tab` (test_browser_agent).
+
+### F495 — The Groq key was labelled "backup brain" · fixed 2026-12-21
+- **Seen:** Settings → API keys: "Groq (backup brain, v1.14)"; the Groq brain has been paused since D181 and the key
+  is used for hearing (Hindi and Hinglish) and WhatsApp voice notes.
+- **What changed:** the label says "Groq (hearing: Hindi and Hinglish, WhatsApp voice notes)".
+- **Test:** none (a label); seen on the page.
+
+### F496 — "Close the web UI" closed nothing · fixed 2026-12-21
+- **Seen:** 12-21 00:42: "the web UI of Jarvis is open on my screen, close it" listed the windows, pressed one key and
+  the control panel stayed open.
+- **Cause:** Jarvis's own windows are left out of every window list (so nothing closes them by mistake), and there was
+  an action to open the control panel but none to close it.
+- **What changed:** `ui.close` closes the web UI's windows by their address (never the answer reader) and checks they
+  are gone; "close the control panel / web UI / dashboard" is an instant rule; the window list names the control panel
+  on its own line.
+- **Test:** `test_close_the_control_panel_closes_only_the_web_uis_window_and_checks_it` (test_desktop).
+
+### F497 — "Close YouTube" was said done, and YouTube stayed open · fixed 2026-12-21
+- **Seen:** 12-21 00:42: one key press for "close the web UI and YouTube", then "both closed"; YouTube was still
+  open. The log showed `input.keys` but not which keys or which window.
+- **Cause:** the brain's instructions said to close a tab with Ctrl+W, which reaches whatever window is in front, and a
+  key press always comes back "done".
+- **What changed:** `browser.close_tab` closes tabs by site or title words in any profile (the user's too; WhatsApp
+  Web never), asks which when different pages fit, and checks they are gone. A key press's result and log line name
+  the keys and the window in front and say it confirms nothing; the prompt says to report done only from a result
+  that shows it. The keyboard and mouse actions moved to actions/screen.py (desktop.py was at its size limit).
+- **Test:** `test_close_tab_closes_every_fitting_tab_and_checks_they_are_gone`,
+  `test_a_tab_fits_its_site_or_its_title_words_never_a_neighbouring_site` (test_browser_agent).
+
+### F498 — "Search Claude on Twitter" became a Google search of the sentence · fixed 2026-12-21
+- **Seen:** 12-21 00:43: Google searched "claude on twitter" instead of X's own search.
+- **Cause:** site search knew eleven sites written into the code (and the instant rules twelve); X was not one, so
+  the brain fell back to a Google search.
+- **What changed (D331):** `web.search` takes any site by its address; it uses a learned search address, or one the
+  brain gives (`url` with {q}), or the site's own search box, whose results address it then learns
+  (`browser/sites.py`, `~/.jarvis/data/search_patterns.json`); a site with no usable box gets a Google search limited
+  to it, and the result says so. The fixed SEARCH and SORT tables and the site-search instant rules are gone. The
+  prompt: "search Y on X" means search inside X. The page agent presses any key or shortcut (it knew seven).
+- **Test:** `test_a_sites_search_address_is_learned_never_written_by_hand`,
+  `test_a_site_named_without_its_address_is_handed_back_to_the_brain`,
+  `test_a_search_address_the_brain_gives_is_used_and_remembered` (test_web_skills),
+  `test_a_search_on_the_site_in_front_uses_that_tab` (test_screen_agent), `test_a_page_key_can_be_any_key_or_shortcut`
+  (test_browser_agent).
+
+### F499 — The screen agent couldn't delete anything · fixed 2026-12-21
+- **Seen:** 12-20 22:56: "you wrote the same function twice, fix it": the agent put the cursor on the line, then was
+  stuck twice: "I have no way to delete text. The allowed keys are enter, escape, tab, space …".
+- **Cause:** D141 let the agent press only eight keys and type only words from the request.
+- **What changed (D331):** the agent presses any key or shortcut; its Ctrl+W, Ctrl+Q, Alt+F4, Ctrl+Alt+Delete and
+  Super shortcuts always ask (`actions/screen.keys_risk`). Text that isn't in the request is its own writing, marked
+  `written`: risk "loss" (a countdown at free, a question at task and ask). Writing tasks get 20 steps and 180 s, and
+  the brain may ask for Sonnet from the first look (`hard`). It works the same in any app.
+- **Test:** `test_the_agent_presses_any_key_and_a_key_nobody_knows_stops_it_honestly`,
+  `test_the_agents_own_writing_and_its_closing_keys_go_through_the_gate` (test_screen_agent).
+
+### F500 — Code typed into an editor went under its starter code · fixed 2026-12-21
+- **Seen:** 12-20 22:54: "write the code into the code box": the solution was pasted at line 2 under the editor's
+  starter `def`, so the function was there twice.
+- **Cause:** typing always went in at the cursor; nothing could select the old text first.
+- **What changed:** a `replace` step (select all, then type) for the screen agent, `input.type` with replace=true; the
+  agent is told to write the text whole in one step and look once that it is there exactly once.
+- **Test:** `test_replace_selects_everything_before_typing` (test_screen_agent).
+
+### F501 — "Submit" not found by its words was the end, and a refused key had the wrong message · fixed 2026-12-21
+- **Seen:** 12-20 22:57: "I can't see "Submit" on the screen" from the brain's click by words, though the screen
+  agent had clicked the same Submit a minute before.
+- **Cause:** the brain's click by words went straight to OCR; the page tree, then the screen agent, were only tried
+  for instant-rule clicks. And a key the agent couldn't press was reported as "wanted to type words you didn't say".
+- **What changed:** the brain's `screen op click_text` goes page tree → OCR → screen agent (`screen_agent.click`);
+  a step the agent can't do is said as it is.
+- **Test:** `test_the_agent_presses_any_key_and_a_key_nobody_knows_stops_it_honestly` (test_screen_agent); the
+  fallback order is `test_a_click_tries_the_page_then_ocr_then_the_screen_agent`.
+
+## FROM THE OWNER AND THE LOG 2026-12-19 evening (WhatsApp: "it read the chat and skipped it", the wrong name)
+
+Read from `jarvis.log` for 2026-12-15 to 12-19 and the chats Jarvis replied in that day: 369 messages sorted (180
+ignore, 99 fyi, 63 needs_you, 4 needs_info, 23 can_answer). The owner: too much waits for them; "Jarvis can reply
+till important messages, for the most important one it asks me"; "it had replies already, but didn't send them";
+an assistant that acts for them without asking. Design change: D326. The owner is happy with Jarvis's greeting
+replies and with a short promise like "we'll cut the text a bit" (looked at, nothing changed).
+
+### F479 — Most messages that needed the owner waited an hour, unsaid, though Jarvis had a reply ready · fixed 2026-12-19
+- **Seen:** 12-19 16:34, group 8: a member asked "was that an auto reply?" about Jarvis's reply. It was sorted
+  needs_you with a reply written, kept for the hourly round-up and never said (the owner was in full screen, then
+  in a call). Reading the chat had marked it read on the phone, so nothing showed as unread. The owner answered it
+  themself 17 minutes later. 63 of 369 messages in five days went the same way.
+- **Cause (checked):** needs_you covered "a promise, date, time or commitment in the owner's name" as well as money
+  and real decisions, so routine council talk waited for the owner; a needs_you item is never sent by itself, even
+  with its reply written; and an untagged one is said only in the hourly round-up.
+- **What changed (D326):** the sorter rates every item `importance`: most, important or low. Only "most" (money,
+  real decisions, discipline and complaints, sensitive or urgent matters, the always-ask topics and people) waits
+  for the owner, and it is said at once like a tag (`whatsapp_auto.urgent`). Important and low messages are
+  answered by Jarvis: the prompt says a routine yes, an agreed time or a small promise is a reply, and fyi or ignore
+  only when no reply makes sense. `parse_sorting` makes a needs_you rated important or low with a reply written a
+  can_answer, and a can_answer rated most a needs_you. The auto limits still apply. `decisions_of` moved to
+  `whatsapp_notes.py` so `whatsapp_sort.py` stays under 600 lines.
+- **Test:** `test_only_the_most_important_waits_for_the_owner`, `test_a_most_important_message_is_said_at_once_and_the_rest_wait`,
+  `test_a_needs_you_rated_important_is_sent_by_itself` (test_whatsapp_modes).
+
+### F480 — A reaction that failed in WhatsApp sent nothing, not even the written reply · fixed 2026-12-19
+- **Seen:** 12-18 21:28, 12-19 13:51 and 15:24: "I couldn't find that emoji in WhatsApp's reaction picker", and
+  no reply went to those messages.
+- **Cause (checked):** `whatsapp_auto.run` said the failure and moved on; the item's written reply was only used
+  when a limit held the reaction back. Likely cause of the failure itself (not checked on the page): ✅ and 🎉 are
+  not in WhatsApp's quick reaction row, and the extension never opens "+". The log didn't say which emoji it was.
+- **What changed:** a reaction that fails is followed by the written reply, under the same limits; the log names
+  the emoji that failed.
+- **Test:** `test_a_failed_reaction_sends_the_written_reply_instead` (test_whatsapp_react).
+
+### F481 — A message Jarvis could answer, with nothing written, was skipped without a log line · fixed 2026-12-19
+- **Seen:** 12-19 16:06, group 8: 1 can_answer item, no send, no "kept back" line.
+- **Cause (checked):** the sorter leaves the reply empty when unsure, and drops an emoji outside the list;
+  `whatsapp_auto.run` skipped such an item without a word.
+- **What changed:** it logs "nothing sent to a message Jarvis could answer (no reply was written)".
+- **Test:** `test_a_failed_reaction_sends_the_written_reply_instead` (test_whatsapp_react).
+
+### F492 — Busy WhatsApp groups made the proactive mind think every minute or two · fixed 2026-12-20
+- **Seen:** 12-19 and 12-20 logs: 82 looks on 12-19 and 19 in the first 35 minutes after midnight; nearly every one
+  ended "group messages only, none from priority people; nothing to say". Each look is a Sonnet request on the same
+  Claude plan as everything else, and the plan's 5-hour limit ran out at 22:28.
+- **Cause:** every desktop notification counts as a new message, and a new message brings a look within 5 minutes.
+  WhatsApp's notifications from the busy groups the WhatsApp assistant already reads and answers kept waking it.
+- **What changed:** a notification from a WhatsApp group the assistant reads (any mode but off; the name compared the
+  way a notification shows it, cut to 40 characters) brings no look of its own (`mind._watched`). The next report
+  still shows it. A person's message, or a group set to off, still wakes it. Nothing in the WhatsApp code changed.
+- **Test:** `test_a_watched_groups_notification_does_not_wake_it_but_a_persons_does` (test_mind).
+
+### F491 — Claude's new limit message wasn't seen as a limit, so everything retried every minute · fixed 2026-12-20
+- **Seen:** 12-19 22:28 to 23:30: the mind failed 7 times and the WhatsApp check 47 times with "You've hit your 5-hour
+  limit · resets 11:30pm (Asia/Kolkata)"; each brain was "resting for a minute", then tried again.
+- **Cause:** a limit was recognised by the words "usage limit", "rate limit", "limit reached", "quota" or "too many
+  requests"; the CLI's newer message has none of them. So it counted as an outage (60 s rest), not a limit.
+- **What changed:** `agent.is_limit` also knows the new wording; a limit rests every Claude brain until the reset time
+  the message names plus a minute (`router.reset_in`: a time, a date and time, and the zone in brackets; one that only
+  just passed, or none readable, is the usual 30 minutes, never a day). The reason stored always says "usage limit",
+  which the rest of Jarvis looks for.
+- **Test:** `test_the_new_limit_wording_is_a_usage_limit`, `test_a_limit_rests_every_claude_brain_until_the_time_it_names`
+  (test_brain).
+
+### F490 — Jarvis could never react to a message · fixed 2026-12-20
+- **Seen:** 12-20, the owner: Jarvis never reacts. Every reaction since 12-18 (10) failed with "I couldn't find that
+  emoji in WhatsApp's reaction picker"; the kept logs show not one that worked.
+- **Cause (checked on the real page in the owner's test chat):** the reaction parts were a guess never checked (R14),
+  and four guesses were wrong. The picker draws its emojis as pictures, which were read as text (none matched). Its
+  reactions under a message are a `reaction-bubble` button the selectors didn't name (a reaction made was never seen).
+  It marks no emoji as chosen, yet every emoji has `aria-pressed="false"`, which was taken as "it marks them". And
+  choosing the same emoji again doesn't take a reaction back: that is done from the list the reactions open ("You …
+  Click to remove"). Also ✅ and 🎉 are not in WhatsApp's quick picker, so they could never work.
+- **What changed (extension 0.1.78):** the picker's emoji is found by its picture; the reactions are read from
+  `reaction-bubble`; an emoji that already shows is looked up in the reactions list (the owner's own entry = already
+  done, someone else's alone = the owner's is added); a take-back presses the owner's own entry there and nothing else;
+  the emoji button gets a pointer-style press. The list is 👍 ❤️ 😂 🙏 (daemon, extension and prompts). The fake page
+  now draws reactions the real way, and the reaction tests moved to `tests/test_whatsapp_react_page.py`.
+- **Test:** live, `python usertests/whatsapp.py --react-test` passed for 👍 😂 ❤️ 🙏 (react, see it, take it back) in the
+  owner's test chat; `test_whatsapp_react_page` (7 tests: add, refuse, take back from the list, join someone else's
+  without taking theirs, missing parts, the person guard, the probe).
+
+### F489 — Jarvis never saw an emoji, so its replies had none · fixed 2026-12-19
+- **Seen:** 12-19, the owner: "it texts haha, it can use emoji, right?" None of 375 of the owner's own messages kept for
+  their style and none of 494 messages saved from 10 busy groups held an emoji; 4 text messages read as empty.
+- **Cause (checked):** WhatsApp draws each emoji as a picture (`<img alt="😂">`), and the extension read a message's
+  words with innerText, which skips pictures. So Jarvis learned the owner never uses emojis (its replies copy their
+  style), and an emoji-only message reached it empty.
+- **What changed (extension 0.1.75):** a message's words and its quote are read with each emoji picture put back as its
+  emoji (`people.js` withEmoji; a long alt, a photo's description, isn't). Chat names are read as before, so they still
+  match the confirmed names; sending was already fine (its check compares letters only). Real page after the fix: 89 of
+  508 messages with an emoji (3 of them the owner's), none read as empty.
+- **Test:** `test_a_messages_emojis_and_its_quotes_are_read_with_its_line_breaks` (test_whatsapp_page).
+
+### F488 — "I can answer 1 myself", and the owner had to say "go ahead" · fixed 2026-12-19
+- **Seen:** 12-19 21:45. Groups added at 21:43 start read only; the digest still counted a ready reply in one as "I can
+  answer 1 myself", but a read-only group's replies are neither sent nor offered. The owner: "why do I have to say go
+  ahead if it already says it has a reply ready?"
+- **What changed:** right after groups are added (the WhatsApp settings page), Jarvis asks once whether to reply in the
+  new ones by itself: *Auto* sets them to Auto with the mode command, *Keep read only* leaves them (D328, the owner's
+  choice of fix). An announcements group is never asked about. The digest now counts only draft and Auto groups and
+  names a read-only group it could answer in ("… but it is set to read only").
+- **Test:** `test_new_groups_are_asked_about_once_and_yes_puts_them_in_auto`,
+  `test_the_page_asks_after_both_ways_of_adding_groups` (test_whatsapp_chats); the digest part in
+  `test_the_digest_says_mentions_first_and_counts_the_rest` (test_whatsapp_flows).
+
+### F487 — "Yeah just go ahead and do reply" didn't send the reply that was offered · fixed 2026-12-19
+- **Seen:** 12-19 21:48. After "I have 1 reply ready … Send it, or later?" the owner's answer matched none of the
+  exact answers ("yes", "send it", "go ahead"), so it went to Claude, which checked WhatsApp again; nothing was sent.
+- **What changed:** a short answer with a yes or a send word in it ("haan bhej do", "go ahead and send it") and no word
+  that holds back, asks which, wants a change or names someone else (`whatsapp_words.agrees`) sends the drafts said.
+- **Test:** `test_a_natural_go_ahead_sends_the_draft_said`, `test_an_answer_that_holds_back_or_asks_sends_nothing`
+  (test_whatsapp_modes).
+
+### F486 — After a check, one group's chat stayed open in WhatsApp · fixed 2026-12-19
+- **Seen:** "the chat stayed open" in the log after about 1 read in 5 since 12-17 (8 of 58 reads on 12-17, 27 of 133
+  on 12-19). Reproduced on the real page with long reads (100 messages).
+- **Cause (checked on the real page):** (1) after a long read WhatsApp puts the cursor in the message box, where Escape
+  doesn't close the chat; (2) in one group a bar inside the chat (a line and a Close button) takes every Escape; (3) a
+  chat Jarvis couldn't close was open "before" the next read, so it was taken for the owner's and never closed again.
+- **What changed (extension 0.1.74, closing.js):** the cursor leaves any typing box before Escape; when Escape doesn't
+  close the chat, the chat menu's own "Close chat" does (only that exact item: never Exit group or Clear chat); a chat
+  Jarvis left open is closed by its next command. The failure now says what kept it open (structure only), and the
+  probe lists windows and the header's buttons (WhatsApp's own short labels, never names). 12 of 12 long reads closed
+  on the real page, 4 of 12 stayed open before.
+- **Test:** `test_a_chat_closes_with_the_cursor_in_its_box_and_one_left_open_is_closed_next_time`,
+  `test_a_chat_escape_cannot_close_is_closed_from_its_menu_and_nothing_else_is_clicked` (test_whatsapp_close_page,
+  split from test_whatsapp_page.py for size).
+
+### F485 — A group whose messages you read on the phone is never read by Jarvis · fixed 2026-12-19
+- **Seen:** 12-19 21:50, asked by the owner ("is it checking all of my groups?"). All 24 confirmed groups are found by
+  every scan, but by their saved summaries one group had a message at 05:06 not read since 12-18 15:39, and another was
+  never read at all. (Group numbers are positions: re-confirming a community at 21:43 moved them, so the log's old
+  numbers don't match today's.)
+- **Cause (checked):** a check reads only groups with an unread badge (`whatsapp.check`: `c["unread"] > 0`). Messages
+  that came while the PC was off (no log from 12-18 21:55 to 12-19 morning) and were opened on the phone first show 0
+  unread, so Jarvis never reads them: no summary, no reply, no question.
+- **What changed:** a check also reads a group with no badge whose last message in the chat list ("05:06",
+  "Yesterday", a weekday, a date) is newer than the newest message its saved summaries covered, however old they are
+  (`whatsapp_notes.behind`); only the messages after that one count as new (by its id, else its time). Each list time
+  is acted on once, so a read that finds nothing new (Jarvis's own reply) isn't repeated every check.
+- **Test:** `test_the_chat_lists_time_is_read_in_its_forms`, `test_a_group_opened_on_the_phone_first_is_read_once`
+  (test_whatsapp_notes).
+
+### F484 — Jarvis wished the wrong person: "all the best Rahul" to Karan · fixed 2026-12-19
+- **Seen:** 12-19 18:39 and 18:55, group 7 (names made up here). Sameer wished Rahul for his exam; Jarvis answered
+  Sameer's message with "thanks, all the best rahul". Then Karan wrote "mine is tomorrow too, sir" in reply to Rahul's
+  "my exam is tomorrow", and Jarvis answered Karan with "all the best rahul". Rahul: "that's Karan, Jarvis".
+- **Cause (checked, from the transcript the model got):** (1) one person, two names: a stranger is a number when they
+  write, but WhatsApp's quote shows their name, then their number, then the words; only the first line was taken as
+  the author, the number became part of the quoted words, so the line it answered was never found; (2) a linked reply
+  said "(replying to [m5]: …)" without m5's author, and an unlinked one put the quoted author's name right after
+  another sender's words ("Karan: mine is tomorrow too (replying to Rahul: …)"); (3) nothing said who a message was
+  for; (4) one Haiku request at low effort judged it all under a rulebook of about 1,900 words.
+- **What changed (D327):** a transcript built by code (`services/whatsapp_transcript.py`): everyone once under a short
+  name of their own, a stranger's number joined to their quoted name (kept for the next check), each line "who → to
+  whom (the line it answers, with its author) | text"; Sonnet at low effort reads it with a short brief; a reply
+  whose "to", or a name of the chat in its words, isn't the author of the message it answers is offered, never sent
+  by itself (`whatsapp_sort.misnamed`). Replayed (`usertests/whatsapp_replay.py`): at both moments Sonnet now sends
+  no wish to the wrong person.
+- **Test:** `test_a_stranger_is_one_person_and_a_reply_to_the_wrong_name_is_held`,
+  `test_a_reply_is_linked_to_the_line_it_answers_with_its_author`, `test_sonnet_reads_the_group_and_haiku_steps_in`
+  (test_whatsapp_context); `test_a_reply_that_names_the_wrong_person_is_offered_not_sent` (test_whatsapp_modes);
+  `test_the_replay_finds_the_moments_and_what_was_answered` (test_whatsapp_usertest).
+
+### F483 — Jarvis said it had a reply ready for an auto group, and didn't send it · fixed 2026-12-19
+- **Seen:** 12-19 18:00, the hourly round-up: "WhatsApp: I have 1 reply ready … Send it, or later?" The reply was
+  for group 7, an auto group; its send at 18:00:06 had failed ("I can't find that group in WhatsApp", F482).
+- **Cause (checked):** a reply that a limit or WhatsApp held back stays in HELD for the round-up, and the round-up
+  only offers what it holds: nothing tries the send again, so in an auto group the reply waited for the owner's yes.
+- **What changed:** `whatsapp_auto.run` also tries what HELD still has for the auto groups (`with_held`), at every
+  check, each item once, and skips a message a reply already went to another way (voice, Claude, the reply loop).
+  The auto limits still apply; a reply that still can't go out is offered as before.
+- **Test:** `test_a_held_reply_is_tried_again_at_the_next_check` (test_whatsapp_modes).
+
+### F482 — With WhatsApp on another workspace, reads stop at what is drawn and some groups can't be found · partly fixed 2026-12-19, open
+- **Seen:** 12-19 17:10, WhatsApp's window on another workspace: asked for 50 messages, groups 6, 8 and 19 gave 10
+  to 12; groups 2, 16, 17 and 20 gave "I can't find that group in WhatsApp" on two tries (groups 2 and 16 also
+  "no results showed" at 00:02 and not read since). After a reload at 18:00, Jarvis's own check of group 8 and an
+  auto send failed the same way.
+- **Cause (checked):** with the window on screen, all seven groups read 50 messages each, the four "missing" ones
+  too. Hyprland draws nothing for a window that isn't shown, so WhatsApp loads no search results and no older
+  messages (F130 knew the list part); the reader takes "nothing new drawn" as the start of the chat.
+- **What changed:** a Hyprland window rule keeps the WhatsApp app window drawn when it isn't shown:
+  `o.window("^chrome-web\\.whatsapp\\.com.*", { render_unfocused = true })` in `~/.config/hypr/hyprland.lua`
+  (the owner's config, not the repository; at most `misc:render_unfocused_fps`, 15 frames a second). README,
+  user manual §18 and the website's Help page say how; `whatsapp_window.py`'s note says why.
+- **Checked off screen with the rule (18:31, twice, the workspace unchanged during the reads):** finding a group is
+  fixed (groups 2 and 20, "can't find" before, read 50 each). Still open: groups 16 and 17 stop at 7 and 11
+  messages off screen (50 on screen), so loading older messages still stalls in some chats. Next: see whether the
+  rule's frame cap (`misc:render_unfocused_fps`, 15; `hyprctl keyword` doesn't work with the Lua config) or the
+  reader's 2.5 s wait for older rows is the limit. No automated test: it is the desktop's drawing.
+
+## FROM THE OWNER AND THE LOG 2026-12-19 night (close everything and shut down)
+
+### F478 — "Close all the apps and shut down my computer" closed the apps but never shut down · fixed 2026-12-19
+- **Seen:** the owner: "I asked it to close and shut down, but it didn't shut down". The log, 12-18 15:55 and
+  12-19 01:36: the sentence became `windows.close_all`, the countdown ran, the windows closed ("done: ok"), and no
+  shutdown followed. On 12-18 it shut down only after the owner said it again and Claude ran `power.action`.
+- **Cause (checked):** not a stuck task. The close-all rule (F134) allows up to 8 extra words that end on a word
+  like "computer" ("close all apps open on my computer"). "and shut down my computer" also ends on "computer", so
+  those words were taken as that tail and the "and shut down" part (`then`) was left empty. "Close all the apps and
+  shut down" (no "my computer") worked, which is why it failed only sometimes.
+- **What changed:** the extra words may not step over a power word (shut, turn off, power, switch off, restart,
+  reboot): `_FILLER` in `brain/fastpath/rules.py`. Test: `test_close_everything_and_shut_down_my_computer_keeps_the_shutdown`.
+
+## FROM THE OWNER AND THE LOG 2026-12-18 evening (WhatsApp: "it's replying, but not to most messages")
+
+Read from `jarvis.log` for 2026-12-18 (about 40 checks): 114 messages sorted (67 ignore, 24 fyi, 17 needs_you,
+6 can_answer); Join in looked 22 times and joined 3; 3 messages were sent by themselves all day. Design change: D323.
+F474 is from the owner's two screenshots that evening (a poll, and a chat about Jarvis the owner answered).
+F475 and F476 are from the owner's next message (ticked groups skipped; let the AI decide). Design change: D324.
+F477 is from replaying the messages the owner had answered through the sorter (the owner's request).
+
+### F475 — A group ticked in Settings was never read ("two of your chats are called that") · fixed 2026-12-18
+- **Seen:** the owner: "Jarvis is still skipping some of the groups which are already ticked". From the log of
+  12-15 to 12-18: 21 of 23 confirmed groups were read; group 22 never was (11 checks: "two of your chats are called
+  that", and twice "I can't find that group"). The probe of WhatsApp's search found two chats with exactly its name.
+- **Cause (checked):** the owner has two communities, and each has its own group of that name (like "Sports Team"
+  in Demo Council and in Core Team). The guard that opens a chat (I3, F447) counted every row with that exact name,
+  so the confirmed group was refused at every check. The two groups that were never read in those days (10, 12) read
+  fine when tried: they had simply had no new messages.
+- **What changed:** Jarvis tells the extension each confirmed group's community (`groupCommunity`). Twin rows
+  labelled with ANOTHER community are told apart, in the chat list as drawn and in the search's results: the guard
+  counts only the rest, the row clicked is the one with the group's community, and an unread count or time from the
+  other community's chat never stands in for the group's. A twin with no community label, or a group whose
+  community is not known, is still refused (fail closed). Extension 0.1.73. The search probe now shows, for each row
+  with the group's name, how its community labels compare (yes/no and lengths only).
+- **Still open (deferred, the owner said to skip this group):** WhatsApp's search finds nothing for this group's name
+  (fancy letters with a bullet and a dash; also not by its first two words in plain letters, tried), so it is read
+  only while its row is on screen, as it is when it has new messages.
+- **Test:** `test_a_twin_in_another_community_no_longer_blocks_the_group` (test_whatsapp_chats_page: both drawn,
+  only found by the search, and drawn with a search that finds nothing), the allowed
+  list in `test_a_request_goes_out_and_its_answer_comes_back` and `test_find_confirm_and_read_go_through_the_daemon`
+  (test_whatsapp, changed).
+
+### F477 — The sorter stayed quiet where the owner would reply ("ok", "haha", a joke back) · fixed 2026-12-18
+- **Seen:** after D324, the first live half hour sorted about 20 groups (150+ new messages) with no reply or
+  reaction at all. The owner: check where a normal person replies, and tune it from that.
+- **Cause (checked):** replayed the 145 messages the owner had answered in a week (their own lines with the message
+  they quoted, `mine.jsonl`), one at a time, through the sorter: it answered 23% of those the owner answered lightly.
+  Its reasons: a group update or plan ("no reply needed"), a chat someone was having with the owner ("a short
+  reaction, ignore"), a shared photo, video or link ("no ask"), health news ("sensitive, needs you"), a bare tag of
+  the owner ("needs info"). And in a Join in group, the Join in rule sat among the categories, below the rules about
+  who a message is for, so an "@all" hangout invite was "not for the owner" (dry run on one group).
+- **What changed:** the sorter is told how the owner really replies (most replies are a few words: ok, okok, haha,
+  a joke or a quick question back) and to do the same; a chat with the owner is kept going (only a bare emoji or
+  "ok" that closes it is left); an update or plan is acknowledged once; shared media gets a reaction or a short line,
+  never fyi; a bare tag gets "haan?"; being ill, busy or away is everyday news, not a sensitive matter; and the Join
+  in rule and "a message to everyone is for the owner too" come first under who a message is for. Replayed again:
+  32% of the light ones answered (one at a time, without the chat around them, so live it is higher), decisions
+  still to the owner (the 6 other new answers are banter), and the dry run joins the invite ("noice, sahi h").
+  `people_text` and `apply_person_rules` moved to `whatsapp_notes.py` (whatsapp_sort.py stays under 600 lines).
+- **Test:** `test_the_sorter_replies_the_way_the_owner_really_does` (test_whatsapp_join),
+  `test_the_sorter_is_told_who_a_message_is_for` (test_whatsapp_context, changed).
+- **Also found:** the groups where the owner chats most have Join in off, so chat between others there is left by
+  the owner's own choice (told to the owner, nothing changed).
+
+### F476 — Replies were held back by code rules the model had already weighed · fixed 2026-12-18
+- **Seen:** the owner, after D323: still "not replying much", "not including in the general convo like a real
+  human"; "the hard brakes are still blocking things a lot"; "AI does have its own brain … why are we creating an
+  additional thing?"
+- **Cause (checked):** two model calls per group (the sorter and Join in) with code rules on top of both: Join in
+  only in a chat whose newest message was under 20 minutes old, once per group every 15 minutes, topic lists;
+  auto replies held back below a confidence bar, by a plain always-ask topic word anywhere in the chat, while the owner
+  had typed there in the last 10 minutes; only messages from the last 6 hours, 5 per check, 50 an hour.
+- **What changed (D324):** one decision per group: the sorter alone decides reply, react, ask the owner or nothing,
+  and joins general chat itself in a group with Join in on, by its own judgement (any chat, also between others; no
+  "one thread at a time" or topic list, only politics, religion and offensive talk stay out), and is told how many
+  replies Jarvis already sent there this hour. Its request is in numbered parts (the group's summaries, what waits,
+  Jarvis's sends, the chat so far then the new messages) and it works in three steps: overall context, chat
+  context, then one choice per new message (reply, react, ask the owner or nothing), with short summaries and reasons. Commented out, not deleted (the owner's choice, to remove later): Join in's own call, the
+  confidence bar, the always-ask word check. Softer: the owner's own chat holds replies for 5 minutes (was 10); past
+  6 replies in one group in an hour the rest are offered as drafts; a link, number or email not in the facts is
+  offered as before. The owner's limits: messages from the last 24 hours, 10 per check, 60 an hour (the most per
+  hour is now 60, was 50). Kept hard: the announcements group, quiet hours, safety level "ask", "stop WhatsApp",
+  nothing from another chat, people with a rule.
+- **Test:** `test_one_decision_per_group_the_sorter_joins_in`, `test_soft_brakes_no_confidence_bar_and_a_cap_per_group`
+  (test_whatsapp_join; they replace two tests of the paused Join in call); `test_every_auto_limit_is_checked`,
+  `test_auto_sends_without_asking_says_what_it_sent_and_keeps_the_rest_as_drafts` (test_whatsapp_modes),
+  `test_an_auto_reaction_follows_every_auto_limit_except_length`, `test_auto_acknowledgement_goes_out_as_a_reaction`
+  (test_whatsapp_react) changed: the confidence and topic-word cases now pass.
+
+### F474 — A council poll was told to the owner as "a politics conversation" · fixed 2026-12-18
+- **Seen:** 20:41:14 "heads-up, a politics conversation" in group 20: the new messages were a poll about event or
+  session plans and "@all kindly vote for it" (the owner's screenshot). Also 19:47 in group 18. The owner: Jarvis
+  has "a lot" of such misunderstandings.
+- **Cause (checked):** Join in's plain-word check (`_SENSITIVE`) made a heads-up before the model was asked, from
+  words alone: "vote for", "election" and "minister" (a student council's own words), "aap" (Hinglish for "you"),
+  "temple", "bhagwan" ("oh god").
+- **What changed:** words never make a heads-up now; the model names the topic from the whole conversation and is
+  told what isn't politics (a council election, a poll, "vote for it", a council post), religion (festival wishes,
+  "bhagwan" in passing) or money (planning a budget is a work decision). Only names that are never anything but party
+  politics (a party, a national leader) still keep a join-in out, without a word. The sorter is told a poll asks the
+  owner's own choice (needs_you, never politics), and that a casual, curious question to the owner ("what is this
+  about?") gets a light answer the way the owner answers such questions, with no fact or promise.
+- **Test:** `test_a_council_poll_and_everyday_hinglish_are_not_politics`, `test_politics_religion_and_money_are_never_
+  joined_but_told` (changed), `test_the_sorter_tells_jarvis_lines_apart_answers_tags_it_can_and_laughs_at_jokes`
+  (test_whatsapp_join).
+- **Files:** `jarvis/services/whatsapp_join.py`, `jarvis/services/whatsapp_sort.py`.
+
+### F469 — A join-in Jarvis decided on was thrown away as "not sure enough", and still blocked the group · fixed 2026-12-18
+- **Seen:** 18:45 and 19:20 "join in (casual / exams, reply)", then "a reply kept as a draft kept back (I wasn't sure
+  enough about it)"; at 19:28 and 19:46 the same group was "join in not now (joined lately …)".
+- **Cause (checked):** Join in accepted a reply at confidence 0.6 (`whatsapp_join.MIN_CONFIDENCE`), auto mode needed
+  0.8 (`AUTO_CONFIDENCE`), so a join-in between the two was always held back. `decide()` counted it as joined anyway,
+  so the group waited half an hour for nothing.
+- **What changed:** one bar for join-ins in both places (`actions/whatsapp.py JOIN_CONFIDENCE` 0.6, auto_refusal reads
+  the item's `join` flag); other auto replies need 0.7 (was 0.8, D323). A join-in counts only once it is offered
+  (`services/whatsapp.add_join_in`) or sent (`whatsapp_auto.run`).
+- **Test:** `test_a_join_in_has_one_bar_and_counts_only_once_offered_or_sent` (test_whatsapp_join).
+- **Files:** `jarvis/actions/whatsapp.py`, `jarvis/services/whatsapp_join.py`, `whatsapp_auto.py`, `whatsapp.py`.
+
+### F470 — Jarvis's own replies counted as the owner's in the sorter, so one reply silenced the rest · fixed 2026-12-18
+- **Seen:** groups where Jarvis had just sent a reply came back all "ignore" afterwards.
+- **Cause (checked):** the sorter's lines marked every own message ME (`whatsapp_sort.messages_text`), and its rules say
+  "if ME has written after a message, the owner is handling it: ignore", and a reply to a ME line is FOR the owner (a
+  tag). D322 fixed this only for Join in. Also a join-in and the sorter's reply could both go to one group at once.
+- **What changed:** lines Jarvis sent are shown as JARVIS to both the sorter and Join in (`whatsapp_learn.speaker`);
+  a JARVIS line doesn't mean the owner is handling it. A join-in is left out when the sorter already replies to that
+  message or in that group in the same check (`whatsapp.add_join_in`).
+- **Test:** `test_the_sorter_tells_jarvis_lines_apart_answers_tags_it_can_and_laughs_at_jokes`,
+  `test_a_join_in_gives_way_to_the_sorters_own_reply` (test_whatsapp_join).
+- **Files:** `jarvis/services/whatsapp_learn.py`, `whatsapp_sort.py`, `whatsapp_join.py`, `whatsapp.py`.
+
+### F471 — A sticker or photo at the end of a chat kept Join in out · fixed 2026-12-18
+- **Seen:** 18:32, 18:58 and 19:35 "join in not now (the newest message's time can't be read)".
+- **Cause (checked):** a sticker, photo or GIF has no time on the page; the sorter already used the time of the message
+  before it (F261), Join in didn't.
+- **What changed:** `whatsapp_join.time_at` takes the nearest earlier time (a safe bound: that message is older), for
+  the live check and for the join-in's own time (auto mode's age limit).
+- **Test:** `test_a_sticker_last_takes_the_time_of_the_message_before_it` (test_whatsapp_join).
+- **Files:** `jarvis/services/whatsapp_join.py`.
+
+### F472 — Busy chats and checks during a reply question waited too long ("it's very slow") · fixed 2026-12-18
+- **Seen:** the owner: replies come late. In the code: a real-time look needs the chat quiet for a minute, and every
+  new message started that minute again; both kinds of checks skipped while a reply question waited (up to 5 min).
+- **Cause (checked):** `whatsapp_auto.due_groups` reset its wait on every unread change; `periodic_due` and
+  `realtime_due` returned False while `whatsapp_reply.active()`.
+- **What changed:** a group is due at most `BUSY_MAX_S` (2 min) after its news began. Checks run while a reply question
+  waits: what may go out by itself goes (its report waits), the rest, tags too, waits for the first check after the
+  question (`whatsapp._by_itself`), and "while you were away" is never said in the middle of a question.
+- **Test:** `test_a_busy_chat_is_checked_within_two_minutes_and_a_chat_read_on_the_phone_too`,
+  `test_a_waiting_reply_question_no_longer_stops_checks_and_is_never_replaced` (test_whatsapp_addons).
+- **Files:** `jarvis/services/whatsapp_auto.py`, `whatsapp_due.py`, `whatsapp.py`.
+
+### F473 — A chat the owner had read on the phone was never checked · fixed 2026-12-18
+- **Seen:** found while reading the code for F472 (the log can't show a check that never started).
+- **Cause (checked):** checks only open groups with an unread badge; reading a group on the phone clears it, so its
+  new messages were never sorted or answered.
+- **What changed:** the extension's `fresh` also gives every drawn group row's time (`times`); a row in an auto group
+  whose time moves on without a badge is news (read from the group's last summary), except within 3 minutes of
+  Jarvis's own send or reaction there. Extension 0.1.72: reload it in chrome://extensions.
+- **Test:** `test_a_busy_chat_is_checked_within_two_minutes_and_a_chat_read_on_the_phone_too` (test_whatsapp_addons),
+  `test_the_owner_name_and_tags_come_from_the_account` (test_whatsapp_page).
+- **Files:** `extension/jarvis-whatsapp/content.js`, `manifest.json`, `jarvis/services/whatsapp_auto.py`,
+  `whatsapp_due.py`.
+
+## FROM THE OWNER 2026-12-18 evening
+
+### F468 — The Quickshell reader always opens at the top: closing and opening it again loses your place · fixed 2026-12-18
+- **Seen:** the owner: every time the reader is closed and opened again, it is scrolled to the top; it should open
+  where it was when it closed.
+- **Cause (checked):** `Reader.qml`'s `show()` always loaded the newest answer with `load(0)`, and `load` without
+  `keep` jumps the page to the top (`flick.jump(0)`). So the reader key, which only hides and shows the same reader,
+  reset the answer and its scroll each time.
+- **What changed:** the reader key opens the same answer with `keep`, so the Flickable keeps the place it had when it
+  closed (nothing resets it while hidden). A new answer or "show the answer" keeps your place only when the newest is
+  the answer you were reading. `load` is told which answer's file it should still be: when newer answers came
+  meanwhile, the newest shows from the top.
+- **Test:** `test_the_quickshell_reader_opens_again_where_you_left_it` (test_reader), and the D236 toggle test.
+- **Files:** `ui/quickshell/Reader.qml`.
+
+## FROM THE LOG, 2026-12-18 14:05 TO 14:14 (the F462 fix loaded)
+
+### F467 — Leaving or ending a Meet call you host still fails after F462: the page's press does nothing · fixed 2026-12-18 (not yet tried on a live call)
+- **Seen:** 14:05:53 "end this meeting for everyone" (`end_all`) and 14:06:27 "leave the call" (`leave`, a rule):
+  both `web.call` failed with "I pressed Leave, but the call is still on". The F462 log line showed only Meet's normal
+  bar (Turn on microphone, Turn off camera, …, Leave call, Host controls): the host's box never opened. F462's
+  "press again" never ran (no "pressed … again" line). You left by hand at 14:14.
+- **Cause (partly checked):** not the button choice: the bar has exactly one "Leave call" and the exact name was
+  pressed. The page's own (CDP) click on Leave call opens Meet's host box sometimes (12-17 22:07, "click the leave
+  call button") and often not; why is not known. F462's re-press only fired when the page was exactly the same,
+  which it never was.
+- **What changed:** the page's press is tried first; when no box shows and the call is still on after 4 s
+  (`POPUP_S`), the screen agent takes over, as a person would: the call's window is brought on screen and the real
+  pointer clicks Leave call, then "Just leave the call" or "End the call for everyone" (`calls.LEAVE_GOALS`). Its
+  Leave / End clicks are part of the leave you approved (`calls.LEAVING`, `screen.point_risk`), so it doesn't ask
+  again; in a plain leave, a click that ends the call for everyone always asks. Done is said only when the page
+  shows Rejoin, the Leave button is gone, the call tab closed or the call let go of the mic. F462's re-press is gone.
+- **Test:** `test_a_leave_press_that_did_nothing_is_finished_by_the_screen_agent` (test_web_skills),
+  `test_inside_an_approved_leave_only_the_calls_own_buttons_click_unasked` (test_screen_agent).
+- **Files:** `jarvis/actions/calls.py`, `jarvis/actions/screen.py`, `jarvis/services/screen_agent.py`, `main.py`.
+
+## FROM THE LOG, 2026-12-17 15:30 TO 22:19 (after the v1.46 fixes; a fresh system install at 21:39)
+
+Read from `jarvis.log`, `audit.jsonl`, `turns.jsonl` and `data/answers/` for 2026-12-17 after F449 to F461 were
+loaded. The system was installed fresh that evening (21:39 boot, `install.sh` at 22:01:35, Jarvis started 22:01:36).
+"Likely cause" is checked in the code unless it says otherwise.
+
+### F462 — Leaving or ending a Meet call as the host fails: "I pressed Leave, but the call is still on" · fixed 2026-12-17 (did not work on a live call: see F467)
+- **Seen:** 22:05:41 "and this meet for everyone" (`end_all`), 22:06:16 "end this meet and then end this call for
+  everyone" (`end_all`), 22:06:46 "Leave this call." (`leave`, a rule): all three `web.call` failed after 14 s with
+  "I pressed Leave, but the call is still on". Then 22:07:11 "Click on the leave call button" (`web.click`) worked
+  and the screen agent saw Meet's box with "End the call for everyone" (22:07:33). Also once on 12-06 16:05 (F337).
+  Ending for everyone last worked on 12-02.
+- **Likely cause (not yet confirmed on a live page):** both paths click the same way (`act.click`), but they pick
+  different buttons. `web.click` takes the exact name "Leave call"; `web.call` takes the FIRST button whose name
+  starts with `leave|end call|disconnect|hang up` (`skills.CALL_BUTTONS["leave"]`, `re.search` in tree order), so a
+  hidden or other button earlier in the page can be pressed instead, and the host's box never opens. Or the box opens
+  and its two choices are not a `button`/`menuitem`/`switch` with the names `end_all` / `leave_only` expect.
+  `_hang_up` logs nothing about the page when it gives up (join does, F351), so the log can't tell which.
+- **What changed:** `call_control` takes a button named exactly one of the words ("Leave call") before one that only
+  starts with them; a Leave press after which the page is the same 3 s later (`LEAVE_RETRY_S`) is pressed once more;
+  a failure logs the page's buttons, menu items, links and options (`_buttons`). The cause is still unconfirmed: the
+  next failure's log line shows what the page held. Try it on a Meet you host (leave, and end for everyone).
+- **Test:** `test_a_leave_press_that_did_nothing_is_pressed_again_and_a_failure_logs_the_page` (test_web_skills).
+- **Files:** `jarvis/actions/calls.py`, `jarvis/browser/skills.py`.
+
+### F463 — After a fresh install, clicks fail "I can't use /dev/uinput (no permission)" until you log in again · fixed 2026-12-17
+- **Seen:** 22:07:35 the screen agent found "End the call for everyone" but `screen.point` failed: "I can't use
+  /dev/uinput (no permission), so I can't click". Jarvis said "Jarvis has no permission to use the mouse", with no way
+  to fix it. Clicks worked up to 12-04 on the old system.
+- **Cause (checked):** `install.sh` writes `KERNEL=="uinput", GROUP="input", MODE="0660"` and adds you to `input`
+  (22:01:35), but a new group only reaches processes started after the next login; Jarvis (systemd user service) was
+  started one second later in the old session, so `/dev/uinput` (root:input 0660) stays closed to it.
+- **What changed:** the rule is `KERNEL=="uinput", GROUP="input", MODE="0660", TAG+="uaccess", ...`: the person
+  logged in at the screen gets access at once; the group stays for other sessions. `platform.uinput_fix()` says what
+  is missing ("log out and back in once" when you are in `input` but this login isn't yet, else "run install.sh"),
+  in the click error and in `jarvis doctor`. An existing install gets the new rule when install.sh runs again.
+- **Test:** `test_a_closed_uinput_says_how_to_open_it` (test_firstrun).
+- **Files:** `install.sh`, `jarvis/core/platform.py`, `jarvis/hands/keymouse.py`, `jarvis/firstrun.py`.
+
+### F464 — Code in a short answer never reaches the reader, yet Jarvis says "The code is on screen" · fixed 2026-12-17
+- **Seen:** 15:52:47 "Tell me the code also of this." and 15:58:09 "Tell me again the code." -> "The code is on
+  screen. …" followed by a ```python block; no answer file was written (`data/answers/`: last one 15:15) and the
+  reader stayed shut. 15:59:03 the owner: "code is not showing in the reader"; Jarvis offered the clipboard instead.
+- **Cause (checked):** the reader opens only when the brain writes `===FULL===` (`brain_turn.py`, `split.full`). A
+  follow-up like "tell me the code" is not a study question (`is_study`), so no note asks for the mark; Haiku wrote the
+  code in the spoken part, and everything before the mark is spoken, never shown.
+- **What changed:** `FullAnswer` splits at the first ``` fence as well as at the mark, whichever comes first: the
+  words before it are said, the code and the rest go to the reader; a mark written after the code is taken out.
+- **Test:** `test_code_written_before_any_mark_goes_to_the_reader` (test_spoken).
+- **Files:** `jarvis/services/brain_turn.py`.
+
+### F465 — WhatsApp's new-message popup with a close icon is taken for a window over the chat · fixed 2026-12-17
+- **Seen:** 17:41:22 "the chat stayed open: a WhatsApp window is open (its buttons: Rahul : team meet today a); close
+  it first", 17:33:52 the same with "Review 2 requests to join". The read worked; the chat Jarvis opened stayed open.
+- **Cause (checked in the extension):** `messagePopup` (`closing.js`) wants EVERY button to read "Name : text"; a
+  popup that also has an icon button with no words fails that test, so it is judged a real window and the close stops.
+  The words list in the error drops wordless buttons, so the log shows only the message.
+- **What changed:** `messagePopup` leaves wordless (icon) buttons out, and a lone "Review N requests to join" button
+  counts like a message popup. Extension 0.1.71: reload it in chrome://extensions.
+- **Test:** `test_a_popup_with_an_icon_or_a_join_requests_bar_does_not_keep_the_chat_open` (test_whatsapp_page).
+- **Files:** `extension/jarvis-whatsapp/closing.js`, `manifest.json`.
+
+### F466 — WhatsApp with no host registered is logged as "open" and nothing says why it never connects · fixed 2026-12-17
+- **Seen:** 22:01:56 "WhatsApp at start: WhatsApp is open on workspace 5", 22:07:36 "WhatsApp was closed while
+  watching: already open"; the extension first connected at 22:17:20, a minute after you clicked "Let Chrome talk to
+  Jarvis's WhatsApp extension" (22:16:38). For 16 minutes "watch my groups" was on and no check ran, with no reason.
+- **Cause:** after a fresh install the host (`setup.py --whatsapp`) is not registered yet; the start line and the
+  every-minute reopen look only at the window, not at whether the host manifest exists.
+- **What changed:** `open_at_start` (at start, when watching is switched on, and the every-minute reopen) checks the
+  host file first: missing, it says "WhatsApp can't reach Jarvis: its link with Chrome isn't set up (Settings →
+  WhatsApp)" in the log and as a UI warning, and opens nothing. An open window whose extension isn't connected is
+  "already open, but its extension hasn't connected yet". The reopen's log line reads "WhatsApp gone while
+  watching, opened again: …".
+- **Test:** `test_whatsapp_opens_at_start_on_the_first_empty_far_workspace` (test_whatsapp_window).
+- **Files:** `jarvis/services/whatsapp_window.py`, `jarvis/services/whatsapp_due.py`.
+
+### Also in this log (not bugs)
+- 12-15 18:26 "mute <a person> in my Meet call": `web.call` mutes only you; the screen agent looked in the person's
+  options menu, which has no mute. Muting someone else is not a Jarvis feature yet (Meet's host does it from the
+  People panel's microphone icon). A possible later step, not a fault.
+- "event loop was blocked for 50 to 214 ms" (35 times since 12-15): F444, deferred.
+- "Groq Whisper slow" (4 times): a slow network; the cloud's text was used (F85).
+- 22:18:10 and 22:18:27 "WhatsApp didn't close the chat": while you were clicking Join in on the WhatsApp page of the
+  web UI and the WhatsApp tab was busy; the reads worked. Watch for it again.
+
 ## FROM THE OWNER, A FRIEND'S MAC AND THE LOG, 2026-12-16 TO 2026-12-17 (second round)
 
 The owner, 2026-12-17: replies only to the last 48 hours; one way of texting learned for all of WhatsApp; "close all

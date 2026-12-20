@@ -108,7 +108,7 @@ def test_close_youtube_closes_its_chrome_tabs_when_the_web_app_isnt_open(monkeyp
     assert tabs == {"Default": [{"id": 5, "url": "https://mail.example.com/"}],
                     "Profile 1": [{"id": 7, "url": "https://music.youtube.com/watch?v=xyz"},
                                   {"id": 8, "url": "https://notyoutube.com/"}]}
-    assert music.browser.CURRENT == {"profile": None, "tab": None}
+    assert (music.browser.CURRENT["profile"], music.browser.CURRENT["tab"]) == (None, None)
     # nothing on the site anywhere: said plainly, as before
     assert registry.get("app.close").run({"name": "YouTube"}) == "YouTube isn't open."
     assert music.browser.close_site_tabs("web.whatsapp.com") == 0  # D204: never WhatsApp Web

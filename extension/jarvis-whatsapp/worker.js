@@ -18,7 +18,8 @@ const VERSION = chrome.runtime.getManifest().version;
 let port = null;
 // from Jarvis; empty until Jarvis says otherwise = nothing allowed. `community` (the newest community) is still
 // read by the probe's row counts; list_chats uses `communities` to leave out announcements groups
-let allowed = { community: "", communities: [], groups: [], test: "", listed: [], communityGroups: [], archived: [] };
+let allowed = { community: "", communities: [], groups: [], test: "", listed: [], communityGroups: [], archived: [],
+                groupCommunity: {} };
 
 // ---------- the link to Jarvis ----------
 
@@ -65,7 +66,10 @@ async function onRequest(message) {
                 // D315: the groups of a community (the only ones looked for in Archived) and those seen there; a group in
                 // no community is in neither. Left out here, archived groups would never be found or kept archived.
                 communityGroups: (message.args.communityGroups || []).map(String),
-                archived: (message.args.archived || []).map(String) };
+                archived: (message.args.archived || []).map(String),
+                // F475: {group: its community}, to tell a group from a same-named chat in another community
+                groupCommunity: Object.fromEntries(Object.entries(message.args.groupCommunity || {})
+                  .map(([name, community]) => [String(name), String(community)])) };
     return;
   }
   let reply;

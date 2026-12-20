@@ -85,7 +85,10 @@ Chain: **Claude (CLI) → Groq → local model**. One retry/fallback authority (
 Rules that must hold:
 - **Failover only before side effects**; a failover never repeats an action that already ran (`Runtime.acted` + `@tool(repeatable)`).
 - Streaming may fall back only **before the first chunk** (never splice two answers).
-- Usage-limit on the CLI → mark limited, retry after 30 min (Auren), meanwhile Groq/local.
+- Usage-limit on the CLI → mark limited, retry after 30 min (Auren), meanwhile Groq/local. F491 (2026-12-20): the
+  CLI's newer wording ("You've hit your 5-hour limit · resets 11:30pm (Asia/Kolkata)") counts too
+  (`agent.is_limit`), and the rest lasts until the reset time it names, plus a minute (`router.reset_in`; a reset
+  that only just passed, or none readable, is the usual 30 minutes). The reason always says "usage limit".
 - Keys in keyring (`secret-tool`), never logged.
 - Anthropic SDK is optional: only enabled if an API key with credit exists (your Kayra logs showed a 400 "credit balance too low" with a claude.ai plan and no credit — detect and say so plainly, don't retry).
 

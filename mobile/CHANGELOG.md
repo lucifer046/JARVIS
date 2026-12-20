@@ -10,6 +10,8 @@ under `## [Unreleased]`, which becomes the release's version when it is publishe
 
 ## [Unreleased]
 
+## [0.1.47] - 2026-12-21
+
 ### Added
 - **WhatsApp page:** the replies Jarvis has ready (who asked, the reply, *Send* and *Skip*) and the sends you scheduled
   (*Cancel*), with your groups, limits and rules below them. Open it from the PC tab, or from Settings › WhatsApp, which
@@ -21,6 +23,10 @@ under `## [Unreleased]`, which becomes the release's version when it is publishe
   get it, so its sender sees it marked played. It asks for your fingerprint.
 
 ### Changed
+- **Settings › Day › Speaking up:** the list of things Jarvis may bring up is gone. Jarvis now decides by itself what
+  is worth saying. You choose which brain decides (Sonnet or Haiku), write what matters to you in your own words, and
+  choose what it may read (the start of new messages, errors in your terminal or editor). The study push setting is
+  gone too: your study goal is still there.
 - **Groups under their community in WhatsApp:** Settings › WhatsApp now shows each community's groups under its
   own heading, and groups that are in no community under "Other groups". You choose the communities and groups on the
   PC.

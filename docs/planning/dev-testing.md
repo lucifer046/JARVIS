@@ -101,6 +101,7 @@ Dangerous hands scripts add `probe.dry_or_live(action)`: dry-run prints the exac
 | `--health`, `--probe` | is the extension connected; how the page is built (no message text or names) | no |
 | `--groups`, `--read N`, `--check [GROUP]` | find your groups; read group N; the spoken digest as text | opens chats (marks them read) |
 | `--dry-check` | the whole check: the digest, what auto mode would send or keep and why, what would be offered | nothing sent |
+| `whatsapp_replay.py --save N…`, `--run [--model haiku] [--repeat 3]` | D327: keep chats as cases, then replay every point where you or Jarvis answered, each moment 3 times at its own time, and score the model (you answered, Jarvis lines then and now, quiet, held) | writes `~/.jarvis/data/whatsapp/replay/`; one Claude request a moment; nothing sent |
 | `--eval-save N`, `--eval` | keep group N as a sorting case for you to mark; how often the sorter agrees (under 90 % = no auto) | writes `~/.jarvis/data/whatsapp/eval.jsonl` |
 | `--send N TEXT`, `--sent`, `--mode N MODE` | one send to group N (asks y/N); today's sends; a group's mode | yes, after your y / by your choice |
 | `--test-chat NAME`, `--test-probe`, `--test-dry TEXT`, `--test-send TEXT`, `--test-delete`, `--test-last`, `--test-clear`, `--test-reload` | everything on **your own test chat only** (never a community group): structure, a practice run (typed, checked, cleared), a real send and delete (asked), your newest message, empty the box, reload the extension | only in your test chat |

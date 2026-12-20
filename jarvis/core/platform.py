@@ -151,3 +151,20 @@ def uinput_writable() -> bool:
         return True
     except OSError:
         return False
+
+
+def uinput_fix() -> str:
+    """What to do when /dev/uinput can't be opened (F463, 12-17 22:07: clicks failed after a fresh install).
+    In the `input` group by /etc/group but not in this process's groups = added after this login began, so the
+    group only arrives with the next login; otherwise the install step never ran."""
+    import grp  # here: no grp module on Windows, and only a failure needs it
+
+    try:
+        group = grp.getgrnam("input")
+    except KeyError:
+        return "run install.sh"
+    user = os.environ.get("USER") or ""
+    if user in group.gr_mem and group.gr_gid not in os.getgroups():
+        return "log out and back in once (you were added to the input group after this login began)"
+    return "run install.sh, then log out and back in once"
+

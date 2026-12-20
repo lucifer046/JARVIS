@@ -1,6 +1,6 @@
 """The bar panel's own commands (D202): what its Today block shows, and saying what was held.
 
-    ctl panel        -> {day, study, focus_until, held, next, agents}   (the panel asks every 10 s while open)
+    ctl panel        -> {day, study, focus_until, held, call, next, agents}   (the panel asks every 10 s while open)
     ctl held         say now what Jarvis held for you, and forget it
 
 Mixed into ipc/commands.py's Commands, like WhatsAppCommands and DeviceCommands. Read only, except that `held`
@@ -16,7 +16,8 @@ from jarvis.services import delivery, study_push
 
 def panel_state(now: float | None = None) -> dict:
     """What the bar panel's Today block shows (D202): today's numbers, the study goal's pace (None without a goal),
-    the focus session's end (0 = none), how many things are held, the next deadline and the coding agents."""
+    the focus session's end (0 = none), how many things are held, the call Jarvis thinks you are in (F502: so you can
+    see why it is quiet; None when there is none), the next deadline and the coding agents."""
     now = now or time.time()
     numbers = day.status()
     pace = study_push.pace(float(numbers["study_s"]), now)
@@ -27,6 +28,8 @@ def panel_state(now: float | None = None) -> dict:
     running = [{"label": a.label, "status": a.status, "trust": a.waiting_for == "trust"} for a in agents.live()]
     return {"day": numbers, "study": goal, "focus_until": round(focus.until()) if focus.active(now) else 0,
             "held": len(delivery.STATE["held"]), "agents": running,
+            "call": {"with": delivery.CALL["with"], "since": round(delivery.CALL["since"])} if delivery.CALL["with"]
+            else None,
             "next": {"text": str(due[0]["text"])[:80], "at": round(due[0]["valid_until"])} if due else None}
 
 

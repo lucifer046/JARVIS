@@ -116,7 +116,7 @@ def test_mcp_protocol(monkeypatch):
     listed = mcp_server.answer({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
     assert {t["name"] for t in listed} == tools.NAMES
     assert mcp_server.answer({"jsonrpc": "2.0", "id": 3, "method": "nope"})["error"]["code"] == -32601
-    monkeypatch.setattr(mcp_server, "relay", lambda name, args: (f"done: {name} {args}", False))
+    monkeypatch.setattr(mcp_server, "relay", lambda name, args, origin="claude": (f"done: {name} {args}", False))
     called = mcp_server.answer({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
                                 "params": {"name": "workspace", "arguments": {"number": "2"}}})
     assert called["result"] == {"content": [{"type": "text", "text": "done: workspace {'number': '2'}"}],

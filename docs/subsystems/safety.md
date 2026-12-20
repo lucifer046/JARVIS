@@ -131,8 +131,11 @@ An owner-approved exception to D24 for **one community only**: in a group the ow
 Every click it makes is a gate action, `screen.point`, that names what it presses: a risky label (Kayra's list:
 send, delete, pay, share …) or no label always asks, at every level. Only the agent makes these (`run_action`
 refuses the kind). The one exception is Chrome's own Share button during a share you already said yes to (the
-share.start question says Jarvis may look). Typed words must be in the user's goal; keys come from a short list
-(Enter, Escape, Tab, Space, arrows). Pictures leave the computer only under `privacy.screen_agent` (ask after each
+share.start question says Jarvis may look). D331 (replacing D141's limits): the agent picks any key or shortcut,
+but its Ctrl+W, Ctrl+Q, Ctrl+Shift+Q/W, Alt+F4, Ctrl+Alt+Delete/BackSpace and Super shortcuts are risk "always";
+text that isn't in the user's words is its own writing, risk "loss" (a countdown at free, a question at task and
+ask); nothing is typed while a private window is on screen. The same keys asked for by the user or the brain stay
+"change". Pictures leave the computer only under `privacy.screen_agent` (ask after each
 start, or allow) and never while a password, bank, payment or sign-in window is on screen; `screen_to_cloud =
 never` turns the agent off. Background WhatsApp work never opens the app (F38): only a request you made may.
 A confirmed click is re-checked just before it happens (F63, from Auren): the same window in front and the same

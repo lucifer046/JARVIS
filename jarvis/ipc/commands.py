@@ -12,7 +12,7 @@ import os
 import re
 from collections.abc import Callable
 
-from jarvis.actions import agent_jobs, calendar, day, diagnose, focus, memory, registry, research, study_mode
+from jarvis.actions import agent_jobs, calendar, day, diagnose, focus, memory, policy, registry, research, study_mode
 from jarvis.actions import gate as gate_module
 from jarvis.actions.policy import LEVELS
 from jarvis.actions.registry import Action
@@ -26,9 +26,9 @@ from jarvis.ipc.reader import ReaderCommands
 from jarvis.ipc.update_commands import UpdateCommands
 from jarvis.ipc.whatsapp_commands import WhatsAppCommands
 from jarvis.services import browser as browser_service
-from jarvis.services import controls, history, learning, speaking
+from jarvis.services import controls, history, learning, mind, speaking
 from jarvis.services.conversation import Conversation
-from jarvis.stt import repair
+from jarvis.stt import listen, repair
 from jarvis.tts.engine import VOICES
 from jarvis.whatsapp.channel import Channel
 
@@ -158,7 +158,11 @@ class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands, 
 
     async def cmd_tool(self, args: dict, origin: str) -> dict:
         """name=… input={…} one cloud-brain tool call (sent by the brain's MCP server; runs through the gate)"""
-        text, failed = await self.conv.run_tool(str(args.get("name", "")), dict(args.get("input") or {}))
+        name, given = str(args.get("name", "")), dict(args.get("input") or {})
+        if origin == policy.PROACTIVE:  # D325: the proactive mind's own call: its narrower list and hard lines
+            text, failed = await mind.run_tool(self.conv, name, given)
+        else:
+            text, failed = await self.conv.run_tool(name, given)
         return {"text": text, "error": failed}
 
     async def cmd_do(self, args: dict, origin: str) -> dict:
@@ -255,7 +259,10 @@ class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands, 
         """all settings + the choices for them (voices, levels) + which API keys are set
         (never values)"""
         return {"settings": config.load(), "voices": VOICES,
-                "levels": list(LEVELS), "secrets": {name: bool(config.secret(name)) for name in SECRET_NAMES}}
+                "levels": list(LEVELS), "secrets": {name: bool(config.secret(name)) for name in SECRET_NAMES},
+                # F493: whether each key's service last took or refused it (never the key itself)
+                "key_health": {name: {"ok": bool(v.get("ok")), "reason": str(v.get("reason") or "")}
+                               for name, v in config.key_health().items() if name in SECRET_NAMES}}
 
     async def cmd_worklimit(self, args: dict, origin: str) -> dict:
         """key=worktime.… value=… one work-limit setting (D183): what the phone sends signed with the fingerprint
@@ -289,11 +296,18 @@ class Commands(WhatsAppCommands, DeviceCommands, PanelCommands, ReaderCommands, 
         if name not in SECRET_NAMES:
             raise ValueError(f"name must be one of {', '.join(SECRET_NAMES)}")
         config.set_secret(name, value)  # 0600, atomic (v1.29: the one writer, shared with the first-run wizard)
+        config.key_forget(name)  # F493: the old key's "not working" says nothing about the new one
         if name.startswith("CALENDAR_ICS"):  # v1.41: a new or removed calendar address is read at the next look
             calendar.forget()
         logger.info("API key %s %s (from %s)", name, "set" if value else "removed", origin)  # never the value
         orchestrator.settings_changed()  # a new key: a brain resting after "key refused" may be tried again
+        if value and name in listen.KEY_CHECKS:  # F493: checked as it is saved, so a wrong key shows at once
+            return f"saved ({await listen.check_key(name)})"
         return "saved" if value else "removed"
+
+    async def cmd_check_secret(self, args: dict, origin: str) -> str:
+        """name=… F493 (Settings → API keys' Test button): ok, refused, not set, or why it couldn't be checked"""
+        return await listen.check_key(str(args.get("name", "")))
 
     async def cmd_history(self, args: dict, origin: str) -> list:
         """count=… the last turns with their timings (the Timeline page)"""

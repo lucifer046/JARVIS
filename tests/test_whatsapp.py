@@ -32,7 +32,8 @@ def test_defaults_are_the_owners_answers_when_nothing_is_saved():
     assert settings["communities"] == [] and settings["groups"] == []
     assert settings["context_messages"] == 70 and settings["periodic"] == {"enabled": False, "minutes": 5}
     limits = settings["limits"]
-    assert (limits["max_chars"], limits["max_age_hours"], limits["per_check"], limits["per_hour"]) == (300, 6, 3, 10)
+    assert (limits["max_chars"], limits["max_age_hours"], limits["per_hour"]) == (300, 6, 120)
+    assert "per_check" not in limits  # D333: no per-check limit any more
     assert (limits["quiet_from"], limits["quiet_to"]) == ("23:00", "08:00")
     assert "money" in limits["always_ask_topics"] and settings["people"] == []
 
@@ -190,7 +191,10 @@ def test_a_request_goes_out_and_its_answer_comes_back():
     assert allowed == {"community": "Demo Council", "communities": ["Demo Council"], "test": "",
                        "groups": ["Tech Wing", "Events", "Announcements"],
                        "listed": ["Tech Wing", "Events", "Announcements"],
-                       "communityGroups": ["Tech Wing", "Events", "Announcements"], "archived": []}
+                       "communityGroups": ["Tech Wing", "Events", "Announcements"], "archived": [],
+                       # F475: each group's community, to tell it from a same-named chat in another community
+                       "groupCommunity": {"Tech Wing": "Demo Council", "Events": "Demo Council",
+                                          "Announcements": "Demo Council"}}
 
 
 def test_nothing_leaves_for_a_group_outside_or_another_community():
@@ -499,7 +503,8 @@ def test_find_confirm_and_read_go_through_the_daemon(capsys):
             assert served.allowed == {"community": "𝘋𝘦𝘮𝘰 𝘊𝘰𝘶𝘯𝘤𝘪𝘭", "communities": ["𝘋𝘦𝘮𝘰 𝘊𝘰𝘶𝘯𝘤𝘪𝘭"], "test": "",
                                       "groups": ["Events", "Demo Council"],
                                       "listed": ["Events", "Demo Council"],
-                                      "communityGroups": ["Events", "Demo Council"], "archived": []}
+                                      "communityGroups": ["Events", "Demo Council"], "archived": [],
+                                      "groupCommunity": {"Events": "𝘋𝘦𝘮𝘰 𝘊𝘰𝘶𝘯𝘤𝘪𝘭", "Demo Council": "𝘋𝘦𝘮𝘰 𝘊𝘰𝘶𝘯𝘤𝘪𝘭"}}
             status, read = await call("whatsapp_read", {"group": "Events", "count": 5})
             assert read["result"]["messages"][0]["text"] == "hi"
             status, _ = await call("whatsapp_read", {"group": "Family"})

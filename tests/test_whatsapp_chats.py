@@ -152,3 +152,43 @@ def test_not_found_wording_for_any_chat():
     assert community.not_found(settings, "zzz") == "None of your chats is called zzz."
     with pytest.raises(community.Outside, match="isn't one of your chats"):
         community.find_group(settings, "Nope")
+
+
+def test_new_groups_are_asked_about_once_and_yes_puts_them_in_auto():
+    """F488 (the owner 12-19: "why do I have to say go ahead if it already has a reply ready?"): a new group starts
+    read only, so its ready replies were neither sent nor offered. Right after groups are saved, the web page asks
+    once about the NEW ones (WhatsAppChats.vue offerAuto): yes sets each to Auto with the mode command, no keeps them
+    read only. Groups confirmed before keep their mode; an announcements group is never asked about. This walks the
+    same commands the page calls."""
+    commands = make()
+    run(commands.cmd_whatsapp_add_community({"name": "Core Team"}, "ui"))
+    run(commands.cmd_whatsapp_confirm({"community": "Core Team", "groups": [{"name": "Events Team"}]}, "ui"))
+    run(commands.cmd_whatsapp_mode({"group": "Events Team", "mode": "draft"}, "ui"))  # the owner's own choice
+    before = {g["name"] for g in community.load()["groups"]}
+    done = run(commands.cmd_whatsapp_confirm({"community": "Core Team", "groups": [
+        {"name": "Events Team"}, {"name": "Tech Wing"}, {"name": "Notices", "announcements": True}]}, "ui"))
+    added = [g for g in done["groups"] if g["name"] not in before]
+    asked = [g["name"] for g in added if not g["announcements"] and g["mode"] != "auto"]  # the page's filter
+    assert asked == ["Tech Wing"] and all(g["mode"] == "read" for g in added)
+    for name in asked:  # the owner said Auto
+        run(commands.cmd_whatsapp_mode({"group": name, "mode": "auto"}, "ui"))
+    modes = {g["name"]: g["mode"] for g in community.load()["groups"]}
+    assert modes == {"Events Team": "draft", "Tech Wing": "auto", "Notices": "read"}
+    with pytest.raises(ValueError):  # never auto in an announcements group, whatever is asked
+        run(commands.cmd_whatsapp_mode({"group": "Notices", "mode": "auto"}, "ui"))
+    with pytest.raises(PermissionError):  # only the owner in person changes a mode
+        run(commands.cmd_whatsapp_mode({"group": "Tech Wing", "mode": "auto"}, "claude"))
+
+
+def test_the_page_asks_after_both_ways_of_adding_groups():
+    """F488: the question comes after confirming a community's groups and after adding other groups, both through
+    save(), and only after the save worked."""
+    from pathlib import Path
+
+    page = (Path(__file__).parents[1] / "ui" / "web" / "src" / "components" / "WhatsAppChats.vue").read_text()
+    save = page[page.index("async function save()"):page.index("async function offerAuto(")]
+    assert '"whatsapp_add_groups"' in save and '"whatsapp_confirm"' in save
+    assert "if (done) {" in save and "await offerAuto(done.groups.filter((g) => !before.has(g.name)))" in save
+    offer = page[page.index("async function offerAuto("):page.index("</script>")]
+    assert '!g.announcements && g.mode !== "auto"' in offer and 'mode: "auto"' in offer
+    assert 'no: "Keep read only"' in offer

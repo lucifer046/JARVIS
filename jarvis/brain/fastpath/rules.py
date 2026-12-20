@@ -222,9 +222,12 @@ def _power(t: str):
 # ("… which are open on my each and every workspace", "… and whatever running on my all the workspaces")
 # F457 (a friend's Mac, 12-17): "quit all the apps on my computer" was not a rule (Claude, slower): "quit" and "exit"
 # say the same, and the words may end in "computer", "laptop", "mac", "pc" or "system"
+# F478: the up-to-8 extra words ("… open on my computer") may not step over a power word: "close all the apps and
+# shut down my computer" ends on "computer" too, and was taken as close-all alone, so the PC never shut down
+_FILLER = r"(?:(?!shut|turn off|power|switch off|restart|reboot)[\w']+ )"
 _EVERY = (r"(?:close|quit|exit) (?:all (?:of )?(?:the |my )?(?:apps|applications|windows|programs|things)|all|"
           r"everything|every (?:app|window|program))"
-          r"(?: (?:[\w']+ ){0,8}?(?:workspaces?|open|running|computer|laptop|mac|pc|system|desktop))?")
+          rf"(?: {_FILLER}{{0,8}}?(?:workspaces?|open|running|computer|laptop|mac|pc|system|desktop))?")
 _EXCEPT = r"(?: (?:except|but|apart from|other than)(?: for)? (.+?))?"
 _THEN = rf"(?: (?:and|then|and then) (shut ?down|turn off|power off|switch off|restart|reboot)(?: {COMPUTER})?)?"
 

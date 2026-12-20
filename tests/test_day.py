@@ -307,19 +307,17 @@ def test_put_away_closes_only_the_work_windows_and_reopen_brings_the_tabs_back(c
 
 # ---------- "not now" ----------
 
-def test_not_now_quiets_a_kind_for_the_day_and_the_third_time_turns_it_off(monkeypatch):
+def test_not_now_is_a_reaction_for_the_mind_and_never_hushes_the_limit():
+    """D325: there is no list of kinds to switch off any more; "not now" after the mind spoke is kept as your
+    reaction (services/mind.py hears the action). The work limit is never hushed (D183)."""
     quiet = registry.get("proactive.quiet")
     assert quiet.run({}) == "There's nothing to quiet right now."
     day.LAST_SAID.update(kind="worklimit", at=time.time())
     assert "can't be hushed" in quiet.run({})  # the no-cheat rule: snooze or switch off, never hush
-    for answer in ("No more breaks today", "No more breaks today"):
-        day.LAST_SAID.update(kind="break", at=time.time())
-        assert answer in quiet.run({})
-    assert day.quiet_today("break") and not day.quiet_today("late")
-    day.LAST_SAID.update(kind="break", at=time.time())
-    assert "I'll stop mentioning breaks" in quiet.run({})
-    assert "break" not in config.get("proactive.kinds")
-    day.LAST_SAID.update(kind="late", at=time.time() - 600)  # said ten minutes ago: too long ago for "not now"
+    day.LAST_SAID.update(kind="mind", at=time.time())
+    assert quiet.run({}) == "Very well, sir. I'll keep that in mind."
+    assert quiet.run({}) == "There's nothing to quiet right now."  # once
+    day.LAST_SAID.update(kind="mind", at=time.time() - 600)  # said ten minutes ago: too long ago for "not now"
     assert quiet.run({}) == "There's nothing to quiet right now."
 
 

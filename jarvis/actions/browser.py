@@ -35,7 +35,7 @@ from jarvis.hands import tools as hand_tools
 logger = log.get("browser")
 HISTORY_ROWS = 10  # F289: pages given back by one look in the history
 SPOKEN_TITLE = 60  # characters of a page title said aloud
-CURRENT: dict = {"profile": None, "tab": None}  # the Jarvis tab acted on last ({"profile": "Default", "tab": 123})
+CURRENT: dict = {"profile": None, "tab": None, "at": 0.0}  # the Jarvis tab acted on last, and when it was opened
 # F83 (11-21 12:54): after a rollover the new Claude process did not know which page "it" was. The page last
 # opened or changed by Jarvis is kept here and told in every snapshot (browser.page_line) for PAGE_MEMORY_S.
 PAGE: dict = {"directory": "", "profile": "", "title": "", "url": "", "at": 0.0}
@@ -143,13 +143,13 @@ def _open(args: dict) -> str:
     if tab is not None:  # F104: the same tab, brought forward (Chrome doesn't lay out a background tab)
         obu.navigate(target.directory, tab, url)
         obu.front(target.directory, tab)
-        CURRENT.update(profile=target.directory, tab=tab)
+        CURRENT.update(profile=target.directory, tab=tab, at=time.monotonic())  # F494: "the first result" uses it
         obu.wait_ready(target.directory, tab)
         title = note_page(target.directory, tab, target.label)
         where = f" in {target.label}" if args.get("profile") else ""
         return f"Opened {title[:SPOKEN_TITLE] or url}{where} in the same tab."
     tab = obu.open_tab(target.directory, url)
-    CURRENT.update(profile=target.directory, tab=tab)
+    CURRENT.update(profile=target.directory, tab=tab, at=time.monotonic())  # F494: "the first result" uses it
     try:
         obu.wait_ready(target.directory, tab)
         title = note_page(target.directory, tab, target.label)

@@ -112,7 +112,7 @@ def show_settings(report: Report) -> None:
     report.details.append(f"context: up to {settings['context_messages']} messages per group; periodic checks "
                           + (f"every {periodic['minutes']} min" if periodic["enabled"] else "off"))
     report.details.append(f"auto limits: ≤ {limits['max_chars']} chars, last {limits['max_age_hours']} h, "
-                          f"{limits['per_check']} per check, {limits['per_hour']} per hour, "
+                          f"{limits['per_hour']} per hour, "
                           f"quiet {limits['quiet_from']}-{limits['quiet_to']}")
     report.details.append("always ask about: " + ", ".join(limits["always_ask_topics"]))
 
@@ -202,6 +202,10 @@ def search_lines(search: dict | None) -> list[str]:
     lines.append(f"  first result row's place: {' < '.join(search.get('hitPath') or []) or 'none'}")
     lines.append(f"  lists in the side panel: {search.get('grids')}")
     lines.append(f"  the name uses fancy letters: {search.get('nameHasFancyLetters')}")
+    # F475: each row with exactly the group's name, and how its community labels compare (counts and yes/no only)
+    keys = ("labels", "wantedKnown", "labelLengths", "wantedLength", "labelHasWanted", "wantedHasLabel", "counted")
+    for row in search.get("twins") or []:
+        lines.append("  a row with the name: " + ", ".join(f"{k} {row.get(k)}" for k in keys))
     return lines
 
 

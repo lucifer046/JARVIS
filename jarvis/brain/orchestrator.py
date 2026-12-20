@@ -7,12 +7,14 @@ tried fastest first:
   T3  claude/       Sonnet, a separate process for questions, when chosen (v1.14, D226)     several s
       claude/       the coding desk: its own process for coding-agent requests (v1.34, D182)  1-4 s
       chat_api.py   Groq, the backup brain when Claude can't answer (v1.14; paused in v1, D181)
+      claude/       the proactive mind: its own process, asked by services/mind.py, never by you (D325)
 Which model brain answers, and who is resting after a failure, is decided by router.py.
 In v1 only Claude answers (D181): the local model is no longer a brain (the T1 classifier and the
 local backup brain were removed), and Groq waits paused until the owner turns it on.
 
 The conversation uses: decide() for every request; warm() at key-down; think() for a model turn;
-interrupt() on "stop" / barge-in; tool_actions() + tool_result() when a brain calls a tool;
+interrupt() on "stop" / barge-in; tool_actions() + tool_result() when a brain calls a tool; mind() for the
+proactive mind's looks (services/mind.py);
 acted_on() after every action (for follow-ups like "close it"); learn() / learned_*() for the
 learned fast path (D49).
 """
@@ -28,7 +30,7 @@ from jarvis.actions.registry import Action
 from jarvis.brain import router
 from jarvis.brain.chat_api import ChatAgent, ProviderError
 from jarvis.brain.claude import tools as claude_tools
-from jarvis.brain.claude.agent import BrainError, Claude, Vision, oneshot
+from jarvis.brain.claude.agent import MIND_TOOLS, BrainError, Claude, Vision, oneshot
 from jarvis.brain.claude.prompts import FULL_MARK
 from jarvis.brain.fastpath import control, hinglish, learned, rules
 from jarvis.brain.requests import SCREEN, about_screen, is_coding, is_question, is_study, needs_thought
@@ -42,7 +44,8 @@ ESCALATE = claude_tools.ESCALATE  # Haiku's "hand this to Sonnet" tool (services
 untrusted = claude_tools.untrusted  # wrap outside text as data for a model (a fake closing tag is disarmed)
 SCREEN_TOOL = claude_tools.SCREEN  # the screen tool: op agent is the conversation's (services/screen_agent.py)
 WHATSAPP = claude_tools.WHATSAPP  # the WhatsApp tool (services/whatsapp.py handles it; sends go through the gate)
-__all__ = ["BrainError", "FULL_MARK", "SCREEN", "about_screen", "is_question", "is_study"]  # used through here only
+# used through here only
+__all__ = ["BrainError", "FULL_MARK", "MIND_TOOLS", "SCREEN", "about_screen", "is_question", "is_study"]
 
 
 @dataclass
@@ -58,7 +61,7 @@ class Decision:
 
 
 # the brains (made on first use), news for them, the last thing acted on, and who is answering now
-_STATE: dict = {"claude": None, "sonnet": None, "coding": None, "groq": None, "notes": [], "target": None,
+_STATE: dict = {"claude": None, "sonnet": None, "coding": None, "groq": None, "mind": None, "notes": [], "target": None,
                 "answering": None, "focus": {},  # focus: name -> (text, until), see focus()
                 # each one's not yet heard answers of the others (D226; the coding desk too, F366)
                 "untold": {"claude": [], "sonnet": [], "coding": []},
@@ -180,8 +183,34 @@ def _brain(name: str):
 
 
 def _processes() -> list[Claude]:
-    """The Claude processes that exist (Haiku and Sonnet)."""
-    return [_STATE[n] for n in router.SAME_PLAN if _STATE[n] is not None]
+    """The Claude processes that exist (Haiku, Sonnet, the coding desk and the mind)."""
+    return [_STATE[n] for n in (*router.SAME_PLAN, "mind") if _STATE[n] is not None]
+
+
+def mind_unavailable() -> str:
+    """'' when the proactive mind can think now, else why not (Claude resting after a limit, no claude command)."""
+    return router.unavailable("claude")
+
+
+async def mind(text: str) -> str:
+    """D325: one look of the proactive mind (its own Claude process, its own tools): the report in, its whole reply
+    out (services/mind.py reads the decision at its end). Its tool calls arrive through its MCP server as
+    "proactive". Raises BrainError (a usage limit rests every Claude brain: it is one plan) or Unavailable."""
+    if why := mind_unavailable():  # resting or no CLI: the same plan and command as the voice brain
+        raise BrainError(why, limited="usage limit" in why)
+    if _STATE["mind"] is None:
+        _STATE["mind"] = Claude(mind=True)
+    said = []
+    try:
+        async with contextlib.aclosing(_STATE["mind"].ask(text)) as events:
+            async for kind, value in events:
+                if kind == "text":
+                    said.append(str(value))
+    except BrainError as error:
+        if error.limited:
+            router.failed("claude", "limited", str(error))
+        raise
+    return "".join(said)
 
 
 async def warm() -> None:
@@ -288,12 +317,13 @@ def _effort(provider: str, text: str) -> str:
     return ""
 
 
-async def ask_once(system: str, text: str, model: str = "haiku") -> str:
+async def ask_once(system: str, text: str, model: str = "haiku", own: bool = False) -> str:
     """One tool-less request to Claude (no conversation, no tools: it can only propose, never act).
     Used by the WhatsApp assistant to sort and summarise messages (whatsapp.md §7), and by deep research (model
     "sonnet" writes the report, v1.25). Respects the brain's rest times like any request, and a failure rests that
-    brain like any failure (router.py)."""
-    if model == "sonnet" and not router.sonnet_on():  # D148: Sonnet paused, Haiku writes it
+    brain like any failure (router.py). own=True: the caller chose Sonnet by its own setting (D327, whatsapp.model),
+    so brain.sonnet (D148) doesn't turn it into Haiku."""
+    if model == "sonnet" and not own and not router.sonnet_on():  # D148: Sonnet paused, Haiku writes it
         model = "haiku"
     provider = "sonnet" if model == "sonnet" else "claude"
     why = router.unavailable(provider)
@@ -387,17 +417,18 @@ async def close() -> None:
         await process.close()
 
 
-def tool_actions(name: str, given: dict):
+def tool_actions(name: str, given: dict, origin: str = ""):
     """A brain's tool call -> typed Actions (or a plain answer for find_action). Raises on a bad call.
 
-    The actions carry the answering brain as their origin (claude, sonnet, groq: the audit log).
+    The actions carry the answering brain as their origin (claude, sonnet, groq: the audit log), or `origin` when
+    given ("proactive": the mind's own calls, D325).
     """
     # F350: "just do restart yourself once" reached Claude, whose power tool restarted the COMPUTER. Words that
     # restart or stop Jarvis itself never shut down or restart the machine; the error tells the brain what to say.
     if name == "power" and given.get("op") in ("restart", "shutdown") and control.about_jarvis(_STATE["asked"]):
         raise ValueError("Refused: the user meant Jarvis itself, not the computer. Don't touch the computer. Tell "
                          "them to say exactly \"restart yourself\" (or \"shut yourself down\") to do that.")
-    return claude_tools.to_actions(name, given, _STATE["answering"] or "claude")
+    return claude_tools.to_actions(name, given, origin or _STATE["answering"] or "claude")
 
 
 def tool_result(outcomes: list) -> tuple[str, bool]:

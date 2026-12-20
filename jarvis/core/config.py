@@ -5,9 +5,11 @@ A blank value in the file means "not set", so the default is used (Kayra lesson)
 """
 
 import getpass
+import json
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 
 import tomlkit
@@ -15,7 +17,7 @@ import tomlkit
 from jarvis.core import paths, platform
 
 # Every setting Jarvis knows, with its default. New steps add their own section here.
-# v1.36 (D198): the proactive kinds of part 2 of the proactive Jarvis (screen is left out: off unless you add it)
+# v1.36 (D198): the proactive kinds of part 2 of the proactive Jarvis. Kept only for upgrade() (D325 removed kinds)
 V136_KINDS = ["messages", "agents", "jobs", "health", "security", "deadline", "calendar", "sleep", "care", "review",
               "leaving", "routine", "presence"]
 DEFAULTS = {
@@ -97,29 +99,17 @@ DEFAULTS = {
     # aren't in it; muted = event names never reminded about ("stop reminding me about standup"); join_muted = the
     # mic and camera are turned off before Jarvis presses Join
     "calendar": {"profiles": [], "lead_minutes": 10, "at_start": True, "muted": [], "join_muted": True},
-    # proactive (v1.35, D183): kinds = what Jarvis may bring up by itself (greeting = the briefing at your first
-    # activity of the day, when no briefing time is set; welcome; break; late; failing; system = battery, disk,
-    # heat; habit = an app you usually open about now, D186); break_minutes = time at the PC without a 5-minute
-    # pause before a break is suggested; hold_max_hours (v1.36, D198) = what was held at a bad moment (a call, a share,
-    # away) is still said afterwards up to this long; focus_minutes = a focus session's length when none is said.
-    # v1.36 kinds (docs/planning/proactive-jarvis.md §4): messages, agents, jobs, health, security, deadline,
-    # calendar, sleep, care, review, leaving, routine, presence (and screen, off unless you add it); a kind not built
-    # yet does nothing. kinds_version: see upgrade()
-    "proactive": {"kinds": ["greeting", "welcome", "break", "late", "failing", "system", "habit", *V136_KINDS,
-                            "study"],
-                  "break_minutes": 90, "hold_max_hours": 3, "focus_minutes": 45, "kinds_version": 5,
-                  # part 3: messages from these people (as their notifications name them) are said at once, and any
-                  # message with one of these words
-                  "important_people": [], "urgent_words": ["urgent", "asap", "call me", "emergency"],
-                  # part 4: a coding agent waiting for your answer / working with nothing new this many minutes
-                  "agent_wait_minutes": 3, "agent_stuck_minutes": 15,
-                  # part 5: a finished download this big (megabytes) or bigger is said
-                  "download_mb": 50,
-                  # part 13: the weekly sleep estimate is said only when the nights average under this many hours
-                  "sleep_hours": 7,
-                  # part 14: your meal times (D201: 13:30 and 20:30; empty = learned from when you step away); the
-                  # 20-20-20 eye reminder every this many minutes at the PC (0 = off)
-                  "meal_hours": ["13:30", "20:30"], "eyes_minutes": 0},
+    # proactive (D325, v1.47): the mind decides by itself what to say or do (services/mind.py); routines.proactive is
+    # its on / off switch. model = the Claude model that thinks it over ("sonnet" or "haiku"); guide = what you want
+    # from it, in your own words ("push me on study; Rahul's messages matter"); read_messages = it may read the text
+    # of message notifications (sent to Claude, never kept on disk); watch_screen = it may read the text of a terminal
+    # or editor that shows an error (OCR of that window only); lock_on_leave = the PC is locked when your phone leaves
+    # the home Wi-Fi (D199, D267); max_looks = the most times a day it may think it over (your Claude plan's usage);
+    # hold_max_hours = what other parts held at a bad moment is said up to this long afterwards; focus_minutes = a
+    # focus session's length when none is said. version: see upgrade()
+    "proactive": {"model": "sonnet", "guide": "", "read_messages": True, "watch_screen": False,
+                  "lock_on_leave": True, "max_looks": 300, "hold_max_hours": 3, "focus_minutes": 45,
+                  "kinds_version": 6},
     # worktime (v1.35, D183): the daily work limit. Work = Chrome windows of these profiles, except the excluded
     # sites (WhatsApp runs in the Work profile but is not work); study_profiles are counted as study, and so is any
     # other window whose title has one of study_words (a lecture on YouTube in Personal, a practice page) or is on one
@@ -135,9 +125,9 @@ DEFAULTS = {
                  # F301 (D232): a window the rules leave as "other" (any app) is judged study or other by Claude
                  # Haiku from its app name and title, once per title; false = nothing is sent
                  "study_judge": True,
-                 # v1.36 (D200): the daily study goal and the push while you are behind it (services/study_push.py):
-                 # study_goal_minutes of study by study_by ("HH:MM"; 0 = no goal), a push every study_push_minutes
-                 "study_goal_minutes": 120, "study_by": "22:00", "study_push_minutes": 30},
+                 # v1.36 (D200): the daily study goal (services/study_push.py reads the pace for the mind):
+                 # study_goal_minutes of study by study_by ("HH:MM"; 0 = no goal); when to push is the mind's (D325)
+                 "study_goal_minutes": 120, "study_by": "22:00"},
     # notes (v1.26): folder = where your notes are ("" = every .md / .txt / .org file in Documents and ~/Notes)
     "notes": {"folder": "Documents"},
     # phone (v1.26, v1.28 D163): ntfy_server for phone notifications; the topic itself is a key (NTFY_TOPIC), like
@@ -174,7 +164,7 @@ DEFAULTS = {
     # opened out of sight on the first empty workspace from start_workspace_from (up to 10), so the
     # extension can work without WhatsApp on your main screens. An open WhatsApp window is never moved. Closed later
     # while watching, it is opened the same way again after 5 minutes (F376, D300)
-    "whatsapp": {"open_at_start": True, "start_workspace_from": 5},
+    "whatsapp": {"open_at_start": True, "start_workspace_from": 5, "model": "sonnet"},
     # desktop (P0, D301): which window system backend: auto (Hyprland's signature first, then GNOME, then macOS),
     # hyprland, gnome, macos or none. auto is what everyone has; the others are for tests and a wrong detection
     "desktop": {"backend": "auto"},
@@ -197,18 +187,22 @@ DEFAULTS = {
 # kinds added to a saved proactive.kinds list once, by version: 2 = v1.36's (D198), 3 = the study push (D200);
 # 4 adds no kind: it fills FILLED below (D201)
 # 5 adds no kind: it moves the old briefing switches to v1.41's profiles (D273, _profiles_from_switches)
-KIND_VERSIONS = {2: V136_KINDS, 3: ["study"], 4: [], 5: []}
+# 6 removes the kinds (D325): the mind decides; _mind_from_kinds keeps what the old switches meant
+KIND_VERSIONS = {2: V136_KINDS, 3: ["study"], 4: [], 5: [], 6: []}
+# D325: the settings the rule-based nudges had, removed from a saved file at version 6
+OLD_PROACTIVE = ("kinds", "break_minutes", "important_people", "urgent_words", "agent_wait_minutes",
+                 "agent_stuck_minutes", "download_mb", "sleep_hours", "meal_hours", "eyes_minutes")
 # D201: settings that used to be blank by default and now have a value; a saved config whose value is still blank
 # (never set) gets the default once, at version 4. A value you set is never touched
 FILLED = ["agents.default", "browser.obu_path", "routines.briefing_at", "routines.wrapup_at",
-          "proactive.meal_hours", "notes.folder"]  # D243: important_people is yours to fill (empty by default)
+          "notes.folder"]  # D325: proactive.meal_hours is gone (the mind learns your meals)
 
 
 def upgrade() -> list[str]:
-    """Once, at start (main.py): a saved proactive.kinds list gets each newer version's kinds added (the owner asked
-    for them: D198, D200), the settings still blank get their new defaults (D201), and kinds_version is raised so it
-    never happens again: a kind you turn off, or a field you clear, later stays that way. Returns what was added (kinds
-    and setting keys; [] when there was nothing to do)."""
+    """Once, at start (main.py): a saved file from before is brought up to date, step by step, and kinds_version is
+    raised so it never happens again: v2-3 added kinds (D198, D200), v4 filled blank settings (D201), v5 moved the
+    briefing switches (D273), v6 (D325) replaced the kinds with the mind's settings (_mind_from_kinds). Returns the
+    setting keys added or changed ([] when there was nothing to do)."""
     file = paths.config_file()
     if not file.exists():
         return []
@@ -219,8 +213,9 @@ def upgrade() -> list[str]:
         return []
     have = int(table.get("kinds_version", 1) or 1)
     wanted = [kind for version, kinds in sorted(KIND_VERSIONS.items()) if version > have for kind in kinds]
-    added = [kind for kind in dict.fromkeys(wanted) if kind not in table["kinds"]]
-    table["kinds"] = [*table["kinds"], *added]
+    # the kinds a saved list never had are added first, so _mind_from_kinds reads what they meant (on by default)
+    table["kinds"] = [*table["kinds"], *[kind for kind in dict.fromkeys(wanted) if kind not in table["kinds"]]]
+    added: list[str] = []
     if have < 4:  # D201: the settings still blank in the saved file get their new default
         for key in FILLED:
             section, name = key.split(".")
@@ -230,8 +225,31 @@ def upgrade() -> list[str]:
                 added.append(key)
     if have < 5:
         added += _profiles_from_switches(doc)
+    if have < 6:
+        added += _mind_from_kinds(table)
+        (doc.get("worktime") or {}).pop("study_push_minutes", None)  # D325: when to push is the mind's
     table["kinds_version"] = newest
     paths.write_text_atomic(file, tomlkit.dumps(doc))
+    return added
+
+
+def _mind_from_kinds(table) -> list[str]:
+    """D325 (v1.47): the kinds and their numbers go; what they meant is kept. "screen" on = watch_screen, "presence"
+    off = no lock when the phone leaves, and the important people become a line of the guide (the mind reads it).
+    Returns the keys set."""
+    kinds, added = list(table.get("kinds") or []), []
+    if "screen" in kinds:
+        table["watch_screen"] = True
+        added.append("proactive.watch_screen")
+    if "presence" not in kinds:
+        table["lock_on_leave"] = False
+        added.append("proactive.lock_on_leave")
+    people = [str(name).strip() for name in table.get("important_people") or [] if str(name).strip()]
+    if people and not str(table.get("guide") or "").strip():
+        table["guide"] = f"Messages from these people matter to me: {', '.join(people)}."
+        added.append("proactive.guide")
+    for name in OLD_PROACTIVE:
+        table.pop(name, None)
     return added
 
 
@@ -446,3 +464,70 @@ def _read_secrets_file(file: Path) -> dict[str, str]:
             key, value = line.split("=", 1)
             values[key.strip()] = value.strip().strip('"').strip("'")
     return values
+
+
+# ---------- key health (F493): did the service last accept or refuse this key? ----------
+
+KEY_REST_S = 1800  # a refused key isn't tried again for 30 minutes (each try costs a failed request on a voice turn)
+# name -> {"ok": bool, "reason": str, "at": epoch seconds}, read once per file (tests each have their own
+# JARVIS_HOME) and written only when an answer changes
+_KEY_HEALTH: dict = {"file": None, "keys": {}}
+
+
+def _key_health_file() -> Path:
+    """~/.jarvis/data/key_health.json: only whether each key worked, never a key."""
+    return paths.folder("data") / "key_health.json"
+
+
+def _keys() -> dict:
+    """The remembered answers, read from the file the first time (and again when JARVIS_HOME moved)."""
+    file = _key_health_file()
+    if _KEY_HEALTH["file"] != file:
+        _KEY_HEALTH.update(file=file, keys={})
+        try:
+            saved = json.loads(file.read_text())
+            _KEY_HEALTH["keys"].update({str(k): v for k, v in saved.items() if isinstance(v, dict)})
+        except (OSError, ValueError, AttributeError):
+            pass
+    return _KEY_HEALTH["keys"]
+
+
+def key_health() -> dict:
+    """Every key's last answer from its service: {name: {"ok", "reason", "at"}} (a key never checked is absent)."""
+    return dict(_keys())
+
+
+def _save_keys() -> None:
+    """Write the remembered answers (0600, atomic)."""
+    paths.write_text_atomic(_key_health_file(), json.dumps(_keys(), indent=2) + "\n")
+
+
+def _note_key(name: str, ok: bool, reason: str) -> None:
+    """Remember a key's answer; the file is written only when the answer changed (not on every voice turn)."""
+    before = _keys().get(name) or {}
+    if before.get("ok") == ok and before.get("reason") == reason:
+        return
+    _keys()[name] = {"ok": ok, "reason": reason, "at": time.time()}
+    _save_keys()
+
+
+def key_refused(name: str, reason: str) -> None:
+    """The service refused this key (401/403, "invalid API key"): the web UI shows it as not working."""
+    _note_key(name, False, reason[:160])
+
+
+def key_worked(name: str) -> None:
+    """The service accepted this key: any "not working" mark goes."""
+    _note_key(name, True, "")
+
+
+def key_forget(name: str) -> None:
+    """A new key was saved (or the key removed): the old key's answer no longer says anything."""
+    if _keys().pop(name, None) is not None:
+        _save_keys()
+
+
+def key_resting(name: str) -> bool:
+    """Was this key refused in the last KEY_REST_S? Then it isn't asked again yet (its next try may find it fixed)."""
+    noted = _keys().get(name) or {}
+    return noted.get("ok") is False and time.time() - float(noted.get("at") or 0) < KEY_REST_S

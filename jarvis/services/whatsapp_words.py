@@ -34,6 +34,13 @@ SEND_ALL_ANY = re.compile(r"\b(send (them )?(all|both)|send (all |both )?of them
 # (words() has already dropped a trailing "it" or "please" and a leading "okay")
 SEND_IT = re.compile(r"^((yes|yeah|yep|sure|haan),? )?(send( that| the reply| the replies| them)?|go ahead)$")
 START = re.compile(r"^(let'?s )?(reply to them|go through them|reply to those|answer them|start replying)$")
+# F487 (12-19 21:48): "yeah just go ahead and do reply" to "I have 1 reply ready … Send it, or later?" matched none of
+# the exact answers and went to Claude, which checked WhatsApp again: the reply was never sent. A short answer with a
+# yes or a send word in it, and no word that holds back or asks, agrees (checked on the words as said, before
+# words() drops a leading "no")
+AGREE = re.compile(r"\b(yes|yeah|yep|yup|sure|ok|okay|haan|han|go ahead|do it|send|bhej\w*|reply|kar do|kardo)\b")
+HOLD_BACK = re.compile(r"\b(no|not|don'?t|never|later|wait|skip|stop|cancel|nahi|nhi|mat|which|what|read|tell|show|"
+                       r"hear|one by one|each|first|change|edit|instead|(send|reply)( it| that)? to)\b")
 # F266 (12-01 17:07): "tell me which reply you have ready" went to Claude, which didn't know the draft. Asking
 # which reply, or to hear it, means "one by one": the first draft is read out, then asked
 WHICH = re.compile(r"\b(which|what'?s|what (is|are)|read|tell me|let me hear|show me)\b.*\b(repl(y|ies)|drafts?)\b")
@@ -65,6 +72,13 @@ def skip_like(said: str) -> bool:
     """Does this mean "skip"? F22 (11-20 20:37): "The skip" was asked about ("Did you say: The skip?").
     A short answer with "skip" in it counts. (The local engine's own mishearings were dropped with it, D176.)"""
     return said in SKIP or (len(said.split()) <= 3 and re.search(r"\bskip", said) is not None)
+
+
+def agrees(text: str) -> bool:
+    """F487: is this a plain go-ahead ("yeah just go ahead and do reply", "haan bhej do")? At most 8 words, a yes or a
+    send word, and nothing that holds back, asks which, or wants a change."""
+    said = " ".join(text.lower().strip(" .!?,").split())
+    return len(said.split()) <= 8 and bool(AGREE.search(said)) and not HOLD_BACK.search(said)
 
 
 def words(text: str) -> str:

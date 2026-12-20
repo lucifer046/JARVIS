@@ -39,7 +39,7 @@ def test_rolling_summaries_sort_what_is_new_with_the_conversation_before_it(monk
     link = NotesLink({events: 0}, {events: chat})
     sent = []
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         sent.append(text)
         return json.dumps({"summary": f"Talk about msg {len(sent)}.", "items": []})
 
@@ -65,7 +65,7 @@ def test_rolling_summaries_sort_what_is_new_with_the_conversation_before_it(monk
     # gone: the summarised message isn't there any more; older messages count as seen by time, the summaries stay
     chat[:] = [message(n, f"new {n}") for n in range(20, 23)]
     asyncio.run(whatsapp.summary(Conv(), "events"))
-    assert sent[-1].count("[m") == 3 and "--- new ---" in sent[-1] and "Earlier summaries" in sent[-1]
+    assert sent[-1].count("[m") == 3 and "\n--- new ---\n" in sent[-1] and "1. What this group is about" in sent[-1]
     assert [n["seq"] for n in whatsapp_notes.load(settings, events)] == [1, 2, 3]
     # summaries are kept for summary_hours (6): an older one is dropped; a hostile line stays inside <untrusted>
     file = whatsapp_notes._file(events)
@@ -117,7 +117,7 @@ def test_nothing_new_since_the_summary_still_says_what_needs_you(monkeypatch):
     events = "𝘌𝘷𝘦𝘯𝘵𝘴 𝘛𝘦𝘢𝘮 • 2026-27"
     link = NotesLink({events: 0}, {events: [message(1, "can you book the hall?")]})
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         return json.dumps({"summary": "Booking talk.", "items": [
             {"id": "m1", "category": "needs_you", "question_for_you": "Can you book the hall?"}]})
 
@@ -174,7 +174,7 @@ def test_a_chat_still_unread_after_its_summary_is_not_said_again(monkeypatch):
     link = FakeLink({events: 3}, {events: chat})
     sorted_ = []
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         sorted_.append(text)
         return json.dumps({"summary": "Poster talk.", "items": []})
 
@@ -205,7 +205,7 @@ def test_a_summarised_message_whose_id_changed_is_found_by_its_words(monkeypatch
     link = NotesLink({events: 0}, {events: chat})
     sent = []
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         sent.append(text)
         return json.dumps({"summary": f"Talk {len(sent)}.", "items": []})
 
@@ -222,3 +222,65 @@ def test_a_summarised_message_whose_id_changed_is_found_by_its_words(monkeypatch
     lines = sent[-1].splitlines()
     assert sent[-1].count("[m") == 4 and lines[-3] == "--- new ---" and "msg 4" in lines[-2]  # only msg 4 is new
     assert [n["seq"] for n in whatsapp_notes.load(settings, events)] == [1, 2]
+
+
+# ---------- a group read on the phone first (F485) ----------
+
+def test_the_chat_lists_time_is_read_in_its_forms():
+    """F485: the chat list shows a chat's last message as a clock time (today), "Yesterday", a weekday (this week) or
+    a date; anything else can't be read and is never a reason to read the group."""
+    from datetime import datetime
+
+    from jarvis.services import whatsapp_notes
+
+    now = datetime(2026, 12, 19, 21, 50)  # a Saturday
+    assert whatsapp_notes.list_time("05:06", now) == (datetime(2026, 12, 19, 5, 6), True)
+    assert whatsapp_notes.list_time("Yesterday", now) == (datetime(2026, 12, 18), False)
+    assert whatsapp_notes.list_time("Thursday", now) == (datetime(2026, 12, 17), False)
+    assert whatsapp_notes.list_time("Saturday", now) == (datetime(2026, 12, 12), False)  # a week ago, not today
+    assert whatsapp_notes.list_time("12/12/2026", now) == (datetime(2026, 12, 12), False)
+    assert whatsapp_notes.list_time("gestern", now) == (None, False)
+
+
+def test_a_group_opened_on_the_phone_first_is_read_once(monkeypatch):
+    """F485 (12-19): a check read only groups with an unread badge; messages that came while the PC was off and were
+    opened on the phone first had no badge, so they were never read (no summary, no reply). A group whose list time
+    is newer than its summaries is now read, only its newer messages count as new, and that list time is acted on
+    once (a read that finds nothing new isn't repeated every check)."""
+    from jarvis.brain import orchestrator
+    from jarvis.services import whatsapp, whatsapp_notes
+
+    setup_groups()
+    whatsapp_notes.LOOKED.clear()
+    events = "𝘌𝘷𝘦𝘯𝘵𝘴 𝘛𝘦𝘢𝘮 • 2026-27"
+    chat = [message(n, f"msg {n}") for n in range(1, 6)]
+    whatsapp_notes.add(community.load(), events, {"sorted": True, "summary": "old"}, chat[:3])  # covered to 00:03
+    sent = []
+
+    async def ask(system, text, *_, **__):
+        sent.append(text)
+        return json.dumps({"summary": "s", "items": []})
+
+    monkeypatch.setattr(orchestrator, "ask_once", ask)
+
+    class Link(NotesLink):
+        async def request(self, cmd, args=None, timeout=0, test=False):
+            answer = await super().request(cmd, args, timeout, test)
+            if cmd == "unread":  # no badge, but the list's last message is newer than the summary
+                answer["groups"] = [{**g, "time": chat[-1]["time"][:5] if g["group"] == events else ""}
+                                    for g in answer["groups"]]
+            return answer
+
+    link = Link({events: 0, "Tech Wing": 0}, {events: chat})
+
+    class Conv:
+        whatsapp = link
+
+    monkeypatch.setattr(whatsapp_notes, "load", lambda settings, group: [])  # the summary is older than 6 hours
+    asyncio.run(whatsapp.check(Conv()))
+    reads = [a["group"] for c, a in link.asked if c == "read"]
+    assert reads == [events] and len(sent) == 1
+    new = sent[0].split("\n--- new ---\n")[1]
+    assert "msg 4" in new and "msg 5" in new and "msg 3" not in new  # only what came after the summary
+    asyncio.run(whatsapp.check(Conv()))  # the same list time again: not read again
+    assert [a["group"] for c, a in link.asked if c == "read"] == [events]

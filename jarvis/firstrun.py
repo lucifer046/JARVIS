@@ -140,7 +140,7 @@ def doctor_checks() -> list[tuple[str, str, str]]:
     else:
         mouse = platform.uinput_writable()
         add(mouse, "mouse control (/dev/uinput)", "can write" if mouse else "no permission: clicks and scrolling "
-            "unavailable (run install.sh, then log out and in)", WARN)
+            f"unavailable ({platform.uinput_fix()})", WARN)  # F463
     ship_checks(add)  # v1.29: the brain, the ears, the mic, the web UI, the service, space, memory, updates
     return checks
 

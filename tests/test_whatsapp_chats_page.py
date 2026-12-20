@@ -131,6 +131,37 @@ def test_a_same_named_chat_the_list_does_not_draw_is_a_twin_too(tmp_path):
     run_page(tmp_path, steps)
 
 
+def test_a_twin_in_another_community_no_longer_blocks_the_group(tmp_path):
+    """F475 (12-18: one confirmed group was never read, "two of your chats are called that"): the twin was the
+    same-named group of the owner's other community. The row labelled with the confirmed group's community is the
+    group, whether both rows are drawn or the twin only shows in the search; it is the one clicked. A twin with no
+    community label, or without the group's community known, still refuses (fail closed)."""
+    allowed = {**ALLOWED, "groupCommunity": {"Tech Wing": "Demo Council"}}
+
+    async def steps(page):
+        await page.evaluate("window.fakeTwins = ['Tech Wing']; window.fakeTwinCommunity = {'Tech Wing': 'Core Team'};"
+                            "fakeDraw(); true")
+        read = await page.ask("read", allowed=allowed, group="Tech Wing", count=70)
+        assert "error" not in read, read
+        assert await page.evaluate("window.fakeClickedCommunity") == "Demo Council"
+        answer = await page.ask("read", group="Tech Wing", count=70)  # the group's community not known: refused
+        assert answer.get("error") == "two of your chats are called that; rename one in WhatsApp", answer
+        await page.evaluate("window.fakeTwins = []; window.fakeSearchTwins = ['Tech Wing']; openName = '';"
+                            "fakeDraw(); true")
+        read = await page.ask("read", allowed=allowed, group="Tech Wing", count=70)
+        assert "error" not in read and await page.evaluate("window.fakeClickedCommunity") == "Demo Council", read
+        # the real case: both drawn in the list, and the search finds neither (a name in fancy letters)
+        await page.evaluate("window.fakeSearchTwins = []; window.fakeTwins = ['Tech Wing'];"
+                            "window.fakeSearchBlind = ['Tech Wing']; openName = ''; fakeDraw(); true")
+        read = await page.ask("read", allowed=allowed, group="Tech Wing", count=70)
+        assert "error" not in read and await page.evaluate("window.fakeClickedCommunity") == "Demo Council", read
+        await page.evaluate("window.fakeTwinCommunity = {'Tech Wing': ''}; openName = ''; fakeDraw(); true")
+        answer = await page.ask("read", allowed=allowed, group="Tech Wing", count=70)  # a twin with no label
+        assert answer.get("error") == "two of your chats are called that; rename one in WhatsApp", answer
+
+    run_page(tmp_path, steps)
+
+
 UNSURE = "I couldn't make sure there's only one group named Tech Wing"
 
 
@@ -332,133 +363,7 @@ def test_probe_send_never_works_in_a_person_chat_named_like_a_group(tmp_path):
     run_page(tmp_path, steps)
 
 
-# ---------- reactions (v1.46 part 7, D313) ----------
-
-REACTION_OF = "CHATS['Events Team'].messages.find((m) => m.id === 'A2').reaction || null"
-SHOWN = "(document.querySelector(\"[data-id='A2'] [data-testid='msg-reactions']\") || {}).textContent || ''"
-
-
-def test_react_adds_the_reaction(tmp_path):
-    """The postcondition: after the click the emoji shows under the message (the message was drawn again by the
-    page, so it is found again by its id). The chat the command opened is closed again."""
-    async def steps(page):
-        done = await page.result("react", group="Events Team", message="A2", emoji="👍")
-        assert done == {"id": "A2", "emoji": "👍", "reacted": True}, done
-        assert await page.evaluate(REACTION_OF) == "👍" and await page.evaluate(SHOWN) == "👍"
-        assert await page.evaluate("openName") == ""  # left as found (F237)
-        # a heart is written with or without its variation selector: the same emoji
-        again = await page.result("react", group="Events Team", message="A2", emoji="❤")
-        assert again["reacted"] and await page.evaluate(REACTION_OF) == "❤️"
-
-    run_page(tmp_path, steps)
-
-
-def test_react_refuses_an_emoji_not_in_the_list(tmp_path):
-    """Only the short list: a fire, an empty emoji and a word are refused here, the second boundary, before any
-    chat is opened."""
-    async def steps(page):
-        for emoji in ("🔥", "", "thumbs up"):
-            answer = await page.ask("react", group="Events Team", message="A2", emoji=emoji)
-            assert answer.get("error") == "that emoji isn't one I react with", answer
-        assert await page.evaluate(REACTION_OF) is None and await page.evaluate("openName") == ""
-
-    run_page(tmp_path, steps)
-
-
-def test_undo_removes_the_reaction(tmp_path):
-    """remove=true takes the reaction back; reacting twice never toggles it off by accident, and removing one that
-    isn't there says so."""
-    async def steps(page):
-        await page.result("react", group="Events Team", message="A2", emoji="🙏")
-        twice = await page.result("react", group="Events Team", message="A2", emoji="🙏")
-        assert twice == {"id": "A2", "emoji": "🙏", "reacted": True, "already": True}, twice
-        assert await page.evaluate(REACTION_OF) == "🙏"  # still there: the second try did not toggle it
-        gone = await page.result("react", group="Events Team", message="A2", emoji="🙏", remove=True)
-        assert gone == {"id": "A2", "emoji": "🙏", "reacted": False}, gone
-        assert await page.evaluate(REACTION_OF) is None and await page.evaluate(SHOWN) == ""
-        nothing = await page.ask("react", group="Events Team", message="A2", emoji="🙏", remove=True)
-        assert nothing.get("error") == "I haven't reacted to that message with that emoji", nothing
-
-    run_page(tmp_path, steps)
-
-
-def test_react_says_so_when_it_cannot_find_its_parts(tmp_path):
-    """R14: the real page's reaction parts are a guess. With no button, no emoji in the picker, or a click the page
-    doesn't take, it says what it could not find, and nothing else is clicked."""
-    async def steps(page):
-        await page.evaluate("window.fakeNoReact = true; true")  # read when the chat is drawn
-        answer = await page.ask("react", group="Events Team", message="A2", emoji="👍")
-        assert answer.get("error") == "I couldn't find WhatsApp's reaction button", answer
-        await page.evaluate("window.fakeNoReact = false; true")
-        missing = await page.ask("react", group="Events Team", message="A2", emoji="✅")  # not in the fake picker
-        assert missing.get("error") == "I couldn't find that emoji in WhatsApp's reaction picker", missing
-        await page.evaluate("window.fakeReactBroken = true; true")
-        broken = await page.ask("react", group="Events Team", message="A2", emoji="👍")
-        assert broken.get("error") == "I clicked the reaction but can't see it on the message", broken
-        assert await page.evaluate(REACTION_OF) is None
-        gone = await page.ask("react", group="Events Team", message="Z9", emoji="👍")
-        assert gone.get("error") == "I can't find the message to react to in that chat", gone
-
-    run_page(tmp_path, steps)
-
-
-def test_a_raised_count_is_a_reaction_that_shows(tmp_path):
-    """Review fix: someone else already reacted 👍 (the message shows "👍"); adding mine makes it "👍 2". That is a
-    change, not a false "can't see it" (the emoji alone reads the same before and after)."""
-    async def steps(page):
-        await page.evaluate("CHATS['Events Team'].messages.find((m) => m.id === 'A2').others = { '👍': 1 }; true")
-        done = await page.result("react", group="Events Team", message="A2", emoji="👍")
-        assert done == {"id": "A2", "emoji": "👍", "reacted": True}, done
-        assert await page.evaluate(SHOWN) == "👍 2"
-        gone = await page.result("react", group="Events Team", message="A2", emoji="👍", remove=True)
-        assert gone["reacted"] is False and await page.evaluate(SHOWN) == "👍"
-
-    run_page(tmp_path, steps)
-
-
-def test_a_picker_that_does_not_mark_the_chosen_emoji_never_removes_one(tmp_path):
-    """Review fix: when the picker shows no state, an add of an emoji that already shows under the message is refused
-    and nothing is clicked (it may be the owner's own, and choosing it again would remove it); a new emoji is added."""
-    async def steps(page):
-        await page.evaluate("window.fakePickerNoState = true; "
-                            "CHATS['Events Team'].messages.find((m) => m.id === 'A2').others = { '👍': 1 }; true")
-        answer = await page.ask("react", group="Events Team", message="A2", emoji="👍")
-        assert "you may already have reacted" in answer.get("error", ""), answer
-        assert await page.evaluate(REACTION_OF) is None and await page.evaluate(SHOWN) == "👍"
-        added = await page.result("react", group="Events Team", message="A2", emoji="🙏")
-        assert added["reacted"] is True and await page.evaluate(REACTION_OF) == "🙏"
-        gone = await page.result("react", group="Events Team", message="A2", emoji="🙏", remove=True)
-        assert gone["reacted"] is False and await page.evaluate(REACTION_OF) is None
-
-    run_page(tmp_path, steps)
-
-
-def test_react_in_a_person_named_like_a_group_does_nothing(tmp_path):
-    """The group-only guard of openChat() covers reactions too."""
-    async def steps(page):
-        await page.evaluate(PERSON_EVENTS)
-        answer = await page.ask("react", group="Events Team", message="P1", emoji="👍")
-        assert answer.get("error") == "that chat isn't a group, so I won't touch it", answer
-        assert await page.evaluate("CHATS['Events Team'].messages[0].reaction || null") is None
-
-    run_page(tmp_path, steps)
-
-
-def test_probe_send_describes_the_reaction_button_without_picking_anything(tmp_path):
-    """So the owner can confirm the guess on the real page: structure only (test id, icon words, label words,
-    counts), never message text; the picker is closed again and no reaction is made."""
-    async def steps(page):
-        found = await page.result("probe_send", group="Events Team")
-        react = found["react"]
-        assert react["button"]["testId"] == "msg-react-btn" and react["opened"] is True, react
-        assert react["pickerButtons"] == 6 and react["pickerStateMarked"] is True, react
-        text = json.dumps(react, ensure_ascii=False)  # structure only: no label words, no message words, no names
-        assert "A2" not in text and "Asha" not in text and "label" not in text and "words" not in text, react
-        assert {p["glyph"] for p in react["pickerParts"]} >= {"👍", "🙏"}
-        assert await page.evaluate("!document.querySelector('#react-picker')")
-        assert await page.evaluate(REACTION_OF) is None
-
-    run_page(tmp_path, steps)
+# reactions: tests/test_whatsapp_react_page.py (F490)
 
 
 # ---------- polls and members (v1.46 part 8, D313): reads only; the page's parts are a guess (R17) ----------

@@ -281,6 +281,17 @@ def own_windows() -> list[Window]:
     return backend().own_windows()
 
 
+# the web UI's window: Chrome names an app window after its address on Linux; on a Mac hands/macos.py lists it so
+UI_CLASSES = ("chrome-jarvis.localhost", "jarvis.ui")
+
+
+def ui_windows() -> list[Window]:
+    """The web UI's windows (the control panel), never the answer reader's. F496: windows() leaves Jarvis's own
+    windows out, so nothing that closes windows could see the control panel."""
+    return [w for w in own_windows()
+            if w.app.lower().startswith(UI_CLASSES) and not w.app.startswith(READER_CLASS)]
+
+
 def overlay_layers(prefix: str) -> list[dict]:
     """Jarvis's own overlay layers whose name starts with `prefix`: namespace, monitor and box of each."""
     return backend().overlay_layers(prefix)

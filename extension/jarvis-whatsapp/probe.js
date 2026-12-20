@@ -6,7 +6,7 @@
 
 /* global SELECTORS, NEEDED_ALWAYS, NEEDED_IN_CHAT, inArchived, archivedEntry, archivedBack, archivedHeader, archivedUnread,
    onMainList, mainListState, undoOpen, drawerRows, archivedDrawer, archivedShown, archivedHeadings, headerOf, keptDrawers, chipOnTop,
-   drawerOpen, waitFor, rowInfo, ARCHIVED_UNKNOWN, ARCHIVED_OPEN_MS, searchFor, click, reactProbe, pollProbe, infoProbe, mediaProbe, rowMenuProbe, $, $$, text, plain, icons, key, until, openChat, openChatName,
+   drawerOpen, waitFor, rowInfo, groupCommunity, otherCommunity, ARCHIVED_UNKNOWN, ARCHIVED_OPEN_MS, searchFor, click, reactProbe, pollProbe, infoProbe, mediaProbe, rowMenuProbe, $, $$, text, plain, icons, key, until, openChat, openChatName, coversChat,
    scanChats, communityTexts, chatName, health, framesPerSecond, isOwn, tickMarks, messageRows, shownText, letters, ticked, editor,
    sendButton, openMenu, closeMenu, menuItems, dialogs, dialogWords, cancelDialog, selectModeButton,
    leaveSelectMode, typeInSearch, inCommunity, filterButton */
@@ -119,8 +119,30 @@ function probe(allowed) {
     hidden: document.hidden, rows: rowsCheck((allowed && allowed.community) || ""), filters: filtersCheck(),
     frames: document.querySelectorAll("iframe").length,
     shadowRoots: Array.from(all).filter((e) => e.shadowRoot).length,
-    ids: ids.slice(0, 120), roles, testids, tabs, icons, dataAttrs, controls, editables,
+    ids: ids.slice(0, 120), roles, testids, tabs, icons, dataAttrs, controls, editables, windows: windowsCheck(),
+    header: headerCheck(),
   };
+}
+
+function headerCheck() {
+  // F486: the open chat header's buttons (its menu among them): WhatsApp's label, icon and test id. The button with the
+  // chat's name and picture (conversation-info-header) is left out, so no name is ever given.
+  return $$("button, [role='button']", $("#main header") || document.createElement("i"))
+    .filter((b) => !b.closest("[data-testid='conversation-info-header']"))
+    .map((b) => ({ label: firstWords(b.getAttribute("aria-label") || b.getAttribute("title")),
+                   icon: ($("[data-icon]", b) || b).getAttribute("data-icon") || "", testid: b.getAttribute("data-testid") || "" }));
+}
+
+function windowsCheck() {
+  // F486: each WhatsApp window (dialog) on the page: the test id around it, whether it covers the chat, and its
+  // buttons' labels when they are WhatsApp's own short words ("Cancel", "OK"). A label that looks like a message
+  // ("Name : text") or is longer than 24 letters is left out, so no name or message text is ever given.
+  return $$(SELECTORS.dialog).filter((d) => d.getClientRects().length).map((d) => {
+    const around = d.parentElement && d.parentElement.closest("[data-testid]");
+    const labels = $$("button, [role='button']", d).map((b) => plain(b) || firstWords(b.getAttribute("aria-label")))
+      .map((words) => (!words || / : /.test(words) || words.length > 24 ? "(left out)" : words));
+    return { in: (around && around.getAttribute("data-testid")) || "", covers: coversChat(d), buttons: labels };
+  });
 }
 
 // ---------- the search's results: how they are drawn (F447) ----------
@@ -151,6 +173,16 @@ function resultRowShape(row, name) {
     community: !!$(SELECTORS.chatRowCommunity, row), time: !!text($(SELECTORS.chatRowTime, row)),
     lines: $$("span[dir='auto']", row).length,
   };
+}
+
+function twinShape(row, name) {
+  // F475: for a row with exactly the group's name, how its community labels compare with the confirmed group's
+  // community (yes/no and lengths only, never the names): does the twin guard count it as the group's own row?
+  const wanted = key(groupCommunity[name] || "");
+  const labels = rowInfo(row).communities.map(key).filter(Boolean);
+  return { labels: labels.length, wantedKnown: !!wanted, labelLengths: labels.map((k) => k.length),
+           wantedLength: wanted.length, labelHasWanted: labels.some((k) => k.includes(wanted)),
+           wantedHasLabel: labels.some((k) => wanted.includes(k)), counted: !otherCommunity(name, rowInfo(row)) };
 }
 
 async function searchProbe(name) {
@@ -201,6 +233,8 @@ async function searchProbe(name) {
       .find((row) => key(row.textContent).includes(key(name)));
     return {
       samples, rows: shapes || [], hitPath: hit ? testidPath(hit, side) : [], box: boxState,
+      // F475: the rows with exactly the name once the results have settled, and how their community labels compare
+      twins: $$(SELECTORS.chatRow).filter((row) => rowInfo(row).name === name).map((row) => twinShape(row, name)),
       grids: $$("[role='grid'], [role='list']", side).map((g) => ({ label: firstWords(g.getAttribute("aria-label")),
         testid: g.getAttribute("data-testid") || "", rows: $$("[role='row'], [role='listitem']", g).length })),
       nameHasFancyLetters: name !== name.normalize("NFKC"),

@@ -2,6 +2,7 @@
 
 import asyncio
 import socket
+import time
 
 import pytest
 
@@ -186,3 +187,41 @@ def test_a_cut_off_answer_frees_the_claude_process_at_once(monkeypatch):
         return brain.lock.locked()
 
     assert asyncio.run(scenario()) is False
+
+
+
+# ---------- usage limits (F491) ----------
+
+LIMIT_NOW = "You've hit your 5-hour limit · resets 11:30pm (Asia/Kolkata)"  # the CLI's wording since 12-19
+
+
+def test_the_new_limit_wording_is_a_usage_limit():
+    """F491: none of the old limit words are in the CLI's new message, so it was taken for an outage (a one-minute
+    rest): every Claude brain was tried again each minute for an hour, and the mind backed off on its own."""
+    from jarvis.brain.claude import agent
+
+    assert agent.is_limit(LIMIT_NOW) and agent.is_limit("Claude AI usage limit reached")
+    assert not agent.is_limit("Connection refused") and not agent.is_limit("the answer is 5")
+
+
+def test_a_limit_rests_every_claude_brain_until_the_time_it_names(monkeypatch):
+    """The rest lasts until the reset (plus a minute), and the reason says "usage limit" for the rest of Jarvis; a
+    reset that only just passed, or none that can be read, is the usual 30 minutes, never a day."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from jarvis.brain import router
+
+    kolkata = ZoneInfo("Asia/Kolkata")
+    assert router.reset_in(LIMIT_NOW, datetime(2026, 12, 19, 22, 28, tzinfo=kolkata)) == 63 * 60
+    assert router.reset_in(LIMIT_NOW, datetime(2026, 12, 19, 23, 31, tzinfo=kolkata)) is None  # just passed
+    assert router.reset_in("limit · resets Dec 23, 4am", datetime(2026, 12, 20, 1, 0)) == 75 * 3600 + 60
+    assert router.reset_in("Claude AI usage limit reached") is None
+    monkeypatch.setattr(router, "reset_in", lambda why, now=None: 3600.0)
+    router.failed("claude", "limited", LIMIT_NOW)
+    try:
+        for brain in router.SAME_PLAN:
+            assert 3500 < router.resting_until(brain) - time.time() <= 3600, brain
+        assert router._RESTING["sonnet"][1].startswith("usage limit: You've hit")  # brains are off in tests
+    finally:
+        router.reset()

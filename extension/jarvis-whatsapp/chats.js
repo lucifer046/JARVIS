@@ -12,7 +12,7 @@
 // Opening a person's chat once to check it marks it read in WhatsApp: accepted (the owner named that chat).
 
 /* global SELECTORS, FILTER_WORDS, GROUP_HEADER_WORDS, $, $$, text, plain, key, until, click, rowInfo, rowNames,
-   findRow, scanChats, openChatName, typeInSearch, closeChat, inMainList */
+   findRow, scanChats, openChatName, typeInSearch, closeChat, inMainList, inCommunity */
 
 const FILTER_WAIT_MS = 3000;   // a filter button turns on as soon as WhatsApp takes the click
 const SEARCH_SETTLE_MS = 1500; // the search's results must stay the same this long before they are counted
@@ -103,7 +103,25 @@ let testChat = ""; // the owner's test chat in the current request's allowed lis
 
 function setTestChat(allowed) {
   // content.js handle() passes each request's allowed list: its test chat is the one chat exempt from isGroupChat.
+  // F475: and each group's community, to tell it from a chat of the same name in another community.
   testChat = String((allowed && allowed.test) || "");
+  groupCommunity = (allowed && allowed.groupCommunity) || {};
+}
+
+let groupCommunity = {}; // F475: {group: its community}, from the allowed list (setTestChat)
+const twinsResolved = new Set(); // F475: names whose twin was told apart by its community (openChat re-clicks them)
+
+function otherCommunity(name, chat) {
+  // F475: is this row a chat called `name` that is labelled with ANOTHER community than the confirmed group's? A row
+  // with no community label can't be told apart, so it never counts as other (fail closed: it stays a twin).
+  const wanted = groupCommunity[name];
+  return !!wanted && chat.communities.length > 0 && !inCommunity(chat, key(wanted));
+}
+
+function ownRows(name) {
+  // F475: the chat rows drawn now called exactly `name`, without those labelled with another community.
+  return $$(SELECTORS.chatRow).filter((row) => isChatRow(row) && rowInfo(row).name === name
+    && !otherCommunity(name, rowInfo(row)));
 }
 
 function isChatRow(row) {
@@ -179,10 +197,11 @@ async function twinsAfterSearch(name) {
   // I3: how many chats carry exactly this name, counted in WhatsApp's own search's results. The chat list draws only
   // the rows on screen, so a same-named chat far down it is never seen there; the search brings chats with that name
   // up. Types the name, waits for the settled results, counts, clears the box. When they never settled: why (a word).
+  // Returns {all, ours}: ours (F475) leaves out a chat labelled with another community than the group's.
   typeInSearch(name);
   try {
     const settled = await resultsSettled(name);
-    return settled === true ? rowsNamed(name) : settled;
+    return settled === true ? { all: rowsNamed(name), ours: ownRows(name).length } : { all: settled, ours: 0 };
   } finally {
     typeInSearch("");
   }
@@ -199,12 +218,14 @@ async function beforeOpening(name, searched) {
   // Returns the message elements on screen now, so a chat that was open before can't lend its senders to the one
   // being opened. Elements, not ids: a chat opened again draws its messages anew, with the same ids as before.
   const drawn = searched ? 0 : rowsNamed(name);  // the plain list's rows, before any search
-  let found;
+  const drawnOurs = searched ? 0 : ownRows(name).length;  // F475: of those, the ones not of another community
+  let found, foundOurs = 0;
   if (searched) {
     const settled = await resultsSettled(name);
     found = settled === true ? rowsNamed(name) : settled;
+    foundOurs = settled === true ? ownRows(name).length : 0;
   } else {
-    found = await twinsAfterSearch(name);
+    ({ all: found, ours: foundOurs } = await twinsAfterSearch(name));
   }
   const refuse = (message) => {
     if (searched) typeInSearch("");
@@ -212,7 +233,14 @@ async function beforeOpening(name, searched) {
   };
   // never settled: refused, with why (F449: the log said only "couldn't make sure", so a rare failure couldn't be told)
   if (typeof found === "string") refuse(`I couldn't make sure there's only one group named ${name} (${found})`);
-  if (Math.max(found, drawn) >= 2) refuse("two of your chats are called that; rename one in WhatsApp");
+  if (Math.max(found, drawn) >= 2) {
+    // F475 (12-18: one confirmed group was never read): its twin was the same-named group of the owner's other
+    // community, both drawn in the plain list (WhatsApp's search finds nothing for a name in fancy letters). When
+    // exactly one of them is not labelled with another community, that one is the group: counted in the list as
+    // drawn and in the search's results, whichever saw more.
+    if (Math.max(drawnOurs, foundOurs) !== 1) refuse("two of your chats are called that; rename one in WhatsApp");
+    twinsResolved.add(name);
+  }
   return new Set($$(SELECTORS.message));
 }
 

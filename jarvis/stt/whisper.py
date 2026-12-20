@@ -28,6 +28,8 @@ from jarvis.core import config, log
 logger = log.get("stt")
 
 URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+MODELS_URL = "https://api.groq.com/openai/v1/models"  # free to ask: the key check (F493)
+KEY_NAME = "GROQ_API_KEY"
 CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = "whisper-large-v3"
 # the small, fast model that merges two disagreeing transcripts. F129: llama-3.1-8b-instant is gone from Groq (404:
@@ -156,9 +158,32 @@ async def _post(form, key: str, timeout: float) -> dict:
 
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as http, \
             http.post(URL, data=form, headers={"Authorization": f"Bearer {key}"}) as response:
+        if response.status in (401, 403):  # F493: a refused key is shown as not working in Settings → API keys
+            config.key_refused(KEY_NAME, f"Groq refused the key ({response.status})")
         if response.status != 200:  # bad key, rate limit, file too short …: say which, in one line
             raise ConnectionError(f"Groq Whisper refused ({response.status}: {(await response.text())[:160]})")
+        config.key_worked(KEY_NAME)
         return await response.json()
+
+
+async def check_key(key: str, timeout: float = 8.0) -> str:
+    """F493: Settings → API keys' Test button (and every save): one free request (the list of models) answers
+    whether Groq takes this key. Returns "ok", "refused" or why it couldn't be checked; the answer is remembered."""
+    import aiohttp
+
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as http, \
+                http.get(MODELS_URL, headers={"Authorization": f"Bearer {key}"}) as response:
+            status = response.status
+    except (TimeoutError, aiohttp.ClientError, OSError) as error:
+        return f"couldn't reach Groq ({type(error).__name__})"
+    if status in (401, 403):
+        config.key_refused(KEY_NAME, f"Groq refused the key ({status})")
+        return "refused"
+    if status != 200:
+        return f"Groq answered {status}"
+    config.key_worked(KEY_NAME)
+    return "ok"
 
 
 async def transcribe_file(data: bytes, filename: str, key: str, timeout: float = 30) -> dict:

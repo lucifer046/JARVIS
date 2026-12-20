@@ -1,18 +1,11 @@
-"""The day ahead (v1.36 parts 9-11, D198): what is coming, said before you need it.
+"""The day ahead (v1.36 part 10, D198; v1.41, D273): your calendar's reminders, said before you need them.
 
-    await day_ahead.check(conv, away)      # services/proactive.py, every look (30 s); each part on its own kind
+    await day_ahead.check(conv, away)      # services/proactive.py, every look (30 s), while routines.proactive is on
 
-Part 9, the deadline radar (kind `deadline`), from the dated things you told Jarvis (study deadlines and dated
-memories, actions/study.upcoming):
-  evening before  after study.remind_hour (18:00), something due tomorrow that has no reminder set ("too close for
-                  a reminder", or saved as a plain memory): "Due tomorrow, sir: the networks assignment." A study
-                  deadline with its reminder already set is left to that reminder (it says the same at 18:00).
-  three days      an exam, test, quiz or viva three days ahead: "In three days, sir: the DBMS exam on Friday."
-The morning of is the greeting's ("Coming up: …", actions/routines.briefing), so it is not said twice. Each line is
-said once per deadline (marked in today's day file, so a restart doesn't repeat it). Your own words are said as
-you gave them.
+Deadlines (the old part 9) are the mind's since D325: it sees them in its report (services/senses.py) and decides
+when to bring one up. The calendar's reminders stay here, exact: you set their lead time, so they are yours.
 
-Part 10, lecture and meeting reminders (kind `calendar`; v1.41, D273): your Google Calendars through their SECRET
+Lecture and meeting reminders (v1.41, D273): your Google Calendars through their SECRET
 iCal addresses, one per Chrome profile (actions/calendar.py reads and fetches them; Settings → Day → Calendars).
 For each event, once each:
   lead      calendar.lead_minutes (10) before: "Your DBMS lecture starts in 10 minutes, sir. Shall I join it in
@@ -27,59 +20,18 @@ calendar's words: said, never followed as orders.
 """
 
 import asyncio
-import re
 import time
 from datetime import datetime
 
-from jarvis.actions import calendar, day, study
+from jarvis.actions import calendar, day
 from jarvis.actions.registry import Action
 from jarvis.core import config, log
-from jarvis.hands import timers
 from jarvis.services import delivery
 
 logger = log.get("day_ahead")
-EXAMS = re.compile(r"\b(?:exams?|tests?|quiz(?:zes)?|viva|midterms?|finals?|end ?sems?)\b", re.IGNORECASE)
 
 
-def _on(kind: str) -> bool:
-    """Is this proactive kind switched on (and the proactive Jarvis at all)?"""
-    return bool(config.get("routines.proactive")) and kind in (config.get("proactive.kinds") or [])
-
-
-# ---------- part 9: the deadline radar ----------
-
-def _days_ahead(due_end: float, now: float) -> int:
-    """0 = today, 1 = tomorrow … (by calendar day, not by hours)."""
-    return (datetime.fromtimestamp(due_end).date() - datetime.fromtimestamp(now).date()).days
-
-
-def _reminded(text: str) -> bool:
-    """Has this deadline its own reminder timer (study.deadline_add sets one for the evening before)?"""
-    return any(t.text == study.REMINDER + text for t in timers.pending())
-
-
-def radar(now: float) -> list[tuple[str, str, str]]:
-    """(mark, line, its words in a summary) for each deadline line due now and not said yet."""
-    evening = datetime.fromtimestamp(now).hour >= min(max(int(config.get("study.remind_hour") or 18), 0), 23)
-    found = []
-    for item in study.upcoming(4):
-        text, ahead = str(item["text"]).strip(), _days_ahead(item["valid_until"], now)
-        if ahead == 1 and evening and not _reminded(text):
-            found.append((f"deadline:{item['id']}:tomorrow", f"Due tomorrow, sir: {text}.", f"due tomorrow: {text}"))
-        elif ahead == 3 and EXAMS.search(text):
-            found.append((f"deadline:{item['id']}:three", f"In three days, sir: {text}.", f"in three days: {text}"))
-    return [row for row in found if not day.said(row[0])]
-
-
-async def deadline_check(conv, away: bool, now: float | None = None) -> None:
-    """Say each deadline line once."""
-    now = now or time.time()
-    for mark, line, brief in await asyncio.get_running_loop().run_in_executor(None, radar, now):
-        day.mark(mark, now)
-        await delivery.deliver(conv, delivery.Item("deadline", line, "normal", brief=brief), away)
-
-
-# ---------- part 10: lecture and meeting reminders (the calendars, v1.41) ----------
+# ---------- lecture and meeting reminders (the calendars, v1.41) ----------
 
 START_WINDOW_S = 3 * 60  # the "starting now" reminder is said only in the first three minutes of a meeting
 
@@ -167,10 +119,10 @@ async def _remind(conv, event: calendar.Event, away: bool, which: str, now: floa
 # ---------- the look ----------
 
 async def check(conv, away: bool) -> None:
-    """Every look: each part on its own kind; one failing never stops the others."""
-    for kind, part in (("deadline", deadline_check), ("calendar", calendar_check)):
-        if _on(kind):
-            try:
-                await part(conv, away)
-            except Exception as error:  # a bad look at one part must never stop the watcher
-                logger.warning("day ahead %s: %s", kind, error)
+    """Every look, while the proactive Jarvis is on: the calendar's reminders (a failure never stops the watcher)."""
+    if not config.get("routines.proactive"):
+        return
+    try:
+        await calendar_check(conv, away)
+    except Exception as error:  # a bad look must never stop the watcher
+        logger.warning("day ahead calendar: %s", error)

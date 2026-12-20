@@ -46,7 +46,7 @@ def haiku_writes(monkeypatch, answer: str) -> list:
     """A fake Claude Haiku: records (system, text) of each request and answers `answer`."""
     asked = []
 
-    async def ask_once(system, text):
+    async def ask_once(system, text, *_, **__):
         asked.append((system, text))
         return answer
 
@@ -375,7 +375,7 @@ def test_your_rules_are_kept_in_code_not_only_asked(monkeypatch):
     answers = iter(["Haan bhai, mast tha 🙂", "Yes, it was great!"])
     asked = []
 
-    async def ask_once(system, text):
+    async def ask_once(system, text, *_, **__):
         asked.append(text)
         return next(answers)
 
@@ -394,7 +394,7 @@ def test_a_detail_not_in_the_chat_is_sent_back_once(monkeypatch):
     answers = iter(["Kal 8 pm pe h", "check krke batata hu"])
     asked = []
 
-    async def ask_once(system, text):
+    async def ask_once(system, text, *_, **__):
         asked.append(text)
         return next(answers)
 
@@ -420,7 +420,7 @@ def test_a_written_summary_of_how_the_owner_texts_goes_with_every_reply(monkeypa
     failure keeps the old one, and forgetting the messages forgets it too."""
     sent = []
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         sent.append((system, text))
         return "Here you go:\n- Short and casual, small letters.\n- Says okk to agree.\nnot a line"
 

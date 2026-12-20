@@ -1,55 +1,29 @@
-"""Things running in the background, watched (v1.36 parts 4-8, D198): Jarvis speaks only when one of them changes.
+"""Things running in the background, watched (v1.36 parts 4-8, D198; D325): sensors for the proactive mind.
 
-    await watch_jobs.check(conv, away)      # services/proactive.py, every look (30 s); each part on its own kind
+    await watch_jobs.check(conv, away)      # services/proactive.py, every look (30 s)
 
-Part 4, the coding agent supervisor (kind `agents`), for every agent actions/agents.py lists:
-  waiting   waiting for your answer for proactive.agent_wait_minutes (3): urgent, once per wait, and the phone gets
-            "A coding agent needs you" when you are away: "Claude Code in Jarvis has been waiting for your answer
-            for three minutes, sir."
-  stuck     working, but its own file (transcript, rollout, conversation) unchanged for proactive.agent_stuck_minutes
-            (15): "Antigravity in site seems stuck, sir: nothing new for fifteen minutes." (once per stretch)
-  finished  it stopped working while Jarvis wasn't following it (the follower in services/coding.py already says
-            the answer after a prompt Jarvis sent) and you are busy or away: held for the summary ("Codex finished
-            in site"); at the PC and free you saw it yourself, so nothing is said. If the start of its answer
-            mentions failures or errors, the summary says so: only that yes / no is taken from its words.
-An agent's words are never spoken here and never decide anything (they are untrusted).
+Since D325 these parts decide nothing about what to say: each only NOTICES a change (delivery.notice: a plain fact,
+whether it is urgent, a phone title) and keeps its state for the mind's report (services/senses.py). The mind
+decides whether and how to tell you; when it can't think (offline, a usage limit), the urgent notices are said as
+they are (services/mind.py). The one exception is Jarvis's own health, which speaks for itself: the mind is a cloud
+brain and can't say that the internet or the brain is gone.
 
-Part 5, long jobs finished (kind `jobs`):
-  downloads  a new file in ~/Downloads of proactive.download_mb (50) or more, once it has stopped growing and has
-             no .crdownload / .part beside it: "The download of ubuntu.iso finished, sir." Files there before Jarvis
-             started, and small ones, are never announced.
-  terminals  the terminal Jarvis opened for "update my system" / "install …" / "remove …" (actions/sysadmin.py
-             runs the command under a small bash wrapper that waits for Enter): when the command itself has ended,
-             "Updating the system has finished, sir. Its terminal is still open." Whether it worked is in that
-             terminal; Jarvis can't see its exit status.
-  research   finished deep research already goes out through the router (services/routines.py).
-
-Part 6, battery by time (kind `system`, with v1.35's disk and heat warnings): while it discharges, the rate is
-averaged over the last BATTERY_LOOKS looks (one spike doesn't change the minutes), and at BATTERY_WARN minutes left
-Jarvis says "About twenty-five minutes of battery left at this rate, sir." (normal), at BATTERY_LAST minutes
-(urgent: it cuts through focus and films). Each once per discharge; plugging in starts again. This replaces v1.35's
-"Battery's at 15 percent" where the battery says its rate.
-
-Part 7, Jarvis's own health (kind `health`):
-  internet  every NET_EVERY_S a TCP connection to the speech service Jarvis listens through (nothing is sent):
-            after two failures in a row "We've lost the internet, sir. I can still do things on this PC, but I
-            can't hear you until it's back."; when it answers again "The internet is back, sir."
-  brain     Claude resting for more than BRAIN_LONG_S (its usage limit, a refused key): "My brain is resting until
-            16:30, sir. The instant commands still work."; then "My brain is back, sir."
-A part of Jarvis restarting by itself is not said: nothing in Jarvis restarts its parts and counts it yet.
-
-Part 8, the security watch (kind `security`), each read only:
-  usb      a USB device not seen before (by vendor, product and serial, so one that comes back after a suspend or a
-           restart is not new; the ids seen are kept in ~/.jarvis/data/usb-seen.json, F442): "A new USB device was
-           plugged in, sir: Ultra Fit." Urgent while you are away (phone title).
-  unlocks  while you are away, the journal's failed unlocks of the lock screen (pam_unix(hyprlock:auth) failures)
-           since you left, every NET_EVERY_S: "Someone tried to unlock the PC twice while you were away, sir."
-           (urgent; the phone gets "Jarvis has an alert")
-  ports    a port newly open to the network (bound to all addresses or a LAN address; localhost is left out, it is
-           every dev server), with the program holding it (its script and folder, F259), Jarvis's own excepted:
-           "Something new is listening on port 8080, sir: python." "What is on that port?" is answered by the
-           system.ports action.
-Security updates are not said: Arch's update list doesn't mark which updates are security fixes.
+Part 4, coding agents, for every agent actions/agents.py lists: waiting for your answer (noticed at once, urgent
+after AGENT_WAIT_S with the phone's "A coding agent needs you"), working with no new output for AGENT_QUIET_S, and
+finished while Jarvis wasn't following it (with a yes / no whether the start of its answer mentions failures; its
+words are never passed on: they are untrusted).
+Part 5, long jobs: a new file in ~/Downloads of DOWNLOAD_MB or more once it has stopped growing (no .crdownload /
+.part beside it); the terminal Jarvis opened for "update my system" / "install …" / "remove …" when its command
+ended (whether it worked is in that terminal).
+Part 6, the battery: while it discharges, the minutes left at the rate averaged over BATTERY_LOOKS looks (kept in
+BATTERY["minutes"] for the report), noticed at BATTERY_WARN and (urgent) at BATTERY_LAST minutes, once per
+discharge.
+Part 7, Jarvis's own health (said here, see above): the internet (a TCP connection to the speech service every
+NET_EVERY_S, nothing sent; two misses = down) and Claude resting for more than BRAIN_LONG_S.
+Part 8, the security watch, each read only: a USB device not seen before on this PC (ids in
+~/.jarvis/data/usb-seen.json, F442); failed unlocks of the lock screen while you are away (the journal's
+pam_unix(hyprlock:auth) failures, urgent); a port newly open to the network with the program holding it (F259),
+Jarvis's own and localhost left out.
 """
 
 import asyncio
@@ -71,11 +45,9 @@ from jarvis.services import coding, delivery
 logger = log.get("watch")
 FAILURES = re.compile(r"\b(?:fail(?:s|ed|ing|ure|ures)?|errors?|broken)\b", re.IGNORECASE)
 ANSWER_CHARS = 600  # only the start of an answer is looked at for failure words
-
-
-def _on(kind: str) -> bool:
-    """Is this proactive kind switched on (and the proactive Jarvis at all)?"""
-    return bool(config.get("routines.proactive")) and kind in (config.get("proactive.kinds") or [])
+AGENT_WAIT_S = 3 * 60  # an agent waiting this long for your answer is urgent (it reaches your phone)
+AGENT_QUIET_S = 15 * 60  # a working agent with no new output this long is noticed (it may be stuck)
+DOWNLOAD_MB = 20  # smaller finished downloads are not noticed (every saved picture would be one)
 
 
 def _spoken_minutes(minutes: float) -> str:
@@ -94,7 +66,7 @@ class Seen:
     status: str  # its state at the last look
     since: float  # when it got into that state
     changed: float  # its file's last change when last looked at
-    told: str = ""  # what was said for this stretch ("waiting", "stuck"): each once
+    told: str = ""  # what was noticed for this stretch ("waiting", "quiet"): each once
 
 
 AGENTS: dict[str, Seen] = {}  # agent key -> what was seen of it
@@ -116,15 +88,13 @@ def _following(key: str) -> bool:
 
 
 async def agents_check(conv, away: bool, now: float | None = None) -> None:
-    """One look at every agent: waiting too long, stuck, or finished while you were busy or away."""
+    """One look at every agent: started waiting, waiting long, quiet long, or finished while not followed."""
     now = now or time.time()
     loop = asyncio.get_running_loop()
     running = await loop.run_in_executor(None, agents.live)
-    wait_s = float(config.get("proactive.agent_wait_minutes") or 3) * 60
-    stuck_s = float(config.get("proactive.agent_stuck_minutes") or 15) * 60
     for key in set(AGENTS) - {agents.key(a) for a in running}:
         AGENTS.pop(key)  # closed: forgotten
-    said: set[str] = set()  # the lines said at this look (one line for two sessions that read the same)
+    noticed: set[str] = set()  # F230: two sessions with one name (two terminals in a folder) are noticed once
     for agent in running:
         key, edited = agents.key(agent), await loop.run_in_executor(None, changed_at, agent)
         seen = AGENTS.get(key)
@@ -136,43 +106,28 @@ async def agents_check(conv, away: bool, now: float | None = None) -> None:
             seen.status, seen.since, seen.told = agent.status, now, ""
         if edited != seen.changed:
             seen.changed = edited
-            if seen.told == "stuck":
+            if seen.told == "quiet":
                 seen.told = ""  # it moved again: a new stretch
-        if agent.status == "blocked" and seen.told != "waiting" and now - seen.since >= wait_s:
+        what = "you to trust its folder" if agent.waiting_for == "trust" else "your answer"
+        line = ""
+        if agent.status == "blocked" and agent.status != was:
+            line, urgent = f"{agent.label} is waiting for {what}", False
+        elif agent.status == "blocked" and seen.told != "waiting" and now - seen.since >= AGENT_WAIT_S:
             seen.told = "waiting"
-            # F230: "waiting for whether you trust its folder" wasn't English; and two sessions with one name (two
-            # terminals in the same folder) said the same line twice in one look
             waited = _spoken_minutes((now - seen.since) / 60)
-            if agent.waiting_for == "trust":
-                text, what = (f"{agent.label} has been waiting {waited} for you to trust its folder, sir.",
-                              "for you to trust its folder")
-            else:
-                text, what = f"{agent.label} has been waiting for your answer for {waited}, sir.", "for your answer"
-            if text in said:
-                continue
-            said.add(text)
-            await delivery.deliver(conv, delivery.Item("agents", text, "urgent", phone=delivery.AGENT_TITLE,
-                                                       brief=f"{agent.spoken} is waiting {what}"), away)
-        elif agent.status == "working" and seen.told != "stuck" and seen.changed and now - seen.changed >= stuck_s:
-            seen.told = "stuck"
-            await delivery.deliver(conv, delivery.Item(
-                "agents", f"{agent.label} seems stuck, sir: nothing new for "
-                f"{_spoken_minutes((now - seen.changed) / 60)}.", "normal",
-                brief=f"{agent.spoken} seems stuck"), away)
+            line, urgent = f"{agent.label} has been waiting {waited} for {what}, sir.", True
+        elif (agent.status == "working" and seen.told != "quiet" and seen.changed
+              and now - seen.changed >= AGENT_QUIET_S):
+            seen.told = "quiet"
+            line, urgent = (f"{agent.label} is working but has had no new output for "
+                            f"{_spoken_minutes((now - seen.changed) / 60)}"), False
         elif was == "working" and agent.status == "idle" and not _following(key):
-            await _finished(conv, agent, away)
-
-
-async def _finished(conv, agent, away: bool) -> None:
-    """An agent you weren't being told about finished: held for the summary when you are busy or away."""
-    why = await delivery.why_not(conv, away)
-    if not why:
-        return  # at the PC and free: you saw it
-    _prompt, answer = await asyncio.get_running_loop().run_in_executor(None, agents.exchange, agent)
-    failing = bool(FAILURES.search(answer[:ANSWER_CHARS]))
-    brief = f"{agent.spoken} finished" + (", and its answer mentions failures" if failing else "")
-    delivery.STATE["why"] = why
-    delivery.hold(conv, delivery.Item("agents", f"{brief[:1].upper()}{brief[1:]}.", "low", brief=brief), why)
+            _prompt, answer = await loop.run_in_executor(None, agents.exchange, agent)
+            failing = bool(FAILURES.search(answer[:ANSWER_CHARS]))
+            line, urgent = f"{agent.label} finished" + (", and its answer mentions failures" if failing else ""), False
+        if line and line not in noticed:
+            noticed.add(line)
+            delivery.notice("agents", line, urgent, delivery.AGENT_TITLE if urgent else "")
 
 
 # ---------- part 5: long jobs finished ----------
@@ -180,7 +135,7 @@ async def _finished(conv, agent, away: bool) -> None:
 PARTIAL = (".crdownload", ".part", ".tmp", ".download", ".opdownload")  # a browser still writing it
 SETTLE_S = 10  # a download unchanged this long (and over two looks) is done
 WRAPPER = 'echo "Jarvis: $0"'  # how actions/sysadmin.py's terminal script starts: its bash is found by it
-JOBS: dict = {"files": None, "pending": {}, "terminals": {}}  # name -> (size, mtime) known; waiting; pid -> title
+JOBS: dict = {"files": None, "pending": {}, "terminals": {}, "sizes": {}}  # known; waiting; pid -> title; done sizes
 
 
 def downloads() -> Path:
@@ -208,7 +163,7 @@ def finished_downloads(now: float) -> list[str]:
     if JOBS["files"] is None:
         JOBS["files"] = names
         return []
-    least = float(config.get("proactive.download_mb") or 50) * 1024 * 1024
+    least = DOWNLOAD_MB * 1024 * 1024
     done = []
     for name in sorted(names - JOBS["files"]):
         size, mtime = listing[name]
@@ -218,6 +173,7 @@ def finished_downloads(now: float) -> list[str]:
         if JOBS["pending"].get(name) == size and now - mtime >= SETTLE_S:
             JOBS["files"].add(name)
             JOBS["pending"].pop(name, None)
+            JOBS["sizes"][name] = size
             done.append(name)
         else:
             JOBS["pending"][name] = size
@@ -251,32 +207,30 @@ async def jobs_check(conv, away: bool, now: float | None = None) -> None:
     now = now or time.time()
     loop = asyncio.get_running_loop()
     for name in await loop.run_in_executor(None, finished_downloads, now):
-        short = name if len(name) <= 60 else name[:57] + "…"
-        await delivery.deliver(conv, delivery.Item("jobs", f"The download of {short} finished, sir.", "normal",
-                                                   brief=f"the download of {short} finished"), away)
+        size = JOBS["sizes"].pop(name, 0) / 2**20
+        delivery.notice("jobs", f"the download of \"{name[:80]}\" finished ({size:.0f} MB, in Downloads)")
     for title in await loop.run_in_executor(None, ended_terminals):
-        said = title[:1].upper() + title[1:]
-        await delivery.deliver(conv, delivery.Item(
-            "jobs", f"{said} has finished, sir. Its terminal is still open.", "normal",
-            brief=f"{title} finished"), away)
+        delivery.notice("jobs", f"{title[:1].upper()}{title[1:]} has ended; its terminal is still open (the result is "
+                        "shown there)")
 
 
 # ---------- part 6: battery by time ----------
 
 BATTERY_LOOKS = 5  # the rate is the average of the last five looks (2.5 minutes)
-BATTERY_WARN, BATTERY_LAST = 30, 10  # minutes left that are said
-BATTERY: dict = {"rates": [], "said": set()}
+BATTERY_WARN, BATTERY_LAST = 30, 10  # minutes left that are noticed (the last one urgent)
+BATTERY: dict = {"rates": [], "said": set(), "minutes": None}  # minutes: the latest estimate (the mind's report)
 
 
 def battery_minutes() -> float | None:
     """Minutes of battery left at the averaged rate, or None while charging / on mains (which starts again)."""
     found = routines.battery_drain()
     if found is None:
-        BATTERY.update(rates=[], said=set())
+        BATTERY.update(rates=[], said=set(), minutes=None)
         return None
     left, rate = found
     BATTERY["rates"] = (BATTERY["rates"] + [rate])[-BATTERY_LOOKS:]
-    return left / (sum(BATTERY["rates"]) / len(BATTERY["rates"])) * 60
+    BATTERY["minutes"] = left / (sum(BATTERY["rates"]) / len(BATTERY["rates"])) * 60
+    return BATTERY["minutes"]
 
 
 def _about(minutes: float) -> str:
@@ -289,17 +243,15 @@ def _about(minutes: float) -> str:
 
 
 async def battery_check(conv, away: bool, now: float | None = None) -> None:
-    """The battery's minutes left, at BATTERY_WARN and at BATTERY_LAST."""
+    """The battery's minutes left, noticed at BATTERY_WARN and (urgent) at BATTERY_LAST."""
     minutes = await asyncio.get_running_loop().run_in_executor(None, battery_minutes)
     if minutes is None or len(BATTERY["rates"]) < 2:  # one look is not a rate yet
         return
-    for mark, urgency in ((BATTERY_LAST, "urgent"), (BATTERY_WARN, "normal")):
+    for mark, urgent in ((BATTERY_LAST, True), (BATTERY_WARN, False)):
         if minutes <= mark and mark not in BATTERY["said"]:
             BATTERY["said"] |= {m for m in (BATTERY_LAST, BATTERY_WARN) if m >= mark}  # the last one says both
-            text = f"About {_about(minutes)} of battery left at this rate, sir." + (
-                " Plug in now, please." if urgency == "urgent" else "")
-            await delivery.deliver(conv, delivery.Item("system", text, urgency,
-                                                       brief=f"the battery had about {_about(minutes)} left"), away)
+            delivery.notice("system", f"About {_about(minutes)} of battery left at this rate"
+                            + (", sir. Plug in now, please." if urgent else "."), urgent)
             return
 
 
@@ -439,10 +391,8 @@ async def security_check(conv, away: bool, now: float | None = None) -> None:
     for key in sorted(set(devices) - SECURITY["usb"]):
         SECURITY["usb"].add(key)  # known from now on, even after it is unplugged
         remember_usb(SECURITY["usb"])
-        await delivery.deliver(conv, delivery.Item(
-            "security", f"A new USB device was plugged in, sir: {devices[key]}.", "urgent" if away else "normal",
-            brief=f"a new USB device was plugged in ({devices[key]})", phone=delivery.ALERT_TITLE,
-            terms=("USB",)), away)
+        delivery.notice("security", f"A new USB device was plugged in, sir: {devices[key]}.", away,
+                        delivery.ALERT_TITLE if away else "", ("USB",))
     if away:
         SECURITY["away_since"] = SECURITY["away_since"] or now
         if now - SECURITY["checked"] >= NET_EVERY_S:
@@ -451,25 +401,24 @@ async def security_check(conv, away: bool, now: float | None = None) -> None:
             if tries > SECURITY["unlocks"]:
                 SECURITY["unlocks"] = tries
                 times = {1: "once", 2: "twice"}.get(tries, f"{tries} times")
-                await delivery.deliver(conv, delivery.Item(
-                    "security", f"Someone tried to unlock the PC {times} while you were away, sir.", "urgent",
-                    brief=f"someone tried to unlock the PC {times}", phone=delivery.ALERT_TITLE), away)
+                delivery.notice("security", f"Someone tried to unlock the PC {times} while you were away, sir.",
+                                True, delivery.ALERT_TITLE)
     else:
         SECURITY.update(away_since=0.0, checked=0.0, unlocks=0)
-    for port, name in await loop.run_in_executor(None, _new_ports):
-        await delivery.deliver(conv, delivery.Item(
-            "security", f"Something new is listening on port {port}, sir: {name}.", "normal",
-            brief=f"port {port} opened ({name})", terms=("port", str(port))), away)  # F258: "ports", not "boards"
+    for port, name in await loop.run_in_executor(None, _new_ports):  # F258: "ports", not "boards"
+        delivery.notice("security", f"Something new is listening on port {port}: {name}.",
+                        terms=("port", str(port)))
 
 
 # ---------- the look ----------
 
 async def check(conv, away: bool) -> None:
-    """Every look: each part on its own kind; one failing never stops the others."""
-    for kind, part in (("agents", agents_check), ("jobs", jobs_check), ("system", battery_check),
-                       ("health", health_check), ("security", security_check)):
-        if _on(kind):
-            try:
-                await part(conv, away)
-            except Exception as error:  # a bad look at one part must never stop the watcher
-                logger.warning("watch %s: %s", kind, error)
+    """Every look, while the proactive Jarvis is on (routines.proactive): each part; one failing never stops the
+    others."""
+    if not config.get("routines.proactive"):
+        return
+    for part in (agents_check, jobs_check, battery_check, health_check, security_check):
+        try:
+            await part(conv, away)
+        except Exception as error:  # a bad look at one part must never stop the watcher
+            logger.warning("watch %s: %s", part.__name__, error)

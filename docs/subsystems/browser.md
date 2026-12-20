@@ -44,8 +44,9 @@
 
 > **As built (v1.23, 2026-11-21, D136):** site skills in `browser/skills.py` + `actions/web_skills.py` (the call controls in `actions/calls.py`
 > since F351, 2026-12-07; a Join press that changed nothing is pressed again, then Enter on it): web.search
-> (YouTube, Amazon, Flipkart, Wikipedia, GitHub, Maps, Gmail, Drive, Images, News, Google; sorts for the shops and
-> YouTube), web.page (Gmail inbox / unread read back from its list rows; Calendar today / week / agenda read back;
+> (any site by its address since D331, 2026-12-21: a learned search address in `browser/sites.py`, one the brain
+> gives, or the site's own search box, whose results address is learned; the fixed list of eleven sites and their
+> sorts is gone), web.page (Gmail inbox / unread read back from its list rows; Calendar today / week / agenda read back;
 > Drive recent / home), web.youtube (speed, seek, at, pause, play, skip_ad, captions on the open video), web.call
 > (mute, unmute, camera on/off, leave (asks), admit, hand on Meet, Zoom web, Teams, Discord, checked by the button
 > flipping), web.call_chat (F122: every message in the call's chat, read from the page, opening the chat panel
@@ -152,7 +153,9 @@ Label-based risk on the element's own label; **pinning** (planned; dropped for b
 A tab you opened by hand is used for the one step you ask, then given back (claimed through OBU, never closed):
 `web.click {name}` clicks an element by the words you'd use ("join now", "search bar", "the search button",
 `skills.named`); `web.search` searches in the tab in front when it is that site (else a new Jarvis tab) and says
-which; `browser.result` opens a result on the tab in front. "Join this meet" is the call's Join button
+which; `browser.result` opens a result on the page Jarvis opened in the last 90 s, else on the tab in front, never
+on a Chrome page like New Tab (F494). `browser.close_tab {target}` closes tabs by site or title words in any profile
+and checks they are gone (F497). `browser.key` presses any key or shortcut on the page (D331). "Join this meet" is the call's Join button
 (`web.call op join`). Anything outside the page (Chrome's dialogs, other apps) goes to the screen agent (hands.md
 §8d). "Open Chrome (with my work profile)" with no site named opens a plain Chrome window in that profile, never a
 Google tab (F155). "Open Chrome in workspace 4 with my work profile" moves the window there and checks it (F44); logs name the

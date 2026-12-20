@@ -24,14 +24,17 @@ from jarvis.whatsapp.channel import Unavailable
 logger = log.get("whatsapp")
 REALTIME_EVERY_S = 30  # D131: how often the chat list's top rows are looked at for news in auto groups
 
-PERIODIC: dict = {"at": 0.0, "now": False}  # when the last periodic check started; "now": the switch was just
-# turned on, so the first check starts within the minute instead of waiting a whole interval (memory only)
+PERIODIC: dict = {"at": 0.0, "now": False, "call": False}  # when the last periodic check started; "now": the switch
+# was just turned on or a call just ended, so a check starts within the minute instead of waiting a whole interval;
+# "call": a call was on at the last minute's look (memory only)
 
 
 def periodic_due(conv) -> bool:
     """Is a periodic check due now? Only when switched on, the interval has passed since the last check (any
-    kind), it isn't quiet hours, WhatsApp is connected, and Jarvis is free: not in standby, not listening or in a
-    turn, no check running and no reply loop waiting for the owner."""
+    kind), WhatsApp is connected, and Jarvis is free: not in standby, not listening or in a turn, no check running.
+    F472: a reply question waiting for the owner no longer stops it (it held every check up to 5 minutes); what such
+    a check finds waits (services/whatsapp.py _by_itself). F505: quiet hours no longer stop it either: a check then
+    reads and sorts in silence (nothing said, nothing sent by itself), so the morning round-up misses nothing."""
     settings = community.load()
     switch = settings["periodic"]
     if not switch.get("enabled") or not [g for g in settings["groups"] if g["mode"] != "off"]:
@@ -39,10 +42,7 @@ def periodic_due(conv) -> bool:
     waited = time.time() - max(PERIODIC["at"], whatsapp.LAST.get("at", 0.0))
     if not PERIODIC["now"] and waited < int(switch.get("minutes", 5)) * 60:
         return False
-    now = time.localtime()
-    if community.in_quiet_hours(settings, now.tm_hour, now.tm_min):
-        return False
-    if conv.whatsapp is None or not conv.whatsapp.connected or whatsapp.running() or whatsapp_reply.active():
+    if conv.whatsapp is None or not conv.whatsapp.connected or whatsapp.running():
         return False
     return not (conv.standby or conv.listener.listening or (conv.turn is not None and not conv.turn.done()))
 
@@ -73,8 +73,13 @@ async def periodic_checks(conv) -> None:
     while True:
         await asyncio.sleep(60)
         try:
+            # F502: the call just ended (delivery's own view of it): a check now says what the call held back
+            in_call = bool(delivery.CALL["with"])
+            if PERIODIC["call"] and not in_call:
+                PERIODIC["now"] = True
+            PERIODIC["call"] = in_call
             if said := await reopen_if_closed(conv):
-                logger.info("WhatsApp was closed while watching: %s", said)
+                logger.info("WhatsApp gone while watching, opened again: %s", said)
                 PERIODIC["now"] = True  # check as soon as it has connected, not a whole interval later
             elif periodic_due(conv):
                 PERIODIC.update(at=time.time(), now=False)
@@ -85,17 +90,21 @@ async def periodic_checks(conv) -> None:
             logger.exception("periodic WhatsApp check didn't start")
 
 
+def quiet_now() -> bool:
+    """Is it the owner's quiet hours now (WhatsApp's settings)? Checks still run then, in silence (F505)."""
+    now = time.localtime()
+    return community.in_quiet_hours(community.load(), now.tm_hour, now.tm_min)
+
+
 def realtime_due(conv, settings: dict) -> bool:
     """May a real-time look happen now? "Watch my groups" is on (F77, owner's choice: ONE switch for both kinds of
-    checks by themselves) and real-time isn't turned off, an auto group exists, not quiet hours, WhatsApp connected,
-    no check running, no reply loop waiting, and Jarvis not listening or in a turn."""
+    checks by themselves) and real-time isn't turned off, an auto group exists, WhatsApp connected, no check running,
+    and Jarvis not listening or in a turn (F472: a waiting reply question no longer stops it). F505: in quiet hours
+    too (the check stays silent then)."""
     if not settings["periodic"].get("enabled") or not settings["realtime"].get("enabled") \
             or not any(g["mode"] == "auto" for g in settings["groups"]):
         return False
-    now = time.localtime()
-    if community.in_quiet_hours(settings, now.tm_hour, now.tm_min):
-        return False
-    if conv.whatsapp is None or not conv.whatsapp.connected or whatsapp.running() or whatsapp_reply.active():
+    if conv.whatsapp is None or not conv.whatsapp.connected or whatsapp.running():
         return False
     return not (conv.listener.listening or (conv.turn is not None and not conv.turn.done()))
 
@@ -112,14 +121,18 @@ async def realtime_checks(conv) -> None:
         try:
             watching = community.load()["periodic"].get("enabled")  # F77: off = nothing is said unasked
             # F255: kept lines wait out focus, study mode, a share and a film too (the router's moment)
-            if watching and whatsapp_auto.AWAY["lines"] and not whatsapp.running() and not await delivery.why_not(conv):
+            # F472: never in the middle of a reply question (checks now run while one waits)
+            # F505: never in quiet hours (the night's checks keep their lines for the morning)
+            if watching and whatsapp_auto.AWAY["lines"] and not whatsapp.running() and not whatsapp_reply.active() \
+                    and not quiet_now() and not await delivery.why_not(conv):
                 await whatsapp.say(conv, whatsapp_auto.away_text())
                 whatsapp_reply.unhold()  # F56: the held offer has been said now: its answer goes to the loop
             settings = community.load()
             if not realtime_due(conv, settings):
                 continue
             fresh = await conv.whatsapp.request("fresh", timeout=10, open_if_needed=False)  # F38: never opens the app
-            due = whatsapp_auto.due_groups(fresh.get("groups") or [], settings, time.time())
+            # F473: the rows' times too, so a chat read on the phone (no badge) is still seen
+            due = whatsapp_auto.due_groups(fresh.get("groups") or [], settings, time.time(), fresh.get("times"))
             # D315: the number on the Archived entry went up (read without opening it), held steady for settle_s, and a
             # confirmed group is archived, not within 5 minutes of the last such check: a normal check, which looks in
             # Archived itself, instead of one for the due groups only

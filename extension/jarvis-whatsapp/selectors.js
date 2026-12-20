@@ -76,7 +76,10 @@ const SELECTORS = {
     "[data-icon='react'], [data-icon='react-refreshed'], [data-icon='emoji-react'], [data-icon='reaction']",
   reactPicker: "[data-testid='reaction-picker'], [data-testid='emoji-reaction-picker'], [data-testid='reactions-picker']",
   // what a message shows once it has reactions (a row of the emoji, with counts)
-  messageReactions: "[data-testid='msg-reactions'], [data-testid='reactions'], [data-testid='message-reactions']",
+  // F490 (probed on the real page 2026-12-20): a message's reactions are a button with test id reaction-bubble
+  // F490: the list a message's reactions open (who reacted) has a count header with this test id
+  reactionList: "[data-testid='reaction-count-header']",
+  messageReactions: "[data-testid='reaction-bubble'], [data-testid='msg-reactions'], [data-testid='reactions'], [data-testid='message-reactions']",
   // v1.46 part 8 (polls and members, D313). NOT yet checked on the real page: nobody has probed how WhatsApp Web
   // draws a poll card or the group info panel, so these are a first guess with fallbacks (test ids first, then
   // roles, icon words and labels in English and Hindi: POLL_WORDS, INFO_WORDS, VIEW_ALL_WORDS). Confirm with
@@ -152,7 +155,8 @@ const GROUP_HEADER_WORDS = { group: /group|community|ग्रुप|समू�
 // eslint-disable-next-line no-unused-vars
 const REACT_WORDS = ["react", "reaction", "add reaction", "प्रतिक्रिया", "रिएक्ट", "इमोजी"];
 // eslint-disable-next-line no-unused-vars
-const REACTIONS = ["👍", "✅", "❤", "😂", "🙏", "🎉"];  // compared without the variation selector (U+FE0F)
+// compared without the variation selector (U+FE0F); F490: only emojis WhatsApp's quick picker shows
+const REACTIONS = ["👍", "❤", "😂", "🙏"];
 
 // v1.46 part 8: words (English, Hindi) that mark a poll's card, the header's button for the group info, the panel's
 // "view all members" row and a "You" row. NOT yet checked on the real page.
@@ -192,4 +196,7 @@ const MENU_WORDS = {
   deleteForEveryone: ["delete for everyone", "सभी के लिए हटाएं", "सभी के लिए डिलीट करें"],
   deleteButton: ["delete", "हटाएं", "डिलीट करें"],
   cancel: ["cancel", "रद्द करें"],
+  // F486: the chat menu's own item, the only one ever clicked there (the menu also holds Exit group and Clear chat)
+  closeChat: ["close chat", "चैट बंद करें"],
+  chatMenu: ["menu", "मेनू"],
 };

@@ -26,6 +26,7 @@ def fresh_state():
     whatsapp_reply.end()
     wa_actions.SENT.clear()
     community.confirm("Demo Council", [{"name": EVENTS}, {"name": "Tech Wing"}])
+    community.set_limits({"quiet_from": "00:00", "quiet_to": "00:00"})  # never quiet: daytime tests at any hour (F505)
     yield
     whatsapp_reply.end()
     wa_actions.SENT.clear()
@@ -100,7 +101,7 @@ def polish_with(monkeypatch, answer="Yes, it's confirmed."):
     """Claude's polish, faked: the same answer every time (records what it was given)."""
     given = []
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         given.append(text)
         return answer
 
@@ -505,7 +506,11 @@ def test_a_check_held_during_a_call_is_told_to_claude(monkeypatch):
     """F56: Claude was told nothing about the held check ("do you mean the screen share?")."""
     from jarvis.services import whatsapp_auto
 
+    shown = []
+
     class Busy(Conv):
+        bus = type("Bus", (), {"publish": staticmethod(lambda event, **data: shown.append((event, data)))})()
+
         async def may_speak_unprompted(self):
             return "in a call"
 
@@ -527,6 +532,12 @@ def test_a_check_held_during_a_call_is_told_to_claude(monkeypatch):
     assert "while Jarvis couldn't speak (in a call)" in snapshot and "Can you review the poster?" in snapshot
     assert "Is the venue confirmed?" not in snapshot
     assert whatsapp_reply.STATE["stage"] == "held"
+    # F502: shown quietly in names and counts (no sender, no words), the phone told by its fixed title, and the
+    # round-up said at the first check after the call (said_at 0), not an hour later
+    captions = [data["text"] for event, data in shown if event == "caption"]
+    assert captions == ["WhatsApp: news; 2 need you."]
+    assert ("nudge_phone", {"title": "WhatsApp needs you"}) in shown
+    assert whatsapp_auto.HELD["said_at"] == 0.0 and whatsapp_auto.HELD["groups"]
     whatsapp_auto.HELD.update(groups=[], said_at=0.0)
 
 

@@ -22,7 +22,7 @@
 // that is already there is never clicked again. A window Jarvis opened is closed by clicking an empty part of the
 // message panel, never with Escape (in WhatsApp Escape also closes the chat). Nothing is picked by the probe.
 
-/* global menuItems, dialogs, cancelDialog, ROW_MENU_WORDS, MUTE_CHOICES, MUTE_CONFIRM, closeChat, findRow, typeInSearch,
+/* global withEmoji, PointerEvent, menuItems, dialogs, cancelDialog, ROW_MENU_WORDS, MUTE_CHOICES, MUTE_CONFIRM, closeChat, findRow, typeInSearch,
    rowInfo, SELECTORS, REACT_WORDS, REACTIONS, POLL_WORDS, INFO_WORDS, VIEW_ALL_WORDS, YOU_WORDS, openChat, findMessage,
    messageRows, until, click, hoverMessage, closeMenu, inPrivate, $, $$, text, plain, icons, shape, insideOf, key, isChatRow,
    searchShowing */
@@ -32,6 +32,8 @@ const PICKER_WAIT_MS = 3000;  // the picker draws within this after the button i
 // ---------- finding the parts ----------
 
 const STATE_ATTRS = ["aria-pressed", "aria-selected", "aria-checked"];  // how a picker may mark the chosen emoji
+// F490: the owner's own entry in a message's reactions (English, Hindi)
+const REMOVE_WORDS = /\b(click|tap|select) to remove\b|हटाने के लिए/i;
 
 function plainEmoji(value) {
   // An emoji without its variation selector, so "❤" and "❤️" are the same.
@@ -70,15 +72,40 @@ function newButtons(known) {
 }
 
 function pickerButton(emoji, known) {
-  // The new buttons' one for this emoji: its label or its words are that emoji.
+  // The new buttons' one for this emoji: its label or its words are that emoji. F490 (12-20): the real picker draws
+  // each emoji as a picture (<img alt="😂">), which text() skips, so no button ever matched and every reaction failed
+  // ("I couldn't find that emoji"): its picture's emoji counts as its words (withEmoji, people.js).
   return newButtons(known).find((b) => plainEmoji(b.getAttribute("aria-label")) === emoji
-    || plainEmoji(text(b)) === emoji) || null;
+    || plainEmoji(withEmoji(b)) === emoji) || null;
+}
+
+function pressEmoji(button) {
+  // F490 (12-20): the picker's emoji took no mouse-event click (found and clicked, nothing changed), so the press is
+  // made the way a pointer makes it: pointer events then mouse events, at the button's middle. Only here: every other
+  // click stays as it was.
+  const box = button.getBoundingClientRect();
+  const at = { bubbles: true, cancelable: true, view: window, clientX: box.left + box.width / 2,
+               clientY: box.top + box.height / 2, button: 0, buttons: 1, pointerId: 1, pointerType: "mouse", isPrimary: true };
+  button.dispatchEvent(new PointerEvent("pointerover", at));
+  button.dispatchEvent(new PointerEvent("pointerdown", at));
+  button.dispatchEvent(new MouseEvent("mousedown", at));
+  button.dispatchEvent(new PointerEvent("pointerup", { ...at, buttons: 0 }));
+  button.dispatchEvent(new MouseEvent("mouseup", { ...at, buttons: 0 }));
+  button.dispatchEvent(new MouseEvent("click", { ...at, buttons: 0 }));
 }
 
 function stateKnown(buttons) {
-  // Does the picker mark the chosen emoji at all? One button with any state attribute says it does. Without one,
-  // whether an emoji is already chosen is unknown (never guessed).
-  return buttons.some((b) => STATE_ATTRS.some((a) => b.hasAttribute(a)));
+  // For the probe: does the picker mark the chosen emoji (one button marked chosen)? F490 (12-20): the real picker
+  // gives every emoji aria-pressed="false", also the chosen one, so react() asks the message's reactions list instead.
+  return buttons.some((b) => chosen(b));
+}
+
+function countOf(line, emoji) {
+  // How many of this emoji a message's reactions show ("😂 2" -> 2, "😂" -> 1, not there -> 0).
+  const at = line.indexOf(emoji);
+  if (at < 0) return 0;
+  const after = /^\s*(\d+)/.exec(line.slice(at + emoji.length));
+  return after ? Number(after[1]) : 1;
 }
 
 function chosen(button) {
@@ -91,7 +118,8 @@ function reactionsOf(id) {
   // again by id because WhatsApp draws a message again after a reaction. A raised count counts as a change.
   const message = messageRows().find((e) => e.getAttribute("data-id") === id);
   const shown = message && $(SELECTORS.messageReactions, message);
-  return shown ? plainEmoji(text(shown) + " " + (shown.getAttribute("aria-label") || "")).replace(/\s+/g, " ") : "";
+  // F490: the reactions under a message are pictures too
+  return shown ? plainEmoji(withEmoji(shown) + " " + (shown.getAttribute("aria-label") || "")).replace(/\s+/g, " ") : "";
 }
 
 // ---------- react ----------
@@ -106,7 +134,16 @@ async function react(group, id, wanted, remove) {
   await openChat(group);
   const message = await findMessage(id);
   if (!message) throw new Error("I can't find the message to react to in that chat");
-  // 2. the reaction button (drawn on hover), then the picker it opens: the buttons that appear after the click
+  if (remove) return takeBack(id, emoji, message);  // F490: WhatsApp takes a reaction back from its list
+  // 2. an emoji that already shows: the owner's own (nothing to do), or only other people's (the owner's is added).
+  // F490 (12-20): the real picker never marks the chosen emoji, so the message's reactions list decides
+  if (reactionsOf(id).includes(emoji)) {
+    const mine = await ownEntry(id, emoji, message);
+    closeMenu();
+    if (mine) return { id, emoji, reacted: true, already: true };
+    if (mine === null) throw new Error("you may already have reacted with that emoji there, so I left it alone");
+  }
+  // 3. the reaction button (drawn on hover), then the picker it opens: the buttons that appear after the click
   hoverMessage(message);
   const button = await until(() => reactionButton(message), 2000);
   if (!button) throw new Error("I couldn't find WhatsApp's reaction button");
@@ -118,37 +155,73 @@ async function react(group, id, wanted, remove) {
     closeMenu();
     throw new Error("I couldn't find that emoji in WhatsApp's reaction picker");
   }
-  // 3. choosing the emoji already chosen takes it away: so adding never clicks one that is there, and removing
-  // never clicks one that isn't. Without a state mark in the picker it is unknown: then the message's own reactions
-  // decide, and an add of an emoji that already shows is refused (it may be the owner's own)
-  const shows = reactionsOf(id).includes(emoji);
-  if (stateKnown(newButtons(known))) {
-    if (chosen(target) !== remove) {
-      closeMenu();
-      if (remove) throw new Error("I haven't reacted to that message with that emoji");
-      return { id, emoji, reacted: true, already: true };
-    }
-  } else if (shows !== remove) {
-    closeMenu();
-    throw new Error(remove ? "I haven't reacted to that message with that emoji"
-                           : "you may already have reacted with that emoji there, so I left it alone");
-  }
-  click(target);
-  // 4. the postcondition: the message shows the reaction (or no longer does); a raised count counts
-  const done = await until(() => {
-    const now = reactionsOf(id);
-    return remove ? now !== before : now.includes(emoji) && now !== before;
-  }, 5000);
+  pressEmoji(target);
+  // 4. the postcondition: the message shows the reaction; a raised count counts
+  const shown = () => { const now = reactionsOf(id); return now.includes(emoji) && now !== before; };
+  let done = await until(shown, 5000);
   closeMenu();  // a picker the page left open is closed (harmless when it already closed itself)
-  if (!done) throw new Error("I clicked the reaction but can't see it on the message");
-  return { id, emoji, reacted: !remove };
+  // F490 (12-20): on the real page the reaction was there but drawn only after the picker closed: looked at again
+  if (!done) done = await until(shown, 4000);
+  if (!done) {  // what the reactions read before and now: emojis and WhatsApp's own words, never a name
+    const emojis = (line) => [...line].filter((c) => /\p{Extended_Pictographic}|\d/u.test(c)).join("") || "none";
+    throw new Error(`I clicked the reaction but can't see it on the message (before ${emojis(before)}, now ${emojis(reactionsOf(id))})`);
+  }
+  return { id, emoji, reacted: true };
+}
+
+async function ownEntry(id, emoji, message) {
+  // F490 (12-20, the real page): open the reactions under a message (a list of who reacted) and find the owner's own
+  // entry ("You … Click to remove") when it shows this emoji. Returns the entry, false when the list has none for
+  // this emoji, or null when the list didn't open. The list is left open: the caller closes it (closeMenu).
+  const row = messageRows().find((e) => e.getAttribute("data-id") === id) || message;  // drawn again after a reaction
+  const bubble = $(SELECTORS.messageReactions, row);
+  if (!bubble) return null;
+  const known = new Set($$("*"));
+  pressEmoji(bubble);
+  if (!(await until(() => $(SELECTORS.reactionList), PICKER_WAIT_MS))) return null;
+  // the entry is a plain element with those words: the smallest new one; its row's emoji is the nearest one above it
+  const entry = await until(() => $$("*").filter((e) => !known.has(e) && !e.closest(SELECTORS.message)
+    && REMOVE_WORDS.test(plain(e))).sort((a, b) => plain(a).length - plain(b).length)[0], 1000);
+  return entry && entryEmoji(entry) === emoji ? entry : false;
+}
+
+function entryEmoji(entry) {
+  // The emoji of the row an entry is in: the nearest of its parents (at most 5 up) that shows any emoji, so the
+  // emojis of other rows are never read as this one's.
+  for (let up = entry, n = 0; up && n < 5; up = up.parentElement, n++) {
+    const found = [...plainEmoji(withEmoji(up))].filter((c) => /\p{Extended_Pictographic}/u.test(c)).join("");
+    if (found) return found;
+  }
+  return "";
+}
+
+async function takeBack(id, emoji, message) {
+  // F490 (12-20, the real page): choosing the same emoji in the picker again doesn't take a reaction back. The
+  // owner's way: open the message's reactions and press their own entry. Nothing else is ever pressed.
+  // 1. the reaction is drawn a moment after it was made: waited for
+  if (!(await until(() => reactionsOf(id).includes(emoji), 3000))) {
+    throw new Error("I haven't reacted to that message with that emoji");
+  }
+  const before = reactionsOf(id);
+  // 2. the owner's own entry, pressed; then the emoji is gone or its count dropped
+  const entry = await ownEntry(id, emoji, message);
+  if (!entry) {
+    closeMenu();
+    throw new Error(entry === null ? "I couldn't open the message's reactions to take yours back"
+                                   : "I haven't reacted to that message with that emoji");
+  }
+  pressEmoji(entry);
+  const gone = await until(() => countOf(reactionsOf(id), emoji) < countOf(before, emoji), 5000);
+  closeMenu();  // the reactions list, if it stayed open
+  if (!gone) throw new Error("I pressed your reaction but it is still on the message");
+  return { id, emoji, reacted: false };
 }
 
 // ---------- the probe (probe.js calls it) ----------
 
 function glyph(button) {
   // The button's words only when they are one emoji (a picker's choices); else "" (never names or messages).
-  const word = plainEmoji(text(button));
+  const word = plainEmoji(withEmoji(button));  // F490: a picture's emoji too
   return /^\p{Extended_Pictographic}$/u.test(word) ? word : "";
 }
 
@@ -158,13 +231,20 @@ async function reactProbe(message) {
   // checked on the real page. The picker is the buttons that appear after the click; it is opened, listed and
   // closed: nothing is picked.
   if (!message) return { button: null };
+  // F490: what the message shows as reactions (by the selector, and every part whose test id or label says reaction)
+  const reactionParts = $$("[data-testid*='reaction'], [aria-label*='eaction']", message)
+    .map((e) => ({ shape: shape(e), emoji: [...withEmoji(e)].filter((c) => /\p{Extended_Pictographic}/u.test(c)).join("") }));
+  const shownNow = { selector: !!$(SELECTORS.messageReactions, message),
+                     reads: [...reactionsOf(message.getAttribute("data-id"))].filter((c) => /\p{Extended_Pictographic}|\d/u.test(c)).join(""),
+                     parts: reactionParts.slice(0, 6) };
   hoverMessage(message);
   const button = await until(() => reactionButton(message), 1500);
   if (!button) {
     return { button: null, around: $$("button, [role='button']", message).slice(0, 8)
       .map((b) => ({ shape: shape(b), icons: icons(b) })) };
   }
-  const found = { button: { shape: shape(button), testId: button.getAttribute("data-testid") || "", icons: icons(button) } };
+  const found = { shown: shownNow,
+                  button: { shape: shape(button), testId: button.getAttribute("data-testid") || "", icons: icons(button) } };
   const known = new Set(clickables());
   click(button);
   found.opened = !!(await until(() => newButtons(known).length, PICKER_WAIT_MS));

@@ -116,7 +116,8 @@ The plan is the spec; these settle what it did not, or where it was wrong.
   - anything else is refused.
 - **R13** Task 2's privacy-related minor findings were fixed at once, not deferred.
 - **R14** The reaction UI was never probed. Its selectors are guesses marked "NOT yet checked", a missing part is a
-  clear error, and the probe describes it without names or words.
+  clear error, and the probe describes it without names or words. **Closed 2026-12-20 (F490):** probed in the test
+  chat; four guesses were wrong and are fixed, and reactions pass live.
 - **R15** Auto replies and auto reactions share one hourly limit.
 - **R16** An acknowledgement carries both a reaction and a short draft. Auto mode reacts; draft mode offers the
   draft.

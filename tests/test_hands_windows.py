@@ -234,6 +234,19 @@ def test_close_everything_and_shut_down_is_an_instant_rule(monkeypatch):
     assert rules.match("close all my chrome tabs") is None  # not everything: Claude decides
 
 
+def test_close_everything_and_shut_down_my_computer_keeps_the_shutdown():
+    """F478 (log 12-18 15:55 and 12-19 01:36): "close all the apps and shut down my computer" closed the apps and
+    never shut down: the extra words allowed before "computer" ate the whole "and shut down my computer"."""
+    for said, then in (("close all the apps and shut down my computer", "shutdown"),
+                       ("Close all the apps and shut down my computer.", "shutdown"),
+                       ("close everything and restart my computer", "restart"),
+                       ("close all apps and then shut down the computer", "shutdown"),
+                       ("close all the apps and turn off the pc", "shutdown"),
+                       ("close everything on my computer and shut down", "shutdown"),
+                       ("close all the apps running on my laptop", "")):
+        assert rules.match(said) == ("windows.close_all", {"keep": [], "then": then}), said
+
+
 def test_an_app_is_found_without_its_hyphens_app_word_or_last_words(desktop_entries):
     """F206 (log 2026-11-26 02:16, 2026-11-27 01:27): "Close Anti-Gravity" and "Open Claude Desktop App" found no app,
     though the launcher has "Antigravity IDE" and "Claude"."""

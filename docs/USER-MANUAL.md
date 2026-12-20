@@ -102,6 +102,8 @@ English accent) and **Groq Whisper** (Hindi and Hinglish). Both have free tiers.
 
 You can add or change them later in the web UI → You → **API keys** (the boxes are write-only: a saved key
 is never shown again). Keys are kept in your keyring, or in `~/.jarvis/config/secrets.env` readable by you only.
+A saved key is checked at once, and **Test** checks it again; a key its service refuses shows **not working** with
+the reason, and Jarvis stops asking that service for half an hour so your turns don't wait on it.
 
 ### Step 3: Install Jarvis
 
@@ -227,7 +229,8 @@ so it needs the browser from step 5.
      **Add**. Only groups are listed, never a private chat;
    - the chosen groups are the tiles in the **Groups** card below, where each one's mode is set. The **x** on a
      community's row, or on a group's tile, takes it out (Jarvis asks first); a community's groups go with it.
-     A chat's name can be used only once: a second one with the same name is refused.
+     A chat's name can be used only once: a second one with the same name is refused. Two groups with one name in
+     two different communities are fine: Jarvis tells them apart by their community.
 6. **Try it:** *"check my WhatsApp"*.
 7. **Then, if you like:** switch on **Watch my groups** (Jarvis checks every few minutes and speaks only when
    something needs you), and set each group's mode (read, draft or auto) and the limits. See [7. WhatsApp](#7-whatsapp).
@@ -246,7 +249,7 @@ Good to know:
 | **Hand gestures** | `python setup.py --gesture`, then *"turn on hand gestures"*: [16](#16-hand-gestures-and-hands-free) |
 | **Your voice only** | `python run.py enrol` (read 6 sentences), for hands-free when it returns |
 | **Screen sharing** | *"set up screen sharing"* once, so Jarvis answers the screen picker itself |
-| **Speaking up by itself** | Your day → Speaking up: On |
+| **Speaking up by itself** | Settings → Day → Looking after you by itself: On |
 | **Phone notifications (ntfy)** | install ntfy on the phone, subscribe to a private topic, put it in You → API keys |
 
 ### Starting and stopping
@@ -279,7 +282,7 @@ Press **Super+Z**, speak, press **Super+Z** again. The character shows *listenin
 | **Super+Z** | talk; press again to send; while Jarvis talks, interrupts it |
 | **Super+A** | stop everything at once: speech, Claude, the request, open questions, the mic |
 | **Super+Y** | yes to Jarvis's question |
-| **Super+Shift+J** | open the web UI (or say *"open the control panel"*, *"open the dashboard on settings"*) |
+| **Super+Shift+J** | open the web UI (or say *"open the control panel"*, *"open the dashboard on settings"*; *"close the control panel"* closes it) |
 | **Super+Shift+R** | open or close the answer reader |
 
 Change them in the web UI → Jarvis → **Shortcuts**: click Change and press the new keys (or type them, like
@@ -401,9 +404,10 @@ These are instant (no AI).
 - *"lock the screen"*, *"put the computer to sleep"*, *"shut down the computer"* *(asks)*, *"restart the computer"*
   *(asks)*, *"performance mode"*, *"power saver mode"*. *"Shut down"* alone asks: Jarvis or the computer?
 - **No-lock mode:** *"turn on no lock"* / *"no lock off"*. For when you are away and want Jarvis to keep working: the
-  screensaver still runs, but the PC never locks or sleeps by itself, and Jarvis closes the screensaver when it needs
-  the screen. It turns itself off after 4 hours (`no_lock.hours`). It needs one line in your idle plugin;
-  `python usertests/no_lock.py` checks it.
+  PC never locks or sleeps by itself. On Omarchy it turns on Omarchy's own *Stay awake* (so the screensaver doesn't
+  start either) and needs nothing set up by hand, also on a new system; if you had Stay awake on already, it stays
+  yours. It turns itself off after 4 hours (`no_lock.hours`), even if Jarvis stops. `python usertests/no_lock.py`
+  checks it.
 
 **Timers and reminders:** *"set a timer for 10 minutes"*, *"remind me in 20 minutes to check the oven"*,
 *"remind me to call Rahul at 9 pm"*, *"wake me up at 7"*, *"what timers do I have"*, *"cancel all timers"*. They
@@ -428,8 +432,11 @@ disk space is left"*, *"what's my IP address"*, *"which Wi-Fi am I on"*, *"what'
   `~/.jarvis/data/screenshots` and copied.
 
 **The screen agent.** When there are no words to find (an icon, an empty search box, a dialog, another app), Jarvis
-looks at the screen, glides the real pointer there so you can see it, clicks and checks, up to 8 steps. Try:
-*"click on the search bar"*, *"click on the search button and search lofi beats"*, *"join this meet"*. The first time
+looks at the screen, glides the real pointer there so you can see it, clicks and checks, up to 20 steps. It works
+in any app (VS Code, a terminal, a site), presses any key it needs and can write text itself: *"write the answer in
+the code box"*, *"delete the second function"*. Text it wrote itself, and its own close or quit shortcuts, are said
+first (say "stop" to cancel) at Free and asked at the other levels. Try: *"click on the search bar"*, *"click on the
+search button and search lofi beats"*, *"join this meet"*. The first time
 after each start it asks *"May I send pictures of your screen to Claude?"* (Safety → Privacy to stop asking).
 Password and bank windows are never sent.
 
@@ -468,9 +475,13 @@ Google"*, *"fill the search with my roll number"*) goes to Claude, which reads t
 at a time, looking at a screenshot when the page doesn't react. A click on Send, Pay, Buy or Delete always asks;
 Jarvis never types passwords, card numbers or codes. Shopping stops at search and sort: never cart, buy or pay.
 
-**Your usual sites** (instant, checked)
-- *"search lofi beats on YouTube"*, *"search Flipkart for earbuds sorted by price"*, *"search GitHub for …"*,
-  *"search … on maps"*
+**Search any site.** *"search lofi beats on YouTube"*, *"search Claude on Twitter and open the first one"*, *"find
+earbuds on Flipkart, cheapest first"*: Jarvis searches inside that site, whichever it is, never a Google search of
+your sentence. The first time on a site it uses the site's own search box and remembers its search address, so the
+next search there is one step. A site with no search box is searched on Google for that site only, and Jarvis says
+so. Sorting is done with the site's own sort.
+
+**Your usual sites** (checked)
 - *"check my email"*, *"read my unread emails"*, *"read the third mail"*, *"what's on my calendar today"*
 - *"write a mail to Rahul about tomorrow's class"*: Gmail's compose is filled and read back; sending always asks.
 - A song by name: *"play Kesariya song"*, *"open YouTube Music and play Kesariya"*, *"play Believer on YouTube"*:
@@ -478,7 +489,10 @@ Jarvis never types passwords, card numbers or codes. Shopping stops at search an
   YouTube Music"* opens the site.
 - On a YouTube or YouTube Music video: *"play at 1.5x speed"*, *"skip forward 10 seconds"*, *"skip the ad"*
 - In a call: *"mute me"*, *"turn off my camera"*, *"admit them"*, *"raise my hand"*, *"leave the call"* *(asks)*,
-  *"end the call for everyone"* *(asks; only as host)*, *"read the chat box of this meet"*
+  *"end the call for everyone"* *(asks; only as host)*, *"read the chat box of this meet"*. When Meet doesn't
+  react to the page's Leave press, the screen agent brings the call on screen and clicks *Leave call* and your
+  choice with the real pointer; Jarvis says it is done only when the call is over. A plain *"leave the call"* never
+  ends it for everyone without asking.
 
 **Recipes.** After doing something on a site, *"remember this as attendance"*; later *"run recipe attendance"*
 repeats it with no AI, step by step. *"What recipes do I have?"*
@@ -526,7 +540,7 @@ A community assistant for the WhatsApp groups you choose.
   it now"* (asked like any send) or *"cancel it"*. *"What is scheduled?"*, *"cancel the next one"*, *"cancel all
   scheduled messages"*.
 - *"react with a thumbs up to Asha's message"*: Jarvis reacts to Asha's newest message from the last check with one
-  of 👍 ✅ ❤️ 😂 🙏 🎉 (nothing else), after reading it back and asking, like a message. *"Undo that"* takes the
+  of 👍 ❤️ 😂 🙏 (nothing else: the four in WhatsApp's quick picker), after reading it back and asking, like a message. *"Undo that"* takes the
   reaction back. In an auto group a pure thanks or "noted" gets such a reaction instead of a reply, within the same
   limits as an auto reply (it still says afterwards what it did). If WhatsApp's reaction button can't be found,
   Jarvis says so and clicks nothing else.
@@ -583,18 +597,60 @@ A community assistant for the WhatsApp groups you choose.
   if it asks which one is you). Only your lines are kept, on this PC. `python run.py style show` shows what Jarvis
   learned; `python run.py style forget` deletes it.
 
-**Joining in.** For a group in **Auto**, switch on **Join in** on its tile (WhatsApp → Community & groups). When a
-check finds a live conversation there (the newest message under 20 minutes old, none from you in the last half hour),
-Jarvis may add one short message or an emoji the way you text: on casual talk, banter and general gossip, and only
-kind or calming words on exams, marks, health or an argument. It never joins politics, religion, money, anything
-offensive, gossip about a person, or official work; for the first four it tells you "a politics conversation is going
-on there" instead (once in a while, not every check). At most once per group every 3 hours and 6 a day. Under the
-limits, **Join-ins: Suggest first** (the start) offers each one to you like a ready reply; **Send by itself** sends
-it within the auto limits, and your always-ask topics still keep such a message for you. "Undo that" works as usual.
+**Joining in.** For a group in **Auto**, switch on **Join in** on its tile (WhatsApp → Community & groups). Jarvis
+then takes part in the group's conversation the way a friend reading along would, with a short message or an
+emoji the way you text. One model reads each group once per check and decides everything: reply, react, ask you, or
+stay quiet (it also knows how often it has already replied there this hour). There is no list of what it may join:
+any chat in the group, also between others, is joined when the model judges a friend would add something, and it
+never answers a question meant for someone else in their place. On exams and marks it is warm, polite and
+motivating; on health, caring, never about medicine. Money, promises and decisions still come to you. Politics,
+religion and offensive talk are never joined, only mentioned in that group's summary. Its replies go out within the auto limits, the same as
+any other reply. "Undo that" works as usual.
 
-**Watching.** With **Watch my groups** on (WhatsApp → Community & groups), Jarvis checks every few minutes. A message older than 48 hours never gets a reply, a draft or an offer (it stays in the summary). If one group can't be opened, the others are still checked: Jarvis leaves that group out of its own checks for 15 minutes, and a check you ask for tries it again and says if it still can't. It speaks at once
-only when someone tags or replies to you with something only you can answer; everything else comes as one round-up
-at most once an hour. During focus, a call or standby it waits and tells you afterwards. What you (or Jarvis, or
+**Auto limits** (Settings › WhatsApp › Limits) are a cap, not a judge: Jarvis decides, the limits only count. At
+most per hour goes up to 200 (120 unless you change it), replies and reactions together, and at most a sixth of it
+in any ten minutes (20 of 120), so a busy group can never use the whole hour in one burst and your account never
+sends faster than a busy person would. There is no limit per check or per group. Each reply waits about as long as
+typing it takes (a reaction about 2 seconds), so a busy check never sends many at once. A restart doesn't start the
+count again. While you have typed in a chat in the last 5 minutes, replies there wait as drafts; a reply with a link,
+number or email that isn't in your facts is offered to you. Quiet hours, the announcements group, safety level "ask"
+and "stop WhatsApp" still stop every reply by itself.
+
+**While you are busy.** Jarvis keeps checking WhatsApp when it can't talk; only how it tells you changes. In a call
+a line shows on the screen, in the companion's bubble and in the phone app ("WhatsApp: 3 new in Tech Wing; 1 needs
+you"): group names and counts only, never who wrote or what, since others in the call may see your screen, and
+nothing while Jarvis is sharing your screen. A message only you can answer also sends your phone "WhatsApp needs
+you". Right after the call Jarvis says what came in. In quiet hours it keeps reading in silence and sends nothing by
+itself; the first round-up after them tells you. What Jarvis is holding for you survives a restart. The Hud page
+shows "In a call on Meet since 22:19" while Jarvis thinks you are in one.
+
+**Reactions and tags.** In an Auto group Jarvis also reacts the way a friend taps: 😂 on a joke or meme, ❤️ on
+good news, 👍 on a done update, 🙏 on thanks. A message that tags you is answered by Jarvis itself when it can
+(a greeting, thanks, light talk, or a question your facts or the chat answer); it asks you only when the answer
+needs you: something real-time (today's plan, a booking, a room), the council's own details, or a decision.
+Jarvis sorts every message as **most important**, **important** or **not so important**. Only the most important
+ones wait for you, and it tells you about them straight away: money, a real decision only you can make, a complaint
+or a conflict, something personal or urgent, your always-ask topics and people. Everything else it answers for you,
+including a routine yes, a time already agreed in the chat or a small promise you'd make anyway. If WhatsApp can't
+add a reaction, Jarvis sends its written reply instead.
+It replies the way you really do, learned from your own chats: mostly a few words ("ok", "okok", "haha", a joke back,
+"kab?"). It acknowledges an update or a plan once, keeps a chat someone is having with you going, answers a bare
+tag of you with "haan?", reacts to photos, videos and links people share, and sends caring words when someone is ill.
+A message to everyone ("@all", "hey everyone") counts as meant for you too.
+
+**How Jarvis reads a chat.** Claude Sonnet reads each group with news as a transcript: everyone in it named once,
+and for every message who wrote it, who it is for and which message it answers. Then it decides, from a short brief
+rather than a list of rules, and writes the replies. If Sonnet can't answer (a usage limit, a pause after a failure),
+Haiku reads that group instead. Under *How you text* on the WhatsApp page you can pick Haiku to use less of your
+Claude plan. A reply that names someone other than the person it answers is never sent by itself; it's offered to
+you as a draft.
+
+**Watching.** With **Watch my groups** on (WhatsApp → Community & groups), Auto groups are looked at every 30
+seconds: a chat is checked once it has been quiet a minute, or at most 2 minutes after its news began if it stays
+busy, also while Jarvis is asking you about a reply (it sends what it may and keeps the rest until you've answered),
+and also when you've already read the chat on your phone. Besides that, Jarvis checks every 5 minutes; pick 15 or 30 minutes or every hour in the list beside the switch (or on the phone's WhatsApp page). A message older than 48 hours never gets a reply, a draft or an offer (it stays in the summary). If one group can't be opened, the others are still checked: Jarvis leaves that group out of its own checks for 15 minutes, and a check you ask for tries it again and says if it still can't. It speaks at once
+when something only you can answer is most important, or tags or replies to you; everything else comes as one
+round-up at most once an hour. During focus, a call or standby it waits and tells you afterwards. What you (or Jarvis, or
 anyone in the group) answered in the meantime is left out, even a reply you typed on your phone.
 
 **Modes per group** (WhatsApp → Community & groups):
@@ -602,9 +658,9 @@ anyone in the group) answered in the meantime is left out, even a reply you type
 | Mode | Jarvis may … |
 |---|---|
 | off | nothing |
-| read *(the start)* | read, summarise, say what needs you, suggest replies |
+| read *(the start)* | read, summarise, say what needs you, suggest replies. Right after you add groups, Jarvis asks once whether to reply in the new ones by itself: *Auto*, or *Keep read only* |
 | draft | also prepare replies to everyday messages and ask *"send all, or one by one?"* (one or two replies are read out first, with what they answer); nothing is sent until you approve. At the "free" safety level, *"send it"* or *"send all"* sends them after one line you can stop with *"stop"*; at "task" and "ask" you get one yes-or-no for all of them |
-| auto | send everyday replies by itself within the limits, the way you write, then tell you what it sent; money, promises, decisions, anything sensitive and a question it can't answer come to you. It reads the conversation first (the earlier messages and the thread a message belongs to), never answers a message meant for someone else, and stays quiet in a chat where you wrote in the last 10 minutes |
+| auto | send replies by itself within the limits, the way you write, then tell you what it sent; only the most important (money, real decisions, anything sensitive or urgent) and a question it can't answer come to you. It reads the conversation first (the earlier messages and the thread a message belongs to), never answers a message meant for someone else, and stays quiet in a chat where you wrote in the last 10 minutes |
 
 **A rule for each person.** Under *Always ask me about*, add a name as WhatsApp shows it and pick what Jarvis does with
 their messages: *Always ask me* (it never answers them and writes no draft), *Draft, never send* (a draft is fine, but you
@@ -659,7 +715,8 @@ which option is right), and opens the full worked answer in the **answer reader*
 - It moves with the character. Drag its bottom-right corner to resize it; the size is remembered.
 - **‹ ›** step back through your last 20 answers; **Copy** puts the text on the clipboard.
 - Ask a **follow-up** in its own box, typed or spoken (the mic in the box), like a chat.
-- Open or close it with **Super+Shift+R**, *"show the answer"*, or `python run.py ctl reader`.
+- Open or close it with **Super+Shift+R**, *"show the answer"*, or `python run.py ctl reader`. Opened again, it
+  shows the answer you were reading, scrolled where you left it; a new answer shows from its top.
 - Every answer is also on the web UI's Chat page and in `~/.jarvis/data/answers/`.
 
 The reader is drawn by Quickshell, like the character. To use the older Chrome window instead:
@@ -716,22 +773,39 @@ turns banners off, and at the end says what it held. It never stops you doing an
 
 `python usertests/study_mode.py --watch 20` shows what it would do, changing nothing.
 
-### The study push
+### Your study goal
 
-When today's study is behind your goal (2 hours by 22:00 by default), Jarvis offers a focus session, firmer each time.
-*"Not now"* waits for the next one; *"no study today"* quiets it until midnight.
+Set a daily goal (Settings → Day; 2 hours by 22:00 by default). When you are behind it, Jarvis's own judgement (see
+Speaking up by itself) decides whether and how to bring it up: it knows how far behind you are and how you took
+its last word. *"no study today"* tells it to leave study alone until midnight (an exam day).
 
 ### Speaking up by itself
 
-Off until you turn it on (Your day, or `routines.proactive`). Then Jarvis brings up, in its own voice: a
-morning greeting with the briefing, "welcome back" with what came in, a break after 90 minutes, a note after 1 AM,
-an offer after the same thing fails three times, battery, disk and heat warnings, deadlines, coding agents waiting,
-habits (*"you usually open WhatsApp around this time"*), your usual morning setup (only when your first time at the
-PC that day begins before 2 PM) and a weekly review. Each kind can be turned off on its own.
+Off until you turn it on (Settings → Day → **Looking after you by itself**, or `routines.proactive`). Then Jarvis
+keeps an eye on your day the way an assistant would, and **decides by itself** what is worth saying. There is no list
+of reminders and no timers behind it: a Claude brain of its own (Sonnet unless you pick Haiku) is given a short
+report of the moment (what is in front, how long you have been at it, your study goal, the battery, coding agents,
+new messages, what is coming up, your usual habits) whenever something happens, and chooses to say something, offer
+something, or stay quiet. Most of the time it stays quiet.
 
-- *"Not now"* right after one quiets that kind for the day.
-- During a real call (Meet, Zoom, Teams, Discord, or a call app on the mic) it keeps quiet and tells you afterwards
-  what came in.
+- **It does small things itself.** Things that can be undone (pausing music, starting a focus session, going to a
+  workspace) it may just do, then tell you. Anything that could lose work is a yes-or-no question first, at every
+  safety level. It never types, clicks, shares your screen, sends or changes a message, or answers a coding agent.
+- **It learns from you.** *"Not now"*, no answer, a no, or what you say next are kept as your reaction to what it
+  said, and it adjusts. It keeps a few notes about what you like in `~/.jarvis/data/mind.json` (`python
+  usertests/mind.py --notes` shows them).
+- **Tell it what matters** in your own words, in **What matters to me**: *"Tell me at once when Rahul messages. Don't
+  mention breaks before 6 PM."*
+- **Read the start of new messages** (on): the first line of a new message goes to Claude so it can tell what
+  matters. Off, it sees only who wrote and in which app.
+- **Read errors in my terminal or editor** (off): with it on, an error shown there may bring an offer to start a
+  coding agent on it.
+- During a real call, a screen share or focus it stays quiet; only something urgent (the battery about to die)
+  gets through focus or a film. When it can't think (no internet, a usage limit), urgent things are still said.
+- Messages in the WhatsApp groups Jarvis watches don't make it think again by themselves: the WhatsApp assistant reads
+  and answers those. A message from a person still does. At a usage limit it waits until the limit's reset time.
+- What **you** set stays exactly as you set it: the work limit, timers, calendar reminders, the briefing and
+  wrap-up, focus and study mode.
 
 ### Routines and scenes
 
@@ -957,7 +1031,7 @@ thin line during focus. **Click** = the panel; **right-click** = the web UI.
 | Page | What's on it |
 |---|---|
 | **Home** | the live character (click or **t** to talk), Yes/No, **Today** (work, study and your pace, focus, held things, the next deadline, agents), switches (Hands-free, Gestures, Text only, Standby, Fresh, Stop), the last exchange |
-| **Speaking up** | on / off, each kind Jarvis may bring up, the daily study goal |
+| **Speaking up** | on / off, which brain decides, what matters to you, what it may read, the daily study goal |
 | **Character** | which character, bubble, animations, show in screen shares, fade, size, reset place |
 | **Voice** | the 10 voices (click to hear), speed, quality, push-to-talk or hands-free, enrol your voice |
 | **Brain** | model, effort, manner, window pictures, safety level, who can answer now |
@@ -1083,6 +1157,9 @@ In the web UI (Settings), the bar panel, the phone, by voice (voice, speed, safe
 | `brain.question_model` / `question_effort` | sonnet / medium | who answers questions, and how long it thinks |
 | `privacy.screen_to_cloud` | ask | may Claude see a picture of your window: ask / always / never |
 | `routines.proactive` | false | Jarvis speaks up by itself |
+| `proactive.model` / `guide` | sonnet / "" | the brain that decides what to say; what matters to you, in your own words |
+| `proactive.read_messages` / `watch_screen` | true / false | the start of new messages, and errors in a terminal or editor, go to it |
+| `whatsapp.model` | sonnet | who reads your WhatsApp groups and writes the replies: sonnet or haiku |
 | `routines.briefing_at` / `wrapup_at` | 09:00 / 22:30 | when the briefing and the wrap-up run by themselves |
 | `worktime.enabled` / `limit_minutes` | false / 180 | the work limit |
 | `study_mode.minutes` | 120 | a study session's length when none is said |
@@ -1120,15 +1197,19 @@ the safety gate stay on the laptop.
 | Problem | Try |
 |---|---|
 | Super+Z does nothing | Is Jarvis running? The character is grey and asleep when it isn't: the bar panel's **Turn on**, or `systemctl --user restart jarvis`. Re-add the keys: `python setup.py --desktop`. |
+| A key shows **not working** (You → API keys) | Its service refused it (the reason is under it). Make a new key on that service's site, paste it and press **Test**. Until then Jarvis stops asking that service for half an hour at a time. |
 | It hears me wrong | Speak right after the key; add names to your list; say *"no, I said …"*. Check the mic: `python usertests/stt.py`. |
 | "Speech is unavailable: no internet." | Both speech engines are online. Typing still works: the web UI, the phone, or `python run.py ctl ask "…"`. |
 | "I can't answer that right now: …" | It says why (Claude not installed, signed out, or a usage limit). Jarvis → Brain → *Who can answer now*. Rules and shortcuts keep working. |
 | The bar icon or panel is missing or old | `omarchy-restart-shell` (the bar reads its plugin files only when it starts), or `python setup.py --desktop`. |
 | "I can't control Chrome: Open Browser Use isn't installed there" | The Browser setup checklist (bar panel → Browser, or web UI → Browser → Setup) → **Add** next to that profile. |
 | "Chrome's link to Open Browser Use names a program that is gone" (or "isn't linked") | Chrome can't start the program, so no profile connects. Run `python setup.py` in the Jarvis folder; an open Chrome connects within seconds. `jarvis doctor` shows the link on its "Chrome linked to Open Browser Use" line. |
+| Groups "can't be found", or a check reads only a few messages, while WhatsApp is on another workspace | Hyprland stops drawing a window you can't see, so WhatsApp loads no search results or older messages. Keep that window drawn: add `o.window("^chrome-web\\.whatsapp\\.com.*", { render_unfocused = true })` to `~/.config/hypr/hyprland.lua`; `hyprctl configerrors` should print nothing. |
 | WhatsApp says "not connected" | Is WhatsApp Web open in Chrome, in the profile with Jarvis's extension? Browser setup → WhatsApp lists what is missing; `python usertests/whatsapp.py --health` checks it. |
 | Screen sharing gets stuck | `python run.py share trace` shows where; *"set up screen sharing"* once if you haven't. |
 | WhatsApp doesn't answer | `python usertests/whatsapp.py --health`. |
+| "WhatsApp can't reach Jarvis: its link with Chrome isn't set up" | Usual right after a fresh install. Settings → WhatsApp → Setup → **Let Chrome talk to Jarvis** (or `python setup.py --whatsapp`), then reload the WhatsApp tab. |
+| Clicks fail: "I can't use /dev/uinput (no permission)" | The message says the fix. After a fresh install: log out and back in once. Otherwise run `install.sh` again: its rule lets the person at the screen click at once. `jarvis doctor` shows the same line. |
 | "I couldn't find WhatsApp's Archived folder" | WhatsApp shows the Archived entry only while a chat is archived, and above the unfiltered chat list (set the filter to All). If it is there and Jarvis still can't find it, WhatsApp changed its page: `python usertests/whatsapp_more.py --probe-archived` describes it. Nothing was changed. |
 | WhatsApp says it "couldn't find" a part of its page (a reaction, a poll, the members, a chat's menu, a voice note) | WhatsApp changed its page, or that part has not been checked on your version yet; nothing was changed and the rest works. `python usertests/whatsapp.py --test-probe` shows which parts the page has. The new checks are `--chats`, `--broadcast-dry "A and B"`, `--later`, `--react-test` (your test chat only), `--poll N` and `--media [N]`. |
 | Phone: "A call is using your mic" | Android gives the mic to a call. Type instead, or speak to the PC. |

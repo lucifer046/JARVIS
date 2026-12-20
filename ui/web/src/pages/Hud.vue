@@ -45,6 +45,9 @@ const focusLeft = computed(() => {
   const end = panel.value.focus_until;
   return end ? Math.max(0, Math.round((end * 1000 - now.value) / 60000)) : 0;
 });
+// F502: the call Jarvis thinks you are in, so it is clear why it is quiet ("In a call on Meet since 22:19")
+const callLine = computed(() => panel.value.call
+  ? `In a call on ${panel.value.call.with} since ${new Date(panel.value.call.since * 1000).toTimeString().slice(0, 5)}` : "");
 const studyGoal = computed(() => panel.value.study ? `of ${hm(panel.value.study.goal_s)} by ${panel.value.study.by}` : "");
 </script>
 
@@ -67,7 +70,8 @@ const studyGoal = computed(() => panel.value.study ? `of ${hm(panel.value.study.
     <div class="tiles right">
       <section class="card tile"><span class="label">Focus</span>
         <b class="big">{{ focusLeft ? `${focusLeft} min left` : "Off" }}</b>
-        <span class="faint" v-if="panel.held">{{ panel.held }} held for you</span></section>
+        <span class="faint" v-if="panel.held">{{ panel.held }} held for you</span>
+        <span class="faint" v-if="callLine">{{ callLine }}</span></section>
       <section class="card tile"><span class="label">Next deadline</span>
         <b class="mid">{{ panel.next?.text || "Nothing in the next 7 days" }}</b></section>
       <section class="card tile"><span class="label">This {{ $pc }}</span>

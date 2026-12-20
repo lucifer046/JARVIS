@@ -50,13 +50,13 @@ from jarvis.services import (
     whatsapp_sort,
     whatsapp_track,
 )
+from jarvis.services.whatsapp_notes import nothing_new
 from jarvis.services.whatsapp_sort import (  # noqa: F401  (reading, sorting, the digest; reachable as whatsapp.X)
     SPOKEN_ITEMS,
     deadline_of,
     digest,
     facts_file,
     messages_text,
-    nothing_new,
     parse_sorting,
     read_group,
     read_new,
@@ -107,6 +107,9 @@ async def check(conv, save: bool = True, counts: list[dict] | None = None, held:
         partial = bool(found.get("partial"))
     allowed = {g["name"] for g in settings["groups"] if g["mode"] != "off"}
     fresh = [c for c in counts if c["group"] in allowed and c["unread"] > 0]
+    # F485: and those whose newest message was opened on the phone first (no badge, newer than the summaries)
+    fresh += [c for c in counts if c["group"] in allowed and not c["unread"]
+              and whatsapp_notes.behind(c["group"], str(c.get("time") or ""))]
     if len(fresh) == 1:  # F2: one group with news: "that group" means it now
         whatsapp_reply.set_focus(fresh[0]["group"])
     # F130: WhatsApp on a hidden workspace can't draw more of its chat list, so only the most recent chats were seen
@@ -136,14 +139,18 @@ async def check(conv, save: bool = True, counts: list[dict] | None = None, held:
                 logger.info("whatsapp %s: nothing after the last summary", community.label(settings, c["group"]))
                 continue
             waiting = open_items(c["group"]) if save else []  # F381: a dry check changes nothing
-            # D319: a group with Join in on: is there a live conversation to take part in (or to warn about)?
-            joining[c["group"]] = asyncio.create_task(whatsapp_join.consider(settings, c["group"], messages))
+            # D324 (the owner 12-18: "one AI decides, not code rules"): paused. Join in's own model call and its rules
+            # (20-minute window, topic lists, its own limits) ran beside the sorter; the sorter now makes the one
+            # decision per group (reply, react, ask the owner or nothing) and joins general chat in a Join in group
+            # itself (whatsapp_sort.join_line). Remove later if it stays this way
+            # joining[c["group"]] = asyncio.create_task(whatsapp_join.consider(settings, c["group"], messages))
             sorting.append(asyncio.create_task(sort_messages(settings, c["group"], c["unread"], messages, notes,
                                                              save, waiting)))
         groups = list(await asyncio.gather(*sorting))
-        for group in groups:  # a join-in or heads-up joins the group's sorted items (one at most)
-            if (task := joining.get(group["name"])) is not None and (found := await task):
-                group["items"].append(found)
+        # D324: paused with Join in's own call above
+        # for group in groups:  # a join-in or heads-up joins the group's sorted items (one at most)
+        #     if (task := joining.get(group["name"])) is not None and (found := await task):
+        #         add_join_in(settings, group, found, save)
     finally:
         for task in [*sorting, *joining.values()]:  # stopped (or a read failed): nothing goes on in the background
             task.cancel()
@@ -162,6 +169,23 @@ async def check(conv, save: bool = True, counts: list[dict] | None = None, held:
     if not groups:  # every group with an unread count had been summarised already (F247)
         return "Nothing new in your WhatsApp groups." + only_recent
     return digest(groups) + only_recent
+
+
+def add_join_in(settings: dict, group: dict, found: dict, save: bool) -> None:
+    """Add Join in's item (or heads-up) to a sorted group's items. F470: the sorter now replies to general chat too, so
+    a join-in is left out when the sorter already answers the same message, or already replies in that group in this
+    check (two replies at once from the owner would read like a bot). F469: a join-in that will be offered (not sent
+    by itself) counts towards Join in's limits now; one sent by itself counts when it is sent (whatsapp_auto.run). A
+    dry check (save=False) counts nothing."""
+    if found.get("join"):
+        answered = {i["message_id"] for i in group["items"] if i["category"] == "can_answer"}
+        replying = any(i["category"] == "can_answer" and i.get("draft") for i in group["items"])
+        if found["message_id"] in answered or (found.get("draft") and replying):
+            logger.info("whatsapp %s: join in left to the sorted reply", group["label"])
+            return
+        if save and not settings.get("join_send"):
+            whatsapp_join.joined(group["name"])
+    group["items"].append(found)
 
 
 def _learn_later() -> None:
@@ -463,10 +487,25 @@ async def _by_itself(conv, started: float) -> None:
     groups = LAST.get("groups") or []
     urgent, rest = whatsapp_auto.split_urgent(groups)
     whatsapp_auto.hold(rest)
+    if groups and whatsapp_reply.active():
+        # F472: checks now run while the owner is being asked about a reply. What may go out by itself goes (its
+        # report waits, like in a call); the rest, tags too, waits for the next check after the question, so the
+        # question being asked is never replaced and its "yes" never goes to something new
+        whatsapp_auto.hold([{**g, "new": 0} for g in urgent])  # its new messages are counted once, in `rest`
+        whatsapp_auto.HELD["said_at"] = 0.0  # said by the first check after the question, not an hour later
+        whatsapp_auto.save_held()
+        await whatsapp_auto.run(conv, groups, _later)
+        logger.info("check finished (%d groups, %.0f s): kept, a reply question is waiting", len(groups),
+                    time.time() - started)
+        return
     if not groups and not whatsapp_auto.roundup_due():
         check_state("")  # nothing new and nothing waiting: a check nobody asked for says nothing
+        # F505 (12-21): such checks left no line, so the log couldn't show they ran at all
+        logger.info("check finished (0 groups, %.0f s): nothing new", time.time() - started)
         return
-    why = await delivery.why_not(conv)
+    now = time.localtime()  # F505: a check in quiet hours keeps everything for the morning, the urgent too
+    why = "quiet hours" if community.in_quiet_hours(community.load(), now.tm_hour, now.tm_min) \
+        else await delivery.why_not(conv)
     if why and not (urgent and delivery.may_say(why, "urgent")):  # D131: the tag is said later, the round-up waits
         await whatsapp_auto.run(conv, groups, _later)
         check_state("")
@@ -479,6 +518,8 @@ async def _by_itself(conv, started: float) -> None:
             check_state(f"A WhatsApp check finished at {time.strftime('%H:%M')} while Jarvis couldn't speak "
                         f"({why}); not said yet: {text} {offered.strip()} If the user asks about it, tell them "
                         "this; 'send all', 'one by one' or 'reply to them' starts the replies.")
+        if why == "in a call":  # F502: shown quietly now, said right after the call
+            whatsapp_auto.kept_in_call(conv, groups)
         logger.info("WhatsApp check kept for later (%s)", why)  # the round-up waits until Jarvis may speak
         return
     if not urgent and whatsapp_auto.roundup_due():  # F381: what was answered meanwhile isn't said
@@ -526,6 +567,7 @@ async def watch(enabled: bool) -> None:
     if not enabled:
         whatsapp_auto.AWAY["lines"] = []
         whatsapp_auto.HELD["groups"] = []  # F254: nor the hourly round-up
+        whatsapp_auto.save_held()
         if whatsapp_reply.STATE.get("stage") == "held":  # an offer nobody heard: gone with the words it belonged to
             whatsapp_reply.end()
 

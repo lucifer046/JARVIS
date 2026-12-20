@@ -1,32 +1,28 @@
-"""Suggestions learned from what you do (v1.36 parts 17-19, D198): Jarvis offers, it never does it by itself.
+"""Learned from what you do (v1.36 parts 17-19, D198; D325): your usual morning start and the commands you repeat.
 Part 19 (an error on screen) is its own file, services/screen_errors.py; this file's look calls it.
 
     await suggest.check(conv, seen, away)   # services/proactive.py, every look (30 s), with the window in front
-    suggest.answered(token)                 # proactive's bus listener: you said yes to a question
+    suggest.mornings_learned(now)           -> your usual morning steps [(key, workspace)] ([] = none yet)
+    suggest.steps(group)                    -> (the instant commands that set them up, the steps covered)
+    suggest.repeats(command_runs(turns, since))  -> commands you ran together on several days
     suggest.habit_key(seen), app_words(key) # what an app is called (D186's habits use them too)
 
-Part 17, morning setup (kind `routine`). The first hour at the PC from 05:00 (begun before 14:00, F439) is your
-morning: what came to the front in it (an app, a Chrome profile, WhatsApp) and the coding agents that started, each
-with its workspace, in order (only after a fresh start: up all night and still at it at five is not a morning),
-is kept in ~/.jarvis/data/mornings.json (keys and workspace numbers only, 21 days). A step on at least
-ROUTINE_DAYS of the last 14 mornings (and on half of them) is part of your routine; two or more such steps make a
-group. In the first quarter hour of a morning, after the greeting, when you are free and haven't opened them
-yourself yet: "Sir, you usually start with Obsidian on workspace 2, your Work profile on workspace 3 and Claude Code
-in Jarvis. Shall I set that up?" A yes runs the steps through the gate (each step is an instant command: "go to
-workspace 2", "open obsidian"). After the setup ran SCENE_AFTER times: "Shall I save it as your morning scene?"
-(scene.save, so "morning mode" does it). Sites other than WhatsApp and plain terminals are not steps (a terminal is
-where an agent runs: the agent is the step).
+Since D325 nothing here offers anything: whether to offer your usual start, or to save repeated commands as one
+scene, is the mind's choice (services/mind.py), from these facts in its report (services/senses.py).
 
-Part 18, repeated commands become one (kind `routine`). From ~/.jarvis/data/turns.jsonl, the last seven days: your
-own instant commands (voice, typed, the screens, the phone; not `cli`, which the usertests drive), one action each,
-of risk `change` only (never a read, never something that can lose work or reach people, never something about
-the moment: typing, clicking, a timer). A run is commands at
-most RUN_GAP_S apart; the same 2-5 commands in the same order, with the same arguments (Jarvis's own description of
-each action, "set the volume to 30", is what is compared, never your words), on REPEAT_DAYS days or more, is a
-repeat. When you are at the PC and free, at most once a day and never the same repeat twice: "You've run these same
-three commands each evening this week, sir: set the volume to 30, open WhatsApp and turn Do Not Disturb on. Shall I
-save them as one command, "evening mode"?" (scene.save; the name is the part of the day, numbered when it is taken).
-The steps saved are the commands as you said them, each checked to still be the same instant command.
+Part 17, your morning. The first hour at the PC from 05:00 (begun before 14:00, F439) is your morning: what came to
+the front in it (an app, a Chrome profile, WhatsApp) and the coding agents that started, each with its workspace,
+in order (only after a fresh start: up all night and still at it at five is not a morning), is kept in
+~/.jarvis/data/mornings.json (keys and workspace numbers only, 21 days). A step on at least ROUTINE_DAYS of the
+last 14 mornings (and on half of them) is part of your routine; two or more such steps make a group. Sites other
+than WhatsApp and plain terminals are not steps (a terminal is where an agent runs: the agent is the step).
+
+Part 18, repeated commands. From ~/.jarvis/data/turns.jsonl, the last seven days: your own instant commands
+(voice, typed, the screens, the phone; not `cli`, which the usertests drive), one action each, of risk `change`
+only (never a read, never something that can lose work or reach people, never something about the moment: typing,
+clicking, a timer). A run is commands at most RUN_GAP_S apart; the same 2-5 commands in the same order, with the
+same arguments (Jarvis's own description of each action is compared, never your words), on REPEAT_DAYS days or
+more, is a repeat.
 """
 
 import asyncio
@@ -36,19 +32,13 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from jarvis.actions import agents, day, registry, routines
-from jarvis.actions.registry import Action
+from jarvis.actions import agents, day, registry
 from jarvis.brain import orchestrator
 from jarvis.core import config, log, paths
 from jarvis.hands import desktop
-from jarvis.services import care, delivery, history, screen_errors
+from jarvis.services import care, screen_errors
 
 logger = log.get("suggest")
-
-
-def _on(kind: str) -> bool:
-    """Is this proactive kind switched on (and the proactive Jarvis at all)?"""
-    return bool(config.get("routines.proactive")) and kind in (config.get("proactive.kinds") or [])
 
 
 # ---------- what an app is called (D186, moved from proactive.py) ----------
@@ -83,18 +73,12 @@ def app_words(key: str) -> str:
 MORNING_FROM = 5  # a morning starts at your first look at the PC from 05:00 (the greeting's hour)
 MORNING_UNTIL = 14  # F439 (D310): ... and before 14:00; a first look in the evening is not a morning (no setup offer)
 MORNING_S = 3600  # ... and what comes to the front in its first hour is kept
-OFFER_WITHIN_S = 15 * 60  # the setup is offered only in the first quarter hour (later you've done it yourself)
 KEEP_DAYS, LOOK_DAYS = 21, 14  # mornings kept; mornings learned from
 ROUTINE_DAYS, ROUTINE_SHARE = 3, 0.5  # a step on 3+ of the mornings looked at, and on half of them, is routine
 MIN_STEPS, MAX_STEPS = 2, 6  # one step is a habit (D186), not a routine; more than six is not a morning
-SCENE_AFTER, SCENE_NAME = 3, "morning"  # after three runs, offer to save the setup as the "morning" scene
 TERMINALS = {"foot", "alacritty", "ghostty", "kitty", "wezterm", "konsole", "xterm"}  # where agents run: not steps
-ASKED_AFTER_RUN_S = 60  # the scene question waits a minute after the setup ran (the windows are still opening)
-# F315 (12-02 to 12-04: offered and declined every day): two no's in a row rest the offer for a week
-NO_IN_ROW, REST_DAYS = 2, 7
-# in memory: the setup question's token (its yes is counted), when the setup last ran, agents seen this morning
-# (and on which day), when part 18 last looked through the turns
-STATE: dict = {"token": "", "ran_at": 0.0, "agents": set(), "day": "", "repeats_at": 0.0}
+# in memory: the agents seen this morning (and on which day)
+STATE: dict = {"agents": set(), "day": ""}
 
 
 def _file():
@@ -103,15 +87,12 @@ def _file():
 
 
 def load() -> dict:
-    """{"days": {date: {"start": ts, "steps": [[key, workspace], …]}}, "runs": n, "scene_offered": bool,
-    "offered": [part 18's repeats already offered], "noes": no's to the setup in a row, "no_at": the last one}."""
+    """{"days": {date: {"start": ts, "steps": [[key, workspace], …]}}} (older keys from before D325 are dropped)."""
     try:
         found = json.loads(_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         found = {}
-    return {"days": dict(found.get("days") or {}), "runs": int(found.get("runs") or 0),
-            "scene_offered": bool(found.get("scene_offered")), "offered": list(found.get("offered") or []),
-            "noes": int(found.get("noes") or 0), "no_at": float(found.get("no_at") or 0)}
+    return {"days": dict(found.get("days") or {})}
 
 
 def _save(record: dict) -> None:
@@ -219,60 +200,15 @@ def steps(group: list[tuple[str, str]]) -> tuple[list[str], list[tuple[str, str]
     return sentences, covered
 
 
-def _names(covered: list[tuple[str, str]]) -> str:
-    """'Obsidian on workspace 2, your Work profile on workspace 3 and Claude Code in Jarvis'."""
-    parts = [app_words(key) + (f" on workspace {ws}" if ws and not key.startswith("agent:") else "")
-             for key, ws in covered]
-    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+def mornings_learned(now: float) -> list[tuple[str, str]]:
+    """Your usual morning steps from the mornings before today ([] when there aren't enough yet)."""
+    today = date.fromtimestamp(now).isoformat()
+    past = [m for d, m in sorted(load()["days"].items(), reverse=True) if d != today]
+    return routine(past[:LOOK_DAYS])
 
 
-def answered(token: str, yes: bool = True) -> None:
-    """An answer to a question (proactive's bus listener): when it was the morning setup, a yes counts one run and
-    a no is counted too (F315: NO_IN_ROW no's in a row rest the offer for REST_DAYS)."""
-    if not token or token != STATE["token"]:
-        return
-    STATE.update(token="", ran_at=time.time() if yes else STATE["ran_at"])
-    saved = load()
-    if yes:
-        saved.update(runs=saved["runs"] + 1, noes=0)
-    else:
-        saved.update(noes=saved["noes"] + 1, no_at=time.time())
-    _save(saved)
-
-
-def resting(saved: dict, now: float) -> bool:
-    """Is the setup offer resting after NO_IN_ROW no's in a row (F315)? After REST_DAYS it is offered again."""
-    return saved["noes"] >= NO_IN_ROW and now - saved["no_at"] < REST_DAYS * 86400
-
-
-async def _offer_setup(conv, now: float, today: dict, group: list) -> None:
-    """The setup question: the steps not opened yet this morning, when there are at least MIN_STEPS of them."""
-    opened = {key for key, _ws in today["steps"]}
-    sentences, covered = steps([(key, ws) for key, ws in group if key not in opened])
-    if len(covered) < MIN_STEPS:
-        return
-    day.mark("morning_setup", now)
-    actions = [action for s in sentences if (action := orchestrator.step_action(s, "proactive"))]
-    outcome = conv.gate.ask(actions, f"Sir, you usually start with {_names(covered)}. Shall I set that up?",
-                            "proactive", "your usual morning (D198 part 17)")
-    STATE["token"] = outcome.token
-    await conv.report(outcome)
-
-
-async def _offer_scene(conv, group: list) -> None:
-    """After SCENE_AFTER runs, once: save the whole setup as the morning scene (scene.save through the gate)."""
-    saved = load()
-    saved["scene_offered"] = True
-    _save(saved)
-    sentences, _covered = steps(group)
-    action = Action("scene.save", {"name": SCENE_NAME, "steps": sentences}, "proactive")
-    question = (f"Your morning setup has run {care._count(saved['runs'])} times now, sir. Shall I save it as your "
-                "morning scene? Then \"morning mode\" sets it all up.")
-    await conv.report(conv.gate.ask([action], question, "proactive", "the setup ran three times (D198 part 17)"))
-
-
-async def routine_check(conv, seen: day.Seen, away: bool, now: float | None = None) -> None:
-    """Keep this morning's steps; offer the setup early in the morning, and the scene once it has run enough."""
+async def morning_check(conv, seen: day.Seen, away: bool, now: float | None = None) -> None:
+    """Keep this morning's steps while its first hour lasts (nothing is read the rest of the day)."""
     now = now or time.time()
     loop = asyncio.get_running_loop()
     if away or await loop.run_in_executor(None, morning_of, now) is None:
@@ -280,36 +216,16 @@ async def routine_check(conv, seen: day.Seen, away: bool, now: float | None = No
     front = await loop.run_in_executor(None, desktop.active) if seen.kind != "none" else None
     live = [a.spoken for a in await loop.run_in_executor(None, agents.live)]
     await loop.run_in_executor(None, record, now, seen, front.workspace if front else "", live)
-    saved = load()
-    today = saved["days"][date.fromtimestamp(now).isoformat()]
-    past = [m for d, m in sorted(saved["days"].items(), reverse=True) if d != date.fromtimestamp(now).isoformat()]
-    group = routine(past[:LOOK_DAYS])
-    if not group or await delivery.why_not(conv):
-        return  # nothing learned, or not a moment you can answer: try again at the next look
-    if saved["runs"] >= SCENE_AFTER and not saved["scene_offered"] and now - STATE["ran_at"] >= ASKED_AFTER_RUN_S \
-            and SCENE_NAME not in routines.scenes():
-        await _offer_scene(conv, group)
-    elif not day.said("morning_setup") and now - today["start"] <= OFFER_WITHIN_S and care._greeted(now) \
-            and not resting(saved, now) and not conv.gate.pending:  # F315: one question at a time
-        await _offer_setup(conv, now, today, group)
 
 
-# ---------- part 18: repeated commands become one ----------
+# ---------- part 18: repeated commands ----------
 
 REPEAT_LOOK_DAYS, REPEAT_DAYS = 7, 3  # the last week; the same commands on three days of it
 REPEAT_MIN, REPEAT_MAX = 2, 5  # a repeat is two to five commands
 RUN_GAP_S = 10 * 60  # commands this close together belong to one run
 OWN_ORIGINS = ("voice", "text", "ui", "overlay", "remote:")  # your own commands (not cli: the usertests use it)
-REPEAT_EVERY_S = 3600  # the turns file is looked through at most once an hour
 # about the moment, not a setup (typing, clicking, copying, a timer for a time, a snooze): never a repeat's step
 MOMENT_KINDS = ("input.", "mouse.", "clipboard.", "screen.", "screenshot.", "timer.", "proactive.", "worktime.")
-PARTS_OF_DAY = ((12, "morning"), (17, "afternoon"), (24, "evening"))  # a run's start hour -> its name
-
-
-def _part_of_day(moment: float) -> str:
-    """'morning' before 12:00, 'afternoon' before 17:00, else 'evening'."""
-    hour = datetime.fromtimestamp(moment).hour
-    return next(name for until, name in PARTS_OF_DAY if hour < until)
 
 
 def command_runs(turns: list[dict], since: float) -> dict[str, list[list[dict]]]:
@@ -377,63 +293,16 @@ def _contains(longer: tuple, shorter: tuple) -> bool:
     return any(longer[i:i + len(shorter)] == shorter for i in range(len(longer) - len(shorter) + 1))
 
 
-def _repeat_id(key: tuple) -> str:
-    """A repeat's identity in mornings.json (what was offered): its kinds and descriptions joined."""
-    return " | ".join(f"{kind}: {said}" for kind, said in key)
-
-
-def _scene_for(entry: dict) -> tuple[str, list[str]] | None:
-    """(a free scene name from the part of the day, the steps as you said them); None when a step isn't the same
-    instant command any more (an app removed, a rule changed)."""
-    texts = [step["text"] for step in entry["steps"]]
-    for text, step in zip(texts, entry["steps"], strict=True):
-        action = orchestrator.step_action(text)
-        if action is None or action.kind != step["kind"]:
-            return None
-    parts = Counter(_part_of_day(at) for at in entry["starts"])
-    name, taken, n = parts.most_common(1)[0][0], routines.scenes(), 2
-    base = name
-    while name in taken:
-        name, n = f"{base} {n}", n + 1
-    return name, texts
-
-
-async def repeat_check(conv, seen: day.Seen, away: bool, now: float | None = None) -> None:
-    """At most once a day, when you are free: a repeat not offered before becomes one command (a yes saves it)."""
-    now = now or time.time()
-    if away or day.said("repeats") or now - STATE.get("repeats_at", 0.0) < REPEAT_EVERY_S:
-        return
-    if now - day.said("morning_setup") < OFFER_WITHIN_S or await delivery.why_not(conv):
-        return  # the morning question goes first; and only when you can answer now
-    STATE["repeats_at"] = now
-    loop = asyncio.get_running_loop()
-    turns = await loop.run_in_executor(None, history.read_jsonl, "turns.jsonl")
-    offered = set(load().get("offered") or [])
-    since = now - REPEAT_LOOK_DAYS * 86400
-    for entry in repeats(command_runs(turns, since)):
-        if _repeat_id(entry["key"]) in offered or (scene := _scene_for(entry)) is None:
-            continue
-        name, texts = scene
-        saved = load()
-        saved["offered"] = sorted({*saved["offered"], _repeat_id(entry["key"])})
-        _save(saved)
-        day.mark("repeats", now)
-        what = care._joined([step["said"] for step in entry["steps"]])
-        when = Counter(_part_of_day(at) for at in entry["starts"]).most_common(1)[0][0]
-        question = (f"You've run these same {care._count(len(texts))} commands each {when} this week, sir: {what}. "
-                    f"Shall I save them as one command, \"{name} mode\"?")
-        action = Action("scene.save", {"name": name, "steps": texts}, "proactive")
-        await conv.report(conv.gate.ask([action], question, "proactive", "repeated commands (D198 part 18)"))
-        return
-
-
 # ---------- the look ----------
 
 async def check(conv, seen: day.Seen, away: bool, now: float | None = None) -> None:
-    """Every look: each part on its own kind; one failing never stops the others."""
-    for kind, part in (("routine", routine_check), ("routine", repeat_check), ("screen", screen_errors.check)):
-        if _on(kind):
-            try:
-                await part(conv, seen, away, now)
-            except Exception as error:  # a bad look at one part must never stop the watcher
-                logger.warning("suggest %s: %s", kind, error)
+    """Every look, while the proactive Jarvis is on: keep the morning; look for an error on screen (only with
+    proactive.watch_screen). One failing never stops the other."""
+    if not config.get("routines.proactive"):
+        return
+    parts = [morning_check] + ([screen_errors.check] if config.get("proactive.watch_screen") else [])
+    for part in parts:
+        try:
+            await part(conv, seen, away, now)
+        except Exception as error:  # a bad look at one part must never stop the watcher
+            logger.warning("suggest %s: %s", part.__name__, error)

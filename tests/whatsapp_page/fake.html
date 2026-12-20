@@ -32,9 +32,13 @@
      does nothing; window.fakeNoMembers: the panel lists nobody; window.fakeGenericRows: the rows carry no member
      marker; window.fakeOtherDrawer: a drawer of message rows that is not the group info; window.fakeCloses counts
      the clicks on the panel's close button). Their shapes are a guess: not checked yet (R17).
-     v1.46 part 7 (D313): a message has a "React" button; it opens a small picker of emojis (the one already chosen is
-     aria-pressed, and choosing it again removes the reaction, as WhatsApp does); the chosen emoji shows under the
-     message (window.fakeNoReact: no button at all; window.fakePickerNoState: the picker doesn't mark the chosen emoji; m.others: other people's reactions, shown with counts). Its shapes are a guess: the real page is not checked yet (R14).
+     v1.46 part 7 (D313), redrawn as the real page in F490 (probed 2026-12-20): a message has a "React" button; it
+     opens a small picker whose emojis are pictures (<img alt>), every one aria-pressed="false" (the real picker never
+     marks the chosen one), plus a "+" button; choosing an emoji sets the reaction
+     (choosing it again keeps it). The reactions show under the message as a reaction-bubble button; it opens a list of
+     who reacted (a reaction-count-header, a row per person; the owner's own says "You" and "Click to remove", and
+     clicking it takes the reaction back). window.fakeNoReact: no button; window.fakePickerMissing: that emoji is not
+     in the picker; window.fakeReactBroken: a click the picker doesn't take; m.others: other people's reactions.
      v1.46 part 10 (D313): every chat row has a menu button; its menu offers Mute / Unmute notifications (mute asks how
      long in a small window), Pin / Unpin chat, Archive / Unarchive chat and Mark as read / Mark as unread, by the
      chat's state (muted, pinned, archived, markedUnread). An archived chat is not in the list, only in the search
@@ -110,13 +114,18 @@ let openName = "", selectMode = false, quoting = null, counter = 100, fakeFilter
 let fakeSliding = false;  // the drawer was asked open but hasn't slid in yet (window.fakeSlideMs)
 window.fakeSearchTwins = [];  // names the search draws twice (a same-named chat the list doesn't draw)
 window.fakeTwins = [];  // names drawn as two rows (two chats with one name)
+window.fakeSearchBlind = [];  // F475: names the search never finds
+window.fakeTwinCommunity = {};  // F475: the community label of a twin's second row (default: the same as the first)
+window.fakeClickedCommunity = null;  // F475: the community label of the row clicked last
 window.fakeMessageHits = 2;  // message rows a search shows per chat found (F447)
 window.fakeOtherHits = [];  // chats every search finds as well (F447: the real search matches single words)
 const q = (s, r) => (r || document).querySelector(s);  // not "$": the extension's scripts define that
 
-function fakeRow(name) {
-  // A chat row like the real one: the name in a title attribute, the community's name, an unread badge.
-  const chat = CHATS[name];
+function fakeRow(name, twin) {
+  // A chat row like the real one: the name in a title attribute, the community's name, an unread badge. twin: the
+  // second row of a same-named chat, labelled with window.fakeTwinCommunity[name] when set (F475: another community's)
+  const chat = { ...CHATS[name] };
+  if (twin && window.fakeTwinCommunity[name] !== undefined) chat.community = window.fakeTwinCommunity[name];
   const el = document.createElement("div");
   el.setAttribute("role", "row");
   el.innerHTML = `<div data-testid="cell-frame-container">
@@ -126,7 +135,7 @@ function fakeRow(name) {
       ${chat.muted ? `<span data-icon="muted"></span>` : ""}${chat.pinned ? `<span data-icon="pinned"></span>` : ""}
       <span data-testid="chat-list-timestamp">10:00</span>
       ${window.fakeNoRowMenu ? "" : `<button data-testid="chat-row-menu" aria-label="Menu"><span>ic-chevron-down-menu</span></button>`}</div>`;
-  el.addEventListener("click", () => fakeOpen(name));
+  el.addEventListener("click", () => { window.fakeClickedCommunity = chat.community; fakeOpen(name); });
   const menuButton = q("[data-testid='chat-row-menu']", el);
   if (menuButton) menuButton.addEventListener("click", (e) => { e.stopPropagation(); fakeRowMenu(name); });
   return el;
@@ -183,8 +192,10 @@ function fakeBubble(m) {
   // {"👍": 1}; m.reaction = the owner's own)
   const counts = { ...(m.others || {}) };
   if (m.reaction) counts[m.reaction] = (counts[m.reaction] || 0) + 1;
-  const shown = Object.keys(counts).length ? `<div data-testid="msg-reactions">${Object.entries(counts)
-    .map(([e, n]) => `<span>${e}${n > 1 ? " " + n : ""}</span>`).join("")}</div>` : "";
+  // the real page: a button whose emojis are pictures and whose label repeats them (F490)
+  const shown = Object.keys(counts).length ? `<button data-testid="reaction-bubble" aria-label="reaction ${
+    Object.keys(counts).join(" ")}. View reactions">${Object.entries(counts).map(([e, n]) =>
+    `<div data-testid="reaction-bubble-item"><img alt="${e}" src="data:,">${n > 1 ? " " + n : ""}</div>`).join("")}</button>` : "";
   const file = m.media ? fakeFile(m) : "";
   const poll = m.poll ? `<div data-testid="poll-message"><span data-testid="poll-title">${m.poll.question}</span>${m.poll.options
     .map((o) => `<div data-testid="poll-option" role="checkbox"><span data-testid="poll-option-name">${o.name}</span><span data-testid="poll-option-count">${o.votes}</span>${
@@ -208,6 +219,8 @@ function fakeBubble(m) {
   });
   const reactButton = q("[data-testid='msg-react-btn']", el);
   if (reactButton) reactButton.addEventListener("click", () => fakeReactPicker(m));
+  const bubble = q("[data-testid='reaction-bubble']", el);
+  if (bubble) bubble.addEventListener("click", () => fakeReactionList(m));
   el.addEventListener("contextmenu", (e) => {
     e.preventDefault();
     // F136: a just-sent bubble is drawn again by WhatsApp; the element right-clicked is then gone, no menu opens
@@ -236,12 +249,13 @@ function fakeDraw(listOnly) {
   // "Chats" header and the chats found, then a "Messages" header and the messages found, titled with their chat's
   // name. window.fakeListStays: the results never draw (the list keeps its rows, with no header)
   if (window.fakeQuery && !window.fakeListStays) {
-    const chats = Object.keys(CHATS).filter((name) => name.toLowerCase().includes(window.fakeQuery)
-      || window.fakeOtherHits.includes(name));
+    // window.fakeSearchBlind: names the search never finds (F475: a name in fancy letters finds nothing)
+    const chats = Object.keys(CHATS).filter((name) => (name.toLowerCase().includes(window.fakeQuery)
+      && !window.fakeSearchBlind.includes(name)) || window.fakeOtherHits.includes(name));
     list.appendChild(fakeHeaderRow("Chats"));
     chats.forEach((name) => {
       list.appendChild(fakeRow(name));
-      if (window.fakeSearchTwins.concat(window.fakeTwins).includes(name)) list.appendChild(fakeRow(name));  // an unseen same-named chat
+      if (window.fakeSearchTwins.concat(window.fakeTwins).includes(name)) list.appendChild(fakeRow(name, true));  // an unseen same-named chat
     });
     const messages = chats.filter((name) => CHATS[name].messages.length && name.toLowerCase().includes(window.fakeQuery));
     if (messages.length && window.fakeMessageHits) {
@@ -250,7 +264,8 @@ function fakeDraw(listOnly) {
     }
   } else {
     const shown = Object.keys(CHATS).filter((name) => found(name) && (!groupsOnly || CHATS[name].kind === "group"));
-    shown.concat(window.fakeTwins.filter((name) => shown.includes(name))).forEach((name) => list.appendChild(fakeRow(name)));
+    shown.forEach((name) => list.appendChild(fakeRow(name)));
+    window.fakeTwins.filter((name) => shown.includes(name)).forEach((name) => list.appendChild(fakeRow(name, true)));
   }
   if (listOnly) return;
   const main = q("[data-main]");
@@ -266,6 +281,10 @@ function fakeDraw(listOnly) {
   q("#fake-header-parts").innerHTML = !group ? `<div role="button" aria-label="Contact info"><span>ic-info</span></div>`
     : (header === "full" ? `<div role="button" aria-label="Group info"><span>ic-info</span></div>` : "") +
       (header !== "none" ? `<span data-testid="chat-subtitle">You, Asha, Mia, Ravi</span>` : "");
+  // F486: the chat's own Menu (as on the real page, 2026-12-19); window.fakeNoMenu leaves it out
+  if (!window.fakeNoMenu) q("#fake-header-parts").insertAdjacentHTML("beforeend", `<button aria-label="Menu">ic-menu</button>`);
+  const chatMenu = q("#fake-header-parts [aria-label='Menu']");
+  if (chatMenu) chatMenu.onclick = () => fakeChatMenu();
   const info = q("[aria-label='Group info']");
   if (info) info.onclick = () => fakeInfoPanel();
   const panel = q("[data-testid='conversation-panel-messages']");
@@ -399,20 +418,55 @@ function fakeMenu(m) {
   document.body.appendChild(el);
 }
 
+function fakeChatMenu() {
+  // The open chat's menu (the real one: Group info, Select messages, Mute notifications, Close chat, Clear chat, Exit
+  // group …). Close chat closes it; window.menuClicks records every item clicked (Exit group must never be).
+  fakeCloseMenu();
+  const el = document.createElement("div");
+  el.setAttribute("role", "application");
+  el.id = "menu";
+  el.innerHTML = ["Group info", "Select messages", "Close chat", "Clear chat", "Exit group"]
+    .map((w) => `<li role="menuitem">${w}</li>`).join("");
+  el.querySelectorAll("li").forEach((li) => li.addEventListener("click", () => {
+    fakeCloseMenu();
+    (window.menuClicks = window.menuClicks || []).push(li.textContent);
+    if (li.textContent === "Close chat") { openName = ""; fakeDraw(); }
+  }));
+  document.body.appendChild(el);
+}
+
 function fakeReactPicker(m) {
-  // The emoji picker a message's React button opens (drawn at the page's top level, like WhatsApp's popups). The
-  // emoji already chosen is aria-pressed; choosing it again takes the reaction back.
+  // The emoji picker a message's React button opens (drawn at the page's top level, like WhatsApp's popups): each
+  // emoji a picture, all aria-pressed="false" like the real one, then a "+" for more. Choosing one sets the reaction.
   const el = document.createElement("div");
   el.id = "react-picker";
-  el.setAttribute("data-testid", "reaction-picker");
-  el.innerHTML = ["👍", "❤️", "😂", "😮", "😢", "🙏"].map((e) =>
-    `<button aria-label="${e}"${window.fakePickerNoState ? "" : ` aria-pressed="${m.reaction === e}"`}>${e}</button>`).join("");
+  el.innerHTML = ["👍", "❤️", "😂", "😮", "😢", "🙏"].filter((e) => e !== window.fakePickerMissing).map((e) =>
+    `<button aria-disabled="false" aria-pressed="false"><img alt="${e}" src="data:,"></button>`)
+    .join("") + `<button aria-disabled="false"><span data-icon="wds-ic-add">ic-add</span></button>`;
   el.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    const img = q("img", b);
+    if (!img) return;  // the "+" opens the full picker, which the fake doesn't draw
     if (window.fakeReactBroken) { el.remove(); return; }  // a click WhatsApp doesn't take
-    m.reaction = m.reaction === b.getAttribute("aria-label") ? null : b.getAttribute("aria-label");
+    m.reaction = img.getAttribute("alt");
     el.remove();
     fakeDraw();
   }));
+  document.body.appendChild(el);
+}
+
+function fakeReactionList(m) {
+  // The list a message's reactions open: a count header, a row per person who reacted (made-up names), the owner's
+  // own row first with "You" and "Click to remove"; clicking that row takes the reaction back (the real page's way).
+  const el = document.createElement("div");
+  el.id = "react-list";
+  const rows = Object.entries(m.others || {}).map(([e, n]) =>
+    `<div class="row"><div><span>Ravi</span>${n > 1 ? `<span>and ${n - 1} more</span>` : ""}</div><img alt="${e}" src="data:,"></div>`);
+  if (m.reaction) {
+    rows.unshift(`<div class="row" data-mine="1"><div><span>You</span><span>Click to remove</span></div><img alt="${m.reaction}" src="data:,"></div>`);
+  }
+  el.innerHTML = `<div data-testid="reaction-count-header"><span>${rows.length} reaction</span></div>${rows.join("")}`;
+  const mine = q("[data-mine]", el);
+  if (mine) mine.addEventListener("click", () => { m.reaction = null; el.remove(); fakeDraw(); });
   document.body.appendChild(el);
 }
 
@@ -604,9 +658,11 @@ q("input").addEventListener("input", (e) => {
   if (!window.fakeSearchNever) setTimeout(() => { if (e.target.value.toLowerCase() === query) draw(); }, window.fakeSearchDelay);
 });
 document.addEventListener("click", (e) => { if (!e.target.closest("#menu")) fakeCloseMenu(); }, true);
-document.addEventListener("click", (e) => {  // a click anywhere else closes the reaction picker
+document.addEventListener("click", (e) => {  // a click anywhere else closes the reaction picker or the reactions list
   const picker = q("#react-picker");
   if (picker && !picker.contains(e.target) && !e.target.closest("[data-testid='msg-react-btn']")) picker.remove();
+  const list = q("#react-list");
+  if (list && !list.contains(e.target) && !e.target.closest("[data-testid='reaction-bubble']")) list.remove();
 }, true);
 document.addEventListener("input", (e) => {
   if (e.target.closest && e.target.closest("footer")) fakeMentionList();
@@ -614,6 +670,9 @@ document.addEventListener("input", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     window.escapes++;
+    // F486: as on the real page, Escape in the message box doesn't close the chat; window.fakeEscapeStuck: nothing
+    // closes it (a chat Jarvis can't close)
+    if (window.fakeEscapeStuck || (e.target.closest && e.target.closest("[data-testid='conversation-compose-box-input']"))) return;
     if (fakeView === "archived" && !openName && !window.fakeBackStuck) fakeView = "";  // Escape leaves the folder
     openName = "";
     fakeDraw();

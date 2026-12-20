@@ -4,11 +4,15 @@ so a check sorts only the messages after the newest one, while the sorter still 
     notes = whatsapp_notes.load(settings, group)        # oldest first: the last `summary_hours`, at most SUMMARY_MAX
     after = whatsapp_notes.last_id(notes)               # the newest summarised message: new messages come after it
     at = whatsapp_notes.found_by_words(notes, msgs)     # F307: where it is by sender, time and words (-1: not there)
+    whatsapp_notes.summarised_at(msgs, notes)  /  nothing_new(msgs, notes)  /  mark_seen(msgs, time)   (read_new)
     text = whatsapp_notes.context(notes, shown)         # the summaries older than the messages read (untrusted)
     still = whatsapp_notes.open_items(notes)            # what in them still needs the owner (F381: asked as [w1] …)
     whatsapp_notes.settle(settings, group, done)        # F381: open items someone has answered (their words)
     whatsapp_notes.add(settings, group, sorted, messages)   # after a check: a new summary; the oldest drops out
     whatsapp_notes.forget(group)  /  forget()           # "refresh that group" / ctl whatsapp_forget (all chats)
+    whatsapp_notes.behind(group, list_time)  /  split_after(msgs, newest(group))   # F485: read on the phone
+    people_text(settings)  /  apply_person_rules(settings, items)   # D314: the owner's per-person rules (sorter)
+    decisions_of(found)                                 # part 9: the sorter's decisions, checked (malformed: none)
 
 One small JSON file per chat in ~/.jarvis/data/whatsapp-notes/ (0600), named by a hash of the group's key, so
 the folder never shows a group's name. Each summary covers only its own slice of messages (never a summary of a
@@ -22,9 +26,11 @@ themselves, and a summary alone never causes a send. Logs name groups by number 
 import hashlib
 import json
 import time
+from datetime import datetime, timedelta
 
+from jarvis.actions import whatsapp as wa_actions
 from jarvis.brain import orchestrator
-from jarvis.core import log, paths
+from jarvis.core import config, log, paths
 from jarvis.whatsapp import community
 
 logger = log.get("whatsapp")
@@ -89,7 +95,7 @@ def context(notes: list[dict], shown: set[str] | None = None) -> str:
     if not notes:
         return ""
     lines = [f"[summary {time.strftime('%H:%M', time.localtime(n['at']))}] {n.get('summary', '')}" for n in notes]
-    return "Earlier summaries of this group:\n" + orchestrator.untrusted("\n".join(lines)) + "\n"
+    return "1. What this group is about (earlier summaries):\n" + orchestrator.untrusted("\n".join(lines)) + "\n"
 
 
 def open_items(notes: list[dict]) -> list[str]:
@@ -136,3 +142,155 @@ def forget(group: str = "") -> int:
             file.unlink()
             removed += 1
     return removed
+
+
+# ---------- where the summaries end among the messages read (moved from whatsapp_sort.py: size) ----------
+
+def summarised_at(messages: list[dict], notes: list[dict]) -> int:
+    """Where the newest summarised message is among those read: by its id, else by its sender, time and words
+    (F307: WhatsApp sometimes changes an id); -1 when it isn't there."""
+    wanted = last_id(notes)
+    at = max((i for i, m in enumerate(messages) if wanted and str(m.get("id", "")) == wanted), default=-1)
+    return at if at >= 0 else found_by_words(notes, messages)
+
+
+def nothing_new(messages: list[dict], notes: list[dict]) -> bool:
+    """F247, F385: with summaries, is every message read one they already cover (or none read)? Then a check has
+    no news there, and "what did I miss" answers from the summaries."""
+    return bool(notes) and all(m.get("seen") for m in messages)
+
+
+def mark_seen(messages: list[dict], before: str) -> None:
+    """F383 (12-03: the same tag said at once five times; two came right after a day was read again): marks the
+    messages older than the newest one the summaries covered ("18:15, 16/11/2026") as seen, so they go to the
+    sorter as background. Strictly older only: a message in that same minute may be new, and a new message must
+    never be lost. An unreadable time marks nothing."""
+    limit = wa_actions.message_age_hours(before) if before else None
+    if limit is None:
+        return
+    for message in messages:
+        age = wa_actions.message_age_hours(str(message.get("time") or ""))
+        # times are whole minutes and each age is taken at its own moment: half a minute apart = an older minute
+        if age is not None and age - limit > 0.5 / 60:
+            message["seen"] = True
+
+
+# ---------- a group read on the phone first (F485) ----------
+
+LOOKED: dict = {}  # group -> the chat list's time already acted on (one read per newer message, never every check)
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def newest(group: str) -> dict:
+    """The newest saved summary of the group, however old ({} when it was never summarised): load() keeps only the
+    last hours; this reads the whole file."""
+    try:
+        notes = json.loads(_file(group).read_text(encoding="utf-8")) if _file(group).exists() else []
+    except (OSError, json.JSONDecodeError):
+        return {}
+    notes = [n for n in notes if isinstance(n, dict)]
+    return notes[-1] if notes else {}
+
+
+def newest_time(group: str) -> str:
+    """When the newest message any saved summary of the group covers was sent ("18:15, 16/11/2026"; "" = never)."""
+    return str(newest(group).get("last_time") or "")
+
+
+def list_time(shown: str, now: datetime) -> tuple[datetime | None, bool]:
+    """The chat list's time of a chat's last message ("21:36", "Yesterday", "Thursday", "12/12/2026") as (when, has a
+    clock time). (None, False) when it can't be read (another language, or WhatsApp changed it)."""
+    shown = shown.strip().lower()
+    for form in ("%H:%M", "%I:%M %p", "%I:%M\u202f%p"):
+        try:
+            clock = datetime.strptime(shown, form)
+            return now.replace(hour=clock.hour, minute=clock.minute, second=0, microsecond=0), True
+        except ValueError:
+            pass
+    day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if shown == "yesterday":
+        return day - timedelta(days=1), False
+    if shown in WEEKDAYS:  # within the last week (WhatsApp writes a date past that)
+        return day - timedelta(days=(now.weekday() - WEEKDAYS.index(shown)) % 7 or 7), False
+    for form in ("%d/%m/%Y", "%d/%m/%y"):
+        try:
+            return datetime.strptime(shown, form), False
+        except ValueError:
+            pass
+    return None, False
+
+
+def behind(group: str, shown: str, now: datetime | None = None) -> bool:
+    """F485 (12-19): a check reads only groups with an unread badge, so messages that came while the PC was off and
+    were opened on the phone first were never read (no summary, no reply). Is the chat list's last message newer than
+    the newest one the summaries covered? A group never summarised counts only for a message today. Each list time
+    counts once (LOOKED): a read that finds nothing new, such as Jarvis's own reply, isn't repeated every check."""
+    if not shown or LOOKED.get(group) == shown:
+        return False
+    now = now or datetime.now()
+    when, clock = list_time(shown, now)
+    if when is None:
+        return False
+    try:
+        last = datetime.strptime(newest_time(group).replace(" ", ""), "%H:%M,%d/%m/%Y") if newest_time(group) else None
+    except ValueError:
+        return False
+    newer = (when.date() == now.date() and clock) if last is None else \
+        (when > last if clock else when.date() > last.date())
+    if newer:
+        LOOKED[group] = shown
+    return newer
+
+
+def split_after(messages: list[dict], note: dict) -> None:
+    """F485: in a group read because the list showed newer messages (no unread badge, no summary of the last hours),
+    the messages after the newest summarised one (`note`, from newest()) are new and the rest are background: found
+    by its id, else by its time ({} = all are new)."""
+    ids = [str(m.get("id", "")) for m in messages]
+    at = ids.index(note["last_id"]) if note.get("last_id") in ids else -1
+    for index, message in enumerate(messages):
+        message["seen"] = index <= at
+    if at < 0:
+        mark_seen(messages, str(note.get("last_time") or ""))
+
+
+# ---------- the owner's per-person rules (D314; used by the sorter, here for whatsapp_sort.py's size) ----------
+
+def people_text(settings: dict) -> str:
+    """The owner's per-person rules for the sorting instructions (D314): the "ask" names always need the owner, with no
+    draft; "draft" names are handled the same but a draft is welcome; "skip" names are only context (items from them
+    are dropped after sorting by `apply_person_rules`)."""
+    named = {rule: [p["name"] for p in settings["people"] if p["rule"] == rule] for rule in community.PEOPLE_RULES}
+    parts = [", ".join(named["ask"]) or "(nobody listed)"]
+    if named["draft"]:
+        parts.append(f"(same, but a suggested draft is welcome: {', '.join(named['draft'])})")
+    if named["skip"]:
+        parts.append(f"(never needs {config.user_name()}, only context: {', '.join(named['skip'])})")
+    return " ".join(parts)
+
+
+def apply_person_rules(settings: dict, items: list[dict]) -> list[dict]:
+    """The sorted items with the owner's per-person rules applied (D314), whatever the model said: a "skip" person's
+    items are dropped (still read for context, never in the digest, never answered), except one that @mentions the
+    owner (R11): that stays as needs_you with no draft; an "ask" person's items always need the owner and carry no
+    draft."""
+    kept = []
+    for item in items:
+        rule = community.person_rule(settings, item.get("sender", ""))
+        if rule == "skip" and not item.get("mentions_you"):
+            continue
+        if rule in ("ask", "skip"):
+            item = {**item, "draft": "", "category": "needs_you" if item["category"] != "ignore" else "ignore"}
+        kept.append(item)
+    return kept
+
+
+def decisions_of(found) -> list[dict]:
+    """The sorter's decisions [{what, who, when}] (part 9; moved here from whatsapp_sort.py for its size, D326). A
+    list with any malformed entry is dropped whole rather than guessed at."""
+    if not isinstance(found, list) or not all(isinstance(d, dict) and isinstance(d.get("what"), str)
+                                              and d["what"].strip()
+                                              and all(isinstance(d.get(k, ""), str) for k in ("who", "when"))
+                                              for d in found):
+        return []
+    return [{"what": d["what"].strip(), "who": d.get("who", ""), "when": d.get("when", "")} for d in found]

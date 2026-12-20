@@ -16,6 +16,9 @@ the action runs on a signed yes. At "task" and "ask" a phone's risky actions ask
 fingerprint). "deny" is never done. Shell commands get their own analysis first (D62): an allowlist of read-only
 commands runs, a deny list never runs, and anything unknown asks (counts down at "free").
 The level you choose, "free" too, stays after a restart (D150, owner's choice).
+The proactive mind (origin "proactive", D325): what Jarvis does by its own idea, nobody having asked. A change
+follows your level as usual (it runs at task and free, asks at ask); anything that could lose work (loss, floor,
+always) asks yes or no at every level, never a countdown: you may not be looking when it starts.
 READ_BACK (D182, owner's rule 2026-11-26): a prompt to a coding agent is shown for COUNTDOWN_S at "free" (nothing
 spoken: the owner reads it on a screen and says "stop" if it's wrong) and read back as a question at task and ask.
 D186 (owner, 2026-11-26): from the phone at "free" it is the same 3-second showing (on the phone too, where Stop
@@ -31,6 +34,7 @@ from jarvis.actions.registry import Action, Spec
 # F212: so is the choice picked in an agent's question (it may be "Yes, I trust this folder")
 READ_BACK = ("agent.start", "agent.prompt", "agent.answer", "claudedesktop.prompt")
 LEVELS = ("ask", "task", "free")
+PROACTIVE = "proactive"  # D325: the origin of what the mind (or another part) does by itself
 PROTECTED_SETTINGS = {"safety.level"}  # only you change these (UI, ctl, a spoken control word) — never an action
 PROTECTED_SECTIONS = ("phone.", "keys.")  # v1.28 (D163): every phone setting too (who may reach Jarvis, which
 # folders); D218: your keyboard shortcuts (they belong to the PC in front of you)
@@ -112,6 +116,8 @@ class Verdict:
 def classify(action: Action, spec: Spec, level: str) -> Verdict:
     """ALLOW / COUNTDOWN / FINGERPRINT / CONFIRM / DENY for `action` at safety `level` (ask | task | free)."""
     verdict = _classify(action, spec, level)
+    if action.origin == PROACTIVE and verdict.decision == "COUNTDOWN":  # D325: nobody asked for it, so it asks
+        return Verdict("CONFIRM", f"{verdict.reason}; Jarvis's own idea: asked first")
     if verdict.decision == "COUNTDOWN" and action.origin.startswith("remote:") and spec.kind not in READ_BACK:
         # D174: a phone's countdown would be spoken at the PC, where nobody may hear it; the owner's fingerprint on
         # the phone stands in for it (the phone opens its prompt by itself; no yes-or-no question). D186: a coding-agent

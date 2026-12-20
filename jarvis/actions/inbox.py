@@ -9,9 +9,10 @@ Three sources, each read only where it is already open (reading an inbox never o
 
 The notification log is a `dbus-monitor` process started by the daemon (start()/stop() from main.py): it watches
 the desktop's Notify calls and keeps only the app, the sender (the notification's title) and the time, in memory.
-A message's text is never kept or logged; the body is looked at only to tell which website a Chrome notification
-came from and (v1.36 part 3, D198) whether it holds one of proactive.urgent_words: only that yes / no is
-kept. Replying stays with each app's own tools (WhatsApp send asks first; Gmail compose).
+A message's text is never logged or saved. The body's first line tells which website a Chrome notification came from;
+with proactive.read_messages on (D325) the start of the message (TEXT_CHARS) is kept in memory too, for the
+proactive mind to judge whether it matters (it goes to Claude as untrusted text). Off: only who and when. Replying
+stays with each app's own tools (WhatsApp send asks first; Gmail compose).
 """
 
 import collections
@@ -38,7 +39,8 @@ MESSAGING = (("whatsapp", "WhatsApp"), ("telegram", "Telegram"), ("signal", "Sig
              ("linkedin", "LinkedIn"), ("thunderbird", "email"), ("geary", "email"), ("evolution", "email"),
              ("mail.google.com", "Gmail"), ("gmail", "Gmail"))
 WATCH = ["dbus-monitor", "--session", "interface='org.freedesktop.Notifications',member='Notify'"]
-NOTES: collections.deque = collections.deque(maxlen=KEEP)  # {"at", "app", "who", "urgent"}; newest last
+NOTES: collections.deque = collections.deque(maxlen=KEEP)  # {"at", "app", "who", "text"}; newest last
+TEXT_CHARS = 200  # the start of a message kept (in memory only) for the mind: enough to tell what it is about
 LAUNCH = subprocess.Popen  # how the watcher is started (tests replace it: they never start desktop programs)
 _WATCHER: dict = {"proc": None}
 
@@ -53,41 +55,63 @@ def app_of(app_name: str, body_start: str = "") -> str | None:
 
 
 def _value(line: str) -> str:
-    """The text of a dbus-monitor `string "…"` line: between the first and the last quote, or, for a text of
-    several lines (its closing quote comes lines later), everything after the first quote."""
+    """The text of a one-line dbus-monitor `string "…"` line: between the first and the last quote."""
     start = line.find('"') + 1
     end = line.rfind('"')
     return line[start:end] if end >= start else line[start:].rstrip("\n")
 
 
+def _opened(line: str) -> bool:
+    """Does this `string "…` line open a text whose closing quote comes on a later line (a text of several lines)?"""
+    return line.lstrip().startswith("string") and line.find('"') == line.rstrip("\n").rfind('"')
+
+
 def parse(lines) -> Iterator[tuple[str, str, str]]:
-    """(app name, title, first line of the text) for each Notify call in dbus-monitor's output. Notify's arguments
-    come in order: app name, replaces id, icon, title, text, … (only the top-level ones, three spaces in)."""
+    """(app name, title, the start of the text) for each Notify call in dbus-monitor's output. Notify's arguments
+    come in order: app name, replaces id, icon, title, text, … (only the top-level ones, three spaces in). A text of
+    several lines is printed over several lines (Chrome's: the website, then the message): they are joined."""
     args: list[str] | None = None
+    open_text: list[str] | None = None  # the lines of a text still waiting for its closing quote
     for line in lines:
-        if line.startswith("method call") and "member=Notify" in line:
+        if open_text is not None and args is not None:
+            end = line.rstrip("\n")
+            open_text.append(end[:-1] if end.endswith('"') else end)
+            if not end.endswith('"'):
+                continue
+            args.append("\n".join(open_text))
+            open_text = None
+        elif line.startswith("method call") and "member=Notify" in line:
             args = []
+            continue
         elif args is not None and re.match(r"^ {3}\S", line):
+            if _opened(line):
+                open_text = [line[line.find('"') + 1:].rstrip("\n")]
+                continue
             args.append(_value(line) if line.lstrip().startswith("string") else "")
-            if len(args) == 5:
-                yield args[0], args[3], args[4].split("\\n")[0].split("\n")[0][:80]
-                args = None
+        else:
+            continue
+        if args is not None and len(args) == 5:
+            yield args[0], args[3], args[4][:TEXT_CHARS + 80]
+            args = None
 
 
 def _read(proc: subprocess.Popen) -> None:
     """The watcher thread: record each messaging notification until dbus-monitor ends."""
-    for app_name, title, first_line in parse(proc.stdout):
+    for app_name, title, body in parse(proc.stdout):
+        first_line = body.split("\n")[0][:80]
         app = app_of(app_name, first_line)
         if app and app_name.lower() != "jarvis" and title.strip():
             NOTES.append({"at": time.time(), "app": app, "who": re.sub(r"\s+", " ", title).strip()[:40],
-                          "urgent": urgent(f"{title} {first_line}")})
+                          "text": message_text(body) if config.get("proactive.read_messages") else ""})
 
 
-def urgent(text: str) -> bool:
-    """Does a notification's title or first line hold one of proactive.urgent_words ("urgent", "call me" …)?
-    Whole words only, so "emergency" is not found in "emergencybrake"."""
-    lowered = " ".join(re.sub(r"[^\w\s]", " ", text.lower()).split())
-    return any(re.search(rf"\b{re.escape(word.lower())}\b", lowered) for word in config.get("proactive.urgent_words"))
+def message_text(body: str) -> str:
+    """The start of a message from a notification's text, on one line. Chrome's own notifications begin with the
+    website's name ("web.whatsapp.com"): that line is not the message."""
+    lines = [line.strip() for line in body.split("\n") if line.strip()]
+    if lines and re.fullmatch(r"[\w.-]+\.[a-z]{2,}", lines[0]):
+        lines = lines[1:]
+    return " ".join(" ".join(lines).split())[:TEXT_CHARS]
 
 
 def start() -> bool:

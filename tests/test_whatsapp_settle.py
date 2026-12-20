@@ -28,6 +28,7 @@ def fresh_state(monkeypatch):
     wa_actions.SENT.clear()
     whatsapp_auto.HELD.update(groups=[], said_at=0.0)
     setup_groups()
+    community.set_limits({"quiet_from": "00:00", "quiet_to": "00:00"})  # never quiet: daytime tests at any hour (F505)
     yield
     whatsapp_reply.end()
     wa_actions.SENT.clear()
@@ -67,7 +68,7 @@ def haiku_answers(monkeypatch, *answers: dict) -> list[str]:
     """Haiku, faked: the given sortings in turn. Returns what it was sent."""
     sent, left = [], list(answers)
 
-    async def haiku(system, text):
+    async def haiku(system, text, *_, **__):
         sent.append(text)
         return json.dumps(left.pop(0))
 
@@ -97,7 +98,7 @@ def test_the_round_up_does_not_ask_about_a_question_answered_since(monkeypatch):
     asyncio.run(whatsapp._in_background(conv, whatsapp.check(conv), periodic=True))
     assert link.asked[-1][0] == "read" and link.asked[-1][1]["after"] == "false_x_1"  # read again from the summary
     assert "[w1] Asha: When is the meeting?" in sent[-1] and "--- nothing new ---" in sent[-1]
-    assert "ME: 5 pm in the hall" in sent[-1]
+    assert "| ME → group | 5 pm in the hall" in sent[-1]
     assert conv.said == [] and whatsapp_auto.HELD["groups"] == []  # settled: nothing to ask
 
 

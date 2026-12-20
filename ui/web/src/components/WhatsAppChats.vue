@@ -127,10 +127,33 @@ async function save() {
   // Confirm a community's ticked groups (the daemon keeps exactly these), or add the ticked groups in no community.
   const { key } = open.value;
   const groups = found.value.filter((g) => ticked[g.name]);
+  const before = new Set((props.whatsapp.groups || []).map((g) => g.name));
   const done = key === OTHER
     ? await call("whatsapp_add_groups", { groups: groups.map((g) => ({ name: g.name })) }, "Groups saved")
     : await call("whatsapp_confirm", { community: key, groups }, "Groups saved");
-  if (done) open.value = null;
+  if (done) {
+    open.value = null;
+    await offerAuto(done.groups.filter((g) => !before.has(g.name)));
+  }
+}
+async function offerAuto(added) {
+  // F488 (the owner, 12-19: "why do I have to say go ahead if it already has a reply ready?"): a new group starts
+  // read only, so Jarvis neither sends nor offers its replies there. Asked once, right after adding: yes puts the new
+  // groups in Auto (replies go by themselves, within the limits); no keeps them read only. An announcements group
+  // never sends by itself, so it isn't asked about.
+  const asked = added.filter((g) => !g.announcements && g.mode !== "auto");
+  if (!asked.length) return;
+  const one = asked.length === 1;
+  const yes = await confirm({ title: one ? "Reply in this new group by yourself?" : `Reply in these ${asked.length} new groups by yourself?`,
+    text: `${one ? "It starts" : "They start"} read only: Jarvis reads and summarises, but sends nothing. Auto: ready replies go by themselves, within your limits; what needs you still comes to you.`,
+    yes: "Auto", no: "Keep read only", danger: false });
+  if (!yes) return;
+  try {
+    let answer = null;
+    for (const g of asked) answer = await api("whatsapp_mode", { group: g.name, mode: "auto" });
+    emit("changed", { groups: answer.groups }); // the mode command answers with the groups only
+    emit("saved", one ? "Set to Auto" : `${asked.length} groups set to Auto`);
+  } catch (e) { say(e.message || "Couldn't set Auto"); }
 }
 </script>
 

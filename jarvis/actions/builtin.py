@@ -4,6 +4,7 @@
   system.notify    show a desktop notification (harmless)
   shell.run        run one command without a shell; the policy's allowlist/deny list decides (D62)
   ui.open          open Jarvis's own web UI, the control panel (F368)
+  ui.close         close it again, checked (F496)
 
 Importing this module registers them. SETTING_HOOKS lets the daemon apply a changed setting live
 (for example a new voice) — called after a change AND after its undo. UI["open"] is how the daemon opens the
@@ -18,7 +19,7 @@ from jarvis.actions import day
 from jarvis.actions.policy import protected
 from jarvis.actions.registry import Spec, register
 from jarvis.core import config, platform
-from jarvis.hands import macos_system
+from jarvis.hands import desktop, macos_system, tools
 
 SETTING_HOOKS: list[Callable[[str, object], None]] = []
 UI: dict = {"open": None}  # the daemon sets it (main.py): page ("" = home) -> opens the web UI's window
@@ -128,4 +129,36 @@ register(Spec(
     describe=lambda a: "open the control panel" + (f" on {a['page']}" if a.get("page") else ""),
     args={"page": "optional: " + ", ".join(UI_PAGES)},
     example={"page": "home"},
+))
+
+
+# ---------- ui.close ----------
+
+UI_CLOSE_WAIT_S = 3  # a Chrome app window closes in well under a second; more means it didn't
+
+
+def _close_ui(_args: dict) -> str:
+    """F496 (12-21 00:42): "close the web UI of Jarvis" closed nothing. Jarvis's own windows are left out of every
+    window list, so the brain never saw the control panel, and there was no action to close it. This closes the web
+    UI's windows by their address (no keys are sent) and checks that they are gone."""
+    found = desktop.ui_windows()
+    if not found:
+        return "The control panel isn't open."
+    for window in found:
+        desktop.close(window)
+    if tools.DRY_RUN is not None:
+        return "The control panel is closed."
+    # checked, not assumed: a window that is still listed is reported, never called closed
+    addresses = {w.address for w in found}
+    tools.wait_for(lambda: not [w for w in desktop.ui_windows() if w.address in addresses], UI_CLOSE_WAIT_S, 0.1)
+    if [w for w in desktop.ui_windows() if w.address in addresses]:
+        raise RuntimeError("the control panel is still open")
+    return "The control panel is closed."
+
+
+register(Spec(
+    kind="ui.close", title="Close Jarvis's web UI (the control panel, dashboard)", risk="view",
+    run=_close_ui,
+    describe=lambda a: "close the control panel",
+    example={},
 ))

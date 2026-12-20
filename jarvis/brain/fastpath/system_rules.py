@@ -222,10 +222,18 @@ _WEB_UI = re.compile(rf"(?:open|show|bring up|launch)(?: me)? (?:up )?(?:the |yo
                      rf"(?: {_PANEL})?(?: of(?: jarvis| yours)?)?(?: on (?:the )?(\w+)(?: page)?)?")
 
 
+# F496: closing it is as plain as opening it; only these exact shapes, anything longer goes to the brain
+_CLOSE_WEB_UI = re.compile(rf"(?:close|hide|exit|quit)(?: the| your| my)? (?:jarvis'?s? )?{_PANEL}"
+                           rf"(?: {_PANEL})?(?: of(?: jarvis| yours)?)?")
+
+
 def _web_ui(t: str):
-    """F368: "open the control panel", "open the web UI of Jarvis", "show the dashboard on settings"."""
+    """F368: "open the control panel", "open the web UI of Jarvis", "show the dashboard on settings".
+    F496: "close the control panel", "close the web UI of Jarvis"."""
     if found := _WEB_UI.fullmatch(t):
         return "ui.open", {"page": found.group(1)} if found.group(1) else {}
+    if _CLOSE_WEB_UI.fullmatch(t):
+        return "ui.close", {}
     return None
 
 

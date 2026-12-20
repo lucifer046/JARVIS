@@ -1,8 +1,8 @@
 """L1 site skills (browser.md §5, D19, v1.23): fast, deterministic steps for the sites you use most, each with a
-postcondition. They are accelerators only: when one fails, the generic agent (L2/L3) still works.
+postcondition. They are accelerators only: when one fails, the generic agent (L2/L3) still works. Searching a
+site is not one of them any more (D331): any site is searched by its address, and its search address is learned
+(browser/sites.py), never written here.
 
-    search_url("youtube", "lofi beats")          -> "https://www.youtube.com/results?search_query=lofi+beats"
-    search_url("flipkart", "earbuds", "price")   -> sorted by price, low to high
     gmail_rows(profile, tab)                      -> [{"from", "subject", "snippet", "when", "unread"}]
     youtube(profile, tab, "speed", 1.5)           -> "Playing at 1.5x."
     call_control(snapshot, "mute")                -> the ref of the button that mutes the call (Meet, Zoom, Teams,
@@ -18,28 +18,6 @@ from urllib.parse import quote, quote_plus
 
 from jarvis.browser import obu, page
 
-# ---------- search pages (site -> URL template; {q} = the words, quoted) ----------
-
-SEARCH = {
-    "google": "https://www.google.com/search?q={q}",
-    "youtube": "https://www.youtube.com/results?search_query={q}",
-    "amazon": "https://www.amazon.in/s?k={q}",
-    "flipkart": "https://www.flipkart.com/search?q={q}",
-    "wikipedia": "https://en.wikipedia.org/w/index.php?search={q}",
-    "github": "https://github.com/search?q={q}",
-    "maps": "https://www.google.com/maps/search/{q}",
-    "gmail": "https://mail.google.com/mail/u/0/#search/{q}",
-    "drive": "https://drive.google.com/drive/search?q={q}",
-    "images": "https://www.google.com/search?tbm=isch&q={q}",
-    "news": "https://news.google.com/search?q={q}",
-}
-SORT = {  # site -> sort word -> extra query
-    "amazon": {"price": "&s=price-asc-rank", "price high": "&s=price-desc-rank", "rating": "&s=review-rank",
-               "newest": "&s=date-desc-rank"},
-    "flipkart": {"price": "&sort=price_asc", "price high": "&sort=price_desc", "rating": "&sort=popularity",
-                 "newest": "&sort=recency_desc"},
-    "youtube": {"newest": "&sp=CAI%253D", "views": "&sp=CAM%253D"},
-}
 GMAIL, CALENDAR, DRIVE = ("https://mail.google.com/mail/u/0/", "https://calendar.google.com/calendar/r/",
                           "https://drive.google.com/drive/")
 GMAIL_VIEWS = ("sent", "starred", "drafts", "scheduled", "spam", "trash", "important", "snoozed", "all")
@@ -52,20 +30,6 @@ PAGES = {  # site -> a page by name (no search words)
 # F438: the briefing's unread mail leaves out Gmail's Promotions and Social tabs (an offer Gmail marked important was
 # named in it); "read my unread mail" still reads them all
 BRIEF_UNREAD = GMAIL + "#search/is%3Aunread+-category%3Apromotions+-category%3Asocial"
-
-
-def search_url(site: str, query: str, sort: str = "") -> str:
-    """The search page of a site for these words (and a sort, where the site has one). ValueError if unknown."""
-    site = site.lower().strip()
-    if site not in SEARCH:
-        raise ValueError(f"I have no search skill for {site!r} (I know {', '.join(sorted(SEARCH))})")
-    url = SEARCH[site].format(q=quote_plus(query.strip()))
-    if sort:
-        extra = SORT.get(site, {}).get(sort.lower().strip())
-        if extra is None:
-            raise ValueError(f"{site} can't be sorted by {sort!r}")
-        url += extra
-    return url
 
 
 def page_url(site: str, name: str) -> str:
@@ -411,13 +375,17 @@ CALL_BUTTONS = {  # op -> the accessible names that do it on any of the four sit
 
 
 def call_control(snap: page.Snapshot, op: str) -> str | None:
-    """The ref of the call page's button for `op` (by its accessible name), or None."""
+    """The ref of the call page's button for `op` (by its accessible name), or None. A button named exactly one of
+    the words ("Leave call") wins over one that only starts with them. F462 (12-17 22:05): three leaves in a row
+    pressed a button and the call stayed on, while "click the leave call button" (the exact name) worked."""
     pattern = re.compile(CALL_BUTTONS[op], re.I)
+    exact = re.compile(CALL_BUTTONS[op].removeprefix("^").removesuffix("$"), re.I)
+    hits = []
     for ref, label in snap.labels.items():
         role, _, name = label.partition(" ")
         if role in ("button", "menuitem", "switch") and pattern.search(name.strip('"')):
-            return ref
-    return None
+            hits.append((ref, name.strip('"').strip()))
+    return next((ref for ref, name in hits if exact.fullmatch(name)), hits[0][0] if hits else None)
 
 
 # ---------- the call's chat (F122) ----------

@@ -73,7 +73,7 @@ import TechText from "../components/TechText.vue";
       <p>Apps, windows, workspaces, media, volume, Wi-Fi, Bluetooth, timers, keys and mouse.</p>
       <p class="try">"switch to workspace 5 and open Files"</p></article>
     <article class="panel feat"><span class="n">02</span><h3>Uses your real Chrome</h3>
-      <p>The right profile every time, step by step on any site.</p>
+      <p>The right profile every time; searches inside any site, step by step on any page.</p>
       <p class="try">"open github.com in work profile"</p></article>
     <article class="panel feat"><span class="n">03</span><h3>Answers hard questions</h3>
       <p>Claude works them out; long answers open in a reader with formulas, code and tables.</p>

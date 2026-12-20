@@ -43,8 +43,7 @@ DEFAULTS = {
     "limits": {
         "max_chars": 300,           # auto replies: text only, this short
         "max_age_hours": 6,         # only to messages this recent
-        "per_check": 3,             # at most this many auto sends per check …
-        "per_hour": 10,             # … and per hour
+        "per_hour": 120,            # auto sends per hour (D330); a sixth of it in any ten minutes (D333)
         "quiet_from": "23:00",      # no auto sends (and no periodic checks) between these times
         "quiet_to": "08:00",
         "always_ask_topics": ["money", "marks", "exams", "complaints", "personal matters", "anything urgent"],
@@ -87,6 +86,8 @@ def load() -> dict:
                 continue
             if isinstance(DEFAULTS[key], dict) and isinstance(value, dict):
                 settings[key] = {**DEFAULTS[key], **value}
+                if key == "limits":
+                    settings[key].pop("per_check", None)  # D333: no longer a limit (an older file still has it)
             else:
                 settings[key] = value
     if old and old not in settings["communities"]:
@@ -437,8 +438,8 @@ def set_join(name: str, on: bool) -> dict:
 
 
 # what the web UI may change, and the allowed range of each number (whatsapp.md §15 #4: each one a setting)
-LIMIT_RANGES = {"max_chars": (20, 1000), "max_age_hours": (1, 48), "per_check": (1, 10), "per_hour": (1, 50),
-                "undo_minutes": (1, 60)}
+# D330: per_hour up to 200, so the account never sends faster than a busy person would. D333: no per-check limit
+LIMIT_RANGES = {"max_chars": (20, 1000), "max_age_hours": (1, 48), "per_hour": (1, 200), "undo_minutes": (1, 60)}
 _CLOCK = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 

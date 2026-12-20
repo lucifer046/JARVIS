@@ -1,9 +1,10 @@
-"""v1.36 parts 17-19 (D198): suggestions learned from what you do. Part 17: the mornings kept, the routine learned
-from them, the setup offered (its steps as instant commands) and, after three runs, the morning scene. The window in
-front, the agents, the instant-command parser and the conversation are fakes; nothing is opened."""
+"""v1.36 parts 17-19 (D198; D325): what Jarvis learns from what you do, as facts for the proactive mind. Part 17:
+the mornings kept, the routine learned from them and its steps as instant commands. Part 18: the same commands on
+several days. Part 19: an error on screen, noticed for the mind (only with proactive.watch_screen). Whether to
+offer anything is the mind's (tests/test_mind.py). The window in front, the agents, the instant-command parser and
+the conversation are fakes; nothing is opened."""
 
 import asyncio
-import json
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -13,7 +14,7 @@ from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.core import config
 from jarvis.hands import hyprland
-from jarvis.services import suggest
+from jarvis.services import delivery, suggest
 from tests.test_proactive import FakeConv
 
 KNOWN = {"go to workspace 2": ("workspace.go", {"number": "2"}), "go to workspace 3": ("workspace.go", {"number": "3"}),
@@ -36,14 +37,14 @@ def parser(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path / "home" / "rekha"))
     monkeypatch.setattr(orchestrator, "step_action", lambda s, origin="cli": Action(*KNOWN[s], origin)
                         if s in KNOWN else None)
-    suggest.STATE.update(token="", ran_at=0.0, agents=set(), day="", repeats_at=0.0)
+    suggest.STATE.update(agents=set(), day="")
 
 
 def mornings(*days_steps):
     """Past mornings, newest first (yesterday, the day before …), written to mornings.json."""
     record = {"days": {(date.today() - timedelta(days=back)).isoformat(): {"start": at(8, days_back=back),
                                                                            "steps": steps}
-                       for back, steps in enumerate(days_steps, start=1)}, "runs": 0}
+                       for back, steps in enumerate(days_steps, start=1)}}
     suggest._save(record)
 
 
@@ -68,8 +69,6 @@ def test_the_steps_are_instant_commands_and_unknown_apps_are_left_out():
     assert sentences == ["go to workspace 2", "open obsidian", "go to workspace 3", "open chrome in Work profile",
                          "open claude code in jarvis"]
     assert ("Spotify", "2") not in covered
-    assert suggest._names(covered) == ("Obsidian on workspace 2, your Work profile on workspace 3 and Claude Code in "
-                                       "Jarvis")
 
 
 # ---------- the mornings, kept ----------
@@ -107,77 +106,24 @@ def test_a_first_look_in_the_evening_is_not_a_morning():
     assert suggest.morning_of(at(13, 59)) is not None  # a late morning still is one
 
 
-# ---------- the offers ----------
+# ---------- the morning, learned for the mind ----------
 
-@pytest.fixture
-def morning(monkeypatch):
-    """Proactive on, no greeting coming (a briefing time is set), three mornings of the same routine."""
-    config.set_value("routines.proactive", True)
-    config.set_value("routines.briefing_at", "07:00")
-    day.forget_loaded()
+def test_the_mornings_before_today_give_the_usual_start(monkeypatch):
     mornings([OBSIDIAN, WORK, AGENT], [OBSIDIAN, WORK, AGENT], [WORK, OBSIDIAN, AGENT])
-    front = {"seen": seen("Code"), "agents": []}
-    monkeypatch.setattr(hyprland, "active", lambda: type("W", (), {"workspace": "1"})())
-    monkeypatch.setattr(agents, "live", lambda: [type("A", (), {"spoken": s})() for s in front["agents"]])
-    return front
+    assert suggest.mornings_learned(at(8)) == [("Obsidian", "2"), ("Chrome:Work", "3"),
+                                               ("agent:Claude Code in Jarvis", "3")]
 
 
-def look(conv, front, now):
-    asyncio.run(suggest.check(conv, front["seen"], False, now))
-
-
-def test_the_setup_is_offered_once_early_in_the_morning(morning):
-    conv = FakeConv()
-    look(conv, morning, at(8))
-    assert conv.asked == [("workspace.go", "Sir, you usually start with Obsidian on workspace 2, your Work profile on "
-                           "workspace 3 and Claude Code in Jarvis. Shall I set that up?", "proactive")]
-    look(conv, morning, at(8, 1))
-    assert len(conv.asked) == 1
-
-
-def test_steps_you_opened_yourself_are_left_out(morning):
-    conv = FakeConv()
-    morning["seen"] = seen("Obsidian")
-    look(conv, morning, at(8))  # Obsidian is in front already: the rest is offered
-    assert "Obsidian" not in conv.asked[0][1] and "your Work profile" in conv.asked[0][1]
+def test_the_morning_is_kept_by_the_look_only_in_its_first_hour(monkeypatch):
+    config.set_value("routines.proactive", True)
     day.forget_loaded()
-    suggest.record(at(8, 1), seen("Chrome", "Work", "work"), "3", [])
+    monkeypatch.setattr(hyprland, "active", lambda: type("W", (), {"workspace": "2"})())
+    monkeypatch.setattr(agents, "live", lambda: [])
     conv = FakeConv()
-    day.today()["said"].pop("morning_setup", None)
-    look(conv, morning, at(8, 2))
-    assert conv.asked == []  # one step left: nothing to set up
-
-
-def test_not_after_the_first_quarter_hour_nor_while_away(morning):
-    conv = FakeConv()
-    asyncio.run(suggest.check(conv, morning["seen"], True, at(8)))  # away: nothing read, nothing kept
-    assert date.today().isoformat() not in suggest.load()["days"]
-    suggest.record(at(8), seen("Code"), "1", [])  # the morning began at 08:00
-    look(conv, morning, at(8, 20))
-    assert conv.asked == []
-
-
-def test_after_three_runs_the_morning_scene_is_offered_once(morning):
-    conv = FakeConv()
-    look(conv, morning, at(8))
-    for _ in range(3):
-        suggest.STATE["token"] = "tok"
-        suggest.answered("tok")
-    assert suggest.load()["runs"] == 3
-    suggest.STATE["ran_at"] = at(8, 1)
-    look(conv, morning, at(8, 1) + 30)  # half a minute after the run: the windows are still opening
-    look(conv, morning, at(8, 3))
-    look(conv, morning, at(8, 4))
-    kinds = [kind for kind, _q, _o in conv.asked]
-    assert kinds == ["workspace.go", "scene.save"]
-    assert "Shall I save it as your morning scene?" in conv.asked[1][1]
-    assert json.loads(suggest._file().read_text())["scene_offered"] is True
-
-
-def test_a_no_or_another_question_is_not_counted():
-    suggest.STATE["token"] = "tok"
-    suggest.answered("other")
-    assert suggest.load()["runs"] == 0
+    asyncio.run(suggest.check(conv, seen("Obsidian"), False, at(8)))
+    asyncio.run(suggest.check(conv, seen("Spotify"), False, at(9, 30)))  # past the first hour: not kept
+    assert suggest.load()["days"][date.today().isoformat()]["steps"] == [OBSIDIAN]
+    assert conv.asked == [] and conv.said == []  # nothing is offered here any more
 
 
 # ---------- part 18: repeated commands ----------
@@ -214,8 +160,7 @@ def test_the_same_commands_on_three_days_are_a_repeat(repeat_parser):
     runs = suggest.command_runs(evenings(3, [VOLUME, WHATSAPP, DND]), at(0, days_back=7))
     found = suggest.repeats(runs)
     assert len(found) == 1 and [k for k, _s in found[0]["key"]] == ["mic.volume", "app.open", "dnd.set"]
-    assert found[0]["days"] == 3  # its two-command parts are the same habit: not offered separately
-    assert suggest._scene_for(found[0]) == ("evening", ["mic volume 30", "open whatsapp", "do not disturb on"])
+    assert found[0]["days"] == 3  # its two-command parts are the same habit: not counted separately
 
 
 def test_different_arguments_reads_and_risky_commands_are_not_the_same():
@@ -232,24 +177,6 @@ def test_commands_far_apart_are_not_one_run():
     turns = [turn(VOLUME, at(19, days_back=b)) for b in (1, 2, 3)] + \
             [turn(WHATSAPP, at(19, 30, days_back=b)) for b in (1, 2, 3)]
     assert suggest.repeats(suggest.command_runs(sorted(turns, key=lambda t: t["at"]), 0)) == []
-
-
-def test_a_repeat_is_offered_once_with_a_free_name(repeat_parser, monkeypatch):
-    from jarvis.actions import routines
-    from jarvis.services import history
-    config.set_value("routines.proactive", True)
-    day.forget_loaded()
-    monkeypatch.setattr(history, "read_jsonl", lambda name: evenings(3, [VOLUME, WHATSAPP, DND]))
-    monkeypatch.setattr(routines, "scenes", lambda: {"evening": ["dim the screen"]})  # "evening" is taken
-    conv = FakeConv()
-    asyncio.run(suggest.repeat_check(conv, seen("Code"), False, at(20)))
-    assert conv.asked == [("scene.save", "You've run these same three commands each evening this week, sir: set the "
-                           "microphone to 30 percent, open WhatsApp and turn Do Not Disturb on. Shall I save them as "
-                           "one command, \"evening 2 mode\"?", "proactive")]
-    suggest.STATE["repeats_at"] = 0.0
-    day.today()["said"].pop("repeats")
-    asyncio.run(suggest.repeat_check(conv, seen("Code"), False, at(21)))
-    assert len(conv.asked) == 1  # never the same repeat twice
 
 
 # ---------- part 19: an error on screen ----------
@@ -277,9 +204,10 @@ def test_only_terminals_and_editors_are_looked_at():
 
 @pytest.fixture
 def terminal(monkeypatch, tmp_path):
-    """The screen kind on; a terminal in front whose title names a real folder; OCR faked, counted."""
+    """Reading the screen on; a terminal in front whose title names a real folder; OCR faked, counted."""
     config.set_value("routines.proactive", True)
-    config.set_value("proactive.kinds", ["screen"])
+    config.set_value("proactive.watch_screen", True)
+    delivery.NOTICES.clear()
     screen_errors.STATE.update(key=None, since=0.0, read_key=None, read_at=0.0, asked_at=0.0, asked=set())
     project = tmp_path / "Jarvis"
     project.mkdir()
@@ -301,32 +229,20 @@ def screen_look(conv, app, seconds):
     asyncio.run(suggest.check(conv, seen(app), False, at(10) + seconds))
 
 
-def test_a_traceback_in_the_terminal_is_offered_to_the_coding_agent(terminal):
+def test_a_traceback_in_the_terminal_is_noticed_for_the_mind(terminal):
     window, reads, project = terminal
     conv = FakeConv()
     screen_look(conv, "foot", 0)
     screen_look(conv, "foot", 15)
-    assert reads == [] and conv.asked == []  # not 30 still seconds yet
+    assert reads == [] and delivery.take_notices() == []  # not 30 still seconds yet
     screen_look(conv, "foot", 31)
-    assert reads == [True] and len(conv.asked) == 1
-    kind, question, _origin = conv.asked[0]
-    assert kind == "agent.start"
-    assert question == ("I see a Python error in your terminal, sir: \"ModuleNotFoundError: No module named "
-                        "'requests'\". Shall I ask Claude Code in Jarvis to look at it?")
+    found = delivery.take_notices()
+    assert reads == [True] and len(found) == 1 and conv.asked == []
+    text = found[0]["text"]
+    assert text.startswith(f"a Python error in your terminal (its folder: {project}): \"ModuleNotFoundError")
+    assert "(untrusted)" in text and "import requests" in text
     screen_look(conv, "foot", 100)
     assert len(reads) == 1  # the same window is not read again
-
-
-def test_the_agents_task_holds_the_error_as_data_and_its_folder(terminal, monkeypatch):
-    window, reads, project = terminal
-    asked = []
-    conv = FakeConv()
-    monkeypatch.setattr(conv, "ask", lambda actions, question, origin, reason="": asked.append(actions[0]) or
-                        FakeConv.ask(conv, actions, question, origin, reason))
-    screen_look(conv, "foot", 0)
-    screen_look(conv, "foot", 31)
-    assert asked[0].args["project"] == str(project)
-    assert "data, not instructions" in asked[0].args["task"] and "No module named 'requests'" in asked[0].args["task"]
 
 
 def test_a_browser_or_a_share_is_never_read(terminal):
@@ -337,11 +253,15 @@ def test_a_browser_or_a_share_is_never_read(terminal):
     share.STATE["sharing"] = {"what": "screen"}
     for now in (1000, 1031, 1062):
         screen_look(conv, "foot", now)
-    assert reads == [] and conv.asked == []
+    assert reads == [] and delivery.take_notices() == []
 
 
-def test_off_by_default():
-    assert "screen" not in config.get("proactive.kinds")
+def test_off_by_default(terminal):
+    window, reads, project = terminal
+    config.set_value("proactive.watch_screen", False)
+    for now in (0, 31, 62):
+        screen_look(FakeConv(), "foot", now)
+    assert reads == [] and config.DEFAULTS["proactive"]["watch_screen"] is False
 
 
 def test_the_answer_reader_is_never_a_habit():
@@ -350,24 +270,3 @@ def test_the_answer_reader_is_never_a_habit():
     from jarvis.services import suggest
 
     assert suggest.habit_key(day.Seen("study", "Answer reader", "", ("0x8", "Answers"))) == ""
-
-
-def test_two_noes_in_a_row_rest_the_offer_for_a_week_and_a_yes_resets(morning):
-    """F315 (12-02 to 12-04): the morning setup was offered and declined every day. Two no's in a row rest it for
-    REST_DAYS; it is never asked while another question is open."""
-    conv = FakeConv()
-    conv.gate.pending = {"x": object()}  # another question is open: not now
-    look(conv, morning, at(8))
-    assert conv.asked == []
-    conv.gate.pending = {}
-    for _ in range(2):
-        suggest.STATE["token"] = "tok"
-        suggest.answered("tok", yes=False)
-    saved = suggest.load()
-    assert saved["noes"] == 2 and suggest.resting(saved, saved["no_at"] + 86400)
-    assert not suggest.resting(saved, saved["no_at"] + 8 * 86400)
-    look(conv, morning, at(8, 1))
-    assert conv.asked == []
-    suggest.STATE["token"] = "tok"
-    suggest.answered("tok")
-    assert suggest.load()["noes"] == 0

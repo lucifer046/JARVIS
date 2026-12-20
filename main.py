@@ -22,7 +22,7 @@ import time
 from jarvis import __version__, cli
 from jarvis.core import config, embed, log, paths, platform
 from jarvis.core.events import Bus, VoiceState
-from jarvis.hands import desktop
+from jarvis.hands import desktop, system
 from jarvis.ipc import reader
 from jarvis.ipc import socket as ipc
 
@@ -89,7 +89,7 @@ class Daemon:
 
     async def run(self) -> int:
         """Start every part, wait until asked to stop, then shut down in one place. Returns the exit code."""
-        from jarvis.actions import builtin, inbox, registry
+        from jarvis.actions import builtin, calls, inbox, registry
         from jarvis.actions import share as share_actions
         from jarvis.actions import whatsapp as whatsapp_actions
         from jarvis.hands import shortcuts
@@ -106,8 +106,8 @@ class Daemon:
 
         # 1. one Jarvis at a time; Ctrl+C / SIGTERM (systemd) both mean "stop"
         lock = take_lock()
-        # D198, D200: a saved proactive.kinds list gets the new kinds once (a kind you turn off stays off); D201: the
-        # settings still blank in your config get their new defaults once (a value you set is never touched)
+        # D201: the settings still blank in your config get their new defaults once (a value you set is never
+        # touched); D325: the old proactive kinds become the mind's settings once (what you had off stays off)
         if added := config.upgrade():
             logger.info("config upgraded, added: %s", ", ".join(added))
         # D150 (owner's choice, replaces D128's reset): the safety level you chose is kept across restarts, free too
@@ -124,6 +124,8 @@ class Daemon:
         self.whatsapp.opener = lambda: whatsapp_service.open_app(self.conversation)
         # v1.30 (F40): a stuck screen share asks the screen agent to answer Chrome's own share dialog
         share_actions.VISION["pick"] = lambda goal: screen_agent.for_share(self.conversation, loop, goal)
+        # F467: a leave or end the call page's own press couldn't do is finished by the screen agent
+        calls.VISION["look"] = lambda goal: screen_agent.for_call(self.conversation, loop, goal)
         # F49: long actions (worker threads) say how they are getting on
         registry.PROGRESS["say"] = lambda text: asyncio.run_coroutine_threadsafe(self.conversation.progress(text), loop)
         self.code_at = code_stamp()  # F54: the code this run started with
@@ -147,6 +149,9 @@ class Daemon:
         # D218: your keyboard shortcuts (Settings -> Shortcuts) written to keys.lua and loaded in Hyprland
         keys = asyncio.create_task(asyncio.to_thread(shortcuts.apply))
         keys.add_done_callback(lambda task: logger.info("shortcuts at start: %s", task.result()))
+        # D321: a Stay awake that No-lock turned on, left on past its end by a reboot (its timer was lost), goes off
+        awake = asyncio.create_task(asyncio.to_thread(system.end_stay_awake_if_over))
+        awake.add_done_callback(_log_stay_awake)
         web = WebUI(self.commands, self.bus, self.snapshot, int(config.get("ui.port")))
         try:
             port = await web.start()
@@ -162,6 +167,11 @@ class Daemon:
         #    socket and the web UI keep answering meanwhile, and Speaker.start finds it ready
         with contextlib.suppress(Exception):  # no sound library: Speaker.start says so, as before
             await loop.run_in_executor(None, importlib.import_module, "sounddevice")
+        # F503: what the last run held for you (WhatsApp's round-up, lines not said yet, the held queue) comes back
+        # before anything can be checked or said
+        from jarvis.services import delivery, whatsapp_auto
+        whatsapp_auto.load_held()
+        delivery.load_held()
         self.conversation.start()
         # 3a. D204: WhatsApp opened out of sight at start, for the extension (only when the assistant is set up)
         whatsapp_start = asyncio.create_task(self._whatsapp_at_start())
@@ -352,6 +362,15 @@ def watch_stalls(thread_id: int, stop) -> None:
 
 
 STEP_LIMIT_S = 10.0  # F199: no part may hold up the stop longer than this (systemd kills Jarvis at 90 s)
+
+
+def _log_stay_awake(task) -> None:
+    """D321: log the start's Stay awake check; a failure is logged, never raised (Jarvis starts anyway)."""
+    try:
+        if task.result():
+            logger.info("no-lock: Stay awake was still on after No-lock's end; turned off")
+    except Exception as error:  # an odd Omarchy or systemd answer must not stop the start
+        logger.warning("no-lock: couldn't check Stay awake at start: %s", error)
 
 
 def open_web_ui(page: str = "") -> None:

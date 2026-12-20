@@ -193,7 +193,8 @@ def test_linux_still_lists_windows_by_workspace(monkeypatch):
     from jarvis.hands import desktop
 
     fake = type("Hypr", (), {"windows": staticmethod(lambda: [
-        desktop.Window("0x1", "code", "main.py", "2", False, 0, False, 0)])})
+        desktop.Window("0x1", "code", "main.py", "2", False, 0, False, 0)]),
+        "own_windows": staticmethod(lambda: [])})  # F496: the list names the control panel when it is open
     monkeypatch.setattr(desktop, "BACKEND", {"module": fake, "name": "hyprland"})
     assert desktop_actions._list_windows() == 'Workspace 2: code "main.py".'
 
@@ -375,11 +376,12 @@ def test_the_brain_is_told_it_is_on_a_mac_and_to_close_tabs_with_cmd_w(monkeypat
 
     monkeypatch.setattr(platform, "system", lambda: "macos")
     mac_prompt, mac_coding = prompts.system_prompt(hard=True), prompts.coding_prompt()
-    assert "'s Mac (macOS)." in mac_prompt and "press cmd+w with the keyboard tool" in mac_prompt
+    # F497: a tab is closed with browser close_tab; the shortcut is only for the tab in front with no site named
+    assert "'s Mac (macOS)." in mac_prompt and "cmd+w." in mac_prompt and "close_tab" in mac_prompt
     assert "Linux" not in mac_prompt and "'s Mac: you run their coding agents" in mac_coding
     monkeypatch.setattr(platform, "system", lambda: "linux")
     linux = prompts.system_prompt(hard=True)
-    assert "'s Linux laptop (Arch, Omarchy, Hyprland)." in linux and "press ctrl+w with the keyboard tool" in linux
+    assert "'s Linux laptop (Arch, Omarchy, Hyprland)." in linux and "ctrl+w." in linux
     assert "'s Linux laptop: you run their coding agents" in prompts.coding_prompt()
 
 

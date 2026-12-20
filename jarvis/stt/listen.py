@@ -33,7 +33,7 @@ import numpy as np
 
 from jarvis.audio.capture import Mic, health
 from jarvis.core import config, log, paths
-from jarvis.stt import repair, whisper
+from jarvis.stt import cloud, repair, whisper
 from jarvis.stt.cloud import CloudSession
 
 logger = log.get("stt")
@@ -404,6 +404,8 @@ class Listener:
         if not config.get("stt.second_engine") or not key or not loud \
                 or len(self.audio) < 9600:  # under 0.3 s: too short for Whisper to say anything useful
             return None
+        if config.key_resting("GROQ_API_KEY"):  # F493: refused lately: no failed request on every turn
+            return None
         # the open question and window names first, then vocab.txt, then the study words (F305: cut first)
         hints = self._extra() + repair.vocabulary() + repair.study_terms()
         return asyncio.create_task(whisper.transcribe(bytes(self.audio), key, hints,
@@ -523,3 +525,21 @@ class Listener:
             self.connecting.cancel()
         if self.session:
             await self.session.close()
+
+
+# ---------- key checks (F493) ----------
+
+KEY_CHECKS = {"GROQ_API_KEY": whisper.check_key, "ASSEMBLYAI_API_KEY": cloud.check_key}
+
+
+async def check_key(name: str) -> str:
+    """Ask the key's service whether it takes the saved key: "ok", "refused", "not set" or why it couldn't be
+    checked. The answer is remembered for Settings → API keys; the key is never returned or logged."""
+    if name not in KEY_CHECKS:
+        raise ValueError(f"only these keys can be checked: {', '.join(KEY_CHECKS)}")
+    key = config.secret(name)
+    if not key:
+        return "not set"
+    answer = await KEY_CHECKS[name](key)
+    logger.info("API key %s checked: %s", name, answer)
+    return answer

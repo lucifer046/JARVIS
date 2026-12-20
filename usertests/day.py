@@ -6,18 +6,18 @@ work limit, on your real desktop and Chrome. Read only: nothing is counted, said
   python usertests/day.py --watch 5           a look every 30 s for 5 minutes (switch windows and profiles meanwhile)
   python usertests/day.py --week              D205: each of the last 7 days from your ~/.jarvis, and what Jarvis says
   python usertests/day.py --put-away          which windows "put my work away" would close and which tabs it keeps
-  python usertests/day.py --lines break       Jarvis's written lines for one kind (warn, limit, again, welcome, break,
-                                              late, failing)
+  python usertests/day.py --lines limit       the work limit's written lines (warn, limit, again)
   python usertests/day.py --say "give me twenty more minutes"   which rule a sentence becomes (runs nothing)
   python usertests/day.py --proactive         v1.36 (D198): the moment as the delivery router sees it now (in a
                                               call? a film full screen?) and a sample of a held-items summary;
-                                              F271: which app has the mic, and whether that is really a call
+                                              F271: which app has the mic, and whether that is really a call.
+                                              D325: the whole situation the mind is given: usertests/mind.py
   python usertests/day.py --calendar          v1.41 (D273): your calendars and profiles, the next 24 hours, today as
                                               the briefing says it, which reminders are due (marks nothing)
   python usertests/day.py --calendar --mail   and each chosen profile's important-mail line (opens Gmail's unread
                                               list in Chrome, reads it, closes the tab)
   python usertests/day.py --screen-error      v1.36 part 19: OCR of the window in front now (this terminal: print a
-                                              traceback first) and what Jarvis would ask about it (nothing is kept)
+                                              traceback first) and what the mind would be told (nothing is kept)
 
 Needs Hyprland, and Chrome with the Open Browser Use extension for telling profiles apart.
 """
@@ -131,58 +131,10 @@ def main() -> int:
                                   f"network: {', '.join(map(str, sorted(ports))) or 'none'}; failed unlocks in the "
                                   f"last day: {watch_jobs.failed_unlocks(time.time() - 86400)}")
             from jarvis.actions import calendar  # part 10 (v1.41): the calendars (fetched only when an address is set)
-            from jarvis.core import config
             report.details.append(calendar.agenda_text("next") or "calendar: no address set (Settings → Day → "
                                                                  "Calendars): reminders are off; --calendar shows more")
-            from jarvis.services import care  # part 13: the nights in your day files (read only)
-            files = [day.today(), *day.past(care.NIGHTS - 1)]
-            nights = [f"{f['date'][5:]} {h:.1f} h" for f in files if f.get("date") and (h := care.night_of(f))
-                      is not None]
-            week = care.sleep_week(files)
-            report.details.append(f"sleep, last {care.NIGHTS} nights: {', '.join(nights) or 'none known yet'} -> "
-                                  + (f"about {care.hours_words(week[0])} a night, best {week[1]} night" if week
-                                     else f"fewer than {care.NIGHTS_MIN} known: nothing said"))
-            meals = care.meal_times(day.past(care.MEAL_LOOK_DAYS))  # part 14: the usual meals, learned or written
-            eyes = int(config.get("proactive.eyes_minutes") or 0)
-            report.details.append("meals: " + (", ".join(f"{m // 60:02d}:{m % 60:02d}" for m in meals) or
-                                               f"none known yet (needs {care.MEAL_DAYS} days of breaks)")
-                                  + f"; eye break: {f'every {eyes} minutes' if eyes else 'off'}")
-            from jarvis.actions import agent_jobs, study  # part 15: this week's review, as it would be written now
-            past = day.past(13)
-            start = time.strftime("%Y-%m-%d 00:00", time.localtime(time.time() - 6 * 86400))
-            done = sum(1 for p in agent_jobs.prompts_since(start) if p.get("answer"))
-            line, _facts, page = care.review([day.today(), *past[:6]], past[6:13], done, study.upcoming(7))
-            report.details += ["weekly review (Sunday from 18:00): " + line, *page.splitlines()]
-            facts = care.leaving_facts("power.action", {"op": "shutdown"}, [])  # part 16: as if you said shut down
-            note = f"Before you go, sir: {care._joined(facts)}." if facts else "nothing (all quiet)"
-            report.details.append(f"before a shutdown Jarvis would add: {note}")
-            from datetime import date  # part 17: the mornings kept so far and the routine learned (read only)
-
-            from jarvis.services import suggest
-            kept = suggest.load()
-            past = [m for d, m in sorted(kept["days"].items(), reverse=True) if d != date.today().isoformat()]
-            sentences, covered = suggest.steps(suggest.routine(past[:suggest.LOOK_DAYS]))
-            report.details.append(f"mornings kept: {len(kept['days'])}; setup runs: {kept['runs']}; routine: "
-                                  + (f"{suggest._names(covered)} -> {'; '.join(sentences)}" if covered else
-                                     f"none yet (needs {suggest.ROUTINE_DAYS} mornings with the same steps)"))
-            from jarvis.services import history  # part 18: the repeats in your turns file (read only)
-            found = suggest.repeats(suggest.command_runs(history.read_jsonl("turns.jsonl"),
-                                                         time.time() - suggest.REPEAT_LOOK_DAYS * 86400))
-            report.details.append("repeated commands: " + ("; ".join(
-                f"{care._joined([s['said'] for s in e['steps']])} ({e['days']} days)" for e in found[:3]) or
-                f"none on {suggest.REPEAT_DAYS}+ days of the last week"))
-            from jarvis.services import study_push  # D200: today's study against the goal's pace (nothing said)
-            studied = float(day.today().get("study") or 0)
-            found = study_push.pace(studied, time.time())
-            report.details.append("study: " + (f"{day.spoken(studied)} done, {day.spoken(found[0])} expected by now, "
-                                               f"goal {day.spoken(found[1])} by "
-                                               f"{time.strftime('%H:%M', time.localtime(found[2]))}" if found else
-                                               "no goal set (worktime.study_goal_minutes is 0)"))
-            from jarvis.services import presence  # part 20: the phone on the home Wi-Fi (one probe; never its address)
-            home = presence.any_answers()
-            report.details.append("phone: " + ("no home address kept yet (open the app once on your home Wi-Fi, with "
-                                               "the presence kind on)" if home is None else
-                                               "answers on the home network" if home else "doesn't answer now"))
+            report.details.append("the rest of what the mind sees (sleep, meals, study, mornings, the phone): "
+                                  "python usertests/mind.py --report")
             report.details.append("after a call Jarvis would say: "  # F272: which call, and from when to when
                                   + delivery.summary(sample, delivery.opening_for("in a call", sample))[0])
         elif args.calendar:
@@ -198,14 +150,13 @@ def main() -> int:
                 with report.timer("OCR of the window in front"):
                     words, title = screen.read_window(paragraphs=True)
                 found = screen_errors.find_error(screen.lines(words, reading_order=True))
-                report.details.append(f"{said_where}: " + (f'{found[0]}: "{found[1]}" -> would offer it to the coding '
-                                                          f"agent (folder: {screen_errors.project_of(title) or 'home'})"
+                folder = screen_errors.project_of(title) or "home"
+                report.details.append(f"{said_where}: " + (f'{found[0]}: "{found[1]}" -> noticed for the mind (folder: '
+                                                          f"{folder}; only with proactive.watch_screen on)"
                                                           if found else "no error seen"))
         elif args.lines:
             watch, now = proactive.Watch(), time.time()
-            facts = {"limit": "3 hours", "due": " Next up: DBMS exam, on Friday.", "over": "40 minutes",
-                     "news": " While you were away, 2 messages came in, on WhatsApp.", "span": "1 hour 30 minutes",
-                     "clock": "one", "n": 3, "what": "open an app"}
+            facts = {"limit": "3 hours", "over": "40 minutes", "due": " Next up: DBMS exam, on Friday."}
             for _ in proactive.LINES[args.lines]:
                 report.details.append(proactive._line(watch, args.lines, now, **facts))
         elif args.put_away:

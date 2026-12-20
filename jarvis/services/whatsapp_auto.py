@@ -3,39 +3,72 @@
     sent = await whatsapp_auto.run(conv, groups, say)    # after the digest of a check; say(text) speaks a line
 
 Only for groups the owner put in `auto` (never the announcements group), and only `can_answer` replies (the
-sorter writes them in the owner's own tone: greetings, thanks, acknowledging, routine okays, banter, simple
-answers; never money, promises, decisions or anything sensitive: those are `needs_you`). Each one must pass
-EVERY limit (actions/whatsapp.py `auto_refusal`: quiet hours, length, message age, confidence, always-ask topics
-and people, links/numbers/emails, sends per hour), at most `per_check` per check. There is no countdown before
-a send (the owner's choice, D114: no asking for these); afterwards Jarvis says what went where, and "undo that"
-deletes the last one for everyone within the undo time. A reply that may not go out by itself is not lost: it is
-offered afterwards as a ready draft, with a question (whatsapp_reply.offer).
+sorter writes them in the owner's own tone: greetings, thanks, acknowledging, routine okays and promises, banter,
+answers). D326: only what the sorter rates most important waits for the owner (`needs_you`: money, real
+decisions, anything sensitive); a needs_you it rates "important" or "low" with a reply written is answered here.
+Each one must pass EVERY limit (actions/whatsapp.py `auto_refusal`: quiet hours, length, message age, the owner
+talking there, people with a rule, links/numbers/emails, sends per hour and in any ten minutes: D333 replaced the
+per-check and per-group caps). D330: sends by themselves go at a person's pace (`pace_s`: the time typing them would
+take since the last one), so a busy check never fires them all in the same second. D324: the confidence bar and the
+always-ask topic words are paused there; the sorter decides those. There is no countdown before a send (the owner's
+choice, D114: no asking for these); afterwards Jarvis says what went where, and "undo that" deletes the last one
+for everyone within the undo time. A reply that may not go out by itself is not lost: it is offered afterwards as
+a ready draft, with a question (whatsapp_reply.offer).
 At safety level `ask` nothing is sent by itself (every change asks there), so everything becomes a draft.
 
-Also here: when a check nobody asked for may speak (F254, D210). A message that tags the owner and only they can
-answer is said at once; everything else waits in HELD for one round-up an hour (services/whatsapp.py says it).
+A reaction that fails (WhatsApp's picker hasn't that emoji) sends the written reply instead, and an item with
+nothing to send is logged, never skipped in silence (F480, F481). A reply held back earlier (WhatsApp couldn't
+open the group, a limit) is tried again at the next check while it waits in HELD, not only offered (F483).
+Also here: when a check nobody asked for may speak (F254, D210). A message that tags the owner, or that the sorter
+rates most important (D326), and that only they can answer is said at once; everything else waits in HELD for one
+round-up an hour (services/whatsapp.py says it).
 What waits there is kept true (F381, F382): a message a reply went to (any way) is never offered again, a later
 sort of the group drops older drafts and keeps one item per message, and what the sorter calls settled goes.
 """
 
+import asyncio
+import json
 import time
 
+from jarvis.actions import share, whatsapp_chat
 from jarvis.actions import whatsapp as wa_actions
-from jarvis.actions import whatsapp_chat
 from jarvis.actions.registry import Action
-from jarvis.core import config, log
+from jarvis.core import config, log, paths
+from jarvis.services import delivery, whatsapp_join
 from jarvis.whatsapp import community
 
 logger = log.get("whatsapp")
 SAID_SENDS = 3  # the report after a check quotes at most this many sends; the rest are counted
 
+# ---------- human pace (D330) ----------
+
+# WhatsApp may restrict an account that sends like a machine (many messages in the same second). Each send by
+# itself waits until a person could have typed it since Jarvis's last one; a send long after the last waits nothing
+PACE_START_S = 3.0  # reading the message and starting to type
+PACE_CHARS_PER_S = 10  # a quick typist on a phone
+PACE_MAX_S = 15.0  # a long reply never waits longer than this
+PACE_REACT_S = 2.0  # a reaction is one tap
+LAST_AUTO = {"at": 0.0}  # when the last reply or reaction went out by itself
+
+
+def pace_s(text: str, reaction: bool) -> float:
+    """Seconds to wait before this send by itself, so sends never come faster than a person types (D330)."""
+    typing = PACE_REACT_S if reaction else min(PACE_MAX_S, PACE_START_S + len(text) / PACE_CHARS_PER_S)
+    return max(0.0, LAST_AUTO["at"] + typing - time.time())
+
+
+async def pause(seconds: float) -> None:
+    """Wait at a person's pace. Its own function so tests replace it; "stop" cancels the check and this wait too."""
+    await asyncio.sleep(seconds)
+
 
 def auto_args(group: dict, item: dict) -> dict:
     """The send for one sorted item of a sorted group, with what the limits look at: the message's time and text,
-    confidence, and when the owner last typed in that chat (F385)."""
+    confidence, when the owner last typed in that chat (F385), and whether it is a join-in (F469: its own bar)."""
     return {"group": group["name"], "text": item["draft"], "reply_to": item["message_id"], "sender": item["sender"],
             "auto": True, "message_time": item.get("time", ""), "message_text": item.get("text", ""),
-            "confidence": item.get("confidence", 0), "owner_last": group.get("owner_last", "")}
+            "confidence": item.get("confidence", 0), "owner_last": group.get("owner_last", ""),
+            "join": bool(item.get("join"))}
 
 
 def react_args(group: dict, item: dict) -> dict:
@@ -48,80 +81,142 @@ def react_args(group: dict, item: dict) -> dict:
 
 async def run(conv, groups: list[dict], say) -> int:
     """Send the replies that may go out by themselves, then say once what was sent. Marks each sent item
-    ("sent": True) so it isn't offered again. Returns how many were sent."""
+    ("sent": True) so it isn't offered again. Returns how many were sent. What HELD still has for the auto groups
+    is tried again too (with_held), and a message a reply already went to another way is skipped."""
     settings = community.load()
     if config.get("safety.level") == "ask" or not any(g["mode"] == "auto" for g in settings["groups"]):
         return 0
     sent: list[str] = []  # "to Asha in Events Team: "At 5 pm."", for the report
-    for group in groups:
+    done = answered()  # a reply that went by voice, Claude or the reply loop is never sent a second time
+    for group in with_held(groups, settings):
+        label = community.label(settings, group["name"])
         for item in group["items"]:
-            if item["category"] != "can_answer" or not (item.get("draft") or item.get("react")) or item.get("sent"):
+            if item["category"] != "can_answer" or item.get("sent") or item["message_id"] in done:
+                continue
+            if not (item.get("draft") or item.get("react")):  # F481: said in the log, never skipped in silence
+                logger.info("whatsapp %s: nothing sent to a message Jarvis could answer (no reply was written)", label)
                 continue
             if item.get("reused"):  # a draft written for another group's question is only ever offered (part 9)
                 continue
             if item.get("join") and not settings.get("join_send"):  # D319: join-ins are offered first, by default
                 continue
-            if len(sent) >= settings["limits"]["per_check"]:
-                break  # the rest are offered as drafts
-            # D313: a pure acknowledgement the sorter marked `react` goes out as a reaction, under the same limits
-            # (the draft stays: if the reaction may not go out, the draft is offered as usual)
-            reaction = bool(item.get("react"))
-            args = react_args(group, item) if reaction else auto_args(group, item)
-            why = whatsapp_chat.auto_refusal(args) if reaction else wa_actions.auto_refusal(args)
-            if why:  # stays a draft; the limit's own words name no person and quote no text (F261: "a limit"
-                # alone hid which one held the 12-01 reply back)
-                logger.info("whatsapp %s: a %s kept back (%s)", community.label(settings, group["name"]),
-                            "reaction" if reaction else "reply kept as a draft", why)
-                continue
-            # through the gate: risk `change` only while every limit is still met (checked again there)
-            kind = "whatsapp.react" if reaction else "whatsapp.send"
-            outcome = await conv.gate.submit(Action(kind, args, "whatsapp"))
-            if outcome.status == "asked":  # a limit changed in the meantime: no question here, it stays a draft
-                await conv.gate.answer(outcome.token, False, "cli")
-                continue
-            if outcome.status == "done":
-                item["sent"] = True
-                where = f"{item['sender'] or 'someone'} in {community.spoken_name(group['name'])}"
-                sent.append(f"with {item['react']} to {where}" if reaction else f"to {where}: \"{item['draft']}\"")
-            else:  # not sent (WhatsApp refused, the box was busy …): said plainly
-                await say(outcome.message)
+            # D313: a pure acknowledgement the sorter marked `react` goes out as a reaction, under the same limits.
+            # F480: if the reaction fails (WhatsApp's picker hasn't that emoji), the written reply goes instead
+            tries = ([True] if item.get("react") else []) + ([False] if item.get("draft") else [])
+            if item.get("hold") and item.get("draft"):  # F484: words naming someone it doesn't answer are offered
+                logger.info("whatsapp %s: a reply kept as a draft kept back (it names someone other than the person "
+                            "it answers)", label)  # the names stay out of the log
+                tries = tries[:1] if item.get("react") else []
+            for reaction in tries:
+                args = react_args(group, item) if reaction else auto_args(group, item)
+                why = whatsapp_chat.auto_refusal(args) if reaction else wa_actions.auto_refusal(args)
+                if why:  # stays a draft (the same limits hold a reply in words); the limit's own words name no
+                    # person and quote no text (F261: "a limit" alone hid which one held the 12-01 reply back)
+                    logger.info("whatsapp %s: a %s kept back (%s)", label,
+                                "reaction" if reaction else "reply kept as a draft", why)
+                    break
+                # D330: at a person's pace; the gate checks every limit again after the wait
+                await pause(pace_s(str(args.get("text", "")), reaction))
+                # through the gate: risk `change` only while every limit is still met (checked again there)
+                kind = "whatsapp.react" if reaction else "whatsapp.send"
+                outcome = await conv.gate.submit(Action(kind, args, "whatsapp"))
+                if outcome.status == "asked":  # a limit changed in the meantime: no question here, it stays a draft
+                    await conv.gate.answer(outcome.token, False, "cli")
+                    break
+                if outcome.status == "done":
+                    item["sent"] = True
+                    LAST_AUTO["at"] = time.time()
+                    if item.get("join"):  # F469: a join-in counts once it is really sent, not when only written
+                        whatsapp_join.joined(group["name"])
+                    where = f"{item['sender'] or 'someone'} in {community.spoken_name(group['name'])}"
+                    sent.append(f"with {item['react']} to {where}" if reaction else f"to {where}: \"{item['draft']}\"")
+                    break
+                if reaction and item.get("draft"):  # F480: the emoji is named, the words are tried next
+                    logger.info("whatsapp %s: the %s reaction failed (%s); the written reply goes instead", label,
+                                item["react"], outcome.message)
+                    continue
+                await say(outcome.message)  # not sent (WhatsApp refused, the box was busy …): said plainly
     if sent:
         more = len(sent) - SAID_SENDS
         quoted = "; ".join(sent[:SAID_SENDS]) + (f"; and {more} more" if more > 0 else "")
         await say(f"I replied {quoted}. Say undo that to take the last one back.")
+    save_held()  # the items marked sent and the send times, before anything can restart Jarvis
     return len(sent)
+
+
+def with_held(groups: list[dict], settings: dict) -> list[dict]:
+    """This check's groups, then what HELD still has for the auto groups (F483, the owner 12-19: "it says it has
+    replies ready, but didn't send any"): a reply WhatsApp or a limit held back earlier (the group couldn't be
+    opened, the owner was typing there) is tried again at the next check, not offered an hour later. The two lists
+    share their item dicts (hold keeps them), so each item is tried once."""
+    auto = {g["name"] for g in settings["groups"] if g["mode"] == "auto"}
+    seen, joined = set(), []
+    for group in [*groups, *(g for g in HELD["groups"] if g["name"] in auto)]:
+        items = [i for i in group["items"] if id(i) not in seen]
+        seen.update(id(i) for i in items)
+        joined.append({**group, "items": items})
+    return joined
 
 
 # ---------- real-time checks of auto groups (D131) ----------
 
-WATCH: dict = {"seen": {}, "since": {}}  # group -> unread count last seen; group -> when that count last changed
+# group -> unread count last seen; when that count last changed; when its news began (F472); its row's time (F473)
+WATCH: dict = {"seen": {}, "since": {}, "first": {}, "time": {}}
+BUSY_MAX_S = 120  # F472: a chat that never goes quiet is still checked this long after its news began
+JARVIS_SENT_S = 180  # F473: a row's time that moved this soon after Jarvis's own send there is that send, not news
 AWAY: dict = {"lines": []}  # what a check found while Jarvis couldn't speak (standby, a call): said when it can
 
 
-def due_groups(fresh: list[dict], settings: dict, now: float) -> dict:
+def due_groups(fresh: list[dict], settings: dict, now: float, times: list[dict] | None = None) -> dict:
     """{group: unread} of the auto groups whose news has been quiet for settle_s (the owner's "about a minute"), so
-    a busy chat is checked once, not per message. `fresh` is the extension's look at the top rows (no scrolling)."""
+    a busy chat is checked once, not per message. `fresh` is the extension's look at the top rows (no scrolling).
+    F472 (the owner, 12-18: "it's very slow"): every new message started the minute again, so a lively chat was only
+    seen by the 5-minute check; now a group is due BUSY_MAX_S after its news began, even if it is still busy.
+    times (F473): {group, time} of every drawn row, read or not. A chat read on the phone has no unread badge, so its
+    new messages were never seen; a row whose time moves on is news too (read from the group's last summary; at
+    least one message), except right after Jarvis's own send or reaction there."""
     auto = {g["name"] for g in settings["groups"] if g["mode"] == "auto"}
     for chat in fresh:
         name, count = chat["group"], int(chat.get("unread") or 0)
         if name in auto and count and WATCH["seen"].get(name) != count:
             WATCH["seen"][name], WATCH["since"][name] = count, now
+            WATCH["first"].setdefault(name, now)
+    badged = {chat["group"] for chat in fresh if chat.get("unread")}
+    for row in times or []:
+        name, when = row.get("group"), str(row.get("time") or "")
+        before, WATCH["time"][name] = WATCH["time"].get(name), when
+        # the first look only learns the time; a badge is counted above; Jarvis's own send moves the time too
+        if name in auto and name not in badged and before is not None and when != before \
+                and not jarvis_sent_lately(name, now):
+            WATCH["since"][name] = now
+            WATCH["first"].setdefault(name, now)
     settle = float(settings["realtime"].get("settle_s", 60))
-    due = {name: WATCH["seen"][name] for name, since in WATCH["since"].items() if now - since >= settle}
+    due = {name: WATCH["seen"].get(name) or 1 for name, since in WATCH["since"].items()
+           if now - since >= settle or now - WATCH["first"].get(name, since) >= BUSY_MAX_S}
     for name in due:  # checked now; the next new message starts the wait again
         WATCH["since"].pop(name, None)
+        WATCH["first"].pop(name, None)
     return due
+
+
+def jarvis_sent_lately(group: str, now: float) -> bool:
+    """Did Jarvis send or react in this group in the last JARVIS_SENT_S (F473: that moves the row's time)?"""
+    return any(s.get("group") == group and now - s["at"] < JARVIS_SENT_S
+               for s in [*wa_actions.SENT, *whatsapp_chat.REACTED])
 
 
 def keep_for_later(text: str) -> None:
     """A check's words that couldn't be said now: kept (the newest 3) to say when the owner is back."""
     if text.strip():
         AWAY["lines"] = [*AWAY["lines"][-2:], text.strip()]
+        save_held()
 
 
 def away_text() -> str:
     """'While you were away: …' once, then forgotten ('' when there is nothing)."""
     lines, AWAY["lines"] = AWAY["lines"], []
+    if lines:
+        save_held()
     return ("While you were away, on WhatsApp: " + " ".join(lines)) if lines else ""
 
 
@@ -129,13 +224,15 @@ def away_text() -> str:
 
 ANNOUNCE_EVERY_S = 3600  # the owner (11-30): "in 1 hour, it should announce once"
 HELD: dict = {"groups": [], "said_at": 0.0}  # what checks by themselves found since the last round-up, and when
-# that was said (memory only). said_at 0: the first news after a start is said at once, then at most hourly
+# that was said (F503: saved in data/whatsapp_held.json). said_at 0: the first news after a start is said at once
 
 
 def urgent(item: dict) -> bool:
-    """Must the owner hear this now? A message that tags them (or replies to them) that only they can answer:
-    a decision (needs_you) or a fact Jarvis doesn't have (needs_info). A tag Jarvis can answer itself can wait."""
-    return bool(item.get("mentions_you")) and item["category"] in ("needs_you", "needs_info")
+    """Must the owner hear this now? A message only they can answer (a decision, needs_you, or a fact Jarvis doesn't
+    have, needs_info) that tags them (or replies to them), or that the sorter rates most important (D326: the owner
+    is asked about those, not told an hour later). What Jarvis can answer itself never needs them."""
+    return item["category"] in ("needs_you", "needs_info") and (bool(item.get("mentions_you"))
+                                                              or item.get("importance") == "most")
 
 
 def split_urgent(groups: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -173,6 +270,7 @@ def merge(groups: list[dict], more: list[dict]) -> list[dict]:
 def hold(groups: list[dict]) -> None:
     """Keep a check's news (not urgent) for the next round-up."""
     HELD["groups"] = merge(HELD["groups"], groups)
+    save_held()
 
 
 def roundup_due(now: float | None = None) -> bool:
@@ -190,6 +288,7 @@ def take_held() -> list[dict]:
               for g in HELD["groups"]]
     HELD["groups"] = []
     HELD["said_at"] = time.time()
+    save_held()
     return groups
 
 
@@ -226,6 +325,8 @@ def settle(group: str, ids: set[str]) -> int:
             kept = [i for i in held["items"] if not (i["message_id"] and i["message_id"] in ids)]
             gone += len(held["items"]) - len(kept)
             held["items"] = kept
+    if gone:
+        save_held()
     return gone
 
 
@@ -235,3 +336,83 @@ def take_roundup() -> list[dict]:
     groups = take_held()
     worth = any(item["category"] != "ignore" for g in groups for item in g["items"])
     return groups if worth or any(not g["sorted"] for g in groups) else []
+
+
+# ---------- during a call (F502) ----------
+
+NEEDS = ("needs_you", "needs_info")  # the kinds only the owner can answer
+
+
+def quiet_line(groups: list[dict]) -> str:
+    """A check's news in names and counts only ("WhatsApp: 3 new in Tech Wing; 1 needs you."), '' when there is none.
+    Never a sender or a word of a message: others in the call may see the screen."""
+    parts = [f"{g['new']} new in {community.spoken_name(g['name'])}" for g in groups if g.get("new")]
+    needs = sum(1 for g in groups for i in g["items"] if i["category"] in NEEDS and not i.get("sent"))
+    if not parts and not needs:
+        return ""
+    needed = f"; {needs} need{'s' * (needs == 1)} you" if needs else ""
+    return "WhatsApp: " + (", ".join(parts) or "news") + needed + "."
+
+
+def kept_in_call(conv, groups: list[dict]) -> None:
+    """F502 (12-21: a Meet call from 22:19 held every check's news unseen for 1 h 40 min): a check's news during a call
+    is shown, not said: one line on the screens (web UI, the companion's bubble, the phone app's chat) in names and
+    counts only, and nothing on screen while Jarvis shares it. Something only the owner can answer also reaches the
+    phone (its fixed title only, D179). The round-up is said at the first check after the call, not an hour later."""
+    HELD["said_at"] = 0.0
+    save_held()
+    line = quiet_line(groups)
+    if line and not (share.STATE.get("sharing") or share.STATE.get("starting")):
+        conv.bus.publish("caption", who="jarvis", text=line)
+    if any(i["category"] in NEEDS and not i.get("sent") for g in groups for i in g["items"]):
+        conv.bus.publish("nudge_phone", title=delivery.WHATSAPP_TITLE)
+
+
+# ---------- kept across a restart (F503, F504) ----------
+
+KEEP_SAVED_S = 24 * 3600  # what a run held is loaded again only this long after it was saved
+
+
+def _held_file():
+    """~/.jarvis/data/whatsapp_held.json: what waits for the owner, and the times of the last hour's sends by
+    themselves (private, 0600: it has message text, like the saved summaries)."""
+    return paths.folder("data") / "whatsapp_held.json"
+
+
+def save_held() -> None:
+    """F503 (12-21: a restart at midnight dropped two hours of news found during a call, and their summaries were
+    already saved, so "check my WhatsApp" said nothing new): written after every change, read again at start.
+    F504: the last hour's sends by themselves go with it, so the hourly and ten-minute limits survive a restart."""
+    hour_ago = time.time() - 3600
+    sends = [{"at": s["at"], "group": s.get("group", ""), "auto": True}
+             for s in [*wa_actions.SENT, *whatsapp_chat.REACTED, *wa_actions.EARLIER]
+             if s.get("auto") and s["at"] > hour_ago]
+    data = {"saved_at": time.time(), "said_at": HELD["said_at"], "groups": HELD["groups"], "away": AWAY["lines"],
+            "sends": sends}
+    try:
+        paths.write_text_atomic(_held_file(), json.dumps(data, ensure_ascii=False, default=str))
+    except OSError as error:  # a full disk must never stop a check; the news is still held in memory
+        logger.warning("held WhatsApp news not saved: %s", error)
+
+
+def load_held() -> int:
+    """At start (services/conversation.py): what the last run held, unless it is more than a day old (or the
+    file is broken: then nothing, said in the log). Returns how many groups wait for the round-up."""
+    file = _held_file()
+    try:
+        data = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
+    except (OSError, ValueError) as error:
+        logger.warning("held WhatsApp news not read (%s); starting with none", error)
+        return 0
+    if not isinstance(data, dict) or time.time() - float(data.get("saved_at") or 0) > KEEP_SAVED_S:
+        return 0
+    hour_ago = time.time() - 3600
+    wa_actions.EARLIER[:] = [s for s in data.get("sends") or [] if isinstance(s, dict)
+                             and float(s.get("at") or 0) > hour_ago]
+    HELD["groups"] = [g for g in data.get("groups") or [] if isinstance(g, dict) and g.get("name")]
+    HELD["said_at"] = float(data.get("said_at") or 0.0)
+    AWAY["lines"] = [str(line) for line in data.get("away") or []][-3:]
+    if HELD["groups"] or AWAY["lines"]:
+        logger.info("WhatsApp news kept from before the restart: %d group(s), %d line(s) not said yet",
+                    len(HELD["groups"]), len(AWAY["lines"]))
+    return len(HELD["groups"])

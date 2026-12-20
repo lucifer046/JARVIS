@@ -7,14 +7,15 @@
 
 An open WhatsApp window is never moved or brought forward: that switched the owner's workspace once (F131).
 Split from services/whatsapp.py (the checks), which uses open_app and reopen_if_closed. Reading WhatsApp in a window
-you can't see works, with one limit (F130): Chrome draws nothing there, so lists are read only as far as drawn.
+you can't see works, with one limit (F130, F482): nothing is drawn there, so WhatsApp loads no search results or
+older messages. On Hyprland a `render_unfocused` window rule for this window keeps it drawn (README troubleshooting).
 """
 
 import asyncio
 import time
 
 from jarvis.actions.registry import Action
-from jarvis.core import config
+from jarvis.core import config, paths
 from jarvis.hands import desktop
 from jarvis.hands import tools as hand_tools
 from jarvis.whatsapp import community
@@ -67,18 +68,32 @@ async def open_at_start(conv, page_missing: bool = False) -> str:
     # F244 (owner, 11-30): with "Watch my groups" off nothing checks by itself, so there is no reason to open it
     if not settings["periodic"].get("enabled"):
         return "watch my groups is off"
+    # F466 (12-17 22:01): after a fresh install the extension had no way to reach Jarvis for 16 minutes, and the log
+    # said only "already open"; opening WhatsApp can't help then, so say what is missing, once here and in the UI
+    if not host_registered():
+        said = "WhatsApp can't reach Jarvis: its link with Chrome isn't set up (Settings → WhatsApp)"
+        conv.bus.publish("log", level="warning", text=said)
+        return said
     # already open (a tab, say); F440: the extension connects from Chrome with no WhatsApp page too, so it is asked
     if conv.whatsapp is not None and conv.whatsapp.connected and not page_missing and await has_page(conv.whatsapp):
         return "already connected"
     try:
         if await asyncio.to_thread(whatsapp_window_open):
-            return "already open"
+            # F466: open but not connected is not "fine": the checks can't run until the extension connects
+            linked = conv.whatsapp is not None and conv.whatsapp.connected
+            return "already open" if linked else "already open, but its extension hasn't connected yet"
         where = await asyncio.to_thread(far_workspace, int(config.get("whatsapp.start_workspace_from") or 5))
     except (hand_tools.Unavailable, RuntimeError, OSError) as error:  # no Hyprland: nothing to place it on
         return f"unavailable: {error}"
     outcome = await conv.gate.submit(Action("app.open", {"name": "WhatsApp", "workspace": where, "quiet": True},
                                             "whatsapp"))
     return outcome.message if outcome.status == "done" else f"{outcome.status}: {outcome.message}"
+
+
+def host_registered() -> bool:
+    """F466: is the WhatsApp extension's host registered with Chrome (`setup.py --whatsapp` or the setup button)?
+    Without it the extension can never connect to Jarvis."""
+    return (paths.hosts_dir("chrome") / "com.jarvis.whatsapp.json").is_file()
 
 
 async def has_page(link) -> bool:

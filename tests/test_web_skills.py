@@ -1,5 +1,6 @@
-"""Site skills and recipes (v1.23): search pages, the shopping stop, Gmail rows, YouTube and call controls,
-recipes saved and replayed (and retired), and their rules. No real Chrome: the browser modules are faked."""
+"""Site skills and recipes (v1.23): learned search addresses (D331), the shopping stop, Gmail rows, YouTube and call
+controls, recipes saved and replayed (and retired), and their rules. No real Chrome: the browser modules are
+faked."""
 
 import pytest
 
@@ -11,21 +12,35 @@ from jarvis.browser import share as call_site
 # ---------- search pages and the shopping stop ----------
 
 
-@pytest.mark.parametrize("site, query, sort, url", [
-    ("youtube", "lofi beats", "", "https://www.youtube.com/results?search_query=lofi+beats"),
-    ("flipkart", "earbuds", "price", "https://www.flipkart.com/search?q=earbuds&sort=price_asc"),
-    ("amazon", "usb hub", "rating", "https://www.amazon.in/s?k=usb+hub&s=review-rank"),
-    ("gmail", "from:rekha", "", "https://mail.google.com/mail/u/0/#search/from%3Arekha"),
-])
-def test_search_urls(site, query, sort, url):
-    assert skills.search_url(site, query, sort) == url
+def test_a_sites_search_address_is_learned_never_written_by_hand():
+    """D331 (F498): from the address a site shows after a search through its own box; refused when the words aren't
+    in it, when it has no {q}, or when a template is for another site."""
+    from jarvis.browser import sites
+
+    assert sites.host_of("https://www.X.com/home") == "x.com" and sites.host_of("twitter") == ""
+    assert sites.search_address("x.com", "claude") == ""  # nothing known yet: the site's own box is used
+    assert sites.learn("x.com", "https://x.com/search?q=claude%20ai&src=typed_query", "claude ai")
+    assert sites.search_address("x.com", "anthropic news") == "https://x.com/search?q=anthropic+news&src=typed_query"
+    assert not sites.learn("example.org", "https://example.org/results", "claude")  # the words aren't in it
+    assert not sites.remember("reddit.com", "https://evil.example/s?q={q}")  # a template only teaches its own site
+    assert not sites.remember("reddit.com", "https://www.reddit.com/search/")  # no {q}
 
 
-def test_unknown_sites_and_sorts_are_refused_with_what_is_known():
-    with pytest.raises(ValueError, match="youtube"):
-        skills.search_url("myspace", "x")
-    with pytest.raises(ValueError, match="sorted"):
-        skills.search_url("wikipedia", "x", "price")
+def test_a_site_named_without_its_address_is_handed_back_to_the_brain():
+    """D331: "twitter" is a name; the brain knows the address (x.com), Jarvis never guesses it."""
+    with pytest.raises(LookupError, match="address"):
+        registry.get("web.search").run({"site": "twitter", "query": "claude"})
+
+
+def test_a_search_address_the_brain_gives_is_used_and_remembered(monkeypatch):
+    from jarvis.browser import sites
+
+    opened = []
+    monkeypatch.setattr(browser, "front_tab", lambda: (_ for _ in ()).throw(LookupError("no chrome")))
+    monkeypatch.setattr(browser, "_open", lambda args: opened.append(args["url"]) or "Opened Claude.")
+    said = registry.get("web.search").run({"site": "x.com", "query": "claude", "url": "https://x.com/search?q={q}"})
+    assert opened == ["https://x.com/search?q=claude"] and said == "Searched x.com for claude in a new tab."
+    assert sites.pattern("x.com") == "https://x.com/search?q={q}"
 
 
 def test_the_shopping_stop_refuses_carts_and_buying_but_not_browsing():
@@ -178,9 +193,6 @@ def test_a_recipe_that_presses_send_asks_every_time(monkeypatch):
 # ---------- rules ----------
 
 @pytest.mark.parametrize("said, expected", [
-    ("search lofi beats on youtube", ("web.search", {"site": "youtube", "query": "lofi beats"})),
-    ("search flipkart for earbuds sorted by price", ("web.search", {"site": "flipkart", "query": "earbuds",
-                                                                    "sort": "price"})),
     ("check my email", ("web.page", {"site": "gmail", "name": "inbox"})),
     ("what's on my calendar today", ("calendar.agenda", {"day": "today"})),  # v1.41: from the calendars
     ("play at 1.5x speed", ("web.youtube", {"op": "speed", "value": 1.5})),
@@ -360,6 +372,8 @@ def fake_call(monkeypatch, pages):
     monkeypatch.setattr(calls.time, "sleep", lambda s: None)
     monkeypatch.setattr(calls, "CHANGE_S", 0)
     monkeypatch.setattr(calls, "LEAVE_S", 0.2)
+    monkeypatch.setattr(calls, "POPUP_S", 0.1)
+    monkeypatch.setitem(calls.VISION, "look", None)  # no screen agent unless a test gives one
     monkeypatch.setattr(act, "hover_page", lambda p, t: done.append(("hover",)))
     return done
 
@@ -537,3 +551,51 @@ def test_ending_for_everyone_answers_meets_last_question(monkeypatch):
     mic = iter(["Google Chrome input"])
     monkeypatch.setattr(calls.media, "mic_user", lambda: next(mic, ""))
     assert registry.get("web.call").run({"op": "leave"}) == "Left the call."
+
+
+def test_a_leave_press_that_did_nothing_is_finished_by_the_screen_agent(monkeypatch, caplog):
+    """F462, F467 (12-17 22:05, 12-18 14:06): "end this meet for everyone" and "leave this call" said "I pressed
+    Leave, but the call is still on": Meet showed no box. The exact name wins over one that only starts with it; a
+    press that did nothing logs the page and hands over to the screen agent, which clicks on screen; done only when
+    the page shows the call is over."""
+    from types import SimpleNamespace
+
+    snap = snapshot_with("Leave call options", "Leave call")
+    assert snap.labels[skills.call_control(snap, "leave")] == 'button "Leave call"'
+    monkeypatch.setattr(calls.media, "mic_user", lambda: "Google Chrome input")  # the call keeps the mic
+    done = fake_call(monkeypatch, [["Leave call", "Mic"]])  # the press changes nothing on the page
+    monkeypatch.setattr(calls, "_bring_forward", lambda p, t: done.append(("forward", t)))
+    asked = []
+
+    def look(goal):
+        """The fake screen agent: it sees which leave is running, then the call page shows Rejoin."""
+        asked.append((goal, calls.LEAVING["op"]))
+        monkeypatch.setattr(calls, "_snap", lambda p, t: SimpleNamespace(labels={"0": 'button "Rejoin"'}))
+        return "done", "Done (2 steps)."
+    monkeypatch.setitem(calls.VISION, "look", look)
+    assert registry.get("web.call").run({"op": "end_all"}) == "Ended the call for everyone."
+    assert done[:3] == [("hover",), ("click", "0"), ("forward", 7)]  # one press, then the window on screen
+    assert "End the call for everyone" in asked[0][0] and asked[0][1] == "end_all"
+    assert calls.LEAVING["op"] == ""  # the pass for its clicks ends with the leave
+    assert "its buttons: Leave call, Mic" in caplog.text
+    # a plain leave never tells the agent to end it for everyone; still on after the agent = failed, said why
+    fake_call(monkeypatch, [["Leave call"]])
+    monkeypatch.setattr(calls, "_bring_forward", lambda p, t: None)
+    monkeypatch.setitem(calls.VISION, "look", lambda goal: asked.append((goal, "")) or ("failed", "it is not there"))
+    with pytest.raises(RuntimeError, match="still on .*it is not there"):
+        registry.get("web.call").run({"op": "leave"})
+    assert "Never click \"End the call for everyone\"" in asked[-1][0]
+    # it may need your yes to pictures of the screen first: that question is the answer
+    fake_call(monkeypatch, [["Leave call"]])
+    monkeypatch.setattr(calls, "_bring_forward", lambda p, t: None)
+    monkeypatch.setitem(calls.VISION, "look", lambda goal: ("asked", "May I send pictures of your screen?"))
+    assert registry.get("web.call").run({"op": "leave"}) == "May I send pictures of your screen?"
+
+
+def test_an_exact_match_page_is_never_learned_as_a_search_address():
+    """Live 12-21: Wikipedia jumps from "Hyprland" straight to /wiki/Hyprland; that is no address for other words."""
+    from jarvis.browser import sites
+
+    assert not sites.learn("en.wikipedia.org", "https://en.wikipedia.org/wiki/Hyprland", "Hyprland")
+    assert sites.learn("github.com", "https://github.com/search?q=jarvis&type=repositories", "jarvis")
+    assert sites.learn("example.com", "https://example.com/search/lofi+beats", "lofi beats")

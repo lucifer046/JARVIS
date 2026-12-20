@@ -1,6 +1,7 @@
 """Site skill actions (v1.23, browser.md §5): the fast lane for your usual sites. Importing registers them.
 
-    web.search   {site, query, sort?, profile?}   YouTube, Amazon, Flipkart, Wikipedia, GitHub, Maps, Gmail, Drive …
+    web.search   {site, query, url?, profile?}    any website, by its address (D331): a learned search address,
+                                                  else the site's own search box (learned for next time)
     web.page     {site, name, profile?}           Gmail inbox / unread (read back), Calendar today / week / agenda
                                                   (read back), Drive recent
     web.mail     {query | n, profile?}            open one Gmail mail (by sender / subject words or its number,
@@ -18,27 +19,20 @@ calls.py, imported here so they are registered wherever these are.
 """
 
 import json
-import re
 import time
+from urllib.parse import quote_plus
 
 from jarvis.actions import browser, calls  # noqa: F401  (calls: registers web.call)
 from jarvis.actions.registry import Spec, register
-from jarvis.browser import act, look, obu, page, skills
-from jarvis.core import paths
+from jarvis.browser import act, look, obu, page, sites, skills
+from jarvis.core import log, paths
 from jarvis.stt.whisper import roman
 
+logger = log.get("web")
 READ_LIMIT = 1500  # characters of calendar text returned
 
 
-SITE_NAMES = {"youtube": "YouTube", "github": "GitHub", "gmail": "Gmail", "drive": "Google Drive"}  # spoken names
-HOSTS = {"youtube.": "youtube", "amazon.": "amazon", "flipkart.": "flipkart", "en.wikipedia.": "wikipedia",
-         "github.": "github", "mail.google.": "gmail", "drive.google.": "drive", "google.": "google"}
-
-
-def _site_of(url: str) -> str:
-    """The search skill's site name for a page address ("https://www.youtube.com/watch…" -> "youtube"), or ''."""
-    host = re.sub(r"^https?://(www\.|m\.)?", "", url.lower()).split("/")[0]
-    return next((site for prefix, site in HOSTS.items() if host.startswith(prefix)), "")
+SEARCH_SETTLE_S = 5.0  # after Enter, how long the site may take to show its results address (a page or an app)
 
 
 def _front_or_none() -> tuple[str, int, str] | None:
@@ -50,38 +44,108 @@ def _front_or_none() -> tuple[str, int, str] | None:
 
 
 def _search(args: dict) -> str:
-    """Search a site. F42: in the tab in front when it is that site (or here=true), else a new Jarvis tab; the
-    result says which tab was used."""
-    query, site = str(args.get("query") or "").strip(), str(args.get("site") or "").lower().replace("google ", "")
-    query = roman(query)  # F127 (owner): a Hindi song is searched in English letters ("tu shayar hai …")
-    sort = str(args.get("sort") or "")
+    """Search any website (D331, F498). Nothing here decides which sites can be searched: the brain names the site
+    (its address, e.g. x.com) and may give the search address it knows (url, with {q} for the words).
+    1. the tab in front is that site (or here=true): searched there;
+    2. a search address learned before (or just given by the brain): opened in one step;
+    3. else the site itself is opened and searched through its own search box; the address it shows afterwards is
+       learned for next time (browser/sites.py);
+    4. a site with no search box Jarvis can use: Google, limited to that site, and the result says so.
+    F498 (12-21 00:43): "search Claude on Twitter" became a Google search of the sentence, because site search knew
+    eleven sites written into the code and X wasn't one of them."""
+    query = roman(str(args.get("query") or "").strip())  # F127: a Hindi song is searched in English letters
     if not query:
         raise ValueError("what should I search for?")
-    front = _front_or_none() if args.get("here") or site else None
-    front_site = _site_of(front[2]) if front else ""
-    if front and (args.get("here") or front_site == site):
-        profile, tab, _url = front
+    named, template = str(args.get("site") or "").strip(), str(args.get("url") or "").strip()
+    host = sites.host_of(named) or sites.host_of(template)
+    if named and not host and not args.get("here"):
+        raise LookupError(f"give the site's address for \"{named}\" (e.g. x.com), not only its name")
+    if template:
+        sites.remember(host, template)  # refused quietly when it has no {q} or is for another site
+    profile_arg = {"profile": args["profile"]} if args.get("profile") else {}
+    # 1. the tab in front, when it is that site or you said "here"
+    front = _front_or_none() if args.get("here") or host else None
+    if front and (args.get("here") or sites.host_of(front[2]) == host):
+        profile, tab, url = front
         with act.OnTab(profile, tab):
-            if front_site:  # 1. a site Jarvis knows: its own search page, in your tab
-                obu.navigate(profile, tab, skills.search_url(front_site, query, sort))
-                obu.wait_ready(profile, tab)
-            else:  # 2. any other site: type into its search field and press Enter
-                nodes = obu.cdp(profile, tab, "Accessibility.getFullAXTree").get("nodes", [])
-                snap = page.snapshot(nodes, profile, tab)
-                fields = skills.named(snap, "search box")
-                if not fields:
-                    raise LookupError("I can't find a search box on this page")
-                act.type_into(*page.resolve(fields[0]), query)
-                act.press(profile, tab, "Enter")
-        name = SITE_NAMES.get(front_site, front_site.capitalize()) or "this page"
-        return f"Searched {name} for {query} in the tab in front."
-    if not site:
+            note = _search_in_tab(profile, tab, sites.host_of(url), query)
+        return f"Searched {sites.host_of(url) or 'this page'} for {query} in the tab in front{note}."
+    if not host:
         raise LookupError("which site should I search? (no searchable tab is in front)")
-    url = skills.search_url(site, query, sort)
-    opened = browser._open({"url": url, **({"profile": args["profile"]} if args.get("profile") else {})})
-    # live 11-21: "Opened https://www.youtube.com/results?…" was read out (the title wasn't drawn yet): not said now
-    where = "in the same tab" if opened.endswith("in the same tab.") else "in a new tab"  # F104
-    return f"Searched {SITE_NAMES.get(site, site.capitalize())} for {query} {where}."
+    # 2. one step, from a learned or given address
+    if address := sites.search_address(host, query):
+        opened = browser._open({"url": address, **profile_arg})
+        where = "in the same tab" if opened.endswith("in the same tab.") else "in a new tab"  # F104
+        return f"Searched {host} for {query} {where}."
+    # 3. the site's own search box (4. Google on that site when it has none)
+    browser._open({"url": f"https://{host}", **profile_arg})
+    profile, tab = browser._current()
+    with act.OnTab(profile, tab):
+        note = _search_in_tab(profile, tab, host, query)
+    return f"Searched {host} for {query}{note}."
+
+
+def _search_in_tab(profile: str, tab: int, host: str, query: str) -> str:
+    """Search the page in this tab: its learned address, else its search box (and learn the address it shows), else
+    Google on that site. Returns a note for the result ('' when the site's own search was used)."""
+    if address := sites.search_address(host, query):
+        obu.navigate(profile, tab, address)
+        obu.wait_ready(profile, tab)
+        return ""
+    nodes = obu.cdp(profile, tab, "Accessibility.getFullAXTree").get("nodes", [])
+    fields = skills.named(page.snapshot(nodes, profile, tab), "search box")
+    if not fields:
+        if not host:
+            raise LookupError("I can't find a search box on this page")
+        obu.navigate(profile, tab, "https://www.google.com/search?q=" + quote_plus(f"site:{host} {query}"))
+        obu.wait_ready(profile, tab)
+        return f" (it has no search box I could use, so I searched Google for it on {host})"
+    before = str(obu.evaluate(profile, tab, "location.href") or "")
+    where = page.resolve(fields[0])
+    act.type_into(*where, query)
+    after = _submit_search(profile, tab, where[2], before)
+    if after == before and host:  # checked, not assumed: the box took the words but nothing searched
+        obu.navigate(profile, tab, "https://www.google.com/search?q=" + quote_plus(f"site:{host} {query}"))
+        obu.wait_ready(profile, tab)
+        return f" (its search box didn't respond, so I searched Google for it on {host})"
+    if after == before:
+        raise RuntimeError("I typed it into the search box, but the page didn't search")
+    if host and sites.learn(host, after, query):
+        logger.info("learned the search address of %s", host)
+    return ""
+
+
+def _address_after(profile: str, tab: int, before: str, seconds: float) -> str:
+    """The tab's address once it differs from `before`, or `before` after `seconds` (a page load or an app that only
+    rewrites its address both count)."""
+    deadline, after = time.monotonic() + seconds, before
+    while time.monotonic() < deadline and after == before:
+        time.sleep(0.25)
+        try:
+            after = str(obu.evaluate(profile, tab, "location.href") or before)
+        except obu.Unavailable:  # the page is between two documents: look again
+            continue
+    return after
+
+
+def _submit_search(profile: str, tab: int, backend: int, before: str) -> str:
+    """Make the search box search; the address afterwards (`before` when nothing searched). Live 12-21 (Wikipedia):
+    a box that suggests as you type ignored an Enter sent before its suggestions caught up (about a second, longer on
+    a slow line), so: Enter, then Enter once more, then the box's own form submitted, each checked by the address."""
+    for _try in range(2):
+        act.press(profile, tab, "Enter")
+        after = _address_after(profile, tab, before, SEARCH_SETTLE_S / 2)
+        if after != before:
+            return after
+    try:  # the box's own form, as its search button would send it
+        node = obu.cdp(profile, tab, "DOM.resolveNode", {"backendNodeId": backend}).get("object") or {}
+        obu.cdp(profile, tab, "Runtime.callFunctionOn", {
+            "objectId": node.get("objectId"), "returnByValue": True,
+            "functionDeclaration": "function () { const f = this.form; if (!f) return false; "
+                                   "f.requestSubmit ? f.requestSubmit() : f.submit(); return true; }"})
+    except obu.Unavailable:
+        return before
+    return _address_after(profile, tab, before, SEARCH_SETTLE_S)
 
 
 def _page(args: dict) -> str:
@@ -173,7 +237,7 @@ def _mail(args: dict) -> str:
     if words:
         hits = skills.gmail_match(rows, words)
         if not hits:  # not in the list on screen: Gmail's own search, in the same tab (F104)
-            browser._open({"url": skills.search_url("gmail", words), **({"profile": args["profile"]}
+            browser._open({"url": skills.GMAIL + "#search/" + quote_plus(words), **({"profile": args["profile"]}
                                                                          if args.get("profile") else {})})
             rows = _rows(profile, tab, old=rows)
             hits = skills.gmail_match(rows, words) or list(range(len(rows)))  # Gmail's search found these
@@ -357,12 +421,12 @@ register(Spec(kind="web.click", title="Click something on the web page in front,
               args={"name": "its words: join now, search bar, search button, sign up …",
                     "ordinal": "optional: 1, 2 … or -1 for the last"},
               example={"name": "Jarvis usertest button that does not exist"}))
-register(Spec(kind="web.search", title="Search a website", risk="change", run=_search,
-              describe=lambda a: f"search {a.get('site', '')} for \"{a.get('query', '')}\"",
-              args={"site": "youtube, amazon, flipkart, wikipedia, github, maps, gmail, drive, images, news, google",
-                    "query": "the words", "sort": "optional: price, price high, rating, newest, views",
+register(Spec(kind="web.search", title="Search any website", risk="change", run=_search,
+              describe=lambda a: f"search {a.get('site', '') or 'the page'} for \"{a.get('query', '')}\"",
+              args={"site": "the site's address: x.com, youtube.com, reddit.com …", "query": "the words",
+                    "url": "optional: the site's search address with {q} for the words, when you know it",
                     "profile": "optional: Chrome profile", "here": "optional: true = in the tab in front"},
-              example={"site": "wikipedia", "query": "Hyprland"}))
+              example={"site": "en.wikipedia.org", "query": "Hyprland"}))
 register(Spec(kind="web.page", title="Open Gmail, Calendar or Drive", risk="read", run=_page,
               describe=lambda a: f"open {a.get('site', '')} {a.get('name', '')}",
               args={"site": "gmail, calendar or drive", "name": "gmail: inbox, unread, sent, starred, drafts, "

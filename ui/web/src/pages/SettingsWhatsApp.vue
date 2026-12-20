@@ -25,6 +25,7 @@ async function load() {
   whatsapp.value = await api("whatsapp").catch(() => ({}));
   sent.value = await api("whatsapp_sent").catch(() => []);
   style.value = await api("whatsapp_style").catch(() => ({}));
+  brain.value = (await api("settings").catch(() => ({}))).settings?.whatsapp?.model || "sonnet";
   editLimits();
 }
 onMounted(load);
@@ -50,7 +51,7 @@ async function removeGroup(group) {
   } catch (e) { note(e.message || "Couldn't remove that"); }
 }
 async function setJoin(group, value) {
-  // D319: Jarvis may join this Auto group's conversations now and then (light talk; it stays out of sensitive topics)
+  // D319, D322: Jarvis joins this Auto group's light conversations like a member (it stays out of sensitive topics)
   try {
     merge(await api("whatsapp_join", { group: group.name, on: value === "on" }));
     emit("saved", "Saved");
@@ -66,10 +67,23 @@ async function setMode(group, value) {
 
 // ---------- "Watch my groups" (D114, F77): on = periodic AND real-time checks with auto replies; off = none ----------
 const PERIODIC = [{ value: "off", label: "Off" }, { value: "on", label: "On" }];
+// D327: the model that reads your groups and writes the replies (whatsapp.model): Sonnet reads a chat best
+const BRAINS = [{ value: "sonnet", label: "Sonnet" }, { value: "haiku", label: "Haiku" }];
+const brain = ref("sonnet");
+async function setBrain(value) {
+  brain.value = value;
+  await api("set", { key: "whatsapp.model", value }).catch(() => {});
+}
 const periodic = computed(() => ((whatsapp.value.periodic || {}).enabled ? "on" : "off"));
-async function setPeriodic(value) {
+// how often a check runs by itself: the same choices as the phone app (the daemon allows only these)
+const EVERY = [{ value: 5, label: "Every 5 min" }, { value: 15, label: "Every 15 min" },
+  { value: 30, label: "Every 30 min" }, { value: 60, label: "Every hour" }];
+const minutes = computed(() => (whatsapp.value.periodic || {}).minutes ?? 5);
+const everyText = computed(() => (minutes.value === 60 ? "every hour" : `every ${minutes.value} min`));
+async function setPeriodic(value, every = minutes.value) {
+  // the switch keeps the interval you chose (it used to send 5 and undo the phone's choice)
   try {
-    merge(await api("whatsapp_periodic", { enabled: value === "on", minutes: 5 }));
+    merge(await api("whatsapp_periodic", { enabled: value === "on", minutes: every }));
     emit("saved", "Saved");
   } catch (e) { note(e.message || "Couldn't change that"); }
 }
@@ -84,7 +98,7 @@ const RULES = [{ value: "ask", label: "Always ask me" }, { value: "draft", label
 function editLimits() {
   // Fill the working copy from what Jarvis has saved.
   const l = whatsapp.value.limits || {};
-  Object.assign(limits, { max_chars: l.max_chars, max_age_hours: l.max_age_hours, per_check: l.per_check,
+  Object.assign(limits, { max_chars: l.max_chars, max_age_hours: l.max_age_hours,
                           per_hour: l.per_hour, quiet_from: l.quiet_from, quiet_to: l.quiet_to, undo_minutes: l.undo_minutes,
                           context_messages: whatsapp.value.context_messages, read_media: !!whatsapp.value.read_media,
                           join_send: !!whatsapp.value.join_send,
@@ -124,7 +138,7 @@ async function forgetStyle() {
 async function saveLimits() {
   try {
     merge(await api("whatsapp_limits", { limits: {
-      max_chars: Number(limits.max_chars), max_age_hours: Number(limits.max_age_hours), per_check: Number(limits.per_check),
+      max_chars: Number(limits.max_chars), max_age_hours: Number(limits.max_age_hours),
       per_hour: Number(limits.per_hour), quiet_from: limits.quiet_from, quiet_to: limits.quiet_to,
       undo_minutes: Number(limits.undo_minutes),
       context_messages: Number(limits.context_messages), read_media: !!limits.read_media, join_send: !!limits.join_send,
@@ -145,8 +159,13 @@ async function saveLimits() {
 
       <!-- watching, and what was sent today -->
       <section class="card panel">
-        <div class="between"><h2>Watch my groups</h2><Seg :model-value="periodic" :options="PERIODIC" @update:model-value="setPeriodic" /></div>
-        <p class="faint small">On: checks every 5 min and replies in Auto groups (not in quiet hours). Off: only when you ask.</p>
+        <div class="between"><h2>Watch my groups</h2>
+          <div class="watch">
+            <Dropdown :model-value="minutes" :options="EVERY" label="How often to check"
+                      @change="(every) => setPeriodic(periodic, every)" />
+            <Seg :model-value="periodic" :options="PERIODIC" @update:model-value="setPeriodic" />
+          </div></div>
+        <p class="faint small">On: checks {{ everyText }} and replies in Auto groups (not in quiet hours). Off: only when you ask.</p>
         <div class="between gap"><h2>Sent today</h2><button class="btn small" @click="load">Refresh</button></div>
         <PageSlide :p="sentPages"><div>
           <div v-for="(s, i) in sentPages.shown" :key="i" class="sent">
@@ -182,7 +201,7 @@ async function saveLimits() {
       </div></PageSlide>
       <p v-if="groups.length" class="faint small legend">
         <b>Read only</b>: tells you what needs you. <b>Drafts</b>: writes replies, you send. <b>Auto</b>: sends everyday replies;
-        anything sensitive comes to you. <b>Join in</b>: now and then takes part in light talk. <a class="more" :href="manual('7-whatsapp')" target="_blank" rel="noopener noreferrer">More</a></p>
+        anything sensitive comes to you. <b>Join in</b>: takes part in light talk like a friend. <a class="more" :href="manual('7-whatsapp')" target="_blank" rel="noopener noreferrer">More</a></p>
       <Pager :p="groupPages" />
     </section>
 
@@ -192,6 +211,8 @@ async function saveLimits() {
       <ul v-if="styleLines.length" class="style"><li v-for="(line, i) in styleLines" :key="i">{{ line }}</li></ul>
       <p v-else class="faint small">Written once Jarvis has {{ style.needs ?? 30 }} of your messages
         ({{ style.messages ?? 0 }} so far).</p>
+      <div class="between"><span>Reads your groups and writes the replies</span>
+        <Seg :model-value="brain" :options="BRAINS" @update:model-value="setBrain" /></div>
       <p class="faint small">Learned from your messages in every group Jarvis reads; every reply is written this way.</p>
     </section>
 
@@ -201,8 +222,7 @@ async function saveLimits() {
         <div class="limits">
           <label>Longest reply (characters)<input class="field" type="number" min="20" max="1000" v-model="limits.max_chars" /></label>
           <label>Only to messages from the last (hours)<input class="field" type="number" min="1" max="48" v-model="limits.max_age_hours" /></label>
-          <label>At most per check<input class="field" type="number" min="1" max="10" v-model="limits.per_check" /></label>
-          <label>At most per hour<input class="field" type="number" min="1" max="50" v-model="limits.per_hour" /></label>
+          <label>At most per hour<input class="field" type="number" min="1" max="200" v-model="limits.per_hour" /></label>
           <label>Quiet from<TimeField v-model="limits.quiet_from" label="Quiet from" /></label>
           <label>Quiet until<TimeField v-model="limits.quiet_to" label="Quiet until" /></label>
           <label>Messages read per group<input class="field" type="number" min="50" max="100" v-model="limits.context_messages" /></label>
@@ -251,6 +271,7 @@ async function saveLimits() {
 .between h2 { margin: 0; }
 .small { font-size: 12px; }
 .gap { margin-top: 18px; }
+.watch { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .later { display: block; margin-top: 16px; }
 .lead { margin: 0 0 14px; }
 .end { margin-top: auto; padding-top: 10px; } /* sits at the card's bottom, level with its partner */

@@ -80,7 +80,7 @@ What the plans have to cover, by area (from a read of the code on 2026-12-11):
 | Volume, mic, media | PipeWire (`pactl`, `wpctl`, Omarchy's speaker script), MPRIS over `gdbus` | `hands/media.py`, `audio/devices.py` |
 | Brightness, night light, do-not-disturb | Omarchy scripts (`omarchy-brightness-display`, `omarchy-toggle-nightlight`, `omarchy-shell notifications`), `brightnessctl` otherwise | `hands/media.py` |
 | Wi-Fi, Bluetooth, power, battery, system numbers | `nmcli`, `bluetoothctl`, `powerprofilesctl`, `systemctl`, `loginctl`, `/sys` and `/proc` | `hands/system.py` |
-| Sleep, lock, no-lock | logind over `gdbus`, `systemd-inhibit`, Omarchy's lock and idle plugin | `hands/system.py`, `audio/devices.py` |
+| Sleep, lock, no-lock | logind over `gdbus`, `systemd-inhibit`, Omarchy's lock and its Stay awake (D321) | `hands/system.py`, `audio/devices.py` |
 | Echo cancelling (hands-free on speakers) | PipeWire's `module-echo-cancel` | `audio/devices.py` |
 | Keys to talk (Super+Z …) | written into Hyprland's `bindings.lua` | `setup.py`, `hands/shortcuts.py` |
 | Companion, bar panel, answer reader | Quickshell (`qs`, a Wayland layer-shell overlay) and Omarchy's bar plugin | `ui/quickshell/`, `main.py`, `ipc/reader.py` |

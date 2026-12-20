@@ -22,7 +22,8 @@ def mine(tmp_path, monkeypatch):
         'community = "𝑵𝒐𝒓𝒕𝒉𝒘𝒊𝒏𝒅 𝑪𝒐𝒖𝒏𝒄𝒊𝒍 | 𝟐𝟎𝟐𝟔–𝟐𝟕"\nalways_ask_people = ["Rohan Iyer"]\n'
         '[[groups]]\nname = "𝑻𝒆𝒄𝒉 𝑾𝒊𝒏𝒈 • 𝟐𝟎𝟐𝟔–𝟐𝟕"\nmode = "read"\n', encoding="utf-8")
     config.set_value("user.name", "Rekha Verma")
-    config.set_value("proactive.important_people", ["Nani", "Ma"])  # "Ma" is too short to count (MIN_LEN)
+    # D325: the important people as config.upgrade writes them into the guide; "Ma" is too short to count (MIN_LEN)
+    config.set_value("proactive.guide", "Messages from these people matter to me: Nani, Ma.\nNo breaks before 6 PM.")
     config.set_value("worktime.study_words", ["lecture", "WEB III"])
     (folder / "secrets.env").write_text("GROQ_API_KEY=gsk_madeup_1234567890\n")
     (folder / "private-words.txt").write_text("# mine\nrekha.v@example.org\nIIKT\n!Northwind Council\n")

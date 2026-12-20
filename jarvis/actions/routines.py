@@ -11,8 +11,7 @@
                                  how tomorrow starts in your calendars; saved
                                  as a memory, so "what did we do yesterday" works without keeping the day's
                                  history in plain text (D66)
-    alerts(state)                proactive checks (battery, disk, CPU temperature), each at most once an hour;
-                                 the "system" kind of services/proactive.py (v1.35, D183)
+    battery(), battery_drain(), cpu_hot()   the machine's state, read for the proactive mind's report (D325)
 
 Scenes live in ~/.jarvis/data/scenes.json. Nothing here speaks by itself: services/routines.py and
 services/proactive.py decide when.
@@ -20,7 +19,6 @@ services/proactive.py decide when.
 
 import json
 import re
-import shutil
 import time
 from collections import Counter
 from datetime import datetime, timedelta
@@ -30,10 +28,6 @@ from jarvis.actions import calendar, day, memory  # calendar: v1.41's agenda and
 from jarvis.actions.registry import Spec, register
 from jarvis.core import config, paths
 from jarvis.hands import system, timers
-
-ALERT_EVERY_S = 3600  # the same alert at most once an hour
-BATTERY_LOW, DISK_FULL, CPU_HOT = 15, 95, 90  # percent, percent, °C
-
 
 # ---------- scenes ----------
 
@@ -248,35 +242,6 @@ def wrapup() -> str:
     memory.save(f"On {when:%A %d %B %Y} we did {len(turns)} requests" + (f", mostly {top}" if top else ""),
                 source="wrapup")
     return text + " Have a good evening."
-
-
-# ---------- proactive alerts ----------
-
-def alerts(state: dict, now: float | None = None) -> list[str]:
-    """New alerts to say (each kind at most once an hour). `state` remembers when each was last said."""
-    now = now or time.time()
-    found = []
-    level, draining = battery()
-    # v1.36 part 6: when the battery says how fast it drains, the watcher says the minutes left instead
-    if level is not None and level <= BATTERY_LOW and draining and battery_drain() is None:
-        found.append(("battery", f"The battery is at {level} percent, sir. Please plug in the charger."))
-    try:
-        usage = shutil.disk_usage(str(paths.home()))
-        percent = round(usage.used / usage.total * 100)
-        if percent >= DISK_FULL:
-            found.append(("disk", f"Your disk is {percent} percent full, sir. Please delete some files."))
-    except OSError:
-        pass
-    hot = cpu_hot()
-    if hot is not None and hot >= CPU_HOT:
-        found.append(("heat", f"The CPU is hot, sir: {hot} degrees. Ask me why the PC is slow to see "
-                              "which app is using it."))
-    said = []
-    for kind, text in found:
-        if kind not in state or now - state[kind] >= ALERT_EVERY_S:  # never said yet, or an hour has passed
-            state[kind] = now
-            said.append(text)
-    return said
 
 
 register(Spec(kind="scene.save", title="Save a scene (a named list of commands)", risk="change", run=_save_scene,
