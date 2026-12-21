@@ -126,12 +126,12 @@ Nobody should have to ask for the docs to be updated: a change and every documen
 
 | What changed | Update in the same commit |
 |---|---|
-| Anything a user can see, say or set | `README.md` (setup, commands, troubleshooting), `docs/USER-MANUAL.md`, `docs/FEATURES.md`, and the `[Unreleased]` part of `CHANGELOG.md` |
+| Anything a user can see, say or set | `docs/USER-MANUAL.md` (the README only when its short setup, keys or top problems change; D340), `docs/FEATURES.md`, and the `[Unreleased]` part of `CHANGELOG.md` |
 | Anything in the phone app (`mobile/`) | also the `[Unreleased]` part of `mobile/CHANGELOG.md`, in plain words: the app shows it to the user (D296) |
 | Setup, install, update or uninstall steps | the README, then the website's `site/src/pages/Install.vue` (and `Use.vue` / `Download.vue` when their commands change); `tests/test_site.py` checks the install command |
 | Safety, data or access: the gate and its levels, what leaves the PC, keys and secrets, anything that listens on a port or socket, pairing, fingerprints, updates and their checks, uninstall | `SECURITY.md` ("How Jarvis protects you"), and the website's `Features.vue` (safety gate, your data) when it says the same thing |
 | A feature added, removed or renamed | the website's `Home.vue` and `Features.vue` cards, the FEATURES list, the user manual |
-| Troubleshooting learned from a bug | the README's troubleshooting, the user manual §18, the website's `Help.vue` |
+| Troubleshooting learned from a bug | the user manual §18, the website's `Help.vue` (the README keeps only the five most common problems, D340) |
 | A document added, renamed or removed | the docs reader's list `site/src/docs.js`, the Docs page `site/src/pages/Docs.vue`, the footer in `site/src/App.vue` |
 | A design choice | `docs/overview/decisions.md` (next D-number) and the doc it affects (§7) |
 | The UI changes a lot | film the website's demo videos again (§3, D283) |

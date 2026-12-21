@@ -1,6 +1,7 @@
 /// The controls (v1.33, D168; split out of widgets.dart for F150/F151): the pill button that dips when pressed,
 /// the segmented control and the tab bar, in the web UI's look; and the even grid every group of buttons sits in
-/// (D189: buttons side by side always share one width and one height).
+/// (D189: buttons side by side always share one width and one height); and the row that opens a page (Settings'
+/// sections and the PC tab's WhatsApp card, D342).
 ///
 /// Their sliding light stops exactly on the option you pick (F150: an ease-out curve with no overshoot, never a
 /// spring), and the tab bar's knob can follow a swipe between pages frame by frame.
@@ -12,6 +13,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'icons.dart';
 import 'theme.dart';
 import 'widgets.dart';
 import 'state.dart';
@@ -288,6 +290,38 @@ class _Slider<T> extends StatelessWidget {
           ])),
         ]);
       })),
+    );
+  }
+}
+
+/// One row of the Settings list: an icon, the name, a one-line summary and a chevron; the whole row is the button.
+/// The PC tab's WhatsApp card is the same row (D342), so the two look alike.
+class SectionTile extends StatelessWidget {
+  const SectionTile({super.key, required this.icon, required this.title, required this.summary, required this.onTap});
+  final IconData icon;
+  final String title, summary;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Surface(
+        kind: Kind.card,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(children: [
+          Icon(icon, size: 22, color: look.ink2),
+          const SizedBox(width: 14),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(named(title), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: look.ink)),
+            const SizedBox(height: 2),
+            Text(named(summary), overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: look.ink3)),
+          ])),
+          Icon(AppIcons.right, color: look.ink3),
+        ]),
+      ),
     );
   }
 }

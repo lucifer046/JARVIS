@@ -1,7 +1,8 @@
 /// The WhatsApp page (v1.46 part 13, D314): what the PC's WhatsApp assistant has for you, on the phone.
 ///
 /// D339 (the owner, 12-21: "the navigation to the WhatsApp section is congested"): one long page became four
-/// sections, one shown at a time and switched at the top, each opened in one tap from the PC tab and from Settings:
+/// sections, one shown at a time and switched at the top. D342: one tap opens the page, at Waiting, from the
+/// WhatsApp tile in Settings and the WhatsApp card on the PC tab (they had a button per section, a second step):
 ///   Waiting  the replies Jarvis has ready (Send, Skip) and the scheduled sends (Cancel);
 ///   Groups   watching, "check now", each group's mode and how much Jarvis takes part (D336), under its community;
 ///   Rules    the limits for replies sent by themselves, the always-ask topics and a rule for each person;
@@ -32,38 +33,58 @@ const _sections = [
   Choice(WaSection.rules, 'Rules', AppIcons.tune), Choice(WaSection.sent, 'Sent', AppIcons.clock),
 ];
 
-/// Open the WhatsApp page on top of the current screen, at one section.
-void openWhatsAppPage(BuildContext context, SettingsData d, PcLink? link, [WaSection at = WaSection.waiting]) {
+/// Open the WhatsApp page on top of the current screen (at Waiting).
+void openWhatsAppPage(BuildContext context, SettingsData d, PcLink? link) {
   hideBubble(); // the last screen's note doesn't follow you
-  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => WhatsAppPage(data: d, link: link, at: at)));
+  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => WhatsAppPage(data: d, link: link)));
 }
 
-/// The four sections as buttons, each opening the page there in one tap (the PC tab's card and Settings).
-class WhatsAppShortcuts extends StatelessWidget {
-  const WhatsAppShortcuts(this.d, {super.key, this.link});
+/// WhatsApp in one line, for its Settings tile and the PC tab's card: "Watching · 4 groups · 3 waiting".
+String whatsAppSummary(SettingsData d) {
+  final groups = (d.whatsapp['groups'] as List?)?.length ?? 0;
+  final watching = (d.whatsapp['periodic'] as Map?)?['enabled'] == true;
+  return '${watching ? 'Watching' : 'Not watching'} · $groups ${groups == 1 ? 'group' : 'groups'}'
+      '${d.waiting > 0 ? ' · ${d.waiting} waiting' : ''}';
+}
+
+/// The PC tab's WhatsApp card: the same row as its Settings tile, opening the page in one tap (D342). The data is
+/// read once when the card first appears (Settings may not have been opened yet), so the line has its numbers.
+class WhatsAppCard extends StatefulWidget {
+  const WhatsAppCard(this.d, {super.key, this.link});
   final SettingsData d;
   final PcLink? link;
 
   @override
-  Widget build(BuildContext context) => Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final s in _sections)
-          PressButton(label: s.label, icon: s.icon, height: 38, onTap: () => openWhatsAppPage(context, d, link, s.value)),
-      ]);
+  State<WhatsAppCard> createState() => _WhatsAppCardState();
 }
 
-/// The page: loads Settings' WhatsApp data (once) and shows the section chosen at the top.
+class _WhatsAppCardState extends State<WhatsAppCard> {
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.d.loaded) widget.d.load();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: widget.d,
+      builder: (context, _) => SectionTile(icon: AppIcons.chat, title: 'WhatsApp',
+          summary: widget.d.loaded ? whatsAppSummary(widget.d) : '…',
+          onTap: () => openWhatsAppPage(context, widget.d, widget.link)));
+}
+
+/// The page: loads Settings' WhatsApp data (once) and shows the section chosen at the top, Waiting first.
 class WhatsAppPage extends StatefulWidget {
-  const WhatsAppPage({super.key, required this.data, this.link, this.at = WaSection.waiting});
+  const WhatsAppPage({super.key, required this.data, this.link});
   final SettingsData data;
   final PcLink? link;
-  final WaSection at;
 
   @override
   State<WhatsAppPage> createState() => _WhatsAppPageState();
 }
 
 class _WhatsAppPageState extends State<WhatsAppPage> {
-  late WaSection _on = widget.at;
+  WaSection _on = WaSection.waiting;
 
   @override
   void initState() {
@@ -123,6 +144,7 @@ class _WaitingAndLaterState extends State<WaitingAndLater> {
     }
 
     final waiting = await read('whatsapp_waiting'), later = await read('whatsapp_later');
+    widget.d.setWaiting(waiting.length); // the count on the WhatsApp tile and the PC card follows the list
     if (!mounted) return;
     setState(() {
       _waiting = waiting;

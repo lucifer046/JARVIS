@@ -5,6 +5,11 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 
 ## [Unreleased]
 
+### Changed
+- **The web UI's top bar stays still**: what you say and what Jarvis says now show inside the search bar, newest
+  words on the right, instead of beside Jarvis's state, where they made the search bar shrink and grow. The search
+  bar and the state keep one size.
+
 ## [0.1.49] - 2026-12-21
 
 ### Added
