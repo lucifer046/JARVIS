@@ -172,7 +172,8 @@ def test_failed_action_and_unknown_kind():
     assert failed.status == "failed" and "exit code" in failed.message
     # D334: a read that ends with an error code still says what it printed (grep finding nothing isn't a failure)
     looked = run(g.submit(Action("shell.run", {"command": "ls /definitely/not/here"}, "cli")))
-    assert looked.status == "done" and "exit code 2" in looked.message and "No such file" in looked.message
+    # F527: the code is ls's own (2 from GNU ls on Linux, 1 from a Mac's ls): any error code says it
+    assert looked.status == "done" and "(exit code " in looked.message and "No such file" in looked.message
     assert unknown.status == "denied"
 
 
