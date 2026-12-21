@@ -24,6 +24,7 @@ import 'signer.dart';
 import 'state.dart';
 import 'theme.dart';
 import 'updates.dart';
+import 'whatsapp_page.dart';
 import 'widgets.dart';
 import 'icons.dart';
 
@@ -47,11 +48,19 @@ class SettingsData extends ChangeNotifier {
   List<String> vocab = []; // names Jarvis must hear right
   Map<String, dynamic> whatsapp = {}; // community, groups and modes, watching, limits
   List<Map<String, dynamic>> sent = []; // WhatsApp messages sent today
+  int waiting = 0; // WhatsApp replies Jarvis has ready for you (D342: shown on the WhatsApp tile and the PC card)
   bool handsFree = false;
   bool loaded = false;
   // "Saved", or what went wrong ("Fingerprint cancelled: nothing was approved."): shown in the note bubble above
   // the bottom edge, which hides by itself (F173; it used to be plain text at the very bottom of the screen)
   final notice = ValueNotifier<Notice?>(null);
+
+  /// The number of WhatsApp replies waiting, as the WhatsApp page last read it (the tile and the card show it).
+  void setWaiting(int count) {
+    if (count == waiting) return;
+    waiting = count;
+    notifyListeners();
+  }
 
   /// One setting's value (null when the PC hasn't said).
   Object? operator [](String key) => values[key];
@@ -70,6 +79,7 @@ class SettingsData extends ChangeNotifier {
     await _part(() async => handsFree = await post('handsfree') == 'on');
     await _part(() async => whatsapp = await post('whatsapp') as Map<String, dynamic>);
     await _part(() async => sent = [for (final s in await post('whatsapp_sent') as List) s as Map<String, dynamic>]);
+    await _part(() async => waiting = (await post('whatsapp_waiting') as List).length);
     loaded = true;
     notifyListeners();
   }
@@ -172,13 +182,15 @@ String _cap(Object? v) => v == null || '$v'.isEmpty ? '' : '${'$v'[0].toUpperCas
 
 // ---------- the list of sections ----------
 
-/// One section of Settings: its icon, name, a one-line summary from the data, and the screen it opens.
+/// One section of Settings: its icon, name, a one-line summary from the data, and the screen it opens: [body] in a
+/// Settings screen, or a page of its own that [open] shows (WhatsApp, D342: one tap to the whole page).
 class Section {
-  const Section(this.icon, this.title, this.summary, this.body);
+  const Section(this.icon, this.title, this.summary, this.body, {this.open});
   final IconData icon;
   final String title;
   final String Function(SettingsData d) summary;
-  final Widget Function(SettingsData d) body;
+  final Widget Function(SettingsData d)? body;
+  final void Function(BuildContext context, SettingsData d)? open;
 }
 
 /// The sections under their headings (D184; regrouped in D277). One rule decides where a setting goes: a section holds
@@ -230,11 +242,9 @@ List<(String, List<Section>)> sections(PcLink? link, Future<void> Function()? on
         }, (d) => SpeakingUpSection(d)),
       ]),
       ('Connected', [
-        Section(AppIcons.chat, 'WhatsApp', (d) {
-          final groups = (d.whatsapp['groups'] as List?)?.length ?? 0;
-          final watching = (d.whatsapp['periodic'] as Map?)?['enabled'] == true;
-          return '${watching ? 'Watching' : 'Not watching'} · $groups ${groups == 1 ? 'group' : 'groups'}';
-        }, (d) => WhatsAppLink(d, link: link)),
+        // D342: the tile opens the whole WhatsApp page (it opened four more buttons first)
+        Section(AppIcons.chat, 'WhatsApp', whatsAppSummary, null,
+            open: (context, d) => openWhatsAppPage(context, d, link)),
         Section(AppIcons.hand, 'Hand gestures',
             (d) => d['gesture.enabled'] == true ? 'On · camera ${d['gesture.camera_index'] ?? 0}' : 'Off',
             (d) => HandGesturesSection(d)),
@@ -293,30 +303,17 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             for (final s in items) Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
+              child: SectionTile(
+                icon: s.icon, title: s.title,
+                summary: widget.data.loaded ? s.summary(widget.data) : '…',
                 onTap: () {
+                  if (s.open != null) return s.open!(context, widget.data);
                   hideBubble(); // F167: the last screen's note doesn't follow you
                   Navigator.of(context).push(MaterialPageRoute<void>(
                       builder: (_) => SettingsScreen(title: s.title, data: widget.data, link: widget.link,
                           child: ListenableBuilder(
-                          listenable: widget.data, builder: (context, _) => s.body(widget.data)))));
+                          listenable: widget.data, builder: (context, _) => s.body!(widget.data)))));
                 },
-                child: Surface(
-                  kind: Kind.card,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                  child: Row(children: [
-                    Icon(s.icon, size: 22, color: look.ink2),
-                    const SizedBox(width: 14),
-                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(named(s.title), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: look.ink)),
-                      const SizedBox(height: 2),
-                      Text(widget.data.loaded ? named(s.summary(widget.data)) : '…', overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 13, color: look.ink3)),
-                    ])),
-                    Icon(AppIcons.right, color: look.ink3),
-                  ]),
-                ),
               ),
             ),
           ],

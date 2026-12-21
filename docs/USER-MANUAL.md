@@ -46,8 +46,8 @@ Setting up Jarvis takes about 20 minutes. Do the steps in this order; each one e
 Jarvis runs on **Arch Linux** (Omarchy with Hyprland), the steps below, and in beta on **macOS 13 or newer**: there
 install [Homebrew](https://brew.sh), then the same one command (step 3) installs every tool, Claude Code, Jarvis
 and its menu-bar app; the wizard opens the two permissions it needs (Accessibility, Screen Recording). The talk key
-on a Mac is **Cmd+Option+Z** (Super is Cmd+Option there). The full Mac guide: the README's
-[macOS beta](../README.md#macos-beta).
+on a Mac is **Cmd+Option+Z** (Super is Cmd+Option there). The full Mac guide:
+[On a Mac (beta)](#on-a-mac-beta) below.
 
 | Step | What | Needed for |
 |---|---|---|
@@ -251,6 +251,40 @@ Good to know:
 | **Screen sharing** | *"set up screen sharing"* once, so Jarvis answers the screen picker itself |
 | **Speaking up by itself** | Settings → Day → Looking after you by itself: On |
 | **Phone notifications (ntfy)** | install ntfy on the phone, subscribe to a private topic, put it in You → API keys |
+
+### On a Mac (beta)
+
+Jarvis runs on a Mac through its own menu-bar app, with the same hover bot, voice and web UI as on Linux. It is newer
+there than on Arch, so please [report](https://github.com/lucifer046/JARVIS/issues) anything that goes wrong.
+
+**You need:** macOS 13 or newer (Apple silicon or Intel), a microphone and internet, [Homebrew](https://brew.sh), a
+Claude account on a paid plan, the two keys of step 2, Google Chrome for the browser and WhatsApp.
+
+1. **Homebrew** (skip if you have it; it asks for your password and installs Apple's Command Line Tools too):
+   `/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"`.
+   **Check:** `brew --version` prints a version.
+2. **Install Jarvis** with the same one command as on Linux (step 3). It installs every tool Jarvis uses with
+   Homebrew (`qrencode` for the phone's pairing code among them), Claude Code with npm when it is missing, Jarvis in
+   `~/.local/share/jarvis`, the **Jarvis app** in `~/Applications` and a `jarvis` command; then it starts the
+   wizard. macOS asks for your login password once (to trust Jarvis's own signing certificate) and may ask whether
+   codesign may use its key: click **Always Allow**. If Apple's Command Line Tools are missing, their installer
+   opens: run the command again when it finishes. To type `jarvis` anywhere:
+   `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`, then open a new Terminal.
+3. **The wizard and two permissions:** the Claude sign-in (only if needed), your two keys and a microphone test, then
+   it opens **Accessibility** and **Screen Recording** in System Settings in turn: switch **Jarvis** on in each (add
+   it with **+** if it isn't listed); it restarts Jarvis for you. The microphone is asked the first time you talk.
+   **Check:** `jarvis doctor` shows both with a tick.
+4. **Talk:** Jarvis is a round icon in the menu bar and a character at the bottom right: click it to talk, drag it
+   anywhere. Or press **Cmd+Option+Z**, speak, and press it again. It starts at every login (untick "Start at login"
+   in its menu to stop that). **Check:** the menu says *Jarvis: idle*, and *"what time is it"* gets a spoken answer.
+5. **The browser, WhatsApp and the phone:** the same as on Linux, steps 5 to 7 (Chrome from
+   [google.com/chrome](https://www.google.com/chrome/); Tailscale, optional, from the Mac App Store). When you ask
+   Jarvis to start or type into Claude Code, macOS asks once whether Jarvis may control **Terminal**: allow it.
+
+**If something is off on the Mac:** slow speech with pauses means Low Power Mode is on (System Settings → Battery);
+*"Open Browser Use isn't installed there"* means the Chrome profile Jarvis uses has no extension (`jarvis doctor`
+names the profiles that have it); *"qrencode isn't installed"*: `brew install qrencode`. Developers testing the Mac
+parts by hand: `usertests/macos.py`.
 
 ### Starting and stopping
 
@@ -717,7 +751,7 @@ send. A reply you send or skip there is not offered again when you answer by voi
 you opened the list, Jarvis refuses with *"The waiting replies changed"* and sends nothing: open the list again. The
 phone has the same two lists in the *Waiting* section of its WhatsApp page. The page has four sections, *Waiting*,
 *Groups* (watching, each group's mode and how much Jarvis takes part), *Rules* (limits and people) and *Sent*, and
-the PC tab and Settings, WhatsApp have a button for each, so every section is one tap away. Reading needs nothing;
+one tap on WhatsApp in Settings or on the PC tab opens it at *Waiting* (the row also says how many replies wait). Reading needs nothing;
 *Send*, *Skip*, *Cancel* and every change ask for your fingerprint, which is also the yes to the gate's question, so
 there is no second prompt.
 
@@ -1116,7 +1150,8 @@ Every page is in the sidebar on the left, in three groups. A section with severa
 | | **Your day** | the work limit, speaking up, briefing and wrap-up |
 | | **You** | **Profile & look** (name, gender, desktop character, colours) · **API keys** · **About & updates** |
 
-- **Top bar:** Jarvis's state and live words, the **search bar**, the **palette** switch (Cyan, Bamboo, Ember, Ice), **Stop**,
+- **Top bar:** Jarvis's state, the **search bar** (while you or Jarvis speak it shows the live words, newest on the
+  right, at the same size, so nothing in the bar moves), the **palette** switch (Cyan, Bamboo, Ember, Ice), **Stop**,
   **Undo**, **Modes** (Text only, Standby, Hands-free, Gestures) and **Talk**. **Install update** appears here when an
   update is ready.
 - **Check for updates** at the bottom of the sidebar (it becomes **Install**): see [15. Updates](#15-updates).
@@ -1250,6 +1285,7 @@ the safety gate stay on the laptop.
 | Super+Z does nothing | Is Jarvis running? The character is grey and asleep when it isn't: the bar panel's **Turn on**, or `systemctl --user restart jarvis`. Re-add the keys: `python setup.py --desktop`. |
 | A key shows **not working** (You → API keys) | Its service refused it (the reason is under it). Make a new key on that service's site, paste it and press **Test**. Until then Jarvis stops asking that service for half an hour at a time. |
 | A WhatsApp reply isn't what you meant | Say what's wrong before the yes: *"no, don't send this"*, *"make it shorter"*, *"say ma'am"*, *"just reframe what I said"*. What Jarvis reads out is exactly what it sends; nothing goes before your yes (or, at "free", before the countdown ends: say *"stop"*). |
+| It heard nothing | Check the two keys (You → API keys) and the microphone (`jarvis first-run` repeats the mic test). |
 | It hears me wrong | Speak right after the key; add names to your list; say *"no, I said …"*. Check the mic: `python usertests/stt.py`. |
 | "Speech is unavailable: no internet." | Both speech engines are online. Typing still works: the web UI, the phone, or `python run.py ctl ask "…"`. |
 | "I can't answer that right now: …" | It says why (Claude not installed, signed out, or a usage limit). Jarvis → Brain → *Who can answer now*. Rules and shortcuts keep working. |
@@ -1259,6 +1295,8 @@ the safety gate stay on the laptop.
 | Groups "can't be found", or a check reads only a few messages, while WhatsApp is on another workspace | Hyprland stops drawing a window you can't see, so WhatsApp loads no search results or older messages. Keep that window drawn: add `o.window("^chrome-web\\.whatsapp\\.com.*", { render_unfocused = true })` to `~/.config/hypr/hyprland.lua`; `hyprctl configerrors` should print nothing. |
 | WhatsApp says "not connected" | Is WhatsApp Web open in Chrome, in the profile with Jarvis's extension? Browser setup → WhatsApp lists what is missing; `python usertests/whatsapp.py --health` checks it. |
 | Screen sharing gets stuck | `python run.py share trace` shows where; *"set up screen sharing"* once if you haven't. |
+| **Load unpacked** opens no window | `jarvis doctor`: its file picker line says what is missing. Dragging the folder onto the extensions page works too. |
+| A WhatsApp check says it couldn't read one group | The other groups were still read. If it keeps happening, `python usertests/whatsapp.py --probe-search N` (N = the group's number in `--chats`) shows how WhatsApp's search draws it, as counts only. |
 | WhatsApp doesn't answer | `python usertests/whatsapp.py --health`. |
 | "WhatsApp can't reach Jarvis: its link with Chrome isn't set up" | Usual right after a fresh install. Settings → WhatsApp → Setup → **Let Chrome talk to Jarvis** (or `python setup.py --whatsapp`), then reload the WhatsApp tab. |
 | Clicks fail: "I can't use /dev/uinput (no permission)" | The message says the fix. After a fresh install: log out and back in once. Otherwise run `install.sh` again: its rule lets the person at the screen click at once. `jarvis doctor` shows the same line. |

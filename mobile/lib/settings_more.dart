@@ -1,34 +1,15 @@
-/// The bigger Settings sections (v1.32 part 1, D175): WhatsApp and Advanced.
-///
-/// WhatsApp is only a set of shortcuts here (D339): one button per section of its page (whatsapp_page.dart), the
-/// same as on the PC tab, so each section is one tap away. Advanced: every other
-/// setting, drawn from the PC's schema (kind, choices, range, help), grouped by section; a protected one is read-only.
+/// The bigger Settings section (v1.32 part 1, D175): Advanced, every setting drawn from the PC's schema (kind,
+/// choices, range, help), grouped by section; a protected one is read-only. (WhatsApp was here too; since D342 its
+/// Settings tile opens its own page, whatsapp_page.dart.)
 library;
 
 import 'package:material_ui/material_ui.dart';
 
 import 'controls.dart';
 import 'icons.dart';
-import 'pc.dart';
 import 'settings.dart';
 import 'state.dart';
 import 'theme.dart';
-import 'whatsapp_page.dart';
-
-// ---------- WhatsApp ----------
-
-/// The WhatsApp section of Settings: a button for each section of the WhatsApp page.
-class WhatsAppLink extends StatelessWidget {
-  const WhatsAppLink(this.d, {super.key, this.link});
-  final SettingsData d;
-  final PcLink? link; // the offline banner on the page
-
-  @override
-  Widget build(BuildContext context) => Group('WhatsApp', [
-        Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: WhatsAppShortcuts(d, link: link)),
-      ]);
-}
-
 
 // ---------- Advanced ----------
 

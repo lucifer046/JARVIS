@@ -4,7 +4,7 @@
 ///
 /// D207, top to bottom: Your PC (the meter panel and the mini player, pc_cards.dart), Your day (Today | Week in one
 /// card, day_cards.dart: work and study against the work limit, v1.35, D206), the coding agents while one runs
-/// (v1.34), WhatsApp (a button to its page, v1.46 part 13) and Screen and power (the last screenshot, New, Lock, Sleep, No-lock). The cards ask the PC when the tab appears and then now and then, but only while this
+/// (v1.34), WhatsApp (one row that opens its page, v1.46 part 13, D342) and Screen and power (the last screenshot, New, Lock, Sleep, No-lock). The cards ask the PC when the tab appears and then now and then, but only while this
 /// tab is the one shown (TickerMode, set by home.dart's _Shown) and the app is in front: never in the background
 /// (battery). The agents card asks every 10 s (an agent finishes sooner than a battery drains) and shows only when
 /// an agent runs; tapping one reads what it said last (agent.read through the PC's gate, like saying it).
@@ -57,11 +57,10 @@ class PcPage extends StatelessWidget {
       // only while an agent runs: it takes no room otherwise
       AgentsCard(key: const ValueKey('agents'), fetch: () => link.post('agents'),
           read: (key) => link.post('do', {'kind': 'agent.read', 'args': {'key': key}})),
-      // D339: each section of the WhatsApp page one tap away (it was one Open button, then a long page)
+      // D342: one tap opens the WhatsApp page (it was a button for each of its sections), the same row as in Settings
       if (settings != null) ...[
         const CardTitle('WhatsApp'),
-        Surface(kind: Kind.card, padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            child: WhatsAppShortcuts(settings!, link: link)),
+        WhatsAppCard(settings!, link: link),
       ],
       const CardTitle('Screen and power'),
       // the same words as saying them (the quick buttons send these too); a screenshot opens full screen (D177)

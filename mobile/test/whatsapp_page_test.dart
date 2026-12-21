@@ -1,13 +1,13 @@
-/// Tests for the phone's WhatsApp page (v1.46 part 13, D314; D339's sections): Waiting and Later, signed Send / Skip /
-/// Cancel, the shortcuts from Settings, one section at a time, groups with how much Jarvis takes part, limits, people.
+/// Tests for the phone's WhatsApp page (v1.46 part 13, D314; D339's sections): Waiting and Later, signed Send /
+/// Skip / Cancel, one tap from Settings and the PC tab (D342), one section at a time, groups with how much Jarvis
+/// takes part, limits, people.
 /// A fake PC and a fake fingerprint (the helpers of settings_test.dart); nothing talks to a real PC.
 library;
 
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jarvis_phone/settings.dart' show SwitchRow;
-import 'package:jarvis_phone/settings_more.dart';
+import 'package:jarvis_phone/settings.dart' show SettingsPage, SwitchRow;
 import 'package:jarvis_phone/whatsapp_page.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -35,7 +35,7 @@ void main() {
     expect(find.text('Send'), findsNWidgets(2));
     expect(find.text('9:00 tomorrow'), findsOneWidget);
     expect(find.text('We start at 6'), findsOneWidget);
-    expect(pc.calls.where((c) => c.$1 == 'whatsapp_waiting' || c.$1 == 'whatsapp_later').length, 2); // plain reads
+    expect(pc.calls.where((c) => c.$1 == 'whatsapp_waiting' || c.$1 == 'whatsapp_later').length, 3); // plain reads (one more by Settings' load: the count, D342)
   });
 
   testWidgets('Send and Skip are signed with the place and the words of the reply, never sent plainly', (tester) async {
@@ -58,7 +58,7 @@ void main() {
       'args': {'index': 0, 'message_id': 'm1', 'group': 'Core Team', 'reply': 'At 5.'},
     });
     expect(pc.calls.where((c) => c.$1 == 'whatsapp_send_draft' || c.$1 == 'whatsapp_skip_draft'), isEmpty);
-    expect(pc.calls.where((c) => c.$1 == 'whatsapp_waiting').length, 3); // the list is read again after each change
+    expect(pc.calls.where((c) => c.$1 == 'whatsapp_waiting').length, 4); // read on load (the count), then again after each change
     await tester.pump(const Duration(seconds: 7)); // the note's timer runs out
   });
 
@@ -85,14 +85,27 @@ void main() {
     expect(find.text('Nothing scheduled.'), findsOneWidget);
   });
 
-  testWidgets("Settings' WhatsApp section opens each section of the page in one tap", (tester) async {
+  testWidgets("Settings' WhatsApp tile opens the whole page in one tap, and says how many wait", (tester) async {
     final d = await loaded(withLists());
-    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppLink(d)]))));
-    expect(find.text('Auto'), findsNothing); // the groups are not here any more
-    await tester.tap(find.text('Groups'));
+    await tester.pumpWidget(inApp(SettingsPage(data: d)));
     await tester.pumpAndSettle();
-    expect(find.text('Watch my groups'), findsOneWidget); // straight to Groups (D339)
-    expect(find.text('Later'), findsNothing); // one section at a time
+    await tester.ensureVisible(find.text('WhatsApp'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2 waiting'), findsOneWidget); // D342: the tile counts the replies ready
+    await tester.tap(find.text('WhatsApp'));
+    await tester.pumpAndSettle();
+    expect(find.text('Asha asked: When do we start?'), findsOneWidget); // straight to Waiting: no second step
+    expect(find.text('Rules'), findsOneWidget); // the switch to the other sections is at the top
+  });
+
+  testWidgets("the PC tab's WhatsApp card is the same row and opens the page in one tap", (tester) async {
+    final d = await loaded(withLists());
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppCard(d)]))));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2 waiting'), findsOneWidget);
+    await tester.tap(find.text('WhatsApp'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tonight.'), findsOneWidget);
   });
 
   testWidgets('the page shows one section at a time, switched at the top', (tester) async {

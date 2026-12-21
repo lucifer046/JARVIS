@@ -3,7 +3,8 @@
              opens under itself while it is open (Talk → Chat, History, Speed), one with a single page is the page.
              A lit bar marks where you are; Safety shows how many questions wait. At the bottom: Check for updates and Search (Ctrl+K); the search is in the top bar too (v1.39).
              Each thing has one home: a feature's setup sits beside it (Browser → Setup, WhatsApp → Setup).
-       Top: only Jarvis's state with its live words, and the controls: the palette switch (Cyan, Bamboo, Ember, Ice),
+       Top: Jarvis's state, the search field, which shows the live words while you or Jarvis speak (D341: nothing in the
+            bar changes size), and the controls: the palette switch (Cyan, Bamboo, Ember, Ice),
             Stop, Undo, Modes (the switches), Talk and the clock. A light line under the bar moves with the voice.
        Footer: at the end of every page, after its content (D259: it was fixed to the window and faded the content
                scrolling under it): where you are, uptime, version | reply speed, level, with corner marks. A short
@@ -126,6 +127,13 @@ const pageOf = (s) => lastIn[s.id] || s.views[0].id;
 // ---------- state, live words, the voice line ----------
 const live = computed(() => jarvis.status === "listening" ? jarvis.partial || "Listening…"
   : jarvis.status === "speaking" ? jarvis.caption : jarvis.status === "thinking" ? "Thinking…" : "");
+// D341: the live words are shown in the search field, which keeps one size; past this many characters the field
+// shows the newest words and fades the older ones out at its left edge
+const LIVE_FITS = 42;
+// the top bar's state words: short ones for the two long states (the full words are in its tooltip and the sidebar),
+// drawn on top of each other, so the label is as wide as the longest of them and never resizes
+const BAR_WORDS = { ...STATE_WORDS, confirm: "Asking", error: "Error" };
+const STATES = Object.keys(BAR_WORDS);
 const beam = computed(() => ({ "--beam": jarvis.status === "listening" || jarvis.status === "speaking"
   ? (0.25 + Math.min(jarvis.level, 1) * 0.75).toFixed(3) : jarvis.status === "idle" || jarvis.status === "off" ? 0 : 0.3 }));
 const talking = computed(() => jarvis.status === "listening");
@@ -291,11 +299,18 @@ onUnmounted(() => {
       <!-- ---------- the top bar: Jarvis's state and the controls (D255: no page tabs) ---------- -->
       <header class="topbar" :style="beam">
         <button class="btn menu" type="button" aria-label="Open the pages" @click="drawer = true"><Icon name="menu" :size="16" /></button>
-        <span class="state" :class="jarvis.status" :title="jarvis.reason || ''">
-          <span class="led"></span>{{ STATE_WORDS[jarvis.status] || jarvis.status }}<em v-if="live" class="ell">{{ live }}</em></span>
-        <!-- v1.39: the search, always in sight: pages, settings and switches by any words -->
-        <button class="tsearch" type="button" :aria-label="`Search pages and settings (${searchKey})`" @click="openJump">
-          <Icon name="search" :size="14" /><span class="ph">Search pages, settings…</span><kbd>{{ searchKey }}</kbd></button>
+        <span class="state" :class="jarvis.status" :title="[STATE_WORDS[jarvis.status], jarvis.reason].filter(Boolean).join(': ')">
+          <span class="led"></span>
+          <span class="words"><span v-for="s in STATES" :key="s" :class="{ now: s === jarvis.status }"
+                :aria-hidden="s !== jarvis.status">{{ BAR_WORDS[s] }}</span></span></span>
+        <!-- v1.39: the search, always in sight: pages, settings and switches by any words. D341: while you or Jarvis
+             speak it shows the live words instead of its placeholder, at the same size, so nothing in the bar moves -->
+        <button class="tsearch" :class="[{ live: !!live }, jarvis.status]" type="button"
+                :aria-label="`Search pages and settings (${searchKey})`" @click="openJump">
+          <Icon :name="jarvis.status === 'listening' ? 'mic' : jarvis.status === 'speaking' ? 'wave' : 'search'" :size="14" />
+          <span class="ph" :aria-hidden="!!live">Search pages, settings…</span>
+          <span class="said" :class="{ long: live.length > LIVE_FITS }" aria-hidden="true"><span>{{ live }}</span></span>
+          <kbd>{{ searchKey }}</kbd></button>
         <div class="tb-r">
           <button v-if="jarvis.updateWaiting" class="btn go" type="button" :title="$n(`Jarvis's code was updated: restart to use it`)"
                   @click="restartJarvis">{{ restartWords }}</button>
@@ -408,13 +423,28 @@ onUnmounted(() => {
 .jump { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border: 1px solid var(--line); background: var(--glass);
         color: var(--muted); font: 400 12px var(--mono); letter-spacing: 0.04em; }
 /* v1.39: the top bar's search: looks like a field, opens the search box; only the icon on a narrow screen */
-.tsearch { display: flex; align-items: center; gap: 8px; height: 34px; flex: 1; min-width: 0; max-width: 340px; padding: 0 10px;
+/* D341: one size whatever it shows (it never grows with the words; it may only shrink when the window is narrow) */
+.tsearch { position: relative; display: flex; align-items: center; gap: 8px; height: 34px; flex: 0 1 360px; min-width: 0; padding: 0 10px;
            border: 1px solid var(--line); background: var(--glass); color: var(--muted); cursor: pointer; font: inherit; font-size: 12.5px;
            transition: border-color var(--fast) var(--ease), color var(--fast) var(--ease); }
 .tsearch:hover { border-color: var(--signal-dim); color: var(--text); }
 .tsearch .ph { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tsearch kbd { font: 400 11px var(--mono); color: var(--muted); }
-@media (prefers-reduced-motion: reduce) { .tsearch { transition: none; } }
+/* the live words lie over the placeholder (absolute: they never change the field's size), which goes at once while
+   they fade in. The box runs right to left, so words that don't fit spill out on the left and the newest stay in
+   sight, while a short line still starts at the left (`safe flex-end`: the left end, unless it overflows); the
+   inner span is left to right, so the sentence itself reads normally */
+.tsearch .said { position: absolute; left: 32px; right: 10px; top: 0; bottom: 0; display: flex; align-items: center;
+                 justify-content: safe flex-end; overflow: hidden; direction: rtl; white-space: nowrap; font: 400 13.5px var(--sa); color: var(--second);
+                 opacity: 0; pointer-events: none; transition: opacity var(--fast) var(--ease); }
+.tsearch .said > span { flex: none; direction: ltr; unicode-bidi: isolate; }
+.tsearch .said.long { mask-image: linear-gradient(90deg, transparent, #000 36px); }
+.tsearch.live { border-color: var(--signal-dim); }
+.tsearch.live .said { opacity: 1; }
+.tsearch.live .ph, .tsearch.live kbd { opacity: 0; }
+.tsearch.listening .said { color: var(--text); }  /* your words */
+.tsearch.listening :deep(svg), .tsearch.speaking :deep(svg) { color: var(--signal-hi); }
+@media (prefers-reduced-motion: reduce) { .tsearch, .tsearch .said { transition: none; } }
 .jump kbd { margin-left: auto; font: 400 11px var(--mono); color: var(--muted); }
 .jump:hover { border-color: var(--signal-dim); color: var(--text); }
 /* ---------- top bar ---------- */
@@ -425,7 +455,10 @@ onUnmounted(() => {
           border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--void) 86%, transparent); backdrop-filter: blur(6px); }
 .menu { display: none; }
 .state { display: inline-flex; align-items: center; gap: 7px; flex: none; white-space: nowrap; font: 600 12px var(--ch); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.state em { font: 400 14px var(--sa); letter-spacing: 0; text-transform: none; color: var(--second); font-style: normal; max-width: 420px; }
+/* the state words share one grid cell: the label is as wide as the longest word, whichever is shown (D341) */
+.state .words { display: inline-grid; }
+.state .words > span { grid-area: 1 / 1; visibility: hidden; }
+.state .words > span.now { visibility: visible; }
 .state.listening .led { background: var(--signal-hi); box-shadow: 0 0 10px var(--signal-hi); }
 .state.confirm .led, .state.error .led { background: var(--warn); box-shadow: 0 0 10px var(--warn); }
 .state.off .led { background: var(--muted); box-shadow: none; }
@@ -479,7 +512,7 @@ onUnmounted(() => {
 .fl, .fr { display: flex; gap: 18px; flex-wrap: wrap; }
 /* ---------- narrower screens ---------- */
 @media (max-width: 1500px) { .themes .lbl { display: none; } }
-@media (max-width: 1360px) { .themes, .state em { display: none; } }
+@media (max-width: 1360px) { .themes { display: none; } }
 @media (max-width: 1099px) {
   .app { grid-template-columns: minmax(0, 1fr); }
   .side { position: fixed; left: 0; top: 0; width: min(280px, 85vw); translate: -100% 0; transition: translate 0.3s var(--arrive); background: var(--void); z-index: 40; }
@@ -489,7 +522,7 @@ onUnmounted(() => {
 @media (max-width: 760px) {
   .wide, .clk, .fr { display: none; }
   .tsearch { flex: none; width: 34px; padding: 0; justify-content: center; }  /* the icon alone on a phone */
-  .tsearch .ph, .tsearch kbd { display: none; }
+  .tsearch .ph, .tsearch kbd, .tsearch .said { display: none; }
   .topbar { padding: 0 12px; gap: 8px; }
   .view { padding: 14px 12px 32px; }
   .modes { right: 8px; left: 8px; width: auto; }

@@ -8,13 +8,21 @@ to people and AI tools alike.
 ```bash
 git clone https://github.com/lucifer046/JARVIS.git && cd JARVIS
 python setup.py             # libraries, browser control, ~/.jarvis, models, the web UI, the git hooks
+python setup.py --desktop   # once: keyboard shortcuts, the bar panel, "Jarvis" in the app launcher
+python run.py               # start Jarvis (on a fresh clone it runs setup first)
 python run.py doctor        # check the machine
+python run.py ui            # open the web UI, logged in
+python run.py ctl watch     # every event live, in another terminal
 ```
+
+Optional: `python setup.py --gesture` (hand gestures), `--voice phonon|supertonic|auto` (the voice model),
+`--service` (start at login), `--whatsapp` (let Chrome talk to Jarvis).
 
 Python 3.13 and 3.14 must both work. Everything Jarvis saves goes in `~/.jarvis/`, never in the project folder.
 
 No Omarchy computer at hand? The container image has Jarvis installed in a clean Arch Linux, for the tests and the
-commands: `podman run --rm ghcr.io/lucifer046/jarvis uv run pytest -q`.
+commands: `podman run --rm ghcr.io/lucifer046/jarvis uv run pytest -q` (Docker works the same way; the image is built
+from [Containerfile](Containerfile)). A container has no microphone or desktop, so it isn't a working assistant.
 
 ## Before you open a pull request
 
@@ -28,6 +36,16 @@ commands: `podman run --rm ghcr.io/lucifer046/jarvis uv run pytest -q`.
    commit messages; use made-up examples. The privacy check (`privacy_check.py`) runs before every commit and push.
 8. **Design changes** get a numbered entry in [docs/overview/decisions.md](docs/overview/decisions.md), and the docs
    they affect are updated in the same change.
+
+## Shipping a release
+
+A push to `main` updates nobody: installs and the phone app update only to a **published release**. Raise the
+version in `jarvis/__init__.py` and `mobile/pubspec.yaml`, tag it on `main` (`v0.1.N`), publish the release with
+`jarvis-android-arm64.apk` and its SHA-256 attached, and push the container image (`ghcr.io/lucifer046/jarvis`, the
+version and `latest` tags). Every install sees it within 6 hours. Build the APK with
+`python usertests/phone_app.py --build`: it stops unless the APK is signed with the release key
+(`mobile/release-cert.sha256`), because Android updates an app only with the same key. The full checklist is in
+AGENTS.md, section 7c.
 
 ## Branches
 

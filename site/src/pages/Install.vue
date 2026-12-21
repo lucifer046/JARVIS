@@ -140,7 +140,7 @@ sudo ufw allow in on tailscale0 to any port 8766 proto tcp        # Tailscale</c
   </ol>
 </section>
 
-<!-- ---------- macOS beta (v1.45; the README's "macOS beta" part, keep the two in step) ---------- -->
+<!-- ---------- macOS beta (v1.45; the user manual's "On a Mac (beta)" part, keep the two in step) ---------- -->
 <section class="block" id="macos">
   <p class="eyebrow">macOS · beta</p>
   <h2>Jarvis on a Mac.</h2>

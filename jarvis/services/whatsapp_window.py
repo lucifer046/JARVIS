@@ -8,7 +8,7 @@
 An open WhatsApp window is never moved or brought forward: that switched the owner's workspace once (F131).
 Split from services/whatsapp.py (the checks), which uses open_app and reopen_if_closed. Reading WhatsApp in a window
 you can't see works, with one limit (F130, F482): nothing is drawn there, so WhatsApp loads no search results or
-older messages. On Hyprland a `render_unfocused` window rule for this window keeps it drawn (README troubleshooting).
+older messages. On Hyprland a `render_unfocused` window rule for this window keeps it drawn (user manual §18).
 """
 
 import asyncio
