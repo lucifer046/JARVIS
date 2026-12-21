@@ -10,6 +10,8 @@ under `## [Unreleased]`, which becomes the release's version when it is publishe
 
 ## [Unreleased]
 
+## [0.1.50] - 2026-12-21
+
 ### Changed
 - **WhatsApp opens in one tap**: tapping WhatsApp in Settings, or its card on the PC tab, opens the whole WhatsApp
   page straight away, at Waiting, with Groups, Rules and Sent one tap away at the top. Before, it first showed four
