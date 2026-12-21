@@ -323,6 +323,7 @@ def test_a_message_keeps_its_start_without_the_website_line():
 
 # ---------- v1.48: facts instead of scripts (F510, F511) ----------
 
+@pytest.mark.linux_only  # F527: the memory line is read from /proc/meminfo, which a Mac has not
 def test_the_report_says_memory_swap_and_the_heaviest_apps(monkeypatch):
     """F510: the mind saw no memory at all when the Claude app was killed at 03:06. Each app's processes are added
     up (F506: one Chrome tab's 4.7 % was named, not Chrome's quarter of the memory)."""

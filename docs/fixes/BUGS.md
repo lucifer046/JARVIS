@@ -6,6 +6,17 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM CI 2026-12-21 (the 0.1.49 merge; F527)
+
+### F527 — The Mac test run failed 6 tests of the terminal and the memory report · fixed 2026-12-21
+- **Seen:** GitHub's macOS job for pull request #33 and for main: 6 failed ("…/home: no such program or file", and
+  an empty memory line). The Linux jobs were not affected by it.
+- **Cause:** on a Mac every test gets a home folder of its own that was never created; the terminal (D334) runs its
+  commands in the home folder, so each one failed before it started. The memory line reads Linux's /proc/meminfo.
+- **Fix:** the test's home folder is created (tests/conftest.py); the memory-line test is Linux-only. No change to
+  Jarvis itself. (`test_mic_in_use_ignores_jarvis` failed once on main's Mac run and passed on the pull request's:
+  not caused by this release; watched.) **Test:** reproduced here with a missing HOME, then passing.
+
 ## FROM THE OWNER AND THE LOG 2026-12-21 19:08 (replying in a Meet call's chat; F526)
 
 ### F526 — Replies in a Meet chat were weak and were not sent until asked twice · fixed 2026-12-21
