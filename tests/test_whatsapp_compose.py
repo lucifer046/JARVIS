@@ -1,5 +1,6 @@
 """Replies Jarvis writes for you (v1.19, D108): "send something funny", "you decide", and Claude's style; plus
 two live fixes from 2026-11-17 ("Let's skip" taken as a reply; a spoken yes racing the screen's yes).
+D335: what the owner's words mean (the reply, a rewrite, "write one", "don't send") is Claude's call, not a word list.
 Also D298: replies written the way you type (your own messages, the style card) in the message's language, or the
 one you name ("in English", "in Hindi").
 
@@ -23,7 +24,7 @@ from jarvis.services import (
     whatsapp_reply,
 )
 from jarvis.whatsapp import community
-from tests.test_whatsapp_reply import EVENTS, run
+from tests.test_whatsapp_reply import EVENTS, UNDERSTANDING, run
 
 CONTEXT = ["Asha: can I share the screenshot of the chat?", "Ravi: sure", "ME: on my way"]
 
@@ -42,12 +43,15 @@ def fresh_state():
     wa_actions.SENT.clear()
 
 
-def haiku_writes(monkeypatch, answer: str) -> list:
-    """A fake Claude Haiku: records (system, text) of each request and answers `answer`."""
+def haiku_writes(monkeypatch, answer: str, meant: dict | None = None) -> list:
+    """A fake Claude: records (system, text) of each request and answers `answer`. The reply loop's understanding
+    request (D335) gets `meant` as JSON (default: send `answer`), like the real one."""
     asked = []
 
     async def ask_once(system, text, *_, **__):
         asked.append((system, text))
+        if UNDERSTANDING in system:
+            return json.dumps(meant or {"do": "send", "text": answer})
         return answer
 
     monkeypatch.setattr(orchestrator, "ask_once", ask_once)
@@ -61,22 +65,27 @@ def groups(name: str = EVENTS) -> list[dict]:
          "reason": "", "mentions_you": False, "text": "can I share the screenshot of the chat?"}]}]
 
 
-def test_only_a_whole_request_asks_jarvis_to_write():
-    asks = {"send something according to you": "contextual", "reply something funny": "funny",
-            "kuch funny bhejo": "funny", "you decide": "contextual", "make a joke": "funny",
-            "something witty please": "funny",
-            # live 2026-11-17: these were read back as the reply itself
-            "just frame something and send it by yourself": "contextual", "frame a reply": "contextual",
-            "write something funny and send it": "funny", "you handle it": "contextual"}
-    for said, style in asks.items():
-        assert whatsapp_compose.style_asked(said) == style, said
-    for reply in ("bring something to eat", "that joke was great", "it's up to you, Ravi",
-                  "something went wrong in the hall", "we start at 5", "make it 5 pm"):
-        assert whatsapp_compose.style_asked(reply) == "", reply  # these ARE replies: the owner's own words
+def test_a_request_to_write_it_is_claudes_call_and_compose_writes_it(monkeypatch):
+    """D335 (live 12-21): "frame something according to your self-identity" matched no word list and was read back
+    as the reply itself. Claude now hears the words with the question they answer, and its "write" goes to compose."""
+    asked = haiku_writes(monkeypatch, "Sure, go ahead.", {"do": "write", "style": "contextual", "wish": ""})
+
+    async def steps(conv, link):
+        whatsapp_reply.offer(groups())
+        await whatsapp_reply.handle(conv, "yes", "voice")
+        await whatsapp_reply.handle(conv, "just frame something according to your own self", "voice")
+        (understanding, heard), (writing, chat) = asked
+        assert UNDERSTANDING in understanding and "Shall I write a reply?" in heard
+        assert heard.endswith("just frame something according to your own self")
+        assert "Style asked: contextual" in writing and ">>> Asha:" in chat
+        assert conv.said[-1].startswith('Send "Sure, go ahead." to Events Team')  # never the owner's words
+
+    run(steps)
 
 
 def test_send_something_funny_writes_a_reply_from_the_chat_and_reads_it_back(monkeypatch):
-    asked = haiku_writes(monkeypatch, "Permission granted, the screenshot is now officially famous 😄")
+    asked = haiku_writes(monkeypatch, "Permission granted, the screenshot is now officially famous 😄",
+                         {"do": "write", "style": "funny"})
 
     async def steps(conv, link):
         whatsapp_reply.offer(groups())
@@ -101,7 +110,7 @@ def test_no_jokes_in_the_announcements_group(monkeypatch):
 
 
 def test_when_claude_cant_write_it_says_so_and_waits_for_your_words(monkeypatch):
-    async def down(system, text):
+    async def down(system, text, *_, **__):
         raise orchestrator.BrainError("Claude is resting")
 
     monkeypatch.setattr(orchestrator, "ask_once", down)
@@ -110,8 +119,25 @@ def test_when_claude_cant_write_it_says_so_and_waits_for_your_words(monkeypatch)
         whatsapp_reply.offer(groups())
         await whatsapp_reply.handle(conv, "yes", "voice")
         await whatsapp_reply.handle(conv, "you decide", "voice")
+        assert conv.said[-1].startswith("I couldn't think about that just now") and not conv.gate.pending
+        assert conv.said[-1].endswith("Say it again, or say skip.") and whatsapp_reply.STATE["stage"] == "reply"
+
+    run(steps)
+
+
+def test_when_claude_decides_but_cant_write_it_says_so(monkeypatch):
+    async def half(system, text, *_, **__):
+        if UNDERSTANDING in system:
+            return json.dumps({"do": "write", "style": "contextual"})
+        raise orchestrator.BrainError("Claude is resting")
+
+    monkeypatch.setattr(orchestrator, "ask_once", half)
+
+    async def steps(conv, link):
+        whatsapp_reply.offer(groups())
+        await whatsapp_reply.handle(conv, "yes", "voice")
+        await whatsapp_reply.handle(conv, "you decide", "voice")
         assert conv.said[-1].startswith("I couldn't write a reply just now") and not conv.gate.pending
-        assert whatsapp_reply.STATE["stage"] == "reply"
 
     run(steps)
 
@@ -210,16 +236,13 @@ def test_language_of_a_message():
     assert whatsapp_learn.language("ठीक है") == "hinglish"
 
 
-def test_you_can_name_the_language_and_your_words_stay_yours():
-    cases = {"in hindi, we start at 5": ("hinglish", "we start at 5"),
-             "write it in English: hum 5 baje aa rahe": ("english", "hum 5 baje aa rahe"),
-             "we start at 5, in hindi": ("hinglish", "we start at 5"),
-             "kal milte hai, english mein": ("english", "kal milte hai"),
-             "send something funny in hindi": ("hinglish", "send something funny"),
-             "the talk is in English": ("", "the talk is in English"),  # a message about English, not a request
-             "the class is in hindi": ("", "the class is in hindi")}
-    for said, expected in cases.items():
-        assert whatsapp_compose.language_asked(said) == expected, said
+def test_claude_names_the_language_and_it_is_kept_to_the_known_ones():
+    """D298 through D335: Claude says which language to write in; anything else means the message's own."""
+    assert whatsapp_compose._decision('{"do": "write", "language": "hindi"}')["language"] == "hinglish"
+    assert whatsapp_compose._decision('ok {"do": "write", "language": "English"} done')["language"] == "english"
+    assert whatsapp_compose._decision('{"do": "write", "language": "french", "style": "odd"}') == {
+        "do": "write", "text": "", "style": "contextual", "wish": "", "language": ""}
+    assert '"in Hindi" = Hinglish in English letters' in whatsapp_compose.UNDERSTAND_SYSTEM.replace("\\\n", "")
 
 
 EXPORT = """12/11/26, 10:38\u202fpm - Rahul: kal ka plan kya h?
@@ -264,7 +287,7 @@ def test_a_written_reply_gets_your_style_and_the_message_s_language(monkeypatch)
 
 
 def test_in_hindi_after_a_draft_rewrites_that_draft_in_hinglish(monkeypatch):
-    asked = haiku_writes(monkeypatch, "haan share kr do")
+    asked = haiku_writes(monkeypatch, "haan share kr do")  # Claude: the proposed draft, in Hinglish
     drafted = [{"name": EVENTS, "context": CONTEXT, "items": [
         {"category": "can_answer", "message_id": "M1", "sender": "Asha", "question": "", "reason": "",
          "draft": "Sure, go ahead.", "mentions_you": False, "text": "can I share the screenshot of the chat?"}]}]
@@ -275,26 +298,27 @@ def test_in_hindi_after_a_draft_rewrites_that_draft_in_hinglish(monkeypatch):
         await whatsapp_reply.handle(conv, "one by one", "voice")
         await whatsapp_reply.handle(conv, "in hindi", "voice")
         system, text = asked[-1]
-        assert "Hinglish, because" in system and "The user's words: Sure, go ahead." in text
+        assert UNDERSTANDING in system and "Sure, go ahead." in text and text.endswith("in hindi")
         assert conv.said[-1].startswith('Send "haan share kr do" to')
 
     run(steps)
 
 
-def test_claude_s_language_field_and_words_left_in_the_text(monkeypatch):
+def test_claude_s_own_text_is_sent_as_it_is_and_its_language_field_is_for_a_written_reply(monkeypatch):
+    """D335: Claude's text goes as it is, never "tidied" by another request (that added a "sir" nobody said, live
+    12-21); its language field is for a reply Jarvis writes (style); Devanagari is sent back to Claude."""
     asked = haiku_writes(monkeypatch, "5 baje start h")
 
     async def steps(conv, link):
-        await whatsapp_direct.direct(conv, {"text": "we start at 5", "language": "hindi", "to": "asha"}, groups(),
+        text, failed = await whatsapp_direct.direct(conv, {"text": "5 baje start h", "language": "hindi",
+                                                           "to": "asha"}, groups(), "claude")
+        assert not failed and not asked and 'Send "5 baje start h" to Events Team' in text
+        await whatsapp_direct.direct(conv, {"style": "contextual", "language": "hindi", "to": "asha"}, groups(),
                                      "claude")
-        assert "Hinglish, because" in asked[-1][0] and asked[-1][1].endswith("The user's words: we start at 5")
-        await whatsapp_direct.direct(conv, {"text": "we start at 5, in english", "to": "asha"}, groups(), "claude")
-        # the fake answers in Hinglish, so a short rewrite into English follows the tidy-up request
-        assert "English, because" in asked[-2][0] and asked[-2][1].endswith("The user's words: we start at 5")
-        assert asked[-1] == (whatsapp_compose.REWRITE_SYSTEM.format(target=whatsapp_compose.SHORT_RULES["english"],
-                                                                    spellings=""), "5 baje start h")
-        await whatsapp_direct.direct(conv, {"text": "we start at 5", "to": "asha"}, groups(), "claude")
-        assert "spoke: English stays English" in asked[-1][0] and "Never translate" in asked[-1][0]
+        assert "Hinglish, because" in asked[-1][0]
+        text, failed = await whatsapp_direct.direct(conv, {"text": "\u0939\u093e\u0901", "to": "asha"}, groups(),
+                                                    "claude")
+        assert failed and "English letters" in text
 
     run(steps)
 

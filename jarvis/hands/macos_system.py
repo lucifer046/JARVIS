@@ -185,16 +185,6 @@ def numbers() -> dict:
             "cpu": round(cpu_busy()), "memory": round(100 * used / max(1, total)), "heat": None}
 
 
-def top_process(by: str = "cpu") -> str:
-    """The program using the most CPU or memory (ps sorts with -r by CPU, -m by memory; the first line is a header)."""
-    field, order = ("%cpu", "-r") if by == "cpu" else ("%mem", "-m")
-    lines = tools.read(["ps", "-A", "-c", "-o", f"{field},comm", order]).splitlines()[1:]
-    if not lines:
-        return "I couldn't see any programs."
-    share, name = lines[0].strip().split(None, 1)
-    return f"{name.strip()} is using the most {'CPU' if by == 'cpu' else 'memory'}: {share} %."
-
-
 # ---------- processes (F421, 12-12: a Mac has no /proc, so coding agents were never seen) ----------
 # hands/coding_agents.py, actions/sysadmin.py and ipc/commands.py ask these on a Mac instead of reading /proc.
 

@@ -27,7 +27,7 @@
    archivedProbe, archivedCounts, archivedUnread, onMainList, rowsProblem, inMainList, keepArchived, archivedBefore, mainRows,
    clearChatBox, whoAmI, mentionsOf, menuItems, closeMenu, selectModeButton, leaveSelectMode, probe, closeChat,
    leaveAsFound, listChats, setTestChat, beforeOpening, mustBeGroup, searchProbe, isChatRow, otherCommunity,
-   twinsResolved */
+   twinsResolved, unreadBelow */
 
 const GROUP_COMMANDS = ["read", "send", "react", "poll", "members", "media", "delete_own", "edit_own", "probe_send", "last_own",
   "clear_box", "open_group"];
@@ -318,9 +318,10 @@ async function searchFor(name) {
   }
 }
 
-function fresh(allowed) {
+async function fresh(allowed) {
   // D131 real-time checks: unread counts of the allowed groups among the rows already drawn, WITHOUT scrolling
-  // the list (it may be in use). New messages move a chat to the top, so the top rows are where news shows up.
+  // the list (it may be in use). New messages move a chat to the top, so the top rows are where news shows up;
+  // D337: chats with news lower down come from WhatsApp's Unread filter (chats.js unreadBelow).
   // When the list is scrolled down, nothing is reported this time (the top rows aren't drawn).
   // F473: `times` is every drawn allowed row's time, read or not: a chat read on the phone has no badge, but its
   // time moves on when a message comes, so Jarvis still sees the news.
@@ -332,7 +333,9 @@ function fresh(allowed) {
   const archived_unread = archivedUnread();
   if (!scroller || scroller.scrollTop > 4) return { groups: [], scrolled: !!scroller, archived_unread };
   const inside = new Set((allowed && allowed.groups) || []);
-  const drawn = ownChats().filter((chat) => inside.has(chat.name));
+  const rows = ownChats();
+  const below = (await unreadBelow(rows)).filter((chat) => !rows.some((row) => row.name === chat.name));
+  const drawn = rows.concat(below).filter((chat) => inside.has(chat.name));
   return { groups: drawn.filter((chat) => chat.unread > 0)
     .map((chat) => ({ group: chat.name, unread: chat.unread, time: chat.time })),
     times: drawn.map((chat) => ({ group: chat.name, time: chat.time })), scrolled: false, archived_unread };

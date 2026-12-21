@@ -6,6 +6,247 @@
 
 Found by reading `~/.jarvis/logs/jarvis.log`, `audit.jsonl` and `data/turns.jsonl` for 2026-11-17 17:00 to 2026-11-18 14:26 and for 2026-11-19 (F11 to F16 and the "seen again" notes) and 2026-11-20 evening (F26 to F35, from the log of 20:36 to 23:03) (no ERROR lines; all problems were warnings or failed actions logged at INFO). "Likely cause" is a first guess: confirm it in the code before changing anything. Status values: `open`, `fixed`, `deferred`. How to work this file: see [README.md](README.md).
 
+## FROM THE OWNER AND THE LOG 2026-12-21 19:08 (replying in a Meet call's chat; F526)
+
+### F526 — Replies in a Meet chat were weak and were not sent until asked twice · fixed 2026-12-21
+- **Seen:** in a Meet call, "in the Meet chat write …" was typed word for word with its fillers; "check the Meet chat
+  and reply" read the chat and wrote a reply that promised a class for the owner (Ravi had joked "I want to take
+  your class", made-up name), then said it couldn't type in a tab it hadn't opened; only "just send that message"
+  sent it (by the screen agent).
+- **Cause:** the page steps acted only on tabs Jarvis opened; the brain gave up instead of trying the screen agent;
+  nothing told it how to write for the owner in a chat.
+- **Fix:** D338. browser.use works in the owner's open tab for the request (given back after); the brain tries the
+  other way before giving up, writes as the owner without promising anything, and sends when asked to reply; the
+  Meet-only chat reader is removed. **Tests:** tests/test_browser_agent.py
+  `test_jarvis_works_in_your_meet_tab_and_gives_it_back`, `test_the_brain_can_name_your_tab_and_the_old_call_chat_reader_is_gone`.
+
+## FROM THE OWNER AND THE LOG 2026-12-21 18:41 (a bare "close" and a request cut short; F524, F525)
+
+### F524 — A bare "close" closed the window in front instead of asking what · fixed 2026-12-21
+- **Seen:** right after "send me a screenshot" from the phone, the owner said "Close" on the phone. Jarvis set out to
+  close the PC's front window (an app the owner was working in); the phone's fingerprint question stopped it.
+- **Cause:** a bare "close" matched no rule and went to Claude, which guessed the window in front.
+- **Fix:** "close" or "quit" alone (also "close please") is a rule that asks: "Close what? Say the app's name, or
+  close this window." **Test:** tests/test_close_apps.py `test_a_bare_close_asks_what_to_close`.
+
+### F525 — A long spoken request lost half its words and gained one never said · fixed 2026-12-21
+- **Seen:** a 60-second request from the phone reached Claude as about half of what was said, with "nothing else"
+  turned into "Conecting", so the request asked about a "connecting" command that was never said.
+- **Cause:** with Groq as the main ear the referee acts on Groq's text whenever the two engines disagree; Groq had
+  dropped the second half of the recording, and nothing compared the lengths.
+- **Fix:** in English, when AssemblyAI heard 12 words or more and Groq has fewer than 60 % of them, AssemblyAI's
+  fuller text is used (Hindi still goes to Groq). **Test:** tests/test_hearing.py
+  `test_groq_first_keeps_the_cloud_when_groq_cut_a_long_request_short`.
+
+## FROM THE OWNER AND THE LOG 2026-12-21 17:30 (still too few WhatsApp replies; F523)
+
+### F523 — WhatsApp read groups lower in the list late and left most new messages undecided · fixed 2026-12-21
+- **Seen:** "it replies one message in 10-15 minutes". From 12:00 to 17:20, 405 new messages came in 52 reads, the
+  sorter decided 86 of them and 9 replies were chosen.
+- **Cause:** the 30-second look reads only the chat rows drawn at the top of the list, so a group lower down waited
+  for the 5-minute check; the sorter's answer listed only the messages it wanted to act on, and nothing checked that
+  every new message was decided.
+- **Fix:** D337. The quick look reads news out of sight through WhatsApp's Unread filter (not while you use the tab);
+  what an answer leaves out is asked once more; the request gives the group's rhythm and the brief asks for replies in
+  threads, reactions where they fit and nothing invented. **Tests:** tests/test_whatsapp_chats_page.py
+  `test_the_quick_look_finds_news_lower_in_the_list_through_the_unread_filter`, tests/test_whatsapp_involvement.py.
+
+## FROM THE OWNER 2026-12-21 17:20 (a stray "Working on it"; F522)
+
+### F522 — "Working on it" stayed on screen with no request running · fixed 2026-12-21
+- **Seen:** during a call the screens said "Working on it." for minutes; nothing had been asked and no brain was
+  running.
+- **Cause:** at 17:12 auto mode sent a WhatsApp reply by itself and the send took 8 s. The gate says "Working on it"
+  for any action still running after 2.5 s (F49), also for background work nobody waits for, and in a call nothing
+  else was said after it, so the line stayed.
+- **Fix:** actions from the WhatsApp assistant and from Jarvis's own ideas (`BACKGROUND_ORIGINS`) never say it.
+  **Test:** tests/test_conversation_live.py `test_a_slow_action_says_working_on_it_once`.
+
+## FROM THE OWNER AND THE LOG 2026-12-20 to 12-21 (how much WhatsApp takes part, D336; F521)
+
+Found in two days of logs at the owner's request ("it holds back too much"). Fixed in v1.49 the same day.
+
+### F521 — WhatsApp auto mode stayed out of chats it should have answered, and replied minutes late · fixed 2026-12-21
+- **Seen:** in group chats in Auto, Rahul's "anyone coming to the Tech Wing meet?" (made-up) and other messages to the
+  whole group got nothing; general chat in Join in groups got nothing; replies that did go went 5 to 6 minutes after
+  the message. Of the messages the sorter decided in two days, 216 were left as "just information" and 37 answered.
+- **Cause:** the sorter's brief told it a reply where none was due is worse than none and that chat between others
+  needs nothing, so it leaned to silence; the name rule (F484) held 33 replies by matching words, some again at every
+  check; the "you're in that chat" wait was 5 minutes, the quiet wait 60 s and a busy chat 2 minutes.
+- **Fix:** D336. Per group Quiet, Normal or Active replaces Join in; the brief asks a reason for every message and
+  counts silence where a reply was due as a mistake too; the owner's own answers to what Jarvis left, and the
+  replies they deleted, teach it; a second Claude request reads a written reply before it goes by itself instead of
+  the name and link rules; 20 s, 1 minute and a 1-minute backstop; "why didn't you reply?" is answered from a record
+  of each decision. **Test:** tests/test_whatsapp_involvement.py.
+
+## FROM THE OWNER AND THE LOG 2026-12-21 noon (the WhatsApp answer, D335; F520)
+
+Found in the log of 12-21 12:41 to 12:45 at the owner's request ("what I am trying to say and what it is doing are
+two different things"). Fixed in v1.48 the same day.
+
+### F520 — Answers to a WhatsApp message were taken word for word, and a hidden tidy-up changed them · fixed 2026-12-21
+- **Seen:** 12-21 12:41 the round-up asked about Asha's question (made-up name) "Shall I write a reply? Say yes, tell
+  me what to send, or skip." Then: "frame something according to your own style" was read back as the message
+  itself; "No, no, no, don't send this." became the message "Got it, I won't send anything."; a long reply with
+  "just reframe it" came back as "Ok sir, … dono ways works" (to a woman, with Hindi the owner hadn't said, grammar
+  not fixed); asked "why are you typing ok sir?", Claude said it never wrote that; "frame this yourself and send"
+  was cut to one line and read back as "the exact message".
+- **Cause:** while the reply loop waited, fixed word lists (`WRITE_IT`, `style_asked`, the skip and stop words)
+  decided what the owner's words meant, before Claude saw them; anything they didn't know was "the reply". Every
+  reply then went through a second Haiku request ("polish") that rewrote it in the owner's habits from the style
+  summary ("greets with sir") and was told to keep the length, so a rewrite was impossible. Claude's own tool was told
+  "send exactly their words, never write the message yourself", and never got back the text that was read out.
+- **What changed (D335):** in the loop, every answer that isn't a plain yes, no, skip or stop goes to ONE Claude
+  request with the message, the chat, what Jarvis proposed, the facts and how the owner texts; Claude answers send
+  (the message exactly as it will go: the dictated words, or the owner's content rewritten properly), write (a reply
+  from the chat, by compose()), cancel, skip, end or other (the full turn answers it). The polish step and the word
+  lists are gone. Claude's op send sends Claude's text as it is (Claude writes a rewrite itself, no title or greeting
+  nobody said); the tool result and the snapshot always carry the exact message read out.
+- **Test:** `tests/test_whatsapp_meaning.py` (the five live sentences, with made-up names);
+  `test_a_request_to_write_it_is_claudes_call_and_compose_writes_it`,
+  `test_claude_s_own_text_is_sent_as_it_is_and_its_language_field_is_for_a_written_reply`.
+
+## FROM THE OWNER AND THE LOG 2026-12-21 night (the terminal loop, v1.48, D334; F516 to F519)
+
+Fixed in v1.48 (2026-12-21), before anything else; F516 waits for the owner's answer about the key. The plan:
+[terminal-loop.md](../planning/terminal-loop.md). Nothing else changed: every other feature works as before (the
+plan's first rule). F517 to F519 were found in the log of 12-21 04:09 and 12:30 while doing it.
+
+### F517 — "What did you say about WhatsApp?" started a new check instead of answering · fixed 2026-12-21
+- **Seen:** 12-21 12:28 the round-up offered a deadline ("1 deadline I can remind you about. Shall we go through
+  them?"); at 12:31 "what was that WhatsApp thing you just told me?" (made-up words) got "I'm checking WhatsApp now …
+  Jarvis will tell you the result by itself".
+- **Cause:** what the check said was kept in the brain's snapshot under the check's state, and two quiet checks a
+  minute later replaced it with "a check (op check) says it", so the brain started a check.
+- **What changed:** what a check said is kept apart for 15 minutes (`whatsapp_said`), with "answer from this, no new
+  check"; only a newer spoken result replaces it.
+- **Test:** `test_what_a_check_said_outlives_a_quiet_check_after_it`.
+
+### F518 — "Open the control panel on workspace 3" left it where it was · fixed 2026-12-21
+- **Seen:** 12-21 04:09: the panel opened on workspace 1; asked to move it, the AI said a web window can't be moved
+  between workspaces.
+- **Cause:** `ui.open` had no workspace, and Jarvis's own windows are left out of the window tool's list.
+- **What changed:** `ui.open` takes `workspace` (a number, or "here" for the one shown): the panel's window is moved
+  there once it appears, and that workspace is shown.
+- **Test:** `test_the_control_panel_opens_on_the_workspace_asked`.
+
+### F519 — "Click Pair phone in the control panel" blamed an overlay · fixed 2026-12-21
+- **Seen:** 12-21 04:10: "the control panel's on-screen overlay blocked the pointer, so I stopped there".
+- **Cause:** the screen agent never clicks Jarvis's own windows (on purpose: they include the safety settings), but
+  its refusal said only "Jarvis's own overlay", and the Phone section's page name (devices) wasn't known.
+- **What changed:** the refusal tells the AI the way that works: open the page with `ui.open` (the phone is
+  "devices"; "phone" is accepted too) and ask the user to press the button.
+- **Test:** `test_the_control_panel_opens_on_the_workspace_asked`.
+
+### F506 — "Which apps use my memory?" got one process's figure and an offer to check more · fixed 2026-12-21
+- **Seen:** 12-21 03:33: "Chrome is using the most memory, at about 4.7 percent", then "Would you like me to run a fuller diagnosis?".
+- **Cause:** `hands/system.top_process` reported the single biggest process (one Chrome tab), not each app's total;
+  the AI offered a harmless read instead of doing it.
+- **What changed (D334):** the `top_memory` and `top_cpu` topics and their instant rule are gone; the question goes
+  to the AI, which reads with the terminal (`ps` summed per app, `free -h`, the journal) and says the figures. The AI
+  is told to do read-only checks at once, never offer them first.
+- **Test:** `test_system_rules` ("what's using my memory" reaches the AI), `test_the_brain_is_taught_the_terminal_loop`.
+
+### F507 — The system check told the AI only two findings · fixed 2026-12-21
+- **Seen:** 12-21 03:33, after "yes": "I can't see the per-app breakdown from here".
+- **Cause:** `system.diagnose` spoke the two worst findings; the full report stayed on the Diagnostics page.
+- **What changed (D334):** `system.diagnose` is no longer an action (nor the routine tool's op diagnose, nor the "why is
+  my PC slow" rule); the Diagnostics page keeps `diagnose()`. The AI looks with the terminal instead.
+- **Test:** `test_the_diagnosis_puts_the_worst_first_and_survives_a_broken_check` (the action is gone),
+  `test_system_rules`.
+
+### F508 — "Except Claude, close the rest" closed nothing · fixed 2026-12-21
+- **Seen:** 12-21 03:34: heard as "accept Claude desktop app …"; the reply asked which apps to close and promised to ask again before closing.
+- **Cause:** the AI didn't consider the sound-alike, and asked although the safety gate asks when it must.
+- **What changed:** the AI's instructions: the words are speech-to-text, take the sound-alike that fits ("accept" ->
+  "except"); never ask before a tool (the gate asks); close apps like their X with the apps or window tools (close
+  all with Claude kept); force-stop only an app that doesn't respond, never by name.
+- **Test:** `test_the_brain_is_taught_the_terminal_loop`.
+
+### F509 — The terminal action is too limited to use · fixed 2026-12-21
+- **Seen:** found while tracing F506 to F508: the AI ran `ps` itself and got better data than the tool, but couldn't act on it.
+- **Cause:** `shell.run` ran only the read-only list freely; every other command asked even at Free; one command, no
+  pipes; 600 characters of output.
+- **What changed (D334, actions/terminal.py):** a line may use pipes, && || ; and one > or >>, run as argument lists
+  chained by Jarvis (never a shell); each command judged by what it does (read runs, change runs at Free and Task,
+  loss is said first at Free, sudo / system folders / downloads always ask, anything unknown is loss); only for the
+  owner's own requests (never the mind, WhatsApp, a scheduled send or a guest); 8,000 characters of output, marked
+  as data; `cd` holds for the request; no keys in the commands' environment; at most 20 commands or about 3 minutes
+  a request, then the AI offers a Claude Code session.
+- **Test:** `tests/test_terminal.py`, `test_shell_analysis`, `test_risk_classes`.
+
+### F510 — An app killed for memory, and Jarvis said nothing · fixed 2026-12-21
+- **Seen:** 12-21 03:06: systemd-oomd killed the Claude desktop app (14.7 of 15.5 GB used, swap nearly full); the mind's look at 03:07 saw nothing new.
+- **Cause:** the mind's report had no memory or swap, and nothing told the mind when an app was killed.
+- **What changed:** the report's Machine part has memory, swap and the three heaviest apps (each app's processes
+  added up); a new sensor (watch_jobs part 9) reads systemd-oomd's and the kernel's kills from the journal every 30 s
+  and notices them as urgent, naming the app; the mind's prompt says what to do with both.
+- **Test:** `test_the_report_says_memory_swap_and_the_heaviest_apps`, `test_an_app_killed_for_memory_wakes_the_mind`.
+
+### F511 — No word about the late hour or a long session · fixed 2026-12-21
+- **Seen:** 12-21 00:00 to 03:30: 25 looks by the mind, each "late night, nothing new"; the owner was at the PC until 03:30.
+- **Cause:** "at the PC" restarted after 5 idle minutes (a video counted as away); today's totals restarted at
+  midnight; the mind's prompt leaned to silence; its own note said the owner uses the PC late.
+- **What changed:** the report says since when the user has really been on (from the last break of 15 minutes or
+  more, across midnight) and their usual time to stop (from the last two weeks' nights); a video playing in a player or
+  a browser on an unlocked screen counts as being there; the mind's prompt says health matters (say it once,
+  kindly; a no means leave it for the night); the note was removed from the owner's mind notes.
+- **Test:** `test_how_long_the_user_has_been_on_crosses_midnight_and_counts_only_real_breaks`,
+  `test_a_video_playing_counts_as_being_there`, `test_the_mind_is_told_to_care_and_never_gets_the_terminal`.
+
+### F512 — The PC was locked as if the owner had left with the phone · fixed 2026-12-21
+- **Seen:** 12-21 03:25 "left with the phone: locked the PC" while the owner was working; back a minute later.
+- **Cause:** one sign was enough: a few still minutes (reading) and a phone that didn't answer the network probe for
+  ten minutes (a phone asleep often doesn't), with no check that it had been answering before.
+- **What changed:** two signs now: the phone must have really answered a probe within 20 minutes before it went
+  quiet; while the owner is at the PC it is probed every 5 minutes, so that is known. A silent phone that wasn't
+  answering anyway only leaves a log line ("not locked").
+- **Test:** `test_a_phone_that_was_not_answering_anyway_never_locks_the_pc`,
+  `test_at_the_pc_or_no_address_known_nothing_is_probed`.
+
+### F513 — A release build's Java process helped trigger a memory kill · fixed 2026-12-21
+- **Seen:** 12-21 02:58 to 03:06: the phone-app build's Gradle process (about 3 GB, still 3.2 GB idle afterwards) ran on top of the desktop.
+- **Cause:** Flutter's template let Gradle use up to 8 GB (`-Xmx8G`), the Kotlin compiler ran as a second Java, and
+  nothing stopped Gradle after the build.
+- **What changed:** `mobile/android/gradle.properties` caps Gradle at 3 GB and runs the Kotlin compiler inside it;
+  `usertests/phone_app.py --build` stops Gradle when the build ends (failed or not).
+- **Test:** `test_release_builds_cap_java_and_sign_with_one_release_key`.
+
+### F514 — One WhatsApp group reads no messages at every check · fixed 2026-12-21
+- **Seen:** 12-20 00:34 to 12-21 12:28: "group 13: 0 messages read (0 new)", ten times, each sent to the sorter.
+- **Cause:** the group had an unread mark (or a newer list time) but nothing to read (its summaries had expired, and
+  the extension found no message); nothing remembered that, so every check read it again and sorted an empty chat.
+  Why WhatsApp shows the mark can't be told from the log (a reaction or a deleted message would do it).
+- **What changed:** a read that finds no message is not sorted, and the group is not read again until its unread count
+  or list time changes (whatsapp_notes.EMPTY); the log says "no message to read".
+- **Test:** `test_a_group_that_reads_empty_is_not_sorted_or_read_again_until_it_changes`.
+
+### F515 — The event loop is blocked about 350 ms every 30 s · fixed 2026-12-21
+- **Seen:** 12-20 23:58 to 12-21 00:00: "event loop was blocked for 336 to 390 ms" every 30 s (F444 noted shorter stalls).
+- **Cause (confirmed):** the mind's 30-second look checked each notification kept (up to a hundred by the evening)
+  against the WhatsApp groups, and parsed the WhatsApp settings file (about 3 ms) once per notification.
+- **What changed:** the groups are read once per look.
+- **Test:** `test_the_whatsapp_settings_are_read_once_per_look`.
+
+### F516 — The phone app's Update button fails with a package conflict · fixed 2026-12-21
+- **Seen:** 12-21 after the 0.1.47 release: Update on the app's Home started the install, and Android said the app
+  was not installed because the package conflicts with an existing package.
+- **Cause:** release APKs were signed with Android's per-computer debug key (`signingConfig = debug`). 0.1.45 was
+  signed by the old computer's key (certificate SHA-256 95e9ee59…), 0.1.47 by a new key made during its build
+  (b69332ad…); Android only updates an app signed with the same key.
+- **What changed so far:** release builds sign with one release key named in the git-ignored
+  `mobile/android/key.properties` (a build without it keeps the debug key); `--build` reads the APK's certificate and
+  stops when it isn't the recorded release key (`mobile/release-cert.sha256`; `--new-key` records a deliberate
+  change); the app checks an update's key before handing it to Android and, when it differs, says what to do
+  (uninstall once, install, pair again).
+- **Decided at the 0.1.49 release (2026-12-21):** the release key is the one 0.1.47 was signed with (b69332ad…, this
+  PC's), recorded in `mobile/release-cert.sha256`, so phones on 0.1.47 update in place; a phone still on 0.1.45
+  uninstalls once (the app says so). Was: the owner is asked whether the old computer's
+  `~/.android/debug.keystore` survives in a backup (then phones on 0.1.45 update without reinstalling); otherwise a new
+  release key is made in `~/.jarvis/config/`.
+- **Test:** `test_a_build_signed_with_the_release_key_passes_and_another_key_stops_it`,
+  `test_the_certificate_is_read_from_apksigner`, the app's `an update signed with a new key says what to do …`.
+
 ## FROM THE OWNER AND THE LOG 2026-12-21 (WhatsApp while busy, and the send limits; D332, D333)
 
 The owner (12-21): Jarvis hadn't told them anything about WhatsApp for two or three hours. The log showed checks ran

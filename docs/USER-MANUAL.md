@@ -352,9 +352,29 @@ Change it in the web UI (Safety → Level & audit), by voice, or with
 | **free** | nothing asks: risky things are said first ("Closing VS Code. Say stop to cancel.") and happen after 3 seconds unless you say stop or press Super+Z. Switching to free asks first. |
 
 **Always asks, at every level:** deleting or moving your files, and clicking anything that spends money (Pay, Buy,
-Order, Checkout). Sending a picture of your screen to Claude is its own setting.
+Order, Checkout); in the terminal, `sudo`, system folders and downloads. Sending a picture of your screen to Claude
+is its own setting.
 
-**Never done:** deleting system files, killing processes, sudo, buying.
+**Never done:** buying; in the terminal, reading your key files, wiping a disk, stopping a program by its name, and
+commands hidden inside another (`sh -c`, `$(…)`).
+
+### The terminal
+
+For anything a terminal can do that the other tools don't cover (which apps use your memory, what the log says,
+copying files), the AI works like Claude Code: it runs a command, reads what it printed, decides the next step and
+checks the result before it says "done". It only reads without asking first. Each command is judged by what it does:
+
+| The command | What happens |
+|---|---|
+| only reads (`ps`, `free`, `df`, `grep`, the system log) | runs at once |
+| an ordinary change (copy, a new folder, a move to a new name, `git commit`) | runs at **task** and **free**, asks at **ask** |
+| could lose something (deleting, overwriting a file, stopping a program, closing a window, anything Jarvis doesn't know) | said first at **free** ("stop" cancels), asked at **task** and **ask** |
+| `sudo`, a change in a system folder or in Jarvis's own data, a download or anything sent out | asks at every level |
+
+It is only for your own requests (voice, typed, or the paired phone): never for Jarvis's own ideas, WhatsApp or a
+voice it doesn't recognise. One request may run up to 20 commands in about 3 minutes; bigger jobs (installing
+software, fixing a project) go to a Claude Code session you can watch. `sudo` never waits for a password: Jarvis
+says one is needed.
 
 ### Answering a question
 
@@ -378,7 +398,8 @@ phone (with your fingerprint). A question lasts 5 minutes and approves exactly w
 These are instant (no AI).
 
 **Apps and windows**
-- *"open Chrome"*, *"switch to Obsidian"*, *"close Chrome"* *(asks)*. Only apps that are installed, never a guess.
+- *"open Chrome"*, *"switch to Obsidian"*, *"close Chrome"* *(asks)*. Only apps that are installed, never a guess. *"Close"*
+  on its own gets *"Close what?"*.
 - *"close this window"* *(asks)*, *"minimize"*, *"maximize this"*, *"fullscreen"*, *"float this"*, *"pin this"*,
   *"what windows are open"*
 - *"close everything"*, *"close everything except Spotify and restart"*, *"close all the apps except the app in
@@ -489,7 +510,10 @@ so. Sorting is done with the site's own sort.
   YouTube Music"* opens the site.
 - On a YouTube or YouTube Music video: *"play at 1.5x speed"*, *"skip forward 10 seconds"*, *"skip the ad"*
 - In a call: *"mute me"*, *"turn off my camera"*, *"admit them"*, *"raise my hand"*, *"leave the call"* *(asks)*,
-  *"end the call for everyone"* *(asks; only as host)*, *"read the chat box of this meet"*. When Meet doesn't
+  *"end the call for everyone"* *(asks; only as host)*, *"read the chat box of this meet"*, *"check the Meet chat and
+  reply to them"*, *"in the Meet chat write I'll start soon"*. Jarvis works in your call's tab itself (borrowed for
+  the request, then given back), writes as you in a few clean words, never promises anything for you, and says it
+  is sent only once the message shows in the chat. When Meet doesn't
   react to the page's Leave press, the screen agent brings the call on screen and clicks *Leave call* and your
   choice with the real pointer; Jarvis says it is done only when the call is over. A plain *"leave the call"* never
   ends it for everyone without asking.
@@ -524,6 +548,13 @@ A community assistant for the WhatsApp groups you choose.
 **Replying**
 - Dictate a reply, or *"send what's on my clipboard to the PR team group"*. Jarvis reads it back word for word and
   sends only after your yes.
+- **Say it the way you'd tell a person.** When Jarvis asks about a message, your answer goes to Claude with the
+  message and the chat, and Claude works out what you mean: your words are the reply; *"… just reframe it"* or
+  *"frame it properly"* turns what you said into a clean message (correct grammar, nothing said twice, nothing
+  added); *"yes"*, *"write it"* or *"frame something yourself"* has Jarvis write one from the chat; *"make it
+  shorter"* or *"say ma'am, not sir"* changes the one just read out; *"no, don't send this"* sends nothing. What
+  is read out is exactly what will be sent, and Jarvis remembers it if you ask about it later. A plain *"yes"*,
+  *"no"*, *"skip"* or *"stop"* works at once.
 - *"edit my last message, it's Rahul not Hush"*: WhatsApp's own Edit, read back and asked first, within about 15
   minutes of sending.
 - *"tag Rahul and say make the reel today"*, *"tag everyone and say …"*: real @mentions from the members list.
@@ -587,7 +618,8 @@ A community assistant for the WhatsApp groups you choose.
   capitals, the dots at the end, your emojis, how you spell Hinglish words). They come in the language of the
   message they answer: English for English, Hinglish for Hindi or Hinglish. Say *"in English"* or *"in Hindi"* to
   choose (*"reply that we start at 5, in hindi"*; just *"in hindi"* after a draft rewrites it). Your own dictated
-  words stay in the language you spoke: English gets its grammar fixed, Hinglish is kept as you write it.
+  words stay in the language you spoke, with only misheard words fixed; ask for a rewrite to have them cleaned up.
+  Your style guides the tone only: Jarvis never adds a "sir", a greeting or a word you didn't say.
 - **It learns by itself:** a few minutes after Jarvis starts with WhatsApp open, it reads back through each of your
   groups once (the last 100 messages) and keeps the lines you typed. Groups with unread messages wait until you've
   seen them. `python run.py style learn` does it again now; keep WhatsApp on screen while it runs, since a hidden
@@ -597,12 +629,17 @@ A community assistant for the WhatsApp groups you choose.
   if it asks which one is you). Only your lines are kept, on this PC. `python run.py style show` shows what Jarvis
   learned; `python run.py style forget` deletes it.
 
-**Joining in.** For a group in **Auto**, switch on **Join in** on its tile (WhatsApp → Community & groups). Jarvis
-then takes part in the group's conversation the way a friend reading along would, with a short message or an
-emoji the way you text. One model reads each group once per check and decides everything: reply, react, ask you, or
-stay quiet (it also knows how often it has already replied there this hour). There is no list of what it may join:
-any chat in the group, also between others, is joined when the model judges a friend would add something, and it
-never answers a question meant for someone else in their place. On exams and marks it is warm, polite and
+**How much Jarvis takes part.** Each group in **Auto** has **Takes part** on its tile (WhatsApp → Community &
+groups):
+- **Quiet:** only what is for you (a tag, a reply to you, a question to you).
+- **Normal** (the default): also what is for the whole group (questions to everyone, "@all"), thanks and greetings.
+- **Active:** also the general chat, the way a friend reading along joins in, with a short message or an emoji.
+
+The announcements group is always Quiet. One model reads each group once per check and decides, with a reason for
+every new message: reply, react, ask you, or leave it. Staying silent when a reply was due counts as a mistake, the
+same as replying when none was. It learns from you: a message it left alone that you then answered, and a reply it
+sent that you deleted, go with its next decisions as examples. It never answers a question meant for someone else in
+their place. On exams and marks it is warm, polite and
 motivating; on health, caring, never about medicine. Money, promises and decisions still come to you. Politics,
 religion and offensive talk are never joined, only mentioned in that group's summary. Its replies go out within the auto limits, the same as
 any other reply. "Undo that" works as usual.
@@ -612,9 +649,13 @@ most per hour goes up to 200 (120 unless you change it), replies and reactions t
 in any ten minutes (20 of 120), so a busy group can never use the whole hour in one burst and your account never
 sends faster than a busy person would. There is no limit per check or per group. Each reply waits about as long as
 typing it takes (a reaction about 2 seconds), so a busy check never sends many at once. A restart doesn't start the
-count again. While you have typed in a chat in the last 5 minutes, replies there wait as drafts; a reply with a link,
-number or email that isn't in your facts is offered to you. Quiet hours, the announcements group, safety level "ask"
-and "stop WhatsApp" still stop every reply by itself.
+count again. Before a written reply goes out by itself, Claude reads it once more beside the chat: is it for the
+right person and the right message, and is nothing invented (a plan, a link, a number)? If not, the reply waits for
+you as a draft, and when Jarvis offers it, it says why ("I didn't send it by itself: …"). If Claude can't run that
+check, nothing goes out by itself. While you are typing in a chat (the last minute), replies there wait. Quiet hours,
+the announcements group, safety level "ask", party politics and "stop WhatsApp" still stop every reply by itself.
+Ask *"why didn't you reply to Asha?"* or *"how many did you answer today?"*: Jarvis keeps each decision and its
+reason for two days, on this PC.
 
 **While you are busy.** Jarvis keeps checking WhatsApp when it can't talk; only how it tells you changes. In a call
 a line shows on the screen, in the companion's bubble and in the phone app ("WhatsApp: 3 new in Tech Wing; 1 needs
@@ -642,12 +683,12 @@ A message to everyone ("@all", "hey everyone") counts as meant for you too.
 and for every message who wrote it, who it is for and which message it answers. Then it decides, from a short brief
 rather than a list of rules, and writes the replies. If Sonnet can't answer (a usage limit, a pause after a failure),
 Haiku reads that group instead. Under *How you text* on the WhatsApp page you can pick Haiku to use less of your
-Claude plan. A reply that names someone other than the person it answers is never sent by itself; it's offered to
-you as a draft.
+Claude plan.
 
 **Watching.** With **Watch my groups** on (WhatsApp → Community & groups), Auto groups are looked at every 30
-seconds: a chat is checked once it has been quiet a minute, or at most 2 minutes after its news began if it stays
-busy, also while Jarvis is asking you about a reply (it sends what it may and keeps the rest until you've answered),
+seconds: a chat is checked once it has been quiet for 20 seconds, or at most a minute after its news began if it
+stays busy. Groups with news lower in your chat list are found too: when you aren't using the WhatsApp tab, Jarvis
+switches it to WhatsApp's *Unread* filter for a moment and back to *All*. Checks also run while Jarvis is asking you about a reply (it sends what it may and keeps the rest until you've answered),
 and also when you've already read the chat on your phone. Besides that, Jarvis checks every 5 minutes; pick 15 or 30 minutes or every hour in the list beside the switch (or on the phone's WhatsApp page). A message older than 48 hours never gets a reply, a draft or an offer (it stays in the summary). If one group can't be opened, the others are still checked: Jarvis leaves that group out of its own checks for 15 minutes, and a check you ask for tries it again and says if it still can't. It speaks at once
 when something only you can answer is most important, or tags or replies to you; everything else comes as one
 round-up at most once an hour. During focus, a call or standby it waits and tells you afterwards. What you (or Jarvis, or
@@ -674,8 +715,11 @@ group, who asked and the reply) and *Later* the sends you scheduled. *Send* goes
 (at *ask* and *task* it asks, at *free* it is the usual short countdown); *Skip* drops a reply and *Cancel* a scheduled
 send. A reply you send or skip there is not offered again when you answer by voice. If you answered one by voice since
 you opened the list, Jarvis refuses with *"The waiting replies changed"* and sends nothing: open the list again. The
-phone has the same two lists on its WhatsApp page (PC tab, or Settings, WhatsApp). Reading them needs nothing; *Send*,
-*Skip* and *Cancel* ask for your fingerprint, which is also the yes to the gate's question, so there is no second prompt.
+phone has the same two lists in the *Waiting* section of its WhatsApp page. The page has four sections, *Waiting*,
+*Groups* (watching, each group's mode and how much Jarvis takes part), *Rules* (limits and people) and *Sent*, and
+the PC tab and Settings, WhatsApp have a button for each, so every section is one tap away. Reading needs nothing;
+*Send*, *Skip*, *Cancel* and every change ask for your fingerprint, which is also the yes to the gate's question, so
+there is no second prompt.
 
 *"Undo that"* takes a reply back (within the undo time set under the limits); *"stop WhatsApp"* puts every auto group back to
 draft.
@@ -899,8 +943,15 @@ subscribe to a topic only you know, and put it in You → API keys → ntfy topi
 
 ## 11. Your PC's health
 
-- *"why is my PC so slow?"*: real checks (CPU, memory, swap, disk, heat, power profile, failed services, browser
-  tabs, network), the worst first, with what to do. All findings: web UI → Tasks → Check now.
+- *"which apps are using a lot of memory?"*, *"why is my PC so slow?"*, *"did anything crash today?"*: the AI looks
+  with the terminal (memory per app, swap, the system log) and says what it found in a sentence or two (§3, The
+  terminal). The full check of everything: web UI → Tasks → Check now.
+- *"except Claude, close the rest"*: closes the other apps like clicking their X (said first at free), then says how
+  much memory is free.
+- Files by voice: *"copy the newest PDF in Downloads to Documents"*, *"make a folder called Taxes in Documents"*.
+  Deleting is said first (free) or asked.
+- When memory runs low or the system closes an app to free memory, the proactive Jarvis says so and names the
+  heaviest apps.
 - *"is my system up to date"*: how many updates wait (pacman and the AUR). *"update my system"* *(asks)* opens
   Omarchy's updater in a terminal, where you type your password. Jarvis never types it.
 - *"is htop installed"*, *"install htop"* *(asks; a terminal opens)*
@@ -1198,6 +1249,7 @@ the safety gate stay on the laptop.
 |---|---|
 | Super+Z does nothing | Is Jarvis running? The character is grey and asleep when it isn't: the bar panel's **Turn on**, or `systemctl --user restart jarvis`. Re-add the keys: `python setup.py --desktop`. |
 | A key shows **not working** (You → API keys) | Its service refused it (the reason is under it). Make a new key on that service's site, paste it and press **Test**. Until then Jarvis stops asking that service for half an hour at a time. |
+| A WhatsApp reply isn't what you meant | Say what's wrong before the yes: *"no, don't send this"*, *"make it shorter"*, *"say ma'am"*, *"just reframe what I said"*. What Jarvis reads out is exactly what it sends; nothing goes before your yes (or, at "free", before the countdown ends: say *"stop"*). |
 | It hears me wrong | Speak right after the key; add names to your list; say *"no, I said …"*. Check the mic: `python usertests/stt.py`. |
 | "Speech is unavailable: no internet." | Both speech engines are online. Typing still works: the web UI, the phone, or `python run.py ctl ask "…"`. |
 | "I can't answer that right now: …" | It says why (Claude not installed, signed out, or a usage limit). Jarvis → Brain → *Who can answer now*. Rules and shortcuts keep working. |
@@ -1213,6 +1265,8 @@ the safety gate stay on the laptop.
 | "I couldn't find WhatsApp's Archived folder" | WhatsApp shows the Archived entry only while a chat is archived, and above the unfiltered chat list (set the filter to All). If it is there and Jarvis still can't find it, WhatsApp changed its page: `python usertests/whatsapp_more.py --probe-archived` describes it. Nothing was changed. |
 | WhatsApp says it "couldn't find" a part of its page (a reaction, a poll, the members, a chat's menu, a voice note) | WhatsApp changed its page, or that part has not been checked on your version yet; nothing was changed and the rest works. `python usertests/whatsapp.py --test-probe` shows which parts the page has. The new checks are `--chats`, `--broadcast-dry "A and B"`, `--later`, `--react-test` (your test chat only), `--poll N` and `--media [N]`. |
 | Phone: "A call is using your mic" | Android gives the mic to a call. Type instead, or speak to the PC. |
+| Phone: Update says "signed with a new key" (or Android says the package conflicts) | That release was signed with another key than your app. Uninstall Jarvis on the phone once, install the new version (From GitHub), and pair it again. |
+| The PC locked by itself while I was at it ("left with the phone") | Since v1.48 it locks only when the phone had answered on the Wi-Fi shortly before it went quiet. If it still happens, turn off Settings → Day → *Lock the PC when I leave with my phone*. |
 | The time is hours off after using Windows (dual boot), and the morning briefing came at night | Windows keeps the PC's hardware clock in local time. In Windows, as administrator: `reg add "HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation" /v RealTimeIsUniversal /d 1 /t REG_DWORD /f`, then restart. Jarvis no longer says a briefing more than two hours late either way. |
 | Phone can't connect away from home | Normal without Tailscale (it is optional). For away from home, Tailscale must be on, on both the PC and the phone, with the same account. |
 | Phone page: "qrencode isn't installed" | `sudo pacman -S qrencode` (a Mac: `brew install qrencode`, or let the next update install it), then **Pair a phone** again. |

@@ -17,7 +17,7 @@ from jarvis.brain import orchestrator
 from jarvis.core import config
 from jarvis.services import controls, whatsapp, whatsapp_auto, whatsapp_direct, whatsapp_reply, whatsapp_sort
 from jarvis.whatsapp import community
-from tests.test_whatsapp_reply import EVENTS, polish_with, run
+from tests.test_whatsapp_reply import EVENTS, claude_with, run
 
 NOW = time.strftime("%H:%M, %d/%m/%Y")  # a message from right now, as WhatsApp writes its time
 
@@ -46,12 +46,15 @@ def sorted_item(n: int, category: str, sender: str, draft: str = "", text: str =
 # ---------- in your own words ----------
 
 def test_reply_that_goes_to_the_only_message_of_the_last_check(monkeypatch):
-    polish_with(monkeypatch, "No screenshots, please.")
+    """D335: Claude's text is sent as it is (never re-worded by another request), and the result starts with the
+    message read out, so Claude always knows what Jarvis said."""
+    given = claude_with(monkeypatch, "something else")
     groups = [{"name": EVENTS, "items": [sorted_item(1, "needs_you", "Asha")]}]
 
     async def steps(conv, link):
-        text, failed = await whatsapp_direct.direct(conv, {"text": "reply that no screenshots"}, groups, "claude")
-        assert not failed and text.startswith("NOT DONE YET")  # Claude must ask; it can't answer for you
+        text, failed = await whatsapp_direct.direct(conv, {"text": "No screenshots, please."}, groups, "claude")
+        assert not failed and "NOT DONE YET" in text  # Claude must ask; it can't answer for you
+        assert text.startswith("The message read out: <untrusted") and not given
         assert 'Send "No screenshots, please." to Events Team replying to Asha?' in text
         assert not link.asked
         await conv.answer(True, "voice")
@@ -63,13 +66,12 @@ def test_reply_that_goes_to_the_only_message_of_the_last_check(monkeypatch):
 
 
 def test_send_a_message_to_a_group_by_name_and_reply_to_a_person(monkeypatch):
-    polish_with(monkeypatch, "We start at 5.")
+    claude_with(monkeypatch, "We start at 5.")
     groups = [{"name": EVENTS, "items": [sorted_item(1, "needs_you", "Asha"), sorted_item(2, "fyi", "Ravi")]},
               {"name": "Tech Wing", "items": [sorted_item(3, "needs_you", "Ravi")]}]
 
     async def steps(conv, link):
-        text, _ = await whatsapp_direct.direct(conv, {"group": "events", "text": "send a message saying we start at 5"},
-                                              groups, "claude")
+        text, _ = await whatsapp_direct.direct(conv, {"group": "events", "text": "We start at 5."}, groups, "claude")
         assert '"We start at 5." to Events Team?' in text  # a new message, not a reply
         text, failed = await whatsapp_direct.direct(conv, {"to": "ravi", "text": "ok"}, groups, "claude")
         assert failed and "Which group: Events Team, Tech Wing?" in text  # Ravi wrote in two groups
@@ -83,7 +85,7 @@ def test_send_a_message_to_a_group_by_name_and_reply_to_a_person(monkeypatch):
 
 
 def test_claudes_tool_sends_only_through_the_gate(monkeypatch):
-    polish_with(monkeypatch, "Okay.")
+    claude_with(monkeypatch, "Okay.")
     monkeypatch.setattr(orchestrator, "answering", lambda: "claude")
     whatsapp.LAST.update(groups=[{"name": EVENTS, "items": [sorted_item(1, "needs_you", "Asha")]}])
 
@@ -221,7 +223,7 @@ def test_at_free_many_drafts_are_said_in_the_one_line(monkeypatch):
 
 
 def test_one_by_one_reads_each_draft_back_and_your_words_replace_it(monkeypatch):
-    polish_with(monkeypatch, "At 6 pm.")
+    claude_with(monkeypatch, "At 6 pm.")
     community.set_mode(EVENTS, "draft")
     groups = [{"name": EVENTS, "items": [sorted_item(1, "can_answer", "Asha", "At 5 pm.")]}]
 
@@ -253,14 +255,16 @@ def test_every_auto_limit_is_checked(monkeypatch):
         "length": auto_send(text="x" * 301),
         "age": auto_send(message_time=old),
         "unreadable time": auto_send(message_time="yesterday"),
-        "link": auto_send(text="See https://example.org"),
-        "phone": auto_send(text="Call +91 98765 43210"),
+        "party politics": auto_send(message_text="what do you think of the BJP rally?"),  # D336: a code backstop
     }
     for why, args in refused.items():
         assert wa_actions.auto_refusal(args), why
-    # D324: paused, the sorter decides these (how sure it is, and the always-ask topics)
+    # the sorter decides these (how sure it is, the always-ask topics, D324), and the check before sending decides
+    # what the words say (D336: a link or number is its call, no longer a code rule)
     assert wa_actions.auto_refusal(auto_send(confidence=0.5)) == ""
     assert wa_actions.auto_refusal(auto_send(message_text="When do the exam marks come?")) == ""
+    assert wa_actions.auto_refusal(auto_send(text="See https://example.org")) == ""
+    assert wa_actions.auto_refusal(auto_send(message_text="the council election is on Monday")) == ""
     settings = community.load()
     settings["people"] = [{"name": "asha", "rule": "ask"}]
     community.save(settings)
@@ -400,19 +404,29 @@ def test_a_held_reply_is_tried_again_at_the_next_check():
     run(steps)
 
 
-def test_a_reply_that_names_the_wrong_person_is_offered_not_sent():
-    """F484: a reply the name check held (it names someone other than the person it answers) is never sent by
-    itself; it is offered as a draft."""
+def test_a_reply_the_check_says_no_to_is_offered_with_its_reason_not_sent(monkeypatch):
+    """F484 through D336: a reply that names someone other than the person it answers is caught by the check before
+    sending (a Claude request, not a word match); it is never sent by itself and is offered with the reason, and the
+    check isn't asked again at the next check."""
     community.set_mode(EVENTS, "auto")
-    words = {**sorted_item(1, "can_answer", "Karan", "all the best rahul"), "hold": "it names Rahul"}
+    words = sorted_item(1, "can_answer", "Karan", "all the best rahul")
+    checked = []
+
+    async def review(group, item):
+        checked.append(item["draft"])
+        return "it answers Karan but names Rahul"
+
+    monkeypatch.setattr(whatsapp_auto, "review", review)
 
     async def steps(conv, link):
         async def say(line):
             pass
 
         assert await whatsapp_auto.run(conv, [{"name": EVENTS, "items": [words]}], say) == 0
-        assert not link.asked and not words.get("sent")
-        assert '"all the best rahul"' in whatsapp_reply.offer([{"name": EVENTS, "items": [words]}])
+        assert await whatsapp_auto.run(conv, [{"name": EVENTS, "items": [words]}], say) == 0
+        assert not link.asked and not words.get("sent") and checked == ["all the best rahul"]  # asked once
+        offered = whatsapp_reply.offer([{"name": EVENTS, "items": [words]}])
+        assert '"all the best rahul"' in offered and "I didn't send it by itself: it answers Karan but" in offered
 
     run(steps)
 
@@ -555,7 +569,7 @@ def test_limits_are_checked_before_they_are_saved():
 
 
 def test_a_yes_on_the_screen_moves_the_loop_on(monkeypatch):
-    polish_with(monkeypatch, "On my way.")
+    claude_with(monkeypatch, "On my way.")
     groups = [{"name": EVENTS, "items": [sorted_item(1, "needs_you", "Asha"), sorted_item(2, "needs_you", "Ravi")]}]
 
     async def steps(conv, link):

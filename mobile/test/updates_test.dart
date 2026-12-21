@@ -45,6 +45,18 @@ void main() {
       installed.add(uri);
       return 'opened';
     };
+    android.sameSigner = (path) async => true;
+  });
+
+  test('an update signed with a new key says what to do instead of handing it to Android', () async {
+    android.sameSigner = (path) async => false; // F516: Android would refuse it ("conflicts with an existing package")
+    final u = fake('0.1.40', release('v0.1.41'));
+    await u.check();
+    await u.install();
+    expect(u.state, UpdateState.failed);
+    expect(u.problem, contains('signed with a new key'));
+    expect(u.problem, contains('Uninstall Jarvis once'));
+    expect(installed, isEmpty);
   });
 
   test('versions compare part by part; a tag that is not a version is never newer', () {

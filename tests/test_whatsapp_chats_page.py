@@ -498,3 +498,27 @@ def test_probe_send_describes_the_newest_poll_and_the_info_panel_without_names(t
         assert no_poll == {"found": False}
 
     run_page(tmp_path, steps)
+
+
+def test_the_quick_look_finds_news_lower_in_the_list_through_the_unread_filter(tmp_path):
+    """D337: the 30-second look saw only the rows drawn at the top, so a group lower down waited for the 5-minute check.
+    When WhatsApp's Unread chip counts more chats with news than the drawn rows show, the look reads the Unread filter
+    and puts All back; never while the owner uses the tab, and not when every chat with news is drawn already."""
+    unread = ("Array.from(document.querySelectorAll(\"[data-testid='filter-button'] button\"))"
+              ".find((b) => b.textContent.startsWith('Unread'))")
+
+    async def steps(page):
+        await page.evaluate('CHATS["Tech Wing"].unread = 3; window.fakeHidden = ["Tech Wing"]; fakeDraw();'
+                            f'{unread}.textContent = "Unread 3"; window.ownerUsingPage = () => false; true')
+        fresh = await page.result("fresh")
+        assert {g["group"]: g["unread"] for g in fresh["groups"]} == {"Events Team": 2, "Tech Wing": 3}
+        assert await page.evaluate(FILTER_ON) == ["All"]  # the owner's list is as it was
+        # someone is using the tab: the list is never switched
+        await page.evaluate("window.ownerUsingPage = () => true; true")
+        assert [g["group"] for g in (await page.result("fresh"))["groups"]] == ["Events Team"]
+        # every chat with news is drawn already (Events Team and Family): nothing to look for
+        await page.evaluate(f'window.ownerUsingPage = () => false; {unread}.textContent = "Unread 2";'
+                            'window.pressFilter = async () => { throw new Error("pressed"); }; true')
+        assert [g["group"] for g in (await page.result("fresh"))["groups"]] == ["Events Team"]
+
+    run_page(tmp_path, steps)

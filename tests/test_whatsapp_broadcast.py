@@ -63,8 +63,9 @@ def broadcast(monkeypatch, level, given, broken=(), modes=None, yes=False, more=
 
 
 def test_broadcast_one_question_for_all_groups(monkeypatch):
+    # D335: Claude's own text goes as it is (no request re-words it), once for every group
     text, failed, link, said, gate = broadcast(monkeypatch, "task", {"groups": "Events Team and Tech Wing",
-                                                                     "text": "we start at 6"})
+                                                                     "text": "We start at 6."})
     assert "NOT DONE YET" in text and not link.asked and not said
     assert len(gate.pending) == 1  # one question, never one per group
     question = next(iter(gate.pending.values())).question

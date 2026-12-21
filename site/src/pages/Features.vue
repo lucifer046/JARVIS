@@ -15,7 +15,7 @@
       <p>The right profile every time; searches inside any site and learns its search; acts on any site step by step; quick skills for YouTube, Gmail, Calendar and Meet.</p>
       <p class="try">"search Claude on Twitter"</p></article>
     <article class="panel feat"><span class="n">04</span><h3>Minds WhatsApp</h3>
-      <p>Reads the groups of your communities (also the ones you keep archived, which stay archived) and the other groups you choose, tells you what needs you, and writes replies the way you text (learned in every group, never to a message older than two days), keeps a rule for each person (always ask, draft only, or leave out), notes what your groups decide, and sends only after your yes, to one group, several at once, or later at a time you set. If you let it, it joins the conversation like a friend reading along, laughs at the jokes and cheers good news (and tells you when politics, religion or money comes up), and answers a tag itself when it can, asking you only about the most important messages. It can react with an emoji, mute, pin or archive a group, tell you who hasn't answered a poll, and, if you switch it on, read voice notes and pictures. In a call it keeps watching and tells you quietly on screen, then out loud right after. From the phone you can send or skip the replies it has ready and cancel a send you scheduled, with your fingerprint.</p>
+      <p>Reads the groups of your communities (also the ones you keep archived, which stay archived) and the other groups you choose, tells you what needs you, and writes replies the way you text (learned in every group, never to a message older than two days), keeps a rule for each person (always ask, draft only, or leave out), notes what your groups decide, and sends only after your yes, to one group, several at once, or later at a time you set. You choose how much it takes part in each group: only what is for you, also what is for everyone, or the general chat too, like a friend reading along who laughs at the jokes and cheers good news. It answers a tag itself when it can, asks you only about the most important messages, checks each reply once more before it goes by itself, and tells you why when it stayed out. It can react with an emoji, mute, pin or archive a group, tell you who hasn't answered a poll, and, if you switch it on, read voice notes and pictures. In a call it keeps watching and tells you quietly on screen, then out loud right after. From the phone you can send or skip the replies it has ready and cancel a send you scheduled, with your fingerprint.</p>
       <p class="try">"check my WhatsApp"</p></article>
     <article class="panel feat"><span class="n">05</span><h3>Answers hard questions</h3>
       <p>Claude works them out; the full answer opens in a reader with formulas, code and tables, and you can ask on.</p>
@@ -52,9 +52,11 @@
     <div class="panel"><div class="panel-head"><span>Always asks</span><span class="tag warn">every level</span></div>
       <ul><li>Deleting or moving your files</li><li>Clicks that spend money</li>
         <li>Closing everything while you are in a call</li>
+        <li>sudo, system folders and downloads in the terminal</li>
         <li>A spoken yes while music or a video plays: press Super+Y instead</li></ul></div>
     <div class="panel"><div class="panel-head"><span>Never done</span><span class="tag alert">refused</span></div>
-      <ul><li>Deleting system files</li><li>Killing processes</li><li>sudo</li><li>Buying anything</li></ul></div>
+      <ul><li>Reading your key files</li><li>Wiping a disk</li><li>Stopping a program by its name</li>
+        <li>Buying anything</li></ul></div>
   </div>
   <ul class="facts">
     <li><b>Undo</b> the last 10 changes from the last 5 minutes.</li>

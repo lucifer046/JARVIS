@@ -2,7 +2,7 @@
 
   jarvis.setting   change a Jarvis setting (can be undone). NOT the safety level: only you change that
   system.notify    show a desktop notification (harmless)
-  shell.run        run one command without a shell; the policy's allowlist/deny list decides (D62)
+  shell.run        the terminal: registered by actions/terminal.py, imported here (v1.48, D334)
   ui.open          open Jarvis's own web UI, the control panel (F368)
   ui.close         close it again, checked (F496)
 
@@ -11,11 +11,11 @@ Importing this module registers them. SETTING_HOOKS lets the daemon apply a chan
 web UI (actions may not import ipc, AGENTS.md §3).
 """
 
-import shlex
 import subprocess
+import time
 from collections.abc import Callable
 
-from jarvis.actions import day
+from jarvis.actions import day, terminal  # noqa: F401  (terminal registers shell.run, D334)
 from jarvis.actions.policy import protected
 from jarvis.actions.registry import Spec, register
 from jarvis.core import config, platform
@@ -24,8 +24,6 @@ from jarvis.hands import desktop, macos_system, tools
 SETTING_HOOKS: list[Callable[[str, object], None]] = []
 UI: dict = {"open": None}  # the daemon sets it (main.py): page ("" = home) -> opens the web UI's window
 UI_PAGES = ("home", "chat", "timeline", "history", "memory", "safety", "settings", "devices", "agents", "browser")
-SHELL_TIMEOUT_S = 10
-SHELL_OUTPUT_CHARS = 600  # enough to read out or show; long output belongs on screen (v1.11)
 
 
 # ---------- jarvis.setting ----------
@@ -88,46 +86,53 @@ register(Spec(
 ))
 
 
-# ---------- shell.run ----------
-
-def _shell(args: dict) -> str:
-    """Run one command line as an argument list (shell=False), with a timeout. Raises if it fails."""
-    words = shlex.split(str(args["command"]))
-    result = subprocess.run(words, capture_output=True, text=True, timeout=SHELL_TIMEOUT_S, check=False)
-    output = (result.stdout or result.stderr).strip()
-    if result.returncode != 0:
-        raise RuntimeError(f"exit code {result.returncode}: {output[:200]}")
-    return output[:SHELL_OUTPUT_CHARS] or "Done (no output)."
-
-
-register(Spec(
-    kind="shell.run", title="Run a shell command", risk="floor",  # the policy looks at the command itself
-    run=_shell,
-    describe=lambda a: f"run the command: {a.get('command')}",
-    args={"command": "one command line; no pipes or redirects"},
-    example={"command": "uptime"},
-))
-
-
 # ---------- ui.open ----------
 
 def _open_ui(args: dict) -> str:
     """F368 (12-09 14:34): "open the web UI control panel of Jarvis" got "I can't find a web control panel among my
     actions": only the keyboard shortcut and `python run.py ui` could open it. Opens the logged-in window (D101)."""
     page = str(args.get("page") or "").lower()
+    page = {"phone": "devices", "phones": "devices"}.get(page, page)  # F519: the Phone section is the devices page
     if page and page not in UI_PAGES:
         raise ValueError(f"page must be one of {', '.join(UI_PAGES)}")
     if UI["open"] is None:
         raise RuntimeError("the web UI is unavailable (it did not start)")
     UI["open"]("" if page == "home" else page)
-    return f"The control panel is open{f' on {page}' if page and page != 'home' else ''}."
+    where = _ui_to_workspace(str(args.get("workspace") or "").strip())
+    return f"The control panel is open{f' on {page}' if page and page != 'home' else ''}{where}."
+
+
+UI_APPEAR_S = 4  # a new Chrome app window shows within about a second; give a slow start some room
+
+
+def _ui_to_workspace(name: str) -> str:
+    """F518 (12-21 04:09): "open the control panel in workspace 3" opened it where it was, and the brain then said a
+    web window can't be moved: Jarvis's own windows are left out of the window tool's list. The window is moved here,
+    once it has appeared, and the words say where it is ('' with no workspace asked)."""
+    if not name:
+        return ""
+    if name.lower() in ("here", "this", "current", "this one"):  # "open the control panel here"
+        name = desktop.current_workspace()
+    found = desktop.ui_windows()
+    for _ in range(int(UI_APPEAR_S / 0.2)):  # 1. wait for the window (a fresh one takes a moment)
+        if found or tools.DRY_RUN is not None:
+            break
+        time.sleep(0.2)
+        found = desktop.ui_windows()
+    if not found and tools.DRY_RUN is None:
+        raise RuntimeError("the control panel opened, but its window didn't appear, so it wasn't moved")
+    for window in found:  # 2. moved, and that workspace shown, so it is in front of the owner
+        desktop.move_to_workspace(window, name)
+    desktop.go_to_workspace(name)
+    return f", on workspace {name}"
 
 
 register(Spec(
     kind="ui.open", title="Open Jarvis's web UI (the control panel, dashboard, settings page)", risk="view",
     run=_open_ui,
     describe=lambda a: "open the control panel" + (f" on {a['page']}" if a.get("page") else ""),
-    args={"page": "optional: " + ", ".join(UI_PAGES)},
+    args={"page": "optional: " + ", ".join(UI_PAGES),
+          "workspace": "optional: the workspace to put it on (\"here\" = the one shown now)"},
     example={"page": "home"},
 ))
 

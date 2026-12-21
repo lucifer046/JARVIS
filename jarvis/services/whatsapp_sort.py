@@ -8,7 +8,9 @@
 D327 (the owner, 12-19: "be brutal … don't go for creating a lot of rules"): one request per group with news reads
 the transcript and decides (reply, react, ask the owner, nothing) and writes the replies. It goes to Sonnet at low
 effort (`whatsapp.model`; Haiku when Sonnet can't answer) with a short brief (SORT_SYSTEM) instead of the old
-rulebook; code keeps only the hard limits and one fact check (a reply naming someone it doesn't answer, F484).
+rulebook; code keeps only the hard limits. D336: the group's involvement (quiet, normal, active) and the owner's own
+examples of it go with the brief, every new message gets a decision and a reason, and a reply that would go out by
+itself is checked by a second request first (whatsapp_auto.review), not by word rules.
 services/whatsapp.py runs the reading and the checks and imports these back, so whatsapp.digest etc. still work.
 """
 
@@ -23,7 +25,7 @@ from jarvis.actions import whatsapp as wa_actions
 from jarvis.actions import whatsapp_chat
 from jarvis.brain import orchestrator
 from jarvis.core import config, log, paths
-from jarvis.services import whatsapp_join, whatsapp_learn, whatsapp_media, whatsapp_notes
+from jarvis.services import whatsapp_learn, whatsapp_media, whatsapp_notes
 from jarvis.services.whatsapp_learn import keep_mine  # D298: the owner's own lines teach their style
 from jarvis.services.whatsapp_notes import (  # where the summaries end among those read  # D314, D326: moved for size
     apply_person_rules,
@@ -51,30 +53,35 @@ MODELS = ("sonnet", "haiku")  # D327: whatsapp.model; Sonnet reads a group chat 
 
 # D327: a brief, not a rulebook. Who is who and to whom is in the transcript; the model judges the rest.
 SORT_SYSTEM = """You are {name}'s WhatsApp assistant. {name} holds an elected post in a college council and these are \
-its groups. Act for {name} like a sharp personal assistant who has read the whole chat: answer what {name} would \
-answer, the way {name} would, without asking; ask {name} only about what really needs them. A wrong reply in \
-{name}'s name is worse than none: the group sees it, and people notice a bot.
+its groups. Act for {name} as a member of this group who has read the whole chat: answer what {name} would answer, \
+the way {name} would, without asking; ask {name} only about what really needs them. Silence where a reply was \
+due looks rude; a reply where none was due looks like a bot.
 
-You get one group: 1. what it is about (earlier summaries), 2. what still waits for {name}, 3. how often Jarvis \
-already replied there, 4. the transcript. The transcript names everyone once at the top; each line is \
-"[id] time | who → to whom (the message it answers, with its author) | text". ME is {name}. JARVIS is a reply Jarvis \
-sent for {name}: the group saw it as {name}'s. "→ group" is to everyone. Decide only about the lines after \
-"--- new ---"; read everything before them to understand who is talking to whom and about what.
+You get one group: 1. earlier summaries, 2. what still waits for {name}, 3. Jarvis's recent rhythm there, 4. the \
+transcript: everyone named once at the top, then "[id] time | who → to whom (the message it answers) | text". ME is \
+{name}; JARVIS is a reply Jarvis sent, seen by the group as {name}'s; "→ group" is to everyone. Decide only about \
+the lines after "--- new ---"; the lines before show who is talking to whom about what.
 
-For each new message, choose one: reply (can_answer with draft_reply), react (can_answer with react), ask {name} \
-(needs_you; needs_info when only {name} knows one fact you lack), or nothing (fyi, ignore). Reply where {name} \
-would, not more: {name} answers a thank-you, a wish (festival, birthday, exam) or good news, and keeps a chat they \
-are in going with a word or two ("okok", "haha", "arey"); chatter between others needs nothing. A message to \
-someone else is theirs: never answer, thank or agree in their place. {join}
-importance: "most" only for what {name} must answer themself: money, a real decision, discipline or a conflict, \
-something personal or sensitive, anything urgent, and everything about: {topics}; also every message from: \
+For EVERY new message from others, one item (fyi and ignore too) with why in reason (one short line): reply \
+(can_answer with draft_reply), react (can_answer with react), ask {name} (needs_you; needs_info when only {name} \
+knows one fact you lack), or nothing (fyi, ignore). How much {name} takes part here:
+{involvement}
+Always: {name} answers a thank-you, a wish or good news meant for them, and whoever replies to ME or JARVIS or \
+keeps talking with {name}, if only with "okok", "haha", "arey". Never answer a question meant for one other person, \
+or thank or agree in their place. When ME is talking with someone right now, what that person says to {name} is \
+{name}'s to answer (fyi), unless it only needs an acknowledgement. \
+Party politics, religion arguments or offensive talk: never a reply or a reaction; say so in the summary (a council \
+election or a poll is not politics, festival wishes are not religion).
+{learned}importance: "most" only for what {name} must answer themself: money, a real decision, discipline or a \
+conflict, something personal or sensitive, anything urgent, and everything about: {topics}; also every message from: \
 {people}. "most" waits for {name}. "important" and "low" you handle yourself.
 
-A reply answers the message it quotes, so it is for that message's author: address them by their own short name, or \
-by none; set "to" to that name. Read what JARVIS already said and don't say it again. Write the way {name} types on \
+A reply answers the message it quotes, so it is for that message's author: their short name or none; set "to" to \
+it. Don't repeat what JARVIS already said. Write the way {name} types on \
 the phone (below): short, their spellings and emojis, in the language of the message (Hindi as Hinglish in English \
-letters, never Devanagari). Only facts from the chat or the facts below: never invent a fact, time, number or link. \
-react is one of 👍 ❤️ 😂 🙏.
+letters, never Devanagari). Only facts from the chat or the facts below: never invent a fact, time, number, link, \
+plan, meeting, excuse or reason. When unsure what to add, react or send a short natural line ("haha sahi", \
+"same", "kab?"). react is one of 👍 ❤️ 😂 🙏: a joke 😂, good news ❤️, a plan or update 👍, thanks 🙏.
 
 summary: one or two short English sentences on what is new; quote a Hindi key phrase as said, in Devanagari, so it \
 is read out in Hindi. settled: the [w] ids the new messages answered or ended. decisions: only what was clearly \
@@ -92,6 +99,33 @@ Answer with ONLY this JSON:
              "confidence": 0.9, "deadline": {{"what": "…", "due": "2026-11-18 17:00"}}}}]}}"""
 
 
+# D336: how much Jarvis takes part in a group (community.INVOLVEMENT, the owner's choice per group); replaces Join in
+INVOLVEMENT = {
+    "quiet": "QUIET: reply or react only to what is for {name} (to them, tagging them, answering them). Everything "
+             "else is fyi.",
+    "normal": "NORMAL: what is for {name}, and what is for the whole group that a member like {name} would answer: "
+              "questions and requests to everyone or @all, the council's work, wishes, thanks and good news to the "
+              "group. Chat between others is fyi.",
+    "active": "ACTIVE: everything NORMAL covers, and general chat too, between others as well: in a lively chat a "
+              "member like {name} speaks up about once in every 5 to 8 messages from others, with a short line or a "
+              "reaction; the longer Jarvis has been quiet in a lively chat (part 3), the more one fits now."}
+
+
+def sent_line(name: str, messages: list[dict] | None = None) -> str:
+    """Part 3 of a sorting request: what Jarvis already sent by itself in this group in the last hour, and (D337) how
+    many messages others wrote since ME or JARVIS last spoke in the chat read, so the model keeps a member's rhythm
+    (numbers for it to judge by; the code has no cap per group, D333)."""
+    done = wa_actions.auto_done(group=name)
+    line = f"Jarvis replied or reacted {done} time(s) here in the last hour" if done else \
+        "Jarvis hasn't replied or reacted here in the last hour"
+    if messages:
+        mine = [i for i, m in enumerate(messages) if m.get("from_me")]
+        since = len([m for m in messages[mine[-1] + 1 if mine else 0:] if not m.get("from_me")])
+        line += (f"; others wrote {since} message(s) since {config.user_name()} last spoke in this chat" if mine
+                 else f"; {config.user_name()} hasn't spoken in the {since} message(s) read")
+    return f"3. {line}.\n"
+
+
 # ---------- reading and sorting one group ----------
 
 def facts_file():
@@ -101,7 +135,8 @@ def facts_file():
 
 def system_prompt(settings: dict, group: str = "", today: float = 0) -> str:
     """The brief (D327), with the owner's name, WhatsApp names, always-ask topics and people, facts, the group's
-    Join in choice, and how the owner writes (D298: the style card and their own messages). today: the time the
+    involvement (D336) with the owner's own examples of it, and how the owner writes (D298: the style card and their
+    own messages). today: the time the
     brief calls now (0 = now; a replay passes the moment's own time, or an old "free at 7 today?" reads as past)."""
     facts = facts_file().read_text(encoding="utf-8").strip() if facts_file().exists() else ""
     return SORT_SYSTEM.format(name=config.user_name(), topics=", ".join(settings["limits"]["always_ask_topics"]),
@@ -110,7 +145,9 @@ def system_prompt(settings: dict, group: str = "", today: float = 0) -> str:
                               facts=facts or "(none yet)",
                               today=time.strftime("%A %Y-%m-%d %H:%M", time.localtime(today or None)),
                               examples=whatsapp_learn.style_block(group),
-                              join=whatsapp_join.join_line(settings, group))
+                              involvement=INVOLVEMENT[community.involvement(settings, group)].format(
+                                  name=config.user_name()),
+                              learned=whatsapp_learn.involvement_examples())
 
 
 def deadline_of(item: dict) -> dict:
@@ -150,7 +187,6 @@ def parse_sorting(answer: str, ids: dict, waiting: list[dict] | None = None) -> 
     except ValueError:
         data = {}
     items = []
-    people = {m.get("who", "") for m in ids.values()} - {"", "ME", "JARVIS", "?"}  # the chat's short names (F484)
     for item in data.get("items") or []:
         if not isinstance(item, dict) or item.get("category") not in CATEGORIES or item.get("id") not in ids:
             continue  # an id the model made up, or an unknown category: dropped
@@ -174,27 +210,11 @@ def parse_sorting(answer: str, ids: dict, waiting: list[dict] | None = None) -> 
                       "time": time_of(ids, item["id"]), "text": str(message.get("text") or "")[:500],
                       "to": str(item.get("to") or ""),
                       **deadline_of(item)})  # part 7: something to do by a time (a reminder offer)
-        if why := misnamed(items[-1], message.get("who", ""), people):  # F484: offered, never sent by itself
-            items[-1]["hold"] = why
     waiting = waiting or []
     settled = [waiting[int(w[1:]) - 1] for w in dict.fromkeys(str(w) for w in data.get("settled") or [])
                if re.fullmatch(r"w\d+", w) and 0 < int(w[1:]) <= len(waiting)]
     return {"summary": str(data.get("summary") or ""), "items": items, "sorted": bool(data), "settled": settled,
             "decisions": decisions_of(data.get("decisions"))}
-
-
-def misnamed(item: dict, author: str, people: set[str]) -> str:
-    """F484, the one fact check on a reply (D327): a reply answers the message it quotes, so it is for that message's
-    author. Why it may not go out by itself when its "to", or a name of the chat in its words, is someone else
-    ("" = fine). Such a reply is offered to the owner, never sent by itself (12-19: "all the best rahul" to Karan)."""
-    if not item["draft"] or not author:
-        return ""
-    to = item["to"].strip().lower()
-    if to and to not in {author.lower(), "group", "everyone", "all"}:
-        return f"it is written for {item['to']}, but answers {author}"
-    words = set(re.findall(r"[^\W\d_]+", item["draft"].lower()))
-    named = [p for p in sorted(people) if p.lower() != author.lower() and len(p) > 2 and p.lower() in words]
-    return f"it names {named[0]}, but answers {author}" if named else ""
 
 
 def waiting_text(waiting: list[dict]) -> str:
@@ -278,7 +298,7 @@ def loop_item(group: str, item: dict, kind: str, context: list[str] | None = Non
     return {"group": group, "kind": kind, "message_id": item["message_id"], "sender": item["sender"],
             "question": item["question"], "reason": item["reason"], "mentions_you": item["mentions_you"],
             "draft": item.get("draft", ""), "text": item.get("text", ""), "context": list(context or []),
-            "join": item.get("join", "")}  # D319: a join-in, offered as joining the chat, not answering
+            "held": item.get("review_no", "")}  # D336: why the check kept it from going out by itself
 
 
 def remember_fact(question: str, answer: str) -> None:
@@ -292,12 +312,11 @@ def remember_fact(question: str, answer: str) -> None:
 def said_draft(item: dict) -> str:
     """F445 (the owner, 12-15: "it will just tell the context and reply"): one ready draft as the reply loop's offer
     says it: who asked what, where, and the reply Jarvis would send."""
-    if item.get("join"):  # D319: joining a conversation, not answering anyone
-        return f"To join the chat in {spoken_name(item['group'])}, I'd say: \"{item['draft']}\""
     asked = item["question"] or item["text"] or item["reason"]
     who = f"For {item['sender'] or 'someone'} in {spoken_name(item['group'])}"
-    return f"{who}, who asked: \"{asked}\" I'd say: \"{item['draft']}\"" if asked else \
-        f"{who}, I'd say: \"{item['draft']}\""
+    held = f" I didn't send it by itself: {item['held']}." if item.get("held") else ""  # D336: the check's reason
+    return (f"{who}, who asked: \"{asked}\" I'd say: \"{item['draft']}\"" if asked else
+            f"{who}, I'd say: \"{item['draft']}\"") + held
 
 
 def loop_waiting(items: list[dict]) -> str:
@@ -431,12 +450,20 @@ async def sort_messages(settings: dict, name: str, unread: int, messages: list[d
     text, ids = messages_text(messages, min(unread, len(messages)))
     shown = {str(m.get("id", "")) for m in messages}
     # the parts SORT_SYSTEM names: 1. the group's summaries, 2. what waits, 3. Jarvis's sends, 4. the chat
-    text = (whatsapp_notes.context(notes or [], shown) + waiting_text(waiting) + whatsapp_join.sent_line(name)
+    text = (whatsapp_notes.context(notes or [], shown) + waiting_text(waiting) + sent_line(name, messages)
             + '4. The chat (the conversation so far, then the NEW messages after "--- new ---"):\n' + text)
+    system = system_prompt(settings, name, today)
     async with _sorting():
         started = time.perf_counter()
-        answer = await ask(system_prompt(settings, name, today), text, model)
-    result = parse_sorting(answer, ids, waiting)
+        answer = await ask(system, text, model)
+        result = parse_sorting(answer, ids, waiting)
+        # D337: the 12-21 log had 405 new messages and decisions about 86: the rest were never decided. What the
+        # answer left out is asked once more, alone (the first answer's decisions stay)
+        if result["sorted"] and (left := left_out(ids, result["items"])):
+            logger.info("whatsapp %s: %d new message(s) not decided, asked again", community.label(settings, name),
+                        len(left))
+            again = parse_sorting(await ask(system, text + "\n" + LEFT_OUT.format(ids=", ".join(left)), model), ids)
+            result["items"] += [i for i in again["items"] if i["message_id"] in {ids[s].get("id") for s in left}]
     result["items"] = apply_person_rules(settings, result["items"])  # D314
     # F450: a message older than 48 hours is never answered or offered (it stays in the summary). Not in a replay
     # (today given): its moment is days old by design, and the window would drop every decision before it is scored
@@ -457,6 +484,9 @@ async def sort_messages(settings: dict, name: str, unread: int, messages: list[d
         whatsapp_notes.settle(settings, name, {w["what"] for w in result["settled"]})  # F381: no longer open
         whatsapp_notes.add(settings, name, result, fresh)
         keep_mine(name, messages)
+        owner_answered(name, ids)  # D336: what the owner answered after Jarvis left it alone teaches involvement
+        whatsapp_learn.taken_back()  # D336: and so does a reply by itself the owner deleted
+        whatsapp_notes.decided(name, result["items"])  # D336: each new message's decision and why
     # the last 15 messages as short lines, for a reply Jarvis writes (D108); memory only, never logged or saved
     context = [f"{'ME' if m.get('from_me') else (m.get('sender') or '?')}: {(m.get('text') or '')[:200]}"
                for m in messages[-15:] if m.get("text")]
@@ -464,6 +494,32 @@ async def sort_messages(settings: dict, name: str, unread: int, messages: list[d
     owner = [m for m in messages if m.get("from_me") and not whatsapp_learn.by_jarvis(m)]
     return {"name": name, "label": community.label(settings, name), "new": unread, "context": context,
             "owner_last": str(owner[-1].get("time") or "") if owner else "", **result}
+
+
+LEFT_OUT = ("Your answer left out these new messages: {ids}. Decide each of them now, the same way (fyi and ignore "
+            "count too). Answer with the same JSON, with items only for these.")
+
+
+def left_out(ids: dict, items: list[dict]) -> list[str]:
+    """D337: the short ids of the new messages from others that the sorter's answer has no item for."""
+    decided = {item["message_id"] for item in items}
+    return [short for short, m in ids.items()
+            if m.get("new") and not m.get("from_me") and m.get("id") and m["id"] not in decided]
+
+
+def owner_answered(group: str, ids: dict) -> None:
+    """D336: a new line the owner typed themself that answers a message the sorter left alone (fyi, ignore) is kept
+    as a "missed" example (whatsapp_learn), so the sorter learns where the owner takes part. Once per message."""
+    earlier: list[tuple[str, dict]] = []
+    for short, message in ids.items():
+        mine = message.get("from_me") and not message.get("seen") and not whatsapp_learn.by_jarvis(message)
+        if mine and (parent := replied_to(message, earlier)):
+            answered = str(ids[parent].get("id") or "")
+            kept = whatsapp_notes.decision_of(answered)
+            if kept.get("decision") == "nothing" and kept.get("outcome") != "you answered":
+                whatsapp_learn.record_involvement("missed", group, kept["text"], str(message.get("text") or ""))
+                whatsapp_notes.outcome(answered, "you answered")
+        earlier.append((short, message))
 
 
 async def ask(system: str, text: str, model: str = "") -> str:

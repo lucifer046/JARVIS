@@ -64,7 +64,8 @@ PipeWire mic ──► capture (sounddevice / pw-record, 16k mono, 20–50 ms fr
   or guessed a language other than English/Hindi on a sentence that shares little with AssemblyAI's (short English
   heard as Polish or Spanish). Both alike → "both". A yes/no to an open question still acts at once on AssemblyAI.
   When Groq says the speech was Hindi, Groq always wins, even when only AssemblyAI's words are a known command
-  (F123: "battery kitni hai?" lost to "battery"). With the cloud's text in hand, Groq is waited for 1.5 s after
+  (F123: "battery kitni hai?" lost to "battery"). F525: in English, when AssemblyAI heard 12 words or more and
+  Groq has fewer than 60 % of them, Groq cut the request short and AssemblyAI's fuller text is used. With the cloud's text in hand, Groq is waited for 1.5 s after
   release, or 3 s when the cloud is unsure (confidence below 0.8: Hindi it can't hear scores low; F124).
 - **No internet (F215):** speech is cloud only (D176), so when both engines fail with a network error (DNS,
   unreachable; not a timeout or a refused key: `listen.no_network`) the turn is marked `offline` and Jarvis says

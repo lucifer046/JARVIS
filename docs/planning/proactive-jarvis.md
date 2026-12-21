@@ -383,7 +383,7 @@ lines below are the first version, `services/day_ahead.py` and `actions/calendar
   the fix: "Chrome's control extension isn't connected, sir. Shall I open the extension page?"; "The microphone is
   muted at the system level. Unmute it?".
 - **Where:** the failed outcome's message, matched against a small table of known causes (each with a fix that is
-  itself a gate action); `system.diagnose` for the rest.
+  itself a gate action); the report's memory line and heaviest apps for the rest (v1.48: `system.diagnose` is no longer an action).
 - **Tests:** each known cause → its offer; unknown → the v1.35 line.
 
 **13. Sleep estimate** · kind: `sleep` · **built 2026-11-28**

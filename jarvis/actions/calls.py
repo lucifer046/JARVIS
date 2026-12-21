@@ -1,7 +1,9 @@
 """Call controls on Meet, Zoom web, Teams and Discord (v1.23, browser.md §5). Importing registers them.
 
     web.call      {op}   mute, unmute, camera_off, camera_on, leave, admit, hand, join, end_all
-    web.call_chat {}     every message in the call's chat, read from the page (F122)
+
+The call's chat has no code of its own (D338): the brain works in the call's tab with the page steps (browser op use,
+then read and type), the way it uses any page.
 
 "join" with no call page open joins the meeting on now in your calendars (v1.41, actions/calendar.py).
 Buttons are found by their accessible names (browser/skills.CALL_BUTTONS) and pressed with a real click; each
@@ -332,33 +334,9 @@ def _end_confirm(snap: page.Snapshot) -> str | None:
     return None
 
 
-# ---------- web.call_chat (F122) ----------
-
-def _call_chat(_args: dict) -> str:
-    """F122: every message in the open call's chat, word for word, read from the page (not OCR, which cut the
-    text off and mixed it with the video area). Opens the chat panel first when it is closed."""
-    calls = call_site.call_tabs()
-    if not calls:
-        raise LookupError("I don't see a call open in Chrome")
-    profile, tab = calls[0][0], calls[0][1]
-    with act.OnTab(profile, tab):
-        raw = obu.evaluate(profile, tab, skills.CHAT_SCRIPT)
-        if not raw:  # the panel is closed: open it, give the messages a moment to draw, read again
-            button = skills.chat_button(_snap(profile, tab))
-            if not button:
-                raise LookupError("I can't find the call's chat (is the chat panel there?)")
-            act.click(*page.resolve(button))
-            time.sleep(1.0)
-            raw = obu.evaluate(profile, tab, skills.CHAT_SCRIPT)
-    text = skills.chat_text(raw)
-    return text or "The call's chat is empty."
-
-
 register(Spec(kind="web.call", title="Control the call (mute, camera, leave, admit, end for everyone)", risk="change",
               run=_call, describe=lambda a: "end the call for everyone" if a.get("op") == "end_all"
               else f"{str(a.get('op', '')).replace('_', ' ')} in the call",
               risk_of=lambda a: "loss" if a.get("op") in ("leave", "end_all") else "change",
               args={"op": "mute, unmute, camera_off, camera_on, leave, admit, hand, join, end_all (end it for "
                     "everyone; host only)"}, example={"op": "mute"}))
-register(Spec(kind="web.call_chat", title="Read the call's chat", risk="view", run=_call_chat,
-              describe=lambda a: "read the call's chat", example={}))

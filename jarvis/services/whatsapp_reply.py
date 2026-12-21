@@ -231,8 +231,7 @@ async def handle(conv, text: str, origin: str, unsure: bool = False) -> bool:
         return await _remind_answer(conv, origin, control.action if is_control else "")
     if stage == "remember":
         return await _remember_answer(conv, origin, control.action if is_control else "")
-    await _dictated(conv, text, origin)  # stage "reply": these words are the reply
-    return True
+    return await _dictated(conv, text, origin)  # stage "reply": Claude decides what these words mean (D335)
 
 
 async def _offer_answer(conv, said: str, origin: str, control: str, text: str = "") -> bool:
@@ -333,9 +332,8 @@ async def _confirm(conv, text: str, origin: str, unsure: bool, control: str) -> 
         STATE["stage"] = "reply"
         if control in ("yes", "no"):
             await conv.speak("That question has closed. What should I send? Or say skip.")
-        else:
-            await _dictated(conv, text, origin)
-        return True
+            return True
+        return await _dictated(conv, text, origin)
     if control == "yes" and unsure:
         await conv.speak("Did you say yes? Say it again to send it, or say no.")
         return True
@@ -356,8 +354,7 @@ async def _confirm(conv, text: str, origin: str, unsure: bool, control: str) -> 
             await _next(conv, origin)
         return True
     await _drop_question(conv)
-    await _dictated(conv, text, origin)  # new words: a corrected reply
-    return True
+    return await _dictated(conv, text, origin)  # new words: a change, a new reply, a "don't send", or another request
 
 
 async def after_answer(conv, token: str, yes: bool, outcomes: list, origin: str) -> None:
@@ -382,28 +379,39 @@ async def after_answer(conv, token: str, yes: bool, outcomes: list, origin: str)
     await conv.speak("What should I send instead? Or say skip.")
 
 
-async def _dictated(conv, text: str, origin: str) -> None:
-    """The owner's words for the current item: the reply itself (tidied), or a request to write one ("send
-    something funny", "you decide": D108). Then the gate reads it back and asks."""
+async def _dictated(conv, text: str, origin: str) -> bool:
+    """The owner's words for the current item (D335): Claude decides what they mean, with the message, the chat and
+    what Jarvis proposed in view, and writes the message to send: their reply, their content rewritten properly, one
+    written for them, or the proposed one changed. "Don't send that" withdraws it; anything about something else goes
+    on to Claude's full turn (False: the loop steps aside). Fixed word lists used to decide this (F520)."""
     item = current()
-    language, text = whatsapp_compose.language_asked(text)  # "…, in hindi" / "in English: …" (D298)
-    if language and not text.strip() and (STATE.get("proposal") or item.get("draft")):
-        # just "in hindi" after a draft was read out: the same reply, in that language
-        text = STATE.get("proposal") or item["draft"]
-    style = whatsapp_compose.style_asked(text) or ("contextual" if language and not text.strip() else "")
-    if not style and item["kind"] == "needs" and not item.get("draft") and phrases.WRITE_IT.match(phrases.words(text)):
-        style = "contextual"  # F245: the yes to "Shall I write a reply?"
-    if style:
-        try:
-            written = await whatsapp_compose.compose(item, style, text, item["context"], item["group"], language)
-        except LookupError as error:
-            STATE["stage"] = "reply"
-            await conv.speak(f"{error}. What should I send? Or say skip.")
-            return
-        STATE["proposal"] = written  # if the owner changes it, the change is learned (part 7)
+    proposed = STATE.get("asked_text") or ""
+    try:
+        meant = await whatsapp_compose.understand(item, reply_words(text), proposed)
+        do, written = meant["do"], meant["text"]
+        if do == "write":  # a reply from the chat alone: compose() writes it, with its rules for humour (D108)
+            written = await whatsapp_compose.compose(item, meant["style"], meant["wish"], item["context"],
+                                                     item["group"], meant["language"])
+    except LookupError as error:
+        STATE["stage"] = "reply"
+        await conv.speak(f"{error}. Say it again, or say skip.")
+        return True
+    if do == "other":  # a request for Jarvis, not an answer to this message
+        _step_aside()
+        return False
+    if do == "skip":
+        STATE["skipped"] += 1
+        STATE["index"] += 1
+        await _next(conv, origin)
+    elif do == "end":
+        await _finish(conv)
+    elif do == "cancel":
+        STATE.update(stage="reply", asked_text="")
+        await conv.speak("Okay, I won't send that. Tell me what to send, or say skip.")
+    else:
+        STATE["proposal"] = STATE.get("proposal") or written  # if the owner changes it, the change is learned (part 7)
         await _ask(conv, item, written, origin)
-        return
-    await _ask(conv, item, await whatsapp_compose.polish(item, reply_words(text), language), origin)
+    return True
 
 
 async def _ask(conv, item: dict, text: str, origin: str, line: str = "") -> None:
@@ -411,6 +419,7 @@ async def _ask(conv, item: dict, text: str, origin: str, line: str = "") -> None
     for the same open question (Jarvis's own suggestion, D114)."""
     await withdraw_sends(conv)
     STATE["asked_text"] = text
+    whatsapp_offer.read_out(item["group"], text)  # D335: Claude knows what was read out, whoever wrote it
     outcome = await conv.gate.submit(action(item, text, origin))
     if line and outcome.status == "asked":
         await conv.speak(line)
@@ -463,7 +472,7 @@ async def _next(conv, origin: str) -> None:
     if STATE["index"] >= len(STATE["items"]):
         await _finish(conv)
         return
-    STATE.update(stage="reply", at=time.time(), proposal="")
+    STATE.update(stage="reply", at=time.time(), proposal="", asked_text="")  # a new item: nothing proposed yet
     item = current()
     left = len(STATE["items"]) - STATE["index"]
     first = "" if STATE["index"] else f"{left} to go. "

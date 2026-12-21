@@ -55,8 +55,9 @@ CODING_ROLLOVER_TOKENS = 100_000
 CODING_TOOLS = ("coding_agent",)  # the only tool the coding process gets (mcp_server allow-list)
 # D325: the proactive mind's tools: the voice brain's, without typing, clicking, screen sharing, its own voice and the
 # hand-over to Sonnet. services/mind.py checks each call again (what it may do without asking, what it never does)
+# D334: never the terminal (shell): it is only for the owner's own requests (actions/policy.py refuses it too)
 MIND_TOOLS = ("apps", "window", "workspace", "screen", "media", "sound", "display", "connectivity", "power", "timer",
-              "computer_info", "notify", "shell", "find_action", "run_action", "whatsapp", "browser", "routine",
+              "computer_info", "notify", "find_action", "run_action", "whatsapp", "browser", "routine",
               "memory", "web", "coding_agent")
 # the mind's conversation holds its reports and decisions (~2 k tokens a look): a fresh start after about 25 looks
 MIND_ROLLOVER_TOKENS = 60_000

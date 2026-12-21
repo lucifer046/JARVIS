@@ -27,7 +27,8 @@ def test_a_silent_brain_says_on_it_once_and_a_quick_one_does_not(monkeypatch):
 
 
 def test_a_slow_action_says_working_on_it_once():
-    """F49 (11-21 10:49: 26 s of silence after yes to a share): an action still running after SLOW_S says so."""
+    """F49 (11-21 10:49: 26 s of silence after yes to a share): an action still running after SLOW_S says so.
+    F522: background work (an auto WhatsApp reply, Jarvis's own idea) says nothing: nobody is waiting for it."""
     from jarvis.actions import gate as gate_module
     from jarvis.actions import registry
     from jarvis.actions.registry import Action, Spec
@@ -45,6 +46,8 @@ def test_a_slow_action_says_working_on_it_once():
         old, gate_module.SLOW_S = gate_module.SLOW_S, 0.05
         try:
             await gate.submit(Action("test.slow", {}, "voice"))
+            await gate.submit(Action("test.slow", {}, "whatsapp"))
+            await gate.submit(Action("test.slow", {}, "proactive"))
         finally:
             gate_module.SLOW_S = old
 

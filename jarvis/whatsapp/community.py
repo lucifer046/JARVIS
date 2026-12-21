@@ -27,6 +27,9 @@ MODES = ("off", "read", "draft", "auto")  # whatsapp.md §8; every new group sta
 # D314: what the owner can say about one person: always asks me (no draft) | draft is fine, never sent by itself |
 # leave out of digests. Listed strictest first: when several names match a sender, the first one here wins.
 PEOPLE_RULES = ("ask", "draft", "skip")
+# D336: how much Jarvis takes part in a group (the sorter decides within it): quiet = only what is for the owner,
+# normal = also what is for the whole group, active = also general chat, like a member. Replaces Join in (D319)
+INVOLVEMENT = ("quiet", "normal", "active")
 # the owner's answers (whatsapp.md §15, D103); each one can be changed in the web UI
 DEFAULTS = {
     "communities": [],              # the names as the owner typed or picked them (D312: several are allowed)
@@ -39,7 +42,7 @@ DEFAULTS = {
     # "watch my groups": check by itself every `minutes` and reply in auto groups (the owner's switch, D114)
     "periodic": {"enabled": False, "minutes": 5},
     # D131: auto groups are watched as messages arrive; a group is checked once it has been quiet settle_s
-    "realtime": {"enabled": True, "settle_s": 60},
+    "realtime": {"enabled": True, "settle_s": 20},  # D336: was 60; a reply within about a minute
     "limits": {
         "max_chars": 300,           # auto replies: text only, this short
         "max_age_hours": 6,         # only to messages this recent
@@ -51,7 +54,6 @@ DEFAULTS = {
     },
     "people": [],                   # D314: [{name, rule}], a rule per person (was always_ask_people)
     "read_media": False,            # D313: voice notes (Groq), pictures, PDFs (Claude) are read; off: none
-    "join_send": False,             # D319: a join-in goes out by itself (True) or is only suggested first (False)
     "test_chat": "",                # the owner's own chat for trying sends (usertest only; never a check or a reply)
 }
 HEADER = """# Jarvis WhatsApp assistant: your private settings (whatsapp.md §5). Never commit this file.
@@ -97,11 +99,24 @@ def load() -> dict:
                            "announcements": bool(g.get("announcements", False)),
                            "community": str(g.get("community", old)),  # an old group belongs to the old community
                            "archived": bool(g.get("archived", False)),
-                           "join": bool(g.get("join", False))}  # D319: Jarvis may join its conversations (auto only)
+                           "involve": involvement_of(g)}  # D336 (an old file's Join in: on = active, off = normal)
                           for g in settings["groups"] if isinstance(g, dict) and g.get("name")]
     # D314: the old `always_ask_people = [names]` becomes rule "ask" (and is never written again)
     settings["people"] = _people_of(settings["people"], saved_old if file.exists() else [])
     return settings
+
+
+def involvement(settings: dict, name: str) -> str:
+    """How much Jarvis takes part in this group (D336): quiet, normal or active; quiet for the announcements group
+    and for a name that isn't a confirmed group."""
+    group = next((g for g in settings["groups"] if g["name"] == name), None)
+    return "quiet" if not group or group["announcements"] else group["involve"]
+
+
+def involvement_of(group: dict) -> str:
+    """A saved group's involvement (D336): its own if known, else from the Join in switch it replaces (D319)."""
+    found = group.get("involve")
+    return found if found in INVOLVEMENT else ("active" if group.get("join") else "normal")
 
 
 def _people_of(people, old_names) -> list[dict]:
@@ -140,7 +155,7 @@ def save(settings: dict) -> None:
                                            "announcements": bool(group.get("announcements", False)),
                                            "community": group.get("community", ""),
                                            "archived": bool(group.get("archived", False)),
-                                           "join": bool(group.get("join", False))}))
+                                           "involve": involvement_of(group)}))
             doc[name] = table
         else:
             doc[name] = value
@@ -231,7 +246,7 @@ def confirm(name: str, groups: list[dict]) -> dict:
                                     # D315: what the scan the chooser shows saw; a group not known to be in Archived is
                                     # not (a stale flag would make Jarvis archive a group the owner took out)
                                     "archived": bool(g.get("archived", False)),
-                                    "join": bool(before.get(g["name"], {}).get("join", False))}
+                                    "involve": involvement_of(before.get(g["name"], {}))}
                                    for g in groups]
     save(settings)
     return settings
@@ -248,7 +263,7 @@ def add_groups(groups: list[dict]) -> dict:
         if group["name"] not in have:
             settings["groups"].append({"name": group["name"], "mode": "read",
                                        "announcements": bool(group.get("announcements", False)), "community": "",
-                                       "archived": False, "join": False})  # never looked for in Archived
+                                       "archived": False, "involve": "normal"})  # never looked for in Archived
     save(settings)
     return settings
 
@@ -419,20 +434,20 @@ def set_mode(name: str, mode: str) -> dict:
     settings = load()
     group = find_group(settings, name)
     group["mode"] = mode
-    if mode != "auto":  # D319: joining in is part of Auto; leaving Auto ends it
-        group["join"] = False
     save(settings)
     return settings
 
 
-def set_join(name: str, on: bool) -> dict:
-    """D319: let Jarvis join one group's conversations, or not (the owner only). Only an Auto group, never the
-    announcements group: a join-in is an everyday reply sent in the owner's name. Returns the saved settings."""
+def set_involvement(name: str, level: str) -> dict:
+    """D336: how much Jarvis takes part in one group (the owner only): quiet, normal or active. The announcements
+    group is always quiet (nobody chats there). Returns the saved settings."""
+    if level not in INVOLVEMENT:
+        raise ValueError(f"involvement must be one of {', '.join(INVOLVEMENT)}")
     settings = load()
     group = find_group(settings, name)
-    if on and (group["mode"] != "auto" or group["announcements"]):
-        raise ValueError("Join in works only in a group set to Auto")
-    group["join"] = bool(on)
+    if level != "quiet" and group["announcements"]:
+        raise ValueError("The announcements group is always quiet")
+    group["involve"] = level
     save(settings)
     return settings
 
@@ -466,7 +481,7 @@ def set_limits(changes: dict) -> dict:
             if isinstance(value, bool) or not isinstance(value, int) or not 50 <= value <= 100:
                 raise ValueError("context_messages must be a number from 50 to 100")
             settings[name] = value
-        elif name in ("read_media", "join_send"):
+        elif name == "read_media":
             if not isinstance(value, bool):
                 raise ValueError(f"{name} must be true or false")
             settings[name] = value

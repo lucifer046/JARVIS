@@ -70,7 +70,9 @@ PHONE_OK = {"ping", "status", "ask", "say", "stop", "cancel", "do", "undo", "act
 # signature over exactly that command and its arguments (run with origin "signed:<device id>", gate.by_owner)
 SIGNED_OK = {"level", "whatsapp_mode", "whatsapp_periodic", "whatsapp_limits", "whatsapp_people", "worklimit",
              # v1.46 part 13 (D314): send or skip a waiting reply, cancel a scheduled send
-             "whatsapp_send_draft", "whatsapp_skip_draft", "whatsapp_cancel_later"}
+             "whatsapp_send_draft", "whatsapp_skip_draft", "whatsapp_cancel_later",
+             # D336: how much Jarvis takes part in a group (Quiet, Normal, Active), set on the phone's Groups section
+             "whatsapp_involve"}
 # F199: how long a stop waits for a phone to answer the close (aiohttp: 10 s each; an asleep phone never answers),
 # and for open requests (aiohttp: 60 s). A stop took 36 s with the phone app open
 CLOSE_WAIT_S, SHUTDOWN_WAIT_S = 2.0, 1.0

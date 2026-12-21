@@ -50,14 +50,14 @@ async function removeGroup(group) {
     emit("saved", "Group removed");
   } catch (e) { note(e.message || "Couldn't remove that"); }
 }
-async function setJoin(group, value) {
-  // D319, D322: Jarvis joins this Auto group's light conversations like a member (it stays out of sensitive topics)
+async function setInvolve(group, value) {
+  // D336: how much Jarvis takes part in this group; the AI decides each message within it
   try {
-    merge(await api("whatsapp_join", { group: group.name, on: value === "on" }));
+    merge(await api("whatsapp_involve", { group: group.name, level: value }));
     emit("saved", "Saved");
   } catch (e) { note(e.message || "Couldn't change that"); }
 }
-const JOIN_SEND = [{ value: "off", label: "Suggest first" }, { value: "on", label: "Send by itself" }];
+const INVOLVE = [{ value: "quiet", label: "Quiet" }, { value: "normal", label: "Normal" }, { value: "active", label: "Active" }];
 async function setMode(group, value) {
   try {
     merge(await api("whatsapp_mode", { group: group.name, mode: value }));
@@ -101,7 +101,6 @@ function editLimits() {
   Object.assign(limits, { max_chars: l.max_chars, max_age_hours: l.max_age_hours,
                           per_hour: l.per_hour, quiet_from: l.quiet_from, quiet_to: l.quiet_to, undo_minutes: l.undo_minutes,
                           context_messages: whatsapp.value.context_messages, read_media: !!whatsapp.value.read_media,
-                          join_send: !!whatsapp.value.join_send,
                           topics: [...(l.always_ask_topics || [])] });
 }
 function addTopic() {
@@ -141,7 +140,7 @@ async function saveLimits() {
       max_chars: Number(limits.max_chars), max_age_hours: Number(limits.max_age_hours),
       per_hour: Number(limits.per_hour), quiet_from: limits.quiet_from, quiet_to: limits.quiet_to,
       undo_minutes: Number(limits.undo_minutes),
-      context_messages: Number(limits.context_messages), read_media: !!limits.read_media, join_send: !!limits.join_send,
+      context_messages: Number(limits.context_messages), read_media: !!limits.read_media,
       always_ask_topics: limits.topics } }));
     editLimits();
     emit("saved", "Saved");
@@ -195,13 +194,14 @@ async function saveLimits() {
           <span class="faint small">{{ g.community || "Other groups" }}<template v-if="g.archived"> · archived</template></span>
           <span v-if="g.announcements" class="faint small">announcements: posts only with your yes</span>
           <Seg :model-value="g.mode" :options="g.announcements ? MODES.slice(0, 3) : MODES" @update:model-value="(m) => setMode(g, m)" />
-          <div v-if="g.mode === 'auto' && !g.announcements" class="between"><span class="faint small">Join in</span>
-            <Seg :model-value="g.join ? 'on' : 'off'" :options="PERIODIC" @update:model-value="(v) => setJoin(g, v)" /></div>
+          <div v-if="g.mode !== 'off' && g.mode !== 'read' && !g.announcements" class="between"><span class="faint small">Takes part</span>
+            <Seg :model-value="g.involve || 'normal'" :options="INVOLVE" @update:model-value="(v) => setInvolve(g, v)" /></div>
         </div>
       </div></PageSlide>
       <p v-if="groups.length" class="faint small legend">
         <b>Read only</b>: tells you what needs you. <b>Drafts</b>: writes replies, you send. <b>Auto</b>: sends everyday replies;
-        anything sensitive comes to you. <b>Join in</b>: takes part in light talk like a friend. <a class="more" :href="manual('7-whatsapp')" target="_blank" rel="noopener noreferrer">More</a></p>
+        anything sensitive comes to you. <b>Takes part</b>: Quiet answers only what's for you, Normal also the whole group,
+        Active also joins the chat like a friend. <a class="more" :href="manual('7-whatsapp')" target="_blank" rel="noopener noreferrer">More</a></p>
       <Pager :p="groupPages" />
     </section>
 
@@ -231,8 +231,6 @@ async function saveLimits() {
         <div class="between"><span>Read voice notes and pictures</span>
           <Seg :model-value="limits.read_media ? 'on' : 'off'" :options="PERIODIC" @update:model-value="(v) => (limits.read_media = v === 'on')" /></div>
         <p class="faint small">On: voice notes (played once, the sender sees it) go to Groq, pictures and PDFs to Claude.</p>
-        <div class="between"><span>Join-ins</span>
-          <Seg :model-value="limits.join_send ? 'on' : 'off'" :options="JOIN_SEND" @update:model-value="(v) => (limits.join_send = v === 'on')" /></div>
         <div class="steps end"><button class="btn small dark" @click="saveLimits">Save limits</button>
           <button class="btn small" @click="editLimits">Undo changes</button></div>
       </section>

@@ -1,8 +1,10 @@
-"""System services, part 1 (v1.26): "why is my PC slow?", the status report, backups and background tasks.
+"""System services, part 1 (v1.26): the Diagnostics page's report, the status report, backups and background tasks.
 
-    system.diagnose  {}       read-only checks (CPU, memory, swap, disk, I/O wait, heat, power profile, failed
+    diagnose()                read-only checks (CPU, memory, swap, disk, I/O wait, heat, power profile, failed
                               services, out-of-memory kills, browser tabs, network), the worst first, with what to do;
-                              the whole report is kept for the Diagnostics page (~/.jarvis/data/diagnosis.json)
+                              kept for the Diagnostics page (~/.jarvis/data/diagnosis.json). v1.48 (D334): no longer
+                              the brain's action (it told the brain only two findings, F507): "why is my PC slow?"
+                              is answered by the AI with the terminal
     system.status    {}       how Jarvis itself is doing: memories, scenes, recipes, browser, backups, tasks, disk
     backup.now       {}       copy every Jarvis database with SQLite's online backup API (D61: never a file copy),
                               into ~/.jarvis/backups/<date>/, the last 7 days kept; also run daily by the routines loop
@@ -278,19 +280,6 @@ def diagnose() -> dict:
     return report
 
 
-def _diagnose(_args: dict) -> str:
-    """system.diagnose: the two worst findings, spoken (all of them on the Diagnostics page)."""
-    report = diagnose()
-    found = report["findings"]
-    if not found:
-        return "I don't see anything slowing the PC down right now: CPU, memory, disk, heat and network look fine."
-    first = found[0]
-    text = f"The main reason: {first['problem']}. {first['fix'][:1].upper() + first['fix'][1:]}."
-    if len(found) > 1:
-        text += f" Also, {found[1]['problem']}."
-    return text
-
-
 # ---------- backups (D61) ----------
 
 def backup() -> str:
@@ -366,8 +355,6 @@ def _task_cancel(args: dict) -> str:
     return f"Stopping {count} task{'s' if count != 1 else ''}." if count else "Nothing is running."
 
 
-register(Spec(kind="system.diagnose", title="Why is my PC slow? (diagnosis)", risk="read", run=_diagnose,
-              describe=lambda a: "check why the PC is slow", example={}))
 register(Spec(kind="system.status", title="Jarvis's status report", risk="read", run=_status,
               describe=lambda a: "give the status report", example={}))
 register(Spec(kind="backup.now", title="Back up Jarvis's data now", risk="change", run=_backup,

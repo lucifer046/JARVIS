@@ -515,3 +515,67 @@ def forget() -> int:
     found = count()
     corrections_file().unlink(missing_ok=True)
     return found
+
+
+# ---------- how much the owner takes part (D336) ----------
+# Two kinds of example, so the sorter learns the owner's level of involvement from what they do, not from rules:
+#   missed     a message the sorter left alone (fyi, ignore) that the owner then answered themself;
+#   too_much   a reply Jarvis sent by itself that the owner took back (undo, delete).
+# On this computer only (0600), like the corrections; their words go to Claude inside <untrusted>.
+
+INVOLVEMENT_KEEP = 60  # the newest examples kept
+INVOLVEMENT_SHOWN = 4  # of each kind, in every sorting request
+
+
+def involvement_file() -> Path:
+    """~/.jarvis/data/whatsapp/involvement.jsonl (JARVIS_HOME moves it)."""
+    return paths.folder("data") / "whatsapp" / "involvement.jsonl"
+
+
+def _involvement() -> list[dict]:
+    """Every kept example, oldest first (a damaged line is skipped)."""
+    file = involvement_file()
+    found = []
+    for line in file.read_text(encoding="utf-8").splitlines() if file.exists() else []:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and entry.get("kind") in ("missed", "too_much") and entry.get("message"):
+            found.append(entry)
+    return found
+
+
+def record_involvement(kind: str, group: str, message: str, reply: str) -> None:
+    """Keep one example: kind "missed" (reply = what the owner answered) or "too_much" (reply = what Jarvis sent)."""
+    entries = _involvement() + [{"at": round(time.time()), "kind": kind, "group": group, "message": message[:200],
+                                 "reply": reply[:300]}]
+    paths.write_text_atomic(involvement_file(), "".join(json.dumps(e, ensure_ascii=False) + "\n"
+                                                        for e in entries[-INVOLVEMENT_KEEP:]))
+
+
+def involvement_examples() -> str:
+    """The newest examples of each kind as a block for the sorter's brief ("" when there are none yet)."""
+    entries = _involvement()
+    name = config.user_name()
+    missed = [f"Message: {e['message']}\n{name} answered it themself: {e['reply']}"
+              for e in [e for e in entries if e["kind"] == "missed"][-INVOLVEMENT_SHOWN:]]
+    much = [f"Message: {e['message']}\nJarvis replied \"{e['reply']}\" and {name} took it back"
+            for e in [e for e in entries if e["kind"] == "too_much"][-INVOLVEMENT_SHOWN:]]
+    if not missed and not much:
+        return ""
+    parts = ([f"Messages you left alone that {name} answered (reply to such messages):\n"
+              + orchestrator.untrusted("\n\n".join(missed))] if missed else []) \
+        + ([f"Replies {name} took back (leave such messages alone):\n"
+            + orchestrator.untrusted("\n\n".join(much))] if much else [])
+    return "\n".join(parts) + "\n"
+
+
+def taken_back() -> None:
+    """D336: replies Jarvis sent by itself today that the owner deleted ("undo that", "delete the last message")
+    become "too_much" examples, once each (the send record lives in actions/whatsapp.py, which can't call here)."""
+    for sent in wa_actions.SENT:
+        if sent.get("auto") and sent.get("deleted") and not sent.get("learned"):
+            record_involvement("too_much", sent["group"], sent.get("answered") or "[a picture or sticker]",
+                               sent["text"])
+            sent["learned"] = True

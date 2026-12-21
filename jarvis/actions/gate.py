@@ -32,6 +32,9 @@ QUIET_KINDS = ("share.start",)  # F103: a share takes ~10 s and the owner wants 
 LEAVING_KINDS = ("power.action", "session.lock")  # D198 part 16: before these, what is still going on is said
 SHOWN_KINDS = policy.READ_BACK  # D182: at "free" the prompt is shown on the screens for 3 s, nothing is spoken
 SLOW_S = 2.5  # F49: an action still running after this long says "Working on it" once
+# F522: work nobody is waiting for (a WhatsApp reply sent by itself, Jarvis's own idea) never says "Working on it":
+# 12-21 an auto send took 8 s during a call and the line stayed on the screens with no request running
+BACKGROUND_ORIGINS = {"whatsapp", "proactive"}
 UNDO_MAX_AGE_S = 300  # … from the last 5 minutes (older ones are no longer what you mean by "undo")
 LOCAL_ORIGINS = {"voice", "text", "ui", "cli", "overlay"}  # all on this PC: any of them may answer a question
 SIGNED = "signed:"  # D175: a phone's change signed with the owner's fingerprint for exactly that command (ipc/phone.py)
@@ -345,7 +348,7 @@ class Gate:
         self.publish("doing", kind=action.kind, text=spec.describe(action.args), origin=action.origin)
         quiet = action.kind in QUIET_KINDS
         slow = None
-        if self.on_slow and not quiet:
+        if self.on_slow and not quiet and action.origin not in BACKGROUND_ORIGINS:
             slow = asyncio.create_task(self._slow_notice(spec.describe(action.args)))
         try:
             saved = await loop.run_in_executor(None, spec.snapshot, action.args) if spec.snapshot else None

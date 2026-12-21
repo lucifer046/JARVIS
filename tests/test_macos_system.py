@@ -202,11 +202,12 @@ def test_no_lock_runs_caffeinate_and_ends_only_its_own(mac, monkeypatch):
 
 # ---------- the machine's numbers ----------
 
-def test_battery_memory_uptime_cpu_and_the_top_program(mac):
+def test_battery_memory_uptime_and_cpu(mac):
     assert system.info("battery") == "Battery is at 80 %, discharging. About 4 hours 12 minutes left."
     assert system.info("memory") == "Using 11.1 of 16 GB of memory."  # 16 GB less 320000 free pages of 16 kB
     assert system.info("uptime") == "Up for 2 hours 5 minutes."
-    assert system.info("top_cpu") == "Google Chrome Helper is using the most CPU: 85.3 %."
+    with pytest.raises(ValueError):  # v1.48 (D334): which app uses the most is the terminal's (ps), not a topic
+        system.info("top_cpu")
     numbers = system.numbers()
     assert numbers["battery"] == 80 and numbers["charging"] is False and numbers["heat"] is None
     assert numbers["memory"] == 69

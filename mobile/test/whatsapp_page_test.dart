@@ -1,5 +1,5 @@
-/// Tests for the phone's WhatsApp page (v1.46 part 13, D314): Waiting and Later, signed Send / Skip / Cancel, the
-/// link from Settings, and the sections that moved here from Settings (groups, limits, rules for people).
+/// Tests for the phone's WhatsApp page (v1.46 part 13, D314; D339's sections): Waiting and Later, signed Send / Skip /
+/// Cancel, the shortcuts from Settings, one section at a time, groups with how much Jarvis takes part, limits, people.
 /// A fake PC and a fake fingerprint (the helpers of settings_test.dart); nothing talks to a real PC.
 library;
 
@@ -85,20 +85,50 @@ void main() {
     expect(find.text('Nothing scheduled.'), findsOneWidget);
   });
 
-  testWidgets("Settings' WhatsApp section is only a link to the page", (tester) async {
+  testWidgets("Settings' WhatsApp section opens each section of the page in one tap", (tester) async {
     final d = await loaded(withLists());
     await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppLink(d)]))));
     expect(find.text('Auto'), findsNothing); // the groups are not here any more
-    await tester.tap(find.text('Open'));
+    await tester.tap(find.text('Groups'));
     await tester.pumpAndSettle();
-    expect(find.text('Waiting'), findsOneWidget);
-    expect(find.text('Later'), findsOneWidget);
-    expect(find.text('Watch my groups'), findsOneWidget);
+    expect(find.text('Watch my groups'), findsOneWidget); // straight to Groups (D339)
+    expect(find.text('Later'), findsNothing); // one section at a time
+  });
+
+  testWidgets('the page shows one section at a time, switched at the top', (tester) async {
+    final d = await loaded(withLists());
+    await tester.pumpWidget(inApp(WhatsAppPage(data: d)));
+    await tester.pumpAndSettle();
+    expect(find.text('Asha asked: When do we start?'), findsOneWidget); // Waiting first
+    expect(find.text('Watch my groups'), findsNothing);
+    await tester.tap(find.text('Rules'));
+    await tester.pumpAndSettle();
+    expect(find.text('Limits for replies sent by themselves'), findsOneWidget);
+    expect(find.text('Asha asked: When do we start?'), findsNothing);
+    await tester.tap(find.text('Sent'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sent today'), findsOneWidget);
+  });
+
+  testWidgets('how much Jarvis takes part shows for a group it may reply in, and is signed', (tester) async {
+    final pc = FakePc();
+    final d = await loaded(pc);
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppGroups(d)]))));
+    expect(find.text('Takes part'), findsOneWidget); // Creative Core Team (Drafts); not Core Team (Read only)
+    await tester.ensureVisible(find.text('Active'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Active'));
+    await tester.pump();
+    final (command, args) = pc.calls.last;
+    expect(command, 'signed');
+    expect(jsonDecode(args['payload'] as String),
+        {'command': 'whatsapp_involve', 'args': {'group': 'Creative Core Team', 'level': 'active'}});
+    await tester.pump(const Duration(seconds: 7)); // the "Saved" note's timer runs out
   });
 
   testWidgets('WhatsApp groups sit under a heading per community, then Other groups', (tester) async {
     final d = await loaded(FakePc());
-    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppSection(d)]))));
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppGroups(d)]))));
     expect(find.text('Demo Council'), findsOneWidget);
     expect(find.text('Other groups'), findsOneWidget);
     final council = tester.getTopLeft(find.text('Demo Council')).dy;
@@ -110,7 +140,7 @@ void main() {
   testWidgets('a WhatsApp group mode is signed, never sent plainly', (tester) async {
     final pc = FakePc();
     final d = await loaded(pc);
-    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppSection(d)]))));
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppGroups(d)]))));
     await tester.tap(find.text('Auto').first);
     await tester.pump();
     final (command, args) = pc.calls.last;
@@ -124,7 +154,7 @@ void main() {
   testWidgets('reading voice notes and pictures is a signed switch, off until you turn it on', (tester) async {
     final pc = FakePc();
     final d = await loaded(pc);
-    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppSection(d)]))));
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppRules(d)]))));
     final row = find.ancestor(of: find.text('Read voice notes and pictures'), matching: find.byType(SwitchRow));
     await tester.ensureVisible(row);
     await tester.pumpAndSettle();
@@ -143,7 +173,7 @@ void main() {
   testWidgets('a rule for a person is signed, and the list goes whole', (tester) async {
     final pc = FakePc();
     final d = await loaded(pc);
-    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppSection(d)]))));
+    await tester.pumpWidget(inApp(Scaffold(body: ListView(children: [WhatsAppRules(d)]))));
     await tester.ensureVisible(find.byTooltip('Save Add a person')); // far down the list
     await tester.enterText(find.byType(TextField).last, 'Rahul');
     await tester.tap(find.byTooltip('Save Add a person'));

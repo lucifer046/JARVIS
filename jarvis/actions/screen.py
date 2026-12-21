@@ -220,7 +220,11 @@ def _point(args: dict) -> str:
     never clicked blindly."""
     x, y = int(args["x"]), int(args["y"])
     if screen.on_own_layer(x, y):
-        raise PermissionError("that point is on Jarvis's own overlay")
+        # F519 (12-21 04:10): "click Pair phone in the control panel" ended in "an overlay blocked the pointer". Jarvis
+        # never presses its own controls (they include its safety settings), so the brain is told the way that works
+        raise PermissionError("that point is on Jarvis's own overlay or control panel, and Jarvis never clicks its "
+                              "own controls: open the page with ui.open (page; the phone is 'devices') and ask the "
+                              "user to press the button themselves")
     if args.get("front") is not None:
         now = desktop.active()
         if (now.address if now else "") != args["front"]:

@@ -427,9 +427,12 @@ def test_risk_classes():
         ("power.action", (("op", "sleep"),)): ("CONFIRM", "CONFIRM", "COUNTDOWN"),  # loss
         ("power.action", (("op", "shutdown"),)): ("CONFIRM", "CONFIRM", "COUNTDOWN"),  # floor (D129)
         ("power.action", (("op", "restart"),)): ("CONFIRM", "CONFIRM", "COUNTDOWN"),  # floor (D129)
-        ("shell.run", (("command", "touch x"),)): ("CONFIRM", "CONFIRM", "COUNTDOWN"),  # unknown shell: floor
+        ("shell.run", (("command", "touch x"),)): ("CONFIRM", "ALLOW", "ALLOW"),  # D334: an ordinary change
+        ("shell.run", (("command", "true"),)): ("CONFIRM", "CONFIRM", "COUNTDOWN"),  # D334: unknown = loss
         ("screen.click", (("text", "Pay now"),)): ("CONFIRM", "CONFIRM", "CONFIRM"),  # always
-        ("shell.run", (("command", "rm -rf x"),)): ("DENY", "DENY", "DENY"),  # deny
+        ("shell.run", (("command", "rm -rf x"),)): ("CONFIRM", "CONFIRM", "COUNTDOWN"),  # D334: deleting is loss
+        ("shell.run", (("command", "sudo rm -rf x"),)): ("CONFIRM", "CONFIRM", "CONFIRM"),  # D334: sudo asks
+        ("shell.run", (("command", "pkill x"),)): ("DENY", "DENY", "DENY"),  # never by name
     }
     for (kind, args), wanted in cases.items():
         assert tuple(decide(kind, dict(args), level) for level in policy.LEVELS) == wanted, kind

@@ -7,6 +7,7 @@
 ///   final picked = await pickFile();                                               // null if none was picked
 ///   if (await takeTalk()) listenWhenOnline(link, startTalking);                    // the widget or the tile
 ///   await installApk(uri);  await openUrl('https://…');                            // the app's updates (D279)
+///   await sameSigner(cachePath);                                                   // F516: the same signing key?
 ///
 /// Each is a replaceable function, so the tests run without Android (as picture.dart's Save and Share).
 library;
@@ -52,6 +53,17 @@ Future<void> Function(String uri, String mime) shareFile =
 /// update?"), or 'permission' (Android's "Install unknown apps" screen is open for Jarvis: allow it, then try again).
 Future<String> Function(String uri) installApk =
     (uri) => _call(() async => (await _channel.invokeMethod<String>('installApk', {'uri': uri})) ?? 'opened');
+
+/// F516: is a downloaded APK (a file in the cache) signed with the same key as this app? Android refuses to update
+/// an app with one signed by another key ("the package conflicts with an existing package"). True when Android
+/// can't tell: then its installer decides, as before.
+Future<bool> Function(String path) sameSigner = (path) async {
+  try {
+    return await _channel.invokeMethod<bool>('sameSigner', {'path': path}) ?? true;
+  } catch (_) {
+    return true;
+  }
+};
 
 /// Open an https address in the browser (the update's fallback: GitHub's download).
 Future<void> Function(String url) openUrl = (url) => _call(() => _channel.invokeMethod<void>('openUrl', {'url': url}));

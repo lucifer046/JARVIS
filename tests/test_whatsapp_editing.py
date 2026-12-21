@@ -12,7 +12,7 @@ from jarvis.brain import orchestrator
 from jarvis.services import whatsapp, whatsapp_direct
 from jarvis.whatsapp import community
 from tests.test_whatsapp_modes import fresh_state  # noqa: F401  (the autouse fixture: a demo community)
-from tests.test_whatsapp_reply import EVENTS, polish_with, run
+from tests.test_whatsapp_reply import EVENTS, claude_with, run
 
 # ---------- deleting Jarvis's own message (D106) ----------
 
@@ -147,11 +147,11 @@ def test_tags_are_read_from_the_users_words():
 def test_a_tagged_send_reads_back_who_is_tagged_and_asks_the_extension_to_mention_them(monkeypatch):
     """F142: "tag Rahul and say make the reel": the read-back names Rahul, and the extension gets the tags."""
     monkeypatch.setattr(orchestrator, "answering", lambda: "claude")
-    polish_with(monkeypatch, "Make the reel today.")
+    claude_with(monkeypatch, "Make the reel today.")
 
     async def steps(conv, link):
         conv.whatsapp = link
-        text, failed = await whatsapp.tool(conv, {"op": "send", "group": "events", "text": "make the reel today",
+        text, failed = await whatsapp.tool(conv, {"op": "send", "group": "events", "text": "Make the reel today.",
                                                   "tag": "Rahul"})
         assert not failed and "tagging Rahul" in text, text
         await conv.answer(True, "voice")

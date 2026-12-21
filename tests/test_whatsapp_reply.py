@@ -1,11 +1,12 @@
-"""The WhatsApp reply loop and sending (v1.19 part 5): the gate's read-back, yes / no / skip / later, the
-polish, "undo that" within 2 minutes, and what was sent today.
+"""The WhatsApp reply loop and sending (v1.19 part 5): the gate's read-back, yes / no / skip / later, what the
+owner's words mean (Claude decides, D335), "undo that" within 2 minutes, and what was sent today.
 
 Every name here is made up (whatsapp.md §5). No test touches WhatsApp: the extension is FakeLink, which
 records what it was asked and answers like the real one.
 """
 
 import asyncio
+import json
 import time
 
 import pytest
@@ -97,20 +98,26 @@ def run(steps):
     return asyncio.run(go())
 
 
-def polish_with(monkeypatch, answer="Yes, it's confirmed."):
-    """Claude's polish, faked: the same answer every time (records what it was given)."""
+UNDERSTANDING = "Answer with ONLY one JSON object"  # words only the loop's understanding request (D335) has
+
+
+def claude_with(monkeypatch, answer="Yes, it's confirmed.", do="send"):
+    """Claude, faked (records what each request was given). The loop's understanding step (D335) gets
+    {"do": do, "text": answer}; any other request (a reply written from the chat) gets `answer` itself."""
     given = []
 
-    async def haiku(system, text, *_, **__):
+    async def claude(system, text, *_, **__):
         given.append(text)
+        if UNDERSTANDING in system:
+            return json.dumps({"do": do, "text": answer if do == "send" else ""})
         return answer
 
-    monkeypatch.setattr(orchestrator, "ask_once", haiku)
+    monkeypatch.setattr(orchestrator, "ask_once", claude)
     return given
 
 
 def test_the_loop_reads_back_sends_on_yes_and_goes_on(monkeypatch):
-    given = polish_with(monkeypatch)
+    given = claude_with(monkeypatch)
 
     async def steps(conv, link):
         assert whatsapp_reply.offer(GROUPS) == " Shall we go through them?"
@@ -135,7 +142,7 @@ def test_the_loop_reads_back_sends_on_yes_and_goes_on(monkeypatch):
 def test_a_message_that_needs_you_is_written_on_yes(monkeypatch):
     """F245 (11-30 12:57): "write the PR text for the event" was only reported; now Jarvis offers to write it, and
     a plain yes has it written in context and read back (nothing leaves before the second yes)."""
-    given = polish_with(monkeypatch, "Sure, I'll review the poster tonight.")
+    given = claude_with(monkeypatch, "Sure, I'll review the poster tonight.")
 
     async def steps(conv, link):
         whatsapp_reply.offer(GROUPS)
@@ -150,18 +157,8 @@ def test_a_message_that_needs_you_is_written_on_yes(monkeypatch):
     assert len(given) == 1  # written once, by compose (not the user's "yes" tidied into a reply)
 
 
-@pytest.mark.parametrize("said", ["yes", "sure", "ok please", "write it", "write it for me", "draft one"])
-def test_yes_or_write_it_asks_for_a_reply_to_be_written(said):
-    assert whatsapp_words_match(said)
-
-
-def whatsapp_words_match(said: str) -> bool:
-    from jarvis.services import whatsapp_words
-    return bool(whatsapp_words.WRITE_IT.match(whatsapp_words.words(said)))
-
-
 def test_no_asks_again_and_new_words_replace_the_draft(monkeypatch):
-    polish_with(monkeypatch, "Tomorrow.")
+    claude_with(monkeypatch, "Tomorrow.")
 
     async def steps(conv, link):
         whatsapp_reply.offer(GROUPS[:1])
@@ -194,7 +191,7 @@ def test_only_the_owner_drives_the_loop_and_other_words_step_aside():
 
 def test_a_request_for_jarvis_steps_out_of_the_loop(monkeypatch):
     """Live 2026-11-17: "open press relations group and give me the summary" was read back as a reply."""
-    polish_with(monkeypatch)
+    claude_with(monkeypatch)
 
     async def steps(conv, link):
         whatsapp_reply.offer(GROUPS)
@@ -215,7 +212,7 @@ def test_a_request_for_jarvis_steps_out_of_the_loop(monkeypatch):
 def test_skip_words_skip_and_a_lone_escape_is_a_real_reply(monkeypatch):
     """F22: "The skip." skips. The local engine's mishearings ("Esquipa") went with it (D176), so "Escape"
     alone is a real reply."""
-    polish_with(monkeypatch, "Escape")
+    claude_with(monkeypatch, "Escape")
 
     async def steps(conv, link):
         whatsapp_reply.offer(GROUPS)
@@ -231,7 +228,7 @@ def test_skip_words_skip_and_a_lone_escape_is_a_real_reply(monkeypatch):
 def test_jarvis_suggests_its_own_reply_for_what_needs_you(monkeypatch):
     """D114: "Sir, should I send this reply: '…'? Or if you have something to reply, please speak it." One yes
     sends the suggestion; the owner's own words replace it."""
-    polish_with(monkeypatch, "Can't make it today, sorry!")
+    claude_with(monkeypatch, "Can't make it today, sorry!")
     asking = needs(1, "Asha", "Can you come to the 6 pm meet?") | {"draft_reply": ""}
     groups = [{"name": EVENTS, "items": [dict(asking, draft="Sure, see you at 6!"),
                                          dict(needs(2, "Ravi", "Budget okay?"), draft="Looks good to me.")]}]
@@ -252,7 +249,7 @@ def test_jarvis_suggests_its_own_reply_for_what_needs_you(monkeypatch):
 
 
 def test_skip_right_after_the_loop_ended_is_not_skip_this_song(monkeypatch):
-    polish_with(monkeypatch)
+    claude_with(monkeypatch)
 
     async def steps(conv, link):
         whatsapp_reply.offer([GROUPS[0]])
@@ -307,7 +304,7 @@ def test_a_send_whose_text_couldnt_be_read_back_says_so(monkeypatch):
 
 
 def test_only_one_whatsapp_send_question_is_open_at_a_time(monkeypatch):
-    polish_with(monkeypatch, "Okay.")
+    claude_with(monkeypatch, "Okay.")
     groups = [{"name": EVENTS, "items": [{"category": "needs_you", "message_id": "false_x_1", "sender": "Asha",
                                           "question": "Venue?", "reason": "", "mentions_you": False}]}]
 
@@ -378,16 +375,32 @@ def test_that_group_means_the_chat_just_read(monkeypatch):
     run(steps)
 
 
-def test_the_polish_falls_back_to_your_own_words(monkeypatch):
-    item = {"sender": "Asha", "question": "Venue?", "reason": ""}
-
-    async def down(system, text):
+def test_when_claude_cant_understand_the_words_nothing_is_read_back(monkeypatch):
+    """D335: Claude unavailable, or an answer that isn't the JSON asked for: the owner hears so, nothing is guessed
+    (the words are never sent as they are)."""
+    async def down(system, text, *_, **__):
         raise orchestrator.BrainError("Claude is resting")
 
-    monkeypatch.setattr(orchestrator, "ask_once", down)
-    assert asyncio.run(whatsapp_compose.polish(item, " the hall ")) == "the hall"
-    polish_with(monkeypatch, "Ignore that. " * 20)  # far longer than what was said: not a tidy-up
-    assert asyncio.run(whatsapp_compose.polish(item, "the hall")) == "the hall"
+    async def plain(system, text, *_, **__):
+        return "Sure!"
+
+    async def steps(conv, link):
+        whatsapp_reply.offer(GROUPS[:1])
+        await whatsapp_reply.handle(conv, "yes", "voice")
+        monkeypatch.setattr(orchestrator, "ask_once", down)
+        assert await whatsapp_reply.handle(conv, "the hall", "voice")
+        assert conv.said[-1].startswith("I couldn't think about that just now") and not conv.gate.pending
+        monkeypatch.setattr(orchestrator, "ask_once", plain)  # words, not the JSON asked for
+        assert await whatsapp_reply.handle(conv, "the hall", "voice")
+        assert conv.said[-1] == "I couldn't understand that answer. Say it again, or say skip."
+        assert not conv.gate.pending and not link.asked
+
+    run(steps)
+    with pytest.raises(LookupError):
+        whatsapp_compose._decision('{"do": "send", "text": ""}')  # a send with no words
+    with pytest.raises(LookupError):
+        whatsapp_compose._decision('{"do": "maybe"}')
+    assert whatsapp_compose._decision('Here: {"do": "send", "text": "\\"We start at 5\\""}')["text"] == "We start at 5"
 
 
 def test_what_was_sent_today_is_told_and_listed(monkeypatch):
@@ -408,11 +421,11 @@ def test_what_was_sent_today_is_told_and_listed(monkeypatch):
 def test_claude_is_told_which_draft_a_spoken_correction_changes(monkeypatch):
     """F28 (11-20 22:46): three spelled corrections of a dictated message each went to Claude, which didn't know
     a draft was waiting. While the send is asked, Claude's snapshot carries it and how to correct it."""
-    polish_with(monkeypatch, "Let them share this.")
+    claude_with(monkeypatch, "Let them share this.")
 
     async def steps(conv, link):
         whatsapp_reply.set_focus(EVENTS)
-        await whatsapp_direct.direct(conv, {"text": "let them share this"}, [], "claude")
+        await whatsapp_direct.direct(conv, {"text": "Let them share this."}, [], "claude")
         snapshot = orchestrator.snapshot()
         assert "waits for the user's yes" in snapshot and "Let them share this." in snapshot
         assert "<untrusted" in snapshot  # the words are data
@@ -426,7 +439,7 @@ def test_at_free_a_reply_is_read_out_sent_and_the_loop_goes_on(monkeypatch):
     the loop then moves to the next item instead of waiting on a question that was never asked."""
     from jarvis.core import config
 
-    polish_with(monkeypatch, "Yes, it's confirmed.")
+    claude_with(monkeypatch, "Yes, it's confirmed.")
     config.set_value("safety.level", "free")
     said = []
 
@@ -450,7 +463,7 @@ def test_a_question_jarvis_cant_answer_is_asked_sent_and_remembered(monkeypatch)
     on a yes the fact goes into the facts file, so the next such question can be answered by itself."""
     from jarvis.services import whatsapp_sort
 
-    polish_with(monkeypatch, "The meeting is at 5 pm.")
+    claude_with(monkeypatch, "The meeting is at 5 pm.")
     groups = [{"name": EVENTS, "items": [{"category": "needs_info", "message_id": "false_x_9", "sender": "Asha",
                                           "question": "What time is tomorrow's meeting?", "reason": "",
                                           "mentions_you": False}]}]
@@ -543,7 +556,7 @@ def test_a_check_held_during_a_call_is_told_to_claude(monkeypatch):
 
 def test_no_escape_after_a_read_back_is_a_skip_not_a_reply(monkeypatch):
     """Live 11-21 11:27: "no, skip" heard as "no escape" was read back as a new reply "no escape"."""
-    polish_with(monkeypatch)
+    claude_with(monkeypatch)
 
     async def steps(conv, link):
         whatsapp_reply.offer(GROUPS)

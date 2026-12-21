@@ -45,11 +45,8 @@ _RENAME = re.compile(rf"(?:change|set) your name to {_NAME}|(?:rename yourself|c
 
 
 def _services(t: str):
-    """Diagnosis, the status report, backups and background tasks (v1.26 part 1, moved from rules.py)."""
-    if re.fullmatch(r"why is (?:my |the )?(?:pc|computer|laptop|system|machine) (?:so )?(?:slow|lagging|laggy)|"
-                    r"(?:diagnose|check) (?:my |the )?(?:pc|computer|laptop|system)|"
-                    r"what(?:'s| s| is) slowing (?:down )?(?:my |the )?(?:pc|computer|laptop)(?: down)?", t):
-        return "system.diagnose", {}
+    """The status report, backups and background tasks (v1.26 part 1, moved from rules.py)."""
+    # v1.48 (D334): "why is my PC slow?" and "what's using my memory?" go to the AI, which looks with the terminal
     if re.fullmatch(r"(?:give me (?:a |the )?)?status report|jarvis status|how are you doing", t):
         return "system.status", {}
     # v1.42 (D274): a new name for the assistant ("change your name to Friday"); "Jarvis" puts the old one back

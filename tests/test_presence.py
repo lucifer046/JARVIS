@@ -26,7 +26,7 @@ def test_only_home_network_addresses_are_kept():
 def phone(monkeypatch):
     """Presence on; one phone seen at home; its answers on the network as a switch; the PC unlocked."""
     config.set_value("routines.proactive", True)
-    presence.STATE.update(answered_at=0.0, quiet_since=0.0, left_at=0.0, asked=False)
+    presence.STATE.update(answered_at=0.0, quiet_since=0.0, left_at=0.0, asked=False, seen_at=0.0, probed_at=0.0)
     presence.seen("abc", HOME)
     state = {"answers": True, "locked": False, "no_lock": 0.0}
     monkeypatch.setattr(presence, "answers", lambda address: state["answers"] and address == HOME)
@@ -129,7 +129,27 @@ def test_at_the_pc_or_no_address_known_nothing_is_probed(phone, monkeypatch):
     monkeypatch.setattr(presence, "answers", lambda address: probed.append(address) or False)
     conv = gate_conv()
     look(conv, 1000, away=False)
-    assert probed == []  # at the PC = home: no probe at all
+    look(conv, 1030, away=False)
+    assert probed == [HOME]  # at the PC = home; F512: one probe per PRESENT_PROBE_S, to know the phone answers at all
+    probed.clear()
     presence._file().unlink()
     look(conv, 2000)
     assert probed == [] and conv.asked == []  # no home address yet: unavailable
+
+
+def test_a_phone_that_was_not_answering_anyway_never_locks_the_pc(phone):
+    """F512 (12-21 03:25): the PC was locked while the owner was reading at it: a few still minutes and a phone asleep
+    that didn't answer the probes were enough. Its silence counts only if it really answered shortly before."""
+    conv = gate_conv()
+    phone["answers"] = False
+    look(conv, 1000, away=False)  # at the PC: the phone is probed, and doesn't answer
+    look(conv, 1300)
+    look(conv, 1300 + 11 * 60)
+    assert conv.submitted == []  # one sign only: not locked
+    look(conv, 5000, away=False)
+    phone["answers"] = True
+    look(conv, 5000 + presence.PRESENT_PROBE_S, away=False)  # a probe while at the PC finds it answering
+    phone["answers"] = False
+    look(conv, 5400)
+    look(conv, 5400 + 10 * 60)
+    assert conv.submitted == [("session.lock", "proactive")]  # it answered, then went quiet: left with it

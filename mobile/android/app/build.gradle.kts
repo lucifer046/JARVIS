@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -29,10 +31,28 @@ android {
         versionName = flutter.versionName
     }
 
+    // F516: Android updates an app only with an APK signed by the same key. Releases were signed with each PC's own
+    // debug key, so 0.1.47 (built on a new PC) couldn't update 0.1.45. Releases are signed with ONE release key now,
+    // kept outside the repository (~/.jarvis/config/, 0600) and named in android/key.properties (git-ignored:
+    // storeFile, storePassword, keyAlias, keyPassword). A build without that file keeps this PC's debug key.
+    val releaseKey = Properties().apply {
+        rootProject.file("key.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+    }
+    signingConfigs {
+        if (releaseKey.getProperty("storeFile") != null) {
+            create("release") {
+                storeFile = file(releaseKey.getProperty("storeFile"))
+                storePassword = releaseKey.getProperty("storePassword")
+                keyAlias = releaseKey.getProperty("keyAlias")
+                keyPassword = releaseKey.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // signed with this PC's debug key: the APK is installed by hand (adb or a file), never published
-            signingConfig = signingConfigs.getByName("debug")
+            // the APK is installed by hand (adb, a file, or the app's own Update), never published to a store
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 }

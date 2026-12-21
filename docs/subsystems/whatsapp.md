@@ -197,9 +197,15 @@ Each message comes back as data: `id, group, sender (as shown), from_me, time, t
    top under a short name of their own (a stranger's number joined to the WhatsApp name its quotes show, kept in
    `~/.jarvis/data/whatsapp/names.json`, numbers and names only), then one line per message: who wrote it, who it is
    for (the quoted person, the @mentioned people, or the group) and the line it answers with that line's author. The
-   instructions are a short brief (about 500 words, was about 1,900: the rulebook is gone); code keeps the hard limits
-   and one fact check, `misnamed`: a reply whose `to`, or a name of the chat in its words, isn't the author of the
-   message it answers is offered, never sent by itself (F484). `python usertests/whatsapp_replay.py` replays saved
+   instructions are a short brief (under 600 words, was about 1,900: the rulebook is gone). D336: the brief asks a
+   `reason` for every new message, counts silence where a reply was due as a mistake as much as a reply where none
+   was, carries the group's involvement (Quiet, Normal, Active: `community.involvement`) and the owner's own examples
+   (`whatsapp_learn.involvement_examples`: "missed", a message decided fyi or ignore that the owner then answered, found
+   by `whatsapp_sort.owner_answered`; "too much", an auto reply the owner deleted, `taken_back`; newest 4 of each, in
+   `~/.jarvis/data/whatsapp/involvement.jsonl`, 0600). F484's word check (`misnamed`) is gone: the check before
+   sending (§8) judges the person. Every decision of a real check is kept two days (`whatsapp_notes.decided`, in
+   `decisions.json`, 0600) with what happened to it (`outcome`: replied, reacted, held and why, you answered);
+   Claude's `op why` reads it (`whatsapp_notes.why`). `python usertests/whatsapp_replay.py` replays saved
    chats (`--save N`) at every point where you or Jarvis answered and scores a model against what really happened.
    Before D327 this was Claude Haiku with numbered lines; it returns JSON per group:
    `summary` (1–2 sentences, English), `items[]` each with `category` (**needs_you** / **can_answer**
@@ -210,30 +216,28 @@ Each message comes back as data: `id, group, sender (as shown), from_me, time, t
    venue is confirmed; … I can answer 4. 7 are updates." Details on the web UI review list.
 5. **Needs-you loop**, one item at a time (offered at the end of the digest: "Shall we go through
    them?"; "reply to them" starts it later): Jarvis says the question → "Shall I write a reply? Say
-   yes, tell me what to send, or skip." (F245: a yes or "write it" has Jarvis write it from the chat) → the
-   owner answers (voice or typed) → Claude fixes grammar (the owner's language kept, D215) → the gate
+   yes, tell me what to send, or skip." → the owner answers (voice or typed) → **Claude decides what the words
+   mean (D335)**: one request (`whatsapp_compose.understand`) with the message, the chat, what Jarvis proposed,
+   the facts and how the owner texts answers send (the message exactly as it goes: the dictated words, or the
+   owner's content rewritten properly when they say "reframe it"), write (a reply from the chat: compose(), F245),
+   cancel ("don't send this"), skip, end, or other (the loop steps aside and Claude's full turn answers) → the gate
    reads it back → "yes" → `send(..., reply_to=that message)` → checks it was sent → next item.
-   "Skip", "later", "stop" and "no" work at any point; new words while asked replace the draft. A clear
+   A plain "skip", "later", "stop", "yes" and "no" work at once at any point; new words while asked go to Claude
+   with the proposed message in view (a change, a new reply, or "don't send"). A clear
    request for Jarvis ("open X group", "close WhatsApp": a command verb first and something Jarvis works on)
    is not a reply: the loop steps aside and "reply to them" resumes it. When the local speech engine heard
    the words, its known mishearings of "skip" ("Escape", "Es que", "Esquipa", "It's good") count as skip (D112).
-5b. **Join in (D319, D322, D323):** for an Auto group with `join` on, `whatsapp_join.consider` runs beside the sort
-   (topic, reply or emoji, heads-up for politics, religion, money, offensive; live chats only, a sticker taking the
-   time of the message before it (F471); at most one per group every 15 min and 40 a day; Jarvis's own sends never
-   count as the owner writing and are shown to the model as JARVIS lines; every look logs how it ended). D323: the
-   model decides whether and how to join (each topic has its way in: a friend's line, congratulations, appreciating
-   council work, warm and motivating words on exams); only gossip about a person and work decisions are never joined.
-   F474: the heavy topics (heads-up) are named by the model from the whole conversation, never by plain words (a
-   council poll's "vote for it" was called politics); a few party-politics names only keep a join-in out, quietly.
-   Its item is a can_answer marked `join`, offered first unless `join_send`, then handled like the rest, at its own
-   confidence bar (`JOIN_CONFIDENCE` 0.6, F469); it is left out when the sorter already replies in that group in
-   the same check (F470), and it counts towards the limits only once offered or sent (F469).
-   **D324 (paused):** a check no longer calls `consider`; the sorter makes the one decision per group (reply, react,
-   ask the owner or nothing) and joins general chat itself where `join` is on (`whatsapp_join.join_line`, with
-   `sent_line`: what Jarvis already sent there this hour). The request is in numbered parts (1. the group's
-   summaries, 2. what waits for the owner, 3. Jarvis's sends, 4. the chat, new messages after "--- new ---") and
-   SORT_SYSTEM's three steps follow them: overall context, chat context, one choice per new message. The code above is commented out or unused, marked `D324`,
-   until the owner decides to delete it.
+5b. **How much Jarvis takes part (D336, replaces Join in, D319 and D322 to D324):** per group `involve` = quiet
+   (only what is for the owner), normal (also what is for the whole group, thanks and greetings; the default) or
+   active (also general chat). An old file's `join = true` reads as active, false as normal; the announcements group
+   and unknown groups are quiet; only the owner sets it (`community.set_involvement`, `ctl whatsapp_involve`, the
+   settings page's "Takes part"). The sorter makes the one decision per group (reply, react, ask the owner or
+   nothing) with the involvement's line in its brief and `sent_line` (what Jarvis already sent there this hour). The
+   request is in numbered parts (1. the group's summaries, 2. what waits for the owner, 3. Jarvis's sends, 4. the
+   chat, new messages after "--- new ---"). Join in's own module (`whatsapp_join.py`) and `join_send` are removed.
+   D337: part 3 also says how many messages others wrote since the owner last spoke (`sent_line`), and Active's
+   line gives a member's rhythm (about once in 5 to 8 messages of a lively chat, a guide). The brief asks one item
+   per new message from others; what an answer leaves out (`left_out`) is asked once more, alone (`LEFT_OUT`).
 6. **Can-answer items:** handled by the group's mode (§8): `auto` sends what passes every limit (no countdown;
    what was sent is said afterwards, D114), then `draft` (and auto's leftovers) are offered: "send all, one by one, or later?".
    Up to two drafts are said in the offer itself, with who asked what (F445, D311: "… I'd say: "…" Send it, or later?").
@@ -295,9 +299,12 @@ ends in silence. "Stop" / "cancel" stops it.
 - **Watch my groups** (Settings, one On/Off switch): On = a check every 5 minutes by itself (the first within a
   minute), replying in `auto` groups; Off = it stops at once. Quiet hours, standby and talking to Jarvis pause it.
   The real-time look at auto groups (every 30 s, D131) checks a group once its news has been quiet `settle_s`, or
-  at most `BUSY_MAX_S` (2 min) after it began (F472); it also counts a row whose time moved on without a badge (a
+  at most `BUSY_MAX_S` (1 min since D336, was 2) after it began (F472); it also counts a row whose time moved on without a badge (a
   chat read on the phone, F473: the extension's `fresh` gives every drawn row's `times`), except within 3 minutes of
-  Jarvis's own send there. A reply question waiting for the owner no longer pauses checks (F472): such a check sends
+  Jarvis's own send there. D337: chats with news lower in the list than the rows drawn come from WhatsApp's Unread
+  filter (chats.js `unreadBelow`): only when the Unread chip counts more chats with news than the drawn rows show (or
+  shows no number and the list is longer than the screen), only while All is on and the tab doesn't have the
+  keyboard; All is put back. A reply question waiting for the owner no longer pauses checks (F472): such a check sends
   what may go out by itself and holds the rest, tags too, for the first check after the question.
 - **When a check by itself speaks (F254, D210):** at once only for a message that only you can answer
   (`needs_you` / `needs_info`) and that tags you (or replies to you) or is rated most important (D326), and for its
@@ -327,8 +334,15 @@ ends in silence. "Stop" / "cancel" stops it.
     per-group soft brake (D324, D330); the last hour's send times survive a restart (F504);
   - D330: at a person's pace: each send by itself waits `pace_s` since the last one (3 s plus 10 characters a
     second, at most 15 s; a reaction 2 s), in `services/whatsapp_auto.py`; "stop" cancels the wait with the check;
-  - D324: no confidence bar and no plain always-ask word check (paused: the sorter is told the always-ask topics);
-    while the owner typed in the chat in the last 5 minutes (`OWNER_HERE_MIN`), replies wait as drafts;
+  - D324: no confidence bar and no plain always-ask word check (the sorter is told the always-ask topics);
+    D336: no link or number rule; while the owner typed in the chat in the last minute (`OWNER_HERE_MIN`, was 5),
+    replies wait as drafts (the sorter sees the owner's lines and times and decides the rest); party politics in
+    the message or the reply (`PARTY_POLITICS`) is a backstop;
+  - D336: **the check before sending**: a written reply (not a reaction) goes by itself only after one more
+    tool-less request (`whatsapp_auto.review`, the WhatsApp model) says yes: the right person, the right message,
+    nothing invented, no link or number from nowhere, no party politics. Its no is kept on the item (`review_no`),
+    the reply is offered as a draft with "I didn't send it by itself: <why>", and the check is not asked again;
+    when it can't run, nothing goes by itself;
   - no countdown (D114, the owner's choice: no asking for everyday replies); after the sends Jarvis says what it
     sent where ("I replied to Asha in Events Team: '…'. Say undo that to take the last one back.");
   - never in the announcements group;
@@ -372,15 +386,15 @@ everyone"), and a way to send messages. So:
   they answer**: English for English, Hinglish (Hindi in English letters, the owner's spellings) for Hindi or
   Hinglish, never Devanagari (D298, 2026-12-11; D215 had made them always English). The owner can name one:
   "in English", "in Hindi" (= Hinglish), in the reply loop ("…, in hindi"; just "in hindi" rewrites the draft
-  just read out) or through Claude's `language`. Dictated replies keep the language spoken unless one is named:
-  English is grammar-corrected, Hinglish is never corrected into textbook Hindi or English.
+  just read out: Claude understands it, D335) or through Claude's own text. Dictated replies keep the language
+  spoken unless one is named; only misheard words are fixed, unless the owner asks for a rewrite.
 - **Written the way the owner types (D298).** `services/whatsapp_learn.py` keeps up to 600 of the owner's own
   typed messages: the ME lines of every real check (never a dry one), and the owner's lines from a chat exported
   from WhatsApp (`python run.py style import chat.txt [--me NAME]`). Messages Jarvis sent are never kept: their
   ids are remembered in the same file. A **style card** is measured with plain code: small or capital letters,
   how messages end ("..", no mark), which emojis and how often, length, how much is Hinglish, and the owner's
-  spellings of common Hindi and chat words (nahi -> "nhi", okay -> "okk"). Every draft, written reply and tidy-up
-  gets the card, ~15 real messages (the same language as the message answered and the same group first) and the
+  spellings of common Hindi and chat words (nahi -> "nhi", okay -> "okk"). Every draft, written reply and answer
+  Claude understands in the reply loop gets the card (a guide to tone, never words to copy: D335), ~15 real messages (the same language as the message answered and the same group first) and the
   latest corrections. `python run.py style show` (or `usertests/whatsapp.py --style "MESSAGE"`) shows the card.
 - **Kept in code, not only asked (first live tries, 12-11).** Haiku followed the style but slipped on three
   things, so code checks them: an emoji is taken out when the owner's messages show they use none; a reply asked
@@ -453,8 +467,8 @@ everyone"), and a way to send messages. So:
 ## 13. Done when (for v1.19)
 - The owner can pick their community in Settings; the name and groups are stored only in `~/.jarvis`.
 - "Check my WhatsApp" reads the community's groups and gives a correct short digest on the owner's real chats.
-- The needs-you loop works by voice: question → the owner's answer → polished, read back → sent as a quoted
-  reply → seen in WhatsApp.
+- The needs-you loop works by voice: question → the owner's answer → understood and written by Claude (D335),
+  read back → sent as a quoted reply → seen in WhatsApp.
 - `draft` and `auto` modes work within the limits; nothing outside the community can be touched;
   the injection and boundary tests pass; the read-only beta has run.
 
@@ -497,7 +511,8 @@ everyone"), and a way to send messages. So:
 4. **Sorting and the digest:** one tool-less Haiku call per group through the orchestrator, JSON out,
    messages as `<untrusted>`; mentions/replies first; the spoken digest; "what did I miss in X?".
    **Read-only beta starts here** (every group `read`).
-5. **Needs-you loop and sending:** "what should I send?" → grammar/language polish → read-back → yes →
+5. **Needs-you loop and sending:** "what should I send?" → Claude writes the message (D335; was a polish) →
+   read-back → yes →
    `send` as a quoted reply through the gate (actions `whatsapp.send`, `whatsapp.react`,
    `whatsapp.delete_own`), postcondition checked; "undo that" within 2 minutes; the review list.
 6. **Modes and limits:** `draft` (send all / one by one), `auto` with every §15 limit, the kill switch;
@@ -531,8 +546,9 @@ everyone"), and a way to send messages. So:
 - **Part 5** (2026-11-16, D104): replies.
   - `jarvis/actions/whatsapp.py`: `whatsapp.send` and `whatsapp.delete_own`, both `floor` (always asked: the
     question is the read-back); `SENT` = today's sends in memory; `use()` links the gate to the channel.
-  - `jarvis/services/whatsapp_reply.py`: the needs-you loop (offer → item → "Shall I write a reply?" → Haiku polish →
-    read-back → yes / no / skip / later), "reply to them", and "undo that" → delete for everyone (2 minutes, asked).
+  - `jarvis/services/whatsapp_reply.py`: the needs-you loop (offer → item → "Shall I write a reply?" → Claude
+    understands the answer and writes the message (D335, `whatsapp_compose.understand`) → read-back → yes / no /
+    skip / later), "reply to them", and "undo that" → delete for everyone (2 minutes, asked).
   - `extension/jarvis-whatsapp/sending.js`: `send` (exact group, optional quoted reply, empty-box check, typed text
     read back, postcondition = a new message of yours with a tick) and `delete_own` (own messages only).
   - Web UI: "Sent today" on the WhatsApp card (`whatsapp_sent`). Usertest `--send N "TEXT"` and `--sent`.
@@ -546,7 +562,8 @@ everyone"), and a way to send messages. So:
   - `draft` groups: ready replies offered after the digest; "send all" = one step through `Gate.submit_all()` (at
     "free" one line that "stop" cancels, at "task" and "ask" one question; F445, D311), or one by one.
   - `auto` groups (`services/whatsapp_auto.py`): every limit in `actions/whatsapp.py auto_refusal` (F385: also none
-    while the owner typed in that chat in the last 10 minutes, `OWNER_HERE_MIN`), no countdown,
+    while the owner typed in that chat in the last minute, `OWNER_HERE_MIN`; D336: and the check before sending),
+    no countdown,
     one spoken report of what was sent ("undo that" takes the last back), the rest offered as drafts; nothing by itself at safety level `ask`.
   - Kill switch "stop WhatsApp" (control word): stops everything, auto groups → draft. Modes: the web UI's
     WhatsApp card (Off / Read only / Drafts / Auto; no Auto for the announcements group), usertest `--mode`.
@@ -682,7 +699,7 @@ else, and answered a reaction to the owner's own line with a made-up fact). Now:
   `whatsapp-facts.md` (0600), so the next such question is answered by itself.
 - **Real time (auto groups):** every 30 s the extension's `fresh` command reports unread counts among the chat
   list rows already drawn (no scrolling; nothing when you have scrolled the list). A group in auto mode whose
-  count has not changed for `realtime.settle_s` (60 s) is checked once (`check(counts=…)`, no full scan): auto
+  count has not changed for `realtime.settle_s` (20 s since D336, was 60) is checked once (`check(counts=…)`, no full scan): auto
   replies within the limits, the rest offered. On by default (`realtime.enabled`); a running check, a waiting reply
   loop, listening or a turn in progress skip the look (quiet hours no longer do: F505, the look stays silent).
 - **While you were away:** when Jarvis may not speak (standby, a call), a check's words are kept (newest 3) and

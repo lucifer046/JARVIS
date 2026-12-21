@@ -13,8 +13,9 @@ at "free" nothing asks yes or no, except two things that still ask at every leve
 A paired phone (origin "remote:<id>", v1.28) may use "free" too, but its countdown is a FINGERPRINT: no spoken
 countdown (nobody at the PC may hear it, D163) and no question; the phone opens its fingerprint prompt at once and
 the action runs on a signed yes. At "task" and "ask" a phone's risky actions ask as before (yes needs the
-fingerprint). "deny" is never done. Shell commands get their own analysis first (D62): an allowlist of read-only
-commands runs, a deny list never runs, and anything unknown asks (counts down at "free").
+fingerprint). "deny" is never done. A terminal command line is judged first by what it does (D334, v1.48, in
+actions/terminal.py): read runs, an ordinary change runs at task and free, a loss is said first at "free" and asked
+at the others, sudo, system folders and downloads ask at every level; only the owner's own requests get it.
 The level you choose, "free" too, stays after a restart (D150, owner's choice).
 The proactive mind (origin "proactive", D325): what Jarvis does by its own idea, nobody having asked. A change
 follows your level as usual (it runs at task and free, asks at ask); anything that could lose work (loss, floor,
@@ -25,9 +26,9 @@ D186 (owner, 2026-11-26): from the phone at "free" it is the same 3-second showi
 cancels it), not a fingerprint: nothing is spoken at the PC, so D174's reason for the fingerprint doesn't apply.
 """
 
-import shlex
 from dataclasses import dataclass
 
+from jarvis.actions import terminal
 from jarvis.actions.registry import Action, Spec
 
 # D182: words a coding agent will act on are read back or shown first; D191: so are words typed into Claude Desktop;
@@ -44,38 +45,9 @@ def protected(key) -> bool:
     """True for a setting only you may change (never an action, never a phone)."""
     return key in PROTECTED_SETTINGS or str(key).startswith(PROTECTED_SECTIONS)
 
-# D62: read-only commands that may run without asking (first word only; arguments are still checked)
-SHELL_ALLOW = {"ls", "cat", "head", "tail", "wc", "df", "du", "free", "uptime", "date", "whoami", "pwd", "echo",
-               "uname", "which", "ps", "lsblk", "lscpu", "nproc", "hostname", "id", "file",
-               "stat", "find", "grep", "sensors", "nvidia-smi", "ip", "ss"}  # D241: env, printenv ask (print keys)
-# F208 (log 2026-11-27 01:22): looking at crashes and logs is read-only too, but only these subcommands and never
-# these options (coredumpctl debug/dump write or start a debugger; journalctl --vacuum… deletes logs)
-SHELL_READ_ONLY_SUB = {"coredumpctl": {"list", "info"}}
-SHELL_WRITE_OPTIONS = {"coredumpctl": ("-o", "--output"),
-                       "journalctl": ("--vacuum", "--rotate", "--flush", "--sync", "--relinquish", "--smart-relinquish",
-                                      "--setup-keys", "--update-catalog")}
-# Kayra's hard denies + obvious damage: never run, whatever the level
-SHELL_DENY = {"rm", "rmdir", "dd", "mkfs", "shred", "kill", "pkill", "killall", "shutdown", "reboot", "poweroff",
-              "halt", "sudo", "su", "doas", "pkexec", "chmod", "chown", "systemctl", "passwd", "crontab", "mount",
-              "umount", "fdisk", "parted", "wipefs", "curl", "wget"}
-SHELL_META = set(";|&><`$(){}\\\n")  # pipes, redirects, substitution: commands run without a shell, so refuse
-# ---------- D241 (v1.29): the holes closed in shell commands ----------
-# programs that run another program ("env rm -rf ~", "timeout 5 rm …"): the program they run is what counts
-SHELL_WRAPPERS = {"env", "nice", "ionice", "nohup", "timeout", "setsid", "stdbuf", "time", "command", "exec", "xargs",
-                  "chrt", "taskset", "flock", "watch", "unbuffer", "systemd-run", "runuser", "strace", "ltrace"}
-SHELLS = {"sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "busybox"}  # with -c: a hidden command line
-# files with your keys and passwords: never read by a command Jarvis runs (its output reaches the brain and the log)
-KEY_FILES = (".ssh", ".gnupg", "secrets.env", ".credentials.json", "keyring", "shadow", ".password-store", ".netrc",
-             "id_rsa", "id_ed25519", ".jarvis/config", ".env", "devices.json")
-# v1.40 (D272): uninstalling Jarvis is yours alone, in your own terminal: no command Jarvis runs may start it
-UNINSTALL = ("uninstall.sh", "uninstall")
-# a "read-only" program with one of these words changes something: it asks like any other command
-SHELL_CHANGING = {"ip": ("add", "del", "delete", "set", "flush", "change", "replace", "append", "prepend"),
-                  "ss": ("-K", "--kill"), "sensors": ("-s", "--set"), "date": ("-s", "--set"),
-                  "find": ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"),
-                  "nvidia-smi": ("-pl", "--power-limit", "-r", "--gpu-reset", "-pm", "--persistence-mode", "-ac",
-                                 "--applications-clocks", "-rac", "-lgc", "-rgc", "-lmc", "-rmc", "-c",
-                                 "--compute-mode", "-e", "--ecc-config", "-am", "-acp", "-mig")}
+# v1.48 (D334): the terminal's rules are in actions/terminal.py (it judges each command by what it does). Only the
+# owner's own requests get it: never what Jarvis does by itself, WhatsApp's runner, a scheduled send or a guest voice
+NO_TERMINAL = {PROACTIVE, "whatsapp", "later", "guest"}
 
 # D174 (owner's rule, F166): what still asks yes or no at "free". Deleting or moving files ("from my file system")…
 FILES_ALWAYS_ASK = {"files.trash", "files.delete", "files.organize", "files.move"}
@@ -142,12 +114,19 @@ def _classify(action: Action, spec: Spec, level: str) -> Verdict:
         return Verdict("DENY", "only you can uninstall Jarvis, in your own terminal")
     if spec.kind == "jarvis.setting" and protected(action.args.get("key")):
         return Verdict("DENY", f"{action.args.get('key')} can only be changed by you directly")
-    if spec.kind == "shell.run":
+    if spec.kind == "shell.run":  # D334: judged by what the line does; the table below then decides as for any action
+        if action.origin in NO_TERMINAL:
+            return Verdict("DENY", "the terminal is only for your own requests, never for Jarvis's own ideas, "
+                                   "WhatsApp or a voice that isn't yours")
         risk, why = shell_risk(str(action.args.get("command", "")))
         if risk == "deny":
             return Verdict("DENY", why)
-        if risk == "floor":  # an unknown command: asks, or (D129) counts down at "free"
-            return Verdict("COUNTDOWN" if level == "free" else "CONFIRM", why)
+        if risk == "always":  # sudo, a system folder, a download or a send: a yes or no at every level
+            return Verdict("CONFIRM", why)
+        if risk == "loss" and level == "free":
+            return Verdict("COUNTDOWN", f"{why}; safety level 'free': said first, and 'stop' cancels it")
+        if risk == "loss":
+            return Verdict("CONFIRM", why)
     if risk == "deny":
         return Verdict("DENY", f"{spec.title}: Jarvis never does this")
     if action.origin == "guest" and risk != "read" and spec.kind.startswith("whatsapp."):
@@ -190,61 +169,5 @@ def _classify(action: Action, spec: Spec, level: str) -> Verdict:
 
 
 def shell_risk(command: str) -> tuple[str, str]:
-    """('read' | 'floor' | 'deny', why) for a shell command line."""
-    if not command.strip():
-        return "deny", "empty command"
-    if any(char in SHELL_META for char in command):
-        return "deny", "pipes, redirects and $(…) aren't supported: commands run without a shell"
-    try:
-        words = shlex.split(command)
-    except ValueError as error:
-        return "deny", f"can't read the command: {error}"
-    return _words_risk(words)
-
-
-def _words_risk(words: list[str]) -> tuple[str, str]:
-    """shell_risk for a command already split into words (also the command a wrapper runs, D241)."""
-    if not words:
-        return "deny", "a wrapper with no command after it"
-    program = words[0].rsplit("/", 1)[-1]
-    if program in SHELL_DENY:
-        return "deny", f"'{program}' is on the deny list"
-    if any(marker in word for word in words[1:] for marker in KEY_FILES):  # D241
-        return "deny", "it touches files with your keys or passwords"
-    if program in UNINSTALL or any(word.rsplit("/", 1)[-1] in UNINSTALL for word in words[1:]):  # v1.40
-        return "deny", "only you can uninstall Jarvis, in your own terminal"
-    if program in SHELLS and any(word.startswith("-") and "c" in word.lstrip("-") for word in words[1:]):
-        return "deny", f"'{program} -c' runs a hidden command line: commands run without a shell"
-    if program in SHELL_WRAPPERS:  # D241: what it runs decides; a wrapper itself is never read-only
-        inner = _wrapped(program, words[1:])
-        if not inner:  # "env" alone prints your environment (it may hold keys): it asks
-            return "floor", f"'{program}' with no command shows your environment, so it asks"
-        risk, why = _words_risk(inner)
-        return ("deny", why) if risk == "deny" else ("floor", f"'{program}' runs another program, so it asks")
-    if "/" in words[0] and program in SHELL_ALLOW:  # D241: /tmp/x/ls is not the real ls
-        return "floor", f"'{words[0]}' is named by a path, so it asks"
-    changing = SHELL_CHANGING.get(program, ())
-    if program == "hostname" and any(not w.startswith("-") for w in words[1:]):
-        return "floor", "'hostname NAME' renames the computer, so it asks"
-    if changing and any(w in changing or w.startswith(tuple(f"{c}=" for c in changing)) for w in words[1:]):
-        return "floor", f"'{program}' changes something with those options, so it asks"
-    if program in SHELL_ALLOW:
-        return "read", f"'{program}' is a read-only command"
-    if program in SHELL_WRITE_OPTIONS and not any(w.startswith(SHELL_WRITE_OPTIONS[program]) for w in words[1:]) \
-            and (program not in SHELL_READ_ONLY_SUB or (len(words) > 1 and words[1] in SHELL_READ_ONLY_SUB[program])):
-        return "read", f"'{program}' only reads here"
-    return "floor", f"'{program}' isn't on the read-only list, so it asks"
-
-
-def _wrapped(program: str, rest: list[str]) -> list[str]:
-    """The command a wrapper runs: its own options, NAME=value settings (env) and the first number (timeout,
-    nice -n) are skipped. "timeout 5 rm -rf ~" -> ["rm", "-rf", "~"]."""
-    words = list(rest)
-    while words and (words[0].startswith("-") or "=" in words[0] or
-                     (program in ("timeout", "nice", "ionice", "chrt", "taskset", "watch", "flock") and
-                      words[0].replace(".", "").rstrip("smhd").isdigit())):
-        word = words.pop(0)
-        # an option that takes a value as the next word (nice -n 5, timeout -s KILL, ionice -c 3, watch -n 2)
-        if word in ("-n", "-s", "-c", "-k", "-u", "-g", "-p", "--signal", "--kill-after", "--user") and words:
-            words.pop(0)
-    return words
+    """('read' | 'change' | 'loss' | 'always' | 'deny', why) for a command line (actions/terminal.py, D334)."""
+    return terminal.judge(command)

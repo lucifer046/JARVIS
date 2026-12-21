@@ -338,7 +338,7 @@ def test_a_blocked_dangerous_request_makes_the_character_angry_instead_of_crashi
 
     events = []
     gate = Gate(lambda event, **data: events.append((event, data)))
-    refused = asyncio.run(gate.submit(Action("shell.run", {"command": "rm -rf /tmp/x"}, "voice")))
+    refused = asyncio.run(gate.submit(Action("shell.run", {"command": "rm -rf /"}, "voice")))
     assert refused.status == "denied" and refused.blocked
     assert ("angry", {"why": "blocked"}) in events
     events.clear()

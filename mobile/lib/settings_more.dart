@@ -1,7 +1,7 @@
 /// The bigger Settings sections (v1.32 part 1, D175): WhatsApp and Advanced.
 ///
-/// WhatsApp is only a link here (v1.46 part 13, D314): its page (whatsapp_page.dart) holds the replies waiting, the
-/// scheduled sends, the groups and everything else, and is also reached from the PC tab. Advanced: every other
+/// WhatsApp is only a set of shortcuts here (D339): one button per section of its page (whatsapp_page.dart), the
+/// same as on the PC tab, so each section is one tap away. Advanced: every other
 /// setting, drawn from the PC's schema (kind, choices, range, help), grouped by section; a protected one is read-only.
 library;
 
@@ -17,7 +17,7 @@ import 'whatsapp_page.dart';
 
 // ---------- WhatsApp ----------
 
-/// The WhatsApp section of Settings: one button that opens the WhatsApp page.
+/// The WhatsApp section of Settings: a button for each section of the WhatsApp page.
 class WhatsAppLink extends StatelessWidget {
   const WhatsAppLink(this.d, {super.key, this.link});
   final SettingsData d;
@@ -25,8 +25,7 @@ class WhatsAppLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Group('WhatsApp', [
-        Row2(label: 'Replies waiting, scheduled sends, groups and limits', inline: true,
-            control: PressButton(label: 'Open', icon: AppIcons.chat, onTap: () => openWhatsAppPage(context, d, link))),
+        Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: WhatsAppShortcuts(d, link: link)),
       ]);
 }
 

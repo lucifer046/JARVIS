@@ -161,6 +161,30 @@ def test_claude_is_told_when_the_check_has_finished():
     assert "check finished" not in orchestrator.snapshot()
 
 
+def test_what_a_check_said_outlives_a_quiet_check_after_it(monkeypatch):
+    """F517 (12-21): the round-up offered a deadline; two quiet checks a minute later replaced Claude's note of it with
+    "a check says it", so "what did you say about WhatsApp?" started a new check instead of answering."""
+    from jarvis.brain import orchestrator
+    from jarvis.services import whatsapp, whatsapp_auto
+
+    async def said(_conv, _text):
+        return True
+
+    async def no_sends(*_args):
+        return None
+
+    monkeypatch.setattr(whatsapp, "say", said)
+    monkeypatch.setattr(whatsapp_auto, "run", no_sends)
+    asyncio.run(whatsapp._tell(object(), "WhatsApp: the Tech Wing form is due on Friday.", [], []))
+    whatsapp.check_state("A WhatsApp check by itself at 12:29 found news that waits for the hourly round-up.")
+    shown = orchestrator.snapshot()
+    assert "the Tech Wing form is due on Friday" in shown and "no new check" in shown
+    assert "waits for the hourly round-up" in shown
+    whatsapp.check_state("")  # an empty check state (a later check found nothing) keeps what was said
+    assert "the Tech Wing form is due on Friday" in orchestrator.snapshot()
+    orchestrator.focus("whatsapp_said", "")
+
+
 def test_a_chat_still_unread_after_its_summary_is_not_said_again(monkeypatch):
     """F247 (11-30 12:57 and 13:03): read in a hidden window, the chat stayed unread, so the extension returned the
     same 3 messages again (never fewer than the unread count) and the digest was said twice. The FakeLink returns
@@ -284,3 +308,34 @@ def test_a_group_opened_on_the_phone_first_is_read_once(monkeypatch):
     assert "msg 4" in new and "msg 5" in new and "msg 3" not in new  # only what came after the summary
     asyncio.run(whatsapp.check(Conv()))  # the same list time again: not read again
     assert [a["group"] for c, a in link.asked if c == "read"] == [events]
+
+
+def test_a_group_that_reads_empty_is_not_sorted_or_read_again_until_it_changes(monkeypatch):
+    """F514 (12-20 to 12-21): one group was read at every check and gave no message, and its empty chat was still sent
+    to the sorter. Nothing to read: nothing sorted, and not read again until its unread count or list time changes."""
+    from jarvis.brain import orchestrator
+    from jarvis.services import whatsapp, whatsapp_notes
+    from tests.test_whatsapp_flows import FakeLink
+
+    setup_groups()
+    monkeypatch.setattr(whatsapp_notes, "EMPTY", {})  # its own record, so no other test sees this group as empty
+    link = FakeLink({"Tech Wing": 2}, {"Tech Wing": []})
+    sorted_texts = []
+
+    async def haiku(system, text, *_, **__):
+        sorted_texts.append(text)
+        return '{"summary": "s", "items": []}'
+
+    monkeypatch.setattr(orchestrator, "ask_once", haiku)
+
+    class Conv:
+        whatsapp = link
+
+    assert asyncio.run(whatsapp.check(Conv())) == "Nothing new in your WhatsApp groups."
+    assert asyncio.run(whatsapp.check(Conv())) == "Nothing new in your WhatsApp groups."
+    reads = [c for c, _ in link.asked if c == "read"]
+    assert len(reads) == 1 and sorted_texts == []  # read once, never sorted
+    link.unread["Tech Wing"] = 3  # a new message: read again
+    link.messages["Tech Wing"] = [message(1, "the build is green")]
+    asyncio.run(whatsapp.check(Conv()))
+    assert len([c for c, _ in link.asked if c == "read"]) == 2 and len(sorted_texts) == 1

@@ -49,8 +49,10 @@
 > sorts is gone), web.page (Gmail inbox / unread read back from its list rows; Calendar today / week / agenda read back;
 > Drive recent / home), web.youtube (speed, seek, at, pause, play, skip_ad, captions on the open video), web.call
 > (mute, unmute, camera on/off, leave (asks), admit, hand on Meet, Zoom web, Teams, Discord, checked by the button
-> flipping), web.call_chat (F122: every message in the call's chat, read from the page, opening the chat panel
-> when it is closed; untrusted data for the brain). **Shopping stop**: a click on add-to-cart / buy / checkout on Amazon or Flipkart is `deny`. Recipes in
+> flipping). The call's chat has no code of its own since D338 (web.call_chat, F122, removed): the brain claims the
+> call's tab with `browser.use` (any open tab of yours that fits a site or title words, as close_tab finds them,
+> never WhatsApp Web), reads it and types in it with the page steps, and the tab is given back when the request
+> ends (`browser_agent.give_back`, from brain_turn). **Shopping stop**: a click on add-to-cart / buy / checkout on Amazon or Flipkart is `deny`. Recipes in
 > `actions/browser_recipes.py` (saved from the task's recorded steps by role + name, replayed on fresh looks with a
 > postcondition per step, retired after 2 failures, `~/.jarvis/data/recipes.json`). Personal benchmark
 > `usertests/browser_bench.py` (`~/.jarvis/data/browser-bench.json`, results appended). Web UI page **Screen &

@@ -42,7 +42,6 @@ from jarvis.services import (
     whatsapp_archived,
     whatsapp_auto,
     whatsapp_direct,
-    whatsapp_join,
     whatsapp_later,
     whatsapp_learn,
     whatsapp_notes,
@@ -106,7 +105,7 @@ async def check(conv, save: bool = True, counts: list[dict] | None = None, held:
         counts, archived_note = await whatsapp_archived.after_scan(conv, settings, found)  # D315: archived groups
         partial = bool(found.get("partial"))
     allowed = {g["name"] for g in settings["groups"] if g["mode"] != "off"}
-    fresh = [c for c in counts if c["group"] in allowed and c["unread"] > 0]
+    fresh = [c for c in counts if c["group"] in allowed and c["unread"] > 0 and not whatsapp_notes.unchanged_empty(c)]
     # F485: and those whose newest message was opened on the phone first (no badge, newer than the summaries)
     fresh += [c for c in counts if c["group"] in allowed and not c["unread"]
               and whatsapp_notes.behind(c["group"], str(c.get("time") or ""))]
@@ -124,7 +123,7 @@ async def check(conv, save: bool = True, counts: list[dict] | None = None, held:
         return (digest(kept) if kept else "Nothing new in your WhatsApp groups.") + only_recent
     # reading goes one group at a time (one WhatsApp page); each group's sorting starts as soon as it is
     # read, while the next one is being read (the first live check took ~100 s one after another)
-    sorting, failed, read_any, joining = [], [], False, {}
+    sorting, failed, read_any = [], [], False
     try:
         for c in fresh:
             read = await _read_one(conv, settings, c)
@@ -133,26 +132,21 @@ async def check(conv, save: bool = True, counts: list[dict] | None = None, held:
                 continue
             messages, notes = read
             read_any = True
+            if not messages:  # F514: nothing to read there: nothing to sort, and not read again until it changes
+                whatsapp_notes.read_nothing(c)
+                logger.info("whatsapp %s: no message to read", community.label(settings, c["group"]))
+                continue
             if nothing_new(messages, notes):
                 # F247 (11-30 13:03): read in a hidden window, the chat stays unread, so the same 3 messages came
                 # back (never fewer than the unread count) and were said again; nothing after the summary = no news
                 logger.info("whatsapp %s: nothing after the last summary", community.label(settings, c["group"]))
                 continue
             waiting = open_items(c["group"]) if save else []  # F381: a dry check changes nothing
-            # D324 (the owner 12-18: "one AI decides, not code rules"): paused. Join in's own model call and its rules
-            # (20-minute window, topic lists, its own limits) ran beside the sorter; the sorter now makes the one
-            # decision per group (reply, react, ask the owner or nothing) and joins general chat in a Join in group
-            # itself (whatsapp_sort.join_line). Remove later if it stays this way
-            # joining[c["group"]] = asyncio.create_task(whatsapp_join.consider(settings, c["group"], messages))
             sorting.append(asyncio.create_task(sort_messages(settings, c["group"], c["unread"], messages, notes,
                                                              save, waiting)))
         groups = list(await asyncio.gather(*sorting))
-        # D324: paused with Join in's own call above
-        # for group in groups:  # a join-in or heads-up joins the group's sorted items (one at most)
-        #     if (task := joining.get(group["name"])) is not None and (found := await task):
-        #         add_join_in(settings, group, found, save)
     finally:
-        for task in [*sorting, *joining.values()]:  # stopped (or a read failed): nothing goes on in the background
+        for task in sorting:  # stopped (or a read failed): nothing goes on in the background
             task.cancel()
     if failed and not read_any:  # F447: nothing could be read at all: the check failed (said, or logged if periodic)
         raise RuntimeError(failed[0][1])
@@ -171,26 +165,8 @@ async def check(conv, save: bool = True, counts: list[dict] | None = None, held:
     return digest(groups) + only_recent
 
 
-def add_join_in(settings: dict, group: dict, found: dict, save: bool) -> None:
-    """Add Join in's item (or heads-up) to a sorted group's items. F470: the sorter now replies to general chat too, so
-    a join-in is left out when the sorter already answers the same message, or already replies in that group in this
-    check (two replies at once from the owner would read like a bot). F469: a join-in that will be offered (not sent
-    by itself) counts towards Join in's limits now; one sent by itself counts when it is sent (whatsapp_auto.run). A
-    dry check (save=False) counts nothing."""
-    if found.get("join"):
-        answered = {i["message_id"] for i in group["items"] if i["category"] == "can_answer"}
-        replying = any(i["category"] == "can_answer" and i.get("draft") for i in group["items"])
-        if found["message_id"] in answered or (found.get("draft") and replying):
-            logger.info("whatsapp %s: join in left to the sorted reply", group["label"])
-            return
-        if save and not settings.get("join_send"):
-            whatsapp_join.joined(group["name"])
-    group["items"].append(found)
-
-
 def _learn_later() -> None:
-    """Write the style summary in the background (F451): a few seconds of Haiku must not hold up the digest. One at a
-    time; the task is kept so it isn't collected before it ends."""
+    """F451: the style summary written in the background (never holding up the digest), one at a time, task kept."""
     if not whatsapp_learn.summary_due() or (LEARNING.get("task") and not LEARNING["task"].done()):
         return
     LEARNING["task"] = asyncio.get_running_loop().create_task(whatsapp_learn.refresh_summary())
@@ -308,7 +284,7 @@ async def tool(conv, given: dict) -> tuple[str, bool]:
     words; tag: people to @mention, F142; the gate reads it back and asks) | delete (group: Jarvis's own last
     send there, asked first) | edit (group; old -> new, or text: the whole new words; F141, asked first) |
     open (group=…) | close (the open chat): community groups only (D116); later (do: list, cancel, send_missed;
-    D313: sends scheduled with op send's in_minutes or at).
+    D313: sends scheduled with op send's in_minutes or at); why (group, to: D336, what Jarvis decided and why).
     Returns (text for Claude, is_error); check and summary AT ONCE:
     the work runs in the background and Jarvis speaks the result itself when it is ready. (Claude waits at
     most 60 s for a tool, mcp_server.py; the first live check took ~100 s and Claude gave up on it.)
@@ -322,6 +298,11 @@ async def tool(conv, given: dict) -> tuple[str, bool]:
         stopped = await stop()
         whatsapp_reply.end()
         return ("done: stopped the WhatsApp check." if stopped else "No WhatsApp check was running."), False
+    if op == "why":  # D336: what Jarvis decided about recent messages and why, and today's totals
+        named = community.find_groups(community.load(), str(given["group"])) if given.get("group") else [""]
+        if len(named) != 1:
+            return "NOT DONE: ask the user which group they mean.", True
+        return whatsapp_notes.why(named[0], str(given.get("to") or "")), False
     if op == "decisions":  # part 9: searched in the saved log, never read from WhatsApp again
         return whatsapp_track.decisions_text(str(given.get("words") or given.get("text") or "")), False
     if op == "later":  # D313: what is scheduled, cancel it, or send a missed one now
@@ -530,16 +511,14 @@ async def _by_itself(conv, started: float) -> None:
                 "a tag said at once" if urgent else "the hourly round-up" if text else "kept for the round-up")
     check_state("" if text or not whatsapp_auto.HELD["groups"] else
                 f"A WhatsApp check by itself at {time.strftime('%H:%M')} found news that waits for the hourly "
-                "round-up; if the user asks about WhatsApp, a check (op check) says it.")
+                "round-up; if the user asks what is new on WhatsApp, a check (op check) says it.")
     await _tell(conv, f"WhatsApp: {text}" if text else "", groups, told, quiet=bool(why))
 
 
 async def _tell(conv, text: str, groups: list[dict], offer: list[dict], quiet: bool = False) -> None:
-    """Say a check's words (none: say nothing), send what auto mode may send in `groups` (each send is said as it
-    goes; quiet=True, a tag said in focus: kept for later instead), then offer the drafts and what needs the owner
-    in `offer`, and tell Claude what was said."""
-    if text:
-        check_state(f"The WhatsApp check finished at {time.strftime('%H:%M')}. Jarvis said: {text}")
+    """Say a check's words, send what auto mode may send in `groups` (quiet=True: their reports kept for later),
+    offer the drafts and what needs the owner in `offer`, and tell Claude what was said."""
+    said_state(f"The WhatsApp check finished at {time.strftime('%H:%M')}. Jarvis said: {text}") if text else None
     said = await say(conv, text) if text else True
     await whatsapp_auto.run(conv, groups, _later if quiet else lambda line: say(conv, line))
     offered = whatsapp_reply.offer(offer).strip() if offer else ""
@@ -550,7 +529,8 @@ async def _tell(conv, text: str, groups: list[dict], offer: list[dict], quiet: b
                                          terms=whatsapp_reply.TERMS)])
     if text or offered:
         logger.info("digest %s", "said" if said else "interrupted")
-        check_state(f"The WhatsApp check finished at {time.strftime('%H:%M')}. Jarvis said"
+        check_state("")  # F517: this check is over; what it said is kept apart
+        said_state(f"The WhatsApp check finished at {time.strftime('%H:%M')}. Jarvis said"
                     f"{'' if said else ' (cut off before the end; tell the user if they ask)'}: {text} {offered}"
                     f"{whatsapp_reply.waiting()}")  # F266: the drafts themselves, so "which reply?" has an answer
 
@@ -572,14 +552,12 @@ async def watch(enabled: bool) -> None:
             whatsapp_reply.end()
 
 
-async def _later(line: str) -> None:
-    """An auto send's report while Jarvis can't speak: kept for "while you were away"."""
+async def _later(line: str) -> None:  # an auto send's report while Jarvis can't speak: kept for "while you were away"
     whatsapp_auto.keep_for_later(line)
 
 
 async def say(conv, text: str) -> bool:
-    """Say a line as a turn of its own, after the turn in progress (at most ~2 minutes of waiting), and wait
-    until it has been said. A barge-in ends the line, not the check. False if it was cut off."""
+    """Say a line as its own turn after the one in progress (~2 min at most) and wait: False if it was cut off."""
     for _ in range(240):
         if conv.turn is None or conv.turn.done():
             break
@@ -590,8 +568,11 @@ async def say(conv, text: str) -> bool:
     return not line.cancelled()
 
 
-def check_state(text: str) -> None:
-    """F31 (11-20 23:00): Claude said "the summary is still being read" 28 s after the check had finished, because
-    it only knew its own tool's "being read now". The check's state (running / finished and what was said) is
-    now in Claude's snapshot for 15 minutes. "" forgets it (the check failed or was stopped)."""
+def said_state(text: str) -> None:
+    """F517 (12-21): what the last check SAID, apart from check_state for 15 min (a quiet check had replaced it)."""
+    orchestrator.focus("whatsapp_said", orchestrator.untrusted(text + " Asked what Jarvis said about WhatsApp: answer "
+                                                               "from this, no new check.", "whatsapp"), 900)
+
+
+def check_state(text: str) -> None:  # F31: a check running or kept for the round-up, for Claude (15 min; "" forgets)
     orchestrator.focus("whatsapp_check", orchestrator.untrusted(text, "whatsapp") if text else "", 900)

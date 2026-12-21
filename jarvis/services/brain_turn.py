@@ -22,7 +22,7 @@ import contextlib
 import re
 import time
 
-from jarvis.actions import registry, study_mode
+from jarvis.actions import browser_agent, registry, study_mode
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.core import config, log, paths
@@ -164,6 +164,7 @@ async def answer(conv, text: str, hard: bool = False, picture: bytes | None = No
         conv.mark("tools", tools=used)
         with contextlib.suppress(RuntimeError):  # F30: closed now, not whenever it is garbage-collected
             await stream.aclose()
+        await asyncio.to_thread(browser_agent.give_back)  # D338: a tab of yours used for this request goes back
     if reply.startswith(ACK) and reply[len(ACK):].strip():  # F347: the spoken filler stays out of the written reply
         conv.mark("replied", reply=speaking.shown(reply[len(ACK):].strip()))  # ("On it. I couldn't send it" read oddly)
     if split.full.strip():
@@ -352,7 +353,8 @@ async def run_tool(conv, name: str, given: dict) -> tuple[str, bool]:
 # dinner break never happened. A call that couldn't be turned into actions did nothing, so it stops nothing
 NOT_RUN = "error (nothing was done; call the right tool now)"
 CORRECTED_TRIES = 2  # F287: corrected tries of a failed step in one request
-CORRECTED_TOOLS = ("browser", "web")  # only where a wrong profile, tab or address is usual, and trying again is safe
+CORRECTED_TOOLS = ("browser", "web", "shell")  # only where a wrong profile, tab, address or command is usual, and
+# trying again is safe (D334: a terminal command corrected after its error; only reads and ordinary changes)
 
 
 def _corrected(turn: dict, name: str, given: dict, asked_at: float) -> bool:
@@ -472,6 +474,8 @@ async def _run_step(conv, name: str, given: dict) -> tuple[str, bool]:
         return orchestrator.tool_result([await screen_agent.click(conv, click, orchestrator.answering() or "claude")])
     if name == orchestrator.SCREEN_TOOL and given.get("op") in ("read", "describe"):
         await _picture_to_phone(conv)
+    if name == TERMINAL and (over := _terminal_step(conv)):
+        return over, True
     if name == orchestrator.ESCALATE and orchestrator.can_escalate():
         if conv.current is not None:
             conv.current["escalate"] = str(given.get("task") or "").strip() or "the user's last request"
@@ -500,6 +504,29 @@ async def _run_step(conv, name: str, given: dict) -> tuple[str, bool]:
     conv.bus.publish("tool", name=name, results=[o.status for o in outcomes])
     logger.info("tool %s (%s) -> %s", name, orchestrator.answering(), [o.status for o in outcomes])
     return orchestrator.tool_result(outcomes)
+
+
+# ---------- the terminal loop (v1.48, D334) ----------
+
+TERMINAL = "shell"  # the brain's terminal tool (actions/terminal.py)
+TERMINAL_STEPS = 20  # commands in one request: a loop that needs more is work for a Claude Code session
+TERMINAL_S = 180  # and about 3 minutes from its first command
+WORKING = "Working on it in the terminal…"
+
+
+def _terminal_step(conv) -> str:
+    """Count one terminal step of the request in progress: '' while it may run, the brain's words when the request has
+    used up TERMINAL_STEPS or TERMINAL_S. The first step shows a short "working on it" line on the screens."""
+    turn = conv.current if conv.current is not None else {}
+    used = turn.setdefault("terminal", {"steps": 0, "since": time.monotonic()})
+    used["steps"] += 1
+    if used["steps"] == 1:
+        conv.bus.publish("caption", who="jarvis", text=WORKING)
+    if used["steps"] > TERMINAL_STEPS or time.monotonic() - used["since"] > TERMINAL_S:
+        return (f"NOT DONE: this request has used the terminal's limit ({TERMINAL_STEPS} commands or about "
+                f"{TERMINAL_S // 60} minutes). Stop here: tell the user in a sentence how far you got, and offer to "
+                "hand the rest to a Claude Code session they can watch.")
+    return ""
 
 
 SHUTDOWN_GRACE_S = 0.5  # F427: the brain may end a moment before Jarvis itself marks that it is shutting down
