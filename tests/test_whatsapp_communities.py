@@ -27,7 +27,7 @@ def test_old_single_community_file_loads_unchanged():
     s = community.load()
     assert s["communities"] == ["Core Team"]
     assert s["groups"][0] == {"name": "Events Team", "mode": "auto", "announcements": False, "community": "Core Team",
-                              "archived": False, "join": False}  # D319: Join in is off until switched on
+                              "archived": False, "involve": "normal"}  # D336: no Join in = Normal
     community.save(s)
     text = community.settings_file().read_text()
     assert "communities" in text and "community =" not in text.split("[[groups]]")[0]

@@ -40,7 +40,7 @@ class WhatsAppCommands:
                 "periodic": settings["periodic"], "limits": settings["limits"],
                 "people": settings["people"], "context_messages": settings["context_messages"],
                 "day_start_hour": settings["day_start_hour"], "summary_hours": settings["summary_hours"],
-                "read_media": settings["read_media"], "join_send": settings["join_send"],
+                "read_media": settings["read_media"],
                 "connected": self.whatsapp.connected, "extension": self.whatsapp.hello.get("version", "")}
 
     def _owner_only(self, origin: str, what: str) -> None:
@@ -197,13 +197,13 @@ class WhatsAppCommands:
         await self.whatsapp.send_allowed()  # an "off" group is outside for the extension too, at once
         return {"groups": settings["groups"]}
 
-    async def cmd_whatsapp_join(self, args: dict, origin: str) -> dict:
-        """group=… on=true|false let Jarvis join that Auto group's conversations (D319; yours, never a brain's)"""
+    async def cmd_whatsapp_involve(self, args: dict, origin: str) -> dict:
+        """group=… level=quiet|normal|active how much Jarvis takes part in that group (D336; yours, never a brain's)"""
         if not gate_module.by_owner(origin):  # like a group's mode: only you
-            raise PermissionError("Join in can only be changed by you")
-        name, on = str(args.get("group", "")), bool(args.get("on"))
-        settings = community.set_join(name, on)
-        logger.info("WhatsApp %s join in %s (from %s)", community.label(settings, name), "on" if on else "off", origin)
+            raise PermissionError("How much Jarvis takes part can only be changed by you")
+        name, level = str(args.get("group", "")), str(args.get("level", ""))
+        settings = community.set_involvement(name, level)
+        logger.info("WhatsApp %s takes part: %s (from %s)", community.label(settings, name), level, origin)
         return {"groups": settings["groups"]}
 
     async def cmd_whatsapp_periodic(self, args: dict, origin: str) -> dict:
@@ -238,15 +238,14 @@ class WhatsAppCommands:
 
     async def cmd_whatsapp_limits(self, args: dict, origin: str) -> dict:
         """limits={…} change auto mode's limits, always-ask topics and people, messages read per group, whether
-        voice notes and pictures are read (read_media) and whether join-ins go out by themselves (join_send)"""
+        and whether voice notes and pictures are read (read_media)"""
         if not gate_module.by_owner(origin):  # like the modes: only you (here, or signed on your phone)
             raise PermissionError("WhatsApp limits can only be changed on this computer")
         settings = community.set_limits(dict(args.get("limits") or {}))
         logger.info("WhatsApp limits changed (from %s)", origin)  # never the topics or people themselves
         return {"limits": settings["limits"], "people": settings["people"],
                 "context_messages": settings["context_messages"], "day_start_hour": settings["day_start_hour"],
-                "summary_hours": settings["summary_hours"], "read_media": settings["read_media"],
-                "join_send": settings["join_send"]}  # D319
+                "summary_hours": settings["summary_hours"], "read_media": settings["read_media"]}
 
     async def cmd_whatsapp_people(self, args: dict, origin: str) -> dict:
         """people=[{name, rule}] a rule per person: ask, draft or skip (yours only)"""

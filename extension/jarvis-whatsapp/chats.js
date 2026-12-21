@@ -12,7 +12,7 @@
 // Opening a person's chat once to check it marks it read in WhatsApp: accepted (the owner named that chat).
 
 /* global SELECTORS, FILTER_WORDS, GROUP_HEADER_WORDS, $, $$, text, plain, key, until, click, rowInfo, rowNames,
-   findRow, scanChats, openChatName, typeInSearch, closeChat, inMainList, inCommunity */
+   findRow, scanChats, openChatName, typeInSearch, closeChat, inMainList, inCommunity, ownChats */
 
 const FILTER_WAIT_MS = 3000;   // a filter button turns on as soon as WhatsApp takes the click
 const SEARCH_SETTLE_MS = 1500; // the search's results must stay the same this long before they are counted
@@ -58,6 +58,41 @@ async function pressFilter(find) {
     throw new Error("WhatsApp didn't switch its chat list filter");
   }
   return !!(await until(() => rowNames() !== drawn, 1500)); // the list drew its new rows
+}
+
+// ---------- the 30-second look: chats with news lower in the list (D337) ----------
+
+function chipCount(filter) {
+  // The number WhatsApp draws after a filter's words ("Unread 12"), or null when it draws none.
+  const found = plain(filter).match(/(\d+)\s*$/);
+  return found ? Number(found[1]) : null;
+}
+
+function ownerUsingPage() {
+  // Is someone using this WhatsApp tab right now (it has the keyboard)? Then its list is never switched.
+  return document.hasFocus();
+}
+
+async function unreadBelow(drawn) {
+  // D337 (12-21: 405 new messages came in 52 reads over 5 hours; a group lower in the list waited for the 5-minute
+  // check): the chats WhatsApp's Unread filter shows, when some chat with news isn't among the rows drawn now
+  // (`drawn`: every drawn row's info). Never while the owner uses this tab or has a filter of their own on; the
+  // filter that was on is always put back. [] when there is nothing to add or it can't tell.
+  const unread = filterNamed("unread"), all = filterNamed("all"), scroller = $(SELECTORS.chatListScroller);
+  if (!unread || !all || !filterIsOn(all) || !scroller || ownerUsingPage()) return [];
+  const count = chipCount(unread);  // chats with news; without a number, a list longer than the screen may hide some
+  const badged = drawn.filter((chat) => chat.unread > 0).length;
+  if (count === null ? scroller.scrollHeight <= scroller.clientHeight + 8 : count <= badged) return [];
+  try {
+    await pressFilter(() => filterNamed("unread"));
+    const rows = ownChats();
+    const on = filterNamed("unread");
+    return on && filterIsOn(on) ? rows.filter((chat) => chat.unread > 0) : [];
+  } catch (error) {
+    return [];  // the filter didn't switch: this look keeps the rows it had
+  } finally {
+    await pressFilter(() => filterNamed("all")).catch(() => {});
+  }
 }
 
 // ---------- list_chats: groups in no community ----------

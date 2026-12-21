@@ -11,6 +11,7 @@
       <tr><th>A key shows "not working"</th><td>Its service refused it. Make a new key on that service's site, paste it in You → API keys and press Test.</td></tr>
       <tr><th>"I can't control Chrome"</th><td>Browser → Setup: add Open Browser Use to that profile.</td></tr>
       <tr><th>"Chrome's link to Open Browser Use…"</th><td>Run <code>python setup.py</code> in the Jarvis folder; an open Chrome connects in a moment.</td></tr>
+      <tr><th>A WhatsApp reply isn't what you meant</th><td>Say what's wrong before the yes: <i>"no, don't send this"</i>, <i>"make it shorter"</i>, <i>"just reframe what I said"</i>. What Jarvis reads out is exactly what it sends.</td></tr>
       <tr><th>WhatsApp isn't connected</th><td>WhatsApp → Setup: reload the WhatsApp tab; check the extension is on in <code>chrome://extensions</code>.</td></tr>
       <tr><th>WhatsApp groups "can't be found", or a check reads only a few messages, while WhatsApp is on another workspace</th><td>Hyprland stops drawing a window you can't see. Keep the WhatsApp window drawn: add <code>o.window("^chrome-web\\.whatsapp\\.com.*", { render_unfocused = true })</code> to <code>~/.config/hypr/hyprland.lua</code>.</td></tr>
       <tr><th>"WhatsApp can't reach Jarvis: its link with Chrome isn't set up"</th><td>Settings → WhatsApp → Setup: <b>Let Chrome talk to Jarvis</b> (or <code>python setup.py --whatsapp</code>), then reload the WhatsApp tab.</td></tr>
@@ -21,6 +22,7 @@
       <tr><th>Mac: no Jarvis icon in the menu bar</th><td>It can hide beside the notch: open the Jarvis app again from Applications and its menu opens at the pointer.</td></tr>
       <tr><th>Mac: slow speech with pauses</th><td>Turn off Low Power Mode (System Settings → Battery), or set the voice to Fast in Settings.</td></tr>
       <tr><th>Mac: Jarvis can't start or type into Claude Code</th><td>Allow Jarvis to control Terminal when macOS asks (System Settings → Privacy &amp; Security → Automation).</td></tr>
+      <tr><th>The phone's Update says "signed with a new key"</th><td>That release was signed with another key, so Android won't install it over the app: uninstall Jarvis on the phone once, install the new version and pair it again.</td></tr>
       <tr><th>The phone works only at home</th><td>Normal without Tailscale, which is optional. For mobile data: Tailscale on both, same account, both on: <code>tailscale status</code> lists the phone.</td></tr>
       <tr><th>The clock is hours off after Windows (dual boot)</th><td>Windows keeps the hardware clock in local time: set it to keep UTC, as the <RouterLink to="/docs/user-manual#18-troubleshooting">user manual</RouterLink> shows.</td></tr>
     </table>

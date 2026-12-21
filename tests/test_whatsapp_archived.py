@@ -168,7 +168,8 @@ def test_a_rise_needs_a_quiet_spell_and_a_cooldown_before_it_starts_a_check():
     """I3: a rise waits for settle_s; after a check it started, no other for 5 minutes (the rise waits and then fires
     once); a number that falls to 0 forgets a waiting rise."""
     community.set_archived({QUIET: True})
-    settings = community.load()  # settle_s is 60
+    settings = community.load()
+    settings["realtime"]["settle_s"] = 60  # the quiet time this test walks through (the default is 20 since D336)
     due = whatsapp_archived.due
     assert due(1, settings, 0) is False  # the first look only remembers
     assert due(2, settings, 10) is False  # a rise, but the quiet time has not passed

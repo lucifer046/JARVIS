@@ -388,44 +388,6 @@ def call_control(snap: page.Snapshot, op: str) -> str | None:
     return next((ref for ref, name in hits if exact.fullmatch(name)), hits[0][0] if hits else None)
 
 
-# ---------- the call's chat (F122) ----------
-
-# The button that opens the chat panel (Meet: "Chat with everyone"; Zoom/Teams: "Chat"); never "chat" in a longer name
-CHAT_BUTTON = r"^(chat with everyone|open chat|show chat|chat|meeting chat)$"
-CHAT_CHARS = 6000  # the newest end of a long chat; plenty for "read the chat box"
-
-# Reads the chat panel's text from the page (exact words, no OCR). Meet marks each message with data-message-id:
-# the smallest block holding all of them is the chat (sender names and times included). Elsewhere, the element
-# labelled as the chat. null when no chat panel is open.
-CHAT_SCRIPT = r"""(() => {
-  const msgs = [...document.querySelectorAll('[data-message-id]')];
-  let box = msgs.length ? msgs[0] : null;
-  while (box && msgs.length > 1 && !box.contains(msgs[msgs.length - 1])) box = box.parentElement;
-  if (!box) box = [...document.querySelectorAll('[aria-label]')].find(e =>
-      /^(in-call messages|chat messages|chat|meeting chat)$/i.test(e.getAttribute('aria-label').trim())
-      && e.innerText.trim());
-  return box ? box.innerText : null;
-})()"""
-
-
-def chat_text(raw: str | None) -> str:
-    """The chat panel's text tidied: blank lines and the panel's own hints dropped, the newest CHAT_CHARS kept."""
-    hints = {"send a message", "send message", "continuous chat is off", "pin message"}
-    lines = [" ".join(line.split()) for line in str(raw or "").splitlines()]
-    text = "\n".join(line for line in lines if line and line.lower() not in hints)
-    return text[-CHAT_CHARS:]
-
-
-def chat_button(snap: page.Snapshot) -> str | None:
-    """The ref of the button that opens the call's chat panel, or None."""
-    pattern = re.compile(CHAT_BUTTON, re.I)
-    for ref, label in snap.labels.items():
-        role, _, name = label.partition(" ")
-        if role in ("button", "tab", "switch") and pattern.search(name.strip('"')):
-            return ref
-    return None
-
-
 # ---------- an element by the words you'd use for it (F39, F41) ----------
 
 # what people call an element that has no such words on it: the search box has no text, the button is an icon

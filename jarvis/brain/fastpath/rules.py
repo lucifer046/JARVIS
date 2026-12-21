@@ -381,8 +381,6 @@ QUESTIONS = {
     "uptime": r"uptime|how long (?:has the computer|have i) been (?:on|up|running)",
     "ip": r"what(?:'s| is) my (?:ip|ip address|local ip)",
     "cpu": r"cpu (?:usage|load)|how busy is (?:the |my )?cpu",
-    "top_cpu": r"what(?:'s| is) using (?:my |the )?(?:most )?cpu",
-    "top_memory": r"what(?:'s| is) using (?:my |the )?(?:most )?(?:memory|ram)",
     "wifi": r"(?:what|which) (?:wi ?fi|network) am i (?:on|connected to)|wi ?fi status",
     "bluetooth": r"bluetooth status|what(?:'s| is) connected (?:to|over|on) bluetooth",
     "power_profile": r"(?:what|which) power (?:profile|mode)(?: am i on| is on| is it)?",
@@ -531,8 +529,16 @@ def _routines(t: str, text: str):
     return None
 
 
+# F524 (12-21 18:41): a bare "Close" said on the phone, right after a screenshot was sent to it, went to Claude, which
+# chose to close the PC's front window (Claude Desktop); a fingerprint question stopped it. With nothing named there
+# is nothing to close: ask, never guess
+_BARE_CLOSE = r"(?:close|quit)(?: please| now)?"
+
+
 def _apps(t: str, last: dict | None):
     """Rule group 4: apps and windows. Names must be exact apps (hands/apps.py), or nothing matches."""
+    if re.fullmatch(_BARE_CLOSE, t):
+        return "say", {"text": "Close what? Say the app's name, or close this window."}
     if re.fullmatch(rf"close {THIS}", t):
         return ("window.close", bound) if (bound := _target(t, last)) else None
     if re.fullmatch(rf"(?:minimize|minimise|hide)(?: {THIS})?", t):

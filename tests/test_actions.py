@@ -28,22 +28,34 @@ def test_policy_table(risk, level, expected):
 
 @pytest.mark.parametrize("command, risk", [
     ("uptime", "read"), ("ls -la /tmp", "read"), ("df -h", "read"),
-    ("rm -rf /", "deny"), ("sudo pacman -Syu", "deny"), ("/usr/bin/kill 1", "deny"),
-    ("ls | wc", "deny"), ("echo $(whoami)", "deny"), ("cat x > y", "deny"), ("", "deny"),
-    ("find / -delete", "floor"), ("touch /tmp/x", "floor"), ("git status", "floor"),
-    # F208 (log 2026-11-27 01:22): a crash check needed the fingerprint; only reading crashes and logs is read-only
+    ("rm -rf /", "deny"), ("/usr/bin/kill 1", "deny"), ("echo $(whoami)", "deny"), ("", "deny"),
+    # v1.48 (D334): each command judged by what it does; in a line the riskiest part decides
+    ("ls | wc", "read"), ("ps -eo rss,comm --sort=-rss | head -20", "read"), ("free -h && df -h ~", "read"),
+    ("sudo pacman -Syu", "always"), ("cat x > /tmp/new-file-from-a-test", "change"), ("find / -delete", "loss"),
+    ("touch /tmp/x", "change"), ("git status", "read"), ("git commit -m x", "change"), ("git push", "always"),
+    ("git reset --hard", "loss"), ("ls && rm /tmp/old.txt", "loss"), ("curl https://example.com", "always"),
+    ("cp a /etc/hosts", "always"), ("echo x | sudo tee /etc/x", "always"), ("echo $HOME", "deny"), ("ls &", "deny"),
+    ("hyprctl clients -j", "read"), ("hyprctl dispatch closewindow address:0x1", "loss"),
+    ("hyprctl dispatch workspace 3", "change"), ("kill 4242", "loss"), ("kill -s TERM 4242", "loss"),
+    ("pkill chrome", "deny"), ("killall chrome", "deny"), ("systemctl --user status jarvis", "read"),
+    ("systemctl --user restart pipewire", "loss"), ("systemctl restart sshd", "always"),
+    ("journalctl -k --since today | grep -i 'out of memory'", "read"), ("awk '{s+=$1} END {print s}' f", "read"),
+    ("awk '{system(\"rm x\")}' f", "loss"), ("sed -n 1,5p f", "read"), ("sed -i s/a/b/ f", "loss"),
+    ("python3 script.py", "loss"), ("true", "loss"), ("rm -rf ~", "deny"),
+    # F208 (log 2026-11-27 01:22): only reading crashes and logs is read-only
     ("coredumpctl list --since=-1d", "read"), ("coredumpctl info 10295", "read"), ("journalctl -b -p err", "read"),
-    ("journalctl", "read"), ("coredumpctl debug 10295", "floor"), ("coredumpctl dump -o core", "floor"),
-    ("coredumpctl", "floor"), ("journalctl --vacuum-time=1d", "floor"), ("journalctl --rotate", "floor"),
+    ("journalctl", "read"), ("coredumpctl debug 10295", "loss"), ("coredumpctl dump -o core", "loss"),
+    ("journalctl --vacuum-time=1d", "loss"), ("journalctl --rotate", "loss"),
     # D241 (v1.29): a wrapped command counts, shells can't hide a command line, key files are never read, a
-    # "read-only" program that changes something asks, a program named by a path isn't trusted
-    ("env rm -rf ~", "deny"), ("timeout 5 rm -rf /", "deny"), ("nice -n 5 shred x", "deny"), ("xargs rm", "deny"),
-    ("env FOO=1 uptime", "floor"), ("env", "floor"), ("printenv", "floor"), ("sh -c ls", "deny"),
-    ("bash -lc ls", "deny"), ("bash script.sh", "floor"), ("cat ~/.jarvis/config/secrets.env", "deny"),
+    # "read-only" program that changes something isn't read-only, a program named by a path isn't trusted
+    ("env rm -rf ~", "deny"), ("timeout 5 rm -rf /", "deny"), ("nice -n 5 shred x", "deny"), ("xargs rm", "loss"),
+    ("env FOO=1 uptime", "read"), ("env", "always"), ("printenv", "loss"), ("sh -c ls", "deny"),
+    ("bash -lc ls", "deny"), ("bash script.sh", "loss"), ("cat ~/.jarvis/config/secrets.env", "deny"),
     ("cat ~/.ssh/id_ed25519", "deny"), ("grep -r key /home/a/.jarvis/config", "deny"), ("ip addr", "read"),
-    ("ip link set wlan0 down", "floor"), ("ss -tlnp", "read"), ("ss -K dst 1.2.3.4", "floor"),
-    ("nvidia-smi", "read"), ("nvidia-smi -pl 50", "floor"), ("/tmp/x/ls", "floor"), ("hostname", "read"),
-    ("hostname newbox", "floor"), ("date -s 2020-01-01", "floor"), ("find . -okdir echo x", "floor"),
+    ("ip link set wlan0 down", "loss"), ("ss -tlnp", "read"), ("ss -K dst 1.2.3.4", "loss"),
+    ("nvidia-smi", "read"), ("nvidia-smi -pl 50", "loss"), ("/tmp/x/ls", "loss"), ("hostname", "read"),
+    ("hostname newbox", "always"), ("date -s 2020-01-01", "loss"), ("find . -okdir echo x", "loss"),
+    ("cat /proc/self/environ", "deny"), ("echo hi > ~/.ssh/authorized_keys", "deny"),
 ])
 def test_shell_analysis(command, risk):
     assert policy.shell_risk(command)[0] == risk
@@ -155,9 +167,12 @@ def test_undo_and_verify():
 
 def test_failed_action_and_unknown_kind():
     g = Gate()
-    failed = run(g.submit(Action("shell.run", {"command": "ls /definitely/not/here"}, "cli")))
+    failed = run(g.submit(Action("shell.run", {"command": "mkdir /definitely/not/here"}, "cli")))
     unknown = run(g.submit(Action("nope.nothing", {}, "cli")))
     assert failed.status == "failed" and "exit code" in failed.message
+    # D334: a read that ends with an error code still says what it printed (grep finding nothing isn't a failure)
+    looked = run(g.submit(Action("shell.run", {"command": "ls /definitely/not/here"}, "cli")))
+    assert looked.status == "done" and "exit code 2" in looked.message and "No such file" in looked.message
     assert unknown.status == "denied"
 
 
@@ -196,3 +211,27 @@ def test_the_control_panel_opens_by_voice(monkeypatch):
     monkeypatch.setitem(builtin.UI, "open", None)
     with pytest.raises(RuntimeError, match="unavailable"):
         spec.run({})
+
+
+def test_the_control_panel_opens_on_the_workspace_asked(monkeypatch):
+    """F518 (12-21 04:09): "open the control panel in workspace 3" left it where it was, and the brain said a web
+    window can't be moved. F519: "the phone section" is the devices page."""
+    from jarvis.hands.desktop import Window
+
+    panel = Window("0xa", "chrome-jarvis.localhost__-default", "Jarvis", "1", False, 0, False, 0)
+    moved, shown, opened = [], [], []
+    monkeypatch.setitem(builtin.UI, "open", opened.append)
+    monkeypatch.setattr(builtin.desktop, "ui_windows", lambda: [panel])
+    monkeypatch.setattr(builtin.desktop, "move_to_workspace", lambda w, name: moved.append((w.address, name)))
+    monkeypatch.setattr(builtin.desktop, "go_to_workspace", shown.append)
+    monkeypatch.setattr(builtin.desktop, "current_workspace", lambda: "4")
+    spec = registry.get("ui.open")
+    assert spec.run({"workspace": "3"}) == "The control panel is open, on workspace 3."
+    assert moved == [("0xa", "3")] and shown == ["3"]
+    assert spec.run({"page": "phone", "workspace": "here"}) == "The control panel is open on devices, on workspace 4."
+    assert opened == ["", "devices"] and moved[-1] == ("0xa", "4")
+    monkeypatch.setattr(builtin.desktop, "ui_windows", lambda: [])
+    monkeypatch.setattr(builtin, "UI_APPEAR_S", 0.2)
+    monkeypatch.setattr(builtin.time, "sleep", lambda _s: None)
+    with pytest.raises(RuntimeError, match="didn't appear"):
+        spec.run({"workspace": "2"})

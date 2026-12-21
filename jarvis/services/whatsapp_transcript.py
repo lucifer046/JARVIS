@@ -154,7 +154,7 @@ def messages_text(messages: list[dict], unread: int) -> tuple[str, dict]:
         who = _speaker(message, roster)
         parent = replied_to(message, list(ids.items()))
         to = _addressed(message, roster, ids.get(parent), parent)
-        ids[short] = {**message, "who": who, "to": to}
+        ids[short] = {**message, "who": who, "to": to, "new": index >= first_new}  # D337: new = to be decided
         body = message.get("text") or f"[{message.get('type', 'other')}]"
         if message.get("media_text"):  # D313: what a voice note, picture or document says (or that it wasn't read)
             said = f"[{message['media_text']}]"

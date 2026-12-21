@@ -9,6 +9,8 @@ Claude (or a backup brain) drives the page with these, one step at a time, throu
     browser.look    {}                       L3: a screenshot with numbered boxes (the picture goes to Claude)
     browser.result  {n}                      open the n-th result of a results page (fast path for ordinals)
     browser.close_tab {target, all?}         close tabs by site or title words, any profile, checked (F497)
+    browser.use     {tab}                    work in one of YOUR open tabs (title or address words: meet, gmail);
+                                             the steps above then act on it; given back when the request ends (D338)
 
 The anti-stuck rules (browser.md §2.1) live here, so no brain can loop:
 - a step budget per task (L2 15 steps, L3 6 looks), after which Jarvis says what it tried;
@@ -238,6 +240,47 @@ def _look(_args: dict) -> str:
     return f"{look.describe(shot)}\n[image: {path}]"
 
 
+# ---------- working in one of your tabs (D338) ----------
+# F526 (12-21 19:10): asked to reply in the Meet chat, Claude read the chat and then could not type: the page steps
+# acted only on tabs Jarvis had opened. Now the brain names any open tab of yours and works in it like its own; the
+# AI finds the box and the button itself (no site's page is coded in). Typing and clicking still go through the gate.
+YOURS: dict = {"profile": "", "tab": 0}  # your tab Jarvis is working in (claimed), or none
+
+
+def _use(args: dict) -> str:
+    """Claim the user's open tab that fits `tab` (its site, or words of its title: tab_matches, as close_tab finds
+    tabs), so read, click, type, key and look act on it. One tab only: several or none says so (never a guess);
+    WhatsApp Web is never one (D204)."""
+    words = str(args.get("tab") or "").strip()
+    if not words:
+        raise ValueError("use needs tab: its site or words of its title (e.g. meet)")
+    hits = _matching_tabs(words)
+    if not hits:
+        raise LookupError(f"no open tab matches \"{args['tab']}\"")
+    if len(hits) > 1:
+        raise LookupError("several tabs match: " + "; ".join(f"'{str(t.get('title'))[:40]}'" for _, t in hits[:4])
+                          + ". Which one?")
+    profile, tab, title = hits[0][0], int(hits[0][1]["id"]), str(hits[0][1].get("title") or "")
+    give_back()  # one of your tabs at a time
+    if tab not in {t.get("id") for t in obu.session_tabs(profile)}:
+        tab_lane.claim(profile, tab)
+        YOURS.update(profile=profile, tab=tab)
+    browser.CURRENT.update(profile=profile, tab=tab, at=time.monotonic())
+    return f"Working in your tab \"{page.clean_text(title)[:80]}\": read it (elements=true) to act on it."
+
+
+def give_back() -> None:
+    """Give your claimed tab back (ungrouped, never closed); called when the request ends (brain_turn)."""
+    if not YOURS["tab"]:
+        return
+    profile, tab = YOURS["profile"], YOURS["tab"]
+    YOURS.update(profile="", tab=0)
+    try:
+        tab_lane.release(profile, tab)
+    except obu.Unavailable:
+        pass  # Chrome went away: there is nothing left to give back
+
+
 FRESH_TAB_S = 90  # a page Jarvis opened this recently is what "the first result" is about (F494)
 CHROME_OWN = ("chrome://", "chrome-untrusted://", "about:", "edge://", "brave://")  # pages with no results to open
 
@@ -405,3 +448,6 @@ register(Spec(kind="browser.look", title="Look at the web page (screenshot)", ri
 register(Spec(kind="browser.result", title="Open a result on the page", risk="change", run=_result,
               describe=lambda a: f"open result {a.get('n', 1)}", args={"n": "1 = first, 2 = second, -1 = last"},
               example={"n": 1}))
+register(Spec(kind="browser.use", title="Work in one of your open tabs", risk="view", run=_use,
+              describe=lambda a: f"work in your {a.get('tab', '')} tab",
+              args={"tab": "words of the tab's title or address: meet, gmail, docs …"}, example={"tab": "meet"}))

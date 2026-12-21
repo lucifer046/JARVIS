@@ -5,6 +5,7 @@ Every name here is made up (whatsapp.md §5). No test touches WhatsApp or Claude
 """
 
 import asyncio
+import json
 import os
 import time
 
@@ -16,7 +17,7 @@ from jarvis.brain import orchestrator
 from jarvis.hands import timers
 from jarvis.services import delivery, whatsapp, whatsapp_auto, whatsapp_due, whatsapp_learn, whatsapp_reply
 from jarvis.whatsapp import community
-from tests.test_whatsapp_reply import EVENTS, run
+from tests.test_whatsapp_reply import EVENTS, UNDERSTANDING, run
 
 
 @pytest.fixture(autouse=True)
@@ -49,7 +50,9 @@ def test_a_changed_draft_is_kept_privately_and_used_as_an_example(monkeypatch):
 
     async def haiku(system, text, *_, **__):
         asked.append(system)
-        return "At 6, in the hall."  # the tidy-up of the owner's own words
+        if UNDERSTANDING in system:  # D335: Claude decides the words are the reply, and writes it
+            return json.dumps({"do": "send", "text": "At 6, in the hall."})
+        return "At 6, in the hall."
 
     monkeypatch.setattr(orchestrator, "ask_once", haiku)
     groups = [{"name": EVENTS, "items": [item(1, "can_answer", draft="At 5 pm.")]}]
@@ -366,9 +369,9 @@ def test_yes_remind_me_and_a_misheard_skip_stay_in_the_loop(monkeypatch):
 
 # ---------- real-time checks of auto groups (D131) ----------
 
-def test_auto_groups_are_checked_once_their_news_has_been_quiet_a_minute():
-    """D131: the top rows are looked at every 30 s; a group in auto mode whose unread count stopped changing for
-    settle_s (60 s) is due once; a busy chat keeps waiting; other modes are never checked this way."""
+def test_auto_groups_are_checked_once_their_news_has_been_quiet_a_moment():
+    """D131: the top rows are looked at every few seconds; a group in auto mode whose unread count stopped changing
+    for settle_s (D336: 20 s, was 60) is due once; a busy chat keeps waiting; other modes are never checked this way."""
     from jarvis.services import whatsapp_auto
 
     community.confirm("Demo Council", [{"name": EVENTS}, {"name": "Tech Wing"}])
@@ -379,16 +382,16 @@ def test_auto_groups_are_checked_once_their_news_has_been_quiet_a_minute():
     whatsapp_auto.WATCH["since"].clear()
     rows = [{"group": EVENTS, "unread": 2}, {"group": "Tech Wing", "unread": 4}]
     assert whatsapp_auto.due_groups(rows, settings, 1000.0) == {}  # just arrived
-    assert whatsapp_auto.due_groups([{"group": EVENTS, "unread": 3}], settings, 1040.0) == {}  # still busy
-    assert whatsapp_auto.due_groups([{"group": EVENTS, "unread": 3}], settings, 1099.0) == {}
-    assert whatsapp_auto.due_groups([{"group": EVENTS, "unread": 3}], settings, 1101.0) == {EVENTS: 3}
-    assert whatsapp_auto.due_groups([{"group": EVENTS, "unread": 3}], settings, 1200.0) == {}  # checked once
+    assert whatsapp_auto.due_groups([{"group": EVENTS, "unread": 3}], settings, 1010.0) == {}  # still busy
+    assert whatsapp_auto.due_groups([{"group": EVENTS, "unread": 3}], settings, 1029.0) == {}
+    assert whatsapp_auto.due_groups([{"group": EVENTS, "unread": 3}], settings, 1031.0) == {EVENTS: 3}
+    assert whatsapp_auto.due_groups([{"group": EVENTS, "unread": 3}], settings, 1100.0) == {}  # checked once
 
 
-def test_a_busy_chat_is_checked_within_two_minutes_and_a_chat_read_on_the_phone_too():
-    """F472 (the owner, 12-18: "it's very slow"): every new message started the quiet minute again, so a lively chat
-    waited for the 5-minute check; now it is due BUSY_MAX_S (2 min) after its news began. F473: a chat read on the
-    phone has no badge; its row's time moving on is news too, but not right after Jarvis's own send there."""
+def test_a_busy_chat_is_checked_within_a_minute_and_a_chat_read_on_the_phone_too():
+    """F472 (the owner, 12-18: "it's very slow"): every new message started the quiet wait again, so a lively chat
+    waited for the 5-minute check; now it is due BUSY_MAX_S (D336: 1 min, was 2) after its news began. F473: a chat
+    read on the phone has no badge; its row's time moving on is news too, but not right after Jarvis's own send."""
 
     community.confirm("Demo Council", [{"name": EVENTS}, {"name": "Tech Wing"}])
     community.set_mode(EVENTS, "auto")
@@ -396,20 +399,20 @@ def test_a_busy_chat_is_checked_within_two_minutes_and_a_chat_read_on_the_phone_
     settings = community.load()
     for part in whatsapp_auto.WATCH.values():
         part.clear()
-    for at, count in ((1000.0, 1), (1050.0, 2), (1100.0, 3)):  # a new message every 50 s: never quiet a minute
+    for at, count in ((1000.0, 1), (1015.0, 2), (1030.0, 3), (1045.0, 4)):  # every 15 s: never quiet for 20 s
         assert whatsapp_auto.due_groups([{"group": EVENTS, "unread": count}], settings, at) == {}
-    assert whatsapp_auto.due_groups([{"group": EVENTS, "unread": 4}], settings, 1121.0) == {EVENTS: 4}
+    assert whatsapp_auto.due_groups([{"group": EVENTS, "unread": 5}], settings, 1061.0) == {EVENTS: 5}
     # read on the phone: no badge. The first look learns the time; a later time is news (at least one message)
     rows = [{"group": "Tech Wing", "time": "19:05"}]
     assert whatsapp_auto.due_groups([], settings, 2000.0, rows) == {}
-    assert whatsapp_auto.due_groups([], settings, 2030.0, rows) == {}  # the same time: nothing new
-    assert whatsapp_auto.due_groups([], settings, 2040.0, [{"group": "Tech Wing", "time": "19:06"}]) == {}
-    assert whatsapp_auto.due_groups([], settings, 2101.0, [{"group": "Tech Wing", "time": "19:06"}]) == \
+    assert whatsapp_auto.due_groups([], settings, 2010.0, rows) == {}  # the same time: nothing new
+    assert whatsapp_auto.due_groups([], settings, 2015.0, [{"group": "Tech Wing", "time": "19:06"}]) == {}
+    assert whatsapp_auto.due_groups([], settings, 2036.0, [{"group": "Tech Wing", "time": "19:06"}]) == \
         {"Tech Wing": 1}
     wa_actions.SENT.append({"at": 3000.0, "group": "Tech Wing", "text": "ok", "message_id": "x", "auto": True})
     try:  # Jarvis's own reply moved the time: not news
         assert whatsapp_auto.due_groups([], settings, 3010.0, [{"group": "Tech Wing", "time": "19:20"}]) == {}
-        assert whatsapp_auto.due_groups([], settings, 3100.0, [{"group": "Tech Wing", "time": "19:20"}]) == {}
+        assert whatsapp_auto.due_groups([], settings, 3040.0, [{"group": "Tech Wing", "time": "19:20"}]) == {}
     finally:
         wa_actions.SENT.pop()
 

@@ -116,6 +116,37 @@ def meal_times(files: list[dict]) -> list[int]:
     return learned
 
 
+# ---------- v1.48 (F511): how long you have really been on ----------
+
+STOP_DAYS, STOP_MIN = 14, 3  # the usual time to stop: from the nights of the last two weeks, three at least
+
+
+def on_since(today: dict, yesterday: dict, now: float) -> float | None:
+    """When you were last back from a real break (a pause of AWAY_GAP_S or more, the day files' rests), across
+    midnight: yesterday's rests count too. F511 (12-21 03:30): "at the PC" restarted after every 5 still minutes and
+    today's totals at midnight, so five hours on since the evening looked like a few minutes. None when no break is
+    known in the two days (then the session began before what the files keep)."""
+    ends = [end for start, end in (yesterday.get("rests") or []) + (today.get("rests") or [])
+            if end - start >= AWAY_GAP_S and end <= now]
+    return float(max(ends)) if ends else None
+
+
+def usual_stop(files: list[dict]) -> int | None:
+    """Your usual time to stop for the night, as minutes after midnight (the median start of the nights in these day
+    files: a rest of REST_S or more that began in the evening or the night); None with fewer than STOP_MIN nights."""
+    starts = []
+    for found in files:
+        for start, end in found.get("rests") or []:
+            began = datetime.fromtimestamp(start)
+            if REST_S <= end - start <= NIGHT_MAX_S and (began.hour >= NIGHT_FROM or began.hour < NIGHT_UNTIL):
+                minutes = _minutes(start)
+                starts.append(minutes + 24 * 60 if began.hour < NIGHT_UNTIL else minutes)  # 01:30 is after 23:00
+    if len(starts) < STOP_MIN:
+        return None
+    starts.sort()
+    return starts[len(starts) // 2] % (24 * 60)
+
+
 # ---------- part 16: before you leave ----------
 
 POWER_OFF = ("shutdown", "restart", "sleep")  # power.action ops after which reminders can't ring

@@ -6,8 +6,10 @@ send (with @mentions: `tag`), delete and edit, and "undo that" right after a sen
     text, failed = await whatsapp_direct.edit_last(conv, given, "claude")        # "edit it: Rahul, not Hush"
     if await whatsapp_direct.undo_send(conv, origin): …                          # "undo that" after a send
 
-Claude passes only the user's words (or a style, for a reply Jarvis writes); the daemon finds the group and the
-message, tidies or writes the text (services/whatsapp_compose.py), and the ONE gate reads it back and asks.
+Claude passes the message exactly as it should be sent (D335: the user's words, or their content rewritten properly,
+written by Claude itself; never re-worded here), or a style for a reply Jarvis writes from the chat
+(services/whatsapp_compose.py); the daemon finds the group and the message, and the ONE gate reads it back and asks.
+The text read out is always told back to Claude, even when the send was stopped.
 Claude never sees the messages, never handles message ids and never answers the question. A delete only ever
 touches the owner's own messages (typed by them or sent by Jarvis), within their delete time. Split from
 services/whatsapp_reply.py (the reply loop), which this file uses for the loop's state and the shared helpers.
@@ -23,7 +25,7 @@ from jarvis.actions import whatsapp_chat
 from jarvis.actions.registry import Action
 from jarvis.brain import orchestrator
 from jarvis.hands import keymouse
-from jarvis.services import whatsapp_compose, whatsapp_later, whatsapp_reply
+from jarvis.services import whatsapp_compose, whatsapp_later, whatsapp_offer, whatsapp_reply
 from jarvis.whatsapp import community
 from jarvis.whatsapp.community import spoken_name
 
@@ -153,18 +155,15 @@ async def direct(conv, given: dict, groups: list[dict], origin: str) -> tuple[st
         if not clipped:
             return "NOT SENT: tell the user: your clipboard has no text (an image can't be sent yet).", True
     text = clipped or whatsapp_reply.reply_words(str(given.get("text") or ""))
-    # D298: the language the owner named (Claude's `language`, or "…, in hindi" left in the words); "" = the
-    # message's own language. Hindi is written as Hinglish, in English letters.
+    # D298: the language the owner named, for a reply Jarvis writes (style); Claude writes its own text in it
     language = {"english": "english", "hindi": "hinglish", "hinglish": "hinglish"}.get(
         str(given.get("language") or "").lower(), "")
-    if not clipped:
-        asked, text = whatsapp_compose.language_asked(text)
-        language = language or asked
     style = "" if clipped else str(given.get("style") or "")
-    if not clipped and style not in ("funny", "contextual"):
-        style = whatsapp_compose.style_asked(text)  # "send something funny to X" reached here as words
+    style = style if style in ("funny", "contextual") else ""
     if not text and not style:
         return "error: what should the message say?", True
+    if not style and whatsapp_compose.DEVANAGARI.search(text):  # D298: never Devanagari in a message
+        return "NOT SENT: write the Hindi words in English letters (Hinglish) and call op send again.", True
     # D313: "at 6" / "in 30 minutes": saved after one yes now, sent at the time (services/whatsapp_later.py)
     try:
         later = whatsapp_later.due_of(given)
@@ -183,8 +182,7 @@ async def direct(conv, given: dict, groups: list[dict], origin: str) -> tuple[st
         else:
             if style:
                 return "NOT SENT: tell the user: I can't write one message for several groups; say the words.", True
-            polished = clipped or await whatsapp_compose.polish(None, text, language, "")
-            return await _broadcast(conv, names, refused, polished, given, origin)
+            return await _broadcast(conv, names, refused, text, given, origin)  # Claude's words, as they are
     found = _target(given, groups)
     if isinstance(found, str):
         return f"NOT SENT: ask the user: {found}", True
@@ -198,10 +196,8 @@ async def direct(conv, given: dict, groups: list[dict], origin: str) -> tuple[st
             polished = await whatsapp_compose.compose(item, style, text, context, group, language)
         except LookupError as error:
             return f"NOT SENT: tell the user: {error}.", True
-    elif clipped:
-        polished = clipped  # the owner's own copied text goes as it is: never re-worded
-    else:
-        polished = await whatsapp_compose.polish(item, text, language, group)
+    else:  # D335: Claude's text (or the owner's copied text) goes as it is: never re-worded behind their back
+        polished = text
     action = (whatsapp_reply.action(item, polished, origin) if item
               else Action("whatsapp.send", {"group": group, "text": polished}, origin))
     if tags := tag_list(str(given.get("tag") or "")):  # F142: @mentions, picked from WhatsApp's own members list
@@ -209,13 +205,16 @@ async def direct(conv, given: dict, groups: list[dict], origin: str) -> tuple[st
     if later:  # the yes now is the only yes; the gate's read-back says the time
         action = whatsapp_later.schedule_action(action, later)
     await whatsapp_reply.withdraw_sends(conv)
+    whatsapp_offer.read_out(group, polished)  # D335: Claude knows what was read out
     outcome = await conv.gate.submit(action)
     if outcome.status == "asked":  # F28: a correction by voice changes THIS message instead of starting a new one
         orchestrator.focus("whatsapp_draft", "A WhatsApp message waits for the user's yes, to "
                            f"{spoken_name(group)}: {orchestrator.untrusted(polished, 'draft')} If the user corrects "
                            "a word (\"it's X not Y\", letters spelled out), call op send again with the WHOLE "
                            "corrected message for the same group; the old question is withdrawn.", 300)
-    return orchestrator.tool_result([outcome])
+    result, failed = orchestrator.tool_result([outcome])
+    # D335: the exact words read out go back to Claude, even after a "stop" (it once denied writing them)
+    return f"The message read out: {orchestrator.untrusted(polished, 'draft')}\n{result}", failed
 
 
 EVERYONE = {"all", "everyone", "everybody", "sab", "sabko", "sabhi"}  # "tag everyone" = WhatsApp's @all

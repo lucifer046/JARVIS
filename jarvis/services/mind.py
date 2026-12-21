@@ -66,7 +66,8 @@ DIRECT = ("read", "view", "change")  # risks it may do without your yes
 # never, not even as an offer (typing, clicking, sharing, messages in your name, an agent's question)
 NEVER = ("input.", "mouse.", "screen.click", "screen.point", "screen.copy_text", "clipboard.", "share.",
          "browser.click", "browser.type", "browser.key", "whatsapp.send", "whatsapp.schedule", "whatsapp.react",
-         "whatsapp.edit", "whatsapp.delete_own", "agent.answer")
+         "whatsapp.edit", "whatsapp.delete_own", "agent.answer",
+         "shell.run")  # D334: the terminal is only for the owner's own requests (run_action could reach it)
 SCREEN_KINDS = ("screen.read", "screen.describe", "screen.peek", "browser.look", "screenshot.take")
 WHATSAPP_READS = ("check", "summary", "sent", "decisions", "poll", "unanswered", "links")  # the whatsapp tool's reads
 
@@ -135,7 +136,8 @@ def _due(now: float) -> bool:
         return False  # one look at a time
     if not STATE["next_at"]:
         STATE["next_at"] = now + FIRST_LOOK_S
-    newest = max((n.get("at", 0) for n in list(inbox.NOTES) if not _watched(n)), default=0)
+    watched = _watched_names()  # F515: the WhatsApp settings read once per look, not once per notification
+    newest = max((n.get("at", 0) for n in list(inbox.NOTES) if not _watched(n, watched)), default=0)
     if newest > STATE["last_at"]:  # a new message: look within SOFT_WAIT_S (a burst is one look)
         STATE["next_at"] = min(STATE["next_at"], newest + SOFT_WAIT_S)
     if STATE["urgent"]:
@@ -145,18 +147,23 @@ def _due(now: float) -> bool:
     return bool(STATE["events"]) or now >= STATE["next_at"]
 
 
-def _watched(note: dict) -> bool:
-    """Is this notification from a WhatsApp group the WhatsApp assistant reads (any mode but off)? F492 (12-20): busy
-    groups woke the mind every minute or two, and nearly every look ended "group messages only, nothing to say"
-    while it spent the Claude plan the rest of Jarvis needs. A notification shows a group's name cut to 40
-    characters, so names are compared that way."""
-    if note.get("app") != "WhatsApp" or not note.get("who"):
-        return False
+def _watched_names() -> set[str]:
+    """The WhatsApp groups the assistant reads (any mode but off), as a notification shows their names. F515 (12-20
+    23:58): the settings file was parsed once per notification kept (about 3 ms each, a hundred notifications by the
+    evening), and the event loop stalled 350 ms every 30 s. Empty when the settings can't be read."""
     try:
         groups = community.load()["groups"]
     except (OSError, ValueError, KeyError):
-        return False  # unreadable settings: a message wakes it, as before
-    return any(_shown(g["name"]) == _shown(note["who"]) for g in groups if g.get("mode") != "off")
+        return set()  # unreadable settings: a message wakes it, as before
+    return {_shown(g["name"]) for g in groups if g.get("mode") != "off"}
+
+
+def _watched(note: dict, watched: set[str]) -> bool:
+    """Is this notification from a WhatsApp group the WhatsApp assistant reads (`watched`: _watched_names)? F492
+    (12-20): busy groups woke the mind every minute or two, and nearly every look ended "group messages only, nothing
+    to say" while it spent the Claude plan the rest of Jarvis needs. A notification shows a group's name cut to 40
+    characters, so names are compared that way."""
+    return note.get("app") == "WhatsApp" and bool(note.get("who")) and _shown(note["who"]) in watched
 
 
 def _shown(name: str) -> str:

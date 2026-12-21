@@ -102,15 +102,17 @@ def test_the_diagnosis_puts_the_worst_first_and_survives_a_broken_check(monkeypa
     monkeypatch.setattr(diagnose, "CHECKS", [lambda: [(40, "minor thing", "do x")], lambda: [(90, "big thing", "do y")],
                                              broken])
     monkeypatch.setattr(diagnose, "_top", lambda by: [])
-    assert registry.get("system.diagnose").run({}) == "The main reason: big thing. Do y. Also, minor thing."
-    report = diagnose.diagnose()
+    report = diagnose.diagnose()  # v1.48 (D334): the Diagnostics page's report; the brain looks with the terminal
+    assert [f["problem"] for f in report["findings"]] == ["big thing", "minor thing"]
     assert report["skipped"] and (paths.folder("data") / "diagnosis.json").exists()
+    with pytest.raises(LookupError):  # F507: no longer the brain's action (it told the brain two findings only)
+        registry.get("system.diagnose")
 
 
 def test_a_healthy_pc_says_so(monkeypatch):
     monkeypatch.setattr(diagnose, "CHECKS", [lambda: []])
     monkeypatch.setattr(diagnose, "_top", lambda by: [])
-    assert registry.get("system.diagnose").run({}).startswith("I don't see anything slowing the PC down")
+    assert diagnose.diagnose()["findings"] == []
 
 
 def test_missing_programs_never_break_the_checks():
@@ -146,11 +148,13 @@ def test_the_status_report_is_short_and_plain():
     assert text.startswith("I remember 0 things, 0 scenes, 0 recipes.") and "browser control unavailable" in text
 
 
-@pytest.mark.parametrize("said, kind", [("why is my pc so slow", "system.diagnose"), ("status report", "system.status"),
+@pytest.mark.parametrize("said, kind", [("why is my pc so slow", None), ("what's using my memory", None),
+                                        ("status report", "system.status"),
                                         ("back up my data", "backup.now"), ("what's running", "task.list"),
                                         ("cancel the research", "task.cancel")])
 def test_system_rules(said, kind):
-    assert rules.match(said)[0] == kind
+    """v1.48 (D334): "why is my PC slow?" and "what's using my memory?" go to the AI and the terminal (F506)."""
+    assert (rules.match(said) or (None,))[0] == kind
 
 
 # ---------- part 3: system admin, security check, notes, phone, dry run (D152) ----------

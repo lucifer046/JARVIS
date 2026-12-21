@@ -21,7 +21,7 @@ from datetime import date, datetime
 
 from jarvis.actions import agents, calendar, day, inbox, routines, study
 from jarvis.core import config, log, paths
-from jarvis.hands import media, timers
+from jarvis.hands import media, timers, tools
 from jarvis.hands.screen import PRIVATE_WINDOW
 from jarvis.services import care, history, study_push, suggest, watch_jobs
 from jarvis.services import routines as routine_loop
@@ -85,14 +85,28 @@ def _now(look: Look) -> list[str]:
     """The time, whether you are at the PC, and the moment."""
     lines = [f"Time: {datetime.fromtimestamp(look.now):%A %d %B %Y, %H:%M}."]
     if look.here:
-        lines.append(f"The user is at the PC, without a pause of 5 minutes or more for "
-                     f"{_span(look.now - look.present_since)}.")
+        lines.extend(_session(look.now))
     else:
         since = look.away_since or look.now
         lines.append(f"The user is away from the PC (nothing touched, or the screen locked) since {_clock(since)}, "
                      f"{_span(look.now - since)}.")
     lines.append("Moment: free to speak." if not look.moment else
                  f"Moment: {look.moment} (you can't speak now; only urgent words are shown, or sent to the phone).")
+    return lines
+
+
+def _session(now: float) -> list[str]:
+    """F511: how long the user has really been on (across midnight, only breaks of 15 minutes or more, a video playing
+    counting as being there: services/proactive.py), the last real break, and their usual time to stop."""
+    files = day.past(care.STOP_DAYS)
+    since = care.on_since(day.today(), files[0] if files else {}, now)
+    if since is None:
+        lines = ["The user is at the PC; no break of 15 minutes or more in the last two days is known."]
+    else:
+        lines = [f"The user is at the PC, on since {_clock(since)} ({_span(now - since)}) without a break of 15 "
+                 "minutes or more (a video playing counts as being there)."]
+    if (stop := care.usual_stop(files)) is not None:
+        lines.append(f"Their usual time to stop for the night (the last two weeks): {stop // 60:02d}:{stop % 60:02d}.")
     return lines
 
 
@@ -161,9 +175,51 @@ def _machine(look: Look) -> list[str]:
         lines.append(f"Disk: {round(usage.used / usage.total * 100)}% full.")
     except OSError:
         pass
+    if memory := _memory():
+        lines.append(memory)
     if watch_jobs.HEALTH.get("down"):
         lines.append("Internet: down (the user can't talk to Jarvis until it is back).")
     return lines
+
+
+MEMORY_APPS = 3  # F510: the heaviest apps named in the memory line
+
+
+def _memory() -> str:
+    """F510: memory, swap and the heaviest apps (each app's processes added up), in one line; '' on a PC without
+    /proc (a Mac: its memory is in the phone's numbers) or when it can't be read."""
+    try:
+        with open("/proc/meminfo", encoding="utf-8") as file:
+            info = {k: int(v.split()[0]) for k, v in (line.split(":", 1) for line in file if ":" in line)
+                    if v.split() and v.split()[0].isdigit()}
+    except OSError:
+        return ""
+    if not info.get("MemTotal"):
+        return ""
+    gb = 1024 * 1024  # kB in a GB
+    used = (info["MemTotal"] - info.get("MemAvailable", 0)) / gb
+    line = f"Memory: {used:.1f} of {info['MemTotal'] / gb:.1f} GB used"
+    if info.get("SwapTotal"):
+        swap = info["SwapTotal"] - info.get("SwapFree", 0)
+        line += f"; swap {round(swap * 100 / info['SwapTotal'])}% of {info['SwapTotal'] / gb:.1f} GB"
+    if apps := heaviest_apps():
+        line += "; heaviest apps: " + ", ".join(f"{name} {kb / gb:.1f} GB" for name, kb in apps)
+    return line + "."
+
+
+def heaviest_apps(count: int = MEMORY_APPS) -> list[tuple[str, int]]:
+    """[(app, kB)] of the apps using the most memory, each app's processes added up (one Chrome is many processes:
+    F506 named one tab's 4.7 %). [] when ps can't be run."""
+    try:
+        out = tools.read(["ps", "-eo", "rss=,comm="], timeout=5)
+    except (tools.Unavailable, RuntimeError, OSError):
+        return []
+    totals: Counter = Counter()
+    for row in out.splitlines():
+        size, _, name = row.strip().partition(" ")
+        if size.isdigit() and name.strip():
+            totals[name.strip()] += int(size)  # every "chrome" process is one Chrome
+    return totals.most_common(count)
 
 
 def _agents(look: Look) -> list[str]:

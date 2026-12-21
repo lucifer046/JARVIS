@@ -131,7 +131,6 @@ def report() -> None:
     check("3", "memory", lambda: system.info("memory"))
     check("3", "uptime", lambda: system.info("uptime"))
     check("3", "CPU", lambda: system.info("cpu"))
-    check("3", "top program", lambda: "answered" if system.info("top_cpu").endswith("%.") else "odd answer")
     check("3", "phone's numbers", lambda: ", ".join(f"{k} {v}" for k, v in system.numbers().items()))
     check("3", "CPU temperature (unavailable on a Mac)", lambda: _unavailable(lambda: system.info("cpu_temp")))
     check("3", "sound devices", lambda: _devices(devices))

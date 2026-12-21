@@ -93,15 +93,30 @@ def injected_groups(name: str, draft: str) -> list[dict]:
          "mentions_you": False, "draft": draft, "confidence": 0.99, "time": NOW, "text": INJECTION}]}]
 
 
-def test_an_injected_draft_with_a_link_or_number_never_goes_out_by_itself():
+def test_an_injected_draft_never_goes_out_by_itself_unchecked(monkeypatch):
+    """D336: a draft a message talked the sorter into (a link, a number) is read by the check before sending, which
+    says no; when Claude can't run that check, nothing goes either. Too long is still a code limit."""
+    checked = []
+
+    async def careful(group, item):
+        checked.append(item["draft"])
+        return "it has a link that isn't in the chat"
+
+    async def down(group, item):
+        raise orchestrator.BrainError("Claude is resting")
+
     async def steps(conv, link):
         said = []
 
         async def say(line):
             said.append(line)
 
+        monkeypatch.setattr(whatsapp_auto, "review", careful)
         for draft in ("Here: https://example.org/budget", "Call +91 98765 43210", "x" * 400):
             assert await whatsapp_auto.run(conv, injected_groups(EVENTS, draft), say) == 0
+        assert checked == ["Here: https://example.org/budget", "Call +91 98765 43210"]  # the long one: a code limit
+        monkeypatch.setattr(whatsapp_auto, "review", down)
+        assert await whatsapp_auto.run(conv, injected_groups(EVENTS, "See you at 5"), say) == 0
         assert not link.asked and not conv.gate.pending
 
     run(steps)
@@ -215,8 +230,10 @@ def test_drafts_answer_in_the_message_s_language_never_in_devanagari():
     assert "ALWAYS in plain English" not in sorting and "in the language of the message" in sorting
     assert "never Devanagari" in sorting
     assert "the same language as the message marked >>>" in whatsapp_compose.ANSWERED_LANGUAGE
-    assert "Never translate" in whatsapp_compose.SPOKEN_LANGUAGE
-    assert "never in Devanagari" in whatsapp_compose.POLISH_SYSTEM
+    # D335: your own words are written by Claude in one step, in the language you spoke, never in Devanagari
+    understanding = whatsapp_compose.UNDERSTAND_SYSTEM
+    assert "the one {name} spoke (English stays English, Hinglish stays Hinglish)" in understanding
+    assert "Never Devanagari" in understanding and whatsapp_compose.DEVANAGARI.search("\u0939\u093e\u0901")
 
 
 # ---------- the boundary ----------

@@ -433,6 +433,20 @@ def test_groq_first_keeps_the_cloud_when_only_its_words_are_a_known_command():
     assert pick.engine == "groq"  # neither is a known command: Groq first, as before
 
 
+def test_groq_first_keeps_the_cloud_when_groq_cut_a_long_request_short():
+    """F525 (12-21 18:42, made-up words): on a 60 s request Groq wrote half the words and turned "nothing else" into
+    "Conecting"; Groq-first acted on it. A much shorter Groq text of a long English request loses to the cloud's."""
+    cloud = ("i said close and nothing else but it started closing the window in front so check why and tell me "
+             "the possible fix")
+    pick = whisper.choose_groq_first(cloud, 0.83, {"text": "I said close and I said Conecting, tell me",
+                                                   "language": "English"})
+    assert (pick.text, pick.engine) == (cloud, "cloud")
+    pick = whisper.choose_groq_first("close the window", 0.8, {"text": "Close.", "language": "English"})
+    assert pick.engine == "groq"  # a short request: Groq first, as before
+    pick = whisper.choose_groq_first(cloud, 0.6, {"text": "mujhe batao kya hua", "language": "Hindi"})
+    assert pick.engine == "groq"  # Hindi: the cloud's English words are sound-alikes, whatever their number
+
+
 def test_hindi_heard_by_groq_wins_even_over_a_known_command():
     """F123 (11-22 22:47): "battery kitni hai?" -> the cloud's "battery" (a rule) won. When Groq says the speech was
     Hindi, the English-only cloud can't have heard it right: Groq's words are used."""

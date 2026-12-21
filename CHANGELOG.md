@@ -5,6 +5,62 @@ step v1.N. The full log of every step, with tests and timings, is in [updates/v1
 
 ## [Unreleased]
 
+## [0.1.49] - 2026-12-21
+
+### Added
+- **The terminal, like Claude Code**: for anything a terminal can do, the AI runs a command, reads what it printed,
+  decides the next step and checks the result: *"which apps are using a lot of memory?"* now adds up each app's
+  processes and says the figures, without first offering "a fuller check". Command lines may use pipes, `&&` and one
+  redirect. Each command is judged by what it does: reading runs, ordinary changes run at Task and Free, deleting or
+  stopping a program is said first at Free and asked at the others, `sudo`, system folders and downloads always ask.
+  Only for your own requests; up to 20 commands a request, then it offers a Claude Code session.
+- **"Open the control panel on workspace 3"** (or "here") puts it there.
+- **The proactive Jarvis sees memory**: memory, swap and the heaviest apps, an app the system closed to free memory
+  (said at once), how long you have really been on (across midnight, a video counting as being there) and your usual
+  time to stop; it says once, kindly, when it is late or you have been on for hours.
+- **How much Jarvis takes part in a WhatsApp group**: Quiet, Normal or Active on each Auto group's tile, in place of
+  Join in (on becomes Active, off becomes Normal). *"Why didn't you reply to Asha?"* and *"how many did you answer
+  today?"* are answered from what Jarvis decided and why.
+
+### Changed
+- *"What's using my memory?"* and *"why is my PC slow?"* are answered by the AI with the terminal, not an instant
+  script; the full report stays on the Tasks page.
+- "Except Claude, close the rest" heard as "accept Claude …" is understood.
+- Leaving with your phone locks the PC only when the phone had answered on the Wi-Fi shortly before it went quiet.
+- The phone app's release builds use less memory (Java capped at 3 GB, stopped after the build) and one release key.
+- **Answering a WhatsApp message understands you**: whatever you say back goes to Claude with the message and the
+  chat, and it works out what you mean. "Just reframe it" gives a clean message from your words, "write something
+  yourself" has it written from the chat, "make it shorter" changes the one just read out, and "no, don't send
+  this" sends nothing. What is read out is exactly what goes, never re-worded on the way.
+- **WhatsApp in Auto answers what a member would**: questions to everyone, thanks and greetings (and general chat
+  in Active groups), with a reason for every message, learning from what you answer and delete. Claude reads each
+  written reply once more before it goes by itself, in place of the fixed name, link and number rules; a reply it
+  stops waits for you as a draft and says why. Chats are checked 20 s after they go quiet (was a minute), busy ones
+  within a minute, and your own typing holds replies for a minute (was 5).
+- **WhatsApp reads and answers more**: groups with news lower in your chat list are read within seconds (Jarvis looks
+  through WhatsApp's Unread filter for a moment when you aren't using the tab), every new message gets a decision
+  (one left out is asked about again), active groups get a member's rhythm (about one line in 5 to 8 messages of a
+  lively chat), whoever answers you is answered, and replies never make up a plan or an excuse. Reload the WhatsApp
+  extension (0.1.79).
+
+### Fixed
+- Asked about what it just said on WhatsApp, Jarvis started a new check instead of answering.
+- One WhatsApp group with nothing to read was read and sorted at every check.
+- The event loop stalled about a third of a second every 30 s by the evening (the WhatsApp settings were read once per
+  notification).
+- Clicking a button in the control panel failed with "an overlay blocked the pointer"; Jarvis now opens the page and
+  asks you to press it (it never presses its own controls).
+- Answering a WhatsApp message: "frame something yourself" was sent as the reply itself, "don't send this" became a
+  message, a dictated reply got a "sir" you never said, and asked about it Jarvis said it hadn't written it.
+- WhatsApp in Auto left most group messages unanswered and replied minutes late.
+- "Working on it" stayed on the screen with nothing asked, after a WhatsApp reply Jarvis sent by itself.
+- WhatsApp read groups lower in the chat list only every 5 minutes and left most new messages undecided.
+- "Close" on its own closed the window in front; Jarvis now asks what to close.
+- Asked to reply in a Meet chat, Jarvis wrote a reply that promised things for you and couldn't send it until asked
+  again. It now works in your call's tab itself, writes short clean messages as you, and sends when you ask it to
+  reply.
+- A long spoken request could lose half its words (one speech engine cut it short) and gain a word never said.
+
 ## [0.1.47] - 2026-12-21
 
 ### Added

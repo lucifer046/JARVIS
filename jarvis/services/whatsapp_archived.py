@@ -72,7 +72,7 @@ def due(value, settings: dict, now: float) -> bool:
     if LAST["pending"] is None:
         return False
     cooling = LAST["at"] is not None and now - LAST["at"] < COOLDOWN_S
-    if now - LAST["pending"] < float(settings["realtime"].get("settle_s", 60)) or cooling:
+    if now - LAST["pending"] < float(settings["realtime"].get("settle_s", 20)) or cooling:
         return False
     LAST["pending"], LAST["at"] = None, now
     return True

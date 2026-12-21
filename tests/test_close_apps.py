@@ -228,3 +228,11 @@ def test_close_everything_during_a_call_asks_instead_of_counting_down(linux, mon
     assert verdict.decision == "CONFIRM" and "microphone" in verdict.reason
     monkeypatch.setattr(media, "mic_user", lambda: "")
     assert policy.classify(Action("windows.close_all", {"keep": []}, "voice"), spec, "free").decision == "COUNTDOWN"
+
+
+@pytest.mark.parametrize("said", ["Close", "close.", "Quit", "close please"])
+def test_a_bare_close_asks_what_to_close(said):
+    """F524 (12-21 18:41): a bare "Close" said on the phone went to Claude, which chose the PC's front window. With
+    nothing named, Jarvis asks; "close this window" and "close <app>" are unchanged."""
+    assert rules.match(said) == ("say", {"text": "Close what? Say the app's name, or close this window."})
+    assert rules.match("close this window", last=None) != rules.match(said)

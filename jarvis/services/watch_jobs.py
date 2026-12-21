@@ -24,6 +24,7 @@ Part 8, the security watch, each read only: a USB device not seen before on this
 ~/.jarvis/data/usb-seen.json, F442); failed unlocks of the lock screen while you are away (the journal's
 pam_unix(hyprlock:auth) failures, urgent); a port newly open to the network with the program holding it (F259),
 Jarvis's own and localhost left out.
+Part 9 (v1.48, F510): an app the system killed for memory (systemd-oomd or the kernel, from the journal), urgent.
 """
 
 import asyncio
@@ -410,6 +411,52 @@ async def security_check(conv, away: bool, now: float | None = None) -> None:
                         terms=("port", str(port)))
 
 
+# ---------- part 9: an app killed for memory (v1.48, F510) ----------
+
+# F510 (12-21 03:06): systemd-oomd killed the Claude app (memory and swap over 90 %) and the mind saw nothing new. The
+# journal says it: systemd-oomd's "Marked …/app-<name>-1234.scope for killing" or the kernel's "Killed process 123
+# (name)". Only noticed here (urgent, so the mind looks at once); the mind decides what to say.
+KILLS_EVERY_S = 30  # the journal is read at most this often (one journalctl, a few milliseconds)
+KILLED: dict = {"since": 0.0}
+OOMD = re.compile(r"Marked (\S+) for killing")
+KERNEL = re.compile(r"Killed process \d+ \(([^)]+)\)")
+
+
+def app_of(unit: str) -> str:
+    """A cgroup path's app, as people name it: ".../app-com.anthropic.Claude-6658.scope" -> "Claude",
+    ".../app-firefox@a1b2.service" -> "firefox"."""
+    name = unit.rsplit("/", 1)[-1]
+    name = re.sub(r"(?:[-@][0-9a-f]+)?\.(?:scope|service)$", "", name).removeprefix("app-")
+    name = re.sub(r"^(?:flatpak-|snap\.)", "", name)
+    return name.rsplit(".", 1)[-1] if name.count(".") >= 2 else name  # com.anthropic.Claude -> Claude
+
+
+def memory_kills(since: float) -> list[str]:
+    """The apps killed for memory since `since`, from the journal (read only; [] when it can't be read)."""
+    try:
+        text = tools.read(["journalctl", "-q", "--no-pager", "-o", "cat", f"--since=@{int(since)}",
+                           "_COMM=systemd-oomd", "+", "_TRANSPORT=kernel", "--grep", "for killing|Killed process"],
+                          timeout=10)
+    except (tools.Unavailable, RuntimeError, OSError):
+        return []
+    found = [app_of(m.group(1)) for m in OOMD.finditer(text)] + [m.group(1) for m in KERNEL.finditer(text)]
+    return list(dict.fromkeys(name for name in found if name))
+
+
+async def kills_check(conv, away: bool, now: float | None = None) -> None:
+    """Notice each app the system killed for memory since the last read (none from before Jarvis started)."""
+    now = now or time.time()
+    if not KILLED["since"]:
+        KILLED["since"] = now
+        return
+    if now - KILLED["since"] < KILLS_EVERY_S:
+        return
+    since, KILLED["since"] = KILLED["since"], now
+    for name in await asyncio.get_running_loop().run_in_executor(None, memory_kills, since):
+        delivery.notice("system", f"The system closed {name} because memory ran out (it was killed to free memory; "
+                                  "any unsaved work in it is lost).", True)
+
+
 # ---------- the look ----------
 
 async def check(conv, away: bool) -> None:
@@ -417,7 +464,7 @@ async def check(conv, away: bool) -> None:
     others."""
     if not config.get("routines.proactive"):
         return
-    for part in (agents_check, jobs_check, battery_check, health_check, security_check):
+    for part in (agents_check, jobs_check, battery_check, health_check, security_check, kills_check):
         try:
             await part(conv, away)
         except Exception as error:  # a bad look at one part must never stop the watcher

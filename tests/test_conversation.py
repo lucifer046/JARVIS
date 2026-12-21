@@ -308,19 +308,19 @@ def test_a_read_only_step_runs_after_a_failed_read_but_a_change_does_not(monkeyp
         conv = quiet_conversation()
         conv.current = {"marks": {}}
         await brain_turn.run_tool(conv, "screen", {"op": "peek", "app": "terminal"})
-        looked = await brain_turn.run_tool(conv, "routine", {"op": "diagnose"})
+        looked = await brain_turn.run_tool(conv, "routine", {"op": "status"})
         agent = await brain_turn.run_tool(conv, "screen", {"op": "agent", "goal": "click it"})
         closed = await brain_turn.run_tool(conv, "apps", {"op": "close", "name": "firefox"})
         conv.current = {"marks": {}}
         await brain_turn.run_tool(conv, "apps", {"op": "close", "name": "firefox"})
-        after_change = await brain_turn.run_tool(conv, "routine", {"op": "diagnose"})
+        after_change = await brain_turn.run_tool(conv, "routine", {"op": "status"})
         return looked, agent, closed, after_change
 
     looked, agent, closed, after_change = asyncio.run(scenario())
     assert brain_turn._risks("run_action", {"kind": "no.such", "args": {}}) == {"change"}  # unknown: never a crash
     assert looked == ("done", False)
     assert agent[1] and closed[1] and after_change[1]
-    assert ran == ["screen.peek", "routine.diagnose", "apps.close"]
+    assert ran == ["screen.peek", "routine.status", "apps.close"]
 
 
 def test_a_failed_step_may_be_tried_again_corrected_but_never_skipped_past(monkeypatch):

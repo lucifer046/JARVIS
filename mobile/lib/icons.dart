@@ -106,6 +106,7 @@ abstract final class AppIcons {
   static const image = LucideIcons300.image;
   static const eye = LucideIcons300.eye;
   static const tune = LucideIcons300.slidersHorizontal;
+  static const people = LucideIcons300.users; // WhatsApp's Groups section (D339)
   static const language = LucideIcons300.languages;
   static const shield = LucideIcons300.shield;
   static const brain = LucideIcons300.brain;

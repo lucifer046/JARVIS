@@ -10,6 +10,19 @@ under `## [Unreleased]`, which becomes the release's version when it is publishe
 
 ## [Unreleased]
 
+## [0.1.49] - 2026-12-21
+
+### Changed
+- **WhatsApp is easier to get around**: the page has four sections, Waiting, Groups, Rules and Sent, switched at the
+  top, so you see one short section at a time instead of one long page. The PC tab and Settings have a button for
+  each section, so each one is a single tap away.
+- **How much Jarvis takes part** in each group you let it reply in: Quiet (only what is for you), Normal (also what
+  is for the whole group, thanks and greetings) or Active (general chat too), under the group in Groups. Changing it
+  asks for your fingerprint.
+- **Update** checks first that the new version is signed with the same key as your app. When it isn't, the card says
+  so and what to do (uninstall once, install the new version, pair again), instead of Android's "the package
+  conflicts with an existing package".
+
 ## [0.1.47] - 2026-12-21
 
 ### Added

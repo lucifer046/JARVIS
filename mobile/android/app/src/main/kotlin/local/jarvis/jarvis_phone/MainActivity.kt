@@ -20,6 +20,7 @@ package local.jarvis.jarvis_phone
 
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -131,6 +132,7 @@ class MainActivity : FlutterFragmentActivity() {
                 "shareFile" -> view(Intent.ACTION_SEND, call.argument<String>("uri")!!, call.argument<String>("mime"), result)
                 "pickFile" -> pick(result)
                 "installApk" -> installApk(call.argument<String>("uri")!!, result)
+                "sameSigner" -> result.success(sameSigner(call.argument<String>("path")!!))
                 "openUrl" -> openUrl(call.argument<String>("url")!!, result)
                 "takeShared" -> takeShared(result)
                 "takeTalk" -> { result.success(talk); talk = false }
@@ -268,6 +270,20 @@ class MainActivity : FlutterFragmentActivity() {
             result.success("opened")
         } catch (none: ActivityNotFoundException) {
             result.error("no_installer", "Android's installer didn't open.", null)
+        }
+    }
+
+    /** F516: is the APK at `path` signed with this app's own key? Android updates an app only with an APK signed by
+     *  the same key; 0.1.47 was signed by a new one and its install failed with "conflicts with an existing package".
+     *  True when it can't be told (Android's installer then decides, as before). */
+    private fun sameSigner(path: String): Boolean {
+        return try {
+            val flags = PackageManager.GET_SIGNING_CERTIFICATES
+            val apk = packageManager.getPackageArchiveInfo(path, flags)?.signingInfo?.apkContentsSigners ?: return true
+            val mine = packageManager.getPackageInfo(packageName, flags).signingInfo?.apkContentsSigners ?: return true
+            apk.toSet() == mine.toSet()
+        } catch (error: Exception) {
+            true
         }
     }
 

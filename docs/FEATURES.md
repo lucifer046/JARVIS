@@ -94,7 +94,7 @@ All of these are instant rules (under 1 ms, no AI). Other wordings usually work 
 | **Screenshots** | The screen, a window or a region you drag; saved and copied. | *"take a screenshot"* |
 | **Screen peek** | What is happening on another workspace, in words, or a screenshot of it sent to your phone. | *"what's happening on workspace 2"* |
 | **Show Sonnet your window** | For a hard question about the screen, one picture is sent to Claude, only on your yes (or always, or never: your setting). | *"solve the question on my screen"* |
-| **A call's chat** | Reads every message in a Meet chat from the page itself, with sender and time. | *"read the chat box of this meet"* |
+| **A call's chat** | Reads the chat of your call (Meet, Zoom, Teams) and replies in it as you: short, clean, never promising anything for you; it works in your call's tab itself and checks the message showed. | *"check the Meet chat and reply to them"* |
 
 ## 5. The browser
 
@@ -124,7 +124,7 @@ another workspace.
 | Feature | What it does | Try |
 |---|---|---|
 | **What needs you** | Claude Sonnet reads each group as a transcript (who wrote what, to whom, answering what) and tells you what needs you, each with a suggested reply; Haiku if you pick it, or when Sonnet can't answer. | *"check my WhatsApp"*, *"what's new in PR team"* |
-| **Reply by voice** | Sends what you dictate, or your clipboard, after reading it back. | *"reply to the design group: done by 6"* |
+| **Reply by voice** | Sends what you dictate, or your clipboard, after reading it back. Answer the way you'd tell a person: Claude works out whether you gave the reply, want it reframed properly, want one written, want a change, or don't want it sent; what is read out is exactly what goes. | *"reply to the design group: done by 6"*, *"… just reframe it"*, *"no, don't send this"* |
 | **Writes like you** | Replies use your capitals, dots, emojis and Hinglish spellings, and a few lines Jarvis writes on how you text (Settings › WhatsApp › How you text), learned from your messages in every group and used in all; in the message's language, or the one you name. Messages older than 48 hours never get a reply. | *"reply that we start at 5, in hindi"*, `python run.py style show` |
 | **Several groups at once** | One message to several groups with one question (or one line at "free"); groups that are off or unknown are named and skipped, and each group's result is said. | *"tell Events Team and Tech Wing that we start at 6"* |
 | **Decisions and repeated questions** | What your groups decide is noted (kept 90 days) and answered from the notes; the same question asked in several groups gets one draft offered in each, never sent by itself. | *"what did we decide about the fest budget?"* |
@@ -137,7 +137,7 @@ another workspace.
 | **Edit and tag** | Fixes your last message with WhatsApp's own Edit; makes real @mentions. | *"edit my last message, it's Rahul not Hush"*, *"tag everyone and say …"* |
 | **Groups by initials** | "PR team" finds the Press Relations group; two matches get "which one?". | |
 | **Watch my groups** | Checks every few minutes, and opens WhatsApp out of sight again if you close it. Speaks at once when something only you can answer is most important or tags you; the rest comes as one round-up an hour. In a call it keeps checking: a line on screen in group names and counts only, your phone told when only you can answer, the rest said right after the call. In quiet hours it reads in silence. Nothing held is lost to a restart. | WhatsApp → Community & groups |
-| **Join in** | Off until you switch it on for an Auto group: one model reads each group and decides (reply, react, ask you or stay quiet); a short reply or an emoji whenever the model judges a friend reading along would add one (no list of allowed topics; warm, motivating words on exams and marks, caring ones on health), in your style. Never joins politics, religion or offensive talk; money and decisions still come to you. Sent within the auto limits (up to 60 an hour, 6 per group, then offered to you). | Settings › WhatsApp › a group's *Join in* |
+| **Takes part** | Per Auto group: **Quiet** (only what is for you), **Normal** (also what is for the whole group, thanks and greetings; the default) or **Active** (also general chat, the way a friend reading along joins in). One model decides with a reason for every message and learns from what you answer and delete; Claude reads each written reply once more before it goes by itself (otherwise it waits as a draft and says why). Never joins politics, religion or offensive talk; money and decisions still come to you. *"Why didn't you reply to Asha?"* is answered. | Settings › WhatsApp › a group's *Takes part* |
 | **Reactions and tags** | In Auto groups: 😂 on jokes, ❤️ on good news, 👍 on done updates; a tag Jarvis can answer is answered, and only one that needs you (real-time, council details, a decision) is asked. Replies the way you do: mostly a few words, a reaction to shared photos and links, updates acknowledged once. | Settings › WhatsApp › Auto |
 | **Modes per group** | **off**, **read** (the start), **draft** (replies wait for you), **auto** (replies sent by itself within limits, then told to you; only the most important messages wait for you). Replies follow the conversation and the thread they answer, and wait while you're talking in that chat. | WhatsApp → Community & groups |
 | **Replies waiting and scheduled sends** | The replies Jarvis has ready (who asked, the reply) with **Send** and **Skip**, and the sends you scheduled with **Cancel**. Send goes through the safety gate like any send; on the phone your fingerprint is the yes. A reply sent or skipped there is not offered again by voice. | WhatsApp → Waiting and Later; phone: the WhatsApp page (PC tab) |
@@ -191,7 +191,8 @@ another workspace.
 
 | Feature | What it does | Try |
 |---|---|---|
-| **"Why is my PC slow?"** | Real read-only checks, the worst first, with what to do. | *"why is my PC so slow"* |
+| **The terminal** | The AI runs commands and reads them like Claude Code: memory per app, the system log, files. Each command judged by what it does; only for your own requests. | *"which apps are using a lot of memory"*, *"copy my newest PDF to Documents"* |
+| **"Why is my PC slow?"** | The AI looks with the terminal and says what it found; the full report is on the Tasks page. | *"why is my PC so slow"* |
 | **System updates** | How many updates wait (pacman and the AUR); updating opens a terminal for your password. | *"is my system up to date"*, *"update my system"* *(asks)* |
 | **Packages, Docker, git** | Installed packages, containers, projects with unsaved or unpushed work. | *"install htop"* *(asks)*, *"which projects have uncommitted changes"* |
 | **Security check** | Firewall, open ports, SSH, failed logins, disk encryption, screen lock; the worst first; nothing changed. | *"run a security check"*, *"what's listening on port 5173"* |

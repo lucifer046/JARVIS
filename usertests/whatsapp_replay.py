@@ -13,7 +13,7 @@ the last ME or JARVIS line as new, the way a real check does, and says what it w
   you answered   of the messages you answered yourself, how many it answers or reacts to (asking you counts apart)
   Jarvis lines   what it writes now where Jarvis replied before, side by side (read them: is it better?)
   quiet          replies it writes where nobody answered (not always wrong: read them)
-  held           replies the name check keeps back (a name that isn't the person answered, F484)
+  held           replies the check before sending keeps back as drafts (D336: one more request per reply)
 Nothing is sent and nothing is saved but the cases. Cases hold your messages: they stay in
 ~/.jarvis/data/whatsapp/replay/ (0600), never in the repository. Each run of a moment is one request on your Claude
 plan.
@@ -142,12 +142,17 @@ def answered_id(messages: list[dict], moment: dict) -> str | None:
 
 
 async def replay_one(settings: dict, group: str, messages: list[dict], moment: dict, model: str) -> dict:
-    """What the reader does now at one moment (nothing sent, nothing saved)."""
-    from jarvis.services import whatsapp_sort
+    """What the reader does now at one moment (nothing sent, nothing saved), and what the check before sending
+    says about each reply in words (D336)."""
+    from jarvis.services import whatsapp_auto, whatsapp_sort
     shown = [{**m, "seen": True} for m in messages[max(0, moment["start"] - CONTEXT):moment["start"]]]
     shown += [{**m, "seen": False} for m in messages[moment["start"]:moment["end"]]]
-    return await whatsapp_sort.sort_messages(settings, group, moment["end"] - moment["start"], shown, save=False,
-                                             model=model, today=when(messages[moment["end"] - 1]))
+    result = await whatsapp_sort.sort_messages(settings, group, moment["end"] - moment["start"], shown, save=False,
+                                               model=model, today=when(messages[moment["end"] - 1]))
+    for item in result["items"]:
+        if item["category"] == "can_answer" and item.get("draft"):
+            item["review_no"] = await whatsapp_auto.review(result, item)
+    return result
 
 
 def when(message: dict) -> float:
@@ -175,7 +180,7 @@ def now_did(items: list[dict], ids: set[str]) -> str:
             continue
         if item["category"] == "can_answer" and (item.get("draft") or item.get("react")):
             words = f"\"{item['draft']}\"" if item.get("draft") else item["react"]
-            held = f" [held: {item['hold']}]" if item.get("hold") else ""
+            held = f" [held: {item['review_no']}]" if item.get("review_no") else ""
             parts.append(f"reply to {item['sender']}: {words}{held}")
         elif item["category"] in ("needs_you", "needs_info"):
             parts.append(f"ask you about {item['sender']}'s message")
@@ -195,7 +200,8 @@ def judge(case: dict, moment: dict, result: dict) -> dict:
         kind = "you, an older message"  # shown, not scored
     return {"kind": kind, "hit": any(i["message_id"] == target for i in replies),
             "asked": any(i["message_id"] == target and i["category"] in ("needs_you", "needs_info") for i in items),
-            "replies": len(replies), "held": sum(bool(i.get("hold")) for i in items), "did": now_did(items, ids)}
+            "replies": len(replies), "held": sum(bool(i.get("review_no")) for i in items),
+            "did": now_did(items, ids)}
 
 
 def run(report: Report, model: str, per_case: int, repeat: int) -> None:
@@ -266,7 +272,7 @@ def run(report: Report, model: str, per_case: int, repeat: int) -> None:
         f"({100 * score['hit'] // you}%), asks you in {score['asked']}",
         f"Jarvis lines: {score['jarvis']} runs, compare 'then' and 'now' below",
         f"quiet: {score['quiet_replies']} replies in {score['quiet']} runs where nobody answered yet",
-        f"held by the name check: {score['held']}"
+        f"held by the check before sending: {score['held']}"
         + (f"; not scored: {score['older']} runs where you answered a message older than the saved ones"
            if score["older"] else ""), ""]
 

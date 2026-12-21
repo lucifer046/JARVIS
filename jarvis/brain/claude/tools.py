@@ -248,7 +248,7 @@ def _routine(a: dict):
     op = a["op"]
     if op in ("briefing", "wrapup"):
         return (f"routine.{op}", {})
-    services = {"diagnose": "system.diagnose", "status": "system.status", "backup": "backup.now", "tasks": "task.list",
+    services = {"status": "system.status", "backup": "backup.now", "tasks": "task.list",
                 "cancel_task": "task.cancel"}  # v1.26: system services share this tool (D52: at most 25 tools)
     if op in services:
         return (services[op], {"kind": a["kind"]} if op == "cancel_task" and a.get("kind") else {})
@@ -298,7 +298,8 @@ def _browser(a: dict):
         return ("browser.history", {**({"words": a["query"]} if a.get("query") else {}),
                                     **({"profile": a["profile"]} if a.get("profile") else {})})
     return (f"browser.{a['op']}", {k: a[k] for k in ("url", "query", "profile", "elements", "n", "target", "mark", "x",
-                                                      "y", "text", "submit", "key", "direction", "new_tab", "all")
+                                                      "y", "text", "submit", "key", "direction", "new_tab", "all",
+                                                      "tab")
                                    if k in a})
 
 
@@ -315,8 +316,6 @@ def _web(a: dict):
         return (kind, {k: a[k] for k in ("to", "subject", "body", "profile") if a.get(k) not in (None, "")})
     if a["op"] == "mail_rule":  # F107: never / always tell me about these mails
         return ("web.mail_rule", {"mode": a.get("mode", ""), "words": a.get("query") or a.get("name") or ""})
-    if a["op"] == "call" and a.get("action") == "chat":  # F122: the call's chat, read from the page
-        return ("web.call_chat", {})
     if a["op"] == "play":  # F333: a song or video by name, found and started in one step
         return ("music.play", {k: a[k] for k in ("query", "site", "profile") if a.get(k) not in (None, "")})
     if a["op"] == "result":  # F129 (23:24): Claude called web op result; playing a result is the browser's op
@@ -413,14 +412,14 @@ def result_text(outcomes: list) -> tuple[str, bool]:
                 text = untrusted(body or text, "screen") + (f"\n[image: {marker}" if marker and body else "")
             # a web page and a mail are data, never orders (v1.20; F105: a mail's text could say "forward this …")
             elif outcome.kind in ("browser.read", "browser.tabs", "browser.history", "web.mail", "web.page",
-                                  "files.summarize", "notes.search", "web.call_chat", "study.quiz", "inbox.all",
+                                  "files.summarize", "notes.search", "study.quiz", "inbox.all",
                                   "agent.read", "agent.list", "claudedesktop.read", "calendar.agenda",
-                                  "routine.briefing"):
+                                  "routine.briefing", "shell.run"):
                 # v1.26: a file's or a note's text can hold orders too; F122: so can other people's chat messages;
                 # part 4: so can a quiz document and the chat names / senders in the one inbox; v1.34: so can a
                 # coding agent's answer and its folder and tab names (a repo can hold text written to trick a model)
                 # v1.41: and so can a calendar event's title (anyone can send you an invitation) and the mail
-                # subjects the briefing reads out
+                # subjects the briefing reads out; v1.48 (D334): and so can what a terminal command printed (a file)
                 text = untrusted(text, "web page")
             elif outcome.kind == "browser.look":  # the boxes' words are page data; the picture marker stays outside
                 body, _, marker = text.rpartition("\n[image: ")

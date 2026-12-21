@@ -319,3 +319,99 @@ def test_a_message_keeps_its_start_without_the_website_line():
     assert inbox.message_text("web.whatsapp.com\nRahul: are you coming to the\nmeeting?") == \
         "Rahul: are you coming to the meeting?"
     assert len(inbox.message_text("x" * 500)) == inbox.TEXT_CHARS
+
+
+# ---------- v1.48: facts instead of scripts (F510, F511) ----------
+
+def test_the_report_says_memory_swap_and_the_heaviest_apps(monkeypatch):
+    """F510: the mind saw no memory at all when the Claude app was killed at 03:06. Each app's processes are added
+    up (F506: one Chrome tab's 4.7 % was named, not Chrome's quarter of the memory)."""
+    from jarvis.hands import tools
+
+    monkeypatch.setattr(tools, "read", lambda cmd, timeout=0: "2000000 chrome\n1500000 chrome\n900000 claude\n"
+                                                            "300000 Isolated Web Co\n100 bash\n")
+    assert senses.heaviest_apps() == [("chrome", 3500000), ("claude", 900000), ("Isolated Web Co", 300000)]
+    line = senses._memory()
+    assert line.startswith("Memory: ") and "GB used" in line and "heaviest apps: chrome 3.3 GB" in line
+
+
+def test_how_long_the_user_has_been_on_crosses_midnight_and_counts_only_real_breaks():
+    """F511 (12-21 03:30): "at the PC" restarted after 5 still minutes and today's totals at midnight. The session runs
+    from the end of the last break of 15 minutes or more, yesterday's included."""
+    from jarvis.services import care
+
+    def at(day_number, hour, minute=0):
+        """A moment on 2026-12-<day_number>."""
+        return time.mktime((2026, 12, day_number, hour, minute, 0, 0, 0, -1))
+
+    yesterday = {"rests": [[at(20, 2), at(20, 13)], [at(20, 21, 24), at(20, 22, 10)]]}
+    today = {"rests": [[at(21, 1), at(21, 1, 6)]]}  # six minutes: not a real break
+    assert care.on_since(today, yesterday, at(21, 3, 30)) == at(20, 22, 10)
+    assert care.on_since({}, {}, at(21, 3, 30)) is None
+    nights = [{"rests": [[at(day_number, 1, 30), at(day_number, 9)]]} for day_number in (15, 16, 17)] + \
+        [{"rests": [[at(18, 23), at(19, 8)]]}, {"rests": [[at(19, 2), at(19, 10)]]}]
+    assert care.usual_stop(nights) == 90  # 01:30 is the middle of 23:00, 01:30, 01:30, 01:30, 02:00
+    assert care.usual_stop(nights[:2]) is None
+
+
+def test_a_video_playing_counts_as_being_there(monkeypatch):
+    """F511: watching a video while the window in front is another one is being at the PC, for the session."""
+    from jarvis.hands import desktop as hands_desktop
+    from jarvis.hands import media
+    from jarvis.services import proactive
+
+    monkeypatch.setattr(hands_desktop, "locked", lambda: False)
+    monkeypatch.setattr(media, "now_playing", lambda: "Playing in vlc: Episode 4")
+    assert proactive._watching(FRONT)
+    monkeypatch.setattr(media, "now_playing", lambda: "Playing in spotify: a song")
+    assert not proactive._watching(FRONT)
+    monkeypatch.setattr(media, "now_playing", lambda: "Playing in vlc: Episode 4")
+    monkeypatch.setattr(hands_desktop, "locked", lambda: True)
+    assert not proactive._watching(FRONT)
+
+
+def test_an_app_killed_for_memory_wakes_the_mind(monkeypatch):
+    """F510: systemd-oomd's and the kernel's kills, read from the journal, are an urgent notice naming the app."""
+    from jarvis.hands import tools
+    from jarvis.services import watch_jobs
+
+    journal = ("Marked /user.slice/user-1000.slice/user@1000.service/app.slice/app-com.anthropic.Claude-6658.scope "
+               "for killing due to memory used (14664724480) / total (15472558080)\n"
+               "Out of memory: Killed process 4242 (java) total-vm:9000000kB\n")
+    asked = []
+    monkeypatch.setattr(tools, "read", lambda cmd, timeout=0: asked.append(cmd) or journal)
+    delivery.NOTICES.clear()
+    monkeypatch.setitem(watch_jobs.KILLED, "since", 0.0)
+    asyncio.run(watch_jobs.kills_check(None, False, now=1000.0))  # the first look only starts the clock
+    assert not asked and not delivery.NOTICES
+    asyncio.run(watch_jobs.kills_check(None, False, now=1040.0))
+    notices = delivery.take_notices()
+    assert [n["urgent"] for n in notices] == [True, True] and "Claude" in notices[0]["text"]
+    assert "java" in notices[1]["text"] and "--since=@1000" in asked[0]
+
+
+def test_the_mind_is_told_to_care_and_never_gets_the_terminal():
+    """F511: health over silence; D334: no terminal for the mind (its tools, its hard lines and the gate)."""
+    from jarvis.brain.claude import agent, prompts
+
+    text = prompts.mind_prompt()
+    assert "Their health matters" in text and "Working late is never a reason to stay silent" in text
+    assert "shell" not in agent.MIND_TOOLS and mind.allowed("shell.run", {"command": "uptime"})
+
+
+def test_the_whatsapp_settings_are_read_once_per_look(on, monkeypatch):
+    """F515 (12-20 23:58): the settings file was parsed once per notification kept, and the event loop stalled about
+    350 ms every 30 s by the evening. A hundred notifications now cost one read."""
+    from jarvis.whatsapp import community
+
+    community.confirm("Demo Council", [{"name": "Events Team"}])
+    loads = []
+    real = community.load
+    monkeypatch.setattr(community, "load", lambda: loads.append(1) or real())
+    now = time.time()
+    for n in range(100):
+        inbox.NOTES.append({"at": now - n, "app": "WhatsApp", "who": "Events Team", "text": ""})
+    mind.STATE.update(last_at=now, next_at=now + 3600)
+    assert not mind._due(now + 1)
+    assert len(loads) == 1
+    inbox.NOTES.clear()

@@ -10,11 +10,14 @@ It imports nothing from whatsapp_reply (the reply loop imports it), so the loop'
 
 
 from jarvis.actions.registry import Action
+from jarvis.brain import orchestrator
 from jarvis.services import whatsapp_auto, whatsapp_sort
+from jarvis.whatsapp.community import spoken_name
 
 STALE_S = 1800  # "reply to them" works on the last check's items for 30 minutes
 FINISHED: dict = {"at": 0.0}  # when the loop last ended: a "skip" just after it isn't "skip this song"
 SAID_DRAFTS = 2  # F445: up to this many ready replies are said in the offer (more would be too long to listen to)
+READ_OUT_S = 900  # Claude remembers the last message read out for 15 minutes ("why did you write …?")
 STATE: dict = {}  # {"stage": offer|batch|sending|reply|confirm|idle, "items", "index", "token", "at", "asked_at",
 #   "made", "sent", "skipped"}
 
@@ -33,6 +36,14 @@ def action(item: dict, text: str, origin: str) -> Action:
     """The send for one item: a quoted reply to its message."""
     return Action("whatsapp.send", {"group": item["group"], "text": text, "reply_to": item["message_id"],
                                     "sender": item["sender"]}, origin)
+
+
+def read_out(group: str, text: str) -> None:
+    """Tell Claude the exact message Jarvis just read out for a send, whoever wrote it (D335): asked about it later
+    ("why did you type ok sir?"), Claude said it never wrote that, because the words came from another step."""
+    orchestrator.focus("whatsapp_read_out", f"The last WhatsApp message Jarvis read out to send, to "
+                       f"{spoken_name(group)}: {orchestrator.untrusted(text, 'draft')} (Jarvis wrote this text; "
+                       "answer questions about it from here).", READ_OUT_S)
 
 
 async def withdraw_sends(conv) -> None:

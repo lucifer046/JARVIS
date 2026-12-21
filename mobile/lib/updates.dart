@@ -81,6 +81,10 @@ Release? releaseFrom(Map<String, dynamic> body) {
 /// What the update card shows.
 enum UpdateState { none, ready, downloading, installing, needsPermission, failed }
 
+/// F516: what to do when a release is signed with a new key (0.1.47 was, after the PC that builds Jarvis changed).
+const newKey = 'This update is signed with a new key, so Android won\'t install it over this app. Uninstall Jarvis '
+    'once, install the new version (From GitHub), then pair it with your PC again.';
+
 /// The update, found and installed. One for the app ([appUpdates]); Home's card and Settings' row listen to it.
 class AppUpdates extends ChangeNotifier {
   AppUpdates({this.version = appVersion});
@@ -175,6 +179,9 @@ class AppUpdates extends ChangeNotifier {
         file.deleteSync();
         return _fail("The download didn't match its checksum, so it wasn't installed.");
       }
+      // F516: an update signed with another key is refused by Android ("conflicts with an existing package"):
+      // said here, with what to do, instead of Android's bare refusal
+      if (!await sameSigner(file.path)) return _fail(newKey);
       // 3. kept in Download/Jarvis (so it can be installed again by hand), then Android's installer
       final uri = await saveToDownloads(file.path, 'Jarvis-${r.version}.apk', apkMime);
       final answer = await installApk(uri);

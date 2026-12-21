@@ -13,6 +13,7 @@ so a check sorts only the messages after the newest one, while the sorter still 
     whatsapp_notes.behind(group, list_time)  /  split_after(msgs, newest(group))   # F485: read on the phone
     people_text(settings)  /  apply_person_rules(settings, items)   # D314: the owner's per-person rules (sorter)
     decisions_of(found)                                 # part 9: the sorter's decisions, checked (malformed: none)
+    decided(group, items)  /  outcome(id, "replied")  /  why(group, person)   # D336: each message's decision and why
 
 One small JSON file per chat in ~/.jarvis/data/whatsapp-notes/ (0600), named by a hash of the group's key, so
 the folder never shows a group's name. Each summary covers only its own slice of messages (never a summary of a
@@ -178,6 +179,20 @@ def mark_seen(messages: list[dict], before: str) -> None:
 # ---------- a group read on the phone first (F485) ----------
 
 LOOKED: dict = {}  # group -> the chat list's time already acted on (one read per newer message, never every check)
+# F514 (12-20 to 12-21): one group was read at every check and gave no message (an unread mark with nothing to read
+# there), and its empty chat was still sorted. A read that finds nothing is kept here with the group's unread count
+# and list time; the group is read again only when one of them changes (a new message changes both)
+EMPTY: dict = {}  # group -> (unread, list time) of the read that found nothing
+
+
+def read_nothing(count: dict) -> None:
+    """A read of this group found no message: not read again until its unread count or list time changes (F514)."""
+    EMPTY[count["group"]] = (count.get("unread"), str(count.get("time") or ""))
+
+
+def unchanged_empty(count: dict) -> bool:
+    """Was this group read with this same unread count and list time, and found empty? (F514)"""
+    return EMPTY.get(count["group"]) == (count.get("unread"), str(count.get("time") or ""))
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
@@ -294,3 +309,94 @@ def decisions_of(found) -> list[dict]:
                                               for d in found):
         return []
     return [{"what": d["what"].strip(), "who": d.get("who", ""), "when": d.get("when", "")} for d in found]
+
+
+# ---------- why Jarvis did what it did (D336) ----------
+# Every new message the sorter decided about, with its reason and what happened to it (replied, reacted, held and
+# why), for two days: Claude's `op why` answers "why didn't you reply to Asha?" from it, and the day's totals come
+# from it. Other people's words: kept on this computer only (0600), told to Claude inside <untrusted>, never logged.
+
+KEEP_DECIDED_S = 2 * 86400
+CHOICES = {"can_answer": "reply", "needs_you": "ask you", "needs_info": "ask you", "fyi": "nothing",
+           "ignore": "nothing"}
+DECIDED: dict = {"items": None}  # loaded once from the file, then kept in memory
+
+
+def decided_file():
+    """~/.jarvis/data/whatsapp/decisions.json (JARVIS_HOME moves it)."""
+    return paths.folder("data") / "whatsapp" / "decisions.json"
+
+
+def _decided() -> list[dict]:
+    """The kept decisions (newest last), from the file the first time; older than two days dropped."""
+    if DECIDED["items"] is None:
+        try:
+            DECIDED["items"] = json.loads(decided_file().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            DECIDED["items"] = []
+    DECIDED["items"] = [d for d in DECIDED["items"] if isinstance(d, dict)
+                        and time.time() - float(d.get("at") or 0) < KEEP_DECIDED_S]
+    return DECIDED["items"]
+
+
+def _save_decided() -> None:
+    """Write the decisions (0600, atomic)."""
+    decided_file().parent.mkdir(parents=True, exist_ok=True)
+    paths.write_text_atomic(decided_file(), json.dumps(DECIDED["items"] or [], ensure_ascii=False))
+
+
+def decided(group: str, items: list[dict]) -> None:
+    """Keep the sorter's decision about each new message of one group check (a real check only, never a dry one)."""
+    known = _decided()
+    seen = {d["message_id"] for d in known}
+    for item in items:
+        if not item.get("message_id") or item["message_id"] in seen:
+            continue
+        did = "react" if item.get("react") and not item.get("draft") else CHOICES.get(item["category"], "nothing")
+        known.append({"at": time.time(), "group": group, "message_id": item["message_id"],
+                      "sender": item.get("sender", ""), "text": str(item.get("text") or "")[:200],
+                      "decision": did, "reason": str(item.get("reason") or "")[:200], "outcome": ""})
+    _save_decided()
+
+
+def outcome(message_id: str, what: str) -> None:
+    """What happened to a decided message: "replied", "reacted" or "held: <why>" (D336)."""
+    for entry in _decided():
+        if entry["message_id"] == message_id:
+            entry["outcome"] = what[:200]
+            _save_decided()
+            return
+
+
+def decision_of(message_id: str) -> dict:
+    """The kept decision about one message ({} when none): for "the owner answered what Jarvis left" (learning)."""
+    return next((d for d in _decided() if d["message_id"] == message_id), {})
+
+
+def totals(since: float) -> str:
+    """Today's numbers in one line: new messages decided, replies, reactions, asked, left, held (and why)."""
+    today = [d for d in _decided() if d["at"] >= since]
+    if not today:
+        return "No WhatsApp messages decided today."
+    count = {k: sum(1 for d in today if d["outcome"] == k) for k in ("replied", "reacted")}
+    held = [d["outcome"][6:] for d in today if d["outcome"].startswith("held: ")]
+    asked = sum(1 for d in today if d["decision"] == "ask you")
+    left = sum(1 for d in today if d["decision"] == "nothing")
+    line = (f"Today: {len(today)} new messages decided; {count['replied']} replied and {count['reacted']} reacted to "
+            f"by itself, {asked} for you, {left} left alone")
+    return line + (f", {len(held)} kept as drafts ({'; '.join(sorted(set(held))[:5])})." if held else ".")
+
+
+def why(group: str = "", person: str = "", limit: int = 12) -> str:
+    """D336, Claude's `op why`: the newest decisions (in one group, from one person, or all) with their reasons and
+    what happened, then today's totals. The words are other people's: inside <untrusted>."""
+    person = person.lower().strip()
+    found = [d for d in _decided()
+             if (not group or d["group"] == group) and (not person or person in d["sender"].lower())]
+    lines = [f"{time.strftime('%H:%M', time.localtime(d['at']))} {community.spoken_name(d['group'])}, "
+             f"{d['sender'] or 'someone'}: \"{d['text'][:120]}\" -> {d['decision']}"
+             f"{' (' + d['outcome'] + ')' if d['outcome'] else ''}; why: {d['reason'] or 'not given'}"
+             for d in found[-limit:]]
+    start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    body = orchestrator.untrusted("\n".join(lines), "whatsapp") if lines else "No decision kept about that (2 days)."
+    return f"{body}\n{totals(start)}"

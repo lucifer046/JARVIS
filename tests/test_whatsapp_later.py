@@ -70,7 +70,7 @@ def test_scheduling_asks_once_with_the_time(monkeypatch):
     async def go():
         conv, link = setup("task")
         text, failed = await whatsapp_direct.direct(
-            conv, {"group": "Events Team", "text": "we start at 6", "in_minutes": 30}, [], "claude")
+            conv, {"group": "Events Team", "text": "We start at 6.", "in_minutes": 30}, [], "claude")  # D335: as is
         assert "NOT DONE YET" in text and later.pending() == [] and not link.asked
         question = next(iter(conv.gate.pending.values())).question
         assert "We start at 6." in question and "Events Team" in question and " at " in question

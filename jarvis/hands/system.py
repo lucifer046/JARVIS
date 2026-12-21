@@ -421,18 +421,6 @@ def numbers() -> dict:
             "heat": None if (milli := _cpu_milli()) is None else round(milli / 1000)}
 
 
-def top_process(by: str = "cpu") -> str:
-    """The program using the most CPU or memory, from `ps`."""
-    if mac := _mac():
-        return mac.top_process(by)
-    field = "%cpu" if by == "cpu" else "%mem"
-    lines = tools.read(["ps", "-eo", f"comm,{field}", f"--sort=-{field}", "--no-headers"]).splitlines()
-    if not lines:
-        return "I couldn't see any programs."
-    name, share = lines[0].rsplit(None, 1)
-    return f"{name.strip()} is using the most {'CPU' if by == 'cpu' else 'memory'}: {share} %."
-
-
 def wifi_info() -> str:
     """Which Wi-Fi network, in words."""
     if mac := _mac():
@@ -458,8 +446,7 @@ def clock() -> str:
 
 
 TOPICS = {"battery": battery, "cpu_temp": cpu_temperature, "memory": memory, "disk": disk, "uptime": uptime,
-          "ip": ip_address, "cpu": cpu_load, "top_cpu": lambda: top_process("cpu"),
-          "top_memory": lambda: top_process("memory"), "wifi": wifi_info, "bluetooth": bluetooth_info,
+          "ip": ip_address, "cpu": cpu_load, "wifi": wifi_info, "bluetooth": bluetooth_info,
           "time": clock, "power_profile": lambda: f"The power profile is {power_profile()}."}
 
 

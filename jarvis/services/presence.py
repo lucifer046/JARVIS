@@ -10,10 +10,11 @@ address and when, nothing else). While you are away from the PC, each look sends
 neighbour table (`ip neigh`): a phone that answers there is at home, with the app closed and the screen off too.
 
   left   no phone answering for GONE_S while you are away from the PC and it is unlocked (and No-lock is off: then
-         you keep it unlocked on purpose, D188): the PC is locked through the gate, and the phone's bell says "Jarvis
-         locked your PC". F352, D267: it used to ASK "Shall I lock the PC?", shown on the PC that nobody was at; the
-         one who could answer had just left. At a safety level that asks for a lock, the gate's question still goes
-         to the phone's bell. Once per leaving.
+         you keep it unlocked on purpose, D188), after the phone really answered a probe within SEEN_BEFORE_S
+         before it went quiet (F512: two signs, not one): the PC is locked through the gate, and the phone's bell
+         says "Jarvis locked your PC". F352, D267: it used to ASK "Shall I lock the PC?", shown on the PC that
+         nobody was at; the one who could answer had just left. At a safety level that asks for a lock, the gate's
+         question still goes to the phone's bell. Once per leaving.
   home   a phone answering again after HOME_AFTER_S away: noticed for the mind (D325), which decides what to say
          when you are back (what was held while you were out is in its report).
 
@@ -37,8 +38,16 @@ GONE_S = 10 * 60  # a phone asleep may miss a probe or two; ten minutes without 
 HOME_AFTER_S = 3600  # back after an hour or more away = home again (a walk to the shop isn't)
 TAILSCALE = ipaddress.ip_network("100.64.0.0/10")  # the app connecting through Tailscale: not on the home network
 HERE_STATES = ("REACHABLE", "STALE", "DELAY", "PROBE", "PERMANENT")  # ip neigh states of a device that answered
-# in memory: when a phone last answered, when they all went quiet, whether you left (and when), asked this leaving
-STATE: dict = {"answered_at": 0.0, "quiet_since": 0.0, "left_at": 0.0, "asked": False}
+# F512 (12-21 03:25): the PC was locked while the owner was at it: 5 still minutes (reading) and a phone asleep that
+# didn't answer the probes were enough. Now a second sign is needed: the phone really answered a probe shortly before
+# it went quiet (a phone that wasn't answering anyway says nothing about leaving). While you are at the PC it is
+# probed every PRESENT_PROBE_S, so that answer is known.
+SEEN_BEFORE_S = 20 * 60  # the phone answered within this long before going quiet: its silence means it left
+PRESENT_PROBE_S = 5 * 60  # while you are at the PC, one probe this often
+# in memory: when a phone last answered, when they all went quiet, whether you left (and when), asked this leaving;
+# seen_at: when a probe really got an answer (F512), probed_at: the last probe while you were at the PC
+STATE: dict = {"answered_at": 0.0, "quiet_since": 0.0, "left_at": 0.0, "asked": False, "seen_at": 0.0,
+               "probed_at": 0.0}
 
 
 def _on() -> bool:
@@ -129,19 +138,30 @@ async def check(conv, away: bool, now: float | None = None) -> None:
     now = now or time.time()
     if not _on():
         return
+    loop = asyncio.get_running_loop()
     if not away:
         STATE.update(answered_at=now, quiet_since=0.0, left_at=0.0, asked=False)  # at the PC = home
+        if now - STATE["probed_at"] >= PRESENT_PROBE_S:  # F512: is the phone one that answers at all?
+            STATE["probed_at"] = now
+            if await loop.run_in_executor(None, any_answers):
+                STATE["seen_at"] = now
         return
-    here = await asyncio.get_running_loop().run_in_executor(None, any_answers)
+    here = await loop.run_in_executor(None, any_answers)
     if here is None:
         return  # no home address kept yet: unavailable (the app has to connect over the home Wi-Fi once)
     if here:
         if STATE["left_at"] and now - STATE["left_at"] >= HOME_AFTER_S:
             _home(now)
-        STATE.update(answered_at=now, quiet_since=0.0, left_at=0.0, asked=False)
+        STATE.update(answered_at=now, quiet_since=0.0, left_at=0.0, asked=False, seen_at=now)
         return
     STATE["quiet_since"] = STATE["quiet_since"] or now
     if now - STATE["quiet_since"] >= GONE_S and not STATE["left_at"]:
         STATE["left_at"] = STATE["quiet_since"]  # you left when it went quiet, not ten minutes later
-        if not STATE["asked"]:
-            await _left(conv, now)
+        if STATE["asked"]:
+            return
+        if STATE["quiet_since"] - STATE["seen_at"] > SEEN_BEFORE_S:  # F512: only one sign, so not locked
+            STATE["asked"] = True
+            minutes = "never" if not STATE["seen_at"] else f"{round((now - STATE['seen_at']) / 60)} min ago"
+            logger.info("phone quiet and the PC still, but the phone last answered %s: not locked", minutes)
+            return
+        await _left(conv, now)

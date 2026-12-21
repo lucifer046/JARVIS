@@ -22,7 +22,8 @@ def _enum(*values: str, about: str = "") -> dict:
 
 
 STR, NUM, BOOL = {"type": "string"}, {"type": "number"}, {"type": "boolean"}
-TOPICS = ("battery", "cpu_temp", "memory", "disk", "uptime", "ip", "cpu", "top_cpu", "top_memory", "wifi",
+# v1.48 (D334): which apps use the most memory or CPU is the shell tool's (ps adds up each app), not a topic here
+TOPICS = ("battery", "cpu_temp", "memory", "disk", "uptime", "ip", "cpu", "wifi",
           "bluetooth", "time", "power_profile", "windows", "timers", "now_playing")
 
 TOOLS = [
@@ -56,7 +57,7 @@ TOOLS = [
     _tool("mouse", "Click (optionally at x,y screen points) or scroll the mouse wheel.",
           {"op": _enum("click", "double_click", "right_click", "scroll"), "x": NUM, "y": NUM,
            "direction": _enum("up", "down")}, ["op"]),
-    _tool("screen", "Look at the focused window (a call's chat: use web op call action chat): op read = see the "
+    _tool("screen", "Look at the focused window: op read = see the "
           "whole window (its picture, or its text when pictures aren't allowed): use it for ANY question about what "
           "is on the screen; "
           "describe it in a line, copy its text, click "
@@ -103,8 +104,12 @@ TOOLS = [
           {"voice": STR, "speed": NUM}, []),
     _tool("notify", "Show a desktop notification; phone=true sends it to the user's phone instead (ntfy).",
           {"title": STR, "text": STR, "phone": BOOL}, ["title"]),
-    _tool("shell", "Run ONE command without a shell (no pipes or redirects). Read-only commands run; others "
-          "ask the user; dangerous ones are refused.", {"command": STR}, ["command"]),
+    _tool("shell", "The terminal (D334): run a command line and read what it prints, like Claude Code; call it again "
+          "for the next step. Pipes, && || ; and one > or >> work; no variables or $(...). A `cd` holds for the "
+          "next lines. Reads run at once; other commands are judged by what they do (Jarvis's safety gate says "
+          "or asks when it must, so never ask first). Use it for system questions (memory and CPU per app: "
+          "ps -eo rss,comm, summed per app; free -h; df -h; journalctl -k for apps killed for memory) and file "
+          "work; never to close apps (the apps and window tools do that).", {"command": STR}, ["command"]),
     _tool("find_action", "Search every action Jarvis can do (for anything the other tools don't cover).",
           {"query": STR}, ["query"]),
     _tool("run_action", "Run an action found with find_action, by its kind and arguments.",
@@ -114,16 +119,20 @@ TOOLS = [
           "the user, what you could answer; op summary = one group, by the words the user said for it (group); "
           "op refresh = read one group's day again from scratch, forgetting its saved summaries (\"refresh that "
           "group\"; group: the words for it, or empty for the group in focus); op sent = what Jarvis sent today; "
-          "op send = send what the USER dictated (text: their words only, or from_clipboard=true when they ask to "
-          "send / paste what is on their clipboard: Jarvis reads it and reads it back; "
-          "never yours; group: the words they used for the group, if any; groups: for ONE message to several "
-          "groups (\"tell Events Team and Tech Wing …\") the words for each, comma-"
-          "separated; to: the person it replies to, if "
-          "any; style: funny or contextual ONLY when the user asks Jarvis to write the reply itself, e.g. "
-          "\"reply something funny\", \"send something according to you\"; then text = their wish, if any; "
-          "language: english or hindi ONLY when the user names the message's language (\"in English\", \"in "
-          "Hindi\", \"Hinglish mein\"); never put those words in text; left out = the language of the message "
-          "answered (Hindi is written as Hinglish in English letters); "
+          "op send = send a message for the user (D335). text: the message EXACTLY as it will be sent, nothing "
+          "else (Jarvis never re-words it): when they dictate it, their words, fixing only misheard words and "
+          "leaving out \"reply that\"; when they ask you to rewrite, reframe, correct or frame it, or give the "
+          "content and say \"frame it yourself\", the finished message from their content: correct grammar, "
+          "nothing repeated, every point they made and nothing new, no title or greeting they didn't say (a woman "
+          "is ma'am, never sir), in the language they spoke, Hindi in English letters. Or from_clipboard=true when "
+          "they ask to send / paste what is on their clipboard: Jarvis reads it and reads it back; group: the "
+          "words they used for the group, if any; groups: for ONE message to several groups (\"tell Events Team "
+          "and Tech Wing …\") the words for each, comma-separated; to: the person it replies to, if any; style: "
+          "funny or contextual ONLY when the user asks Jarvis to write a reply from the chat and gives no content, "
+          "e.g. \"reply something funny\", \"send something according to you\"; then text = their wish, if any; "
+          "language (with style only): english or hindi when the user names the message's language (\"in "
+          "English\", \"in Hindi\", \"Hinglish mein\"); left out = the language of the message answered (Hindi "
+          "is written as Hinglish in English letters); "
           "in_minutes or at (HH:MM, 24-hour, like the timer tool): send LATER, once, to ONE group, no tag; "
           "tag: the people to @mention, comma-separated, as the user named them (\"tag Rahul and say …\" -> "
           "tag Rahul, text = the rest), or all for \"tag everyone\" / \"@all\"; never put the @names in text). "
@@ -142,6 +151,9 @@ TOOLS = [
           "so once, and it goes only on \"send it now\", asked as a fresh send. "
           "op decisions = what the groups decided (words: the topic, e.g. fest budget): searched in what Jarvis "
           "saved from past checks, never read from WhatsApp again; say plainly when nothing is found. "
+          "op why = what Jarvis decided about recent messages by itself and why, and today's totals (group, to: a "
+          "person, both optional): for \"why didn't you reply to X?\" or \"how many did you answer today?\"; "
+          "answer from it in a sentence or two. "
           "op poll = the newest poll in a group: its options and vote counts (group; a read, nothing is asked; say "
           "plainly when there is no poll). op unanswered = who has not answered: the members who have not voted in "
           "the group's newest poll, or who wrote nothing after the user's last question (group; about: poll or "
@@ -160,7 +172,7 @@ TOOLS = [
           "today (group, or empty for the group in focus), newest first: to open \"that Canva link\", call it, "
           "then the browser tool op open with the url. Only community groups: private chats "
           "can't be opened or closed. Never use screen, keyboard, mouse or run_action for WhatsApp.",
-          {"op": _enum("check", "summary", "refresh", "sent", "send", "react", "later", "decisions",
+          {"op": _enum("check", "summary", "refresh", "sent", "send", "react", "later", "decisions", "why",
                        "poll", "unanswered", "chat", "delete", "edit", "open", "close", "stop", "links"),
            "group": STR, "groups": STR,
            "to": STR,
@@ -190,6 +202,8 @@ TOOLS = [
           "op close = close the tabs Jarvis opened; "
           "'close my Work profile' / 'close Chrome in Work' = op close, all=true, profile (every tab of it, one by "
           "one, so its window closes). "
+          "op use (tab = words of the title or address of one of the user's open tabs: meet, gmail) = work in "
+          "that tab: the steps below then act on it (a call's chat, a doc they have open). "
           "Acting on the page, one step at a time: op result (n: 1 = first result, -1 = last; the fast way for "
           "'open the first result'); op click (target = the item number from read elements, or words from its label; "
           "or mark = a box number from look; or x, y "
@@ -202,18 +216,19 @@ TOOLS = [
           "CHANGE or the element isn't in the list, use look and click a box or point; never repeat a step that "
           "didn't work. A click on Send, "
           "Pay, Buy, Delete … asks the user first. For a web app installed as an app (WhatsApp), use apps.",
-          {"op": _enum("open", "read", "tabs", "profiles", "history", "close", "close_tab", "result", "click", "type",
+          {"op": _enum("open", "read", "tabs", "profiles", "history", "close", "close_tab", "use", "result", "click",
+                       "type",
                        "key", "scroll", "back", "look", "recipe_save", "recipe_run", "recipes",
                        "recipe_forget"),
            "name": STR, "url": STR, "query": STR, "profile": STR, "elements": BOOL, "n": NUM, "target": STR,
            "mark": NUM,
            "x": NUM, "y": NUM, "text": STR, "submit": BOOL, "key": STR, "direction": _enum("up", "down"),
-           "new_tab": BOOL, "all": BOOL},
+           "new_tab": BOOL, "all": BOOL, "tab": STR},
           ["op"]),
     _tool("routine", "Routines and system services: op briefing (the morning briefing), op wrapup (the evening "
           "wrap-up), op scene_save (name, steps = instant commands like 'do not disturb on, go to workspace 3, open "
-          "obsidian'), op scene_run (name), op scene_list, op scene_delete (name); op diagnose (\"why is my PC "
-          "slow?\": real read-only checks, worst first), op status (Jarvis's own status report), op day (\"how long "
+          "obsidian'), op scene_run (name), op scene_list, op scene_delete (name); op status (Jarvis's own "
+          "status report), op day (\"how long "
           "have I worked today?\": Jarvis tracks today's work time (the Work Chrome profile), study time and the "
           "daily work limit itself; what = study for study only, what = week for each of the last 7 days, day = "
           "yesterday or a weekday for that one day of the last 7; never guess from uptime), op backup (back up "
@@ -256,7 +271,7 @@ TOOLS = [
           "jarvis.setting (key "
           "worktime.limit_minutes, value), localmodel.status / load (name) / unload / "
           "speed (LM Studio).",
-          {"op": _enum("briefing", "wrapup", "scene_save", "scene_run", "scene_list", "scene_delete", "diagnose",
+          {"op": _enum("briefing", "wrapup", "scene_save", "scene_run", "scene_list", "scene_delete",
                        "status", "day", "backup", "tasks", "cancel_task", "find_files", "open_file", "recent_files",
                        "disk_space", "duplicates", "organize_downloads", "trash_file", "delete_file", "move_file",
                        "rename_file",
@@ -283,9 +298,8 @@ TOOLS = [
           "op call in the open call (action join = press Join on "
           "the open Meet page and check it: use it for every join, never a click, and say you joined only when it says "
           "so; mute/unmute/camera_off/camera_on/leave/admit/hand/end_all; leave = 'leave / end the meet (for me)'; "
-          "end_all only when the user says 'for everyone' or 'for all'); "
-          "action chat = every message in the "
-          "call's chat word for word: use it to read a Meet/Zoom chat box, never screen OCR); op mail opens ONE "
+          "end_all only when the user says 'for everyone' or 'for all'); a call's chat: browser op use (tab: meet) "
+          "and read it, then type in it; op mail opens ONE "
           "Gmail mail and "
           "gives you its sender, date, subject and text "
           "(query = words of its sender or subject, e.g. 'Coding Club'; or n = its number in the list): use it "

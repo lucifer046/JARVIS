@@ -56,6 +56,18 @@ def temp_jarvis_home(tmp_path, monkeypatch, request):
         return None
 
     monkeypatch.setattr(whatsapp_auto, "pause", no_wait)
+
+    # D336: a reply by itself is first read by one more Claude request; tests pass it unless they test that check
+    # (test_whatsapp_involvement.py replaces this with its own fake)
+    async def reviewed(group, item):
+        return ""
+
+    monkeypatch.setattr(whatsapp_auto, "review", reviewed)
+    # D337: a sorting answer that leaves new messages out is asked about once more; older tests' fake answers leave
+    # messages out on purpose and count the requests, so the second ask is off unless a test switches it back on
+    from jarvis.services import whatsapp_sort
+
+    monkeypatch.setattr(whatsapp_sort, "left_out", lambda ids, items: [])
     from jarvis.hands import desktop, hyprland
 
     # P0: every test runs against the Hyprland backend (and its fake socket), on any machine or CI runner
@@ -112,12 +124,14 @@ def temp_jarvis_home(tmp_path, monkeypatch, request):
     learned._CACHE = None  # the learned-sentence cache belongs to the previous test's data folder
     from jarvis.brain import orchestrator
     from jarvis.ipc import devices
-    from jarvis.services import whatsapp_reply, whatsapp_sort
+    from jarvis.services import whatsapp_notes, whatsapp_reply, whatsapp_sort
 
     # F146: the phone's firewall check reads ufw's files; tests see an empty folder (no ufw), never this PC's
     monkeypatch.setattr(devices, "UFW", tmp_path / "ufw")
     monkeypatch.setattr(devices, "UFW_DEFAULTS", tmp_path / "ufw-defaults")
     whatsapp_reply.FOCUS.clear()  # F2: the chat in focus is module state; it never leaks between tests
+    whatsapp_notes.EMPTY.clear()  # F514: a group one test read empty must not be skipped in the next test
+    whatsapp_notes.DECIDED["items"] = None  # D336: the decisions are read again from this test's data folder
     whatsapp_sort.ME.clear()  # D131: the owner's WhatsApp names (memory only) start unknown in every test
     whatsapp_sort.ME["names"] = set()
     orchestrator._STATE["focus"].clear()

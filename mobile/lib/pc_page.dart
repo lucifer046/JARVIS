@@ -14,8 +14,6 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'controls.dart';
-import 'icons.dart';
 import 'pc_cards.dart';
 import 'day_cards.dart';
 import 'pc.dart';
@@ -59,16 +57,11 @@ class PcPage extends StatelessWidget {
       // only while an agent runs: it takes no room otherwise
       AgentsCard(key: const ValueKey('agents'), fetch: () => link.post('agents'),
           read: (key) => link.post('do', {'kind': 'agent.read', 'args': {'key': key}})),
-      // v1.46 part 13 (D314): the replies waiting, the scheduled sends and the groups, on their own page
+      // D339: each section of the WhatsApp page one tap away (it was one Open button, then a long page)
       if (settings != null) ...[
         const CardTitle('WhatsApp'),
         Surface(kind: Kind.card, padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            child: Row(children: [
-              Expanded(child: Text(named('Replies waiting, scheduled sends and groups'),
-                  style: TextStyle(fontSize: 14, color: look.ink))),
-              PressButton(label: 'Open', icon: AppIcons.chat, height: 38,
-                  onTap: () => openWhatsAppPage(context, settings!, link)),
-            ])),
+            child: WhatsAppShortcuts(settings!, link: link)),
       ],
       const CardTitle('Screen and power'),
       // the same words as saying them (the quick buttons send these too); a screenshot opens full screen (D177)

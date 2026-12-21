@@ -314,3 +314,44 @@ def test_a_page_key_can_be_any_key_or_shortcut():
     assert act.key_event("Delete")[:3] == ("Delete", "Delete", 46) and act.key_event("f5")[2] == 116
     with pytest.raises(ValueError):
         act.key_event("hyper+jump")
+
+
+def test_jarvis_works_in_your_meet_tab_and_gives_it_back(monkeypatch):
+    """F526 (12-21 19:10): asked to reply in the Meet chat, Claude read the chat but could not type in it: the page
+    steps acted only on tabs Jarvis opened. browser.use claims the tab of yours that fits (site or title words), the
+    page steps then act on it, and it is given back when the request ends. WhatsApp Web is never one (D204)."""
+    from jarvis.browser import share as tab_lane
+
+    tabs = {"Default": [{"id": 4, "url": "https://meet.google.com/abc-defg-hij", "title": "Meet - abc-defg-hij"},
+                        {"id": 6, "url": "https://web.whatsapp.com/", "title": "WhatsApp"}]}
+    claimed, released = [], []
+    monkeypatch.setattr(obu, "connected", lambda: [{"directory": d} for d in tabs])
+    monkeypatch.setattr(obu, "user_tabs", lambda d: list(tabs[d]))
+    monkeypatch.setattr(obu, "session_tabs", lambda p: [])
+    monkeypatch.setattr(tab_lane, "claim", lambda p, t: claimed.append(t))
+    monkeypatch.setattr(tab_lane, "release", lambda p, t: released.append(t))
+    said = registry.get("browser.use").run({"tab": "meet"})
+    assert said.startswith('Working in your tab "Meet - abc-defg-hij"') and claimed == [4]
+    assert (browser.CURRENT["profile"], browser.CURRENT["tab"]) == ("Default", 4)  # read, click and type act on it
+    browser_agent.give_back()
+    browser_agent.give_back()  # once only
+    assert released == [4] and browser_agent.YOURS["tab"] == 0
+    with pytest.raises(LookupError, match="no open tab"):
+        registry.get("browser.use").run({"tab": "whatsapp"})  # never WhatsApp Web
+    tabs["Default"].append({"id": 8, "url": "https://meet.google.com/xyz", "title": "Meet - xyz"})
+    with pytest.raises(LookupError, match="several tabs"):
+        registry.get("browser.use").run({"tab": "meet"})
+
+
+def test_the_brain_can_name_your_tab_and_the_old_call_chat_reader_is_gone():
+    """D338: browser op use (tab) reaches browser.use; the Meet-only chat reader (web.call_chat) is removed: the
+    page steps read and write a call's chat like any page. The brain is told to try the other way before it gives up,
+    and how to write for the user."""
+    from jarvis.brain.claude import prompts
+    from jarvis.brain.claude import tools as claude_tools
+
+    action = claude_tools.to_actions("browser", {"op": "use", "tab": "meet"})[0]
+    assert (action.kind, action.args) == ("browser.use", {"tab": "meet"})
+    assert "web.call_chat" not in {spec.kind for spec in registry.specs()}
+    text = " ".join(prompts.system_prompt().split())
+    assert "try the other way before you give up" in text and "Never promise, accept, agree to plans" in text

@@ -22,7 +22,7 @@ Every action — from rules, local classifier, or Claude's MCP tools, in browser
 | view | only changes what you see; undo puts it back (workspace, focus/move/maximize a window, volume, brightness, night light, media) | runs | runs | runs |
 | change | changes something, nothing is lost (open an app, typing, clicks, timers, settings, Wi-Fi/Bluetooth on, lock) | asks | runs | runs |
 | loss | unsaved work in ONE app could be lost (close one app/window, sleep, Wi-Fi off) | asks | asks | **countdown** |
-| floor | data or running work could really be lost (shut down, restart, closing a terminal, a whole workspace, unknown shell commands), or it reaches other people (WhatsApp send/delete) | asks | asks | **countdown** (D129) |
+| floor | data or running work could really be lost (shut down, restart, closing a terminal, a whole workspace), or it reaches other people (WhatsApp send/delete) | asks | asks | **countdown** (D129) |
 | always | clicking a risky word on a page or in an app (Send, Pay, Buy, Delete …) | asks | asks | **countdown**; a money word (Pay, Buy, Order, Checkout …) asks (D174) |
 | deny | never done (deny list) | refused | refused | refused |
 
@@ -74,7 +74,7 @@ link only and is never logged.
 ## 4. Per-domain rules
 | Domain | Rules |
 |---|---|
-| Shell | analysis + **allowlist for auto-run, unknown commands ask** (D62) + deny list (hands.md §4, §8b) |
+| Shell | the terminal (D334, `actions/terminal.py`): each command judged by what it does (read / change / loss / always / deny), the riskiest part of a line deciding; unknown = loss; only the owner's own requests (replaces D62's allowlist) |
 | Files | delete/move/rename CONFIRM; model can't propose them; trash not rm |
 | Power | shutdown/restart CONFIRM; power-target boundary |
 | Browser | label-based risk on the element's **own** label; pinning; domain allowlist per task; snapshot filtering of sensitive containers; least-privilege modes (read-only / research / data-entry / full); typing only the user's own words; secret fields never typed; shopping = search-and-open only |

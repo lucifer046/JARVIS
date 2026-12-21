@@ -178,6 +178,8 @@ async def tick(conv, watch: Watch, now: float | None = None) -> None:
     elif watch.away_since is None:
         watch.away_since = max(watch.changed_at, watch.activity_at)  # the away began at the last change
         watch.left = (seen.app, seen.profile, seen.key[1] if seen.key else "")  # part 11: what you were on
+    if not here and await loop.run_in_executor(None, _watching, seen):
+        day.active(now, care.AWAY_GAP_S)  # F511: a video playing is being there, for the breaks and the session
     conv.bus.publish("day", **day.status())
     # the sensors: each only notices (delivery.notice) or keeps its facts; the mind decides what to say (D325)
     await watch_jobs.check(conv, away=not here)  # agents, downloads, the battery, Jarvis's health, security
@@ -221,6 +223,21 @@ def _busy_hands_off(seen: day.Seen) -> bool:
         return False
     player = found.group(1).lower() if found else ""
     return bool(player) and (player in seen.app.lower() or seen.app.lower() in player)
+
+
+VIDEO_PLAYERS = ("vlc", "mpv", "celluloid", "totem", "haruna", "chrome", "chromium", "firefox", "brave")
+
+
+def _watching(seen: day.Seen) -> bool:
+    """F511: a video plays (in a video player or a browser) on an unlocked screen, whichever window is in front: the
+    user is watching, not away, for how long they have been on (the "away" of the moment is unchanged)."""
+    try:
+        if seen.app == "screensaver" or desktop.locked():
+            return False
+        found = re.match(r"Playing in (.+?):", media.now_playing())
+    except Exception:  # no session bus: can't tell, so not watching
+        return False
+    return bool(found) and any(player in found.group(1).lower() for player in VIDEO_PLAYERS)
 
 
 # ---------- the work limit you set ----------

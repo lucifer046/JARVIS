@@ -1,8 +1,11 @@
 /// The WhatsApp page (v1.46 part 13, D314): what the PC's WhatsApp assistant has for you, on the phone.
 ///
-/// Reached from the PC tab and from Settings, WhatsApp. Top to bottom: Waiting (the replies Jarvis has ready, each
-/// with Send and Skip), Later (the scheduled sends, each with Cancel), then what Settings used to show: watching,
-/// the groups under their community, the limits, a rule for each person and today's sends.
+/// D339 (the owner, 12-21: "the navigation to the WhatsApp section is congested"): one long page became four
+/// sections, one shown at a time and switched at the top, each opened in one tap from the PC tab and from Settings:
+///   Waiting  the replies Jarvis has ready (Send, Skip) and the scheduled sends (Cancel);
+///   Groups   watching, "check now", each group's mode and how much Jarvis takes part (D336), under its community;
+///   Rules    the limits for replies sent by themselves, the always-ask topics and a rule for each person;
+///   Sent     what went out today.
 ///
 /// Waiting and Later are read plainly (`whatsapp_waiting`, `whatsapp_later`: they change nothing). Send, Skip and
 /// Cancel, like every change here, are the owner's alone, so each asks for the fingerprint (SettingsData.signed)
@@ -21,23 +24,47 @@ import 'theme.dart';
 import 'state.dart';
 import 'widgets.dart';
 
-/// Open the WhatsApp page on top of the current screen.
-void openWhatsAppPage(BuildContext context, SettingsData d, PcLink? link) {
+/// The page's sections (D339), in the order the switcher shows them.
+enum WaSection { waiting, groups, rules, sent }
+
+const _sections = [
+  Choice(WaSection.waiting, 'Waiting', AppIcons.chat), Choice(WaSection.groups, 'Groups', AppIcons.people),
+  Choice(WaSection.rules, 'Rules', AppIcons.tune), Choice(WaSection.sent, 'Sent', AppIcons.clock),
+];
+
+/// Open the WhatsApp page on top of the current screen, at one section.
+void openWhatsAppPage(BuildContext context, SettingsData d, PcLink? link, [WaSection at = WaSection.waiting]) {
   hideBubble(); // the last screen's note doesn't follow you
-  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => WhatsAppPage(data: d, link: link)));
+  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => WhatsAppPage(data: d, link: link, at: at)));
 }
 
-/// The page: loads Settings' WhatsApp data (once) and shows the lists and the sections.
+/// The four sections as buttons, each opening the page there in one tap (the PC tab's card and Settings).
+class WhatsAppShortcuts extends StatelessWidget {
+  const WhatsAppShortcuts(this.d, {super.key, this.link});
+  final SettingsData d;
+  final PcLink? link;
+
+  @override
+  Widget build(BuildContext context) => Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final s in _sections)
+          PressButton(label: s.label, icon: s.icon, height: 38, onTap: () => openWhatsAppPage(context, d, link, s.value)),
+      ]);
+}
+
+/// The page: loads Settings' WhatsApp data (once) and shows the section chosen at the top.
 class WhatsAppPage extends StatefulWidget {
-  const WhatsAppPage({super.key, required this.data, this.link});
+  const WhatsAppPage({super.key, required this.data, this.link, this.at = WaSection.waiting});
   final SettingsData data;
   final PcLink? link;
+  final WaSection at;
 
   @override
   State<WhatsAppPage> createState() => _WhatsAppPageState();
 }
 
 class _WhatsAppPageState extends State<WhatsAppPage> {
+  late WaSection _on = widget.at;
+
   @override
   void initState() {
     super.initState();
@@ -51,7 +78,16 @@ class _WhatsAppPageState extends State<WhatsAppPage> {
         link: widget.link,
         child: ListenableBuilder(
             listenable: widget.data,
-            builder: (context, _) => Column(children: [WaitingAndLater(widget.data), WhatsAppSection(widget.data)])),
+            builder: (context, _) => Column(children: [
+                  Padding(padding: const EdgeInsets.only(bottom: 12),
+                      child: Seg<WaSection>(choices: _sections, value: _on, onChanged: (s) => setState(() => _on = s))),
+                  switch (_on) {
+                    WaSection.waiting => WaitingAndLater(widget.data),
+                    WaSection.groups => WhatsAppGroups(widget.data),
+                    WaSection.rules => WhatsAppRules(widget.data),
+                    WaSection.sent => WhatsAppSent(widget.data),
+                  },
+                ])),
       );
 }
 
@@ -153,22 +189,95 @@ class _WaitingAndLaterState extends State<WaitingAndLater> {
   }
 }
 
-// ---------- Chats, watching, limits, people (moved from settings_more.dart) ----------
+// ---------- Groups ----------
 
 const _modes = [
   Choice('off', 'Off', AppIcons.block), Choice('read', 'Read', AppIcons.eye),
   Choice('draft', 'Drafts', AppIcons.edit), Choice('auto', 'Auto', AppIcons.sendPlane),
 ];
 
-/// What the owner can say about one person (D314); "remove" takes them off the list.
+// D336: how much Jarvis takes part in a group it may reply in (Drafts or Auto); the announcements group stays quiet
+const _involve = [
+  Choice('quiet', 'Quiet', AppIcons.volumeOff), Choice('normal', 'Normal', AppIcons.chat),
+  Choice('active', 'Active', AppIcons.voice),
+];
+
+/// What shows instead of a section when the PC's WhatsApp settings can't be read.
+Widget _unreachable(BuildContext context) => Group('WhatsApp', [Text(
+    named('WhatsApp settings are not reachable right now (is WhatsApp set up on the PC?).'),
+    style: TextStyle(fontSize: 13, color: Look.of(context).ink3))]);
+
+/// Watching, "check now", and each group's mode and involvement under a heading per community.
+class WhatsAppGroups extends StatelessWidget {
+  const WhatsAppGroups(this.d, {super.key});
+  final SettingsData d;
+
+  /// The groups by community, in the order the PC lists the communities, then those in none ("" = Other groups).
+  Map<String, List<Map<String, dynamic>>> _byCommunity(List<Map<String, dynamic>> groups) {
+    final by = <String, List<Map<String, dynamic>>>{
+      for (final c in d.whatsapp['communities'] as List? ?? []) '$c': [],
+    };
+    for (final g in groups) {
+      by.putIfAbsent('${g['community'] ?? ''}', () => []).add(g);
+    }
+    by.removeWhere((name, list) => list.isEmpty); // a community with no group yet has nothing to show
+    if (by.containsKey('')) by[''] = by.remove('')!; // "Other groups" last
+    return by;
+  }
+
+  /// One group: its mode, and how much Jarvis takes part when it may reply there (all signed: the owner's alone).
+  List<Widget> _group(Map<String, dynamic> g) => [
+        Row2(label: '${g['name']}', help: g['announcements'] == true ? 'Never sends by itself' : '',
+            control: Seg<String>(choices: _modes, value: '${g['mode'] ?? 'off'}',
+                onChanged: (m) => m == g['mode'] ? null
+                    : d.signed('whatsapp_mode', {'group': g['name'], 'mode': m}, 'Set ${g['name']} to $m'))),
+        if (g['announcements'] != true && (g['mode'] == 'draft' || g['mode'] == 'auto'))
+          Row2(label: 'Takes part', help: 'Quiet: only what is for you. Active: general chat too',
+              control: Seg<String>(choices: _involve, value: '${g['involve'] ?? 'normal'}',
+                  onChanged: (v) => v == g['involve'] ? null
+                      : d.signed('whatsapp_involve', {'group': g['name'], 'level': v},
+                          '${g['name']}: take part ${v == 'normal' ? 'normally' : v == 'quiet' ? 'quietly' : 'actively'}'))),
+      ];
+
+  @override
+  Widget build(BuildContext context) {
+    if (d.whatsapp.isEmpty) return _unreachable(context);
+    final periodic = (d.whatsapp['periodic'] as Map<String, dynamic>?) ?? {};
+    final groups = [for (final g in d.whatsapp['groups'] as List? ?? []) g as Map<String, dynamic>];
+    final minutes = (periodic['minutes'] as num?)?.toInt() ?? 5;
+    return Column(children: [
+      Group('Watch my groups', [
+        SwitchRow(label: 'Check and reply by itself', help: 'Needs your fingerprint', value: periodic['enabled'] == true,
+            onChanged: (v) => d.signed('whatsapp_periodic', {'enabled': v, 'minutes': minutes},
+                v ? 'Watch my WhatsApp groups' : 'Stop watching my WhatsApp groups')),
+        ChoiceRow<int>(label: 'How often', choices: const [Choice(5, '5 min', AppIcons.timer),
+          Choice(15, '15 min', AppIcons.timer), Choice(30, '30 min', AppIcons.timer),
+          Choice(60, '1 hour', AppIcons.timer)], value: minutes,
+            onChanged: (v) => d.signed('whatsapp_periodic', {'enabled': periodic['enabled'] == true, 'minutes': v},
+                'Check WhatsApp every $v minutes')),
+        Row2(label: 'Check now', help: 'The digest of every group with news, spoken where replies play',
+            control: PressButton(label: 'Check now', icon: AppIcons.refresh, onTap: () => d.run('whatsapp_check'))),
+      ]),
+      // D312: one heading per community, then "Other groups" (in no community)
+      for (final entry in _byCommunity(groups).entries)
+        Group(entry.key.isEmpty ? 'Other groups' : entry.key, [for (final g in entry.value) ..._group(g)]),
+      if (groups.isEmpty)
+        Group('Groups', [Text(named('No groups yet: pick them on the PC (Settings, WhatsApp).'),
+            style: TextStyle(fontSize: 13, color: Look.of(context).ink3))]),
+    ]);
+  }
+}
+
+// ---------- Rules ----------
+
 const _personRules = [
   Choice('ask', 'Always ask me', AppIcons.block), Choice('draft', 'Draft, never send', AppIcons.edit),
   Choice('skip', 'Leave out of summaries', AppIcons.eye), Choice('remove', 'Remove from the list', AppIcons.block),
 ];
 
-/// Watching, the groups' modes (under a heading per community), the limits, today's sends and "check now".
-class WhatsAppSection extends StatelessWidget {
-  const WhatsAppSection(this.d, {super.key});
+/// The limits for replies sent by themselves, the always-ask topics and a rule for each person.
+class WhatsAppRules extends StatelessWidget {
+  const WhatsAppRules(this.d, {super.key});
   final SettingsData d;
 
   Map<String, dynamic> get _limits => (d.whatsapp['limits'] as Map<String, dynamic>?) ?? {};
@@ -186,58 +295,15 @@ class WhatsAppSection extends StatelessWidget {
   void _savePeople(List<Map<String, dynamic>> people) =>
       d.signed('whatsapp_people', {'people': people}, 'Change the rules for people in WhatsApp');
 
-  /// The groups by community, in the order the PC lists the communities, then those in none ("" = Other groups).
-  Map<String, List<Map<String, dynamic>>> _byCommunity(List<Map<String, dynamic>> groups) {
-    final by = <String, List<Map<String, dynamic>>>{
-      for (final c in d.whatsapp['communities'] as List? ?? []) '$c': [],
-    };
-    for (final g in groups) {
-      by.putIfAbsent('${g['community'] ?? ''}', () => []).add(g);
-    }
-    by.removeWhere((name, list) => list.isEmpty); // a community with no group yet has nothing to show
-    if (by.containsKey('')) by[''] = by.remove('')!; // "Other groups" last
-    return by;
-  }
-
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context);
-    final periodic = (d.whatsapp['periodic'] as Map<String, dynamic>?) ?? {};
-    final groups = [for (final g in d.whatsapp['groups'] as List? ?? []) g as Map<String, dynamic>];
-    final minutes = (periodic['minutes'] as num?)?.toInt() ?? 5;
-    if (d.whatsapp.isEmpty) {
-      return Group('WhatsApp', [Text(named('WhatsApp settings are not reachable right now (is WhatsApp set up on the PC?).'),
-          style: TextStyle(fontSize: 13, color: look.ink3))]);
-    }
+    if (d.whatsapp.isEmpty) return _unreachable(context);
+    final quiet = TextStyle(fontSize: 13, color: Look.of(context).ink3);
     return Column(children: [
-      Group('Watch my groups', [
-        SwitchRow(label: 'Check and reply by itself', help: 'Needs your fingerprint', value: periodic['enabled'] == true,
-            onChanged: (v) => d.signed('whatsapp_periodic', {'enabled': v, 'minutes': minutes},
-                v ? 'Watch my WhatsApp groups' : 'Stop watching my WhatsApp groups')),
-        ChoiceRow<int>(label: 'How often', choices: const [Choice(5, '5 min', AppIcons.timer),
-          Choice(15, '15 min', AppIcons.timer), Choice(30, '30 min', AppIcons.timer),
-          Choice(60, '1 hour', AppIcons.timer)], value: minutes,
-            onChanged: (v) => d.signed('whatsapp_periodic', {'enabled': periodic['enabled'] == true, 'minutes': v},
-                'Check WhatsApp every $v minutes')),
-        Row2(label: 'Check now', help: 'The digest of every group with news, spoken where replies play',
-            control: PressButton(label: 'Check now', icon: AppIcons.refresh, onTap: () => d.run('whatsapp_check'))),
-      ]),
-      // D312: one heading per community, then "Other groups" (in no community); the same read-only modes as before
-      for (final entry in _byCommunity(groups).entries)
-        Group(entry.key.isEmpty ? 'Other groups' : entry.key, [
-          for (final g in entry.value)
-            Row2(label: '${g['name']}', help: g['announcements'] == true ? 'Never sends by itself' : '',
-                control: Seg<String>(choices: _modes, value: '${g['mode'] ?? 'off'}',
-                    onChanged: (m) => m == g['mode'] ? null
-                        : d.signed('whatsapp_mode', {'group': g['name'], 'mode': m}, 'Set ${g['name']} to $m'))),
-        ]),
-      if (groups.isEmpty)
-        Group('Groups', [Text(named('No groups yet: pick them on the PC (Settings, WhatsApp).'),
-            style: TextStyle(fontSize: 13, color: look.ink3))]),
       Group('Limits for replies sent by themselves', [
         TextRow(label: 'Longest reply', help: 'Characters', number: true, short: true, check: checkWhole(20, 2000),
             value: '${_limits['max_chars'] ?? ''}', onSave: (v) => _limit('max_chars', int.parse(v))),
-        TextRow(label: 'Replies an hour at most', number: true, short: true, check: checkWhole(1, 100),
+        TextRow(label: 'Replies an hour at most', number: true, short: true, check: checkWhole(1, 200),
             value: '${_limits['per_hour'] ?? ''}', onSave: (v) => _limit('per_hour', int.parse(v))),
         TextRow(label: 'Quiet from', help: 'Nothing is sent by itself from then', check: checkTime, short: true,
             value: '${_limits['quiet_from'] ?? ''}', onSave: (v) => _limit('quiet_from', v)),
@@ -256,21 +322,33 @@ class WhatsAppSection extends StatelessWidget {
               onChanged: (rule) => _savePeople(rule == 'remove'
                   ? [for (final q in _people) if (q['name'] != p['name']) q]
                   : [for (final q in _people) q['name'] == p['name'] ? {...q, 'rule': rule} : q])),
-        if (_people.isEmpty) Text('Nobody yet.', style: TextStyle(fontSize: 13, color: look.ink3)),
+        if (_people.isEmpty) Text('Nobody yet.', style: quiet),
         TextRow(label: 'Add a person', help: 'The name as WhatsApp shows it; starts as Always ask me', value: '',
             onSave: (v) => _people.any((p) => '${p['name']}'.toLowerCase() == v.trim().toLowerCase())
                 ? null : _savePeople([..._people, {'name': v.trim(), 'rule': 'ask'}])),
-      ]),
-      Group('Sent today', [
-        for (final s in d.sent)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 5),
-            child: Text('${s['time']}  ${s['group']}: ${s['text']}${s['deleted'] == true ? ' (deleted)' : ''}',
-                style: TextStyle(fontSize: 13, color: look.ink2)),
-          ),
-        if (d.sent.isEmpty) Text('Nothing sent today.', style: TextStyle(fontSize: 13, color: look.ink3)),
       ]),
     ]);
   }
 }
 
+// ---------- Sent ----------
+
+/// What went out today (yours and Jarvis's), newest as the PC lists it.
+class WhatsAppSent extends StatelessWidget {
+  const WhatsAppSent(this.d, {super.key});
+  final SettingsData d;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Group('Sent today', [
+      for (final s in d.sent)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          child: Text('${s['time']}  ${s['group']}: ${s['text']}${s['deleted'] == true ? ' (deleted)' : ''}',
+              style: TextStyle(fontSize: 13, color: look.ink2)),
+        ),
+      if (d.sent.isEmpty) Text('Nothing sent today.', style: TextStyle(fontSize: 13, color: look.ink3)),
+    ]);
+  }
+}

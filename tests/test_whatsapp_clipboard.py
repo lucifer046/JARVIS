@@ -4,18 +4,18 @@ test_whatsapp_reply.py to keep that file under the size limit. Every name is mad
 import pytest
 
 from jarvis.brain import orchestrator
-from jarvis.services import whatsapp_compose, whatsapp_direct, whatsapp_reply
+from jarvis.services import whatsapp_direct, whatsapp_reply
 from tests.test_whatsapp_reply import EVENTS, fresh_state, run  # noqa: F401  (fresh_state: autouse fixture)
 
 
 def test_the_text_on_the_clipboard_is_sent_as_it_is(monkeypatch):
     """F121 (11-22 20:10): "paste the text on my clipboard into <group> and send it" opened the group and sent
-    nothing. op send from_clipboard reads the clipboard when the send is built, sends it unchanged (no polish), and
-    the read-back carries exactly that text."""
+    nothing. op send from_clipboard reads the clipboard when the send is built, sends it unchanged (no request
+    re-words it), and the read-back carries exactly that text."""
     from jarvis.hands import keymouse
 
     monkeypatch.setattr(keymouse, "clipboard", lambda: "  Meet at 6 in room 204\nBring the posters  ")
-    monkeypatch.setattr(whatsapp_compose, "polish", lambda *a: pytest.fail("clipboard text must not be re-worded"))
+    monkeypatch.setattr(orchestrator, "ask_once", lambda *a, **k: pytest.fail("clipboard text must not be re-worded"))
 
     async def steps(conv, link):
         whatsapp_reply.set_focus(EVENTS)

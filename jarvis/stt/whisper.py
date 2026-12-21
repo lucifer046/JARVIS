@@ -38,6 +38,11 @@ MERGE_MODEL = "openai/gpt-oss-20b"
 CONFIDENT = 0.75  # default for stt.trust_above: AssemblyAI confidence at or above this = trust it without waiting
 TINY_CLIP_S = 1.5  # clips this short are where AssemblyAI returned nothing 12 % of the time: always ask Groq too
 AGREE = 0.85  # two transcripts this alike (0..1, by words) say the same thing
+# F525 (12-21 18:42): on a 60 s request Groq wrote half the words AssemblyAI did (it dropped the whole second half and
+# made "nothing else" into "Conecting"), and Groq-first acted on it. English with this many words or more from the
+# cloud, where Groq has under this share of them, is a transcript cut short: the fuller one is used
+CUT_SHORT_WORDS = 12
+CUT_SHORT_SHARE = 0.6
 PROMPT_CHARS = 700  # Whisper reads at most 224 tokens of prompt; ~700 characters stays under that
 NO_SPEECH = 0.6  # a segment Whisper itself thinks is silence above this ...
 LOW_LOGPROB = -1.0  # ... and is unsure of (average log-probability under this) is dropped
@@ -432,6 +437,8 @@ def choose_groq_first(cloud_text: str, confidence: float | None, second: dict | 
         # sounds was tried and dropped: on 5 real turns it threw away Hindi 3 times. Hindi names come from the
         # Devanagari transcript instead, hindi_heard().)
         return Pick(groq, "groq", f"Groq heard {language}; the cloud only knows English")
+    if len(words(cloud_text)) >= CUT_SHORT_WORDS and len(words(groq)) < CUT_SHORT_SHARE * len(words(cloud_text)):
+        return Pick(cloud_text, "cloud", "Groq's text is much shorter; the cloud's is fuller")  # F525
     if known is not None and known(cloud_text) and not known(groq):
         return Pick(cloud_text, "cloud", "only the cloud's words are a known command")
     if language and language not in HINDI_LIKE | {"english", "en"} and same < 0.5:

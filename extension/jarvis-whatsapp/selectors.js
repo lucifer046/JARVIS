@@ -146,7 +146,7 @@ const NEEDED_IN_CHAT = ["chat", "chatTitle", "messages", "composer"];
 // v1.46 part 0: the chat list's filters by their words (English and Hindi), and the words in the open chat's header
 // labels (aria-label, title) that mark a group or a person. Labels holding the chat's own name are skipped.
 // eslint-disable-next-line no-unused-vars
-const FILTER_WORDS = { all: ["all", "सभी"], groups: ["groups", "ग्रुप", "समूह"] };
+const FILTER_WORDS = { all: ["all", "सभी"], groups: ["groups", "ग्रुप", "समूह"], unread: ["unread", "अपठित"] };
 // eslint-disable-next-line no-unused-vars
 const GROUP_HEADER_WORDS = { group: /group|community|ग्रुप|समूह|कम्युनिटी/, contact: /contact|profile|business|संपर्क|प्रोफ़ाइल/ };
 

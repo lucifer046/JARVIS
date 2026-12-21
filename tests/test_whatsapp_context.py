@@ -64,11 +64,12 @@ def test_a_reply_is_linked_to_the_line_it_answers_with_its_author():
     assert ids["m3"]["who"] == "Neha" and ids["m3"]["to"] == "ME"
 
 
-def test_a_stranger_is_one_person_and_a_reply_to_the_wrong_name_is_held():
+def test_a_stranger_is_one_person_and_the_transcript_says_who_answers_whom():
     """F484 (12-19): a stranger showed as a number when they wrote and as a name when quoted (WhatsApp's quote has
     their name, then their number, then the words), so the line they answered was never found; and "Karan: mera bhi
     hai sir (replying to Rahul …)" got "all the best rahul". Now the number gets the quote's name, a stranger is one
-    person, the name is kept for the next check, and a reply naming someone it doesn't answer is never sent itself."""
+    person and the name is kept for the next check. D336: whether a reply names the right person is the check
+    before sending's call (test_whatsapp_involvement.py), not a word match: it held back 33 replies in two days."""
     number = "+91 90000 11111"
     messages = [said(1, "kal exam hai mera", sender="Rahul Mehta Web Head 2026"),
                 said(2, "All the best kitne baje hai", sender=number, quoted="Rahul Mehta Web Head 2026\n"
@@ -85,16 +86,9 @@ def test_a_stranger_is_one_person_and_a_reply_to_the_wrong_name_is_held():
     assert whatsapp_transcript.known_names() == {number: "Sameer"}  # numbers and names only
     again, _ = whatsapp_sort.messages_text(messages[1:2], 1)  # the next check: the number keeps its name
     assert "| Sameer → Rahul (answering an older message by Rahul" in again
-
-    def sort(draft, to="Karan"):
-        answer = json.dumps({"summary": "s", "items": [{"id": "m4", "category": "can_answer", "to": to,
-                                                        "draft_reply": draft, "importance": "low"}]})
-        return whatsapp_sort.parse_sorting(answer, ids)["items"][0]
-
-    assert not sort("all the best karan 👍").get("hold")
-    assert sort("all the best rahul")["hold"] == "it names Rahul, but answers Karan"
-    assert sort("all the best", to="Rahul")["hold"] == "it is written for Rahul, but answers Karan"
-    assert not sort("all the best sabko", to="group").get("hold")
+    answer = json.dumps({"summary": "s", "items": [{"id": "m4", "category": "can_answer", "to": "Rahul",
+                                                    "draft_reply": "all the best rahul", "importance": "low"}]})
+    assert "hold" not in whatsapp_sort.parse_sorting(answer, ids)["items"][0]  # no word rule holds it here
 
 
 def test_the_brief_is_short_and_says_who_a_message_is_for():
@@ -103,9 +97,10 @@ def test_the_brief_is_short_and_says_who_a_message_is_for():
     are decided."""
     prompt = whatsapp_sort.system_prompt(community.load())
     assert len(whatsapp_sort.SORT_SYSTEM.split()) < 600
-    assert "A message to someone else is theirs" in prompt and "it is for that message's author" in prompt
+    assert "Never answer a question meant for one other person" in prompt and "it is for that message's author" in \
+        prompt
     assert "never invent a fact" in prompt and 'Decide only about the lines after' in prompt
-    assert "Don't say it again" not in prompt and "don't say it again" in prompt
+    assert "Don't repeat what JARVIS already said" in prompt
 
 
 def test_a_check_reads_up_to_40_messages_before_the_new_ones():
@@ -142,12 +137,13 @@ def test_summaries_are_kept_for_hours_not_three():
 # ---------- no reply by itself while the owner talks ----------
 
 def test_an_auto_reply_waits_while_the_owner_is_in_the_chat():
-    """F385 (12-12 00:03: a reply went out two minutes after the owner wrote in that thread)."""
+    """F385 (12-12 00:03: a reply went out two minutes after the owner wrote in that thread). D336: the sorter reads
+    the owner's lines and their times and decides; code keeps a one-minute backstop (was 5 minutes)."""
     community.set_mode(EVENTS, "auto")
     args = {"group": EVENTS, "text": "At 5 pm.", "sender": "Asha", "auto": True, "message_time": now(),
             "message_text": "When is the meeting?", "confidence": 0.95}
-    assert wa_actions.auto_refusal({**args, "owner_last": now(2)}) == "you're talking in that chat right now"
-    assert wa_actions.auto_refusal({**args, "owner_last": now(30)}) == ""  # a while ago: the limits decide
+    assert wa_actions.auto_refusal({**args, "owner_last": now(0)}) == "you're talking in that chat right now"
+    assert wa_actions.auto_refusal({**args, "owner_last": now(2)}) == ""  # two minutes ago: the sorter decides
     assert wa_actions.auto_refusal({**args, "owner_last": ""}) == ""
 
 

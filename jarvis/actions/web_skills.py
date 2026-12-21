@@ -14,7 +14,7 @@
 web.search with here=true (or a site that is already in front) searches in the tab in front instead of a new tab
 (F42: "in YouTube search X" on the YouTube tab you opened).
 Each checks its result (the page loaded, the video answered, the call's button changed). A failure says why and
-the brain can still do the same thing step by step (L2/L3). The call controls (web.call, web.call_chat) are in
+the brain can still do the same thing step by step (L2/L3). The call controls (web.call) are in
 calls.py, imported here so they are registered wherever these are.
 """
 

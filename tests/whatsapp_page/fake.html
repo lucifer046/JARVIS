@@ -241,6 +241,8 @@ function fakeDraw(listOnly) {
   // the "Groups" filter leaves only the groups; the others (in this fake) show every chat. window.fakeFilterBroken:
   // the button turns on but the list is not filtered
   const groupsOnly = fakeFilter.replace(/[\s\d]+$/, "") === "Groups" && !window.fakeFilterBroken;  // "Groups 3" too (F448)
+  // D337: "Unread" leaves only the chats with news, also those far down the list (the filtered list is short)
+  const unreadOnly = fakeFilter.replace(/[\s\d]+$/, "") === "Unread" && !window.fakeFilterBroken;
   // an archived chat is left out of the list; a search finds it too
   const hidden = (name) => (window.fakeHidden || []).includes(name);  // not drawn in the list (far down it): search finds it
   const found = (name) => !CHATS[name].archived && !hidden(name);  // the main list never holds an archived chat
@@ -263,7 +265,8 @@ function fakeDraw(listOnly) {
       messages.forEach((name) => { for (let n = 0; n < window.fakeMessageHits; n++) list.appendChild(fakeMessageRow(name, n)); });
     }
   } else {
-    const shown = Object.keys(CHATS).filter((name) => found(name) && (!groupsOnly || CHATS[name].kind === "group"));
+    const shown = Object.keys(CHATS).filter((name) => (unreadOnly ? !CHATS[name].archived
+      && (CHATS[name].unread || CHATS[name].markedUnread) : found(name)) && (!groupsOnly || CHATS[name].kind === "group"));
     shown.forEach((name) => list.appendChild(fakeRow(name)));
     window.fakeTwins.filter((name) => shown.includes(name)).forEach((name) => list.appendChild(fakeRow(name, true)));
   }
