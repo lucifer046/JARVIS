@@ -157,6 +157,9 @@ def _off_the_real_mac(tmp_path, monkeypatch, request) -> None:
 
     monkeypatch.setattr(platform, "system", lambda: "linux")
     monkeypatch.setenv("HOME", str(tmp_path / "home"))  # Path.home(): ~/Library, ~/Applications, Chrome's folder
+    # F527 (12-21, the 0.1.49 Mac run): the terminal (D334) runs commands in the home folder; one that doesn't exist
+    # made every command fail as "no such program or file". A real home always exists
+    (tmp_path / "home").mkdir(exist_ok=True)
     # a Mac's pytest folder (/private/var/folders/…/pytest-of-…/…) makes jarvis.sock longer than the 104 characters
     # a socket's path may have; a short folder of the test's own instead
     run = tempfile.mkdtemp(prefix="jt", dir="/tmp")
